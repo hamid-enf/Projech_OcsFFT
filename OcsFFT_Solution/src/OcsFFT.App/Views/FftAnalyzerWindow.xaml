@@ -100,10 +100,10 @@
                      display modes — the line trace, the RTA BAR graph (each
                      bar = its bucket's loudest bin), or the bars with a
                      per-bar PEAK HOLD (the classic meter with the caps). -->
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <TextBlock Text="Display:" VerticalAlignment="Center"
+                <WrapPanel Margin="0,6,0,0">
+                    <TextBlock Text="Display:" VerticalAlignment="Center" Margin="0,6,6,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="DisplayModeCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0"
+                    <ComboBox x:Name="DisplayModeCombo" MinWidth="150" Margin="0,6,12,0" SelectedIndex="0"
                               SelectionChanged="OnDisplayModeChanged"
                               ToolTip="The spectrum's display mode: Trace = the line; Bars = the span as 48 bar-graph bars (each bar reads its bucket's LOUDEST bin — the peak detector); Bars + peak = the bars with the per-bar maximum since the mode started.">
                         <ComboBoxItem Content="Trace (line)" />
@@ -117,10 +117,10 @@
                          by default — off hides the strip AND stops its 250 ms
                          envelope repaint (the scope's Overview law). -->
                     <CheckBox x:Name="SpectrumOverviewCheck" Content="Overview — spectrum" IsChecked="False"
-                              Margin="0,6,0,0" Checked="OnSpectrumOverviewToggled" Unchecked="OnSpectrumOverviewToggled"
+                              Margin="0,6,12,0" Checked="OnSpectrumOverviewToggled" Unchecked="OnSpectrumOverviewToggled"
                               ToolTip="The spectrum chart's capture-overview mini strip. OFF by default — off hides it and stops its 250 ms repaint (zero render cost)." />
                     <CheckBox x:Name="WaveformOverviewCheck" Content="Overview — waveform" IsChecked="False"
-                              Margin="0,4,0,0" Checked="OnWaveformOverviewToggled" Unchecked="OnWaveformOverviewToggled"
+                              Margin="0,6,12,0" Checked="OnWaveformOverviewToggled" Unchecked="OnWaveformOverviewToggled"
                               ToolTip="The waveform chart's capture-overview mini strip. OFF by default — off hides it and stops its 250 ms repaint (zero render cost)." />
                     <!-- R266 (his ask: «واحد Xش بر مبنای Timeه … واحد F رو هم
                          بهش بده … آپشنال»): the waveform chart's X unit.
@@ -128,9 +128,9 @@
                          the SAME before/after spectrum pair as the top
                          chart, at this panel's full height, pinned
                          end-to-end 0..fs/2 (Nyquist is the edge). -->
-                    <TextBlock Text="Waveform X:" VerticalAlignment="Center" Margin="0,6,0,0"
+                    <TextBlock Text="Waveform X:" VerticalAlignment="Center" Margin="0,6,6,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="WaveformXCombo" MinWidth="108" Margin="6,6,0,0" SelectedIndex="0"
+                    <ComboBox x:Name="WaveformXCombo" MinWidth="108" Margin="0,6,12,0" SelectedIndex="0"
                               SelectionChanged="OnWaveformXChanged"
                               ToolTip="The waveform chart's horizontal unit. Time (s): the analyzed block (cyan) and the window-compensated edited frame (orange). Frequency (Hz): the before/after spectra at full height, the X axis pinned to the full band 0..fs/2.">
                         <ComboBoxItem Content="Time (s)" />
@@ -142,7 +142,7 @@
                     <CheckBox x:Name="SpectrumPeakCheck" Content="Peak markers" IsChecked="False"
                               Margin="0,6,0,0" Checked="OnPeakMarkersToggled" Unchecked="OnPeakMarkersToggled"
                               ToolTip="The automatic top-five peak chips on the spectrum (they land on the harmonics of a clean tone). OFF by default — your own markers (M1..M12) and the A/B cursors always work." />
-                </StackPanel>
+                </WrapPanel>
                 <!-- R259 (ENF's verdict: «از کجا تا کجاش محدود باشه»): the
                      MANUAL span — type the band's edges and Set. The axis is
                      then HELD there on every live refresh (the same hold a
@@ -580,7 +580,7 @@
                 </Grid>
             </GroupBox>
             <GridSplitter x:Name="WaveformSplitter" Grid.Row="1" Height="7" HorizontalAlignment="Stretch" Background="#33FFFFFF" />
-            <GroupBox Grid.Row="2" Header="WAVEFORM — cyan: analyzed signal · orange: edited reconstruction (window-compensated IFFT round-trip)">
+            <GroupBox x:Name="WaveformGroup" Grid.Row="2" Header="WAVEFORM (t) — cyan: analyzed signal · orange: edited reconstruction (window-compensated IFFT round-trip)">
                 <!-- R78 (stage 7.3): tear-off — the waveform detaches into its
                      own window (close = redock); while it floats the spectrum
                      owns this window. DetachableHost's first deployment.

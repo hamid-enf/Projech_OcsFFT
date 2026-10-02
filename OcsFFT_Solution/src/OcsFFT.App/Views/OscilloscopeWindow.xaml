@@ -67,6 +67,39 @@
                         <Slider x:Name="SdivSlider" Minimum="0" Maximum="18" Value="7"
                                 IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
                                 Margin="0,6,0,0" />
+                        <!-- R267 (his layout verdict: «مثلا سمت چپش فقط یک
+                             Time Division هست و زیرش خالیه، مثلا چرا خالیه؟
+                             می‌تونی این trend Vpp، Ref A، زوم آبی رو ببری
+                             اونور، حتی Auto Scale، حتی Overview رو ببری
+                             اونور، حتی Record هم می‌تونیم ببری اونور»): the
+                             left column under s/div was EMPTY — the display
+                             tools now live here, off the top deck, and the
+                             rate dial gets the room it needs. -->
+                        <TextBlock Text="DISPLAY" FontSize="11" Margin="0,10,0,2"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <UniformGrid Columns="2">
+                            <Button x:Name="TrendButton" Content="Trend Vpp" MinWidth="76" Margin="0,0,4,0" Click="OnTrendToggle"
+                                    ToolTip="The Vpp trend over the last 512 acquisitions, drawn on line 6 (the first enabled channel)." />
+                            <Button x:Name="RefAButton" Content="Ref A" MinWidth="60" Margin="4,0,0,0" Click="OnRefACycle"
+                                    ToolTip="Cycle: off -> store+show the frozen window -> live minus reference (the sample-aligned difference). Line 6." />
+                            <Button x:Name="ZoomButton" Content="Zoom A–B" MinWidth="76" Margin="0,4,4,0" Click="OnZoomToggle"
+                                    ToolTip="The magnified A-B cursor span (or the window's centre quarter) at FULL sample rate from the deep buffer." />
+                            <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"
+                                      Margin="4,6,0,0" VerticalAlignment="Center"
+                                      Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged"
+                                      ToolTip="DSO AutoScale — fit V/div + position to the live values." />
+                            <CheckBox x:Name="OverviewCheck" Content="Overview" IsChecked="True" Margin="0,6,0,0"
+                                      VerticalAlignment="Center" Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
+                                      ToolTip="The mini capture-overview strip under the chart. Uncheck to hide it and stop its 250 ms repaint — in ROLLING mode that repaint walks the whole deep buffer and costs real FPS (in Trigger mode it barely runs, which is why Trigger felt smoother)." />
+                        </UniformGrid>
+                        <TextBlock Text="RECORDER" FontSize="11" Margin="0,10,0,2"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox x:Name="RecChannelCombo" MinWidth="60" SelectedIndex="0">
+                                <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
+                            </ComboBox>
+                            <Button x:Name="RecordButton" Content="Record…" MinWidth="78" Margin="6,0,0,0" Click="OnRecordDisk" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
                 <!-- R236 (the compact deck, ENF: «فضای زیادی بالا گرفته»):
@@ -110,36 +143,6 @@
                             <ComboBoxItem Content="×4" />
                             <ComboBoxItem Content="×8" />
                         </ComboBox>
-<!-- R266 (his low-frequency ask + the creativity order: «سمپل ریت‌های
-                             100 هرتز می‌خواهیم، 15 هرتز می‌خواهیم … یک
-                             خلاقیت توش به خرج بدم چون‌که انتخابی هم هست،
-                             جالب نیست»): the rate picker retires from a
-                             picklist and becomes the classic TWO-KNOB LOG
-                             DIAL — the DECADE stair (10^0..10^10 Hz) times
-                             the MANTISSA knob (×1.0..×9.9 in 0.1 steps).
-                             Any rate from 1.0 Hz to 9.9 GHz: 15 Hz for slow
-                             mechanical signals, 100 Hz, 1 k, 5 k — the rungs
-                             the old ladder never had. The SET payload always
-                             carried the VALUE (R251f), so nothing on the
-                             wire changes. The BOARD's honest window is
-                             3.7 kS/s..2.0 MS/s — outside it the run refuses
-                             naming the limit; the simulator accepts the
-                             whole span. -->
-                        <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                        <Slider x:Name="RateDecadeSlider" Width="112" Minimum="0" Maximum="10"
-                                IsSnapToTickEnabled="True" TickFrequency="1" Value="6"
-                                ValueChanged="OnRateDialChanged"
-                                ToolTip="The DECADE stair: 10^0 .. 10^10 Hz (1 Hz .. 10 GHz). rate = 10^decade × mantissa — the coarse knob of the log dial (R266). Low rates buy FFT frequency precision for slow signals (bin = fs/N): at 100 S/s a 4096-point block resolves 24 mHz." />
-                        <TextBlock Text="×" VerticalAlignment="Center" Margin="5,0,5,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <Slider x:Name="RateMantissaSlider" Width="88" Minimum="1" Maximum="9.9"
-                                IsSnapToTickEnabled="True" TickFrequency="0.1" Value="2.5"
-                                ValueChanged="OnRateDialChanged"
-                                ToolTip="The MANTISSA knob: ×1.0 .. ×9.9 in 0.1 steps — the fine knob. Decade × mantissa covers every rate from 1.0 Hz to 9.9 GHz (91 steps per decade)." />
-                        <TextBlock x:Name="RateReadout" Text="2.50 MS/s" FontFamily="Consolas" FontSize="11"
-                                   MinWidth="78" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource Brush.Text}"
-                                   ToolTip="The dial's rate — the run's sample rate. The board enforces its real window (3.7 kS/s..2.0 MS/s) at Run with an honest refusal; the simulator accepts the whole span." />
                         <!-- R262 (ENF's ADC direction: «یواش‌یواش باید بریم
                              سراغ کانفیگوریشن ADC … resolutionش رو تعیین
                              بکنیم، از 6 بیت تا 16 بیت»): the ADC resolution
@@ -159,6 +162,41 @@
                             <ComboBoxItem Content="16 bit" />
                         </ComboBox>
                     </WrapPanel>
+
+                    <!-- R267 (his dial verdict: «این اسلاید برایی که گذاشتی
+                         برای ریت خوبه فقط چون که عرضشون کمه، کمی کندنشان
+                         سخته، مخصوصاً اون قسمت دومش که ضرب میشه توش …
+                         می‌خوام بیاری زیرش اصلاً … حداقل باید دو تا سه
+                         برابر بزرگ‌تر باشند»): the R266 log dial gets its
+                         OWN full-width row UNDER the acquisition row, and
+                         the sliders STRETCH with the window — the decade
+                         stair and the mantissa knob are no longer 112/88 px
+                         pebbles but the wide levers a rate dial deserves. -->
+                    <Grid Margin="10,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="0.72*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Rate:" VerticalAlignment="Center" Grid.Column="0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <Slider x:Name="RateDecadeSlider" Grid.Column="1" Margin="8,0,0,0" Minimum="0" Maximum="10"
+                                IsSnapToTickEnabled="True" TickFrequency="1" Value="6"
+                                ValueChanged="OnRateDialChanged" VerticalAlignment="Center"
+                                ToolTip="The DECADE stair: 10^0 .. 10^10 Hz (1 Hz .. 10 GHz). rate = 10^decade × mantissa — the coarse knob of the log dial (R266). Low rates buy FFT frequency precision for slow signals (bin = fs/N): at 100 S/s a 4096-point block resolves 24 mHz." />
+                        <TextBlock Text="×" VerticalAlignment="Center" Margin="8,0,8,0" Grid.Column="2"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <Slider x:Name="RateMantissaSlider" Grid.Column="3" Minimum="1" Maximum="9.9"
+                                IsSnapToTickEnabled="True" TickFrequency="0.1" Value="2.5"
+                                ValueChanged="OnRateDialChanged" VerticalAlignment="Center"
+                                ToolTip="The MANTISSA knob: ×1.0 .. ×9.9 in 0.1 steps — the fine knob. Decade × mantissa covers every rate from 1.0 Hz to 9.9 GHz (91 steps per decade)." />
+                        <TextBlock x:Name="RateReadout" Text="2.50 MS/s" FontFamily="Consolas" FontSize="11.5"
+                                   MinWidth="84" Margin="10,0,0,0" VerticalAlignment="Center" Grid.Column="4"
+                                   Foreground="{DynamicResource Brush.Text}"
+                                   ToolTip="The dial's rate — the run's sample rate. The board enforces its real window (3.7 kS/s..2.0 MS/s) at Run with an honest refusal; the simulator accepts the whole span." />
+                    </Grid>
 
                     <WrapPanel Margin="0,6,0,0">
                         <!-- R259 (ENF's ruling: «تنظیمات چنل ... بیار زیر مجموعه
@@ -192,42 +230,10 @@
                             <ComboBoxItem Content="Decay: long" />
                             <ComboBoxItem Content="Infinite" />
                         </ComboBox>
-                        <Button x:Name="TrendButton" Content="Trend Vpp" MinWidth="76" Margin="10,0,0,0" Click="OnTrendToggle"
-                                ToolTip="The Vpp trend over the last 512 acquisitions, drawn on line 6 (the first enabled channel)." />
-                        <Button x:Name="RefAButton" Content="Ref A" MinWidth="60" Margin="6,0,0,0" Click="OnRefACycle"
-                                ToolTip="Cycle: off -> store+show the frozen window -> live minus reference (the sample-aligned difference). Line 6." />
-                        <Button x:Name="ZoomButton" Content="Zoom A–B" MinWidth="74" Margin="6,0,0,0" Click="OnZoomToggle"
-                                ToolTip="The magnified A-B cursor span (or the window's centre quarter) at FULL sample rate from the deep buffer." />
-                        <!-- R265 (his layout verdict: «این بخش horizontal
-                             acquisition optionها نظر من خوبه. فقط این تیکه
-                             Advanced Scale Y یکم رفته چسبیده به دکمه stop»):
-                             Auto-scale Y was the LAST item of the
-                             ACQUISITION row — when the row wrapped on his
-                             window width the checkbox broke onto its own
-                             line directly UNDER the Run/Stop button with
-                             zero vertical gap (WrapPanel rows touch). It is
-                             a DISPLAY toggle, not an acquisition option —
-                             it now lives in the display row beside its own
-                             kind (Zoom / Overview), off the Stop button's
-                             shoulder for good. -->
-                        <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"
-                                  Margin="10,0,0,0" VerticalAlignment="Center"
-                                  Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged"
-                                  ToolTip="DSO AutoScale — fit V/div + position to the live values." />
-                        <!-- R262 (ENF's FPS report: «اون مینی چارت پایینش داره
-                             هزینه رندر ایجاد می‌کنه … در رولینگ FPS می‌گیره»):
-                             the CAPTURE OVERVIEW strip at the bottom of the
-                             chart — off = the strip hides AND its 250 ms
-                             envelope timer stops (zero cost). -->
-                        <CheckBox x:Name="OverviewCheck" Content="Overview" IsChecked="True" Margin="6,0,0,0"
-                                  VerticalAlignment="Center" Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
-                                  ToolTip="The mini capture-overview strip under the chart. Uncheck to hide it and stop its 250 ms repaint — in ROLLING mode that repaint walks the whole deep buffer and costs real FPS (in Trigger mode it barely runs, which is why Trigger felt smoother)." />
-                        <TextBlock Text="Rec:" VerticalAlignment="Center" Margin="10,0,6,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="RecChannelCombo" MinWidth="60" SelectedIndex="0">
-                            <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
-                        </ComboBox>
-                        <Button x:Name="RecordButton" Content="Record…" MinWidth="84" Margin="6,0,0,0" Click="OnRecordDisk" />
+                                                <!-- R267: Trend / Ref A / Zoom / Auto-scale / Overview /
+                             the recorder moved to the LEFT column (under
+                             s/div — his layout order); this row keeps the
+                             display MODE family only. -->
                     </WrapPanel>
 
                     <Expander Header="Files &amp; info ▾" IsExpanded="False" Margin="0,6,0,0" FontSize="11">
@@ -383,6 +389,28 @@
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch1Skew" Width="48" Text="0" TextChanged="OnChannelConfigChanged"
                                      ToolTip="This channel's deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                            <!-- R267 (his high-voltage front end: «سیگنال‌های
+                                 ورودی ما حداکثر 1000 وولته … تقسیم ولتاژ بزنم
+                                 و بعد حتی شیفت ولتاژی ایجاد کنم و بعد
+                                 نمونه‌برداری کنم … ADC ما که نمی‌تونه منفی
+                                 اندازه‌گیری کنه … Offset خیلی دقیقی باید
+                                 داشته باشیم»): the EXTERNAL scale + offset —
+                                 the divider and the bias the signal crossed
+                                 BEFORE the BNC. The channel recovers the
+                                 true voltage: v = raw × probe × scale +
+                                 offset. His 1000 V behind a ÷200 divider
+                                 biased up for the unipolar ADC: scale 200,
+                                 offset the bias in recovered volts (e.g.
+                                 −330). Full double precision — the
+                                 milli-volt and milli-amp digits included. -->
+                            <TextBlock Text="×" VerticalAlignment="Center" Margin="8,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch1ExtScale" Width="64" Text="1" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL scale (the divider / amplifier recovery, ×): the channel reports v = raw × probe × scale + offset. A ÷200 divider on a 1000 V rail: scale 200. Any positive number, full precision." />
+                            <TextBlock Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch1ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts): subtract the front-end bias here. A +1.65 V bias at the ADC behind a ÷200 divider: offset −330 (the bias in recovered volts). Full precision — the milli-digits survive." />
                         </WrapPanel>
 
                         
@@ -417,6 +445,28 @@
                                     TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
                                     Margin="0,4,0,0" />
                             </DockPanel>
+                        <!-- R267 (his two-selector order — the real scopes'
+                             position pair: «دو تا سلکتور دارند که مثلاً
+                             سیگنال رو ... به چپ یا راست یا بالا یا پایین،
+                             برای اینکه مثلاً دو تا سیگنال رو روی هم قرار
+                             بده»): the channel's HORIZONTAL position, in
+                             divisions (±5 div of the current s/div), live in
+                             BOTH regimes — rolling (the trace re-anchors on
+                             its own mirror, mid-run) and triggered (the
+                             window's t0 shifts). Pairs with the vertical
+                             Position above it. -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Pos X (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch1XPosReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="Ch1XPos" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
                     </StackPanel>
                 </GroupBox>
 
@@ -449,6 +499,28 @@
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch2Skew" Width="48" Text="0" TextChanged="OnChannelConfigChanged"
                                      ToolTip="This channel's deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                            <!-- R267 (his high-voltage front end: «سیگنال‌های
+                                 ورودی ما حداکثر 1000 وولته … تقسیم ولتاژ بزنم
+                                 و بعد حتی شیفت ولتاژی ایجاد کنم و بعد
+                                 نمونه‌برداری کنم … ADC ما که نمی‌تونه منفی
+                                 اندازه‌گیری کنه … Offset خیلی دقیقی باید
+                                 داشته باشیم»): the EXTERNAL scale + offset —
+                                 the divider and the bias the signal crossed
+                                 BEFORE the BNC. The channel recovers the
+                                 true voltage: v = raw × probe × scale +
+                                 offset. His 1000 V behind a ÷200 divider
+                                 biased up for the unipolar ADC: scale 200,
+                                 offset the bias in recovered volts (e.g.
+                                 −330). Full double precision — the
+                                 milli-volt and milli-amp digits included. -->
+                            <TextBlock Text="×" VerticalAlignment="Center" Margin="8,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch2ExtScale" Width="64" Text="1" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL scale (the divider / amplifier recovery, ×): the channel reports v = raw × probe × scale + offset. A ÷200 divider on a 1000 V rail: scale 200. Any positive number, full precision." />
+                            <TextBlock Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch2ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts): subtract the front-end bias here. A +1.65 V bias at the ADC behind a ÷200 divider: offset −330 (the bias in recovered volts). Full precision — the milli-digits survive." />
                         </WrapPanel>
 
                         
@@ -483,6 +555,19 @@
                                     TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
                                     Margin="0,4,0,0" />
                             </DockPanel>
+                        <!-- R267: the channel's HORIZONTAL position (see CH1). -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Pos X (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch2XPosReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="Ch2XPos" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
                     </StackPanel>
                 </GroupBox>
 

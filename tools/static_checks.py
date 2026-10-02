@@ -5869,7 +5869,7 @@ def check_r236_completion_round():
                   "private int _deepBufferCap = 1000000;", "private bool _autoMode;",
                   "draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);",
                   "drawRate = rate * _sincFactor;",
-                  "ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);",
+                  "ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));",
                   "_acqStats[ch].Add(tickVpp);", "_trendRing[ch].Add(tickVpp);",
                   "UpdateAnalysisOverlays();", "private void AutoSweep()",
                   "private void OnAutoSweepTimer(object sender, EventArgs e)",
@@ -8119,7 +8119,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R266"],   # R266: the round id advances with the round
+        ["R267"],   # R267: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8289,6 +8289,110 @@ def check_r266_display_round():
     pins("SelfTestCases.cs", tests,
         ["the IFFT precision law: zeroing one exact-bin tone's bin"],
         "the console precision audit")
+    return problems
+
+
+def check_r267_ergonomics_round():
+    """R267 (his bench verdict — the ergonomics + the front-end round):
+    (1) THE WIDE RATE DIAL («عرضشون کمه، کمی کندنش سخته، مخصوصاً اون
+        قسمت دومش … بیاری زیرش اصلاً … دو تا سه برابر بزرگ‌تر»): the
+        dial leaves the acquisition row for its OWN full-width row; the
+        sliders STRETCH with the window (star columns, not 112/88 px).
+    (2) THE LEFT DISPLAY DECK («سمت چپش فقط یک Time Division هست و زیرش
+        خالیه … Trend Vpp، Ref A، زوم آبی، Auto Scale، Overview، Record
+        رو ببری اونور»): the display tools live under s/div, off the top
+        deck; the acquisition row he likes keeps its own shape.
+    (3) THE POSITION PAIR («دو تا سلکتور … به چپ یا راست یا بالا یا
+        پایین»): the vertical Position already existed; the X half joins
+        it — Pos X (div) per channel, live in ROLLING (ReanchorStream
+        rebuilds the line on its own mirror — the naive append would land
+        unsorted, the R251e crash class) and in the triggered windows
+        (the t0 shifts).
+    (4) THE EXTERNAL FRONT END («1000 وولته … تقسیم ولتاژ … شیفت ولتاژ
+        … ADC ما که نمی‌تونه منفی اندازه‌گیری کنه … Offset خیلی دقیق»):
+        per-channel Scale (×, any positive factor) + Offset (V, full
+        double precision) in ScopeChannel — v = raw × probe × scale +
+        offset, BEFORE the coupling; both regimes process through it.
+    (5) BOTH SIGNALS ON THE SPECTRUM («روی Chart بالایی فقط یک سیگنال
+        هست»): the bar and comb modes draw the BEFORE trace too (line 4,
+        dashed thin cyan — the reference look); trace mode keeps its
+        line-1 before.
+    (6) THE QUALITY BLOCK («حالا ADC واقعی من چند بیته؟»): the measured
+        SNR, SINAD and the ENOB (the effective bits, plain numbers) in
+        the measurement panel; the presets' own engines measure.
+    (7) THE VIEW ROW WRAPS: the FFT options' checkbox family shares
+        wrapping rows instead of one overflowing line; the waveform
+        chart's header NAMES its current unit (t / Hz)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("SimpleLineChart.xaml.cs", chart_code,
+        ["public void ReanchorStream(int line, double tOffsetSeconds)",
+         "public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)",
+         "_streamTOffset[line] = tSkewSeconds;"],
+        "the mid-run re-anchor + the per-line styling (the position pair + the before overlay)")
+
+    chan = read_text(os.path.join(core, "Signals", "ScopeChannel.cs")).decode("utf-8-sig", errors="replace")
+    pins("ScopeChannel.cs", chan,
+        ["public double Scale { get { return _scale; } }",
+         "public double Offset { get { return _offset; } }",
+         "double v = chunk[i] * probe * scale + offset;",
+         "double scale, double offset)"],
+        "the external front end (scale + offset before the coupling)")
+
+    scope_xaml = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml", scope_xaml,
+        ['x:Name="RateDecadeSlider"', 'x:Name="RateMantissaSlider"',
+         '<ColumnDefinition Width="*" />', '<ColumnDefinition Width="0.72*" />',
+         'UniformGrid Columns="2"',
+         'x:Name="Ch1XPos"', 'x:Name="Ch2XPos"',
+         'x:Name="Ch1ExtScale"', 'x:Name="Ch1ExtOffset"',
+         'x:Name="Ch2ExtScale"', 'x:Name="Ch2ExtOffset"'],
+        "the wide dial row + the left display deck + the position pair + the front-end boxes")
+    if scope_xaml.count('x:Name="TrendButton"') != 1 or scope_xaml.count('x:Name="RecordButton"') != 1:
+        problems.append("OscilloscopeWindow.xaml: the display buttons must exist EXACTLY once (the left-column move duplicated or lost one)")
+
+    scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["private double XPosSeconds(int ch)",
+         "ScopeChart.ReanchorStream(ch,",
+         "_chanSkew[ch] + XPosSeconds(ch)",
+         "_chanCfg[ch].Configure(probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true,",
+         "v = raw × probe × scale + offset",
+         'config["ch1.scale"]',
+         "double t0 = -pre / _activeSampleRate + XPosSeconds(ch);"],
+        "the X-position law + the scale/offset config + the session keys")
+    if "_chanSkew[ch]);" in scope_code:
+        problems.append("OscilloscopeWindow still appends with the bare deskew (the X position must ride every append)")
+
+    fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["SpectrumChart.SetLineStroke(4, 0x00, 0xC8, 0xD8, 1.25, new double[] { 4.0, 3.0 });",
+         "SpectrumChart.SetLineData(4, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);",
+         "private void UpdateWaveformHeader()",
+         "the measured effective bits",
+         "SpectrumPresets.SnrAnalyze(r.Re, r.Im, r.SampleRateHz)"],
+        "the before overlay + the named header + the QUALITY block")
+
+    fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fft_xaml,
+        ['x:Name="WaveformGroup"',
+         '<WrapPanel Margin="0,6,0,0">'],
+        "the named waveform group + the wrapping view row")
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    pins("SelfTestCases.cs", tests,
+        ["the external front end: v = raw × probe × scale + offset recovers the tip volts",
+         "the external front end refuses dishonest entries"],
+        "the console laws of the external front end")
     return problems
 
 
@@ -9480,6 +9584,7 @@ CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
     ("R266 the display round (the both-traces level fit + the optional peak chips + the default-width measurements + the waveform X unit + the log rate dial + the IFFT precision audit)", check_r266_display_round),
+    ("R267 the ergonomics round (the wide dial + the left display deck + the position pair + the external scale/offset front end + both signals on the spectrum + the QUALITY block)", check_r267_ergonomics_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

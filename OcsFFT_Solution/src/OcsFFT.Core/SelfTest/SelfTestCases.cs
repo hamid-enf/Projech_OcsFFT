@@ -2130,6 +2130,41 @@ namespace Enf.OcsFFT.Core
 
             var gndChan = new ScopeChannel();
             gndChan.SetSampleRate(48000);
+            // R267 (his high-voltage front end: «سیگنال‌های ورودی ما حداکثر
+            // 1000 وولته … تقسیم ولتاژ بزنم و بعد حتی شیفت ولتاژی ایجاد
+            // کنم و بعد نمونه‌برداری کنم … Offset خیلی دقیقی باید داشته
+            // باشیم»): the EXTERNAL scale + offset — v = raw × probe ×
+            // scale + offset, BEFORE the scope's own coupling. His rail:
+            // ±500 V behind a ÷200 divider, biased +1.65 V at the
+            // unipolar ADC — raw = V/200 + 1.65, the recovery scale 200,
+            // offset −330 (full precision, the milli-digits included).
+            var hvChan = new ScopeChannel();
+            hvChan.SetSampleRate(1000.0);
+            hvChan.Configure(1.0, ChannelCoupling.DC, false, false, 200.0, -330.0);
+            double[] hvRaw = { 4.15, 1.65, 0.4 };      // +500 V, 0 V, −250 V at the tip
+            double[] hv = hvChan.Process(hvRaw);
+            SelfTest.Check(Math.Abs(hv[0] - 500.0) < 1e-9 && Math.Abs(hv[1] - 0.0) < 1e-9 && Math.Abs(hv[2] + 250.0) < 1e-9,
+                "the external front end: v = raw × probe × scale + offset recovers the tip volts (his ±500 V rail behind a ÷200 divider with a +1.65 V bias: 4.15 V -> +500 V, 1.65 V -> 0 V, 0.4 V -> −250 V)",
+                "hv[0]=" + hv[0].ToString("F6", CultureInfo.InvariantCulture)
+                + " hv[1]=" + hv[1].ToString("F6", CultureInfo.InvariantCulture)
+                + " hv[2]=" + hv[2].ToString("F6", CultureInfo.InvariantCulture));
+            bool scaleRefused = false;
+            try { hvChan.Configure(1.0, ChannelCoupling.DC, false, false, 0.0, 0.0); }
+            catch (ArgumentOutOfRangeException) { scaleRefused = true; }
+            bool offsetRefused = false;
+            try { hvChan.Configure(1.0, ChannelCoupling.DC, false, false, 1.0, double.NaN); }
+            catch (ArgumentOutOfRangeException) { offsetRefused = true; }
+            SelfTest.Check(scaleRefused && offsetRefused,
+                "the external front end refuses dishonest entries (scale <= 0, a NaN offset) — an honest ArgumentOutOfRangeException beats a silent zero",
+                "scale=" + scaleRefused.ToString() + " offset=" + offsetRefused.ToString());
+            var probeScaleChan = new ScopeChannel();
+            probeScaleChan.SetSampleRate(1000.0);
+            probeScaleChan.Configure(10.0, ChannelCoupling.DC, false, false, 200.0, -330.0);
+            double[] ps = probeScaleChan.Process(new double[] { 0.5 });
+            SelfTest.Check(Math.Abs(ps[0] - (0.5 * 10.0 * 200.0 - 330.0)) < 1e-9,
+                "the probe and the external scale commute (probe 10X × scale 200 on 0.5 V raw = 4670 V) — both are the attenuator family",
+                "ps[0]=" + ps[0].ToString("F3", CultureInfo.InvariantCulture));
+
             gndChan.Configure(1.0, ChannelCoupling.DC, false, false);
             var gndIn = new double[4096];
             for (int i = 0; i < gndIn.Length; i++) gndIn[i] = Math.Sin(2 * Math.PI * 1000 * i / 48000.0) + 2.0;

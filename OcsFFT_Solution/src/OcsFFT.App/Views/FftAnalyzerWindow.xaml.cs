@@ -269,6 +269,15 @@ namespace Enf.OcsFFT.App.Views
             // namescope law; styling it here was the R199a null-reference).
             SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB)",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
+            // R267 (his «روی Chart بالایی فقط یک سیگنال هست» verdict): line
+            // 4 is the BEFORE overlay for the bar and comb display modes —
+            // styled as a DASHED THIN CYAN line, the instantly-readable
+            // "reference" look (the same colour semantics as the trace
+            // mode's cyan original, dashed so it never reads as a live
+            // trace). Bars mode used to draw the masked bars alone: one
+            // signal, exactly his report («توی Capture هر دو تاش قشنگ نشون
+            // داده می‌شه، ولی روی Chart نه»).
+            SpectrumChart.SetLineStroke(4, 0x00, 0xC8, 0xD8, 1.25, new double[] { 4.0, 3.0 });
 
 
             // Stage 7.0: zoom toolbar over the spectrum chart (the split
@@ -1197,6 +1206,24 @@ namespace Enf.OcsFFT.App.Views
                 else
                 {
                     SpectrumChart.ClearLine(1);
+                }
+            }
+
+            // R267 (the both-signals law): in the BAR and COMB display
+            // modes the before/after pair must be as visible as it is in
+            // trace mode and in the capture overview — the before rides
+            // line 4 (dashed cyan, styled in the ctor) whenever the
+            // editor is modified. Trace mode keeps its own line-1 before.
+            if (_displayMode != 0)
+            {
+                if (_editor.IsModified && _originalDb != null
+                    && _originalDb.Length == m.Db.Length)
+                {
+                    SpectrumChart.SetLineData(4, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                }
+                else
+                {
+                    SpectrumChart.ClearLine(4);
                 }
             }
 
@@ -2136,6 +2163,38 @@ namespace Enf.OcsFFT.App.Views
                 sb.Append("          ENOB ≤ ").Append(adcBits.ToString(CultureInfo.InvariantCulture))
                   .Append(" bit (the THD+N preset measures it)").AppendLine();
             }
+            // R267 (his «هر دیتایی که از توی FFT می‌تونیم استخراج کنیم،
+            // اینجا بذارش … حالا ADC واقعی من چند بیته؟ شاید اصلا طرف
+            // چندان سواد ریاضی نداشته باشه»): the QUALITY block — the
+            // measured SNR, SINAD and the EFFECTIVE BITS (ENOB), in plain
+            // numbers. The nameplate says 16 bit; these say what the
+            // signal really carries. The presets' own engines measure
+            // (no new math); a spectrum without a clear signal says so.
+            sb.AppendLine("— QUALITY —");
+            try
+            {
+                SpectrumPresets.SnrResult snr = SpectrumPresets.SnrAnalyze(r.Re, r.Im, r.SampleRateHz);
+                sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl));
+            }
+            catch (ArgumentException)
+            {
+                sb.Append("  SNR     (needs a clear signal)");
+            }
+            try
+            {
+                DistortionMetrics.ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(r.Re, r.Im, r.SampleRateHz);
+                double enob = (sinad.SinadDb - 1.76) / 6.02;
+                sb.Append("  SINAD ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
+                sb.Append("  ENOB    ").Append(enob.ToString("F2", nl)).Append(" bit")
+                  .Append("  (the measured effective bits; the nameplate says ")
+                  .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) : "?")
+                  .Append(")").AppendLine();
+            }
+            catch (ArgumentException)
+            {
+                sb.AppendLine();
+                sb.Append("  SINAD   (needs a clear signal above the floor)").AppendLine();
+            }
             sb.AppendLine("— HARMONICS —");
             if (r.HarmonicAmplitudes == null || r.HarmonicAmplitudes.Length == 0)
             {
@@ -2169,10 +2228,22 @@ namespace Enf.OcsFFT.App.Views
         {
             if (WaveformXCombo == null) return;   // during InitializeComponent
             _waveformXIsFreq = WaveformXCombo.SelectedIndex == 1;
+            UpdateWaveformHeader();
             if (_lastMeasure != null && _editor != null)
             {
                 ApplySpectrumRender(_lastMeasure);
             }
+        }
+
+        /// <summary>R267 (his «کل فازش تغییر می‌کنه» confusion): the lower
+        /// chart's header NAMES what it currently shows — the unit switch
+        /// can never surprise again.</summary>
+        private void UpdateWaveformHeader()
+        {
+            if (WaveformGroup == null) return;
+            WaveformGroup.Header = _waveformXIsFreq
+                ? "SPECTRUM VIEW (Hz) — cyan: original · orange: filtered (the same before/after pair as the top chart)"
+                : "WAVEFORM (t) — cyan: analyzed signal · orange: edited reconstruction (window-compensated IFFT round-trip)";
         }
 
         /// <summary>R266: the auto peak chips' toggle (default OFF — his

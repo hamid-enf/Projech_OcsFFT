@@ -323,6 +323,65 @@ namespace Enf.OcsFFT.Charting.Views
             UpdateNavRegion();
         }
 
+        /// <summary>R267 (his X-position order: «دو تا سلکتور دارند که مثلاً
+        /// سیگنال رو ... به چپ یا راست» — the per-channel horizontal knob,
+        /// live in ROLLING too): change one streaming line's time offset
+        /// MID-RUN. The naive route (just pass the new offset to the next
+        /// AppendStream) throws — a DECREASE lands the next chunk behind
+        /// the series' last X ("unsorted in the X-Direction", the R251e
+        /// crash class). The line's series is therefore REBUILT from its
+        /// own mirror ring at the new offset: the fresh series is sorted
+        /// by construction, the stream position counters are untouched
+        /// (the next append continues the absolute grid at the new
+        /// offset), and the mirror's grid origin shifts by the same delta
+        /// so the cursor/overview mappings stay on the moved grid.</summary>
+        public void ReanchorStream(int line, double tOffsetSeconds)
+        {
+            CheckLine(line);
+            if (!_streaming) return;
+            double delta = tOffsetSeconds - _streamTOffset[line];
+            _streamTOffset[line] = tOffsetSeconds;
+            // the EXISTING law-carrying series (EnsureStreamSeries applied
+            // the distribution law at its construction — R251h's both-sites
+            // law stays at two); cleared and re-filled from the mirror, so
+            // the re-anchor never constructs a third untracked series.
+            var series = EnsureStreamSeries(line);
+            series.Clear();
+            if (_gridUniform[line] && !_gridLinear[line] && _mirrorY[line] != null)
+            {
+                double dx = _gridDx[line];
+                long g0 = _gridTotal[line] - _mirrorCount[line];
+                double[] ring = _mirrorY[line];
+                int head = _mirrorHead[line];
+                int count = _mirrorCount[line];
+                int cap = ring.Length;
+                var xs = new double[count];
+                var ys = new double[count];
+                for (int j = 0; j < count; j++)
+                {
+                    xs[j] = (g0 + j) * dx + tOffsetSeconds;
+                    ys[j] = ring[(head + j) % cap];
+                }
+                if (count > 0) series.Append(xs, ys);
+            }
+            _gridX0[line] += delta;             // the mirror grid moves with the trace
+        }
+
+        /// <summary>R267 (the before/after readability law): style one line
+        /// — its colour, thickness and an optional dash pattern (WPF/SciChart
+        /// POINTS, e.g. {4,3}; null = solid). The palette's fixed per-line
+        /// colours cannot express "this trace is the reference/before" — a
+        /// dashed thin line says it instantly, in every display mode.</summary>
+        public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)
+        {
+            CheckLine(line);
+            _lines[line].Stroke = System.Windows.Media.Color.FromRgb(r, g, b);
+            _lines[line].StrokeThickness = thickness;
+            _lines[line].StrokeDashArray = dash == null
+                ? null
+                : new System.Windows.Media.DoubleCollection(dash);
+        }
+
         /// <summary>Append streaming samples to one line (time axis = absolute sample time).</summary>
         public void AppendStream(int line, double[] samples, double sampleRateHz)
         {
@@ -343,6 +402,7 @@ namespace Enf.OcsFFT.Charting.Views
             var series = EnsureStreamSeries(line);
 
             double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;   // R236: the deskew offset rides the time grid
+            _streamTOffset[line] = tSkewSeconds;   // R267: remembered for ReanchorStream (the mid-run offset change)
             double dt = 1.0 / sampleRateHz;
             double[] x = _streamScratchX[line];
             if (x == null || x.Length != samples.Length)
@@ -2153,6 +2213,7 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly int[] _mirrorHead = new int[LineCount];
         private readonly int[] _mirrorCount = new int[LineCount];
         private readonly long[] _mirrorStart = new long[LineCount];      // global index of head slot
+        private readonly double[] _streamTOffset = new double[LineCount];   // R267: the line's live time offset (skew + the X-position knob)
 
         private void InvalidateMirror(int line)
         {

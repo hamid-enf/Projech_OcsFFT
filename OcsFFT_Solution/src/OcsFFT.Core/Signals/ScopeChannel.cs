@@ -8,8 +8,19 @@ namespace Enf.OcsFFT.Core.Signals
     // carries and we lacked). The chain, in the analog order the canon
     // prescribes:
     //
-    //   probe  ->  coupling  ->  BW limit  ->  invert
+    //   (scale + offset)  ->  probe  ->  coupling  ->  BW limit  ->  invert
     //
+    //   * SCALE + OFFSET (R267, his high-voltage front end: «سیگنال‌های
+    //     ورودی ما حداکثر 1000 وولته … تقسیم ولتاژ بزنم و بعد حتی شیفت
+    //     ولتاژی ایجاد کنم و بعد نمونه‌برداری کنم … ADC ما که نمی‌تونه
+    //     منفی اندازه‌گیری کنه»): the EXTERNAL front end the signal
+    //     crosses before the BNC — a divider and a bias. The channel
+    //     recovers the true tip voltage: v = raw x probe x scale + offset
+    //     (his 1000 V behind a /200 divider biased up for the unipolar
+    //     ADC: scale 200, offset -330 V — entered at FULL double
+    //     precision, the milli-amp and milli-volt digits included). The
+    //     stage runs FIRST, before the scope's own coupling: it is the
+    //     world outside the instrument, not a stage inside it.
     //   * PROBE 1X/10X/100X/1000X: the probe divides the tip voltage on
     //     its way to the BNC; the channel multiplies it back, so every
     //     readout (display, cursors, DMM, measurements, recorder) carries
@@ -60,6 +71,8 @@ namespace Enf.OcsFFT.Core.Signals
         public const double BwLimitHz = 20e6;
 
         private double _probe = 1.0;                    // 1, 10, 100, 1000
+        private double _scale = 1.0;                     // R267: the external divider/amplifier recovery (any positive factor)
+        private double _offset;                          // R267: the external bias recovery (volts, full precision)
         private ChannelCoupling _coupling = ChannelCoupling.DC;
         private bool _bwLimit;
         private bool _invert;
@@ -79,6 +92,15 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The probe attenuation factor (1, 10, 100, 1000).</summary>
         public double Probe { get { return _probe; } }
 
+        /// <summary>R267: the external front end's scale (the divider /
+        /// amplifier recovery factor, arbitrary positive — the probe
+        /// family's continuous sibling).</summary>
+        public double Scale { get { return _scale; } }
+
+        /// <summary>R267: the external front end's offset (the bias
+        /// recovery, volts — full double precision, the milli-digits).</summary>
+        public double Offset { get { return _offset; } }
+
         /// <summary>The input coupling.</summary>
         public ChannelCoupling Coupling { get { return _coupling; } }
 
@@ -93,11 +115,35 @@ namespace Enf.OcsFFT.Core.Signals
         /// change — the honest analog behavior).</summary>
         public void Configure(double probe, ChannelCoupling coupling, bool bwLimit, bool invert)
         {
+            // R267: the legacy 4-argument form keeps its exact contract
+            // (the self-tests pin it) — no external front end.
+            Configure(probe, coupling, bwLimit, invert, 1.0, 0.0);
+        }
+
+        /// <summary>R267 (his high-voltage front end): Configure with the
+        /// EXTERNAL scale + offset — the divider and the bias the signal
+        /// crossed before the BNC. v = raw x probe x scale + offset, run
+        /// BEFORE the scope's own coupling (it is the world outside the
+        /// instrument). Scale must be a positive finite number; the offset
+        /// any finite volts.</summary>
+        public void Configure(double probe, ChannelCoupling coupling, bool bwLimit, bool invert,
+            double scale, double offset)
+        {
             if (probe != 1.0 && probe != 10.0 && probe != 100.0 && probe != 1000.0)
             {
                 throw new ArgumentOutOfRangeException("probe", "Probe attenuation must be 1, 10, 100 or 1000 (got " + probe + ").");
             }
+            if (double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException("scale", "Scale must be a positive number (got " + scale + ").");
+            }
+            if (double.IsNaN(offset) || double.IsInfinity(offset))
+            {
+                throw new ArgumentOutOfRangeException("offset", "Offset must be a finite number (got " + offset + ").");
+            }
             _probe = probe;
+            _scale = scale;
+            _offset = offset;
             _coupling = coupling;
             _bwLimit = bwLimit;
             _invert = invert;
@@ -124,10 +170,17 @@ namespace Enf.OcsFFT.Core.Signals
             if (chunk == null || chunk.Length == 0) return chunk;
 
             double probe = _probe;
+            double scale = _scale;
+            double offset = _offset;
             bool invert = _invert;
             for (int i = 0; i < chunk.Length; i++)
             {
-                double v = chunk[i] * probe;                       // the probe recovers the tip voltage
+                // R267: the EXTERNAL front end's recovery — the divider
+                // and the bias the signal crossed before the BNC. Both
+                // multiplicative factors commute (probe x scale); the
+                // offset lands with them, BEFORE the scope's coupling
+                // (the world outside the instrument comes first).
+                double v = chunk[i] * probe * scale + offset;
 
                 double coupled = 0.0;
                 if (_coupling == ChannelCoupling.DC)

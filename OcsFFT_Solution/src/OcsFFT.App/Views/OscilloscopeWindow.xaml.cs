@@ -104,6 +104,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly CheckBox[] _enable;
         private readonly Slider[] _vdiv;       // R68: V/div = stepped slider over the 1-2-5 ladder
         private readonly Slider[] _position;   // R68: position = +/-5 V slider
+        private readonly Slider[] _xpos;         // R267: the position pair's horizontal half (divisions)
+        private readonly TextBlock[] _xposReadouts;   // R267: the X-position readouts
         private readonly TextBlock[] _vdivReadouts;
         private readonly TextBlock[] _positionReadouts;
 
@@ -588,6 +590,8 @@ namespace Enf.OcsFFT.App.Views
             _enable = new[] { Ch1Enable, Ch2Enable };   // R253: the two-channel law
             _vdiv = new[] { Ch1Vdiv, Ch2Vdiv };
             _position = new[] { Ch1Position, Ch2Position };
+            _xpos = new[] { Ch1XPos, Ch2XPos };
+            _xposReadouts = new[] { Ch1XPosReadout, Ch2XPosReadout };
             _vdivReadouts = new[] { Ch1VdivReadout, Ch2VdivReadout };
             _positionReadouts = new[] { Ch1PositionReadout, Ch2PositionReadout };
             for (int ch = 0; ch < _vdiv.Length; ch++)   // R253: the two-channel law rides the arrays
@@ -602,6 +606,14 @@ namespace Enf.OcsFFT.App.Views
                 {
                     UpdateVerticalReadouts();
                     RefreshVerticalIfIdle();
+                };
+                // R267: the position pair's horizontal half — live in
+                // rolling (the trace re-anchors on its own mirror, sorted
+                // by construction) and re-rendered on the static views.
+                _xpos[captured].ValueChanged += delegate
+                {
+                    UpdateXReadouts();
+                    ApplyXPosition(captured);
                 };
             }
             // R261 (ENF's ask: the math trace's own volt sliders): live while
@@ -747,6 +759,45 @@ namespace Enf.OcsFFT.App.Views
         // R261 (ENF's ask: «برای اون حالت ریاضیش اسلایدر ولت بزاریم»): the
         // math trace's OWN vertical law — it used to borrow CH1's V/div with
         // no position, so a big result climbed off the screen unscaled.
+        /// <summary>R267 (the position pair's horizontal half): the
+        /// channel's X position in DIVISIONS of the current s/div — the
+        /// real scopes' left/right selector. ±5 div, 0.1-div steps.</summary>
+        private double XPosSeconds(int ch)
+        {
+            if (_xpos == null || _xpos[ch] == null) return 0;   // during InitializeComponent
+            return _xpos[ch].Value * TimebaseSeconds;
+        }
+
+        private void UpdateXReadouts()
+        {
+            if (_xposReadouts == null) return;
+            for (int ch = 0; ch < _xposReadouts.Length; ch++)
+            {
+                if (_xposReadouts[ch] != null && _xpos != null && _xpos[ch] != null)
+                {
+                    SetReadout(_xposReadouts[ch],
+                        _xpos[ch].Value.ToString("F2", CultureInfo.InvariantCulture)
+                        + " div  (" + KnobFormat.Engineering(XPosSeconds(ch), "s") + ")");
+                }
+            }
+        }
+
+        /// <summary>Apply a channel's X position now: in ROLLING the line
+        /// re-anchors on its own mirror ring at the new offset (the naive
+        /// next-append would land unsorted — the R251e crash class); the
+        /// static/triggered views simply re-render through the t0.</summary>
+        private void ApplyXPosition(int ch)
+        {
+            if (_running && !_triggerMode)
+            {
+                ScopeChart.ReanchorStream(ch, _chanSkew[ch] + XPosSeconds(ch));
+            }
+            else
+            {
+                RefreshVerticalIfIdle();   // the stopped/triggered redraw path (the R68 law)
+            }
+        }
+
         private double MathVdivOf()
         {
             int index = (int)Math.Round(MathVdiv.Value);
@@ -1266,13 +1317,15 @@ namespace Enf.OcsFFT.App.Views
             int ch;
             if (ReferenceEquals(sender, Ch1Coupling) || ReferenceEquals(sender, Ch1Probe)
                 || ReferenceEquals(sender, Ch1Invert) || ReferenceEquals(sender, Ch1Bw)
-                || ReferenceEquals(sender, Ch1Skew))
+                || ReferenceEquals(sender, Ch1Skew)
+                || ReferenceEquals(sender, Ch1ExtScale) || ReferenceEquals(sender, Ch1ExtOffset))
             {
                 ch = 0;
             }
             else if (ReferenceEquals(sender, Ch2Coupling) || ReferenceEquals(sender, Ch2Probe)
                 || ReferenceEquals(sender, Ch2Invert) || ReferenceEquals(sender, Ch2Bw)
-                || ReferenceEquals(sender, Ch2Skew))
+                || ReferenceEquals(sender, Ch2Skew)
+                || ReferenceEquals(sender, Ch2ExtScale) || ReferenceEquals(sender, Ch2ExtOffset))
             {
                 ch = 1;
             }
@@ -1306,13 +1359,44 @@ namespace Enf.OcsFFT.App.Views
                 : probeCombo.SelectedIndex == 2 ? 100.0
                 : probeCombo.SelectedIndex == 3 ? 1000.0 : 1.0;
             var coupling = (ChannelCoupling)Math.Max(0, Math.Min(2, couplingCombo.SelectedIndex));
-            _chanCfg[ch].Configure(probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
+            // R267: the EXTERNAL scale + offset — the divider and the bias
+            // the signal crossed before the BNC (his 1000 V order). Full
+            // double precision; an invalid entry keeps the last good value
+            // and says so (never a silent zero).
+            TextBox scaleBox = ch == 0 ? Ch1ExtScale : Ch2ExtScale;
+            TextBox offsetBox = ch == 0 ? Ch1ExtOffset : Ch2ExtOffset;
+            double scale, offset;
+            if (!double.TryParse((scaleBox.Text ?? "1").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out scale) || !(scale > 0) || double.IsInfinity(scale))
+            {
+                scale = _chanCfg[ch].Scale;
+                if (DisplayHint != null)
+                {
+                    DisplayHint.Text = "CH" + (ch + 1) + " scale must be a POSITIVE number (e.g. 200 for a /200 divider) — keeping "
+                        + scale.ToString("0.######", CultureInfo.InvariantCulture) + ".";
+                }
+            }
+            if (!double.TryParse((offsetBox.Text ?? "0").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out offset) || double.IsInfinity(offset))
+            {
+                offset = _chanCfg[ch].Offset;
+                if (DisplayHint != null)
+                {
+                    DisplayHint.Text = "CH" + (ch + 1) + " offset must be a number (volts, e.g. -330) — keeping "
+                        + offset.ToString("0.######", CultureInfo.InvariantCulture) + ".";
+                }
+            }
+            _chanCfg[ch].Configure(probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true,
+                scale, offset);
             if (DisplayHint != null)
             {
                 DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + coupling
                     + (_chanCfg[ch].BwLimit ? ", BW 20 MHz" : ", full BW")
                     + (_chanCfg[ch].Invert ? ", inverted" : "")
                     + ", probe " + probe.ToString("0", CultureInfo.InvariantCulture) + "X"
+                    + ", scale ×" + _chanCfg[ch].Scale.ToString("0.######", CultureInfo.InvariantCulture)
+                    + ", offset " + _chanCfg[ch].Offset.ToString("+0.######;-0.######", CultureInfo.InvariantCulture) + " V"
+                    + " — v = raw × probe × scale + offset"
                     + (coupling == ChannelCoupling.GND ? " — the front end is GROUNDED (0 V)" : "");
             }
         }
@@ -1693,7 +1777,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] view = Transform(ch, chunk);
                 if (display == 0)
                 {
-                    ScopeChart.SetLineData(ch, view, _activeSampleRate, 0, _profile.ScopeMaxPointsPerRender);
+                    ScopeChart.SetLineData(ch, view, _activeSampleRate, XPosSeconds(ch), _profile.ScopeMaxPointsPerRender);
                 }
             }
             _lastTriggerStatus = "AUTO (free-run)";
@@ -2322,7 +2406,9 @@ namespace Enf.OcsFFT.App.Views
                 if (showCh && display == 0)
                 {
                     int pre = result.Triggered ? result.TriggerIndexInWindow : 0;
-                    double t0 = -pre / _activeSampleRate;
+                    // R267: the channel's X position rides the window's t0
+                    // (the second selector of the position pair).
+                    double t0 = -pre / _activeSampleRate + XPosSeconds(ch);
                     ScopeChart.SetLineData(ch, view, _activeSampleRate, t0,
                         _profile.ScopeMaxPointsPerRender);
                 }
@@ -2891,6 +2977,13 @@ namespace Enf.OcsFFT.App.Views
             config["segment.count"] = _segmentCount;
             config["math.formula"] = MathFormulaBox.Text == null ? "" : MathFormulaBox.Text;
             config["adc.resolution"] = AdcResolutionBits();   // R262: the ADC resolution persists
+            // R267: the external front end + the position pair persist
+            config["ch1.scale"] = ParseScalar(Ch1ExtScale.Text);
+            config["ch1.offset"] = ParseScalar(Ch1ExtOffset.Text);
+            config["ch1.xpos"] = Ch1XPos.Value;
+            config["ch2.scale"] = ParseScalar(Ch2ExtScale.Text);
+            config["ch2.offset"] = ParseScalar(Ch2ExtOffset.Text);
+            config["ch2.xpos"] = Ch2XPos.Value;
             config["chart.overview"] = OverviewCheck != null && OverviewCheck.IsChecked == true;   // R262: the overview strip's toggle persists
             config["math.vdiv"] = (int)Math.Round(MathVdiv.Value);   // R261: the math trace's own scale persists
             config["math.pos"] = MathPosition.Value;
@@ -3003,6 +3096,13 @@ namespace Enf.OcsFFT.App.Views
                 if (rateValue > 0) SetRateDial(rateValue);
             }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
+            // R267: the external front end + the position pair restore
+            if (config.ContainsKey("ch1.scale")) Ch1ExtScale.Text = CfgDouble(config, "ch1.scale", 1).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("ch1.offset")) Ch1ExtOffset.Text = CfgDouble(config, "ch1.offset", 0).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("ch1.xpos")) Ch1XPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch1.xpos", 0)));
+            if (config.ContainsKey("ch2.scale")) Ch2ExtScale.Text = CfgDouble(config, "ch2.scale", 1).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("ch2.offset")) Ch2ExtOffset.Text = CfgDouble(config, "ch2.offset", 0).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("ch2.xpos")) Ch2XPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch2.xpos", 0)));
             if (config.ContainsKey("trig.type")) TrigTypeCombo.SelectedIndex = (int)CfgDouble(config, "trig.type", 0);
             // R253: the two-channel law — a pre-R253 config may name CH3/CH4
             // (trig.channel 2/3); clamp to the combo's own item count so a
@@ -4457,7 +4557,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);
                     drawRate = rate * _sincFactor;   // the SAME time span, denser points
-                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));
                 }
                 else if (chunk.Length == _drainSliceLen
                          && _drainSliceLen > 0
@@ -4510,23 +4610,23 @@ namespace Enf.OcsFFT.App.Views
                         if (values == envX.Length)
                         {
                             ScopeChart.AppendStreamEnvelope(ch, envX, envY, baseIndex,
-                                drawRate, _chanSkew[ch], view);
+                                drawRate, _chanSkew[ch] + XPosSeconds(ch), view);
                         }
                         else
                         {
                             // a non-slice chunk slipped through (paranoia):
                             // the exact path, never a stale-tailed append
-                            ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+                            ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));
                         }
                     }
                     else
                     {
-                        ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+                        ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));
                     }
                 }
                 else
                 {
-                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));
                 }
             }
             else if (showCh && DisplayMode == 1)
