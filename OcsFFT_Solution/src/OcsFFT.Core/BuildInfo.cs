@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R261 \u00b7 2026-10-02 \u2014 the bench follow-up \u2014 the harmonic display becomes a COMB (one thin spike per harmonic, a pointing finger at its frequency \u2014 not the fat bars), the live mask ride is ROBUST (the analysis block is pinned to the mask's size, a short stream WAITS instead of retiring it, only a real grid change \u2014 the block combo or the run's rate \u2014 takes it off, and a mid-flight Apply no longer clobbers it: the 'happens for a moment then goes' is gone), the STFT window gains the frequency From/To boxes + Fit + a selectable history depth and its axes stop snapping back on every live update (your zoom is yours), the MATH trace gets its OWN V/div + position sliders, and Zoom A-B works in triggered mode too (it was rolling-only and opened empty)";
+        public const string Tag = "R262 \u00b7 2026-10-02 \u2014 the mixed bench round \u2014 the FFT markers' root found and fixed (the point-marker chips STACKED on every live frame: one clear per render), the capture-overview mini chart gets an on/off toggle (off hides the strip AND stops its 250 ms repaint \u2014 the rolling-mode FPS cost he felt), the live mask survives the warm-up stream (the ride's block is the MASK's own size, never shrunk; only moving the block combo or changing the rate retires it), the harmonic comb draws a TRUE one-sample needle (the MATLAB stem he asked for), the STFT closes with a console battery (every window family calibrated in every frame, the leakage law, the time law, remove-DC) + the quantization law (6.02N+1.76) under the new ADC resolution selector (6..16 bit, threaded to the analyzers: the ADC line + ENOB)";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R261";
+        public const string Id = "R262";
     }
 }

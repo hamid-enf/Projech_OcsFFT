@@ -132,6 +132,25 @@
                             <ComboBoxItem Content="5 GS/s" />
                             <ComboBoxItem Content="10 GS/s" />
                         </ComboBox>
+                        <!-- R262 (ENF's ADC direction: «یواش‌یواش باید بریم
+                             سراغ کانفیگوریشن ADC … resolutionش رو تعیین
+                             بکنیم، از 6 بیت تا 16 بیت»): the ADC resolution
+                             selector. Threads into the run header so the
+                             analyzers show the ADC-aware numbers (the
+                             quantization floor 6.02N+1.76, ENOB from SINAD).
+                             The frequency math itself is resolution-independent
+                             — stated honestly, never faked. -->
+                        <TextBlock Text="ADC:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="AdcResolutionCombo" MinWidth="72" SelectedIndex="3" SelectionChanged="OnAdcResolutionChanged"
+                                  ToolTip="The ADC's sampling resolution (his board: 6..16 bit). Announced to the analyzer windows (the FFT panel's ADC line: full-scale SQNR = 6.02N+1.76 dB, ENOB from the measured SINAD). A change applies to the header immediately and to the next run's device configuration.">
+                            <ComboBoxItem Content="6 bit" />
+                            <ComboBoxItem Content="8 bit" />
+                            <ComboBoxItem Content="10 bit" />
+                            <ComboBoxItem Content="12 bit" />
+                            <ComboBoxItem Content="14 bit" />
+                            <ComboBoxItem Content="16 bit" />
+                        </ComboBox>
                         <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"
                                   Margin="10,0,0,0" VerticalAlignment="Center"
                                   Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged"
@@ -176,6 +195,14 @@
                                 ToolTip="Cycle: off -> store+show the frozen window -> live minus reference (the sample-aligned difference). Line 6." />
                         <Button x:Name="ZoomButton" Content="Zoom A–B" MinWidth="74" Margin="6,0,0,0" Click="OnZoomToggle"
                                 ToolTip="The magnified A-B cursor span (or the window's centre quarter) at FULL sample rate from the deep buffer." />
+                        <!-- R262 (ENF's FPS report: «اون مینی چارت پایینش داره
+                             هزینه رندر ایجاد می‌کنه … در رولینگ FPS می‌گیره»):
+                             the CAPTURE OVERVIEW strip at the bottom of the
+                             chart — off = the strip hides AND its 250 ms
+                             envelope timer stops (zero cost). -->
+                        <CheckBox x:Name="OverviewCheck" Content="Overview" IsChecked="True" Margin="6,0,0,0"
+                                  VerticalAlignment="Center" Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
+                                  ToolTip="The mini capture-overview strip under the chart. Uncheck to hide it and stop its 250 ms repaint — in ROLLING mode that repaint walks the whole deep buffer and costs real FPS (in Trigger mode it barely runs, which is why Trigger felt smoother)." />
                         <TextBlock Text="Rec:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="RecChannelCombo" MinWidth="60" SelectedIndex="0">

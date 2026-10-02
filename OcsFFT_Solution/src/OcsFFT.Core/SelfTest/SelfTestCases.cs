@@ -4308,7 +4308,153 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(peaks[100] * c.BinWidthHz - 8250.0) <= c.BinWidthHz,
                 "chirp peak tracks the sweep (frame 100 ~ 8.25 kHz)",
                 "f100=" + (peaks[100] * c.BinWidthHz).ToString("F1", CultureInfo.InvariantCulture) + " Hz");
+
+            // --------------------------------------------------------------
+            // R262 (ENF's STFT closing round: «آنسباتش رو کامل بررسی کن،
+            // ویندوهاش رو کامل بررسی کن، ببین واقعا اعمال میشه با دقت
+            // بالا») — THE WINDOW LAW IN STFT: every window family reads a
+            // steady on-bin tone at the CALIBRATED amplitude in EVERY
+            // frame. If any window were a no-op (or its coherent-gain
+            // compensation wrong), its frames would read off. Python-mirrored
+            // before writing (worst error 2e-5 over all families).
+            // --------------------------------------------------------------
+            const int Nw2 = 256;
+            const double Fsw = 256;
+            var tone = new double[1000];
+            for (int i = 0; i < tone.Length; i++)
+            {
+                tone[i] = 0.7 * Math.Sin(2.0 * Math.PI * 32 * i / Nw2);
+            }
+            WindowParams wp2 = new WindowParams();
+            wp2.KaiserBeta = 8.6;
+            wp2.GaussianSigma = 0.5;
+            WindowKind[] families =
+            {
+                WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming,
+                WindowKind.BlackmanHarris, WindowKind.FlatTop, WindowKind.Blackman,
+                WindowKind.Kaiser, WindowKind.Gaussian
+            };
+            double worstFamily = 0;
+            string worstFamilyName = "";
+            for (int w = 0; w < families.Length; w++)
+            {
+                StftResult rw = StftAnalyzer.Analyze(tone, Fsw, families[w], Nw2, 64, wp2, false);
+                for (int f = 0; f < rw.FrameCount; f++)
+                {
+                    double amp = Math.Pow(10, rw.Db[f][32] / 20);
+                    double err = Math.Abs(amp - 0.7);
+                    if (err > worstFamily) { worstFamily = err; worstFamilyName = families[w].ToString(); }
+                }
+            }
+            SelfTest.Check(worstFamily < 0.001,
+                "the STFT window law: EVERY window family reads the calibrated tone in every frame (Rect..Gaussian, CG-compensated)",
+                "worst=" + worstFamily.ToString("E2", CultureInfo.InvariantCulture) + " (" + worstFamilyName + ")");
+
+            // THE LEAKAGE LAW: an OFF-bin tone's skirt under Hann must sit
+            // far below Rect's — the window is really applied, not a no-op
+            // (python: Rect skirt -14.3 dB, Hann skirt -30.9 dB).
+            var offTone = new double[1000];
+            for (int i = 0; i < offTone.Length; i++)
+            {
+                offTone[i] = 0.7 * Math.Sin(2.0 * Math.PI * 32.5 * i / Fsw);
+            }
+            double rectSkirt = 0, hannSkirt = 0;
+            StftResult rr = StftAnalyzer.Analyze(offTone, Fsw, WindowKind.Rect, Nw2, 64);
+            StftResult rh = StftAnalyzer.Analyze(offTone, Fsw, WindowKind.Hann, Nw2, 64);
+            int frameMid = rr.FrameCount / 2;
+            int pkR = 1, pkH = 1;
+            for (int k = 2; k < rr.Bins - 1; k++) { if (rr.Db[frameMid][k] > rr.Db[frameMid][pkR]) pkR = k; }
+            for (int k = 2; k < rh.Bins - 1; k++) { if (rh.Db[frameMid][k] > rh.Db[frameMid][pkH]) pkH = k; }
+            for (int k = 1; k < rr.Bins; k++)
+            {
+                if (Math.Abs(k - pkR) <= 2) continue;
+                if (rr.Db[frameMid][k] - rr.Db[frameMid][pkR] > rectSkirt) rectSkirt = rr.Db[frameMid][k] - rr.Db[frameMid][pkR];
+            }
+            for (int k = 1; k < rh.Bins; k++)
+            {
+                if (Math.Abs(k - pkH) <= 2) continue;
+                if (rh.Db[frameMid][k] - rh.Db[frameMid][pkH] > hannSkirt) hannSkirt = rh.Db[frameMid][k] - rh.Db[frameMid][pkH];
+            }
+            SelfTest.Check(rectSkirt - hannSkirt >= 12.0,
+                "the STFT leakage law: the off-bin tone's skirt under Hann is >= 12 dB below Rect (the window really shapes the frame)",
+                "Rect " + rectSkirt.ToString("F1", CultureInfo.InvariantCulture)
+                + " dB vs Hann " + hannSkirt.ToString("F1", CultureInfo.InvariantCulture) + " dB (rel. peak)");
+
+            // THE TIME LAW: a one-window burst lights EXACTLY the frames
+            // whose window overlaps it — the hop grid is honest (frames
+            // 0..4 and 12 stay at the floor; frame 8 — the window fully
+            // inside the burst — reads the full tone).
+            var bursty = new double[1024];
+            for (int i = 512; i < 768; i++)
+            {
+                bursty[i] = 0.8 * Math.Sin(2.0 * Math.PI * 32 * i / Nw2);
+            }
+            StftResult rb = StftAnalyzer.Analyze(bursty, Fsw, WindowKind.Rect, Nw2, 64);
+            bool edgesQuiet = true;
+            for (int f = 0; f <= 4; f++)
+            {
+                for (int k = 1; k < rb.Bins; k++)
+                {
+                    if (rb.Db[f][k] > SpectrumAnalyzer.DbFloor + 1e-9) { edgesQuiet = false; }
+                }
+            }
+            for (int k = 1; k < rb.Bins; k++)
+            {
+                if (rb.Db[12][k] > SpectrumAnalyzer.DbFloor + 1e-9) { edgesQuiet = false; }
+            }
+            double midAmp = Math.Pow(10, rb.Db[8][32] / 20);
+            SelfTest.Check(edgesQuiet && Math.Abs(midAmp - 0.8) < 0.001,
+                "the STFT time law: a one-window burst lights exactly the overlapping frames (the hop grid is honest; frame 8 reads the full tone)",
+                "edgesQuiet=" + (edgesQuiet ? "yes" : "NO") + " frame8=" + midAmp.ToString("F4", CultureInfo.InvariantCulture));
+
+            // THE REMOVE-DC LAW: per-frame DC removal zeroes bin 0 without
+            // touching the tone (the honest-metrology law: DC is displayed
+            // unless the user asks).
+            var dcSig = new double[1000];
+            for (int i = 0; i < dcSig.Length; i++)
+            {
+                dcSig[i] = 0.5 + 0.6 * Math.Sin(2.0 * Math.PI * 32 * i / Nw2);
+            }
+            StftResult rdc0 = StftAnalyzer.Analyze(dcSig, Fsw, WindowKind.Hann, Nw2, 64, null, false);
+            StftResult rdc1 = StftAnalyzer.Analyze(dcSig, Fsw, WindowKind.Hann, Nw2, 64, null, true);
+            double dcKept = Math.Pow(10, rdc0.Db[5][0] / 20);
+            double dcRemoved = Math.Pow(10, rdc1.Db[5][0] / 20);
+            double toneKept = Math.Pow(10, rdc1.Db[5][32] / 20);
+            SelfTest.Check(Math.Abs(dcKept - 0.5) < 0.001 && dcRemoved < 0.001 && Math.Abs(toneKept - 0.6) < 0.001,
+                "the STFT remove-DC law: off -> bin 0 reads the 0.5 V offset; on -> bin 0 ~ 0 and the tone is untouched",
+                "kept=" + dcKept.ToString("F4", CultureInfo.InvariantCulture)
+                + " removed=" + dcRemoved.ToString("F4", CultureInfo.InvariantCulture)
+                + " tone=" + toneKept.ToString("F4", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // R262 (the ADC direction — «resolutionش رو تعیین بکنیم»): THE
+            // QUANTIZATION LAW. A full-scale sine quantized to 8 bits
+            // measures SQNR = 6.02N+1.76 dB (49.9 dB) — the number the FFT
+            // panel's new ADC line states and the ENOB math divides by
+            // 6.02. Python-mirrored: 50.01 dB.
+            // --------------------------------------------------------------
+            const int Nq = 8192;
+            const double Fsq = 8192;
+            var raw = new double[Nq];
+            var quant = new double[Nq];
+            for (int i = 0; i < Nq; i++)
+            {
+                raw[i] = Math.Sin(2.0 * Math.PI * 100 * i / Fsq);
+                quant[i] = Math.Round(raw[i] * 128.0) / 128.0;   // mid-tread 8-bit over [-1, 1]
+            }
+            double pSig = 0, pNoise = 0;
+            for (int i = 0; i < Nq; i++)
+            {
+                double n = quant[i] - raw[i];
+                pSig += raw[i] * raw[i];
+                pNoise += n * n;
+            }
+            double sqnr = 10.0 * Math.Log10(pSig / pNoise);
+            SelfTest.Check(Math.Abs(sqnr - (6.02 * 8 + 1.76)) < 1.5,
+                "the quantization law: a full-scale sine at 8 bits measures SQNR ~ 49.9 dB (6.02N+1.76 — the ADC line's number, ENOB = (SINAD-1.76)/6.02)",
+                "SQNR=" + sqnr.ToString("F2", CultureInfo.InvariantCulture) + " dB");
         }
+
     }
 
 

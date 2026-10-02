@@ -8114,7 +8114,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R261"],   # R261: the round id advances with the round
+        ["R262"],   # R262: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8942,17 +8942,17 @@ def check_r261_bench_followup():
     # (1) the comb
     fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
-        ["const int pitch = 24;", "double combRate = pitch / f0;"],
-        "the harmonic comb: the thin-spike drawing (3 samples at the level on a 24-sample pitch)")
+        ["const int pitch = 32;", "double combRate = pitch / f0;"],
+        "the harmonic comb: the thin-spike drawing (R262: ONE sample at the level — the pure MATLAB-style needle)")
 
     # (2) the robust ride
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["private double _liveMaskFs;",
          "private bool _liveMaskWaitAnnounced;",
          "_liveMaskFs = ScopeTapHub.Current.SampleRateHz;",
-         "if (maskN != SelectedBlock())",
+         "if (SelectedBlock() != _liveMaskComboAtApply)",   # R262: the combo must have MOVED (the warm-up mask no longer retires)
          "if (maskN > 0 && FftEngine.IsPowerOfTwo(maskN)) wanted = maskN;",
-         "if (samples.Length != maskN)",
+         "if (_liveBlock.Length < rideN)",   # R262: the ride's own N, never shrunk by SelectBlock
          "The live mask is holding — waiting for the stream to fill its",
          "the ride started MID-FLIGHT",
          "if (hint.Length > 0)",
@@ -9007,6 +9007,109 @@ def check_r261_bench_followup():
     return problems
 
 
+def check_r262_scope_fft_stft():
+    """R262 (his mixed bench round):
+    (1) THE MARKER ACCUMULATION BUG — SetPointMarkers is ADDITIVE by
+        contract and RenderSpectrumPointMarkers runs on EVERY live frame:
+        chips stacked per frame (his «عملکردشون خراب شده»). One ClearMarkers
+        per render.
+    (2) THE OVERVIEW TOGGLE — his FPS report on the capture-overview mini
+        chart («داره هزینه رندر ایجاد می‌کنه … در رولینگ FPS می‌گیره»): a
+        checkbox that hides the strip AND stops the 250 ms timer.
+    (3) THE MASK RIDE'S WARM-UP FIX (the second «یک لحظه میاد و می‌ره»):
+        the ride's grid is the MASK's N (never shrunk by SelectBlock); the
+        combo retires the ride only when the USER MOVES it (the value at
+        Apply is recorded).
+    (4) THE TRUE NEEDLE (his «یه خط روی همون فرکانس عمود بشه، مثل متلب»):
+        ONE sample at the level — a pure triangular spike, no flat top.
+    (5) THE STFT CLOSING BATTERY (+4 console tests: the window law over
+        every family, the leakage law, the time law, remove-DC) and THE
+        QUANTIZATION LAW (+1) under the ADC resolution direction.
+    (6) THE ADC RESOLUTION — the scope's combo threads into the run
+        header; the FFT panel states the ADC line (6.02N+1.76) and the
+        THD+N preset's ENOB."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    fft_cs = os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_xaml = os.path.join(app, "Views", "FftAnalyzerWindow.xaml")
+    scope_cs = os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")
+    scope_xaml = os.path.join(app, "Views", "OscilloscopeWindow.xaml")
+    hub_cs = os.path.join(app, "Services", "ScopeTapHub.cs")
+    spec_cs = os.path.join(app, "Views", "SpectrogramWindow.xaml.cs")
+    chart_cs = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
+    tests = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["SpectrumChart.ClearMarkers();",
+         "private int _liveMaskComboAtApply;",
+         "_liveMaskComboAtApply = SelectedBlock();",
+         "if (_liveBlock.Length < rideN)",
+         "Array.Copy(_liveBlock, _liveBlock.Length - rideN, _liveMaskBlock, 0, rideN);",
+         "ys[base0 + j] = (j == half) ? levels[s] : yMin;",
+         "ScopeTapHub.Current.ResolutionBits",
+         "((r.SinadDb - 1.76) / 6.02)"],
+        "the marker clear, the ride's own N, the single-sample needle, the ADC line + ENOB")
+
+    scope_code = read_text(scope_cs).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["private int AdcResolutionBits()",
+         "ScopeTapHub.SetResolution(bits);",
+         "private void OnOverviewToggled(object sender, RoutedEventArgs e)",
+         "ScopeChart.IsOverviewVisible = OverviewCheck.IsChecked == true;",
+         'config["adc.resolution"]',
+         'config["chart.overview"]'],
+        "the ADC combo + the overview toggle (wired + persisted)")
+    if scope_code.count("AdcResolutionBits());") != 2:
+        problems.append("BOTH run starts must carry the ADC resolution into the header - found %d"
+                        % scope_code.count("AdcResolutionBits());"))
+
+    scopex = read_text(scope_xaml).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml", scopex,
+        ['x:Name="AdcResolutionCombo"', 'SelectionChanged="OnAdcResolutionChanged"',
+         'x:Name="OverviewCheck"', 'Checked="OnOverviewToggled"'],
+        "the ADC resolution combo + the overview checkbox")
+
+    hub = read_text(hub_cs).decode("utf-8-sig", errors="replace")
+    pins("ScopeTapHub.cs", hub,
+        ["public readonly int ResolutionBits;",
+         "public static void SetResolution(int resolutionBits)"],
+        "the header's resolution field + the mid-run swap")
+
+    spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml.cs", spec_code,
+        ["HoldViewForMarkerDrag();", "private void HoldViewForMarkerDrag()"],
+        "the marker-drag manual law (the marker can be grabbed while live)")
+
+    chart = read_text(chart_cs).decode("utf-8-sig", errors="replace")
+    pins("SimpleLineChart.xaml.cs", chart,
+        ["_overviewTimer.Stop();", "_overviewDirty = false;   // no repaint debt while hidden"],
+        "the overview toggle stops the timer (a hidden strip costs nothing)")
+
+    fftx = read_text(fft_xaml).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fftx,
+        ["SIDELOBE KNOB", "MEMORY KNOB", "the Gaussian window's WIDTH"],
+        "the alpha/beta/sigma explanations (his «معنای این آلفا و بتا رو نمی‌دونم»)")
+
+    t = read_text(tests).decode("utf-8-sig", errors="replace")
+    for label in ("the STFT window law: EVERY window family reads the calibrated tone in every frame",
+                  "the STFT leakage law: the off-bin tone's skirt under Hann is >= 12 dB below Rect",
+                  "the STFT time law: a one-window burst lights exactly the overlapping frames",
+                  "the STFT remove-DC law: off -> bin 0 reads the 0.5 V offset",
+                  "the quantization law: a full-scale sine at 8 bits measures SQNR ~ 49.9 dB"):
+        if label not in t:
+            problems.append("SelfTestCases lost the R262 test '%s'" % label)
+    return problems
+
+
+CHECKS.extend([
+    ("R262 the mixed bench round (the marker accumulation fix + the overview toggle + the ride's warm-up fix + the true needle + the STFT closing battery + the ADC resolution)", check_r262_scope_fft_stft),
+])
 CHECKS.extend([
     ("R261 the bench follow-up (the harmonic comb + the robust mask ride + the STFT view law + the math volt sliders + the zoom data law)", check_r261_bench_followup),
 ])

@@ -1298,7 +1298,12 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Fit was requested — live windows resume following their data.</summary>
         public event EventHandler ViewFit;
 
-        /// <summary>Show the capture overview strip (default: on).</summary>
+        /// <summary>Show the capture overview strip (default: on). R262
+        /// (ENF's FPS report: «اون مینی چارت پایینش داره هزینه رندر ایجاد
+        /// می‌کنه … FPS می‌گیره»): turning it OFF also STOPS the 250 ms
+        /// overview timer — a hidden strip must cost NOTHING (the envelope
+        /// rebuild over a deep rolling buffer was real per-tick render
+        /// work).</summary>
         public bool IsOverviewVisible
         {
             get { return _overviewVisible; }
@@ -1308,7 +1313,16 @@ namespace Enf.OcsFFT.Charting.Views
                 if (OverviewHost != null)
                 {
                     OverviewHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-                    if (value) RedrawOverview();
+                    if (value)
+                    {
+                        if (IsLoaded) _overviewTimer.Start();
+                        RedrawOverview();
+                    }
+                    else
+                    {
+                        _overviewTimer.Stop();
+                        _overviewDirty = false;   // no repaint debt while hidden
+                    }
                 }
             }
         }

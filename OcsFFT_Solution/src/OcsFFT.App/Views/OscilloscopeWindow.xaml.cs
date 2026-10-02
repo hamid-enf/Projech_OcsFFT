@@ -1427,6 +1427,36 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R262: the ADC resolution combo (6..16 bit, his board's
+        /// range) — announced to the analyzers through the run header.</summary>
+        private int AdcResolutionBits()
+        {
+            int[] bits = { 6, 8, 10, 12, 14, 16 };
+            int index = AdcResolutionCombo == null ? 3 : AdcResolutionCombo.SelectedIndex;
+            return (index >= 0 && index < bits.Length) ? bits[index] : 12;
+        }
+
+        private void OnAdcResolutionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (AdcResolutionCombo == null || DisplayHint == null) return;   // during InitializeComponent
+            int bits = AdcResolutionBits();
+            ScopeTapHub.SetResolution(bits);   // the header swaps atomically — the analyzers read it on their next frame
+            double sqnr = 6.02 * bits + 1.76;
+            DisplayHint.Text = "ADC resolution " + bits.ToString(CultureInfo.InvariantCulture)
+                + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
+                + " dB (6.02N+1.76). The FFT panel's ADC line and the THD+N preset's ENOB follow it; the frequency math itself is resolution-independent (stated, not faked)."
+                + (_running ? "" : " The next run's device configuration carries it.");
+        }
+
+        /// <summary>R262 (the FPS ask): the capture-overview strip's toggle —
+        /// off hides the strip AND stops its 250 ms repaint timer (zero
+        /// cost while hidden).</summary>
+        private void OnOverviewToggled(object sender, RoutedEventArgs e)
+        {
+            if (OverviewCheck == null || ScopeChart == null) return;   // during InitializeComponent
+            ScopeChart.IsOverviewVisible = OverviewCheck.IsChecked == true;
+        }
+
         private void OnZoomToggle(object sender, RoutedEventArgs e)
         {
             _zoomOn = !_zoomOn;
@@ -1762,7 +1792,7 @@ namespace Enf.OcsFFT.App.Views
             // (FFT/STFT) read the stream from the first sample; the header
             // carries the rate and the regime (rolling = the coupled,
             // channel-processed acquired stream).
-            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "rolling");
+            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "rolling", AdcResolutionBits());
             // R251p: the per-channel pull meters start with the run — the
             // first census line's deltas are the run's own, not the
             // previous run's tail.
@@ -2031,7 +2061,7 @@ namespace Enf.OcsFFT.App.Views
             _captureCount = 0;
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
-            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered");
+            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits());
             _censusCaptureBase = 0;   // R255-a: the trigger census re-baselines with the run
             _censusDropBase = -1;     // R255-a: the drop meter re-baselines too (the census now runs in trigger mode)
             // R256: the census instruments start with the run — before, the
@@ -2857,6 +2887,8 @@ namespace Enf.OcsFFT.App.Views
             config["segmented"] = SegmentedCheck.IsChecked == true;
             config["segment.count"] = _segmentCount;
             config["math.formula"] = MathFormulaBox.Text == null ? "" : MathFormulaBox.Text;
+            config["adc.resolution"] = AdcResolutionBits();   // R262: the ADC resolution persists
+            config["chart.overview"] = OverviewCheck != null && OverviewCheck.IsChecked == true;   // R262: the overview strip's toggle persists
             config["math.vdiv"] = (int)Math.Round(MathVdiv.Value);   // R261: the math trace's own scale persists
             config["math.pos"] = MathPosition.Value;
             config["math.active"] = _mathFormula != null;
@@ -3008,6 +3040,15 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("math.formula"))
             {
                 MathFormulaBox.Text = CfgString(config, "math.formula", "CH1 + CH2");
+                // R262: the ADC resolution + the overview toggle come back with the session
+                int[] resBits = { 6, 8, 10, 12, 14, 16 };
+                int resIndex = Array.IndexOf(resBits, (int)CfgDouble(config, "adc.resolution", 12));
+                AdcResolutionCombo.SelectedIndex = resIndex >= 0 ? resIndex : 3;
+                if (config.ContainsKey("chart.overview"))
+                {
+                    OverviewCheck.IsChecked = CfgBool(config, "chart.overview", true);
+                }
+                ScopeChart.IsOverviewVisible = OverviewCheck.IsChecked == true;
                 if (config.ContainsKey("math.vdiv")) MathVdiv.Value = CfgDouble(config, "math.vdiv", 8);
                 if (config.ContainsKey("math.pos")) MathPosition.Value = CfgDouble(config, "math.pos", 0);
             }

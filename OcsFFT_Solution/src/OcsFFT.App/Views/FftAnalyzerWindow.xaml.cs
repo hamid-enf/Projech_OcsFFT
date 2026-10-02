@@ -80,6 +80,16 @@ namespace Enf.OcsFFT.App.Views
         // not look dead while it waits).
         private double _liveMaskFs;
         private bool _liveMaskWaitAnnounced;
+        // R262 (the second «یک لحظه میاد و می‌ره»): the block-combo value
+        // WHEN the mask was applied. The R261 retire condition compared the
+        // mask's N against the CURRENT combo — but in a warming stream the
+        // mask is often applied on a HALVED block (the editor's N < the
+        // combo's N), so the very next tick retired it. The ride's grid is
+        // the MASK's N (the pull is pinned to it); the combo retires the
+        // ride only when the USER MOVES it (the value changes from what it
+        // was at Apply).
+        private int _liveMaskComboAtApply;
+        private double[] _liveMaskBlock;
         private string _liveMaskSummary;
         private double[] _liveMaskRegionStarts;
         private double[] _liveMaskRegionEnds;
@@ -439,9 +449,8 @@ namespace Enf.OcsFFT.App.Views
             // the mask's block instead (see RunAnalysis).
             if (_liveMaskGain != null)
             {
-                int maskN = 2 * (_liveMaskGain.Length - 1);
                 double runFs = ScopeTapHub.Current.SampleRateHz;
-                if (maskN != SelectedBlock())
+                if (SelectedBlock() != _liveMaskComboAtApply)
                 {
                     _liveMaskGain = null;
                     _liveMaskWaitAnnounced = false;
@@ -594,27 +603,36 @@ namespace Enf.OcsFFT.App.Views
                 // R257: the live tap — the newest block off the scope's
                 // stream, at the run's OWN rate (the header never lies).
                 fs = ScopeTapHub.Current.SampleRateHz;
-                samples = SelectBlock(_liveBlock);
-                // R261: while the mask rides, the analyzed block is PINNED
-                // to the mask's N. A short ring (warmup; a just-restarted
-                // run) WAITS — the old behavior analyzed a halved block
-                // whose spectrum length no longer matched the gain array,
-                // and the ride retired a fraction of a second after Apply:
-                // exactly the «یه لحظه اتفاق می‌افته و بعدش می‌ره» report.
-                if (_liveMaskGain != null)
+                // R261/R262: while the mask rides, the analyzed block IS the
+                // mask's N — taken as the NEWEST maskN samples of the block,
+                // never shrunk by SelectBlock (a shrink changes the spectrum
+                // length and kills the ride — the «یه لحظه میاد و می‌ره»
+                // root). A short ring (warmup; a just-restarted run) WAITS
+                // — announced once; the last spectrum stays on screen.
+                int rideN = _liveMaskGain != null ? 2 * (_liveMaskGain.Length - 1) : 0;
+                if (rideN > 0)
                 {
-                    int maskN = 2 * (_liveMaskGain.Length - 1);
-                    if (samples.Length != maskN)
+                    if (_liveBlock.Length < rideN)
                     {
                         if (!_liveMaskWaitAnnounced)
                         {
                             _liveMaskWaitAnnounced = true;
                             HintText.Text = "The live mask is holding — waiting for the stream to fill its "
-                                + maskN.ToString("N0", CultureInfo.InvariantCulture) + "-sample block (the last spectrum stays on screen).";
+                                + rideN.ToString("N0", CultureInfo.InvariantCulture) + "-sample block (the last spectrum stays on screen).";
                         }
                         return;
                     }
+                    if (_liveMaskBlock == null || _liveMaskBlock.Length != rideN)
+                    {
+                        _liveMaskBlock = new double[rideN];
+                    }
+                    Array.Copy(_liveBlock, _liveBlock.Length - rideN, _liveMaskBlock, 0, rideN);
+                    samples = _liveMaskBlock;   // the newest maskN samples
                     _liveMaskWaitAnnounced = false;
+                }
+                else
+                {
+                    samples = SelectBlock(_liveBlock);
                 }
             }
             else
@@ -1053,7 +1071,7 @@ namespace Enf.OcsFFT.App.Views
                             ? Math.Max(SpectrumAnalyzer.DbFloor, 20.0 * Math.Log10(amp))
                             : SpectrumAnalyzer.DbFloor;
                     }
-                    const int pitch = 24;   // samples per f0 interval
+                    const int pitch = 32;   // samples per f0 interval
                     int half = pitch / 2;
                     var ys = new double[half + spikes * pitch];
                     for (int j = 0; j < half; j++) ys[j] = yMin;   // the lead-in [0, f0/2)
@@ -1062,9 +1080,12 @@ namespace Enf.OcsFFT.App.Views
                         int base0 = half + s * pitch;
                         for (int j = 0; j < pitch; j++)
                         {
-                            // the needle: 3 samples at the level, centred on
-                            // the harmonic's own frequency slot
-                            ys[base0 + j] = (j >= half - 1 && j <= half + 1) ? levels[s] : yMin;
+                            // R262 (his verdict on the 3-sample top — «آخرش
+                            // شکلمون مستطیلی مثل شکل موج مربعی»): ONE sample
+                            // at the level. The polyline makes a pure
+                            // triangular spike — the MATLAB stem's needle, a
+                            // pointing finger at the harmonic's frequency.
+                            ys[base0 + j] = (j == half) ? levels[s] : yMin;
                         }
                     }
                     double combRate = pitch / f0;   // samples per Hz
@@ -1476,8 +1497,9 @@ namespace Enf.OcsFFT.App.Views
                     PresetText.Text = "THD+N   " + r.ThdPlusNPercent.ToString("F4", CultureInfo.InvariantCulture)
                         + " % · " + FormatDb(r.ThdPlusNDb)
                         + " dB · SINAD " + FormatDb(r.SinadDb)
-                        + " dB · f0 " + FormatFreqHz(r.FundamentalHz)
-                        + " (every non-fundamental bin above DC is the noise+distortion)";
+                        + " dB · ENOB " + ((r.SinadDb - 1.76) / 6.02).ToString("F2", CultureInfo.InvariantCulture)
+                        + " bit · f0 " + FormatFreqHz(r.FundamentalHz)
+                        + " (every non-fundamental bin above DC is the noise+distortion; ENOB = (SINAD-1.76)/6.02)";
                 }
                 else if (sel == 4)
                 {
@@ -1948,6 +1970,17 @@ namespace Enf.OcsFFT.App.Views
               .Append("   (switching the window changes the leakage skirt and the floor — never the calibrated A1)").AppendLine();
             sb.Append("  floor     ").Append(r.NoiseFloorDb.ToString("F1", nl)).Append(" dB")
               .Append("   THD ").Append(r.ThdPercent.ToString("F3", nl)).Append(" %").AppendLine();
+            int adcBits = _lastSourceKind == "live"
+                ? ScopeTapHub.Current.ResolutionBits : 0;
+            if (adcBits > 0)
+            {
+                sb.AppendLine("— ADC —");
+                sb.Append("  resolution ").Append(adcBits.ToString(CultureInfo.InvariantCulture)).Append(" bit")
+                  .Append("   full-scale SQNR ").Append((6.02 * adcBits + 1.76).ToString("F1", nl)).Append(" dB")
+                  .Append("   ENOB ≤ ").Append(adcBits.ToString(CultureInfo.InvariantCulture)).Append(" bit")
+                  .Append("   (the quantization law 6.02N+1.76; the THD+N preset measures the real SINAD → ENOB)")
+                  .AppendLine();
+            }
             sb.AppendLine("— HARMONICS —");
             if (r.HarmonicAmplitudes == null || r.HarmonicAmplitudes.Length == 0)
             {
@@ -2018,6 +2051,14 @@ namespace Enf.OcsFFT.App.Views
         private void RenderSpectrumPointMarkers(SpectrumResult m)
         {
             if (m == null || m.Db == null || m.Db.Length == 0) return;
+            // R262 (the markers' «عملکردشون خراب شده» — ROOT): the chart's
+            // SetPointMarkers is ADDITIVE by contract ("call ClearMarkers
+            // first for a clean slate") and this render runs on EVERY live
+            // frame — each frame stacked 5 more peak chips (or 12 marker
+            // lines) on top of the old ones: labels piled on each other,
+            // the table unreadable, and a slow annotation leak. One clear
+            // per render: the markers show THIS frame, nothing else.
+            SpectrumChart.ClearMarkers();
             if (_markers.Count > 0)
             {
                 SpectrumMarker reference = null;
@@ -2486,6 +2527,7 @@ namespace Enf.OcsFFT.App.Views
                 // changed meaning).
                 _liveMaskGain = (double[])mask.Clone();
                 _liveMaskFs = ScopeTapHub.Current.SampleRateHz;   // R261: the ride's grid
+                _liveMaskComboAtApply = SelectedBlock();   // R262: the combo at Apply (the retire law)
                 _liveMaskWaitAnnounced = false;
                 _liveMaskSummary = _lastMaskSummary;
                 _liveMaskRegionStarts = _maskRegionStarts == null ? null : (double[])_maskRegionStarts.Clone();

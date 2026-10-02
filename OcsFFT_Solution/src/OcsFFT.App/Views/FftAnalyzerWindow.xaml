@@ -152,9 +152,9 @@
                            Foreground="{DynamicResource Brush.TextDim}" />
                 <StackPanel Orientation="Horizontal">
                     <TextBox x:Name="KaiserBetaBox" Width="52" Text="8.6"
-                             ToolTip="The Kaiser window's beta (sidelobe control, FFTA's common range 5..14). Applies when the Kaiser window chip is selected." />
+                             ToolTip="β (beta) = the Kaiser window's SIDELOBE KNOB. Higher β = leakage skirts drop further (interference between far tones shrinks) but the peak gets WIDER (two close tones blur together). Lower β = sharp peaks, louder skirts. FFTA's usual range 5..14: β≈8.6 is a balanced middle (about -60 dB skirts). The calibrated amplitude NEVER changes with β — only the skirt/width trade-off." />
                     <TextBox x:Name="GaussianSigmaBox" Width="52" Margin="6,0,0,0" Text="0.5"
-                             ToolTip="The Gaussian window's sigma, in units of the half-window (FFTA's typical range 0.3..0.5). Applies when the Gaussian window chip is selected." />
+                             ToolTip="σ (sigma) = the Gaussian window's WIDTH, in units of the half-window. Small σ = a narrow bell (sharp peaks, more leakage); large σ = a wide bell (low leakage, wider peaks). Typical 0.3..0.5. Like β, it trades peak sharpness against skirt suppression — the calibrated amplitude stays exact." />
                 </StackPanel>
                 <TextBlock Text="Peak interpolation:" Margin="0,6,0,2"
                            Foreground="{DynamicResource Brush.TextDim}" />
@@ -222,7 +222,7 @@
                     <TextBlock Text="α (exp):" VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <TextBox x:Name="ExpAlphaBox" Width="44" Margin="6,0,0,0" Text="0.25"
-                             ToolTip="The exponential hold's alpha (FFTA's AVERAGING_EXPONENTIAL): the new block's weight, 0..1." />
+                             ToolTip="α (alpha) = the exponential average's MEMORY KNOB, 0..1 — the weight of each NEW frame. α close to 0 (e.g. 0.05): long memory, the trace is the smoothed average over many frames (a noisy floor settles down, slow changes lag). α close to 1: almost no memory, the trace follows each frame (live but noisy). A good bench law: α = 2/(N+1) averages over about N frames." />
                 </StackPanel>
                 <TextBlock x:Name="MarkerReadout" Margin="0,8,0,0" FontSize="11"
                            FontFamily="Consolas" TextWrapping="Wrap"

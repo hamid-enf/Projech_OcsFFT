@@ -157,8 +157,8 @@ namespace Enf.OcsFFT.App.Views
 
             // Stage 5.7: draggable-marker readouts (the markers themselves are
             // added per render / live start when the checkbox is on).
-            SpectrogramChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); UpdateSlice(); };
-            SpectrogramChart.FreqMarkerMoved += delegate { UpdateMarkerReadout(); UpdateSlice(); };
+            SpectrogramChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag(); };
+            SpectrogramChart.FreqMarkerMoved += delegate { UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag(); };
             // R81: zoom-linked axes — when the heatmap's view changes, the
             // slice's frequency axis follows it.
             SpectrogramChart.ViewChanged += OnHeatmapViewChanged;
@@ -709,6 +709,19 @@ namespace Enf.OcsFFT.App.Views
             _colormapIndex = index;
             HighlightColormapChips();
             SpectrogramChart.SetColormap(ColormapStops[index]);
+        }
+
+        /// <summary>R262 (his marker report: «مارکرش روی شکل حرکت می‌کنه …
+        /// نمی‌تونم مارکر رو جابه‌جا کنم مگر اینکه استاپش بکنم»): the moment
+        /// he GRABS a marker, the view goes MANUAL — the auto axis pinning
+        /// stops, so the waterfall scrolls under a still axis and the
+        /// marker stays put under his pointer. Dragging beats the scroll;
+        /// Fit hands the axes back.</summary>
+        private void HoldViewForMarkerDrag()
+        {
+            if (!_liveRunning || _viewManual) return;
+            _viewManual = true;
+            HintText.Text = "Waterfall view: MANUAL — your zoom is held, drag the markers freely (Fit hands the axes back).";
         }
 
         private void OnHeatmapViewChanged(object sender, EventArgs e)

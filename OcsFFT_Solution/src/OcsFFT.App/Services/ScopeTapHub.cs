@@ -133,15 +133,23 @@ namespace Enf.OcsFFT.App.Services
         public readonly double SampleRateHz;
         public readonly string Mode;      // "rolling" | "triggered"
         public readonly bool Running;
+        /// <summary>R262 (ENF's ADC direction: «یواش‌یواش باید بریم سراغ
+        /// کانفیگوریشن ADC … resolutionش رو تعیین بکنیم»): the run's ADC
+        /// resolution in bits (6..16 on his board; 0 = unknown/unset). The
+        /// analyzers read it for the ADC-aware numbers (the quantization
+        /// floor, ENOB). The frequency math itself is resolution-independent
+        /// — honestly stated, never silently faked.</summary>
+        public readonly int ResolutionBits;
 
         internal ScopeTapRunHeader(long runId, int channels, double sampleRateHz,
-            string mode, bool running)
+            string mode, bool running, int resolutionBits)
         {
             RunId = runId;
             Channels = channels;
             SampleRateHz = sampleRateHz;
             Mode = mode ?? "";
             Running = running;
+            ResolutionBits = resolutionBits;
         }
     }
 
@@ -196,7 +204,7 @@ namespace Enf.OcsFFT.App.Services
         }
 
         private static ScopeTapRunHeader _header =
-            new ScopeTapRunHeader(0, 0, 0.0, "", false);
+            new ScopeTapRunHeader(0, 0, 0.0, "", false, 0);
 
         /// <summary>The current run's header (an atomic reference read —
         /// old run or new run, never a torn pair).</summary>
@@ -210,14 +218,26 @@ namespace Enf.OcsFFT.App.Services
         /// <summary>The scope calls this when a run starts (rolling or
         /// triggered alike). Clears the rings — a new run is a new signal;
         /// stale history must never leak into a new analysis.</summary>
-        public static void RunStarted(int channels, double sampleRateHz, string mode)
+        public static void RunStarted(int channels, double sampleRateHz, string mode,
+            int resolutionBits)
         {
             if (channels < 0) throw new ArgumentOutOfRangeException("channels");
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear();
             long id = Interlocked.Increment(ref _runId);
             Volatile.Write(ref _header,
-                new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true));
+                new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits));
+        }
+
+        /// <summary>R262: the ADC resolution changed mid-run (the scope's
+        /// combo) — the header swaps atomically, the same run's rings and
+        /// cursor stay put; the next analysis reads the new value.</summary>
+        public static void SetResolution(int resolutionBits)
+        {
+            ScopeTapRunHeader now = Volatile.Read(ref _header);
+            Volatile.Write(ref _header,
+                new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
+                    now.Mode, now.Running, resolutionBits));
         }
 
         /// <summary>The scope calls this when the run stops. The rings KEEP
@@ -228,7 +248,7 @@ namespace Enf.OcsFFT.App.Services
             ScopeTapRunHeader now = Volatile.Read(ref _header);
             Volatile.Write(ref _header,
                 new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, false));
+                    now.Mode, false, now.ResolutionBits));
         }
 
         /// <summary>Feed one channel's acquired chunk (the scope calls this
