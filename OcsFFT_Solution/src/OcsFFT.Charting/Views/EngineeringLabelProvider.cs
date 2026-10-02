@@ -50,11 +50,24 @@ namespace Enf.OcsFFT.Charting.Views
     public sealed class EngineeringLabelProvider : NumericLabelProvider
     {
         private readonly AxisTickStyle _style;
+        private readonly string _unit;
 
         /// <summary>Build the provider for one axis's tick style.</summary>
         public EngineeringLabelProvider(AxisTickStyle style)
+            : this(style, "")
+        {
+        }
+
+        /// <summary>R270 (his units verdict: «توی حالت Rolling محور X واحد
+        /// نداره … اون خونه‌هاش واحد داشته باشه»): the provider may carry
+        /// the axis's UNIT — every SI tick then reads "2 ms", "5 kHz"
+        /// instead of the bare "2 m" (the unit living only in the title,
+        /// far from the cell being measured). Empty string = the classic
+        /// behaviour (Plain axes never append a unit).</summary>
+        public EngineeringLabelProvider(AxisTickStyle style, string unit)
         {
             _style = style;
+            _unit = unit == null ? "" : unit;
         }
 
         public override string FormatLabel(IComparable dataValue)
@@ -75,7 +88,12 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 v = Math.Pow(10.0, v);
             }
-            return EngineeringFormat.Tick(v, _style == AxisTickStyle.Si);
+            string tick = EngineeringFormat.Tick(v, _style == AxisTickStyle.Si);
+            if (_style == AxisTickStyle.Plain || _unit.Length == 0)
+            {
+                return tick;   // dB/degrees/samples, or no unit known
+            }
+            return tick == "0" ? "0 " + _unit : tick + _unit;
         }
     }
 }

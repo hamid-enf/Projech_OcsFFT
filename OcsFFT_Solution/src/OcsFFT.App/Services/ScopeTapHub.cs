@@ -79,6 +79,18 @@ namespace Enf.OcsFFT.App.Services
 
         /// <summary>Feed one acquired chunk (a memcpy under the lock; the
         /// scope calls this only when a tap is held).</summary>
+        private int _lastChunkLength;   // R270: the newest feed's length (the triggered WINDOW size)
+
+        /// <summary>R270: the newest chunk's length — in triggered mode
+        /// the scope feeds one WINDOW per capture, so this is the window
+        /// size. The FFT analyzer uses it to analyse ONE window instead
+        /// of stitching across capture boundaries (a stitched spectrum
+        /// is a fabricated signal).</summary>
+        public int LastChunkLength
+        {
+            get { return Volatile.Read(ref _lastChunkLength); }
+        }
+
         public void CopyIn(double[] chunk)
         {
             if (chunk == null || chunk.Length == 0) return;
@@ -86,6 +98,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 _ring.AddRange(chunk);
                 _written += chunk.Length;
+                _lastChunkLength = chunk.Length;
             }
         }
 

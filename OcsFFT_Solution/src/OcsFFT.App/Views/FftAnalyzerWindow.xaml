@@ -192,12 +192,13 @@
                 </StackPanel>
                 <TextBlock Text="Peak interpolation:" Margin="0,6,0,2"
                            Foreground="{DynamicResource Brush.TextDim}" />
-                <ComboBox x:Name="InterpCombo" MinWidth="150" SelectedIndex="2"
-                          ToolTip="Sub-bin fundamental refinement (FFTA's estimators). Jacobsen/Quinn-2 assume the rectangular kernel — under a window they carry a small honest bias, still far better than the raw bin.">
+                <ComboBox x:Name="InterpCombo" MinWidth="160" SelectedIndex="4"
+                          ToolTip="Sub-bin fundamental refinement. DEFAULT (R270): Window-matched — the window's OWN main lobe fit to the measured bin ratio, exact for every cosine-sum window (his 50 Hz at bin 20.48 under Blackman read 48.8 with the classic estimators; the matched lobe reads 50.000). The FFTA classics (Jacobsen/Quinn-2) assume the rectangular kernel and carry a fraction-of-a-bin window bias.">
                     <ComboBoxItem Content="None (raw bin)" />
                     <ComboBoxItem Content="Parabolic (linear mag)" />
                     <ComboBoxItem Content="Jacobsen (complex)" />
                     <ComboBoxItem Content="Quinn-2 (complex)" />
+                    <ComboBoxItem Content="Window-matched (exact)" />
                 </ComboBox>
                 
                 <CheckBox x:Name="RemoveDcCheck" Content="Remove DC before analysis" VerticalAlignment="Center"

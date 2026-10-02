@@ -8119,7 +8119,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R269"],   # R269: the round id advances with the round
+        ["R270"],   # R270: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8378,9 +8378,9 @@ def check_r267_ergonomics_round():
         ["SpectrumChart.SetLineStroke(4, 0x00, 0xC8, 0xD8, 1.25, new double[] { 4.0, 3.0 });",
          "SpectrumChart.SetLineData(4, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);",
          "private void UpdateWaveformHeader()",
-         "the measured effective bits",
+         "ENOBst",   # R270: the sine-test ENOB keeps its line; the noise ENOB is the headline
          "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz)",   # R269: the cleaned copies (DC pocket + skirt zeroed)
-         "int qguard = Math.Min(16, Math.Max(4, qpeak / 4));"],
+         "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);"],   # R270: window-aware
         "the before overlay + the named header + the QUALITY block")
 
     fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
@@ -8496,7 +8496,7 @@ def check_r268_pair_single_round():
          "SpectrumChart.SetLineStroke(1, 0xFF, 0x3D, 0xA8, 1.0, null);",
          "SpectrumGroup.Header = _editor.IsModified",
          "private static string ShortWhy(Exception ex)",
-         "the nameplate ceiling",
+         "(noise; the nameplate says ",   # R270: the noise-ENOB headline
          "unknown — no live board run"],
         "the dashed before + the peak-cap restore + the live header + the always-ENOB")
     if "catch (ArgumentException)" in fft_code[fft_code.index("— QUALITY —") - 2000:fft_code.index("— QUALITY —") + 2600]:
@@ -8604,7 +8604,7 @@ def check_r269_units_trust_round():
          "WaveformChart.SetLineStroke(0, 0xFF, 0x7A, 0x00, 2.0, null);",
          "private void AnnounceLiveState()",
          "the ring holds ",
-         "int qguard = Math.Min(16, Math.Max(4, qpeak / 4));",
+         "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);",   # R270: window-aware
          "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz)",
          "DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz)",
          "the signal CARRIES a DC offset"],
@@ -8619,6 +8619,125 @@ def check_r269_units_trust_round():
     pins("OscilloscopeWindow.xaml", scope_xaml,
         ["The TRIGGER maps with it"],
         "the front-end tooltip names the trigger map")
+
+    return problems
+
+
+def check_r270_precision_round():
+    """R270 (his bench verdict — the measurement-trust round):
+    (1) THE WINDOW-MATCHED ESTIMATOR («نمی‌شه که توی یه معادله ساده فرکانس
+        دقیق در بیاد ولی توی FFT فرکانس دقیق در نیاد»): his 50 Hz at
+        bin 20.48 (10 kS/s, 4096, Blackman) read 48.8 — HALF A BIN of
+        window bias (the classic estimators assume the rectangular
+        kernel). The new WindowMatched estimator fits the window's OWN
+        main lobe (the cosine-sum coefficients) to the measured
+        neighbour-bin ratio — exact for every cosine-sum window, pinned
+        by three console laws (his exact bench case included).
+    (2) THE SI TICKS CARRY THE UNIT («توی حالت Rolling محور X واحد
+        نداره»): the provider renders "2 ms"/"5 kHz" — the unit parsed
+        from the axis title rides every tick, not just the far title.
+    (3) THE QUALITY v3 (his wandering/negative ENOB + «کلیه محاسبات FFT
+        رو باید چک کنی»): the R269 cleaning was window/position-blind —
+        a fixed 4-16-bin guard under Blackman's 6-bin skirt, and a fixed
+        3-bin DC pocket that ATE a tone sitting at bin ~2 (his 100 kS/s
+        case). The guard is now the WINDOW's own lobe (EnbwBins-based)
+        and the pocket never reaches the tone; the noise-only ENOB is
+        the headline (the ADC question's answer) and the sine-test ENOB
+        is labelled with the non-sine caveat (a PWM/square signal's
+        harmonics are SIGNAL — his 0.2-bit and negative readings).
+    (4) THE LOW-RATE PATH (his REOPENED demand: «از فرکانس 1 هرتز تا
+        n+1 دقت»): below the board's 3.7 kS/s floor the scope now
+        DECIMATES — the board at the floor, every D samples averaged
+        into one (the Hi-Res timebase law: real samples, an honest
+        effective rate, a free anti-alias filter). Rolling only;
+        triggered still refuses honestly (its pre/post grid is raw).
+    (5) THE TRIGGERED FFT ANALYSES ONE WINDOW (his own diagnosis:
+        «احتمالاً به خاطر اینه که نمونه‌هاش کمتر از 4096 از trigger در
+        هر بار»): the tap hub exposes the window size; the analyzer
+        caps the pull at ONE window and never stitches captures (a
+        stitched spectrum is a fabricated signal).
+    (6) THE HARMONICS RIDE THE INTERPOLATED f0 — the raw bin carried
+        its half-bin bias into every harmonic line."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    interp = read_text(os.path.join(core, "Fft", "PeakInterpolation.cs")).decode("utf-8-sig", errors="replace")
+    pins("PeakInterpolation.cs", interp,
+        ["WindowMatched",
+         "public static double EstimateDeltaWindowMatched(",
+         "private static double ProfileRatio(",
+         "private static double Lobe(double[] c, double s)",
+         "private static double Sinc(double x)"],
+        "the window-matched estimator")
+
+    analyzer = read_text(os.path.join(core, "Fft", "SpectrumAnalyzer.cs")).decode("utf-8-sig", errors="replace")
+    pins("SpectrumAnalyzer.cs", analyzer,
+        ["InterpolationMethod.WindowMatched",
+         "PeakInterpolation.EstimateDeltaWindowMatched(",
+         "result.Interpolation = used;"],
+        "the estimator's wiring (with the honest Jacobsen fallback)")
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    pins("SelfTestCases.cs", tests,
+        ["the window-matched frequency law: 50 Hz at bin 20.48",
+         "the window-matched law under Hann",
+         "the window-matched law on-bin"],
+        "the three precision laws")
+
+    label = read_text(os.path.join(charting, "Views", "EngineeringLabelProvider.cs")).decode("utf-8-sig", errors="replace")
+    pins("EngineeringLabelProvider.cs", label,
+        ["public EngineeringLabelProvider(AxisTickStyle style, string unit)",
+         'return tick == "0" ? "0 " + _unit : tick + _unit;'],
+        "the unit rides every SI tick")
+
+    chart = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("SimpleLineChart.xaml.cs", chart,
+        ["private static string UnitOfTitle(object title)"],
+        "the unit parsed from the axis title")
+
+    fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["case 4: return InterpolationMethod.WindowMatched;",
+         "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);",
+         "int qdcPocket = Math.Max(0, Math.Min(3, qpeak - qguard - 1));",
+         '"  ENOB    ").Append(enobNoise.ToString("F2", nl)).Append(" bit")',
+         "ENOBst",
+         "its harmonics",
+         "ScopeTapHub.Channels[_liveChannel].LastChunkLength",
+         "analyzing ONE window",
+         "double f0Hz = r.InterpolatedFundamentalHz > 0"],
+        "the QUALITY v3 + the window cap + the interpolated harmonics + the combo")
+
+    fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fft_xaml,
+        ['Content="Window-matched (exact)"'],
+        "the combo's new default")
+
+    hub = read_text(os.path.join(app, "Services", "ScopeTapHub.cs")).decode("utf-8-sig", errors="replace")
+    pins("ScopeTapHub.cs", hub,
+        ["public int LastChunkLength"],
+        "the window size on the hub")
+
+    scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["private bool TryBuildSources(out string error, bool forTriggered)",
+         "private static double[] AverageDecimate(",
+         "chunk = AverageDecimate(chunk, _decimFactor);",
+         "_activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;",
+         "TryBuildSources(out error, false)",
+         "TryBuildSources(out error, true)",
+         "Low-rate mode: the board runs at 3.7 kS/s and the scope decimates",
+         "Triggered mode needs the board's RAW grid"],
+        "the decimation path + the regime-aware gate")
+    if "Turn the DECADE stair up to 3.7 kS/s or beyond and Run" in scope_code:
+        problems.append("OscilloscopeWindow: the R269 blanket refusal must not return (rolling decimates now)")
 
     return problems
 
@@ -9814,6 +9933,7 @@ CHECKS.extend([
     ("R267 the ergonomics round (the wide dial + the left display deck + the position pair + the external scale/offset front end + both signals on the spectrum + the QUALITY block)", check_r267_ergonomics_round),
     ("R268 the pair/single round (Pos Y in divisions + the math X/Y pair + the Single on-screen guarantee + the cross-mode fresh slate + the first-check overview + the dashed before + the always-ENOB)", check_r268_pair_single_round),
     ("R269 the units/trust round (the raw math seed + the SI time axis + the opt-in cursors + the waveform weights + the live states + the cleaned QUALITY + the loud rate window + the rolling single + the trigger map)", check_r269_units_trust_round),
+    ("R270 the precision round (the window-matched estimator + the unit-bearing ticks + the QUALITY v3 + the low-rate decimation + the one-window triggered FFT)", check_r270_precision_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

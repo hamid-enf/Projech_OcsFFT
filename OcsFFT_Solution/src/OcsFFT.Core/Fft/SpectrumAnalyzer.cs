@@ -492,7 +492,7 @@ namespace Enf.OcsFFT.Core.Fft
                 }
             }
 
-            result.Interpolation = interpolation;
+            result.Interpolation = interpolation;   // R270: refined to the ACTUAL method below (WindowMatched may fall back)
             result.EnbwBins = WindowFunctions.EnbwBins(window, n, windowParams);
             result.HarmonicAmplitudes = new double[Math.Max(0, harmonicCount - 1)];
             if (peakBin > 0 && peak > 0)
@@ -503,8 +503,44 @@ namespace Enf.OcsFFT.Core.Fft
                 // R240: the sub-bin refinement (FFTA's estimators). The
                 // parabolic method also corrects the amplitude; the complex
                 // estimators refine the frequency only.
-                double delta = PeakInterpolation.EstimateDelta(
-                    re, im, result.Amplitudes, peakBin, interpolation, clampDelta);
+                // R270: the window-matched estimator — the window's OWN
+                // main lobe fit to the measured neighbour ratio (the
+                // classic estimators carry up to half a bin of window
+                // bias under Blackman; the parametric windows fall back
+                // to Jacobsen, stated in result.Interpolation).
+                double delta;
+                InterpolationMethod used = interpolation;
+                if (interpolation == InterpolationMethod.WindowMatched)
+                {
+                    double[] windowCoefficients = null;
+                    try
+                    {
+                        windowCoefficients = WindowFunctions.Coefficients(window);
+                    }
+                    catch (ArgumentException)
+                    {
+                        // Kaiser/Gaussian: no cosine coefficients — the
+                        // classic complex estimator takes over.
+                    }
+                    if (windowCoefficients != null)
+                    {
+                        delta = PeakInterpolation.EstimateDeltaWindowMatched(
+                            re, im, peakBin, windowCoefficients, clampDelta);
+                    }
+                    else
+                    {
+                        delta = PeakInterpolation.EstimateDelta(
+                            re, im, result.Amplitudes, peakBin,
+                            InterpolationMethod.Jacobsen, clampDelta);
+                        used = InterpolationMethod.Jacobsen;
+                    }
+                }
+                else
+                {
+                    delta = PeakInterpolation.EstimateDelta(
+                        re, im, result.Amplitudes, peakBin, interpolation, clampDelta);
+                }
+                result.Interpolation = used;
                 result.FundamentalDeltaBins = delta;
                 result.InterpolatedFundamentalHz = (peakBin + delta) * result.BinWidthHz;
                 if (interpolation == InterpolationMethod.Parabolic)

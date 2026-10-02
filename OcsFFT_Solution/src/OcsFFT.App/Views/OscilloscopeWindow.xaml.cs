@@ -265,6 +265,7 @@ namespace Enf.OcsFFT.App.Views
         private int _segmentCount = 8;
         private bool _singleShot;
         private bool _singleRollingPending;   // R269: the one-window rolling single
+        private int _decimFactor = 1;         // R270: the low-rate path's board-to-dial ratio
         private int _captureCount;
         private int _trigChannel;
         private double _trigLevel;
@@ -1893,13 +1894,24 @@ namespace Enf.OcsFFT.App.Views
         private void StartRolling()
         {
             string error;
-            if (!TryBuildSources(out error))
+            if (!TryBuildSources(out error, false))
             {
                 ConfigHint.Text = error;
                 return;
             }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
+            // R270: the low-rate announcement — the effective rate is the
+            // contract (the dial asked, the board delivers the floor, the
+            // scope averages the difference).
+            if (_decimFactor > 1)
+            {
+                ConfigHint.Text = "Low-rate mode: the board runs at 3.7 kS/s and the scope decimates ×"
+                    + _decimFactor.ToString(CultureInfo.InvariantCulture)
+                    + " (averaged) to " + FormatRate(_activeSampleRate) + "S/s effective — real samples, the Hi-Res law. "
+                    + "The FFT's resolution: bin = rate/N ("
+                    + KnobFormat.Engineering(_activeSampleRate / 4096.0, "Hz") + " at a 4096 block).";
+            }
             // R255-b: the pending queues and their absolute anchors are
             // PER-RUN — the chart's BeginStream re-zeros its stream positions
             // for the new run, and the math anchor shares that origin (a
@@ -2185,7 +2197,7 @@ namespace Enf.OcsFFT.App.Views
         private void StartTriggered(bool single)
         {
             string error;
-            if (!TryBuildSources(out error))
+            if (!TryBuildSources(out error, true))
             {
                 ConfigHint.Text = error;
                 return;
@@ -2229,6 +2241,7 @@ namespace Enf.OcsFFT.App.Views
             _singleShot = single;
             _stopTriggered = false;
             _captureCount = 0;
+            _decimFactor = 1;   // R270: the triggered grid is always the raw one (the gate enforced it)
             // R268 (his cross-mode verdict: «بار اول رولینگ عالی بود … مود رو
             // دادم روی تریگر، تریگر خیلی سنگین شد … بستم و باز کردم توی
             // مود تریگر عالی شد»): THE FRESH-SLATE LAW. A rolling run leaves
@@ -3431,7 +3444,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private bool TryBuildSources(out string error)
+        private bool TryBuildSources(out string error, bool forTriggered)
         {
             error = null;
             StopRunDevice();   // R115: a rebuild closes the previous run's device
@@ -3447,21 +3460,37 @@ namespace Enf.OcsFFT.App.Views
             }
             _enabledCount = 0;
             double fs = SelectedSampleRate();
-            // R269 (his low-rate verdict: «روی 1 کیلو run نمی‌شه، 2 کیلو
-            // نه، 3 کیلو نه، 4 کیلو شد» — ROOT + the loud refusal): the
-            // scope is a REAL-BOARD instrument (R253-c) and the board's
-            // honest window is 3.7 kS/s .. 2.0 MS/s — 1k/2k/3k were always
-            // below its floor. The refusal now happens HERE, before any
-            // wire traffic, naming the window and the fix: low-frequency
-            // WORK does not need a low RATE (a 50 Hz signal at 4 kS/s
-            // keeps 80 samples per cycle; the FFT's frequency precision
-            // comes from the BLOCK — bin = fs/N).
-            if (fs < 3700.0 || fs > 2000000.0)
+            // R270 (his low-rate demand — REOPENED: «فرکانس‌های پایین که
+            // اجازه نمی‌ده sample rate بگیرم … من نیاز دارم از فرکانس 1
+            // هرتز تا n به علاوه 1 دقت داشته باشم»): the R269 refusal
+            // told the truth but took the tool away. The board's floor is
+            // hardware (3.7 kS/s), and a REAL-BOARD instrument never
+            // fabricates samples — but it can DECIMATE them: below the
+            // floor the board runs AT the floor and the scope averages
+            // every D samples into one (the classic Hi-Res timebase —
+            // real samples, an honest effective rate, and the averaging
+            // is a free anti-alias filter plus a sqrt(D) noise cut).
+            // TRIGGERED mode still refuses: its pre/post window counts
+            // live on the RAW grid and decimation would change their
+            // meaning mid-flight.
+            _decimFactor = 1;
+            if (fs < 3700.0)
+            {
+                if (forTriggered)
+                {
+                    error = "Triggered mode needs the board's RAW grid — the dial is at "
+                        + FormatRate(fs) + "S/s, below the board's 3.7 kS/s floor. "
+                        + "ROLLING mode decimates honestly instead (the board at 3.7 kS/s, averaged down to your rate) "
+                        + "— switch to Rolling for low-frequency work, or turn the DECADE stair up.";
+                    return false;
+                }
+                _decimFactor = (int)Math.Ceiling(3700.0 / fs);
+                fs = 3700.0;   // the BOARD's request; the effective rate is set below
+            }
+            else if (fs > 2000000.0)
             {
                 error = "The ENF board's honest sample-rate window is 3.7 kS/s .. 2.0 MS/s — the dial is at "
-                    + FormatRate(fs) + "S/s. Turn the DECADE stair up to 3.7 kS/s or beyond and Run. "
-                    + "Low-frequency work does NOT need a low rate: 50 Hz at 4 kS/s keeps 80 samples per cycle, "
-                    + "and the FFT's resolution comes from the block size (bin = fs/N), not from a slower clock.";
+                    + FormatRate(fs) + "S/s. Turn the DECADE stair down and Run.";
                 return false;
             }
 
@@ -3668,8 +3697,35 @@ namespace Enf.OcsFFT.App.Views
                 if (error != null) return false;
             }
 
-            _activeSampleRate = fs;
+            // R270: the EFFECTIVE rate — the display grid, the FFT, the
+            // measurements and the recorder all live at the dial's rate
+            // (the decimated samples), never the board's raw clock.
+            _activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;
             return true;
+        }
+
+        /// <summary>R270 (the low-rate path): average every D raw samples
+        /// into one effective sample — real samples, the Hi-Res timebase
+        /// law. Runs BEFORE the channel's front end (the pin sees the raw
+        /// grid; the display grid is the scope's own choice).</summary>
+        private static double[] AverageDecimate(double[] chunk, int factor)
+        {
+            if (factor <= 1 || chunk == null || chunk.Length < factor)
+            {
+                return chunk;
+            }
+            int outLen = chunk.Length / factor;
+            double[] result = new double[outLen];
+            for (int i = 0; i < outLen; i++)
+            {
+                double sum = 0;
+                for (int j = 0; j < factor; j++)
+                {
+                    sum += chunk[i * factor + j];
+                }
+                result[i] = sum / factor;
+            }
+            return result;
         }
 
         /// <summary>R251m (the stall wall): wrap every device tap of the
@@ -4633,6 +4689,14 @@ namespace Enf.OcsFFT.App.Views
         private double[] ProcessAcquiredChunk(int ch, double[] chunk)
         {
             int generated = chunk.Length;   // the source's real output (FPS honesty)
+            // R270: the low-rate path — the raw slice becomes the effective
+            // grid BEFORE the front end and every consumer (chart, math,
+            // tap hub, recorder, measurements: one grid, the dial's rate).
+            if (_decimFactor > 1)
+            {
+                chunk = AverageDecimate(chunk, _decimFactor);
+                if (chunk.Length == 0) return chunk;
+            }
             chunk = _chanCfg[ch].Process(chunk);
 
             // R232: THE ACQUISITION MODE (the researched canon). The

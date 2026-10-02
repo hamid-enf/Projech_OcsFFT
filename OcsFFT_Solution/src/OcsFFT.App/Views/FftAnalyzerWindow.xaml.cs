@@ -511,6 +511,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private string _liveStateKey = "";   // R269: the last announced live state (a state changes once)
+        private int _liveWindowAt;           // R270: the last announced triggered-window size
 
         /// <summary>R269: the live loop's honest state line — the scope
         /// stopped / the tapped channel is not in the run / waiting for
@@ -564,10 +565,33 @@ namespace Enf.OcsFFT.App.Views
             ScopeTapRunHeader header = ScopeTapHub.Current;
             if (!header.Running || header.Channels <= _liveChannel) return;
             int wanted = SelectedBlock();
-            // R261: while a mask rides, the block is the MASK's block — the
-            // ring is pulled at the mask's N so the analysis grid never
-            // drifts under the gain array (the combo change retires the
-            // ride in the tick; a short ring holds it in RunAnalysis).
+            // R270 (his trigger-mode verdict: «روی channel 1، روی trigger
+            // رفته پایین. احتمالاً به خاطر اینه که نمونه‌هاش کمتر از 4096
+            // از trigger در هر بار» — exactly right): triggered windows
+            // are DISJOINT captures — a block spanning several windows
+            // stitches a fabricated signal. The analyzer caps the pull at
+            // ONE window and says so.
+            if (ScopeTapHub.Current.Mode == "triggered")
+            {
+                int windowSamples = ScopeTapHub.Channels[_liveChannel].LastChunkLength;
+                if (windowSamples >= 16 && windowSamples < wanted)
+                {
+                    if (_liveWindowAt != windowSamples)
+                    {
+                        _liveWindowAt = windowSamples;
+                        HintText.Text = "The triggered window is " + windowSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples — analyzing ONE window (stitching captures would fake the spectrum). "
+                            + "Widen s/div or lower the block for the full N.";
+                    }
+                    wanted = windowSamples;
+                    if (_liveMaskGain != null
+                        && 2 * (_liveMaskGain.Length - 1) > windowSamples)
+                    {
+                        _liveMaskGain = null;
+                        HintText.Text = "The live mask retired — its block is longer than one triggered window, and the ride never stitches captures.";
+                    }
+                }
+            }
             if (_liveMaskGain != null)
             {
                 int maskN = 2 * (_liveMaskGain.Length - 1);
@@ -999,7 +1023,8 @@ namespace Enf.OcsFFT.App.Views
                 case 0: return InterpolationMethod.None;
                 case 1: return InterpolationMethod.Parabolic;
                 case 3: return InterpolationMethod.QuinnSecond;
-                default: return InterpolationMethod.Jacobsen;
+                case 4: return InterpolationMethod.WindowMatched;
+                default: return InterpolationMethod.WindowMatched;   // R270: the window's own lobe — the default
             }
         }
 
@@ -2321,8 +2346,8 @@ namespace Enf.OcsFFT.App.Views
                     qpeak = k;
                 }
             }
-            int qguard = Math.Min(16, Math.Max(4, qpeak / 4));   // the skirt, never reaching H2
-            int qdcPocket = Math.Min(3, qbins - 1);
+            int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);   // R270: the WINDOW's own lobe width (Blackman ~5, Hann ~4, Rect ~3) — the R269 fixed 4 was blind   // the skirt, never reaching H2
+            int qdcPocket = Math.Max(0, Math.Min(3, qpeak - qguard - 1));   // R270: never eats the tone (at 100 kS/s the tone sits at bin ~2 — the old fixed pocket zeroed it)
             for (int k = 0; k <= qdcPocket; k++)
             {
                 qre[k] = 0; qim[k] = 0;   // the DC pocket (window leakage of any offset)
@@ -2332,27 +2357,48 @@ namespace Enf.OcsFFT.App.Views
                 qre[k] = 0; qim[k] = 0;   // the fundamental's own skirt
             }
             bool qDcPresent = Math.Abs(r.DcOffset) > 0.02 * Math.Max(1e-12, r.TotalRms);
+            double snrDb = double.NaN;
             try
             {
                 // R267a batch 2: the result types are NAMESPACE siblings
                 // (using Enf.OcsFFT.Core.Fft), not nested in the preset
                 // classes — the file's own call-site pattern is the law.
                 SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz);
+                snrDb = snr.SnrDb;
                 sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl)).AppendLine();
             }
             catch (Exception ex)
             {
                 sb.Append("  SNR     ").Append(ShortWhy(ex)).AppendLine();
             }
+            // R270 (his «این 6 بیت نشونگر چی؟» + the wandering ENOB): the
+            // NOISE-ONLY ENOB is the number the ADC question asks — the
+            // harmonics of a PWM/square signal are SIGNAL, not noise, so
+            // the sine-test ENOB (from THD+N) reads ~0 bit on his board
+            // while the noise floor is honestly 10-bit clean.
+            if (!double.IsNaN(snrDb))
+            {
+                double enobNoise = (snrDb - 1.76) / 6.02;
+                sb.Append("  ENOB    ").Append(enobNoise.ToString("F2", nl)).Append(" bit")
+                  .Append("  (noise; the nameplate says ")
+                  .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) + " bit" : "unknown — no live board run")
+                  .Append(")").AppendLine();
+            }
             try
             {
                 ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz);
                 double enob = (sinad.SinadDb - 1.76) / 6.02;
-                sb.Append("  SINAD   ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
-                sb.Append("  ENOB    ").Append(enob.ToString("F2", nl)).Append(" bit")
-                  .Append("  (the measured effective bits; the nameplate says ")
-                  .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) + " bit" : "unknown — no live board run")
-                  .Append(")").AppendLine();
+                sb.Append("  THD+N  ").Append(sinad.ThdPlusNDb.ToString("F1", nl)).Append(" dB")
+                  .Append("  SINAD ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
+                bool nonSine = r.ThdPercent > 5.0;   // R270: the harmonics dominate — a PWM/square signal
+                sb.Append("  ENOBst  ").Append(enob.ToString("F2", nl)).Append(" bit (sine-test)")
+                  .Append(nonSine ? "  — needs a sine input:" : "").AppendLine();
+                if (nonSine)
+                {
+                    sb.Append("          this signal is NOT a sine (THD ").Append(r.ThdPercent.ToString("F1", nl))
+                      .Append(" %) — its harmonics").AppendLine();
+                    sb.Append("          are SIGNAL, not noise; read the noise ENOB above").AppendLine();
+                }
                 // R269: the measurement's assumptions, in plain words — the
                 // number is only trustworthy when you know what it ate.
                 sb.Append("          (DC + the tone's skirt excluded")
@@ -2361,18 +2407,8 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
-                sb.Append("  SINAD   ").Append(ShortWhy(ex)).AppendLine();
-                sb.Append("  ENOB    ");
-                if (adcBits > 0)
-                {
-                    sb.Append(adcBits.ToString(CultureInfo.InvariantCulture))
-                      .Append(" bit max (the nameplate ceiling; the measured value needs a clear fundamental above the floor)");
-                }
-                else
-                {
-                    sb.Append("(the measurement needs a clear fundamental above the noise floor)");
-                }
-                sb.AppendLine();
+                sb.Append("  THD+N  ").Append(ShortWhy(ex)).AppendLine();
+                sb.Append("  ENOBst  (sine-test; needs a clear fundamental above the floor)").AppendLine();
             }
             sb.AppendLine("— HARMONICS —");
             if (r.HarmonicAmplitudes == null || r.HarmonicAmplitudes.Length == 0)
@@ -2382,11 +2418,16 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 int shown = 0;
+                // R270: the harmonics ride the INTERPOLATED f0 (the raw
+                // bin carried up to half a bin of window bias into every
+                // harmonic line).
+                double f0Hz = r.InterpolatedFundamentalHz > 0
+                    ? r.InterpolatedFundamentalHz : r.FundamentalHz;
                 for (int h = 0; h < r.HarmonicAmplitudes.Length; h++)
                 {
                     double amp = r.HarmonicAmplitudes[h];
                     if (amp == 0) continue;
-                    double freq = r.FundamentalHz * (h + 2);
+                    double freq = f0Hz * (h + 2);
                     if (shown > 0 && shown % 2 == 0) sb.AppendLine();
                     if (shown % 2 == 0) sb.Append("  ");
                     sb.Append("H").Append((h + 2).ToString(CultureInfo.InvariantCulture))

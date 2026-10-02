@@ -2164,6 +2164,74 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(ps[0] - (0.5 * 10.0 * 200.0 - 330.0)) < 1e-9,
                 "the probe and the external scale commute (probe 10X × scale 200 on 0.5 V raw = 4670 V) — both are the attenuator family",
                 "ps[0]=" + ps[0].ToString("F3", CultureInfo.InvariantCulture));
+            // R270 (his precision verdict: «نمی‌شه که توی یه معادله ساده
+            // فرکانس دقیق در بیاد ولی توی FFT فرکانس دقیق در نیاد … کلیه
+            // محاسبات FFT رو باید چک کنی»): the WINDOW-MATCHED estimator's
+            // law — his exact bench case first. 50 Hz at 10 kS/s with a
+            // 4096 block lands on bin 20.48 (OFF-bin, Blackman): the
+            // classic estimators read 48.8 (half a bin of window bias);
+            // the window's own main lobe recovers 50.000.
+            {
+                int wn = 4096;
+                double wfs = 10000.0;
+                double[] wt = new double[wn];
+                for (int i = 0; i < wn; i++)
+                {
+                    wt[i] = Math.Sin(2.0 * Math.PI * 50.0 * i / wfs);   // bin 20.48, off-bin
+                }
+                double[] wwin = WindowFunctions.Generate(WindowKind.Blackman, wn, null);
+                for (int i = 0; i < wn; i++) wt[i] *= wwin[i];
+                double[] wre = new double[wn], wim = new double[wn];
+                FftEngine.RealForward(wt, wre, wim);
+                SpectrumResult wres = SpectrumAnalyzer.MeasureFromSpectrum(
+                    wre, wim, null, wfs, WindowKind.Blackman, 8,
+                    null, InterpolationMethod.WindowMatched, true);
+                SelfTest.Check(
+                    Math.Abs(wres.InterpolatedFundamentalHz - 50.0) < 0.05,
+                    "the window-matched frequency law: 50 Hz at bin 20.48 (off-bin, Blackman, fs 10 k, N 4096) reads "
+                    + wres.InterpolatedFundamentalHz.ToString("F3", CultureInfo.InvariantCulture)
+                    + " Hz (the classic estimators read 48.8 — half a bin of window bias; his bench number)",
+                    "f0=" + wres.InterpolatedFundamentalHz.ToString("F4", CultureInfo.InvariantCulture)
+                    + " delta=" + wres.FundamentalDeltaBins.ToString("F4", CultureInfo.InvariantCulture));
+
+                // the Hann case at another off-bin fraction (bin 617.25):
+                double whz = 1234.5;
+                for (int i = 0; i < wn; i++)
+                {
+                    wt[i] = Math.Sin(2.0 * Math.PI * whz * i / 8192.0);
+                }
+                wwin = WindowFunctions.Generate(WindowKind.Hann, wn, null);
+                for (int i = 0; i < wn; i++) wt[i] *= wwin[i];
+                FftEngine.RealForward(wt, wre, wim);
+                wres = SpectrumAnalyzer.MeasureFromSpectrum(
+                    wre, wim, null, 8192.0, WindowKind.Hann, 8,
+                    null, InterpolationMethod.WindowMatched, true);
+                SelfTest.Check(
+                    Math.Abs(wres.InterpolatedFundamentalHz - whz) < 0.05,
+                    "the window-matched law under Hann: a tone at bin 617.25 reads "
+                    + wres.InterpolatedFundamentalHz.ToString("F3", CultureInfo.InvariantCulture)
+                    + " Hz (true 1234.5)",
+                    "f0=" + wres.InterpolatedFundamentalHz.ToString("F4", CultureInfo.InvariantCulture));
+
+                // the on-bin case: EXACTLY the bin (delta 0, no bias to correct)
+                for (int i = 0; i < wn; i++)
+                {
+                    wt[i] = Math.Sin(2.0 * Math.PI * 1000.0 * i / 8192.0);   // bin 500.0
+                }
+                wwin = WindowFunctions.Generate(WindowKind.Blackman, wn, null);
+                for (int i = 0; i < wn; i++) wt[i] *= wwin[i];
+                FftEngine.RealForward(wt, wre, wim);
+                wres = SpectrumAnalyzer.MeasureFromSpectrum(
+                    wre, wim, null, 8192.0, WindowKind.Blackman, 8,
+                    null, InterpolationMethod.WindowMatched, true);
+                SelfTest.Check(
+                    Math.Abs(wres.InterpolatedFundamentalHz - 1000.0) < 0.01,
+                    "the window-matched law on-bin: bin 500.0 reads "
+                    + wres.InterpolatedFundamentalHz.ToString("F3", CultureInfo.InvariantCulture)
+                    + " Hz (delta 0 — the symmetric lobe ratios 1:1)",
+                    "f0=" + wres.InterpolatedFundamentalHz.ToString("F4", CultureInfo.InvariantCulture));
+            }
+
             // R269 (his trigger-under-a-divider ask): the INVERSE map — the
             // trigger level box speaks DISPLAYED volts but the comparator
             // sits on the raw pin; RawFromVolts bridges them.

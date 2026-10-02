@@ -3765,6 +3765,29 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.464 — 2026-10-02 — R270, the precision round: the window-matched estimator, the unit-bearing SI ticks, the QUALITY v3, the low-rate decimation, the one-window trigger FFT
+
+**His bench verdict (R269 on his machine):** rolling 10 kS/s, CH1 = 50 Hz reads **48.8 Hz** in the FFT (block 4096, Blackman, Remove DC on, Jacobsen); at 100 kS/s the ENOB reads **minus 1 bit**, SNR 39-40, C-THD negative dB, «ENOB کمتر از ۱۰ بیت»; CH2 = 1 kHz is exact (SNR 70-80, C-THD steady) — the chain is fine, the math was suspect; triggered mode wrecks the frequency (his own diagnosis, correct: every capture < 4096 samples); Apply Mask «بد نیست» ولی «مبهم»; the demands, explicit: «کلیه محاسبات FFT رو باید چک کنی از شروع تا پایان»، «از فرکانس 1 هرتز تا n+1 دقت لازم دارم»، «نمی‌شه که توی یه معادله ساده فرکانس دقیق در بیاد ولی توی FFT فرکانس دقیق در نیاد»; the rolling X axis carries no unit (R269 titled the axis only); Remove DC «هر بار یه جور».
+
+**(1) THE ROOT OF 48.8 — the window's half-bin bias:** 50 Hz at 10 kS/s/4096 sits at bin **20.48**; the classic estimators (Jacobsen, Quinn) model the RECTANGULAR kernel — under Blackman they carry ~half a bin of bias (20 × 2.441 = 48.8: his reading was the estimator, never the board). The new `InterpolationMethod.WindowMatched` (`PeakInterpolation.EstimateDeltaWindowMatched`) fits the window's OWN main lobe — the cosine-sum coefficients from `WindowFunctions.Coefficients(window)` — to the measured |X[k-1]|/|X[k+1]| ratio, bisection (60 iterations, clamped) on the lobe profile: exact for every cosine-sum window; the parametric ones (Kaiser/Gaussian) fall back to Jacobsen HONESTLY (`result.Interpolation = used`). DEFAULT — combo index 4, «Window-matched (exact)». Three console laws (the 3-law block sits before the R269 block, behind `MeasureFromSpectrum`): his exact bench case 50 Hz @ bin 20.48 under Blackman -> error < 0.05 Hz; Hann 1234.5 Hz @ bin 617.25 -> < 0.05 Hz; on-bin 1000 Hz -> < 0.01 Hz.
+
+**(2) THE HARMONICS RIDE THE INTERPOLATED f0** — the raw bin carried its half-bin bias into every harmonic line.
+
+**(3) THE SI TICKS CARRY THE UNIT:** `EngineeringLabelProvider` gains the `(AxisTickStyle, string unit)` ctor — the unit parsed from the axis title's parenthesis (max 8 chars, `SimpleLineChart.UnitOfTitle`) rides every tick («2 ms»/«5 kHz»; «0» -> «0 s»); Plain stays unit-free.
+
+**(4) THE QUALITY v3:** the R269 cleaning was window/position-blind — a fixed guard under Blackman's 6-bin skirt (his SNR 30-40 at 10 kS/s: the skirt + his signal's real 150/250 Hz harmonics inside the analyze band) and a fixed 3-bin DC pocket that ATE a tone at bin ~2 (his 100 kS/s minus-1 ENOB: the pocket ate the tone). Now the guard is the WINDOW's own lobe (`min(24, ceil(EnbwBins)+2)`) and the pocket (`clamp(0..3, peak-guard-1)`) can never reach the tone; the NOISE-ONLY ENOB is the headline («ENOB x.xx bit (noise; the nameplate says N bit)») — the ADC question's real answer — and ENOBst (sine-test, from THD+N) carries the non-sine caveat at THD > 5%: a PWM/square signal's harmonics are SIGNAL, not noise. His 0.2-bit and negative readings were the metric wearing the wrong input.
+
+**(5) THE LOW-RATE PATH (his reopened demand):** below the board's 3.7 kS/s floor the scope now DECIMATES instead of refusing — `TryBuildSources(forTriggered)`: the board runs at the floor, `AverageDecimate` folds every D = ceil(3700/fs) samples into one average, `_activeSampleRate = 3700/D` is the honest effective rate, announced with the bin law («Low-rate mode: the board runs at 3.7 kS/s and the scope decimates ×D … bin = rate/N», the bin in engineering units at a 4096 block). Rolling only; triggered still refuses honestly (its pre/post grid is raw). Above 2M unchanged.
+
+**(6) THE TRIGGERED FFT ANALYSES ONE WINDOW (his own diagnosis):** `ScopeTapHub.LastChunkLength` (volatile) exposes the capture's real window; `PullLiveSnapshot` caps the pull at ONE window with the hint «The triggered window is N samples — analyzing ONE window (stitching captures would fake the spectrum)», and a live mask gain longer than the window resets instead of smearing across stitched data.
+
+**One sandbox slip, self-caught:** the BuildInfo tag rewrite doubled the closing quote (`captures"";` — the replacement must end BEFORE the `";` the splice supplies); the single-line assert + static (4 FAIL) caught it before anything shipped.
+
+**Shipped:** static **139/139** (new check #139 `check_r270_precision_round`; three legacy pins evolved to the v3 laws), console expectation **2778/0** (+3), firmware untouched 88/88, BuildInfo R270, the R270 card (10 rows) + this entry.
+
+**Next session should**
+1. R271 — the IFFT/DSP QUALITY rework (his standing verdict), plus his open repros: the chart-offset repro, «Remove DC هر بار یه جور» (mitigated — needs a repro if it still shows), the 100k pull-rate / 200 ms questions, F9 if the FFT still feels slow.
+
 ## Session 3.463 — 2026-10-02 — R269a: the CS0841 hotfix — the inverse-map check landed before its own variable
 
 **His report:** CS0841 ×6 at SelfTestCases.cs:2137-2143 («Cannot use local variable 'hvChan' before it is declared») + the full cascade (CS0006 ×6, MC3074 ×20 — Core's DLL missing behind the broken build).

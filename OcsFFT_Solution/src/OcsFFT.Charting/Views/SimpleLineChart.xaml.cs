@@ -1007,8 +1007,24 @@ namespace Enf.OcsFFT.Charting.Views
             // Title; an exact-word doc check, not a grep prefix (R198a)
             if (xTitle != null) xa.AxisTitle = xTitle;
             if (yTitle != null) ya.AxisTitle = yTitle;
-            xa.LabelProvider = new EngineeringLabelProvider(xTicks);
-            ya.LabelProvider = new EngineeringLabelProvider(yTicks);
+            // R270: the SI ticks carry the axis's UNIT — parsed from the
+            // title's "(...)" ("Time (s)" -> "s"; "Frequency (Hz)" ->
+            // "Hz"): every gridline reads "2 ms"/"5 kHz", so cell-to-cell
+            // measuring never leaves the graticule.
+            xa.LabelProvider = new EngineeringLabelProvider(xTicks, UnitOfTitle(xa.AxisTitle));
+            ya.LabelProvider = new EngineeringLabelProvider(yTicks, UnitOfTitle(ya.AxisTitle));
+        }
+
+        /// <summary>R270: the unit inside a title's parentheses, if any —
+        /// "Time (s)" gives "s"; a title without parentheses gives "".</summary>
+        private static string UnitOfTitle(object title)
+        {
+            string text = title as string;
+            if (text == null) return "";
+            int open = text.IndexOf('(');
+            int close = text.IndexOf(')');
+            if (open < 0 || close <= open + 1 || close - open > 8) return "";
+            return text.Substring(open + 1, close - open - 1);
         }
 
         // R200: the scatter mode's original strokes (per line, cached
