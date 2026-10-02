@@ -8119,7 +8119,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R268"],   # R268: the round id advances with the round
+        ["R269"],   # R269: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8379,7 +8379,8 @@ def check_r267_ergonomics_round():
          "SpectrumChart.SetLineData(4, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);",
          "private void UpdateWaveformHeader()",
          "the measured effective bits",
-         "SpectrumPresets.SnrAnalyze(r.Re, r.Im, r.SampleRateHz)"],
+         "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz)",   # R269: the cleaned copies (DC pocket + skirt zeroed)
+         "int qguard = Math.Min(16, Math.Max(4, qpeak / 4));"],
         "the before overlay + the named header + the QUALITY block")
 
     fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
@@ -8505,6 +8506,119 @@ def check_r268_pair_single_round():
     pins("FftAnalyzerWindow.xaml", fft_xaml,
         ['x:Name="SpectrumGroup"'],
         "the named spectrum group (the live header)")
+
+    return problems
+
+
+def check_r269_units_trust_round():
+    """R269 (his bench verdict — the units + trust round):
+    (1) THE MATH ANCHOR'S RAW SEED («باید position X رو بیارم جلو جلو که
+        معلوم بشه، وگرنه می‌ره اون آخر … هر محاسبه‌ای که روی X درست در
+        نمیاد»): the mid-run formula apply seeded the anchor from the
+        CHART's stream position — sinc-interpolation inflates it ×2/×4/×8
+        and the display modes freeze it; the anchor was born ahead of the
+        true grid and the math trace landed off-screen. The seed is the
+        PUMP's raw counter now (sinc-proof, display-mode-proof).
+    (2) THE X AXIS CARRIES UNITS («اگر محور X واحد استاندارد داشته باشه
+        … اون گریدهاش واحد داشته باشه عالی می‌شه»): the scope's time axis
+        speaks SI — every gridline labels its value WITH its unit; X-Y
+        retitles to volts.
+    (3) THE A/B CURSORS ARE OPT-IN («مارکرهای آبی‌رم optional کن که اگر
+        بخوام باشن باشن، بی‌شرط نباشن» — his own R264 words called them
+        «مزخرف»): the spectrum's cursor pair leaves the chart unless the
+        new checkbox asks for it; the Δf readout folds with it.
+    (4) THE WAVEFORM'S WEIGHT LAW («نمایشش رو قشنگ‌تر کن»): the IFFT star
+        (orange, line 0) draws at 2 device px; the reference (cyan, line
+        1) stays 1 px — dashed in the F view, solid in time (the top
+        chart's pair language, everywhere).
+    (5) THE LIVE LOOP NAMES ITS STATE («دیگه update نمی‌شه … مگر اینکه
+        IFFT رو ریستش کنم»): the scope stopped / the tapped channel is
+        not in the run / the ride wait with its PROGRESS (the ring holds
+        X of Y) — a held panel can never read as a hang again.
+    (6) THE QUALITY MEASURES ON THE CLEANED SPECTRUM («من که شکم می‌ره به
+        محاسباتش … این 6 بیت نشونگر چی؟»): the presets ate the raw bins
+        — an off-bin tone's window skirt and an un-removed DC leak
+        counted as noise and collapsed SINAD/ENOB (his 0.02-bit readings
+        and the 6-vs-10 mystery). The panel measures on a cleaned copy
+        (the DC pocket + the fundamental's skirt zeroed, the guard capped
+        so it never reaches a harmonic) and SAYS what it excluded; the
+        presets themselves are unchanged (their console laws stand) and a
+        new console law pins the ENOB math on a 10-bit quantized sine
+        (ENOB ~= 10 — the textbook 6.02N+1.76).
+    (7) THE BOARD'S RATE WINDOW REFUSES LOUDLY («روی 1 کیلو run نمی‌شه …
+        4 کیلو شد بالاخره»): 1k/2k/3k were always below the board's
+        3.7 kS/s floor — the refusal now happens at Run, in words,
+        naming the window and the fix (low-frequency work does not need
+        a low rate: bin = fs/N).
+    (8) THE SINGLE IN ROLLING IS A FREEZE («بخش single رو هنوز درست
+        نکردیم در حالت rolling»): running = the live window freezes;
+        stopped = ONE rolling window is captured then the run stops on
+        its own — never a phantom trigger arm on a freshly cleared chart.
+    (9) THE TRIGGER MAPS THROUGH THE FRONT END (his offset verdict: the
+        rule v = raw × probe × scale + offset must hold everywhere): the
+        level box speaks displayed volts, the comparators sit on the raw
+        pin — RawTrigLevel (Core's ScopeChannel.RawFromVolts, console-
+        pinned both directions) carries the box onto the pin's scale at
+        every capture site (edge, coupled, advanced rules, segmented)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    chan = read_text(os.path.join(core, "Signals", "ScopeChannel.cs")).decode("utf-8-sig", errors="replace")
+    pins("ScopeChannel.cs", chan,
+        ["public double RawFromVolts(double v)"],
+        "the front end's inverse (the trigger's map)")
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    pins("SelfTestCases.cs", tests,
+        ["RawFromVolts(500.0) - 4.15",
+         "the ENOB law: a full-scale sine quantized to 10 bits",
+         "qenob > 9.5 && qenob < 10.5"],
+        "the inverse map + the ENOB textbook law")
+
+    scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["_mathFedTotal[ch] = _chanPulledTotal[ch];",
+         'ScopeChart.SetAxisStyle("Time (s)", "Level (div)", AxisTickStyle.Si, AxisTickStyle.Plain);',
+         'xy ? "X (V)" : "Time (s)"',
+         "The ENF board's honest sample-rate window is 3.7 kS/s .. 2.0 MS/s",
+         "_singleRollingPending = true;",
+         "Single (rolling): one window captured",
+         "private double RawTrigLevel()",
+         "new EdgeStreamTrigger(rawLevel, _trigEdge,",
+         "_sources, _trigChannel, rawLevel, _trigEdge",
+         "BuildAdvancedTrigger(fs, rawLevel)"],
+        "the raw seed + the units + the rate gate + the rolling single + the level map")
+    if "_singleRollingPending = false;" not in scope_code:
+        problems.append("OscilloscopeWindow: the pending one-window single must be cancellable (Run/triggered paths clear it)")
+
+    fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["SpectrumCursorsCheck",
+         "private void OnSpectrumCursorsToggled",
+         "WaveformChart.SetLineStroke(0, 0xFF, 0x7A, 0x00, 2.0, null);",
+         "private void AnnounceLiveState()",
+         "the ring holds ",
+         "int qguard = Math.Min(16, Math.Max(4, qpeak / 4));",
+         "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz)",
+         "DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz)",
+         "the signal CARRIES a DC offset"],
+        "the opt-in cursors + the weights + the states + the cleaned QUALITY")
+
+    fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fft_xaml,
+        ['x:Name="SpectrumCursorsCheck"'],
+        "the opt-in cursor checkbox")
+
+    scope_xaml = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml", scope_xaml,
+        ["The TRIGGER maps with it"],
+        "the front-end tooltip names the trigger map")
 
     return problems
 
@@ -8799,7 +8913,7 @@ def check_r256_continuity():
             problems.append("OscilloscopeWindow still carries the mean-shift symbol '%s' (retired in R256)" % residue)
     if "AC trigger coupling needs the whole capture" in code:
         problems.append("the live-AC refusal is still in the window (R256 runs AC live)")
-    if code.count("new EdgeStreamTrigger(_trigLevel, _trigEdge,") < 2:
+    if code.count("new EdgeStreamTrigger(rawLevel, _trigEdge,") < 2:   # R269: the level maps onto the pin's scale
         problems.append("the live coupled EdgeStreamTrigger constructions must exist (trigger loop + segmented)")
     pins("SelfTestCases.cs", tests,
         ["coupling AC (R256): the 10 Hz DC-blocker",
@@ -9343,7 +9457,7 @@ def check_r261_bench_followup():
          "if (SelectedBlock() != _liveMaskComboAtApply)",   # R262: the combo must have MOVED (the warm-up mask no longer retires)
          "if (maskN > 0 && FftEngine.IsPowerOfTwo(maskN)) wanted = maskN;",
          "if (_liveBlock.Length < rideN)",   # R262: the ride's own N, never shrunk by SelectBlock
-         "The live mask is holding — waiting for the stream to fill its",
+         "The live mask is holding — the ring holds",   # R269: the wait states its progress
          "the ride started MID-FLIGHT",
          "if (hint.Length > 0)",
          "The live mask reconnected"],
@@ -9616,7 +9730,7 @@ def check_r264_realtime_round():
     scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml.cs", scope_code,
         ["bool mathQueuesWereIdle = _mathTickBuf == null;",
-         "_mathFedTotal[ch] = ScopeChart.StreamPositionOf(ch);"],
+         "_mathFedTotal[ch] = _chanPulledTotal[ch];"],   # R269: the raw counter (sinc-proof)
         "the math mid-run anchor (the queues adopt the channels' live position)")
     chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("SimpleLineChart.xaml.cs", chart_code,
@@ -9699,6 +9813,7 @@ CHECKS.extend([
     ("R266 the display round (the both-traces level fit + the optional peak chips + the default-width measurements + the waveform X unit + the log rate dial + the IFFT precision audit)", check_r266_display_round),
     ("R267 the ergonomics round (the wide dial + the left display deck + the position pair + the external scale/offset front end + both signals on the spectrum + the QUALITY block)", check_r267_ergonomics_round),
     ("R268 the pair/single round (Pos Y in divisions + the math X/Y pair + the Single on-screen guarantee + the cross-mode fresh slate + the first-check overview + the dashed before + the always-ENOB)", check_r268_pair_single_round),
+    ("R269 the units/trust round (the raw math seed + the SI time axis + the opt-in cursors + the waveform weights + the live states + the cleaned QUALITY + the loud rate window + the rolling single + the trigger map)", check_r269_units_trust_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

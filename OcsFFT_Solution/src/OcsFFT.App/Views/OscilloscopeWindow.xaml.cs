@@ -264,6 +264,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _segmented;
         private int _segmentCount = 8;
         private bool _singleShot;
+        private bool _singleRollingPending;   // R269: the one-window rolling single
         private int _captureCount;
         private int _trigChannel;
         private double _trigLevel;
@@ -544,6 +545,14 @@ namespace Enf.OcsFFT.App.Views
             _quickChipText = new TextBlock[] { QuickCh1Text, QuickCh2Text };   // R253: the two-channel law
             PreviewKeyDown += OnWindowPreviewKeyDown;
             ScopeZoomBar.Target = ScopeChart;
+            // R269 (his units order: «اگر محور X هم واحد استاندارد داشته
+            // باشه ... وقتی طرف می‌خواد اندازه بگیره که از این خونه تا
+            // اون خونه چقدر، اگر اون گریدهاش واحد داشته باشه عالی می‌شه»):
+            // the time axis speaks SI — every gridline labels its value
+            // WITH its unit (2 ms, 500 µs, ...), so cell-to-cell measuring
+            // reads straight off the graticule. The level axis stays in
+            // divisions (the DSO graticule law).
+            ScopeChart.SetAxisStyle("Time (s)", "Level (div)", AxisTickStyle.Si, AxisTickStyle.Plain);
             // R199 (wave 2): the scope's spectrogram panel gets SI ticks too
             ScopeHeatmap.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
 
@@ -1838,6 +1847,7 @@ namespace Enf.OcsFFT.App.Views
                 Stop("Stopped.");
                 return;
             }
+            _singleRollingPending = false;   // R269: a manual Run cancels any pending one-window single
             int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
             if (modeSel == 1 || modeSel == 2)
             {
@@ -1851,6 +1861,28 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSingle(object sender, RoutedEventArgs e)
         {
+            // R269 (his rolling-Single verdict: «بخش single رو هم که ما هنوز
+            // درست نکردیم در حالت rolling»): in ROLLING mode a Single is a
+            // FREEZE, not a trigger arm — the old path switched to a
+            // triggered capture whose level might never cross, leaving the
+            // (freshly cleared) chart blank: the same «سینگل رو که می‌زنم
+            // دیتا نمایش داده نمی‌شه» in a new coat. Running: the live
+            // window freezes as-is. Stopped: one rolling window is
+            // captured, then the run stops on its own.
+            int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
+            if (modeSel == 0)
+            {
+                if (_running)
+                {
+                    Stop("Single (rolling): the window is frozen — Run resumes the stream.");
+                }
+                else
+                {
+                    _singleRollingPending = true;
+                    StartRolling();
+                }
+                return;
+            }
             if (_running)
             {
                 Stop(null);
@@ -2192,6 +2224,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            _singleRollingPending = false;   // R269: a triggered start is not the rolling single
             _triggerMode = true;
             _singleShot = single;
             _stopTriggered = false;
@@ -2302,11 +2335,23 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>Normal triggered mode: one window per crossing, each
         /// pushed to the history ring and displayed live.</summary>
+        /// <summary>R269 (his divider + trigger): the level box speaks
+        /// DISPLAYED volts; the comparators sit on the RAW pin stream.
+        /// This maps the box onto the comparator's scale through the
+        /// channel's external front end (v = raw × probe × scale + offset,
+        /// inverted). With no front end configured it is the identity.</summary>
+        private double RawTrigLevel()
+        {
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
+            return _chanCfg[ch].RawFromVolts(_trigLevel);
+        }
+
         private void CollectTriggeredWindows(int generation)
         {
             while (!_stopTriggered)
             {
                 RefreshTriggerWindow();   // R255-b: the window follows the s/div knob live (per capture)
+                double rawLevel = RawTrigLevel();   // R269: the box's volts onto the pin's scale
                 TriggeredCaptureResult result = null;
                 try
                 {
@@ -2320,7 +2365,7 @@ namespace Enf.OcsFFT.App.Views
                         // whole-capture-mean refusal).
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
                             _sources, _trigChannel,
-                            new EdgeStreamTrigger(_trigLevel, _trigEdge,
+                            new EdgeStreamTrigger(rawLevel, _trigEdge,
                                 _trigCoupling, _trigBand, _trigStable,
                                 _sources[_trigChannel].SampleRateHz),
                             _preSamples, _postSamples, 4096,
@@ -2329,14 +2374,14 @@ namespace Enf.OcsFFT.App.Views
                     else if (_trigType == 0)
                     {
                         result = TriggeredAcquisition.CaptureMulti(
-                            _sources, _trigChannel, _trigLevel, _trigEdge,
+                            _sources, _trigChannel, rawLevel, _trigEdge,
                             _preSamples, _postSamples, 4096,
                             delegate { return _stopTriggered; });
                     }
                     else
                     {
                         IStreamTrigger advanced = BuildAdvancedTrigger(
-                            _sources[_trigChannel].SampleRateHz);
+                            _sources[_trigChannel].SampleRateHz, rawLevel);
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
                             _sources, _trigChannel, advanced,
                             _preSamples, _postSamples, 4096,
@@ -2581,12 +2626,13 @@ namespace Enf.OcsFFT.App.Views
             // re-arms the run through the debounce timer, as before).
             RefreshTriggerWindow();
             double fs = _sources[_trigChannel].SampleRateHz;
+            double rawLevel = RawTrigLevel();   // R269: the box's volts onto the pin's scale
             IStreamTrigger trigger = _trigType == 0
                 ? (_trigCoupling == TriggerCoupling.DC
-                    ? new EdgeStreamTrigger(_trigLevel, _trigEdge)
-                    : new EdgeStreamTrigger(_trigLevel, _trigEdge,
+                    ? new EdgeStreamTrigger(rawLevel, _trigEdge)
+                    : new EdgeStreamTrigger(rawLevel, _trigEdge,
                         _trigCoupling, _trigBand, _trigStable, fs))
-                : BuildAdvancedTrigger(fs);
+                : BuildAdvancedTrigger(fs, rawLevel);
             int pre = Math.Max(0, _preSamples);
             int post = Math.Max(1, _postSamples);
             var collector = new SegmentedCollector(trigger, pre, post, _segmentCount, 0, 0);
@@ -3401,6 +3447,23 @@ namespace Enf.OcsFFT.App.Views
             }
             _enabledCount = 0;
             double fs = SelectedSampleRate();
+            // R269 (his low-rate verdict: «روی 1 کیلو run نمی‌شه، 2 کیلو
+            // نه، 3 کیلو نه، 4 کیلو شد» — ROOT + the loud refusal): the
+            // scope is a REAL-BOARD instrument (R253-c) and the board's
+            // honest window is 3.7 kS/s .. 2.0 MS/s — 1k/2k/3k were always
+            // below its floor. The refusal now happens HERE, before any
+            // wire traffic, naming the window and the fix: low-frequency
+            // WORK does not need a low RATE (a 50 Hz signal at 4 kS/s
+            // keeps 80 samples per cycle; the FFT's frequency precision
+            // comes from the BLOCK — bin = fs/N).
+            if (fs < 3700.0 || fs > 2000000.0)
+            {
+                error = "The ENF board's honest sample-rate window is 3.7 kS/s .. 2.0 MS/s — the dial is at "
+                    + FormatRate(fs) + "S/s. Turn the DECADE stair up to 3.7 kS/s or beyond and Run. "
+                    + "Low-frequency work does NOT need a low rate: 50 Hz at 4 kS/s keeps 80 samples per cycle, "
+                    + "and the FFT's resolution comes from the block size (bin = fs/N), not from a slower clock.";
+                return false;
+            }
 
             // R253-c (the real-data law, ENF's decision 2026-10-01): the
             // scope is a REAL-DATA instrument. Every enabled channel is
@@ -4419,6 +4482,16 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            // R269: the pending one-window single — the moment the first
+            // channel's raw pull covers a full window, the run stops on
+            // its own (the window IS the capture).
+            if (_singleRollingPending && _chanPulledTotal != null && _chanPulledTotal.Length > 0
+                && _chanPulledTotal[0] >= _displayWindowSamples)
+            {
+                _singleRollingPending = false;
+                Stop("Single (rolling): one window captured — Run resumes the stream.");
+                return;
+            }
             if (DisplayMode == 1) RenderXy();
             if (DisplayMode == 2) RenderPersistenceRolling();
 
@@ -5838,6 +5911,10 @@ namespace Enf.OcsFFT.App.Views
             else if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();   // R123b
             bool xy = mode == 1;
             bool persist = mode == 2;
+            // R269: the axis titles follow the mode (X-Y plots values, not
+            // time) — the units stay on the graticule in every view.
+            ScopeChart.SetAxisStyle(xy ? "X (V)" : "Time (s)", xy ? "Y (V)" : "Level (div)",
+                AxisTickStyle.Si, xy ? AxisTickStyle.Si : AxisTickStyle.Plain);
             XyXCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
             XyYCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
             PersistDecayCombo.Visibility = persist ? Visibility.Visible : Visibility.Collapsed;
@@ -6528,11 +6605,23 @@ namespace Enf.OcsFFT.App.Views
             // formula-change law keeps them alive on purpose).
             bool mathQueuesWereIdle = _mathTickBuf == null;
             MathTickEnsure();   // R255-a: the tick buffers exist before the first live tick
-            if (mathQueuesWereIdle && _running && !_triggerMode && DisplayMode == 0 && ScopeChart != null)
+            if (mathQueuesWereIdle && _running && !_triggerMode && DisplayMode == 0)
             {
+                // R269 (his rolling-math verdict: «باید position X رو بیارم
+                // جلو جلو که معلوم بشه، وگرنه می‌ره اون آخر … هر محاسبه‌ای
+                // که داره انجام می‌ده روی X درست در نمیاد» — ROOT): the
+                // seed used to read the CHART's stream position, which
+                // counts SINC-INTERPOLATED samples when the display
+                // reconstruction is on (×2/×4/×8) and freezes under the
+                // display modes that stop appending — the anchor was born
+                // N× AHEAD of the true grid and the math trace landed in
+                // the future, off-screen at «اون آخر», until Pos X dragged
+                // it back by hand. The PUMP's own raw counter is the
+                // honest grid: sinc-proof, display-mode-proof, exactly the
+                // population MathTickAdd feeds from.
                 for (int ch = 0; ch < _sources.Length && ch < _mathFedTotal.Length; ch++)
                 {
-                    _mathFedTotal[ch] = ScopeChart.StreamPositionOf(ch);   // born at the LIVE edge
+                    _mathFedTotal[ch] = _chanPulledTotal[ch];   // born at the LIVE edge, in RAW samples
                 }
             }
             _mathFailStreak = 0;   // R255-a: a fresh apply starts with a clean failure slate
@@ -8369,12 +8458,12 @@ namespace Enf.OcsFFT.App.Views
         /// (non-edge types). Every family but Window rides the unified
         /// R152-R170 engine; Window keeps its stage-4.3 band engine until
         /// the unified engine grows a band kind.</summary>
-        private IStreamTrigger BuildAdvancedTrigger(double sampleRateHz)
+        private IStreamTrigger BuildAdvancedTrigger(double sampleRateHz, double rawLevel)
         {
             switch (_trigType)
             {
                 case 1:
-                    return new WaveformRuleStream(PulseWidthRule(_trigLevel, _trigEdge,
+                    return new WaveformRuleStream(PulseWidthRule(rawLevel, _trigEdge,
                         _pulseCondition, _pulseMin, _pulseMax), sampleRateHz, _holdoffSeconds);
                 case 2:
                     return new WindowTrigger(_trigLower, _trigUpper, _windowEvent);
@@ -8382,13 +8471,13 @@ namespace Enf.OcsFFT.App.Views
                     return new WaveformRuleStream(RuntRule(_trigLower, _trigUpper, _runtDirection),
                         sampleRateHz, _holdoffSeconds);
                 case 4:
-                    return new WaveformRuleStream(GlitchRule(_trigLevel, _glitchPolarity, _glitchMax),
+                    return new WaveformRuleStream(GlitchRule(rawLevel, _glitchPolarity, _glitchMax),
                         sampleRateHz, _holdoffSeconds);
                 case 5:
-                    return new WaveformRuleStream(TimeoutRule(_trigLevel, _timeoutSeconds),
+                    return new WaveformRuleStream(TimeoutRule(rawLevel, _timeoutSeconds),
                         sampleRateHz, _holdoffSeconds);
                 case 6:
-                    return new WaveformRuleStream(NthEdgeRule(_trigLevel,
+                    return new WaveformRuleStream(NthEdgeRule(rawLevel,
                         _trigEdge != TriggerEdge.Falling, _nthEdgeCount),
                         sampleRateHz, _holdoffSeconds);
                 case 7:

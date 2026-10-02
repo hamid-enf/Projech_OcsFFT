@@ -97,6 +97,20 @@ namespace Enf.OcsFFT.Core.Signals
         /// family's continuous sibling).</summary>
         public double Scale { get { return _scale; } }
 
+        /// <summary>R269 (his external front end meets the trigger): the
+        /// INVERSE of the linear stage — the raw PIN volts that display as
+        /// v. The trigger comparator sits on the RAW stream (before the
+        /// front end — the hardware's own comparator position), while the
+        /// level box speaks DISPLAYED volts; this maps the box onto the
+        /// comparator's scale. The coupling stages are not inverted (the
+        /// trigger engines carry their own AC blocker — the map covers the
+        /// divider/bias algebra, the part the user wires).</summary>
+        public double RawFromVolts(double v)
+        {
+            double k = _probe * _scale;
+            return k != 0 ? (v - _offset) / k : v;
+        }
+
         /// <summary>R267: the external front end's offset (the bias
         /// recovery, volts — full double precision, the milli-digits).</summary>
         public double Offset { get { return _offset; } }

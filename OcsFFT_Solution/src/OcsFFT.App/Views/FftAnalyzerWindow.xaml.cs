@@ -329,6 +329,15 @@ namespace Enf.OcsFFT.App.Views
             WaveformChart.SetAxisStyle("Time (s)", "Amplitude",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
             WaveformChart.AutoStickyZoom = true;
+            // R269 (his «اگه بتونی نمایشش رو قشنگ‌تر کنی واقعاً خیلی خوب
+            // می‌شه»): the waveform pair's WEIGHT law — the star of the
+            // IFFT show (line 0, the orange after/edited) draws at 2
+            // device px; the reference (line 1, the cyan before/original)
+            // stays a thin 1-px line. The same colour language everywhere:
+            // thick solid orange = the answer, thin cyan = what it came
+            // from. (SetLineStroke rounds to whole pixels — the R267a law.)
+            WaveformChart.SetLineStroke(0, 0xFF, 0x7A, 0x00, 2.0, null);
+            WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, null);
 
             // R70: the option decks dock RIGHT by default (the scope's panel
             // pattern); the charts own the window centre.
@@ -479,6 +488,11 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "The live mask retired — the run's sample rate changed (its bins changed meaning). Re-apply it on the new rate.";
                 }
             }
+            // R269 (his «apply mask رو می‌زنم و بعد [live] channel رو فعال
+            // غیرفعال می‌کنم، دیگه update نمی‌شه» — the silent-freeze law):
+            // every WAIT state names itself, once per state change — a
+            // frozen-looking panel must never leave the user guessing.
+            AnnounceLiveState();
             PullLiveSnapshot();
             if (_liveBlock != null)
             {
@@ -494,6 +508,47 @@ namespace Enf.OcsFFT.App.Views
                 }
                 RunAnalysis();
             }
+        }
+
+        private string _liveStateKey = "";   // R269: the last announced live state (a state changes once)
+
+        /// <summary>R269: the live loop's honest state line — the scope
+        /// stopped / the tapped channel is not in the run / waiting for
+        /// the first block. Each state announces ONCE (no per-tick spam);
+        /// returning to live clears the line.</summary>
+        private void AnnounceLiveState()
+        {
+            ScopeTapRunHeader header = ScopeTapHub.Current;
+            string key;
+            if (!header.Running)
+            {
+                key = "stopped";
+                LiveState(key, "The scope's run STOPPED — holding the last block on screen. Live resumes the moment a run starts (the mask stays armed).");
+            }
+            else if (header.Channels <= _liveChannel)
+            {
+                key = "nochannel";
+                LiveState(key, "CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                    + " is not in the scope's current run (it streams " + header.Channels.ToString(CultureInfo.InvariantCulture)
+                    + " channel(s) — the set is fixed at Run). Stop Live, pick a channel the run carries, or restart the scope's Run with this channel enabled.");
+            }
+            else if (_liveBlock == null)
+            {
+                key = "warmup";
+                LiveState(key, "Waiting for the stream — the first block is still filling.");
+            }
+            else
+            {
+                key = "live";
+                LiveState(key, null);   // healthy: no announcement, and the line clears once
+            }
+        }
+
+        private void LiveState(string key, string message)
+        {
+            if (key == _liveStateKey) return;
+            _liveStateKey = key;
+            if (message != null && HintText != null) HintText.Text = message;
         }
 
         private double[] _liveRead;     // the snapshot working buffer (the double-buffer's back)
@@ -630,12 +685,17 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_liveBlock.Length < rideN)
                     {
+                        // R269: the wait states its PROGRESS — a held panel
+                        // that says how far along it is can never read as
+                        // a hang (his «update نمی‌شه» verdict).
                         if (!_liveMaskWaitAnnounced)
                         {
                             _liveMaskWaitAnnounced = true;
-                            HintText.Text = "The live mask is holding — waiting for the stream to fill its "
-                                + rideN.ToString("N0", CultureInfo.InvariantCulture) + "-sample block (the last spectrum stays on screen).";
                         }
+                        HintText.Text = "The live mask is holding — the ring holds "
+                            + _liveBlock.Length.ToString("N0", CultureInfo.InvariantCulture) + " of "
+                            + rideN.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples (the last spectrum stays on screen).";
                         return;
                     }
                     // R264: a FRESH array per frame. The reused buffer was
@@ -1371,15 +1431,30 @@ namespace Enf.OcsFFT.App.Views
             // peaks (unchanged). The A/B cursor pair re-application below
             // is untouched.
             RenderSpectrumPointMarkers(m);
-            if (!_spectrumCursorSet)
+            // R269 (his verdict — his own R264 words were «این مارکرهای
+            // آبی روی اسپکتروم واقعاً مزخرفن», and now: «optional کن که
+            // اگر بخوام باشن باشن، بی‌شرط نباشن. کاربردی هنوز واسشون
+            // ندیدم»): the spectrum's A/B cursors are OPT-IN. Off (the
+            // default): the lines leave the chart and the readout folds —
+            // the spectrum is just the traces. On: the classic draggable
+            // pair with the Δf readout, exactly as before.
+            if (SpectrumCursorsCheck != null && SpectrumCursorsCheck.IsChecked == true)
             {
-                _spectrumCursorA = 0.30 * _analysisFs / 2;
-                _spectrumCursorB = 0.70 * _analysisFs / 2;
-                _spectrumCursorSet = true;
+                if (!_spectrumCursorSet)
+                {
+                    _spectrumCursorA = 0.30 * _analysisFs / 2;
+                    _spectrumCursorB = 0.70 * _analysisFs / 2;
+                    _spectrumCursorSet = true;
+                }
+                SpectrumChart.SetCursors(true, false, _spectrumCursorA, _spectrumCursorB, 0, 0);
+                CursorReadout.Visibility = Visibility.Visible;
+                UpdateCursorReadout();
             }
-            SpectrumChart.SetCursors(true, false, _spectrumCursorA, _spectrumCursorB, 0, 0);
-            CursorReadout.Visibility = Visibility.Visible;
-            UpdateCursorReadout();
+            else
+            {
+                SpectrumChart.SetCursors(false, false, 0, 0, 0, 0);   // the shape change removes them
+                CursorReadout.Visibility = Visibility.Collapsed;
+            }
 
             // Waveform: cyan = the analyzed signal itself (scope view, full
             // height); orange = the edited reconstruction — the IFFT frame
@@ -1398,6 +1473,7 @@ namespace Enf.OcsFFT.App.Views
                 // reuses this render's both-traces dB fit.
                 WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB)",
                     AxisTickStyle.Si, AxisTickStyle.Plain);
+                WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, new double[] { 4.0, 3.0 });   // R269: the before dashes (the top chart's pair language)
                 WaveformChart.SetAxisAutoRange(false, false);
                 WaveformChart.SetXRange(0, _analysisFs / 2);
                 WaveformChart.SetYRange(_lastSpectrumYMin, _lastSpectrumYMax);
@@ -1417,6 +1493,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 WaveformChart.SetAxisStyle("Time (s)", "Amplitude",
                     AxisTickStyle.Si, AxisTickStyle.Plain);
+                WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, null);   // R269: solid again (the analyzed signal, not a reference)
                 WaveformChart.SetAxisAutoRange(true, true);
                 WaveformChart.SetLineData(1, _rawBlock, _analysisFs, AnalyzerPointBudget);
                 // R265 belt: a modified editor with a null frame must never
@@ -1525,6 +1602,7 @@ namespace Enf.OcsFFT.App.Views
         private void EnsureCursorsInside(double right)
         {
             if (_spectrumCursorSet
+                && SpectrumCursorsCheck != null && SpectrumCursorsCheck.IsChecked == true
                 && (_spectrumCursorA > right || _spectrumCursorB > right))
             {
                 _spectrumCursorA = 0.30 * right;
@@ -2217,12 +2295,49 @@ namespace Enf.OcsFFT.App.Views
             // and the nameplate's ceiling (SQNR = 6.02N + 1.76) stands in
             // until the measurement can.
             sb.AppendLine("— QUALITY —");
+            // R269 (his «این اختلاف زیاده، من که شکم می‌ره به محاسباتش …
+            // این 6 بیت نشونگر چی؟» — the measurement's HONEST INPUT):
+            // the presets measured the RAW bins — a tone that sits BETWEEN
+            // bins under a windowed FFT smears its skirt past the presets'
+            // ±2-bin signal window (the skirt counted as noise -> SINAD
+            // collapsed -> ENOB 0.02 bit), and a DC offset left un-removed
+            // leaks into the first bins the same way (his remove-DC
+            // admission). The QUALITY engines now measure on a CLEANED
+            // COPY: the DC pocket (the first bins) and the fundamental's
+            // own skirt (±guard, capped so it can never reach a harmonic)
+            // are zeroed — the classic spectrum-analyser practice of never
+            // trusting the first bins or the carrier's shoulders. The
+            // presets themselves are UNCHANGED (their pinned console laws
+            // stand); the panel says what it excluded.
+            double[] qre = (double[])r.Re.Clone();
+            double[] qim = (double[])r.Im.Clone();
+            int qbins = Math.Min(qre.Length, qim.Length);
+            int qpeak = 1;
+            for (int k = 2; k < qbins; k++)
+            {
+                if (qre[k] * qre[k] + qim[k] * qim[k]
+                    > qre[qpeak] * qre[qpeak] + qim[qpeak] * qim[qpeak])
+                {
+                    qpeak = k;
+                }
+            }
+            int qguard = Math.Min(16, Math.Max(4, qpeak / 4));   // the skirt, never reaching H2
+            int qdcPocket = Math.Min(3, qbins - 1);
+            for (int k = 0; k <= qdcPocket; k++)
+            {
+                qre[k] = 0; qim[k] = 0;   // the DC pocket (window leakage of any offset)
+            }
+            for (int k = Math.Max(0, qpeak - qguard); k <= Math.Min(qbins - 1, qpeak + qguard); k++)
+            {
+                qre[k] = 0; qim[k] = 0;   // the fundamental's own skirt
+            }
+            bool qDcPresent = Math.Abs(r.DcOffset) > 0.02 * Math.Max(1e-12, r.TotalRms);
             try
             {
                 // R267a batch 2: the result types are NAMESPACE siblings
                 // (using Enf.OcsFFT.Core.Fft), not nested in the preset
                 // classes — the file's own call-site pattern is the law.
-                SnrResult snr = SpectrumPresets.SnrAnalyze(r.Re, r.Im, r.SampleRateHz);
+                SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz);
                 sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl)).AppendLine();
             }
             catch (Exception ex)
@@ -2231,12 +2346,17 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
-                ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(r.Re, r.Im, r.SampleRateHz);
+                ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz);
                 double enob = (sinad.SinadDb - 1.76) / 6.02;
                 sb.Append("  SINAD   ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
                 sb.Append("  ENOB    ").Append(enob.ToString("F2", nl)).Append(" bit")
                   .Append("  (the measured effective bits; the nameplate says ")
                   .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) + " bit" : "unknown — no live board run")
+                  .Append(")").AppendLine();
+                // R269: the measurement's assumptions, in plain words — the
+                // number is only trustworthy when you know what it ate.
+                sb.Append("          (DC + the tone's skirt excluded")
+                  .Append(qDcPresent ? "; the signal CARRIES a DC offset — tick Remove DC for the cleanest trace" : "")
                   .Append(")").AppendLine();
             }
             catch (Exception ex)
@@ -3270,6 +3390,22 @@ namespace Enf.OcsFFT.App.Views
                 return (hz / 1000.0).ToString("0.0#", CultureInfo.InvariantCulture) + "k";
             }
             return hz.ToString("0.#", CultureInfo.InvariantCulture);
+        }
+
+        private void OnSpectrumCursorsToggled(object sender, RoutedEventArgs e)
+        {
+            if (SpectrumChart == null) return;   // during InitializeComponent
+            if (SpectrumCursorsCheck != null && SpectrumCursorsCheck.IsChecked != true)
+            {
+                // leaving: remove the lines NOW (the next render would do it,
+                // but the toggle deserves an instant answer)
+                SpectrumChart.SetCursors(false, false, 0, 0, 0, 0);
+                if (CursorReadout != null) CursorReadout.Visibility = Visibility.Collapsed;
+            }
+            if (_lastMeasure != null && _editor != null)
+            {
+                ApplySpectrumRender(_lastMeasure);   // draws the pair (or clears) on the current spectrum
+            }
         }
 
         private void OnSpectrumCursorMoved(object sender, EventArgs e)

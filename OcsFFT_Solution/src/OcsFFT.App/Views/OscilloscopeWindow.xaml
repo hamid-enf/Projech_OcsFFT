@@ -410,7 +410,7 @@
                             <TextBlock Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch1ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
-                                     ToolTip="The EXTERNAL offset (the bias recovery, volts): subtract the front-end bias here. A +1.65 V bias at the ADC behind a ÷200 divider: offset −330 (the bias in recovered volts). Full precision — the milli-digits survive." />
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts): subtract the front-end bias here. A +1.65 V bias at the ADC behind a ÷200 divider: offset −330 (the bias in recovered volts). Full precision — the milli-digits survive. The TRIGGER maps with it: the level box speaks displayed volts and the comparator sits on the raw pin, so the box's level is carried onto the pin's scale automatically (R269)." />
                         </WrapPanel>
 
                         
@@ -526,7 +526,7 @@
                             <TextBlock Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch2ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
-                                     ToolTip="The EXTERNAL offset (the bias recovery, volts): subtract the front-end bias here. A +1.65 V bias at the ADC behind a ÷200 divider: offset −330 (the bias in recovered volts). Full precision — the milli-digits survive." />
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts): subtract the front-end bias here. A +1.65 V bias at the ADC behind a ÷200 divider: offset −330 (the bias in recovered volts). Full precision — the milli-digits survive. The TRIGGER maps with it: the level box speaks displayed volts and the comparator sits on the raw pin, so the box's level is carried onto the pin's scale automatically (R269)." />
                         </WrapPanel>
 
                         

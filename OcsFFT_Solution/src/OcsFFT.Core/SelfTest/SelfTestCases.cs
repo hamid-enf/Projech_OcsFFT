@@ -2130,6 +2130,18 @@ namespace Enf.OcsFFT.Core
 
             var gndChan = new ScopeChannel();
             gndChan.SetSampleRate(48000);
+            // R269 (his trigger-under-a-divider ask): the INVERSE map — the
+            // trigger level box speaks DISPLAYED volts but the comparator
+            // sits on the raw pin; RawFromVolts bridges them.
+            SelfTest.Check(
+                Math.Abs(hvChan.RawFromVolts(500.0) - 4.15) < 1e-9
+                && Math.Abs(hvChan.RawFromVolts(0.0) - 1.65) < 1e-9
+                && Math.Abs(hvChan.RawFromVolts(-250.0) - 0.4) < 1e-9,
+                "the front end's inverse: displayed 500 V / 0 V / -250 V -> raw 4.15 / 1.65 / 0.40 V at the pin (the trigger comparator's scale)",
+                "raw=" + hvChan.RawFromVolts(500.0).ToString("F4", CultureInfo.InvariantCulture)
+                + "/" + hvChan.RawFromVolts(0.0).ToString("F4", CultureInfo.InvariantCulture)
+                + "/" + hvChan.RawFromVolts(-250.0).ToString("F4", CultureInfo.InvariantCulture));
+
             // R267 (his high-voltage front end: «سیگنال‌های ورودی ما حداکثر
             // 1000 وولته … تقسیم ولتاژ بزنم و بعد حتی شیفت ولتاژی ایجاد
             // کنم و بعد نمونه‌برداری کنم … Offset خیلی دقیقی باید داشته
@@ -2164,6 +2176,41 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(ps[0] - (0.5 * 10.0 * 200.0 - 330.0)) < 1e-9,
                 "the probe and the external scale commute (probe 10X × scale 200 on 0.5 V raw = 4670 V) — both are the attenuator family",
                 "ps[0]=" + ps[0].ToString("F3", CultureInfo.InvariantCulture));
+
+            // R269 (his «این 6 بیت نشونگر چی؟ ... من که شکم می‌ره به محاسباتش»):
+            // the ENOB LAW, pinned on a signal whose truth we own — a
+            // full-scale sine QUANTIZED to 10 bits must measure SINAD
+            // ~= 6.02N + 1.76 (the textbook law), i.e. ENOB ~= 10. The
+            // tone sits at an EXACT bin under the Rect window so the
+            // only 'noise' is the quantization itself. If the presets or
+            // the ENOB arithmetic drift, this number moves first.
+            {
+                int qn = 4096;
+                double qfs = 8192.0;
+                int qbin = 500;   // f0 = 1000 Hz, exactly on a bin
+                var qre = new double[qn];
+                var qim = new double[qn];
+                int levels = 1 << 10;   // 10-bit
+                double step = 2.0 / (levels - 1);
+                for (int i = 0; i < qn; i++)
+                {
+                    double ideal = Math.Sin(2.0 * Math.PI * qbin * i / qn);
+                    qre[i] = Math.Round((ideal + 1.0) / step) * step - 1.0;   // a real unipolar-ADC-style quantizer
+                    qim[i] = 0;
+                }
+                FftEngine.Forward(qre, qim);
+                ThdPlusNResult qs = DistortionMetrics.ThdPlusNAnalyze(qre, qim, qfs);
+                double qenob = (qs.SinadDb - 1.76) / 6.02;
+                SelfTest.Check(
+                    qenob > 9.5 && qenob < 10.5,
+                    "the ENOB law: a full-scale sine quantized to 10 bits measures SINAD "
+                    + qs.SinadDb.ToString("F2", CultureInfo.InvariantCulture)
+                    + " dB -> ENOB " + qenob.ToString("F2", CultureInfo.InvariantCulture)
+                    + " bit (the textbook 6.02N+1.76; a real board reading LOWER than this means the ANALOG chain, not the math)",
+                    "sinad=" + qs.SinadDb.ToString("F3", CultureInfo.InvariantCulture)
+                    + " enob=" + qenob.ToString("F3", CultureInfo.InvariantCulture));
+            }
+
 
             gndChan.Configure(1.0, ChannelCoupling.DC, false, false);
             var gndIn = new double[4096];

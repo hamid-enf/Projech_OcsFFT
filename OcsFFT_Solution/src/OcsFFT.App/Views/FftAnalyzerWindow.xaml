@@ -139,7 +139,10 @@
                     <!-- R266 (his ask: the auto peak chips that land on the
                          harmonics are optional): OFF by default — the user
                          markers (M1..M12) and the A/B cursors are untouched. -->
-                    <CheckBox x:Name="SpectrumPeakCheck" Content="Peak markers" IsChecked="False"
+                    <CheckBox x:Name="SpectrumCursorsCheck" Content="A/B cursors" IsChecked="False"
+                              Margin="0,6,12,0" Checked="OnSpectrumCursorsToggled" Unchecked="OnSpectrumCursorsToggled"
+                              ToolTip="The spectrum's draggable A/B cursor pair with the Delta-f readout — OPT-IN (R269): off by default, tick to bring the lines back." />
+                            <CheckBox x:Name="SpectrumPeakCheck" Content="Peak markers" IsChecked="False"
                               Margin="0,6,0,0" Checked="OnPeakMarkersToggled" Unchecked="OnPeakMarkersToggled"
                               ToolTip="The automatic top-five peak chips on the spectrum (they land on the harmonics of a clean tone). OFF by default — your own markers (M1..M12) and the A/B cursors always work." />
                 </WrapPanel>
