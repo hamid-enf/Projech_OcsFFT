@@ -8114,8 +8114,96 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R264"],   # R264: the round id advances with the round
+        ["R265"],   # R265: the round id advances with the round
         "the build id must name the round")
+    return problems
+
+
+def check_r265_ifft_realtime_round():
+    """R265 (his bench verdict: «پنل IFFT هنوز هم افتضاه و در ریال تایم هیچ
+    عکس‌العمل خاصی ازش نمی‌بینم … من یه لحظه می‌زنم، میاد و می‌ره» — the
+    markers/cursors he CONFIRMED, the IFFT panel he reopened):
+    (1) THE ONE-SIDED GATE — the ride's true killer, dead since R260: the
+        live mask is ONE-SIDED (SpectrumMask builds N/2+1 gains) but
+        result.Re is the FULL N-point transform; the gate compared them
+        directly (N/2+1 vs N — NEVER equal), so every live frame retired
+        the mask with the lying «its bins changed meaning» hint. The gate
+        now compares mask vs editor.Half + 1 — the grid ApplyMask itself
+        demands. Every R260..R264 fix was real but orbited a dead gate.
+    (2) THE MID-FLIGHT-OFF BELT — Undo/Reset/bin-edit during a computing
+        frame left a modified editor with NULL arrays; Compensate(null)
+        threw inside the commit and _analyzing stayed true forever (the
+        R264 killer's sibling). The frame now keeps its own arrays.
+    (3) THE RENDER/panel BELTS — a modified editor with a null frame must
+        never kill the render or the diff panel again.
+    (4) THE ADC REGISTER READBACK — his «مطمئن بشیم» ask: the engine
+        reads the CFGR RES field back after HAL_ADC_Init and REFUSES to
+        arm on a mismatch (a running stream is proof the register holds
+        the ask). The stub's resolution constants now mirror the REAL
+        HAL convention (in-place CFGR field values, the LL law).
+    (5) THE AUTO-SCALE Y MOVE — his layout verdict: the checkbox was the
+        acquisition row's last item and wrapped directly under Run/Stop
+        with zero gap; it is a DISPLAY toggle and now lives beside
+        Zoom/Overview in the display row."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    fw = os.path.join(ROOT, "firmware", "enf")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    # (1)+(2)+(3) the FFT window
+    fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["if (liveMask != null && liveMask.Length == editor.Half + 1)",
+         "else if (liveMaskApplied)",
+         "_editedFrame = maskedFrame;",
+         "if (_editor.IsModified && _editedFrame != null)",
+         "d = _editor.Diff(_originalFrame, _editedFrame);",
+         "bool stepped = _editor.Undo();"],
+        "the one-sided gate + the mid-flight-off branch + the render/diff belts")
+    if "liveMask.Length == result.Re.Length" in fft_code:
+        problems.append("FftAnalyzerWindow still carries the DEAD gate (mask.Length vs the full Re length — it retired the ride every frame)")
+
+    # (4) the firmware readback
+    port_c = read_text(os.path.join(fw, "enf_stm32_port.c")).decode("utf-8-sig", errors="replace")
+    pins("enf_stm32_port.c", port_c,
+        ["!= (port_adc_resolution(resolution) & ADC_CFGR_RES)",
+         "the register READBACK"],
+        "the ADC register readback (a running stream is proof)")
+    hal_h = read_text(os.path.join(fw, "tests", "stubs", "stm32h7xx_hal.h")).decode("utf-8-sig", errors="replace")
+    pins("stm32h7xx_hal.h", hal_h,
+        ["#define ADC_RESOLUTION_12B            (ADC_CFGR_RES_1)",
+         "#define ADC_CFGR_RES_2                (0x4u << ADC_CFGR_RES_Pos)",
+         "extern int stub_adc_res_corrupt;"],
+        "the real HAL constant convention (in-place CFGR field values) + the corrupt hook")
+    stub_t = read_text(os.path.join(fw, "tests", "stubs", "test_port_stub.c")).decode("utf-8-sig", errors="replace")
+    pins("test_port_stub.c", stub_t,
+        ["a 10-bit arm reads back 10B on all three ADC CFGRs",
+         "a corrupted register write REFUSES to arm (readback)",
+         "after the refusal a clean 16-bit arm still runs"],
+        "the readback host tests")
+
+    # (5) the Auto-scale Y move (the display row, after Zoom, before Overview)
+    scope_xaml = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
+    i_zoom = scope_xaml.find('x:Name="ZoomButton"')
+    i_auto = scope_xaml.find('x:Name="AutoScaleCheck"')
+    i_over = scope_xaml.find('x:Name="OverviewCheck"')
+    if not (0 <= i_zoom < i_auto < i_over):
+        problems.append("OscilloscopeWindow.xaml: Auto-scale Y must sit in the DISPLAY row — after ZoomButton, before OverviewCheck (it was gluing itself under the Stop button)")
+
+    scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["READS THE RESOLUTION REGISTER BACK"],
+        "the ADC hint names the readback proof + the old-firmware trap")
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    pins("SelfTestCases.cs", tests,
+        ["the ride's grid law: the mask is one-sided N/2+1"],
+        "the console tripwire (the length law on both sides of the gate)")
     return problems
 
 
@@ -8879,7 +8967,7 @@ def check_r260_window_feed_clock():
          "bool liveMaskWasWanted",
          "_editor.IsModified && _liveMaskGain == null",
          "Live · mask ON",
-         "_liveMaskGain = null;   // R260: Undo takes the live mask off",
+         "_liveMaskGain = null;   // R260/R265: Undo takes the live mask off (the ride ends)",
          "_liveMaskGain = null;   // R260: Reset takes the live mask off",
          "_liveMaskGain = null;   // R260: a fresh session starts unmasked",
          "_spanFitLatchedHz",
@@ -9305,6 +9393,7 @@ def check_r264_realtime_round():
 
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
+    ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

@@ -728,7 +728,19 @@ namespace Enf.OcsFFT.App.Views
                 bool liveMaskApplied = false;
                 double[] maskedFrame = null;
                 double[] maskedOriginalFrame = null;
-                if (liveMask != null && liveMask.Length == result.Re.Length)
+                // R265 (THE «یه لحظه میاد و می‌ره» ROOT — the ride has been
+                // dead at this gate since R260, through every later fix):
+                // the mask is ONE-SIDED (SpectrumMask builds N/2+1 gains —
+                // the editor's own ApplyMask contract), but result.Re is
+                // the FULL N-point transform. The old gate compared them
+                // DIRECTLY (N/2+1 vs N — never equal at any real block), so
+                // every live frame fell to the retire backstop and the
+                // hint LIED («its bins changed meaning» — the grid never
+                // changed): Apply rendered the mask once, then the very
+                // next frame retired it. The gate now compares the mask
+                // against the editor's ONE-SIDED length — the exact grid
+                // ApplyMaskWithoutUndo below itself demands.
+                if (liveMask != null && liveMask.Length == editor.Half + 1)
                 {
                     // R264: WithoutUndo — the ride re-applies every frame; a
                     // per-frame PushUndo made the Undo button "undo" one
@@ -797,6 +809,24 @@ namespace Enf.OcsFFT.App.Views
                             hint = "The live mask reconnected — riding every frame again.";
                         }
                         _liveMaskWaitAnnounced = false;   // R261: the ride is live again
+                    }
+                    else if (liveMaskApplied)
+                    {
+                        // R265 (the mid-flight-off case — the R264 killer's
+                        // sibling, closed before it ever bit): the mask was
+                        // taken off WHILE this frame computed (Undo / Reset
+                        // / a bin edit cleared _liveMaskGain after the
+                        // snapshot). This frame's editor HAS the mask baked
+                        // in, so the arrays must match it — the old
+                        // fall-through left _editedFrame NULL under a
+                        // modified editor and the render threw
+                        // (Compensate(null)) inside the commit: _analyzing
+                        // stayed true and the live refresh died FOREVER.
+                        // The frame renders consistent with its own editor;
+                        // the ride is off — the next tick opens a fresh
+                        // unmasked frame.
+                        _editedFrame = maskedFrame;
+                        _originalFrame = maskedOriginalFrame;
                     }
                     else if (_liveMaskGain != null && liveMaskWasWanted)
                     {
@@ -1282,7 +1312,12 @@ namespace Enf.OcsFFT.App.Views
             // appears once the spectrum is modified.
             WaveformChart.SetAxisAutoRange(true, true);
             WaveformChart.SetLineData(1, _rawBlock, _analysisFs, AnalyzerPointBudget);
-            if (_editor.IsModified)
+            // R265 belt: a modified editor with a null frame must never
+            // kill the render again — the commit is the LAST thing that
+            // runs; an exception here leaves _analyzing true and freezes
+            // the live refresh forever (the R264 killer class). The frame
+            // simply waits one tick for its arrays.
+            if (_editor.IsModified && _editedFrame != null)
             {
                 double[] reconstructed = WindowFunctions.Compensate(
                     _analysisWindow, _editedFrame, DisplayWindowGuard, _analysisWindowParams);
@@ -2069,7 +2104,20 @@ namespace Enf.OcsFFT.App.Views
             }
 
             EditorStateText.Text = _lastMaskSummary ?? "edited";
-            SpectrumEditDiff d = _editor.Diff(_originalFrame, _editedFrame);
+            // R265 belt: Diff(null, ..) is the exact call that killed the
+            // live refresh in R264 — it must never run again. The frames
+            // are guaranteed by the commit's branches; if a future path
+            // breaks that guarantee the panel waits a frame (zeros) rather
+            // than throwing inside the render.
+            SpectrumEditDiff d;
+            if (_originalFrame != null && _editedFrame != null)
+            {
+                d = _editor.Diff(_originalFrame, _editedFrame);
+            }
+            else
+            {
+                d = new SpectrumEditDiff();
+            }
             var sb = new StringBuilder();
             sb.Append("edit diff: ").Append(d.BinsChanged.ToString(CultureInfo.InvariantCulture)).Append(" bins changed");
             sb.Append("  |  max |Δ| ").Append(d.MaxDeltaDb.ToString("F1", CultureInfo.InvariantCulture)).Append(" dB");
@@ -2803,8 +2851,29 @@ namespace Enf.OcsFFT.App.Views
         private void OnUndo(object sender, RoutedEventArgs e)
         {
             EnsureEditorArrays();   // R258: lazy arrays before the edit path
-            if (_editor == null || !_editor.Undo()) return;
-            _liveMaskGain = null;   // R260: Undo takes the live mask off (the ride ends)
+            if (_editor == null) return;
+            // R265 (the ride's OFF switch was broken): during a live ride
+            // the editor is a FRESH no-undo frame (ApplyMaskWithoutUndo —
+            // the ride never touches the undo history), so Undo had no
+            // step to pop and returned doing NOTHING — the Apply-time hint
+            // promises «Undo takes the live mask off», but after the first
+            // ride frame it never did. A no-step Undo during a ride now
+            // means TAKE THE MASK OFF: reset this frame's editor too (its
+            // "original" is the unmasked spectrum), or the refresh would
+            // hold on the baked mask (the R258 edit-hold law) and the
+            // screen would freeze on exactly what he asked to remove.
+            bool stepped = _editor.Undo();
+            if (!stepped)
+            {
+                if (_liveMaskGain == null) return;   // nothing to undo, no ride — a no-op
+                _editor.Reset();
+                _lastMaskGain = null;
+                _lastMaskSummary = null;
+                _maskRegionStarts = null;
+                _maskRegionEnds = null;
+                _maskRegionLabels = null;
+            }
+            _liveMaskGain = null;   // R260/R265: Undo takes the live mask off (the ride ends)
             RenderEdited();
         }
 

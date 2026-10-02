@@ -150,10 +150,6 @@
                             <ComboBoxItem Content="14 bit" />
                             <ComboBoxItem Content="16 bit" />
                         </ComboBox>
-                        <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"
-                                  Margin="10,0,0,0" VerticalAlignment="Center"
-                                  Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged"
-                                  ToolTip="DSO AutoScale — fit V/div + position to the live values." />
                     </WrapPanel>
 
                     <WrapPanel Margin="0,6,0,0">
@@ -194,6 +190,22 @@
                                 ToolTip="Cycle: off -> store+show the frozen window -> live minus reference (the sample-aligned difference). Line 6." />
                         <Button x:Name="ZoomButton" Content="Zoom A–B" MinWidth="74" Margin="6,0,0,0" Click="OnZoomToggle"
                                 ToolTip="The magnified A-B cursor span (or the window's centre quarter) at FULL sample rate from the deep buffer." />
+                        <!-- R265 (his layout verdict: «این بخش horizontal
+                             acquisition optionها نظر من خوبه. فقط این تیکه
+                             Advanced Scale Y یکم رفته چسبیده به دکمه stop»):
+                             Auto-scale Y was the LAST item of the
+                             ACQUISITION row — when the row wrapped on his
+                             window width the checkbox broke onto its own
+                             line directly UNDER the Run/Stop button with
+                             zero vertical gap (WrapPanel rows touch). It is
+                             a DISPLAY toggle, not an acquisition option —
+                             it now lives in the display row beside its own
+                             kind (Zoom / Overview), off the Stop button's
+                             shoulder for good. -->
+                        <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"
+                                  Margin="10,0,0,0" VerticalAlignment="Center"
+                                  Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged"
+                                  ToolTip="DSO AutoScale — fit V/div + position to the live values." />
                         <!-- R262 (ENF's FPS report: «اون مینی چارت پایینش داره
                              هزینه رندر ایجاد می‌کنه … در رولینگ FPS می‌گیره»):
                              the CAPTURE OVERVIEW strip at the bottom of the

@@ -1,4 +1,4 @@
-/*
+﻿/*
  * stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test.
  * The globals below are the test's control panel: the test pokes them,
  * calls the adapter through its port vtable, and asserts what the stubs
@@ -23,6 +23,7 @@ static int adc_index(ADC_TypeDef *adc)
 }
 
 ADC_TypeDef        stub_adc1, stub_adc2, stub_adc3;
+int                stub_adc_res_corrupt = 0;   /* R265: the readback test hook */
 DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
                    stub_dma1_stream4, stub_dma1_stream5;
 TIM_TypeDef        stub_tim3, stub_tim5, stub_tim6, stub_tim7, stub_tim8;
@@ -88,6 +89,16 @@ HAL_StatusTypeDef HAL_ADC_Init(ADC_HandleTypeDef *hadc)
     stub_adc_init_calls_by[i]++;
     stub_adc_init = hadc->Init;
     stub_adc_init_by[i] = hadc->Init;
+    /* R265: the real HAL_ADC_Init lands Init.Resolution in the CFGR RES
+     * field (MODIFY_REG with the in-place constant); the stub mirrors it
+     * so the port's register READBACK exercises the same arithmetic on
+     * the host. The corrupt hook lets a test simulate a write that did
+     * not stick — the readback must then refuse to arm. */
+    hadc->Instance->CFGR = (hadc->Instance->CFGR & ~ADC_CFGR_RES)
+                         | (hadc->Init.Resolution & ADC_CFGR_RES);
+    if (stub_adc_res_corrupt) {
+        hadc->Instance->CFGR ^= ADC_CFGR_RES;   /* the field lies now */
+    }
     return HAL_OK;
 }
 

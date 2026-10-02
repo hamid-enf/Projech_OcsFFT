@@ -112,6 +112,8 @@ static void reset_stubs(void)
     stub_gpio_init_mode = 0;
     stub_gpio_init_alt = 0;
     stub_adc_init_calls = stub_adc_cal_calls = 0;
+    stub_adc_res_corrupt = 0;                 /* R265: the readback hook */
+    stub_adc1.CFGR = stub_adc2.CFGR = stub_adc3.CFGR = 0;   /* R265 */
     stub_adc_startdma_calls = stub_adc_stopdma_calls = 0;
     stub_adc_chan = stub_adc_dma_len = 0;
     memset(&stub_adc_init, 0, sizeof(stub_adc_init));
@@ -500,6 +502,27 @@ int main(void)
         check("engine: a 12-bit code normalizes into the 16-bit container",
               port->engine_sample(0, 2u, 12) == 0 &&
               port->engine_sample(0, 3u, 12) == 32752);
+
+        /* R265 (his «مطمئن بشیم» ask — is the C REALLY configuring the
+         * ADC?): the register READBACK. The engine reads the CFGR RES
+         * field back after HAL_ADC_Init and REFUSES to arm on a mismatch
+         * — a running stream is proof the register holds the ask. A
+         * 10-bit arm reads back 10B on ALL THREE ADCs; a corrupted write
+         * (the stub hook flips the field after the HAL write) arms
+         * NOTHING; a clean re-arm still runs. */
+        check("engine: a 10-bit arm reads back 10B on all three ADC CFGRs",
+              port->engine_start(NULL, 200000u, 10u) == 0 &&
+              (stub_adc1.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_10B &&
+              (stub_adc2.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_10B &&
+              (stub_adc3.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_10B);
+        stub_adc_res_corrupt = 1;
+        check("engine: a corrupted register write REFUSES to arm (readback)",
+              port->engine_start(NULL, 200000u, 12u) == -1);
+        stub_adc_res_corrupt = 0;
+        check("engine: after the refusal a clean 16-bit arm still runs",
+              port->engine_start(NULL, 200000u, 16u) == 0 &&
+              (stub_adc1.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_16B &&
+              (stub_adc3.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_16B);
     }
 
     /* == 8. the DAC test tones (P1b R247 / P1e auto-start) ================= */

@@ -3538,6 +3538,27 @@ namespace Enf.OcsFFT.Core
                 "the no-undo mask: the ride applies the gain (DC passes, Nyquist stops) and the undo history stays CLEAN (the live ride never pollutes it)",
                 "CanUndo=" + edRide.CanUndo.ToString());
 
+            // R265 (THE «یه لحظه میاد و می‌ره» ROOT — the ride died at the
+            // gate): SpectrumMask builds ONE-SIDED gains (N/2+1 — the
+            // editor's own ApplyMask contract) while the analysis keeps the
+            // FULL N-point transform in Re. The live ride's gate must
+            // compare the mask against the ONE-SIDED length; the R260..R264
+            // gate compared mask.Length against Re.Length directly (N/2+1
+            // vs N — never equal at any real block), so EVERY live frame
+            // retired the mask a quarter-second after Apply. This pins the
+            // length law on BOTH sides of that gate: if either convention
+            // ever changes (the mask going full-length, or Re going
+            // one-sided), the gate's arithmetic silently breaks again —
+            // this is the tripwire.
+            double[] gridMask = SpectrumMask.LowPass(Nd, FsD, 1000, 100, MaskShape.Hann);
+            SelfTest.Check(gridMask.Length == Nd / 2 + 1
+                && rd.Re.Length == Nd
+                && gridMask.Length == rd.Re.Length / 2 + 1,
+                "the ride's grid law: the mask is one-sided N/2+1 and the analysis keeps the full N-point Re — the live gate must compare the mask against N/2+1 (the old N-vs-N/2+1 gate retired the mask every frame)",
+                "mask=" + gridMask.Length.ToString(CultureInfo.InvariantCulture)
+                + " Re=" + rd.Re.Length.ToString(CultureInfo.InvariantCulture)
+                + " N=" + Nd.ToString(CultureInfo.InvariantCulture));
+
             ed.ApplyMask(SpectrumMask.Unity(Nd / 2 + 1));
             double[] reU = ed.CopySpectrumRe();
             double[] reO = ed.CopyOriginalSpectrumRe();

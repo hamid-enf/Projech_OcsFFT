@@ -1451,7 +1451,7 @@ namespace Enf.OcsFFT.App.Views
             DisplayHint.Text = "ADC resolution " + bits.ToString(CultureInfo.InvariantCulture)
                 + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
                 + " dB (6.02N+1.76). The FFT panel's ADC line and the THD+N preset's ENOB follow it; the frequency math itself is resolution-independent (stated, not faked)."
-                + " The FULL chain: the next run's SET_ACQ_CONFIG carries it (TagResolution) and the board's ADCs run it on the real register — reflash the board with this repo's firmware (the engine now honors it; 85/85 host tests).";
+                + " The FULL chain: the next run's SET_ACQ_CONFIG carries it (TagResolution) and the board's ADCs run it on the real register — with this repo's firmware the engine READS THE RESOLUTION REGISTER BACK after writing it and refuses to start if it did not take (a running stream is the proof, never a label; 88/88 host tests). Reflash the board with this repo's firmware — an older engine accepts the config but silently samples at 16 bit.";
         }
 
         /// <summary>R262 (the FPS ask): the capture-overview strip's toggle —

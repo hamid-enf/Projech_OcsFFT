@@ -510,6 +510,20 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution)
     if (HAL_ADC_Init(&e->hadc) != HAL_OK) {
         return -1;
     }
+    /* R265 (his «مطمئن بشیم» ask — is the C REALLY configuring the ADC?):
+     * the register READBACK. HAL_ADC_Init landed Init.Resolution in the
+     * ADC's CFGR RES field; read the field back and REQUIRE it to equal
+     * the ask. If the write did not stick (an unclocked instance, a
+     * stalled write, a wrong define) the engine REFUSES to arm — a
+     * running stream is thereby PROOF that the ADC really samples at the
+     * requested resolution, never a label. The comparison is
+     * field-vs-field (both sides masked with ADC_CFGR_RES — the H7's
+     * LL/HAL resolution constants ARE the in-place field values), so it
+     * holds on any header generation regardless of the field's position. */
+    if ((e->hadc.Instance->CFGR & ADC_CFGR_RES)
+        != (port_adc_resolution(resolution) & ADC_CFGR_RES)) {
+        return -1;
+    }
     __HAL_LINKDMA(&e->hadc, DMA_Handle, e->hdma);
 
     ch.Channel = enf_hw[i].channel;         /* PA3 = INP15 (a SLOW channel

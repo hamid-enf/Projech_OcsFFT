@@ -110,7 +110,10 @@ extern uint16_t stub_adc_ring[3][16384];   /* [engine 0/1/2][sample] */
 #define ENF_ADC_RING_PTR2  ((volatile uint16_t *)stub_adc_ring[1])
 #define ENF_ADC_RING_PTR3  ((volatile uint16_t *)stub_adc_ring[2])
 
-typedef struct { volatile uint32_t DR; } ADC_TypeDef;
+/* R265: CFGR joins the stub's ADC map — the port's register READBACK
+ * reads the CFGR RES field after HAL_ADC_Init (the real ADC_TypeDef has
+ * it; the stub only models the words the port touches). */
+typedef struct { volatile uint32_t CFGR, DR; } ADC_TypeDef;
 extern ADC_TypeDef stub_adc1, stub_adc2, stub_adc3;
 #define ADC1               (&stub_adc1)
 #define ADC2               (&stub_adc2)
@@ -131,15 +134,26 @@ typedef struct { ADC_TypeDef *Instance; ADC_InitTypeDef Init; void *DMA_Handle; 
 /* the async kernel divider (the helper v0.2 tree: PLL2 -> 36 MHz) */
 #define ADC_CLOCK_ASYNC_DIV1          0x0u
 #define ADC_CLOCK_SYNC_PCLK_DIV4      0x1u
-/* R264: the H7's native ADC resolution constants — the NAMES per the real
- * stm32h7xx_hal_adc.h (the port only assigns/compares them; the stub's
- * values just need to be distinct). The real HAL supplies the real CFGR
- * RES[2:0] encodings on his side. */
-#define ADC_RESOLUTION_16B            0x0u
-#define ADC_RESOLUTION_14B            0x1u
-#define ADC_RESOLUTION_12B            0x2u
-#define ADC_RESOLUTION_10B            0x3u
-#define ADC_RESOLUTION_8B             0x4u
+/* R265: the CFGR RES field, CMSIS style. The position below is the
+ * stub's STAND-IN — the real stm32h7xx.h supplies the real one on the
+ * board build; the port references the MACROS only (the -p1a law), so
+ * both builds read the same field either way. */
+#define ADC_CFGR_RES_Pos              2u
+#define ADC_CFGR_RES                  (0x7u << ADC_CFGR_RES_Pos)
+#define ADC_CFGR_RES_0                (0x1u << ADC_CFGR_RES_Pos)
+#define ADC_CFGR_RES_1                (0x2u << ADC_CFGR_RES_Pos)
+#define ADC_CFGR_RES_2                (0x4u << ADC_CFGR_RES_Pos)
+/* R265: the resolution constants now mirror the REAL stm32h7xx_hal_adc.h
+ * convention — the LL/HAL defines them as the IN-PLACE CFGR RES field
+ * values (16B = 0x0, 14B = RES_0, 12B = RES_1, 10B = RES_1|RES_0,
+ * 8B = RES_2), which is exactly why the port's readback can compare the
+ * register field against the constant. The stub's old 0x0..0x4
+ * placeholders were position-blind stand-ins. */
+#define ADC_RESOLUTION_16B            0x00000000u
+#define ADC_RESOLUTION_14B            (ADC_CFGR_RES_0)
+#define ADC_RESOLUTION_12B            (ADC_CFGR_RES_1)
+#define ADC_RESOLUTION_10B            (ADC_CFGR_RES_1 | ADC_CFGR_RES_0)
+#define ADC_RESOLUTION_8B             (ADC_CFGR_RES_2)
 #define ADC_SCAN_DISABLE              0x0u
 #define ADC_EOC_SINGLE_CONV           0x1u
 /* distinct STAND-IN encodings — the REAL values come from the project's
@@ -311,6 +325,10 @@ extern uint32_t     stub_adc_chan, stub_adc_dma_len;
 extern uint32_t     stub_adc_chan_by[3], stub_adc_dma_len_by[3];
 extern ADC_InitTypeDef stub_adc_init;
 extern ADC_InitTypeDef stub_adc_init_by[3];
+/* R265: the readback test hook — when set, the stub's HAL_ADC_INIT flips
+ * the CFGR RES field after the write (a register write that did not
+ * stick), so a host test can prove the engine's readback REFUSES to arm. */
+extern int stub_adc_res_corrupt;
 extern DMA_HandleTypeDef *stub_last_dma;
 extern int          stub_tim_init_calls, stub_tim_start_calls, stub_tim_stop_calls;
 extern uint32_t     stub_tim_period, stub_tim_psc, stub_tim_trgo;
