@@ -604,6 +604,23 @@ namespace Enf.OcsFFT.App.Views
                     RefreshVerticalIfIdle();
                 };
             }
+            // R261 (ENF's ask: the math trace's own volt sliders): live while
+            // rolling (the next tick re-transforms), redrawn immediately on
+            // static/triggered views.
+            if (MathVdiv != null && MathPosition != null)
+            {
+                MathVdiv.ValueChanged += delegate
+                {
+                    UpdateMathReadouts();
+                    if (!_running || _triggerMode) DrawMath();
+                };
+                MathPosition.ValueChanged += delegate
+                {
+                    UpdateMathReadouts();
+                    if (!_running || _triggerMode) DrawMath();
+                };
+                UpdateMathReadouts();
+            }
             UpdateVerticalReadouts();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
@@ -725,6 +742,30 @@ namespace Enf.OcsFFT.App.Views
         private double PositionOf(int ch)
         {
             return _position[ch].Value;   // R68: slider (always finite, clamped to +/-5 V)
+        }
+
+        // R261 (ENF's ask: «برای اون حالت ریاضیش اسلایدر ولت بزاریم»): the
+        // math trace's OWN vertical law — it used to borrow CH1's V/div with
+        // no position, so a big result climbed off the screen unscaled.
+        private double MathVdivOf()
+        {
+            int index = (int)Math.Round(MathVdiv.Value);
+            return (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
+        }
+
+        private double MathPositionOf()
+        {
+            return MathPosition.Value;
+        }
+
+        private void UpdateMathReadouts()
+        {
+            if (MathVdiv == null || MathPosition == null) return;   // during InitializeComponent
+            int index = (int)Math.Round(MathVdiv.Value);
+            double vdiv = (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
+            SetReadout(MathVdivReadout, KnobFormat.Engineering(vdiv, "V"));
+            SetReadout(MathPositionReadout,
+                MathPosition.Value.ToString("F2", CultureInfo.InvariantCulture) + " V");
         }
 
         /// <summary>R68: refresh the V/div + position readouts next to the sliders.</summary>
@@ -1475,32 +1516,68 @@ namespace Enf.OcsFFT.App.Views
         private void DrawZoom()
         {
             int ch = FirstEnabledChannel();
-            if (ch < 0 || _deepBuffer == null || _activeSampleRate <= 0) return;
-            var ring = _deepBuffer[ch];
-            if (ring.Count < 32) return;
+            if (ch < 0 || _activeSampleRate <= 0) return;
+            // R261 (the «دیگه کار نمی‌کنن درسته» report on Zoom A–B): the
+            // zoom used to read ONLY the rolling deep buffer — in TRIGGERED
+            // mode (and on a stopped scope) the panel opened EMPTY, so the
+            // button "stopped working". The zoom now follows DeepMeasure's
+            // data law: the loaded file, the last triggered window, or the
+            // rolling buffer.
+            double fs = _activeSampleRate;
+            double[] data = null;   // the flat source (file / triggered window)
+            int count = 0;
+            var ring = _deepBuffer != null ? _deepBuffer[ch] : null;
+            bool fromRing = false;
+            if (_loadedCapture != null && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 32)
+            {
+                data = _loadedCapture.Samples;
+                count = data.Length;
+                fs = _loadedCapture.SampleRateHz;
+            }
+            else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32)
+            {
+                data = _deepWindow[ch];   // the current window (post front-end, R260)
+                count = data.Length;
+            }
+            else if (ring != null && ring.Count > 32)
+            {
+                fromRing = true;
+                count = ring.Count;
+            }
+            else
+            {
+                return;
+            }
             int span;
             int fromEnd;
             if (CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true && _cursorOffsetsValid)
             {
                 double older = Math.Max(_cursorOffsetA, _cursorOffsetB);
                 double newer = Math.Min(_cursorOffsetA, _cursorOffsetB);
-                span = (int)Math.Round((older - newer) * _activeSampleRate);
-                fromEnd = (int)Math.Round(older * _activeSampleRate);
+                span = (int)Math.Round((older - newer) * fs);
+                fromEnd = (int)Math.Round(older * fs);
             }
             else
             {
-                span = Math.Max(32, ring.Count / 8);
-                fromEnd = ring.Count / 2 + span / 2;
+                span = Math.Max(32, count / 8);
+                fromEnd = count / 2 + span / 2;
             }
             if (span < 2) return;
-            if (fromEnd > ring.Count) fromEnd = ring.Count;
+            if (fromEnd > count) fromEnd = count;
             if (fromEnd < span) span = fromEnd;
             if (span < 2) return;
             if (_zoomScratch == null || _zoomScratch.Length != span) _zoomScratch = new double[span];
-            int start = ring.Count - fromEnd;
-            for (int i = 0; i < span; i++) _zoomScratch[i] = ring[start + i];
+            int start = count - fromEnd;
+            if (fromRing)
+            {
+                for (int i = 0; i < span; i++) _zoomScratch[i] = ring[start + i];
+            }
+            else
+            {
+                Array.Copy(data, start, _zoomScratch, 0, span);
+            }
             double[] view = Transform(ch, _zoomScratch);
-            ScopeZoomChart.SetLineData(0, view, _activeSampleRate, 0, 250000);   // FULL rate — no decimation
+            ScopeZoomChart.SetLineData(0, view, fs, 0, 250000);   // FULL rate — no decimation
         }
 
         // ---------------- AUTO: the free-run fallback ----------------
@@ -2291,6 +2368,7 @@ namespace Enf.OcsFFT.App.Views
             if (display == 0) DrawReference();   // stage 4.9: overlay on the triggered grid
             if (display == 0) DrawMath();        // R104: the math channel rides the same grid
             if (display == 0) DrawMask();        // R123 (E3.1 UI): the pass/fail mask rides the same grid
+            if (_zoomOn) DrawZoom();   // R261: the zoom panel follows triggered captures too (was rolling-only)
         }
 
         // ------------------------------------------------------------------
@@ -2779,6 +2857,8 @@ namespace Enf.OcsFFT.App.Views
             config["segmented"] = SegmentedCheck.IsChecked == true;
             config["segment.count"] = _segmentCount;
             config["math.formula"] = MathFormulaBox.Text == null ? "" : MathFormulaBox.Text;
+            config["math.vdiv"] = (int)Math.Round(MathVdiv.Value);   // R261: the math trace's own scale persists
+            config["math.pos"] = MathPosition.Value;
             config["math.active"] = _mathFormula != null;
             // R190 (the R187 debt ledger): the filter composer and the WHOLE
             // mask panel now ride the session — a reloaded session restores
@@ -2928,6 +3008,8 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("math.formula"))
             {
                 MathFormulaBox.Text = CfgString(config, "math.formula", "CH1 + CH2");
+                if (config.ContainsKey("math.vdiv")) MathVdiv.Value = CfgDouble(config, "math.vdiv", 8);
+                if (config.ContainsKey("math.pos")) MathPosition.Value = CfgDouble(config, "math.pos", 0);
             }
             if (config.ContainsKey("math.active") && CfgBool(config, "math.active", false))
             {
@@ -3987,7 +4069,7 @@ namespace Enf.OcsFFT.App.Views
 
             // R104 (E1.3 UI): the math channel rides the rolling stream —
             // this tick's accumulated slices feed the engine; the result is
-            // drawn on line 5 at CH1's V/div.
+            // drawn on line 5 at its OWN V/div + position (R261).
             // R255-a (the math continuity law, BUG-012): the strict Evaluate
             // threw the moment one channel's ring gave no slice this tick
             // (or a different slice count than its partner), and the catch
@@ -4021,11 +4103,14 @@ namespace Enf.OcsFFT.App.Views
                     double[] mathRaw = EvaluateMathAligned(mathRate, out mathAnchor);
                     if (mathRaw.Length > 0)
                     {
-                        double vdiv = VdivOf(0);
+                        // R261: the math trace's OWN scale + position (was
+                        // CH1's V/div, no position).
+                        double vdiv = MathVdivOf();
+                        double mpos = MathPositionOf();
                         var mathView = new double[mathRaw.Length];
                         for (int i = 0; i < mathRaw.Length; i++)
                         {
-                            mathView[i] = mathRaw[i] / vdiv;
+                            mathView[i] = (mathRaw[i] - mpos) / vdiv;
                         }
                         ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor);
                     }
@@ -6261,11 +6346,13 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels, _activeSampleRate);
-                double vdiv = VdivOf(0);
+                // R261: the math trace's OWN scale + position (was CH1's).
+                double vdiv = MathVdivOf();
+                double mpos = MathPositionOf();
                 var mathView = new double[mathRaw.Length];
                 for (int i = 0; i < mathRaw.Length; i++)
                 {
-                    mathView[i] = mathRaw[i] / vdiv;
+                    mathView[i] = (mathRaw[i] - mpos) / vdiv;
                 }
                 ScopeChart.SetLineData(5, mathView, _activeSampleRate, _lastWindowT0,
                     _profile.ScopeMaxPointsPerRender);

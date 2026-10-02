@@ -74,6 +74,12 @@ namespace Enf.OcsFFT.App.Views
         // phase-locked to the frame it was cut from — re-applying it to a
         // new frame would be a lie).
         private double[] _liveMaskGain;
+        // R261 (the "یه لحظه اتفاق می‌افته و بعدش می‌ره" fix): the ride's
+        // own clock — the run's sample rate when the mask was applied, and
+        // the wait-announcement flag (a short ring holds the ride; it must
+        // not look dead while it waits).
+        private double _liveMaskFs;
+        private bool _liveMaskWaitAnnounced;
         private string _liveMaskSummary;
         private double[] _liveMaskRegionStarts;
         private double[] _liveMaskRegionEnds;
@@ -424,6 +430,30 @@ namespace Enf.OcsFFT.App.Views
             {
                 LiveButton.Content = liveContent;
             }
+            // R261 (the mask that "happened for a moment and went away"):
+            // the ride now survives stream hiccups. Only two REAL grid
+            // changes retire it — the user's block-combo change (a
+            // different bin grid) and a run whose sample rate changed (the
+            // bins' Hz meaning). A SHORT ring (warmup, a restarted run) no
+            // longer retires it — the analysis waits for the stream to fill
+            // the mask's block instead (see RunAnalysis).
+            if (_liveMaskGain != null)
+            {
+                int maskN = 2 * (_liveMaskGain.Length - 1);
+                double runFs = ScopeTapHub.Current.SampleRateHz;
+                if (maskN != SelectedBlock())
+                {
+                    _liveMaskGain = null;
+                    _liveMaskWaitAnnounced = false;
+                    HintText.Text = "The live mask retired — the block length changed (its bins changed meaning). Re-apply it on the new block.";
+                }
+                else if (runFs > 0 && _liveMaskFs > 0 && Math.Abs(runFs - _liveMaskFs) > 1e-9)
+                {
+                    _liveMaskGain = null;
+                    _liveMaskWaitAnnounced = false;
+                    HintText.Text = "The live mask retired — the run's sample rate changed (its bins changed meaning). Re-apply it on the new rate.";
+                }
+            }
             PullLiveSnapshot();
             if (_liveBlock != null)
             {
@@ -454,6 +484,15 @@ namespace Enf.OcsFFT.App.Views
             ScopeTapRunHeader header = ScopeTapHub.Current;
             if (!header.Running || header.Channels <= _liveChannel) return;
             int wanted = SelectedBlock();
+            // R261: while a mask rides, the block is the MASK's block — the
+            // ring is pulled at the mask's N so the analysis grid never
+            // drifts under the gain array (the combo change retires the
+            // ride in the tick; a short ring holds it in RunAnalysis).
+            if (_liveMaskGain != null)
+            {
+                int maskN = 2 * (_liveMaskGain.Length - 1);
+                if (maskN > 0 && FftEngine.IsPowerOfTwo(maskN)) wanted = maskN;
+            }
             if (_liveRead == null || _liveRead.Length != wanted)
             {
                 _liveRead = new double[wanted];
@@ -556,6 +595,27 @@ namespace Enf.OcsFFT.App.Views
                 // stream, at the run's OWN rate (the header never lies).
                 fs = ScopeTapHub.Current.SampleRateHz;
                 samples = SelectBlock(_liveBlock);
+                // R261: while the mask rides, the analyzed block is PINNED
+                // to the mask's N. A short ring (warmup; a just-restarted
+                // run) WAITS — the old behavior analyzed a halved block
+                // whose spectrum length no longer matched the gain array,
+                // and the ride retired a fraction of a second after Apply:
+                // exactly the «یه لحظه اتفاق می‌افته و بعدش می‌ره» report.
+                if (_liveMaskGain != null)
+                {
+                    int maskN = 2 * (_liveMaskGain.Length - 1);
+                    if (samples.Length != maskN)
+                    {
+                        if (!_liveMaskWaitAnnounced)
+                        {
+                            _liveMaskWaitAnnounced = true;
+                            HintText.Text = "The live mask is holding — waiting for the stream to fill its "
+                                + maskN.ToString("N0", CultureInfo.InvariantCulture) + "-sample block (the last spectrum stays on screen).";
+                        }
+                        return;
+                    }
+                    _liveMaskWaitAnnounced = false;
+                }
             }
             else
             {
@@ -692,23 +752,52 @@ namespace Enf.OcsFFT.App.Views
                         _maskRegionEnds = _liveMaskRegionEnds;
                         _maskRegionLabels = _liveMaskRegionLabels;
                         _editedFrame = maskedFrame;   // the filtered waveform (the lazy arrays skip the copy)
-                    }
-                    else
-                    {
-                        if (_liveRunning && liveMaskWasWanted && _liveMaskGain != null)
+                        if (_liveMaskWaitAnnounced)
                         {
-                            // the block changed under the mask — the bins
-                            // changed meaning; retire the ride honestly.
-                            _liveMaskGain = null;
-                            hint = "The live mask retired — the block length changed (its bins changed meaning). Re-apply it on the new block.";
+                            hint = "The live mask reconnected — riding every frame again.";
                         }
+                        _liveMaskWaitAnnounced = false;   // R261: the ride is live again
+                    }
+                    else if (_liveMaskGain != null && liveMaskWasWanted)
+                    {
+                        // R261: a genuine grid change under the ride (the
+                        // backstop — the tick already catches the combo and
+                        // the rate changes): retire honestly.
+                        _liveMaskGain = null;
+                        _liveMaskWaitAnnounced = false;
+                        hint = "The live mask retired — its bins changed meaning (the block or the rate changed). Re-apply it on the new grid.";
                         _lastMaskGain = null;
                         _lastMaskSummary = null;
                         _maskRegionStarts = null;
                         _maskRegionEnds = null;
                         _maskRegionLabels = null;
                     }
-                    HintText.Text = hint;
+                    else if (_liveMaskGain == null)
+                    {
+                        _lastMaskGain = null;
+                        _lastMaskSummary = null;
+                        _maskRegionStarts = null;
+                        _maskRegionEnds = null;
+                        _maskRegionLabels = null;
+                    }
+                    // R261 (the last case): the ride started MID-FLIGHT —
+                    // Apply was pressed while this frame was already
+                    // computing, so this frame is pre-ride. OnApplyMask's
+                    // state stands untouched (the old code clobbered it
+                    // here — the mask "happened for a moment and went");
+                    // the very next frame rides.
+                    // R261 (the hint law): an ordinary live frame (empty hint)
+                    // never erases the standing message — the retirement and
+                    // holding announcements must survive the next refresh
+                    // (they used to vanish a quarter-second after appearing).
+                    if (hint.Length > 0)
+                    {
+                        HintText.Text = hint;
+                    }
+                    else if (!_liveRunning)
+                    {
+                        HintText.Text = "Analysis complete — the spectrum, the measurements and (if edited) the diff panel are fresh.";
+                    }
                     ApplySpectrumRender(m);
                     _analyzing = false;
                     AnalyzeButton.IsEnabled = true;
@@ -939,19 +1028,21 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (_displayMode == 3)
             {
-                // R260 (ENF's ask: «فقط همون هارمونیکا رو نشون بده … این مود
-                // میله‌ای که صرفاً هارمونیکا رو نشون بده»): the HARMONIC BAR
-                // display — one bar per measured harmonic (H1 = the
-                // fundamental, then the analysis's harmonics), each at its
-                // OWN frequency slot (bar k is centred on k x f0), the
-                // calibrated amplitudes in dB. No continuous trace, no
-                // leakage skirt — the distortion analyser's view.
+                // R261 (ENF's verdict on the R260 bars — «چقدر بمبار
+                // می‌کنه … فقط یه خطی بکشه، یه نقطه انگشت، یعنی هارمونیک
+                // اونجاست»): the HARMONIC COMB — one THIN SPIKE per measured
+                // harmonic, a pointing finger at the harmonic's frequency,
+                // NOT a fat rectangle. Each spike rises from the floor to
+                // the calibrated dB at (k+1) x f0; the spike is 3 samples
+                // wide on a 24-sample pitch (~12% of the spacing — a
+                // needle). No continuous trace, no leakage skirt — the
+                // distortion analyser's view.
                 double f0 = m.InterpolatedFundamentalHz > 0 ? m.InterpolatedFundamentalHz : m.FundamentalHz;
                 if (f0 > 0 && f0 * 4.0 < _analysisFs)
                 {
                     int harmCount = m.HarmonicAmplitudes == null ? 0 : m.HarmonicAmplitudes.Length;
-                    int bars = 1 + harmCount;   // H1 + H2..H(1+count)
-                    var levels = new double[bars];
+                    int spikes = 1 + harmCount;   // H1 + H2..H(1+count)
+                    var levels = new double[spikes];
                     levels[0] = m.FundamentalAmplitude > 0
                         ? Math.Max(SpectrumAnalyzer.DbFloor, 20.0 * Math.Log10(m.FundamentalAmplitude))
                         : SpectrumAnalyzer.DbFloor;
@@ -962,18 +1053,27 @@ namespace Enf.OcsFFT.App.Views
                             ? Math.Max(SpectrumAnalyzer.DbFloor, 20.0 * Math.Log10(amp))
                             : SpectrumAnalyzer.DbFloor;
                     }
-                    double[] stair = SpectrumAnalyzer.BarStaircase(levels, yMin);
-                    var ys = new double[2 + stair.Length];
-                    ys[0] = yMin;
-                    ys[1] = yMin;   // the lead-in dead zone [0, f0/2): bar k centres on (k+1) x f0
-                    Array.Copy(stair, 0, ys, 2, stair.Length);
-                    double barRate = 4.0 / f0;
-                    SpectrumChart.SetLineData(0, ys, barRate, AnalyzerPointBudget);
+                    const int pitch = 24;   // samples per f0 interval
+                    int half = pitch / 2;
+                    var ys = new double[half + spikes * pitch];
+                    for (int j = 0; j < half; j++) ys[j] = yMin;   // the lead-in [0, f0/2)
+                    for (int s = 0; s < spikes; s++)
+                    {
+                        int base0 = half + s * pitch;
+                        for (int j = 0; j < pitch; j++)
+                        {
+                            // the needle: 3 samples at the level, centred on
+                            // the harmonic's own frequency slot
+                            ys[base0 + j] = (j >= half - 1 && j <= half + 1) ? levels[s] : yMin;
+                        }
+                    }
+                    double combRate = pitch / f0;   // samples per Hz
+                    SpectrumChart.SetLineData(0, ys, combRate, AnalyzerPointBudget);
                     SpectrumChart.ClearLine(1);
                     if (!_spectrumSpanManual)
                     {
-                        // the harmonic view owns the span: the whole family
-                        SpectrumChart.SetXRange(0, (bars + 0.5) * f0);
+                        // the comb owns the span: the whole family
+                        SpectrumChart.SetXRange(0, (spikes + 0.5) * f0);
                     }
                 }
                 else
@@ -1287,7 +1387,7 @@ namespace Enf.OcsFFT.App.Views
                       + " bars; each bar reads its bucket's LOUDEST bin (the peak detector — a narrow spike never averages away)."
                     : (mode == 2
                         ? "Display: BARS + PEAK HOLD — the amber bars are the per-bar maximum since the mode started (switch modes or spans to re-seed)."
-                        : "Display: HARMONIC BARS — one bar per measured harmonic (H1, H2, H3, ...), each at its own frequency, the calibrated amplitude in dB. The measurement panel's HARMONICS section carries the exact numbers; no trace, no leakage skirt — the distortion analyser's view."));
+                        : "Display: HARMONIC COMB — one thin spike per measured harmonic (H1, H2, H3, ...), a pointing finger at each harmonic's own frequency, the calibrated amplitude in dB (the measurement panel's HARMONICS section carries the exact numbers). No trace, no leakage skirt — the distortion analyser's view."));
         }
 
         private void OnSpanSet(object sender, RoutedEventArgs e)
@@ -2385,6 +2485,8 @@ namespace Enf.OcsFFT.App.Views
                 // replaces it; a block-length change retires it (its bins
                 // changed meaning).
                 _liveMaskGain = (double[])mask.Clone();
+                _liveMaskFs = ScopeTapHub.Current.SampleRateHz;   // R261: the ride's grid
+                _liveMaskWaitAnnounced = false;
                 _liveMaskSummary = _lastMaskSummary;
                 _liveMaskRegionStarts = _maskRegionStarts == null ? null : (double[])_maskRegionStarts.Clone();
                 _liveMaskRegionEnds = _maskRegionEnds == null ? null : (double[])_maskRegionEnds.Clone();

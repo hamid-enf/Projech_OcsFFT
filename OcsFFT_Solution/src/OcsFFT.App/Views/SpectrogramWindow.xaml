@@ -151,6 +151,44 @@
                                     <TextBlock Text="floor (dB):" VerticalAlignment="Center" />
                                     <TextBox Grid.Column="1" x:Name="FloorBox">-110</TextBox>
                                 </Grid>
+                                <!-- R261 (ENF's asks: «توی پنجرهٔ STFT هم نمایشی
+                                     فرکانس رو محدود کنیم مثل FFT — از صفر تا
+                                     چه فرکانسی» + «عمق»): the frequency band
+                                     boxes (held through every live refresh)
+                                     and the history-depth selector. -->
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="freq span:" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <TextBox x:Name="SpanFromBox" Width="52" Text="0"
+                                                 ToolTip="The waterfall's LOWEST displayed frequency (Hz, clamped to >= 0)." />
+                                        <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
+                                        <TextBox x:Name="SpanToBox" Width="62" Text=""
+                                                 ToolTip="The waterfall's HIGHEST displayed frequency (Hz, clamped to fs/2). Empty = the full band." />
+                                        <Button Content="Set" MinWidth="44" Margin="6,0,0,0" Click="OnSpanSet"
+                                                ToolTip="Apply the frequency band — it HOLDS through every live refresh (Fit hands it back)." />
+                                        <Button x:Name="SpanFitButton" Content="Fit" MinWidth="44" Margin="6,0,0,0" Click="OnSpanFit"
+                                                ToolTip="Hand both axes back to the auto ranges (also clears a manual zoom)." />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="depth:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="DepthCombo" SelectedIndex="0" SelectionChanged="OnDepthChanged"
+                                              ToolTip="How many frames the live waterfall keeps (the visible history). Applies immediately, live or not.">
+                                        <ComboBoxItem Content="300 frames" />
+                                        <ComboBoxItem Content="600 frames" />
+                                        <ComboBoxItem Content="1200 frames" />
+                                        <ComboBoxItem Content="2400 frames" />
+                                        <ComboBoxItem Content="4800 frames" />
+                                    </ComboBox>
+                                </Grid>
                                 <!-- R259a (ENF's ask: the standard display modes
                                      for the FFT/STFT): the SLICE chart gets the
                                      same Trace / Bars / Bars+peak treatment as

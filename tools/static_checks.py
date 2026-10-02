@@ -8114,7 +8114,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R260"],   # R260: the round id advances with the round
+        ["R261"],   # R261: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8890,12 +8890,12 @@ def check_r260_window_feed_clock():
     # (4) the harmonic bars display
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["else if (_displayMode == 3)",
-         "int bars = 1 + harmCount;",
+         "int spikes = 1 + harmCount;",
          "Math.Min(3, DisplayModeCombo.SelectedIndex)",
          "20.0 * Math.Log10(m.FundamentalAmplitude)"],
-        "the harmonic-bars display (one bar per measured harmonic, its own frequency, calibrated dB)")
+        "the harmonic-comb display (R261: one THIN SPIKE per measured harmonic — ENF rejected the fat bars)")
     fftx = read_text(fft_xaml).decode("utf-8-sig", errors="replace")
-    pins("FftAnalyzerWindow.xaml", fftx, ['Content="Harmonic bars"'], "the harmonic-bars combo item")
+    pins("FftAnalyzerWindow.xaml", fftx, ['Content="Harmonic comb"'], "the harmonic-comb combo item")
 
     # the console battery pins the laws
     t = read_text(tests).decode("utf-8-sig", errors="replace")
@@ -8907,6 +8907,109 @@ def check_r260_window_feed_clock():
     return problems
 
 
+def check_r261_bench_followup():
+    """R261 (ENF's follow-up bench round, four laws):
+    (1) THE HARMONIC COMB — he rejected the fat bars («چقدر بمبار می‌کنه …
+        فقط یه خطی بکشه، یه نقطه انگشت»): one THIN SPIKE per measured
+        harmonic, not a rectangle.
+    (2) THE MASK THAT "HAPPENED FOR A MOMENT AND WENT" — the ride is now
+        robust: the live block is PINNED to the mask's N (PullLiveSnapshot
+        + the RunAnalysis hold on a short ring); only REAL grid changes
+        retire it (the block combo, the run's sample rate — checked in the
+        tick); a mid-flight Apply no longer clobbers the ride state (the
+        callback's four honest cases).
+    (3) THE STFT VIEW LAW — the freq From/To boxes + the Fit button + the
+        selectable DEPTH; a user zoom HOLDS (the echo of our own pin is
+        recognised); the axes re-pin only while the view is auto.
+    (4) THE MATH TRACE'S OWN VOLT SLIDERS (his «حالت ریاضی» answer) + the
+        ZOOM A-B data law (the panel was rolling-only and opened EMPTY in
+        triggered mode)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    fft_cs = os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_xaml = os.path.join(app, "Views", "FftAnalyzerWindow.xaml")
+    spec_cs = os.path.join(app, "Views", "SpectrogramWindow.xaml.cs")
+    spec_xaml = os.path.join(app, "Views", "SpectrogramWindow.xaml")
+    scope_cs = os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")
+    scope_xaml = os.path.join(app, "Views", "OscilloscopeWindow.xaml")
+    heat_cs = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleHeatmapChart.xaml.cs")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    # (1) the comb
+    fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["const int pitch = 24;", "double combRate = pitch / f0;"],
+        "the harmonic comb: the thin-spike drawing (3 samples at the level on a 24-sample pitch)")
+
+    # (2) the robust ride
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["private double _liveMaskFs;",
+         "private bool _liveMaskWaitAnnounced;",
+         "_liveMaskFs = ScopeTapHub.Current.SampleRateHz;",
+         "if (maskN != SelectedBlock())",
+         "if (maskN > 0 && FftEngine.IsPowerOfTwo(maskN)) wanted = maskN;",
+         "if (samples.Length != maskN)",
+         "The live mask is holding — waiting for the stream to fill its",
+         "the ride started MID-FLIGHT",
+         "if (hint.Length > 0)",
+         "The live mask reconnected"],
+        "the mask ride's pin/hold/retire law + the mid-flight race fix")
+
+    # (3) the STFT view law
+    spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml.cs", spec_code,
+        ["private bool _freqManual;",
+         "private bool _viewManual;",
+         "private void PinAxes(double x0, double x1, double y0, double y1)",
+         "private void PinLiveAxes(double firstTime, double lastTime)",
+         "private void OnSpanSet(object sender, RoutedEventArgs e)",
+         "private void OnSpanFit(object sender, RoutedEventArgs e)",
+         "private void OnDepthChanged(object sender, SelectionChangedEventArgs e)",
+         "Math.Abs(x0 - _lastSetX0) > 1e-9",
+         "int[] caps = { 300, 600, 1200, 2400, 4800 };",
+         "while (_liveRows.Count > _liveCapacity)"],
+        "the STFT view law: the held freq band, the manual zoom, the depth")
+    specx = read_text(spec_xaml).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml", specx,
+        ['x:Name="SpanFromBox"', 'x:Name="SpanToBox"', 'Click="OnSpanSet"',
+         'x:Name="SpanFitButton"', 'Click="OnSpanFit"',
+         'x:Name="DepthCombo"', 'SelectionChanged="OnDepthChanged"'],
+        "the STFT span boxes + Fit + depth selector")
+    heat_code = read_text(heat_cs).decode("utf-8-sig", errors="replace")
+    pins("SimpleHeatmapChart.xaml.cs", heat_code,
+        ["public void SetFreqRange(double fMin, double fMax)"],
+        "the frequency-only pin")
+
+    # (4) the math sliders + the zoom data law
+    scope_code = read_text(scope_cs).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["private double MathVdivOf()",
+         "private double MathPositionOf()",
+         "private void UpdateMathReadouts()",
+         "mathView[i] = (mathRaw[i] - mpos) / vdiv;",
+         'config["math.vdiv"]',
+         'config.ContainsKey("math.pos")',
+         "if (_zoomOn) DrawZoom();   // R261",
+         "_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32"],
+        "the math trace's own volt sliders + the zoom's triggered-window law")
+    if scope_code.count("mathView[i] = (mathRaw[i] - mpos) / vdiv;") != 2:
+        problems.append("the math transform must use its own scale+position at BOTH render sites (rolling + static) - found %d"
+                        % scope_code.count("mathView[i] = (mathRaw[i] - mpos) / vdiv;"))
+    scopex = read_text(scope_xaml).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml", scopex,
+        ['x:Name="MathVdiv"', 'x:Name="MathPosition"',
+         'x:Name="MathVdivReadout"', 'x:Name="MathPositionReadout"'],
+        "the math sliders' panel")
+    return problems
+
+
+CHECKS.extend([
+    ("R261 the bench follow-up (the harmonic comb + the robust mask ride + the STFT view law + the math volt sliders + the zoom data law)", check_r261_bench_followup),
+])
 CHECKS.extend([
     ("R260 the window feed clock (same-window frequency median) + the front-end law (BUG-020) + the real-time mask + the latched fit edge + the harmonic bars", check_r260_window_feed_clock),
 ])

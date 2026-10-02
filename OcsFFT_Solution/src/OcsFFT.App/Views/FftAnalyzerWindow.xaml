@@ -109,7 +109,7 @@
                         <ComboBoxItem Content="Trace (line)" />
                         <ComboBoxItem Content="Bars" />
                         <ComboBoxItem Content="Bars + peak hold" />
-                        <ComboBoxItem Content="Harmonic bars" />
+                        <ComboBoxItem Content="Harmonic comb" />
                     </ComboBox>
                 </StackPanel>
                 <!-- R259 (ENF's verdict: «از کجا تا کجاش محدود باشه»): the

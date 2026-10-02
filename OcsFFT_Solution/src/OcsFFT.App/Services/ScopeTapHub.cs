@@ -23,8 +23,9 @@
 //     after Stop — the bench habit);
 //   * MODE TRUTH: in ROLLING the feed is the channel-processed ACQUIRED
 //     stream (post coupling/probe/acquisition-mode — what the scope's own
-//     measurements see); in TRIGGERED the feed is the RAW captured windows
-//     (the trigger path bypasses the channel config — BUG-020, open) —
+//     measurements see); in TRIGGERED the feed is the CAPTURED WINDOWS —
+//     which since R260 pass the channel front end IN-PLACE at capture time
+//     (BUG-020 closed), so both regimes carry the same coupled volts —
 //     the header's Mode says which regime the data came from, and the
 //     analyzer windows show it. Never a silent mismatch.
 // =====================================================================

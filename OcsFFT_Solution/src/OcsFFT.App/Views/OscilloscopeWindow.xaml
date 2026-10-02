@@ -456,6 +456,39 @@
                             <Button x:Name="MathOffButton" Content="{DynamicResource Str.MathOff}"
                                     MinWidth="60" MinHeight="30" Margin="6,0,0,0" Click="OnMathOff" />
                         </StackPanel>
+
+                        <!-- R261 (ENF's ask: «برای اون حالت ریاضیش گفتم اسلایدر
+                             ولت بزاریم»): the math trace's OWN vertical controls.
+                             Its amplitude can be anything (CH1*CH2, integrals,
+                             filters) and it used to borrow CH1's V/div with no
+                             position of its own — a big result climbed off the
+                             screen with no way to scale it back. -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Math V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="MathVdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="MathVdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    ToolTip="The MATH trace's own vertical scale (the 1-2-5 ladder) — it no longer borrows CH1's."
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Math position (V)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="MathPositionReadout" Text="0.00 V" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="MathPosition" Minimum="-5" Maximum="5" Value="0"
+                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
+                                    ToolTip="The MATH trace's own vertical position (volts)."
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
                         <!-- R185: DSP filter presets — compose the formula into the
                              box (transparent: the text stays editable) and apply.
                              The formula language accepts lp/hp/movavg/bandpass/

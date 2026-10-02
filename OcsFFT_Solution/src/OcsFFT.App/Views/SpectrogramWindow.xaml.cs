@@ -122,6 +122,22 @@ namespace Enf.OcsFFT.App.Views
         private int _sliceBarPeakBins;
         private const int SliceBarCount = 48;
 
+        // R261 (ENF's asks: «توی پنجرهٔ STFT هم نمایشی فرکانس رو محدود کنیم
+        // مثل FFT» + «منظورم دامنه فرکانسی و عمق»): the waterfall's OWN view
+        // law. The old code re-pinned BOTH axes on every live batch
+        // (SetAxisRanges(firstTime, lastTime, 0, fs/2)) — a zoom never
+        // survived the next update, and the frequency axis was stuck at the
+        // full band. Now: the FREQ boxes hold a band (the time axis keeps
+        // scrolling); a genuine user zoom/pan holds BOTH (the echo of our
+        // own pin is recognised and ignored); Fit hands everything back.
+        private bool _freqManual;
+        private double _freqMinHz, _freqMaxHz;
+        private bool _viewManual;
+        private double _lastSetX0, _lastSetX1, _lastSetY0, _lastSetY1;
+        // R261 (the depth ask): the live history is selectable (was a fixed
+        // 300 frames — «اجازه نمی‌ده» — the waterfall forgot too fast).
+        private int _liveCapacity = LiveCapacityFrames;
+
         public SpectrogramWindow(PerformanceProfile profile)
         {
             InitializeComponent();
@@ -256,7 +272,12 @@ namespace Enf.OcsFFT.App.Views
             SpectrogramChart.SetData(z, 0.0, r.HopSeconds, 0.0, r.BinWidthHz);
             double ceiling = Math.Ceiling(r.MaxDb);
             ApplyColorRange(floor, Math.Max(ceiling, floor + 20.0));
-            SpectrogramChart.SetAxisRanges(0.0, r.FrameCount * r.HopSeconds, 0.0, fs / 2);
+            // R261: a fresh analysis is a fresh VIEW (auto axes) — but the
+            // user's freq band, if any, rides it (clamped to the new fs/2).
+            _viewManual = false;
+            double bandHi = _freqManual ? Math.Min(_freqMaxHz, fs / 2) : fs / 2;
+            double bandLo = _freqManual ? Math.Min(_freqMinHz, bandHi - 1e-6) : 0.0;
+            PinAxes(0.0, r.FrameCount * r.HopSeconds, bandLo, bandHi);
 
             var sb = new StringBuilder();
             sb.Append("frames ").Append(r.FrameCount.ToString("N0", CultureInfo.InvariantCulture));
@@ -335,12 +356,21 @@ namespace Enf.OcsFFT.App.Views
             _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[_liveChannel].Written;
             _liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
 
-            SpectrogramChart.BeginStream(LiveCapacityFrames, n / 2 + 1,
+            SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
                 hop / _liveFs, _liveFs / n);
             _liveFloorDb = floor;
             _liveCeilingDb = floor + 80.0;   // R258: the data-driven ceiling's start
             ApplyColorRange(floor, _liveCeilingDb);
-            SpectrogramChart.SetAxisRanges(0.0, LiveCapacityFrames * hop / _liveFs, 0.0, _liveFs / 2);
+            // R261: a fresh live run is a fresh VIEW — auto axes, the user's
+            // freq band (if any) clamped into the new run's band.
+            _viewManual = false;
+            if (_freqManual)
+            {
+                _freqMaxHz = Math.Min(_freqMaxHz, _liveFs / 2);
+                if (_freqMaxHz <= _freqMinHz) _freqManual = false;
+            }
+            PinAxes(0.0, _liveCapacity * hop / _liveFs,
+                _freqManual ? _freqMinHz : 0.0, _freqManual ? _freqMaxHz : _liveFs / 2);
             SpectrogramChart.ShowLegend(true);
             if (MarkerCheck.IsChecked == true)
             {
@@ -458,7 +488,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveRows.AddRange(rows);
                 int hop = _liveStreamer.Hop;
-                while (_liveRows.Count > LiveCapacityFrames)
+                while (_liveRows.Count > _liveCapacity)
                 {
                     _liveRows.RemoveAt(0);   // ring semantics: the newest stay
                 }
@@ -467,7 +497,7 @@ namespace Enf.OcsFFT.App.Views
                 double firstTime = _liveFirstFrame * hop / _liveFs;
                 double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs;
                 SpectrogramChart.PushStreamFrames(rows, firstTime);
-                SpectrogramChart.SetAxisRanges(firstTime, lastTime, 0.0, _liveFs / 2);
+                PinLiveAxes(firstTime, lastTime);   // R261: the band rides, a manual view is the user's
                 // R259 (ENF's verdict: «اسلاید و اون کپچر زیرش ... یه واری
                 // میاد بعدش میره»): the time marker is a FIXED t, but the
                 // waterfall scrolls — once the data passed it, the slice
@@ -684,6 +714,138 @@ namespace Enf.OcsFFT.App.Views
         private void OnHeatmapViewChanged(object sender, EventArgs e)
         {
             UpdateSlice();   // zoom-linked: the slice's frequency axis follows the heatmap
+            // R261: the manual-view law — a view change that is NOT the echo
+            // of our own programmatic pin is the USER's zoom/pan: from that
+            // moment the live refreshes leave both axes alone (Fit hands
+            // them back). The echo check compares all four edges: our own
+            // pins update _lastSet* first, so they are recognised.
+            if (_viewManual) return;
+            double x0, x1, y0, y1;
+            if (SpectrogramChart.TryGetVisibleRanges(out x0, out x1, out y0, out y1)
+                && (Math.Abs(x0 - _lastSetX0) > 1e-9 || Math.Abs(x1 - _lastSetX1) > 1e-9
+                    || Math.Abs(y0 - _lastSetY0) > 1e-9 || Math.Abs(y1 - _lastSetY1) > 1e-9))
+            {
+                _viewManual = true;
+                HintText.Text = "Waterfall view: MANUAL — your zoom is held on every refresh (Fit hands the axes back).";
+            }
+        }
+
+        /// <summary>R261: pin both axes AND remember the pin (the echo law).</summary>
+        private void PinAxes(double x0, double x1, double y0, double y1)
+        {
+            if (x1 <= x0) x1 = x0 + 1e-6;   // SetAxisRanges refuses an empty span
+            if (y1 <= y0) y1 = y0 + 1e-6;
+            _lastSetX0 = x0; _lastSetX1 = x1;
+            _lastSetY0 = y0; _lastSetY1 = y1;
+            SpectrogramChart.SetAxisRanges(x0, x1, y0, y1);
+        }
+
+        /// <summary>R261: the live pin — the user's freq band rides it; a
+        /// manual view is left completely alone.</summary>
+        private void PinLiveAxes(double firstTime, double lastTime)
+        {
+            if (_viewManual) return;
+            double fMin = _freqManual ? _freqMinHz : 0.0;
+            double fMax = _freqManual ? _freqMaxHz : _liveFs / 2;
+            if (fMax <= fMin) { fMin = 0.0; fMax = _liveFs / 2; }
+            PinAxes(firstTime, lastTime, fMin, fMax);
+        }
+
+        /// <summary>R261 (ENF's ask: «از صفر تا چه فرکانسی رو نمایش بده»):
+        /// the freq boxes — type the band, Set, it holds on every live
+        /// refresh (the time axis keeps scrolling).</summary>
+        private void OnSpanSet(object sender, RoutedEventArgs e)
+        {
+            double fs = 0.0;
+            if (_liveRunning) fs = _liveFs;
+            else if (_lastResult != null) fs = _lastResult.BinWidthHz * _lastResult.FftSize;
+            if (fs <= 0)
+            {
+                HintText.Text = "Pick a source first — the span boxes limit the waterfall's frequency axis.";
+                return;
+            }
+            double from, to;
+            if (!double.TryParse((SpanFromBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out from)
+                || !double.TryParse((SpanToBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out to))
+            {
+                HintText.Text = "Freq span needs two numbers (Hz): from and to, e.g. 0 and 5000.";
+                return;
+            }
+            if (from < 0) from = 0;
+            if (to > fs / 2) to = fs / 2;
+            if (to <= from)
+            {
+                HintText.Text = "Freq span needs To > From (both within 0..fs/2 = 0.."
+                    + FormatFreqHz(fs / 2) + ").";
+                return;
+            }
+            _freqManual = true;
+            _freqMinHz = from;
+            _freqMaxHz = to;
+            _lastSetY0 = from;   // the echo law: our own pin is recognised
+            _lastSetY1 = to;
+            SpectrogramChart.SetFreqRange(from, to);
+            HintText.Text = "Freq span: " + FormatFreqHz(from) + " .. " + FormatFreqHz(to)
+                + " — held on every live refresh (Fit hands it back).";
+        }
+
+        /// <summary>R261: Fit — the freq band and any manual zoom are
+        /// released; both axes return to the auto ranges.</summary>
+        private void OnSpanFit(object sender, RoutedEventArgs e)
+        {
+            _freqManual = false;
+            _viewManual = false;
+            if (_liveRunning && _liveStreamer != null)
+            {
+                double firstTime = _liveFirstFrame * _liveStreamer.Hop / _liveFs;
+                double lastTime = (_liveFirstFrame + Math.Max(1, _liveRows.Count))
+                    * _liveStreamer.Hop / _liveFs;
+                PinAxes(firstTime, lastTime, 0.0, _liveFs / 2);
+            }
+            else if (_lastResult != null)
+            {
+                double fs = _lastResult.BinWidthHz * _lastResult.FftSize;
+                PinAxes(0.0, _lastResult.FrameCount * _lastResult.HopSeconds, 0.0, fs / 2);
+            }
+            HintText.Text = "Waterfall axes: AUTO — the time axis scrolls with the data, the frequency axis spans 0..fs/2.";
+        }
+
+        /// <summary>R261 (the depth ask — «عمق»): the live history depth.
+        /// Mid-live it rebuilds the chart's frame ring and repushes the
+        /// retained rows — the waterfall just gets deeper, nothing is lost.</summary>
+        private void OnDepthChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SpectrogramChart == null || DepthCombo == null) return;   // during InitializeComponent
+            int[] caps = { 300, 600, 1200, 2400, 4800 };
+            int index = Math.Max(0, Math.Min(caps.Length - 1, DepthCombo.SelectedIndex));
+            _liveCapacity = caps[index];
+            if (!_liveRunning || _liveStreamer == null || _liveFs <= 0)
+            {
+                return;   // applies at the next live start
+            }
+            int n = _liveStreamer.FftSize;
+            SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
+                _liveStreamer.Hop / _liveFs, _liveFs / n);
+            if (_liveRows.Count > 0)
+            {
+                SpectrogramChart.PushStreamFrames(_liveRows,
+                    _liveFirstFrame * _liveStreamer.Hop / _liveFs);
+            }
+            PinLiveAxes(_liveFirstFrame * _liveStreamer.Hop / _liveFs,
+                (_liveFirstFrame + Math.Max(1, _liveRows.Count)) * _liveStreamer.Hop / _liveFs);
+            HintText.Text = "Waterfall depth: " + _liveCapacity.ToString("N0", CultureInfo.InvariantCulture)
+                + " frames (" + (_liveCapacity * _liveStreamer.Hop / _liveFs).ToString("F1",
+                    CultureInfo.InvariantCulture) + " s of history at the current hop).";
+        }
+
+        /// <summary>R261: a short Hz formatter for the span hints.</summary>
+        private static string FormatFreqHz(double hz)
+        {
+            if (hz >= 1e6) return (hz / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " MHz";
+            if (hz >= 1e3) return (hz / 1e3).ToString("F1", CultureInfo.InvariantCulture) + " kHz";
+            return hz.ToString("F0", CultureInfo.InvariantCulture) + " Hz";
         }
 
         /// <summary>

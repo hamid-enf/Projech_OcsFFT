@@ -393,6 +393,16 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
+        /// <summary>R261 (ENF's ask: «توی پنجرهٔ STFT هم نمایشی فرکانس رو
+        /// محدود کنیم، مثل FFT — از صفر تا چه فرکانسی»): pin ONLY the
+        /// frequency (Y) axis — the span boxes' law. The time axis keeps
+        /// doing whatever it was doing (auto-scroll or the user's zoom).</summary>
+        public void SetFreqRange(double fMin, double fMax)
+        {
+            if (fMax <= fMin) throw new ArgumentOutOfRangeException("fMax");
+            ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(fMin, fMax);
+        }
+
         /// <summary>Pin both axes to fixed ranges.</summary>
         public void SetAxisRanges(double xMin, double xMax, double yMin, double yMax)
         {
