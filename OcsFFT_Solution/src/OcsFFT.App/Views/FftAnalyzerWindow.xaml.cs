@@ -2173,7 +2173,11 @@ namespace Enf.OcsFFT.App.Views
             sb.AppendLine("— QUALITY —");
             try
             {
-                SpectrumPresets.SnrResult snr = SpectrumPresets.SnrAnalyze(r.Re, r.Im, r.SampleRateHz);
+                // R267a batch 2 (his compiler's CS0426 catch): the result
+                // types are NAMESPACE siblings (using Enf.OcsFFT.Core.Fft),
+                // not nested in the preset classes — the file's own
+                // call-site pattern (:1640/:1657) is the law to mirror.
+                SnrResult snr = SpectrumPresets.SnrAnalyze(r.Re, r.Im, r.SampleRateHz);
                 sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl));
             }
             catch (ArgumentException)
@@ -2182,7 +2186,7 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
-                DistortionMetrics.ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(r.Re, r.Im, r.SampleRateHz);
+                ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(r.Re, r.Im, r.SampleRateHz);
                 double enob = (sinad.SinadDb - 1.76) / 6.02;
                 sb.Append("  SINAD ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
                 sb.Append("  ENOB    ").Append(enob.ToString("F2", nl)).Append(" bit")

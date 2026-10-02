@@ -3765,6 +3765,14 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.460 — 2026-10-02 — R267a batch 2: the CS0426 pair — the namespace-sibling law his compiler taught
+
+**His report:** CS0426 ×2 — 'ThdPlusNResult' does not exist in the type 'DistortionMetrics' (:2185) and 'SnrResult' does not exist in the type 'SpectrumPresets' (:2176). The second batch out from behind the MC3074 wall (Charting now builds, so App finally compiled).
+
+**The root:** the QUALITY block declared the results as `SpectrumPresets.SnrResult` / `DistortionMetrics.ThdPlusNResult` — but the result types are NAMESPACE-LEVEL siblings (`public sealed class SnrResult` in SpectrumPresets.cs:67, `ThdPlusNResult` in DistortionMetrics.cs:45) under `Enf.OcsFFT.Core.Fft`, which the window already imports (:31). The file's own preset call sites (:1640/:1657) write them UNQUALIFIED — the pattern to mirror was sitting forty lines above the new code. The R267a sweep verified the names and fields exist but missed the QUALIFICATION form (a text pin cannot see nesting either). **The fix:** the declarations go unqualified; a comment at the site names the law (mirror the file's own call-site pattern).
+
+**The sweep this time:** a full-diff grep (R266→HEAD) for every qualified-type declaration `[Cap].[Cap] name =` in the round found EXACTLY these two — no third instance of the class exists. static 136/136, console expectation 2773/0 unchanged, firmware 88/88, BuildInfo Tag carries the clause (Id stays R267).
+
 ## Session 3.459 — 2026-10-02 — R267a, the compile hotfix: his IDE caught the SciChart/WPF family slip the sandbox could not
 
 **His report:** twenty MC3074 "tag 'SimpleLineChart'/'ZoomToolbar'/'SimpleHeatmapChart'/'DigitalLaneChart' does not exist in XML namespace …Enf.OcsFFT.Charting" errors across EVERY window, plus the two roots: **CS0029** (DoubleCollection → double[]) and **CS0266** (double → int) at SimpleLineChart.xaml.cs:379-380. All twenty were ONE broken Charting build cascading — when the Charting assembly fails, no App window can resolve any of its tags.
