@@ -615,31 +615,59 @@ namespace Enf.OcsFFT.Charting.Views
             return brush;
         }
 
+        // R263 (the annotation-group law — his «مارکرهای آبی جابجا نمی‌شن» +
+        // the mask regions that vanished): ClearMarkers used to be
+        // Chart.Annotations.Clear() — it wiped EVERYTHING, including the
+        // A/B CURSOR lines (dragging died: the annotation under the pointer
+        // was destroyed every frame) and whatever another part of the same
+        // render had just drawn. Each marker FAMILY now owns a TRACKED
+        // group; setting a family replaces ITS OWN group only, and
+        // ClearMarkers clears the marker families — NEVER the cursors.
+        private readonly System.Collections.Generic.List<AnnotationBase> _pointMarkerAnnotations =
+            new System.Collections.Generic.List<AnnotationBase>();
+        private readonly System.Collections.Generic.List<AnnotationBase> _regionAnnotations =
+            new System.Collections.Generic.List<AnnotationBase>();
+        private readonly System.Collections.Generic.List<AnnotationBase> _guideAnnotations =
+            new System.Collections.Generic.List<AnnotationBase>();
+
+        private void RemoveAnnotationGroup(System.Collections.Generic.List<AnnotationBase> group)
+        {
+            for (int i = 0; i < group.Count; i++)
+            {
+                Chart.Annotations.Remove(group[i]);
+            }
+            group.Clear();
+        }
+
         /// <summary>
         /// Draw point markers: one dashed vertical line per time position
-        /// with its label pinned near the top of the viewport. ADDITIVE —
-        /// call <see cref="ClearMarkers"/> first for a clean slate.
+        /// with its label pinned near the top of the viewport. R263: each
+        /// call REPLACES this family's own group (no stacking, and the
+        /// cursors/regions/guides are untouched).
         /// </summary>
         public void SetPointMarkers(double[] times, string[] labels)
         {
             if (times == null || labels == null) throw new ArgumentNullException("times");
+            RemoveAnnotationGroup(_pointMarkerAnnotations);
             if (times.Length != labels.Length)
             {
                 throw new ArgumentException("times/labels must have equal length.");
             }
             for (int i = 0; i < times.Length; i++)
             {
-                Chart.Annotations.Add(new VerticalLineAnnotation
+                var line = new VerticalLineAnnotation
                 {
                     X1 = times[i],
                     Stroke = MarkerLineBrush,
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 4, 3 }
-                });
+                };
+                Chart.Annotations.Add(line);
+                _pointMarkerAnnotations.Add(line);
                 // R227: stacked labels at the same height fell on each other —
                 // each marker gets its OWN band (0.02, 0.055, 0.09, ...) plus
                 // a solid chip so the text reads over the trace.
-                Chart.Annotations.Add(new TextAnnotation
+                var chip = new TextAnnotation
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeY,
                     X1 = times[i],
@@ -650,8 +678,17 @@ namespace Enf.OcsFFT.Charting.Views
                     FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Top
-                });
+                };
+                Chart.Annotations.Add(chip);
+                _pointMarkerAnnotations.Add(chip);
             }
+        }
+
+        /// <summary>R263: clear ONLY the point-marker family (the cursors,
+        /// the regions and the guides are other families' business).</summary>
+        public void ClearPointMarkers()
+        {
+            RemoveAnnotationGroup(_pointMarkerAnnotations);
         }
 
         /// <summary>
@@ -665,23 +702,28 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 throw new ArgumentException("starts/ends/labels must have equal length.");
             }
+            RemoveAnnotationGroup(_regionAnnotations);   // R263: replace THIS family only
             for (int i = 0; i < starts.Length; i++)
             {
-                Chart.Annotations.Add(new VerticalLineAnnotation
+                var startLine = new VerticalLineAnnotation
                 {
                     X1 = starts[i],
                     Stroke = MarkerRegionBrush,
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 2, 3 }
-                });
-                Chart.Annotations.Add(new VerticalLineAnnotation
+                };
+                Chart.Annotations.Add(startLine);
+                _regionAnnotations.Add(startLine);
+                var endLine = new VerticalLineAnnotation
                 {
                     X1 = ends[i],
                     Stroke = MarkerRegionBrush,
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 2, 3 }
-                });
-                Chart.Annotations.Add(new TextAnnotation
+                };
+                Chart.Annotations.Add(endLine);
+                _regionAnnotations.Add(endLine);
+                var regionChip = new TextAnnotation
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeY,
                     X1 = 0.5 * (starts[i] + ends[i]),
@@ -692,14 +734,29 @@ namespace Enf.OcsFFT.Charting.Views
                     FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Top
-                });
+                };
+                Chart.Annotations.Add(regionChip);
+                _regionAnnotations.Add(regionChip);
             }
         }
 
-        /// <summary>Remove every annotation from the chart.</summary>
+        /// <summary>R263: clear ONLY the region family.</summary>
+        public void ClearRegionMarkers()
+        {
+            RemoveAnnotationGroup(_regionAnnotations);
+        }
+
+        /// <summary>Remove the marker FAMILIES (point markers, regions,
+        /// guides) — R263: NEVER the A/B cursors (the old
+        /// Annotations.Clear() killed the cursor lines mid-drag: his
+        /// «مارکرهای آبی جابجا نمی‌شن»). The scope's restore-after-clear
+        /// workarounds stay valid (restoring a cursor that was never
+        /// removed is a no-op).</summary>
         public void ClearMarkers()
         {
-            Chart.Annotations.Clear();
+            RemoveAnnotationGroup(_pointMarkerAnnotations);
+            RemoveAnnotationGroup(_regionAnnotations);
+            RemoveAnnotationGroup(_guideAnnotations);
         }
 
         // ------------------------------------------------------------------
@@ -727,6 +784,7 @@ namespace Enf.OcsFFT.Charting.Views
                 throw new ArgumentNullException("ys");
             if (ys.Length != labels.Length || ys.Length != labelAbove.Length)
                 throw new ArgumentException("ys/labels/labelAbove must have equal length.");
+            RemoveAnnotationGroup(_guideAnnotations);   // R263: replace THIS family only
             SolidColorBrush[] brushes = new SolidColorBrush[]
             {
                 GuideMidBrush, GuideStartBrush, GuideEndBrush
@@ -734,13 +792,15 @@ namespace Enf.OcsFFT.Charting.Views
             for (int i = 0; i < ys.Length; i++)
             {
                 SolidColorBrush brush = brushes[i < brushes.Length ? i : brushes.Length - 1];
-                Chart.Annotations.Add(new HorizontalLineAnnotation
+                var guide = new HorizontalLineAnnotation
                 {
                     Y1 = ys[i],
                     Stroke = brush,
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 6, 3 }
-                });
+                };
+                Chart.Annotations.Add(guide);
+                _guideAnnotations.Add(guide);
                 // R227: the three labels used to pile up at the SAME left
                 // edge (mid/start/end sit at nearly the same value on a
                 // sine) — each guide gets its OWN horizontal slot (left,
@@ -748,7 +808,7 @@ namespace Enf.OcsFFT.Charting.Views
                 // whatever the values do. The label stays GLUED to its
                 // line's value (data Y), so it tracks every zoom.
                 double slot = 0.005 + 0.24 * (i < 4 ? i : 3);
-                Chart.Annotations.Add(new TextAnnotation
+                var guideChip = new TextAnnotation
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeX,
                     X1 = slot,
@@ -759,7 +819,9 @@ namespace Enf.OcsFFT.Charting.Views
                     FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Left,
                     VerticalAnchorPoint = labelAbove[i] ? VerticalAnchorPoint.Bottom : VerticalAnchorPoint.Top
-                });
+                };
+                Chart.Annotations.Add(guideChip);
+                _guideAnnotations.Add(guideChip);
             }
         }
 

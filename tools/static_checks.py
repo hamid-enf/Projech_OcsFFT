@@ -8114,7 +8114,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R262"],   # R262: the round id advances with the round
+        ["R263"],   # R263: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -9046,7 +9046,7 @@ def check_r262_scope_fft_stft():
 
     fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
-        ["SpectrumChart.ClearMarkers();",
+        ["SpectrumChart.ClearPointMarkers();",
          "private int _liveMaskComboAtApply;",
          "_liveMaskComboAtApply = SelectedBlock();",
          "if (_liveBlock.Length < rideN)",
@@ -9107,6 +9107,82 @@ def check_r262_scope_fft_stft():
     return problems
 
 
+def check_r263_reachability_groups():
+    """R263 (his bench verdict on R262 — three roots, all found):
+    (1) THE DEAD COMB — «هنوز این چارت سینی رو نمی‌بینم، صرفاً همون
+        هارمونیکه که به صورت مستطیل»: the bars branch read
+        `_displayMode > 0`, which swallowed mode 3 before the comb's
+        `else if` could run — the comb was UNREACHABLE dead code since the
+        day it was written; mode 3 rendered the 48-bar staircase.
+    (2) THE ANNOTATION-GROUP LAW — «این مارکرهای آبی جابجا نمی‌شن» +
+        the mask regions that vanished: ClearMarkers was
+        Chart.Annotations.Clear() — it wiped the A/B CURSOR lines (the
+        drag target died every frame) AND the mask regions the same
+        render had just drawn. Each marker family (points/regions/guides)
+        now owns a tracked group; setting replaces its OWN group;
+        ClearMarkers clears the families and NEVER the cursors.
+    (3) THE SKIRT INIT — the 2764/1 he pasted: the leakage test's skirt
+        starts at 0, but a skirt is BELOW the peak — both read 0.0 and the
+        law compared nothing. Now double.NegativeInfinity (mirrored:
+        Rect -14.3 dB, Hann -30.9 dB, diff 16.6 >= 12).
+    Plus the HONEST ADC scope (his «صرفاً نمایشیه میاد» — it is, until the
+    protocol round; the UI now says so)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+    fft_cs = os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")
+    chart_cs = os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")
+    tests = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    scope_xaml = os.path.join(app, "Views", "OscilloscopeWindow.xaml")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    # (1) the reachability: the bars branch owns modes 1+2 ONLY, and the
+    # comb branch must sit AFTER it (never swallowed again).
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["if (_displayMode == 1 || _displayMode == 2)",
+         "else if (_displayMode == 3)",
+         "const int pitch = 32;"],
+        "the comb's reachability (the bars branch must not swallow mode 3)")
+    if "if (_displayMode > 0)" in fft_code:
+        problems.append("FftAnalyzerWindow still carries `if (_displayMode > 0)` — it swallows the harmonic-comb mode (the dead-code bug's exact shape)")
+    # (2) the family clears
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["SpectrumChart.ClearPointMarkers();",
+         "SpectrumChart.ClearRegionMarkers();   // R263: the region family only"],
+        "the render clears the marker FAMILIES, never everything")
+
+    chart = read_text(chart_cs).decode("utf-8-sig", errors="replace")
+    pins("SimpleLineChart.xaml.cs", chart,
+        ["private void RemoveAnnotationGroup(",
+         "_pointMarkerAnnotations",
+         "_regionAnnotations",
+         "_guideAnnotations",
+         "public void ClearPointMarkers()",
+         "public void ClearRegionMarkers()"],
+        "the annotation-group law: tracked families, replace-own-group")
+    if "Chart.Annotations.Clear();" in chart:
+        problems.append("SimpleLineChart still calls Chart.Annotations.Clear() — it kills the cursor lines mid-drag (the blue markers bug's exact shape)")
+
+    t = read_text(tests).decode("utf-8-sig", errors="replace")
+    pins("SelfTestCases.cs", t,
+        ["double rectSkirt = double.NegativeInfinity, hannSkirt = double.NegativeInfinity;"],
+        "the skirt init (the 2764/1 FAIL he pasted — a skirt is BELOW the peak)")
+
+    scopex = read_text(scope_xaml).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml", scopex,
+        ["HONEST SCOPE (R263)"],
+        "the ADC combo's honest tooltip (display + metrology only, until the protocol round)")
+    return problems
+
+
+CHECKS.extend([
+    ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),
+])
 CHECKS.extend([
     ("R262 the mixed bench round (the marker accumulation fix + the overview toggle + the ride's warm-up fix + the true needle + the STFT closing battery + the ADC resolution)", check_r262_scope_fft_stft),
 ])

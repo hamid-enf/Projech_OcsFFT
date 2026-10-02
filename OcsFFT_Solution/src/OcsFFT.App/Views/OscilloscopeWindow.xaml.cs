@@ -1445,7 +1445,7 @@ namespace Enf.OcsFFT.App.Views
             DisplayHint.Text = "ADC resolution " + bits.ToString(CultureInfo.InvariantCulture)
                 + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
                 + " dB (6.02N+1.76). The FFT panel's ADC line and the THD+N preset's ENOB follow it; the frequency math itself is resolution-independent (stated, not faked)."
-                + (_running ? "" : " The next run's device configuration carries it.");
+                + " Display + metrology only for now — the board's real ADC register is commanded in the hardware-protocol round (the SET payload gains a resolution field, like the rate).";
         }
 
         /// <summary>R262 (the FPS ask): the capture-overview strip's toggle —

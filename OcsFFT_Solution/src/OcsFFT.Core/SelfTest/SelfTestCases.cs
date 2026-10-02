@@ -4358,7 +4358,12 @@ namespace Enf.OcsFFT.Core
             {
                 offTone[i] = 0.7 * Math.Sin(2.0 * Math.PI * 32.5 * i / Fsw);
             }
-            double rectSkirt = 0, hannSkirt = 0;
+            // R263 (the 2764/1 FAIL he pasted): the skirt is a level BELOW
+            // the peak (a negative dB difference) — initialised at 0, the
+            // scan's `louder than the current skirt` test could never fire
+            // (no bin is louder than the PEAK), both skirts read 0.0 and
+            // the law compared nothing. Start at the true floor.
+            double rectSkirt = double.NegativeInfinity, hannSkirt = double.NegativeInfinity;
             StftResult rr = StftAnalyzer.Analyze(offTone, Fsw, WindowKind.Rect, Nw2, 64);
             StftResult rh = StftAnalyzer.Analyze(offTone, Fsw, WindowKind.Hann, Nw2, 64);
             int frameMid = rr.FrameCount / 2;

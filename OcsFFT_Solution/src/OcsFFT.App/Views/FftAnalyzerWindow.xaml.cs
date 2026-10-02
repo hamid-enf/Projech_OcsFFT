@@ -984,7 +984,12 @@ namespace Enf.OcsFFT.App.Views
             // (trace), the bar graph (bars), or the bars with the peak-hold
             // caps. The bars span the CURRENT span (manual reads the
             // chart's own visible range; the auto modes use their range).
-            if (_displayMode > 0)
+            // R263 (the «هنوز چارت سینی رو نمی‌بینم» root — found at last):
+            // this branch used to read `_displayMode > 0`, which swallowed
+            // mode 3 too — the harmonic comb below was UNREACHABLE dead
+            // code and mode 3 rendered the 48-bar staircase (his
+            // «صرفاً همون مستطیل»). The bars own modes 1 and 2 ONLY.
+            if (_displayMode == 1 || _displayMode == 2)
             {
                 double barLo = 0.0, barHi;
                 if (_spectrumSpanManual && SpectrumChart.TryGetVisibleXRange(out barLo, out barHi))
@@ -1230,7 +1235,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                SpectrumChart.ClearMarkers();
+                SpectrumChart.ClearRegionMarkers();   // R263: the region family only (never the cursors)
             }
 
             // R158: the point markers are the MARKER TABLE when markers
@@ -2058,7 +2063,12 @@ namespace Enf.OcsFFT.App.Views
             // lines) on top of the old ones: labels piled on each other,
             // the table unreadable, and a slow annotation leak. One clear
             // per render: the markers show THIS frame, nothing else.
-            SpectrumChart.ClearMarkers();
+            // R263: the clear is the POINT-MARKER FAMILY ONLY — the R262
+            // version called ClearMarkers (everything), which also wiped
+            // the A/B cursor lines (undraggable) and the mask regions the
+            // same render had just drawn (the mask's visible proof
+            // vanished every frame — another face of «میاد و می‌ره»).
+            SpectrumChart.ClearPointMarkers();
             if (_markers.Count > 0)
             {
                 SpectrumMarker reference = null;
