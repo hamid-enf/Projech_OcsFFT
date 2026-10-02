@@ -122,6 +122,26 @@
                     <CheckBox x:Name="WaveformOverviewCheck" Content="Overview — waveform" IsChecked="False"
                               Margin="0,4,0,0" Checked="OnWaveformOverviewToggled" Unchecked="OnWaveformOverviewToggled"
                               ToolTip="The waveform chart's capture-overview mini strip. OFF by default — off hides it and stops its 250 ms repaint (zero render cost)." />
+                    <!-- R266 (his ask: «واحد Xش بر مبنای Timeه … واحد F رو هم
+                         بهش بده … آپشنال»): the waveform chart's X unit.
+                         Time = the analyzed block in seconds; Frequency =
+                         the SAME before/after spectrum pair as the top
+                         chart, at this panel's full height, pinned
+                         end-to-end 0..fs/2 (Nyquist is the edge). -->
+                    <TextBlock Text="Waveform X:" VerticalAlignment="Center" Margin="0,6,0,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="WaveformXCombo" MinWidth="108" Margin="6,6,0,0" SelectedIndex="0"
+                              SelectionChanged="OnWaveformXChanged"
+                              ToolTip="The waveform chart's horizontal unit. Time (s): the analyzed block (cyan) and the window-compensated edited frame (orange). Frequency (Hz): the before/after spectra at full height, the X axis pinned to the full band 0..fs/2.">
+                        <ComboBoxItem Content="Time (s)" />
+                        <ComboBoxItem Content="Frequency (Hz)" />
+                    </ComboBox>
+                    <!-- R266 (his ask: the auto peak chips that land on the
+                         harmonics are optional): OFF by default — the user
+                         markers (M1..M12) and the A/B cursors are untouched. -->
+                    <CheckBox x:Name="SpectrumPeakCheck" Content="Peak markers" IsChecked="False"
+                              Margin="0,6,0,0" Checked="OnPeakMarkersToggled" Unchecked="OnPeakMarkersToggled"
+                              ToolTip="The automatic top-five peak chips on the spectrum (they land on the harmonics of a clean tone). OFF by default — your own markers (M1..M12) and the A/B cursors always work." />
                 </StackPanel>
                 <!-- R259 (ENF's verdict: «از کجا تا کجاش محدود باشه»): the
                      MANUAL span — type the band's edges and Set. The axis is
@@ -488,8 +508,19 @@
         <GroupBox DockPanel.Dock="Bottom" Header="MEASUREMENTS / EDIT DIFF" Margin="0,10,0,0">
             <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
-                    <TextBlock x:Name="DiffText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <!-- R266 (his «بک‌گراوندش این بخوره که واضح باشن»
+                         verdict): the readouts sit on their own contrast
+                         card — a hairline border + a faint fill, the text
+                         reads at the panel's DEFAULT width, and the lines
+                         themselves are bounded (FormatMeasurements' law). -->
+                    <Border Background="#1FFFFFFF" BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="1" CornerRadius="4" Padding="8,6">
+                        <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
+                    </Border>
+                    <Border Background="#1FFFFFFF" BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,4,0,0">
+                        <TextBlock x:Name="DiffText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
+                    </Border>
                     <!-- R194 (the scan's A9): the one-keystroke spectral
                          presets — IP3 / SNR / the -3 dB width — over the
                          CURRENT spectrum (the edited one after bin edits).

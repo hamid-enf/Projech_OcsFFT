@@ -7304,10 +7304,15 @@ def check_zero_alloc_drain():
     xaml_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                              "OscilloscopeWindow.xaml")
     xaml = read_text(xaml_path).decode("utf-8-sig")
-    for token in ('Content="10 kS/s"', 'Content="50 kS/s"', 'SelectedIndex="6"'):
+    # R266 evolution: the rate PICKLIST retired — the two-knob LOG DIAL
+    # (decade x mantissa) owns the rate now, and the ladder VALUES still
+    # live in the code (RateLadderValues feeds autoset + the session
+    # restore), so the rung law became the dial law.
+    for token in ('x:Name="RateDecadeSlider"', 'x:Name="RateMantissaSlider"',
+                  'x:Name="RateReadout"'):
         if token not in xaml:
-            problems.append("OscilloscopeWindow.xaml must carry the R251f "
-                            "ladder rungs (missing '%s')" % token)
+            problems.append("OscilloscopeWindow.xaml must carry the R266 "
+                            "log rate dial (missing '%s')" % token)
     # R251e fix: the parallel chart-stream counter must NOT exist — the
     # board round's one SciChart "unsorted in the X-Direction" throw was a
     # counter divorce landing a pair behind the series' last X
@@ -8114,7 +8119,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R265"],   # R265: the round id advances with the round
+        ["R266"],   # R266: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8205,6 +8210,85 @@ def check_r265_ifft_realtime_round():
         ["the ride's grid law: the mask is one-sided N/2+1",
          "edRide.ApplyMaskWithoutUndo(SpectrumMask.LowPass(Nd, FsD,"],
         "the console tripwire (the length law on both sides of the gate) + the size-vs-length trap (LowPass takes the FFT size — the R264 test passed the bin count and died on his machine)")
+    return problems
+
+
+def check_r266_display_round():
+    """R266 (his bench verdict — the IFFT realtime is CONFIRMED alive; the
+    round is display precision + ergonomics):
+    (1) THE LEVEL-AXIS FIT UNDER A MASK (his «اعمال شدهش خیلی افت می‌کنه،
+        می‌ره پایین و معلوم نیست … اون حد مین و مکس محور level درست در
+        نمیاد»): while the editor is modified the spectrum carries BOTH
+        traces (after + before) — the fit looked at the AFTER only: a mask
+        that removes the strongest tone dropped yMax under the before's
+        tower and the masked MEDIAN floor collapsed (half the bins zeroed)
+        stretching the span to the 160 dB clamp. The fit now serves both
+        traces: the ceiling from the taller, the floor from the BEFORE
+        spectrum's median (MedianDb — the honest analog floor).
+    (2) THE PEAK CHIPS OPTIONAL (his ask: the auto markers that land on
+        the harmonics — default OFF, he turns them on himself; the user
+        markers M1..M12 and the A/B cursors are untouched).
+    (3) THE MEASUREMENT PANEL (his «باید من پنل خیلی بکشم سمت چپ که توی
+        یک خط باشن»): every line bounded to the panel's default width
+        (no inline essays — notes get their own short line) + a contrast
+        card behind the readouts.
+    (4) THE WAVEFORM X UNIT (his ask: Time OR Frequency, optional): the
+        lower chart's F view carries the SAME before/after pair at full
+        height, X pinned END-TO-END 0..fs/2 (Nyquist is the edge).
+    (5) THE LOG RATE DIAL (his low-frequency order: 15/100 Hz.. + the
+        creativity ask — a picklist «جالب نیست»): the rate combo RETIRES;
+        the classic two-knob dial — the DECADE stair (10^0..10^10 Hz)
+        × the MANTISSA knob (1.0..9.9, 0.1 steps) — any rate 1.0 Hz..9.9
+        GHz. The SET payload always carried the VALUE (R251f); the board
+        refuses outside its real 3.7 kS/s..2.0 MS/s window, honestly.
+    (6) THE IFFT PRECISION AUDIT (his «دقت محاسباتش رو کامل بررسی کن»):
+        the console precision law — two exact-bin tones, zero one bin,
+        the other tone must come back bit-exact (1e-9)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["double yMax = refMaxDb + 6.0;",
+         "floorDb = MedianDb(_originalDb);",
+         "private static double MedianDb(double[] db)",
+         "if (SpectrumPeakCheck == null || SpectrumPeakCheck.IsChecked != true)",
+         "_waveformXIsFreq = WaveformXCombo.SelectedIndex == 1;",
+         "WaveformChart.SetXRange(0, _analysisFs / 2);",
+         "(a window swap moves skirt/floor, never A1)"],
+        "the both-traces level fit + the peak-chips gate + the X unit + the default-width measurements")
+
+    fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fft_xaml,
+        ['x:Name="WaveformXCombo"', 'x:Name="SpectrumPeakCheck"', 'Background="#1FFFFFFF"'],
+        "the X-unit combo + the peak checkbox + the contrast card")
+
+    scope_xaml = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml", scope_xaml,
+        ['x:Name="RateDecadeSlider"', 'x:Name="RateMantissaSlider"', 'x:Name="RateReadout"'],
+        "the two-knob log rate dial")
+    if "RateCombo" in scope_xaml:
+        problems.append("OscilloscopeWindow.xaml still carries RateCombo (the retired picklist)")
+
+    scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["private double _rateHz = 2.5e6;",
+         "private void SetRateDial(double hz)",
+         'config["rate"] = _rateHz;',
+         "_owner.SetRateDial(RateLadderValues[best]);"],
+        "the dial's state + the save/restore/autoset paths")
+    if "RateCombo" in scope_code:
+        problems.append("OscilloscopeWindow.xaml.cs still references RateCombo (dead combo wiring)")
+
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    pins("SelfTestCases.cs", tests,
+        ["the IFFT precision law: zeroing one exact-bin tone's bin"],
+        "the console precision audit")
     return problems
 
 
@@ -9395,6 +9479,7 @@ def check_r264_realtime_round():
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
+    ("R266 the display round (the both-traces level fit + the optional peak chips + the default-width measurements + the waveform X unit + the log rate dial + the IFFT precision audit)", check_r266_display_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

@@ -135,6 +135,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _editedFrame;
         private double _analysisFs;
         private bool _analyzing;   // R71: background-analysis guard
+        private bool _waveformXIsFreq;   // R266: the waveform chart's X unit (false = Time, true = Frequency)
         // R72: the last applied mask (chart overlay + state summary) so the
         // effect is VISIBLE: shaded stop bands on the spectrum + numbers.
         private double[] _lastMaskGain;
@@ -1013,8 +1014,32 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (m.Db[k] > dataMaxDb) dataMaxDb = m.Db[k];
             }
-            double yMax = dataMaxDb + 6.0;
-            double yMin = m.NoiseFloorDb - 6.0;
+            // R266 (his «اعمال شدهش خیلی افت می‌کنه، می‌ره پایین و معلوم
+            // نیست» verdict — the level axis under a mask): while the
+            // editor is MODIFIED the chart carries BOTH traces (line 0 =
+            // the after, line 1 = the before), but the fit looked at the
+            // AFTER only — a mask that removes the strongest tone dropped
+            // yMax under the before-trace's tower (clipped off the top)
+            // and the masked spectrum's MEDIAN floor collapsed to the
+            // display floor (half the bins zeroed), stretching the span
+            // to the 160 dB clamp: everything squashed, the passband a
+            // hairline. The fit now serves BOTH on-screen traces: the
+            // ceiling from the TALLER of the two, the floor from the
+            // BEFORE spectrum's median (the honest analog floor — the
+            // masked median measures the mask, not the signal). The
+            // unmodified case is unchanged.
+            double refMaxDb = dataMaxDb;
+            double floorDb = m.NoiseFloorDb;
+            if (_editor.IsModified && _originalDb != null && _originalDb.Length == m.Db.Length)
+            {
+                for (int k = 0; k < _originalDb.Length; k++)
+                {
+                    if (_originalDb[k] > refMaxDb) refMaxDb = _originalDb[k];
+                }
+                floorDb = MedianDb(_originalDb);
+            }
+            double yMax = refMaxDb + 6.0;
+            double yMin = floorDb - 6.0;
             if (yMin > yMax - 20.0) yMin = yMax - 20.0;
             if (yMin < yMax - 160.0) yMin = yMax - 160.0;
             if (yMin < SpectrumAnalyzer.DbFloor) yMin = SpectrumAnalyzer.DbFloor;
@@ -1310,22 +1335,54 @@ namespace Enf.OcsFFT.App.Views
             // with the window COMPENSATED for display (exact division where
             // the window >= the guard, 0 outside it). The orange trace only
             // appears once the spectrum is modified.
-            WaveformChart.SetAxisAutoRange(true, true);
-            WaveformChart.SetLineData(1, _rawBlock, _analysisFs, AnalyzerPointBudget);
-            // R265 belt: a modified editor with a null frame must never
-            // kill the render again — the commit is the LAST thing that
-            // runs; an exception here leaves _analyzing true and freezes
-            // the live refresh forever (the R264 killer class). The frame
-            // simply waits one tick for its arrays.
-            if (_editor.IsModified && _editedFrame != null)
+            if (_waveformXIsFreq)
             {
-                double[] reconstructed = WindowFunctions.Compensate(
-                    _analysisWindow, _editedFrame, DisplayWindowGuard, _analysisWindowParams);
-                WaveformChart.SetLineData(0, reconstructed, _analysisFs, AnalyzerPointBudget);
+                // R266 (his ask: «توی چارت Waveform FFT واحد Xش بر مبنای
+                // Timeه … واحد F رو هم بهش بده … آپشنال»): the FREQUENCY
+                // view of the lower chart — the SAME before/after pair as
+                // the top chart (line 1 = the before, line 0 = the after)
+                // at the waveform panel's full height. The X axis is
+                // pinned END-TO-END 0..fs/2 (the spectrum's whole honest
+                // span — Nyquist is the edge, never beyond it), the Y axis
+                // reuses this render's both-traces dB fit.
+                WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB)",
+                    AxisTickStyle.Si, AxisTickStyle.Plain);
+                WaveformChart.SetAxisAutoRange(false, false);
+                WaveformChart.SetXRange(0, _analysisFs / 2);
+                WaveformChart.SetYRange(_lastSpectrumYMin, _lastSpectrumYMax);
+                WaveformChart.SetLineData(1,
+                    _editor.IsModified && _originalDb != null ? _originalDb : m.Db,
+                    m.Length / _analysisFs, AnalyzerPointBudget);
+                if (_editor.IsModified)
+                {
+                    WaveformChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
+                }
+                else
+                {
+                    WaveformChart.ClearLine(0);
+                }
             }
             else
             {
-                WaveformChart.ClearLine(0);
+                WaveformChart.SetAxisStyle("Time (s)", "Amplitude",
+                    AxisTickStyle.Si, AxisTickStyle.Plain);
+                WaveformChart.SetAxisAutoRange(true, true);
+                WaveformChart.SetLineData(1, _rawBlock, _analysisFs, AnalyzerPointBudget);
+                // R265 belt: a modified editor with a null frame must never
+                // kill the render again — the commit is the LAST thing that
+                // runs; an exception here leaves _analyzing true and freezes
+                // the live refresh forever (the R264 killer class). The frame
+                // simply waits one tick for its arrays.
+                if (_editor.IsModified && _editedFrame != null)
+                {
+                    double[] reconstructed = WindowFunctions.Compensate(
+                        _analysisWindow, _editedFrame, DisplayWindowGuard, _analysisWindowParams);
+                    WaveformChart.SetLineData(0, reconstructed, _analysisFs, AnalyzerPointBudget);
+                }
+                else
+                {
+                    WaveformChart.ClearLine(0);
+                }
             }
 
             MeasureText.Text = FormatMeasurements(m);
@@ -2017,6 +2074,21 @@ namespace Enf.OcsFFT.App.Views
         /// labelled sections — SIGNAL (what the tone is), SPECTRUM (how it
         /// was measured — the window line makes every window switch
         /// VISIBLE), HARMONICS (the distortion table).</summary>
+        /// <summary>R266 (the level-axis fit under a mask): the median of
+        /// a dB array — the honest analog floor. The masked spectrum's own
+        /// median collapses when a mask zeroes half the bins (it measures
+        /// the MASK, not the signal), so the modified-editor fit borrows
+        /// the BEFORE spectrum's floor instead. A copy + sort on the UI
+        /// thread is ~1-2 ms at the largest block — paid only while an
+        /// edit is on screen, once per refresh.</summary>
+        private static double MedianDb(double[] db)
+        {
+            if (db == null || db.Length == 0) return SpectrumAnalyzer.DbFloor;
+            var sorted = (double[])db.Clone();
+            System.Array.Sort(sorted);
+            return sorted[sorted.Length / 2];
+        }
+
         private string FormatMeasurements(SpectrumResult r)
         {
             var sb = new StringBuilder();
@@ -2025,38 +2097,44 @@ namespace Enf.OcsFFT.App.Views
             // compiler) never saw the cascade. A format provider local is
             // fine; its TYPE is the whole contract.
             CultureInfo nl = CultureInfo.InvariantCulture;
+            // R266 (his «باید من پنل خیلی بکشم سمت چپ که توی یک خط باشن»
+            // verdict): every line is bounded to the panel's DEFAULT
+            // width (~58 monospace columns) — no inline essay, the notes
+            // get their own short line, nothing ever forces him to drag
+            // the splitter or the window to read a value. The panel also
+            // carries a contrast background now (the XAML law).
             sb.AppendLine("— SIGNAL —");
             double f0Shown = r.InterpolatedFundamentalHz > 0 ? r.InterpolatedFundamentalHz : r.FundamentalHz;
-            sb.Append("  f0        ").Append(FormatFreqHz(f0Shown));
+            sb.Append("  f0      ").Append(FormatFreqHz(f0Shown));
             if (r.Interpolation != InterpolationMethod.None && r.InterpolatedFundamentalHz > 0)
             {
-                sb.Append("   (").Append(r.Interpolation).Append(" +")
+                sb.Append("  (").Append(r.Interpolation).Append(" +")
                   .Append(r.FundamentalDeltaBins.ToString("F3", nl)).Append(" bins)");
             }
             sb.AppendLine();
-            sb.Append("  A1        ").Append(r.FundamentalAmplitude.ToString("F4", nl))
-              .Append(" V   (").Append(ToDb(r.FundamentalAmplitude)).Append(" dB)").AppendLine();
-            sb.Append("  RMS       ").Append(r.TotalRms.ToString("F4", nl)).Append(" V")
-              .Append("   DC ").Append(r.DcOffset.ToString("+0.0000;-0.0000", nl)).Append(" V")
-              .Append("   Vpp ").Append(_rawVpp.ToString("F4", nl)).Append(" V").AppendLine();
+            sb.Append("  A1      ").Append(r.FundamentalAmplitude.ToString("F4", nl))
+              .Append(" V  (").Append(ToDb(r.FundamentalAmplitude)).Append(" dB)").AppendLine();
+            sb.Append("  RMS     ").Append(r.TotalRms.ToString("F4", nl)).Append(" V")
+              .Append("  DC ").Append(r.DcOffset.ToString("+0.0000;-0.0000", nl)).Append(" V").AppendLine();
+            sb.Append("  Vpp     ").Append(_rawVpp.ToString("F4", nl))
+              .Append(" V  (raw block)").AppendLine();
             sb.AppendLine("— SPECTRUM —");
-            sb.Append("  block     ").Append(r.Length.ToString("N0", nl))
-              .Append("   bin ").Append(r.BinWidthHz.ToString("F3", nl)).Append(" Hz").AppendLine();
-            sb.Append("  window    ").Append(r.Window)
-              .Append("   ENBW ").Append(r.EnbwBins.ToString("F3", nl)).Append(" bins")
-              .Append("   (switching the window changes the leakage skirt and the floor — never the calibrated A1)").AppendLine();
-            sb.Append("  floor     ").Append(r.NoiseFloorDb.ToString("F1", nl)).Append(" dB")
-              .Append("   THD ").Append(r.ThdPercent.ToString("F3", nl)).Append(" %").AppendLine();
+            sb.Append("  block   ").Append(r.Length.ToString("N0", nl))
+              .Append("  bin ").Append(r.BinWidthHz.ToString("F3", nl)).Append(" Hz").AppendLine();
+            sb.Append("  window  ").Append(r.Window)
+              .Append("  ENBW ").Append(r.EnbwBins.ToString("F3", nl)).Append(" bins").AppendLine();
+            sb.Append("          (a window swap moves skirt/floor, never A1)").AppendLine();
+            sb.Append("  floor   ").Append(r.NoiseFloorDb.ToString("F1", nl)).Append(" dB")
+              .Append("  THD ").Append(r.ThdPercent.ToString("F3", nl)).Append(" %").AppendLine();
             int adcBits = _lastSourceKind == "live"
                 ? ScopeTapHub.Current.ResolutionBits : 0;
             if (adcBits > 0)
             {
                 sb.AppendLine("— ADC —");
-                sb.Append("  resolution ").Append(adcBits.ToString(CultureInfo.InvariantCulture)).Append(" bit")
-                  .Append("   full-scale SQNR ").Append((6.02 * adcBits + 1.76).ToString("F1", nl)).Append(" dB")
-                  .Append("   ENOB ≤ ").Append(adcBits.ToString(CultureInfo.InvariantCulture)).Append(" bit")
-                  .Append("   (the quantization law 6.02N+1.76; the THD+N preset measures the real SINAD → ENOB)")
-                  .AppendLine();
+                sb.Append("  res     ").Append(adcBits.ToString(CultureInfo.InvariantCulture)).Append(" bit")
+                  .Append("  SQNR ").Append((6.02 * adcBits + 1.76).ToString("F1", nl)).Append(" dB").AppendLine();
+                sb.Append("          ENOB ≤ ").Append(adcBits.ToString(CultureInfo.InvariantCulture))
+                  .Append(" bit (the THD+N preset measures it)").AppendLine();
             }
             sb.AppendLine("— HARMONICS —");
             if (r.HarmonicAmplitudes == null || r.HarmonicAmplitudes.Length == 0)
@@ -2075,13 +2153,34 @@ namespace Enf.OcsFFT.App.Views
                     if (shown % 2 == 0) sb.Append("  ");
                     sb.Append("H").Append((h + 2).ToString(CultureInfo.InvariantCulture))
                       .Append(" ").Append(FormatFreqHz(freq))
-                      .Append("  ").Append(ToDb(amp)).Append(" dB   ");
+                      .Append(" ").Append(ToDb(amp)).Append(" dB   ");
                     shown++;
                 }
                 if (shown == 0) sb.Append("(none above the floor)");
                 sb.AppendLine();
             }
             return sb.ToString();
+        }
+
+        /// <summary>R266: the waveform chart's X-unit switch (Time |
+        /// Frequency). A change re-renders the LAST measure in the new
+        /// unit — no re-analysis, the data is already on screen.</summary>
+        private void OnWaveformXChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (WaveformXCombo == null) return;   // during InitializeComponent
+            _waveformXIsFreq = WaveformXCombo.SelectedIndex == 1;
+            if (_lastMeasure != null && _editor != null)
+            {
+                ApplySpectrumRender(_lastMeasure);
+            }
+        }
+
+        /// <summary>R266: the auto peak chips' toggle (default OFF — his
+        /// ask; the user markers and the A/B cursors are untouched).</summary>
+        private void OnPeakMarkersToggled(object sender, RoutedEventArgs e)
+        {
+            if (_lastMeasure == null) return;
+            RenderSpectrumPointMarkers(_lastMeasure);
         }
 
         private void UpdateEditorPanels()
@@ -2185,6 +2284,17 @@ namespace Enf.OcsFFT.App.Views
                 }
                 SpectrumChart.SetPointMarkers(xs.ToArray(), labels.ToArray());
                 MarkerReadout.Text = string.Join("\r\n", lines.ToArray());
+                return;
+            }
+            // R266 (his ask: the auto peak chips that land on the
+            // harmonics are OPTIONAL, default OFF — «خودم فعالش کنم»).
+            // The USER markers (the block above — M1..M12) and the A/B
+            // cursors stay always-available: they are his own placements,
+            // never decoration.
+            if (SpectrumPeakCheck == null || SpectrumPeakCheck.IsChecked != true)
+            {
+                SpectrumChart.ClearPointMarkers();
+                MarkerReadout.Text = "";
                 return;
             }
             // the R78 fallback, R258-decluttered (ENF's "the dB numbers

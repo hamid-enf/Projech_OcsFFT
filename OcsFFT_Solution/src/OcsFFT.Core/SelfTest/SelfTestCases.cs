@@ -3572,6 +3572,38 @@ namespace Enf.OcsFFT.Core
                 + " Re=" + rd.Re.Length.ToString(CultureInfo.InvariantCulture)
                 + " N=" + Nd.ToString(CultureInfo.InvariantCulture));
 
+            // R266 (his «دقت محاسباتش رو کامل بررسی کن» order — the IFFT
+            // precision audit, purest form): two tones at EXACT bins under
+            // the RECTANGULAR window (each tone's energy sits in exactly
+            // ONE bin — no skirt, no spread); zeroing one tone's bin must
+            // leave the other tone BIT-EXACT through the whole
+            // Analyze -> editor -> IFFT chain. Any scaling slip, any
+            // DC/Nyquist/conjugate-symmetry handling error, any
+            // normalization fudge lands in this number.
+            const int Np = 4096;
+            const double Fsp = 8192;   // bin = exactly 2 Hz
+            double[] twoTone = new double[Np];
+            for (int i = 0; i < Np; i++)
+            {
+                twoTone[i] = 0.6 * Math.Sin(2.0 * Math.PI * 1000.0 * i / Fsp)
+                           + 0.25 * Math.Sin(2.0 * Math.PI * 3000.0 * i / Fsp + 0.7);
+            }
+            SpectrumResult tp = SpectrumAnalyzer.Analyze(twoTone, Fsp,
+                WindowKind.Rect, 8);   // Rect (not Rectangular) — the enum's own name
+            var edP = new SpectrumEditor(tp.Re, tp.Im, Np, Fsp);
+            edP.ScaleBin(500, 0.0);   // bin 500 = 1000 Hz exactly: tone 1's ONLY bin
+            double[] oneTone = edP.ToWaveform();
+            double precErr = 0;
+            for (int i = 0; i < Np; i++)
+            {
+                double want = 0.25 * Math.Sin(2.0 * Math.PI * 3000.0 * i / Fsp + 0.7);
+                double e = Math.Abs(oneTone[i] - want);
+                if (e > precErr) precErr = e;
+            }
+            SelfTest.Check(precErr < 1e-9 && edP.LastInverseImaginaryResidue < 1e-10,
+                "the IFFT precision law: zeroing one exact-bin tone's bin leaves the other tone bit-exact (maxErr < 1e-9, imag residue ~ 0) — the whole editor round-trip carries no scaling or symmetry error",
+                "maxErr=" + precErr.ToString("E2", CultureInfo.InvariantCulture));
+
             ed.ApplyMask(SpectrumMask.Unity(Nd / 2 + 1));
             double[] reU = ed.CopySpectrumRe();
             double[] reO = ed.CopyOriginalSpectrumRe();

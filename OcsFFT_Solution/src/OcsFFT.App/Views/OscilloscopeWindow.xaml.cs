@@ -2855,10 +2855,7 @@ namespace Enf.OcsFFT.App.Views
             // R248-3: save the VALUE, not the index — the ladder grew three
             // low rungs and indices are now a migration concern, values are
             // forever (the restore path below understands both).
-            int rateIndex = RateCombo.SelectedIndex;
-            config["rate"] = (rateIndex >= 0 && rateIndex < RateLadderValues.Length)
-                ? RateLadderValues[rateIndex]
-                : (object)rateIndex;
+            config["rate"] = _rateHz;   // R266: the dial's VALUE (the format the restore understands; ladder indices are history)
             config["autoscale"] = AutoScaleCheck.IsChecked == true;
             config["trig.type"] = TrigTypeCombo.SelectedIndex;
             config["trig.channel"] = TrigChannelCombo.SelectedIndex;
@@ -2982,24 +2979,28 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("rate"))
             {
                 double rateRaw = CfgDouble(config, "rate", 1);
-                // the VALUE format: a ladder rung (within 0.5%) selects directly
-                int rateIndex = -1;
+                // the VALUE format: a ladder rung (within 0.5%) restores
+                // directly; ANY other positive value sets the dial too —
+                // the dial is continuous (R266).
+                double rateValue = 0;
                 for (int i = 0; i < RateLadderValues.Length; i++)
                 {
                     if (Math.Abs(rateRaw - RateLadderValues[i]) <= 0.005 * RateLadderValues[i])
                     {
-                        rateIndex = i;
+                        rateValue = RateLadderValues[i];
                         break;
                     }
                 }
-                if (rateIndex < 0)
+                if (rateValue <= 0)
                 {
-                    // the LEGACY format: an index into the pre-R248-3 ladder
-                    // (0..12) — shift past the three inserted low rungs
-                    rateIndex = (int)rateRaw + RateLadderLegacyIndexShift;
+                    // the LEGACY format: an index into the pre-R248-3
+                    // ladder (0..12) — shift past the inserted low rungs
+                    int legacy = (int)rateRaw + RateLadderLegacyIndexShift;
+                    rateValue = (legacy >= 0 && legacy < RateLadderValues.Length)
+                        ? RateLadderValues[legacy]
+                        : rateRaw;
                 }
-                RateCombo.SelectedIndex = Math.Max(0,
-                    Math.Min(rateIndex, RateLadderValues.Length - 1));
+                if (rateValue > 0) SetRateDial(rateValue);
             }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
             if (config.ContainsKey("trig.type")) TrigTypeCombo.SelectedIndex = (int)CfgDouble(config, "trig.type", 0);
@@ -3704,7 +3705,7 @@ namespace Enf.OcsFFT.App.Views
                         best = i;
                     }
                 }
-                _owner.RateCombo.SelectedIndex = best;
+                _owner.SetRateDial(RateLadderValues[best]);   // R266: the dial, not a combo index
             }
 
             public void Run()
@@ -3773,10 +3774,53 @@ namespace Enf.OcsFFT.App.Views
         /// (see SaveSessionConfig) so reordering can never bite again.</summary>
         private const int RateLadderLegacyIndexShift = 5;
 
+        /// <summary>R266 (his low-frequency order: «سمپل ریت‌های 100 هرتز
+        /// می‌خواهیم، 15 هرتز می‌خواهیم، 1 کیلو، 5 کیلو …»): the rate is
+        /// the LOG DIAL's continuous value — decade × mantissa,
+        /// 1.0 Hz .. 9.9 GHz — no ladder, no index. Low rates are the FFT's
+        /// frequency precision for slow signals (bin = fs/N). The board's
+        /// real window (3.7 kS/s .. 2.0 MS/s) is enforced honestly at Run
+        /// (a refusal names the limit); the simulator accepts the span.</summary>
         private double SelectedSampleRate()
         {
-            int index = RateCombo.SelectedIndex;
-            return (index >= 0 && index < RateLadderValues.Length) ? RateLadderValues[index] : 2.5e6;
+            return _rateHz > 0 ? _rateHz : 2.5e6;
+        }
+
+        private double _rateHz = 2.5e6;   // R266: the log dial's value (decade × mantissa)
+
+        private void OnRateDialChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (RateDecadeSlider == null || RateMantissaSlider == null || RateReadout == null)
+            {
+                return;   // during InitializeComponent (the XAML initial values fire this)
+            }
+            _rateHz = Math.Pow(10.0, RateDecadeSlider.Value) * RateMantissaSlider.Value;
+            RateReadout.Text = FormatRate(_rateHz) + "S/s";
+            ConfigChanged();   // the old combo's SelectionChanged duty, inherited
+        }
+
+        /// <summary>Set the dial from code (autoset / session restore):
+        /// decompose the value onto decade + mantissa, both snapped to the
+        /// dial's own steps — the dial never displays a value it cannot
+        /// hold. Every historical ladder rung ({1, 2.5, 5} × 10^n)
+        /// lands exactly on the 0.1 grid, so old sessions restore
+        /// bit-exact.</summary>
+        private void SetRateDial(double hz)
+        {
+            if (hz <= 0 || RateDecadeSlider == null || RateMantissaSlider == null) return;
+            int decade = (int)Math.Floor(Math.Log10(hz));
+            double mantissa = hz / Math.Pow(10.0, decade);
+            if (mantissa > 9.949)   // 9.95..10 belongs to the next decade
+            {
+                decade++;
+                mantissa = 1.0;
+            }
+            if (decade < 0) { decade = 0; mantissa = 1.0; }
+            if (decade > 10) { decade = 10; mantissa = 9.9; }
+            if (mantissa < 1.0) mantissa = 1.0;
+            if (mantissa > 9.9) mantissa = 9.9;
+            RateDecadeSlider.Value = decade;                  // the handlers recompute _rateHz + the readout
+            RateMantissaSlider.Value = Math.Round(mantissa, 1);
         }
 
         private void Stop(string reason)
@@ -7655,11 +7699,6 @@ namespace Enf.OcsFFT.App.Views
         /// rate selector). The retired generator controls' old handler is
         /// gone with them; a rate change still restarts the run honestly
         /// (ConfigChanged), exactly as before.</summary>
-        private void OnRunParameterChanged(object sender, SelectionChangedEventArgs e)
-        {
-            ConfigChanged();
-        }
-
         private void OnEnableToggled(object sender, RoutedEventArgs e)
         {
             if (_enable == null || _chanVisible == null) return;   // ctor/config-load order guard

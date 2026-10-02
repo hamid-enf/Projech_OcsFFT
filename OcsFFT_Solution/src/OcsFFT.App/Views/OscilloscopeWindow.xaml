@@ -110,28 +110,36 @@
                             <ComboBoxItem Content="×4" />
                             <ComboBoxItem Content="×8" />
                         </ComboBox>
+<!-- R266 (his low-frequency ask + the creativity order: «سمپل ریت‌های
+                             100 هرتز می‌خواهیم، 15 هرتز می‌خواهیم … یک
+                             خلاقیت توش به خرج بدم چون‌که انتخابی هم هست،
+                             جالب نیست»): the rate picker retires from a
+                             picklist and becomes the classic TWO-KNOB LOG
+                             DIAL — the DECADE stair (10^0..10^10 Hz) times
+                             the MANTISSA knob (×1.0..×9.9 in 0.1 steps).
+                             Any rate from 1.0 Hz to 9.9 GHz: 15 Hz for slow
+                             mechanical signals, 100 Hz, 1 k, 5 k — the rungs
+                             the old ladder never had. The SET payload always
+                             carried the VALUE (R251f), so nothing on the
+                             wire changes. The BOARD's honest window is
+                             3.7 kS/s..2.0 MS/s — outside it the run refuses
+                             naming the limit; the simulator accepts the
+                             whole span. -->
                         <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                        <ComboBox x:Name="RateCombo" MinWidth="96" SelectedIndex="6" SelectionChanged="OnRunParameterChanged"
-                                  ToolTip="The full bench ladder 10 kHz..10 GS/s (R248-3: the low rungs serve slow live signals — a 50 Hz tone needs them; R251f adds 10k/50k for the render-density sweep — the SET payload carries the VALUE, the board needs no protocol change). The simulator keeps its fixed budget per tick; the rate scales the time axis (and the capture path stays honest about what was actually generated).">
-                            <ComboBoxItem Content="10 kS/s" />
-                            <ComboBoxItem Content="50 kS/s" />
-                            <ComboBoxItem Content="100 kS/s" />
-                            <ComboBoxItem Content="200 kS/s" />
-                            <ComboBoxItem Content="500 kS/s" />
-                            <ComboBoxItem Content="1 MS/s" />
-                            <ComboBoxItem Content="2.5 MS/s" />
-                            <ComboBoxItem Content="5 MS/s" />
-                            <ComboBoxItem Content="10 MS/s" />
-                            <ComboBoxItem Content="25 MS/s" />
-                            <ComboBoxItem Content="50 MS/s" />
-                            <ComboBoxItem Content="100 MS/s" />
-                            <ComboBoxItem Content="250 MS/s" />
-                            <ComboBoxItem Content="500 MS/s" />
-                            <ComboBoxItem Content="1 GS/s" />
-                            <ComboBoxItem Content="2.5 GS/s" />
-                            <ComboBoxItem Content="5 GS/s" />
-                            <ComboBoxItem Content="10 GS/s" />
-                        </ComboBox>
+                        <Slider x:Name="RateDecadeSlider" Width="112" Minimum="0" Maximum="10"
+                                IsSnapToTickEnabled="True" TickFrequency="1" Value="6"
+                                ValueChanged="OnRateDialChanged"
+                                ToolTip="The DECADE stair: 10^0 .. 10^10 Hz (1 Hz .. 10 GHz). rate = 10^decade × mantissa — the coarse knob of the log dial (R266). Low rates buy FFT frequency precision for slow signals (bin = fs/N): at 100 S/s a 4096-point block resolves 24 mHz." />
+                        <TextBlock Text="×" VerticalAlignment="Center" Margin="5,0,5,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <Slider x:Name="RateMantissaSlider" Width="88" Minimum="1" Maximum="9.9"
+                                IsSnapToTickEnabled="True" TickFrequency="0.1" Value="2.5"
+                                ValueChanged="OnRateDialChanged"
+                                ToolTip="The MANTISSA knob: ×1.0 .. ×9.9 in 0.1 steps — the fine knob. Decade × mantissa covers every rate from 1.0 Hz to 9.9 GHz (91 steps per decade)." />
+                        <TextBlock x:Name="RateReadout" Text="2.50 MS/s" FontFamily="Consolas" FontSize="11"
+                                   MinWidth="78" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.Text}"
+                                   ToolTip="The dial's rate — the run's sample rate. The board enforces its real window (3.7 kS/s..2.0 MS/s) at Run with an honest refusal; the simulator accepts the whole span." />
                         <!-- R262 (ENF's ADC direction: «یواش‌یواش باید بریم
                              سراغ کانفیگوریشن ADC … resolutionش رو تعیین
                              بکنیم، از 6 بیت تا 16 بیت»): the ADC resolution
