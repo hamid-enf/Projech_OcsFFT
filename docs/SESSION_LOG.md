@@ -3765,6 +3765,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.463 — 2026-10-02 — R269a: the CS0841 hotfix — the inverse-map check landed before its own variable
+
+**His report:** CS0841 ×6 at SelfTestCases.cs:2137-2143 («Cannot use local variable 'hvChan' before it is declared») + the full cascade (CS0006 ×6, MC3074 ×20 — Core's DLL missing behind the broken build).
+
+**The root:** the R269 insertion anchored on the R267 comment — which put the new `hvChan.RawFromVolts` check BEFORE the R267 block that declares and configures `hvChan`. An insertion-order slip, pure and simple; the static pins (text, not scope) could not see it. **The fix:** the block moved after the R267 trio (the declaration + Configure), verified by position in the file; nothing else changed. static 138/138 unchanged, console expectation 2775/0 unchanged.
+
 ## Session 3.462 — 2026-10-02 — R269, the units + trust round: the SI time axis, the raw math seed, the opt-in cursors, the loud rate window, the rolling single, the trigger map, the cleaned QUALITY — and the STFT file closes
 
 **His bench verdict (R268 on his machine):** Pos Y works in the channels, BUT the math trace in rolling sits at the wrong X — «باید position X رو بیارم جلو جلو که معلوم بشه، وگرنه می‌ره اون آخر … هر محاسبه‌ای که روی X درست در نمیاد»; the scopes look good — «اگر محور X واحد استاندارد داشته باشه … اون گریدهاش واحد داشته باشه عالی می‌شه» (cell-to-cell measuring); Apply Mask is genuinely good now («واقعاً جالب‌تر شد») and he reads the pass/fail off the spectrum; the spectrum's BLUE markers (his own R264 «مزخرف» verdict on the A/B cursors) must become optional; the IFFT view is good — «نمایشش رو قشنگ‌تر کن»; a freeze bug: after Apply Mask, toggling the live channel stops the update until an IFFT reset; the ENOB numbers confuse him (6-7 bit at 10-bit; 0.01-0.03 bit at 14-bit; 6.11 bit at 4 kS/s) — «من که شکم می‌ره به محاسباتش … این 6 بیت نشونگر چی؟»; low rates don't run at all (1k/2k/3k refused, 4k ran) — «بخش عمده‌ی کار ما روی همین فرکانس‌های پایینه»; Single in rolling still broken; the external offset rule (× then +) must hold everywhere and the negative offset «فقط توی chart درست در نمیاد»؛ and STFT is complete — «پرونده‌ی بخش STFT رو ببندیم».
