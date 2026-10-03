@@ -61,6 +61,40 @@
 //     sweep stays within 0.02 Hz; clean families read exact.
 // A flat stream (no Vpp) never crosses. Everything else (Vpp, mean,
 // RMS, duty) keeps its exact since-Reset semantics.
+//
+// R275 (the rolling-window round — his rolling-Vpp verdict: «توی مود
+// رولینگ ولتاژ Vpp سینوس رو 4 و 4 دهم ولت حساب می‌کنه ولی توی مود
+// تریگر همچین مشکلی نداره ... هر بار که رانش می‌کنم یک طوری حساب
+// می‌کنه در حالی که ماکسیمومش 3 باید باشه»): the rolling run fed the
+// RECORD meters since RUN START — min/max/Vpp could only WIDEN, so a
+// startup transient (or any spike at any moment of the run) stayed in
+// Vpp FOREVER while the chart scrolled on and forgot it; each run
+// caught a different transient and read a different number. The DC
+// case is the same law read from the other end: after sine -> DC the
+// old extremes kept the sine's span and the crossing rings kept
+// announcing the sine's pace («فرکانس قبلی روش می‌مونه اصلاً، باید
+// دوباره رانش کنم که صفرش نشون بده»). TWO laws close it:
+//   * THE RECORD WINDOW — SetRecordWindow(W) makes the record describe
+//     the LAST W SAMPLES (rolling sets W = the visible window,
+//     10 x s/div, capped at the deep-memory class of 1M samples).
+//     W <= 8192 is an EXACT sliding window (a circular buffer, the
+//     sums re-anchored by a full recompute every wrap — amortized one
+//     op/sample, the add/subtract drift bounded to a single wrap);
+//     larger windows quantize to 1024-sample SEGMENT SUMMARIES (the
+//     described span is the last W..W+1023 samples — under 0.26% at
+//     his 2 s / 200 kS/s bench, documented here, never silent). The
+//     trigger/AUTO paths keep window 0: ResetRecord() per capture,
+//     bench semantics, bit-identical to R256.
+//   * THE STALE-EDGE GUARD — the crossing rings are deliberately
+//     RUN-continuous (R256: a per-record rebuild mints false
+//     crossings), so a flat stream mints no new crossings and the old
+//     median would answer forever. FrequencyHz and Duty now return 0
+//     once SAMPLES ADDED SINCE THE NEWEST UP-CROSSING exceed 3x the
+//     median period: a live tone can never trip it (its newest
+//     crossing is under one period old), a flat stream zeroes within
+//     three periods of silence, and a stream that stops arriving
+//     (trigger idle between captures) advances no samples, so its
+//     frozen reading survives honestly.
 // =====================================================================
 
 using System;
@@ -124,41 +158,106 @@ namespace Enf.OcsFFT.Core.Signals
         private double _refMin;           // the RUN-CONTINUOUS min/max — the Schmitt's reference
         private double _refMax;
         private bool _refHas;
+        // R275 (the record window — the rolling-Vpp law): when positive,
+        // the RECORD statistics (Vpp/min/max/mean/RMS) describe the LAST
+        // _recWindow SAMPLES instead of everything since Reset — the
+        // visible window of a rolling run, what the chart actually shows.
+        // 0 keeps the since-reset law of the trigger/AUTO paths untouched.
+        private long _recWindow;
+        // the record's own sample clock (the eviction key; not the edge
+        // clock _absIndex — AddWindow adopts true stream positions for the
+        // EDGES, while the record simply counts what it was fed).
+        private long _recTotal;
+        // W <= ExactWindowMax: the exact sliding window — a circular buffer
+        // of W samples with incremental sums, re-anchored every full wrap.
+        // W > ExactWindowMax: no buffer; the OPEN segment (running
+        // extremes, <= 1024 samples) plus closed 1024-sample summaries.
+        private const int RecSegment = 1024;
+        private const long ExactWindowMax = 8192;
+        private const long RecWindowCap = 1000000;   // the deep-memory class (DeepBufferCap)
+        private double[] _recOpenBuf;
+        private double _recOpenMin;
+        private double _recOpenMax;
+        private double _recOpenSum;
+        private double _recOpenSumSq;
+        private long _recOpenCount;
+        private double[] _segMin;         // closed segment summaries (each exactly RecSegment samples)
+        private double[] _segMax;
+        private double[] _segSum;
+        private double[] _segSumSq;
+        private long[] _segEnd;           // each closed segment's END record index (the eviction key)
+        private int _segRingCap;
+        private int _segRingHead;
+        private int _segRingCount;
+        // R275 (the stale-edge guard): samples ADDED since the newest
+        // up-crossing. A live tone keeps this under one period; a flat
+        // stream grows it without bound; an idle stream (trigger waiting)
+        // adds no samples, so its reading survives frozen — exactly the
+        // asymmetry a bench counter shows.
+        private long _samplesSinceUp;
 
-        /// <summary>Samples measured since the last Reset.</summary>
+        /// <summary>Samples measured since the last Reset (with the R275
+        /// record window active: the samples the record currently covers —
+        /// the last W..W+1023 samples, the window the statistics below
+        /// describe).</summary>
         public long Count
         {
-            get { return _count; }
+            get { return _recWindow > 0 ? RecordCount() : _count; }
         }
 
-        /// <summary>Minimum sample so far (0 before the first sample).</summary>
+        /// <summary>Minimum sample so far (0 before the first sample; with
+        /// the record window: the minimum over the covered window).</summary>
         public double Min
         {
-            get { return _count == 0 ? 0.0 : _min; }
+            get { return _recWindow > 0 ? RecordMin() : (_count == 0 ? 0.0 : _min); }
         }
 
-        /// <summary>Maximum sample so far (0 before the first sample).</summary>
+        /// <summary>Maximum sample so far (0 before the first sample; with
+        /// the record window: the maximum over the covered window).</summary>
         public double Max
         {
-            get { return _count == 0 ? 0.0 : _max; }
+            get { return _recWindow > 0 ? RecordMax() : (_count == 0 ? 0.0 : _max); }
         }
 
-        /// <summary>Peak-to-peak amplitude (0 before the first sample).</summary>
+        /// <summary>Peak-to-peak amplitude (0 before the first sample; with
+        /// the record window: the peak-to-peak over the covered window — a
+        /// transient that scrolled out of the window leaves the reading,
+        /// exactly like the chart forgot it).</summary>
         public double Vpp
         {
-            get { return _count == 0 ? 0.0 : _max - _min; }
+            get { return _recWindow > 0 ? RecordMax() - RecordMin() : (_count == 0 ? 0.0 : _max - _min); }
         }
 
-        /// <summary>Arithmetic mean of all samples (0 before the first sample).</summary>
+        /// <summary>Arithmetic mean of all samples (0 before the first
+        /// sample; with the record window: the mean over the covered
+        /// window).</summary>
         public double Mean
         {
-            get { return _count == 0 ? 0.0 : _sum / _count; }
+            get
+            {
+                if (_recWindow > 0)
+                {
+                    long n = RecordCount();
+                    return n == 0 ? 0.0 : RecordSum() / n;
+                }
+                return _count == 0 ? 0.0 : _sum / _count;
+            }
         }
 
-        /// <summary>Population RMS of all samples (0 before the first sample).</summary>
+        /// <summary>Population RMS of all samples (0 before the first
+        /// sample; with the record window: the RMS over the covered
+        /// window).</summary>
         public double Rms
         {
-            get { return _count == 0 ? 0.0 : Math.Sqrt(_sumSquares / _count); }
+            get
+            {
+                if (_recWindow > 0)
+                {
+                    long n = RecordCount();
+                    return n == 0 ? 0.0 : Math.Sqrt(RecordSumSq() / n);
+                }
+                return _count == 0 ? 0.0 : Math.Sqrt(_sumSquares / _count);
+            }
         }
 
         /// <summary>R254-a (the duty EDGE law): the median high-time
@@ -181,9 +280,21 @@ namespace Enf.OcsFFT.Core.Signals
         {
             get
             {
-                if (_count == 0) return 0.0;
+                if (_recWindow > 0)
+                {
+                    if (RecordCount() == 0) return 0.0;   // R275: the record law covers this getter too
+                }
+                else if (_count == 0) return 0.0;
                 if (!_refHas || _refMax == _refMin) return 1.0;   // flat RUN: the level IS the high
                 if (_crossingCount < 2 || _downCount < 1) return 0.0;   // no complete cycle yet
+                // R275 (the stale-edge guard): the rings are run-continuous
+                // by design, so after the signal goes flat the old cycles
+                // would pair forever («duty از ۵۰٪ به ۲۸٫۵٪ پرید و ماند»).
+                // Once the samples added since the newest up-crossing
+                // exceed 3x the median period there is no recent cycle —
+                // the honest answer is 0, not the ghost of the last sine.
+                double livePeriod = MedianUpInterval();
+                if (livePeriod > 0 && (double)_samplesSinceUp > 3.0 * livePeriod) return 0.0;
 
                 // Walk both rings oldest -> newest (they are in stream
                 // order by construction) and pair each up-crossing with
@@ -222,7 +333,9 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
-        /// <summary>Return to the initial state (nothing measured).</summary>
+        /// <summary>Return to the initial state (nothing measured). Also
+        /// clears the R275 record window (back to the since-reset law —
+        /// StartTriggered's fresh-slate reset relies on this).</summary>
         public void Reset()
         {
             _count = 0;
@@ -244,6 +357,16 @@ namespace Enf.OcsFFT.Core.Signals
             _refMin = 0;
             _refMax = 0;
             _refHas = false;
+            _samplesSinceUp = 0;   // R275: the stale-edge clock starts with the run
+            _recWindow = 0;     // R275: a full reset returns to the since-reset law
+            _recOpenBuf = null;
+            _segMin = null;
+            _segMax = null;
+            _segSum = null;
+            _segSumSq = null;
+            _segEnd = null;
+            _segRingCap = 0;
+            ClearWindowedRecord();
         }
 
         /// <summary>
@@ -262,6 +385,91 @@ namespace Enf.OcsFFT.Core.Signals
             _max = 0;
             _sum = 0;
             _sumSquares = 0;
+            // R275: with a record window active the windowed record restarts
+            // too (the record is the thing this method resets, whatever its
+            // law); the window CONFIGURATION survives — it is the run's own
+            // law, set at StartRolling. The edge rings, the Schmitt state
+            // and the reference are untouched (R256, unchanged).
+            ClearWindowedRecord();
+        }
+
+        /// <summary>R275 (the rolling record window): make the record
+        /// statistics — Vpp/min/max/mean/RMS — describe the LAST
+        /// windowSamples SAMPLES instead of everything since Reset.
+        /// Rolling calls this with the VISIBLE window (10 x s/div at the
+        /// run's rate); the trigger/AUTO paths never call it (window 0 =
+        /// the R256 per-capture law, bit-identical). The value is capped
+        /// at RecWindowCap (the deep-memory class) and CLAMPED, not
+        /// refused: at rates where the visible window exceeds a million
+        /// samples the record covers the last million — the same honest
+        /// bound the deep buffer itself lives under. A CHANGE of value
+        /// restarts the record (the reading rebuilds within one window —
+        /// what a bench scope does when you change s/div in roll mode);
+        /// setting the value it already has is a no-op, so a live knob
+        /// drag never churns the record. The edge rings, the Schmitt
+        /// state and the run-continuous reference all survive: this law
+        /// touches the RECORD only.</summary>
+        public void SetRecordWindow(long windowSamples)
+        {
+            if (windowSamples < 0) throw new ArgumentOutOfRangeException("windowSamples");
+            long w = windowSamples > RecWindowCap ? RecWindowCap : windowSamples;
+            if (w == _recWindow && (w == 0 || RecordShapeAllocated(w))) return;   // same law, no restart
+            _recWindow = w;
+            // drop the old shape (a different window is a different shape)
+            _recOpenBuf = null;
+            _segMin = null;
+            _segMax = null;
+            _segSum = null;
+            _segSumSq = null;
+            _segEnd = null;
+            _segRingCap = 0;
+            ClearWindowedRecord();
+            if (_recWindow > ExactWindowMax)
+            {
+                // the segment ring: floor(W/1024) + 3 — the eviction keeps at
+                // most floor((W+1023)/1024)+1 live summaries, so the ring can
+                // never legitimately overflow; the +3 is the head-room guard.
+                _segRingCap = (int)(_recWindow / RecSegment) + 3;
+                _segMin = new double[_segRingCap];
+                _segMax = new double[_segRingCap];
+                _segSum = new double[_segRingCap];
+                _segSumSq = new double[_segRingCap];
+                _segEnd = new long[_segRingCap];
+            }
+            else if (_recWindow > 0)
+            {
+                _recOpenBuf = new double[(int)_recWindow];   // the exact sliding window (int-cast: an array index is int)
+            }
+        }
+
+        /// <summary>R275: the windowed record's shape is allocated for the
+        /// CURRENT law (the no-op guard needs to know a restart already
+        /// happened — a fresh SetRecordWindow after a reset must not be
+        /// swallowed by a stale shape).</summary>
+        private bool RecordShapeAllocated(long w)
+        {
+            if (w > ExactWindowMax) return _segMin != null && _segRingCap >= (int)(w / RecSegment) + 3;
+            return _recOpenBuf != null && _recOpenBuf.Length == w;
+        }
+
+        /// <summary>R275: clear the windowed record's COUNTERS — the
+        /// summaries, the open segment and the record clock restart; the
+        /// allocated shape (the buffer / the summary ring) survives, ready
+        /// to refill (a ResetRecord inside a windowed run must never leave
+        /// the record shapeless — RecordAdd would face a null buffer).
+        /// Stale slots are never read: every read is guarded by the
+        /// counts. The window value itself is the caller's law and
+        /// survives too.</summary>
+        private void ClearWindowedRecord()
+        {
+            _recTotal = 0;
+            _recOpenCount = 0;
+            _recOpenMin = 0;
+            _recOpenMax = 0;
+            _recOpenSum = 0;
+            _recOpenSumSq = 0;
+            _segRingHead = 0;
+            _segRingCount = 0;
         }
 
         /// <summary>Measure a chunk of the stream (in stream order).</summary>
@@ -310,15 +518,33 @@ namespace Enf.OcsFFT.Core.Signals
         public double FrequencyHz(double sampleRateHz)
         {
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
-            if (_crossingCount < 2) return 0.0;
+            double median = MedianUpInterval();
+            if (median <= 0) return 0.0;
+            // R275 (the stale-edge guard — his DC verdict: «DC رو که بهش
+            // می‌دم فرکانس قبلی روش می‌مونه»): the rings are run-continuous
+            // by design (R256), so a stream that went flat mints no new
+            // crossings and the old median would answer FOREVER. The
+            // reading now zeroes once the samples added since the newest
+            // up-crossing exceed 3x the median period: a live tone cannot
+            // trip it (its newest crossing is under one period old), a
+            // flat stream zeroes within three periods of silence, and an
+            // idle stream (trigger between captures) adds no samples, so
+            // its frozen reading survives — the bench counter's own
+            // asymmetry.
+            if ((double)_samplesSinceUp > 3.0 * median) return 0.0;
+            return sampleRateHz / median;
+        }
 
-            // The intervals between consecutive crossings in the ring,
-            // oldest to newest. R260: spans whose crossings share a window
-            // serial are period measurements BY CONSTRUCTION (the window
-            // is a contiguous stream slice) — they decide the median
-            // whenever any exist; cross-window spans (true positions, the
-            // re-arm gap included) serve only the too-short-window regime
-            // (one crossing per window — the trigger-to-trigger interval).
+        /// <summary>R275: the median up-crossing interval in SAMPLES — the
+        /// R260 law extracted (spans whose crossings share a window serial
+        /// are period measurements by construction and decide whenever any
+        /// exist; cross-window spans carry the true re-arm gap and serve
+        /// the one-crossing-per-window regime). Shared by FrequencyHz and
+        /// the Duty stale-edge guard so the two can never disagree about
+        /// the signal's pace. Returns 0 when no two crossings exist.</summary>
+        private double MedianUpInterval()
+        {
+            if (_crossingCount < 2) return 0.0;
             int intervals = _crossingCount - 1;
             long[] inWindow = new long[intervals];
             long[] all = new long[intervals];
@@ -339,35 +565,46 @@ namespace Enf.OcsFFT.Core.Signals
             if (sameWindow >= 1)
             {
                 Array.Sort(inWindow, 0, sameWindow);
-                double median = sameWindow % 2 == 1
+                return sameWindow % 2 == 1
                     ? (double)inWindow[sameWindow / 2]
                     : 0.5 * (inWindow[sameWindow / 2 - 1] + inWindow[sameWindow / 2]);
-                return sampleRateHz / median;
             }
             if (total == 0) return 0.0;
             Array.Sort(all, 0, total);
-            double fallback = total % 2 == 1
+            return total % 2 == 1
                 ? (double)all[total / 2]
                 : 0.5 * (all[total / 2 - 1] + all[total / 2]);
-            return sampleRateHz / fallback;
         }
 
         private void AddSample(double sample)
         {
-            if (_count == 0)
+            // R275 (the stale-edge clock): advances on every sample FED —
+            // an idle stream (trigger waiting) advances nothing, so a
+            // frozen reading survives; zeroed the moment an up-crossing
+            // stamps (a live tone keeps it under one period).
+            _samplesSinceUp++;
+
+            if (_recWindow > 0)
             {
-                _min = sample;
-                _max = sample;
+                RecordAdd(sample);   // R275: the windowed record law
             }
             else
             {
-                if (sample < _min) _min = sample;
-                if (sample > _max) _max = sample;
-            }
+                if (_count == 0)
+                {
+                    _min = sample;
+                    _max = sample;
+                }
+                else
+                {
+                    if (sample < _min) _min = sample;
+                    if (sample > _max) _max = sample;
+                }
 
-            _sum += sample;
-            _sumSquares += sample * sample;
-            _count++;
+                _sum += sample;
+                _sumSquares += sample * sample;
+                _count++;
+            }
 
             // R256: the run-continuous reference. The RECORD min/max above
             // reset per capture (Vpp/mean/RMS per window — bench semantics);
@@ -426,6 +663,7 @@ namespace Enf.OcsFFT.Core.Signals
                 if (!_aboveBand && sample >= mid + band)
                 {
                     _aboveBand = true;
+                    _samplesSinceUp = 0;   // R275: a fresh edge — the stale clock restarts
                     _crossings[_crossingHead] = _absIndex;   // the ABSOLUTE stream index (R256)
                     _crossingWindow[_crossingHead] = _windowSerial;   // R260: the window stamp
                     _crossingHead = (_crossingHead + 1) % CrossingRing;
@@ -441,6 +679,226 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             _absIndex++;   // the sample clock never runs backwards within a run
+        }
+
+        // ------------------------------------------------------------------
+        // R275: the windowed record (the rolling-Vpp law). Two shapes:
+        // W <= 8192 = an EXACT sliding window (a circular buffer of W
+        // samples — every read is exact, the described set is precisely
+        // the last W samples); W > 8192 = 1024-sample SEGMENT SUMMARIES
+        // (the described set is the last W..W+1023 samples — the
+        // granularity that keeps the memory at ~50 KB for a million-sample
+        // window instead of 8 MB, documented in the header, never silent).
+        // ------------------------------------------------------------------
+
+        /// <summary>Feed one sample to the windowed record.</summary>
+        private void RecordAdd(double sample)
+        {
+            if (_recOpenBuf != null)
+            {
+                // the exact sliding window: the newest W samples, evicted
+                // per sample. The slot of THIS sample (record index
+                // _recTotal modulo W) still holds the sample that leaves.
+                int cap = _recOpenBuf.Length;
+                int slot = (int)(_recTotal % cap);
+                if (_recTotal >= cap)
+                {
+                    double leaving = _recOpenBuf[slot];
+                    _recOpenSum -= leaving;
+                    _recOpenSumSq -= leaving * leaving;
+                }
+                _recOpenBuf[slot] = sample;
+                _recOpenSum += sample;
+                _recOpenSumSq += sample * sample;
+                _recOpenCount = _recTotal >= cap ? cap : _recTotal + 1;
+                // the drift anchor: at every full wrap the sums are
+                // recomputed from the buffer in one pass — amortized one
+                // op/sample, and the add/subtract rounding is bounded to a
+                // single wrap's worth before every re-anchor.
+                if (_recOpenCount == cap && (_recTotal + 1) % cap == 0)
+                {
+                    double s = 0, ss = 0;
+                    for (int i = 0; i < cap; i++)
+                    {
+                        double v = _recOpenBuf[i];
+                        s += v;
+                        ss += v * v;
+                    }
+                    _recOpenSum = s;
+                    _recOpenSumSq = ss;
+                }
+                _recTotal++;
+                return;   // the exact shape holds no summaries — nothing to evict
+            }
+
+            // the segment shape: the OPEN segment accumulates toward
+            // RecSegment (it never evicts — the newest 1024 samples are
+            // always inside a window larger than 8192).
+            if (_recOpenCount == 0)
+            {
+                _recOpenMin = sample;
+                _recOpenMax = sample;
+            }
+            else
+            {
+                if (sample < _recOpenMin) _recOpenMin = sample;
+                if (sample > _recOpenMax) _recOpenMax = sample;
+            }
+            _recOpenSum += sample;
+            _recOpenSumSq += sample * sample;
+            _recOpenCount++;
+            if (_recOpenCount == RecSegment)
+            {
+                // close the segment: push its summary, start the next open
+                int tail = (_segRingHead + _segRingCount) % _segRingCap;
+                _segMin[tail] = _recOpenMin;
+                _segMax[tail] = _recOpenMax;
+                _segSum[tail] = _recOpenSum;
+                _segSumSq[tail] = _recOpenSumSq;
+                _segEnd[tail] = _recTotal + 1;   // the record index AFTER this segment's last sample
+                if (_segRingCount < _segRingCap) _segRingCount++;
+                else
+                {
+                    // unreachable in a healthy run (the eviction below keeps
+                    // the live count under the ring's capacity) — the
+                    // defensive drop of the OLDEST summary must never lose
+                    // the NEWEST data
+                    _segRingHead = (_segRingHead + 1) % _segRingCap;
+                }
+                _recOpenCount = 0;
+                _recOpenMin = 0;
+                _recOpenMax = 0;
+                _recOpenSum = 0;
+                _recOpenSumSq = 0;
+            }
+            _recTotal++;
+
+            // the whole-segment eviction: a summary whose EVERY sample left
+            // the window (end <= _recTotal - W) is dropped. The described
+            // span stays the last W..W+1023 samples (see the header).
+            while (_segRingCount > 0)
+            {
+                long end = _segEnd[_segRingHead];
+                if (end <= _recTotal - _recWindow)
+                {
+                    _segRingHead = (_segRingHead + 1) % _segRingCap;
+                    _segRingCount--;
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Samples the windowed record currently covers.</summary>
+        private long RecordCount()
+        {
+            return _recOpenCount + (long)_segRingCount * RecSegment;
+        }
+
+        /// <summary>The windowed record's minimum (0 when empty).</summary>
+        private double RecordMin()
+        {
+            if (RecordCount() == 0) return 0.0;
+            bool has = false;
+            double m = 0;
+            for (int i = 0; i < _segRingCount; i++)
+            {
+                int idx = (_segRingHead + i) % _segRingCap;
+                if (!has || _segMin[idx] < m)
+                {
+                    m = _segMin[idx];
+                    has = true;
+                }
+            }
+            if (_recOpenBuf != null)
+            {
+                // the exact shape: the live samples are the buffer's first
+                // _recOpenCount slots while the run is younger than W, and
+                // every slot once the window is full (slot = index mod W —
+                // time order is irrelevant to a minimum)
+                int live = (int)(_recOpenCount < _recOpenBuf.Length ? _recOpenCount : _recOpenBuf.Length);
+                for (int i = 0; i < live; i++)
+                {
+                    double v = _recOpenBuf[i];
+                    if (!has || v < m)
+                    {
+                        m = v;
+                        has = true;
+                    }
+                }
+            }
+            else if (_recOpenCount > 0)
+            {
+                if (!has || _recOpenMin < m)
+                {
+                    m = _recOpenMin;
+                    has = true;
+                }
+            }
+            return has ? m : 0.0;
+        }
+
+        /// <summary>The windowed record's maximum (0 when empty).</summary>
+        private double RecordMax()
+        {
+            if (RecordCount() == 0) return 0.0;
+            bool has = false;
+            double m = 0;
+            for (int i = 0; i < _segRingCount; i++)
+            {
+                int idx = (_segRingHead + i) % _segRingCap;
+                if (!has || _segMax[idx] > m)
+                {
+                    m = _segMax[idx];
+                    has = true;
+                }
+            }
+            if (_recOpenBuf != null)
+            {
+                int live = (int)(_recOpenCount < _recOpenBuf.Length ? _recOpenCount : _recOpenBuf.Length);
+                for (int i = 0; i < live; i++)
+                {
+                    double v = _recOpenBuf[i];
+                    if (!has || v > m)
+                    {
+                        m = v;
+                        has = true;
+                    }
+                }
+            }
+            else if (_recOpenCount > 0)
+            {
+                if (!has || _recOpenMax > m)
+                {
+                    m = _recOpenMax;
+                    has = true;
+                }
+            }
+            return has ? m : 0.0;
+        }
+
+        /// <summary>The windowed record's sample sum.</summary>
+        private double RecordSum()
+        {
+            double s = _recOpenSum;
+            for (int i = 0; i < _segRingCount; i++)
+            {
+                s += _segSum[(_segRingHead + i) % _segRingCap];
+            }
+            return s;
+        }
+
+        /// <summary>The windowed record's sum of squares.</summary>
+        private double RecordSumSq()
+        {
+            double s = _recOpenSumSq;
+            for (int i = 0; i < _segRingCount; i++)
+            {
+                s += _segSumSq[(_segRingHead + i) % _segRingCap];
+            }
+            return s;
         }
     }
 }

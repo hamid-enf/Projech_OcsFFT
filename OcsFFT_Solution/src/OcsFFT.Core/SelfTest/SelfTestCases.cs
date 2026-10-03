@@ -3214,6 +3214,198 @@ namespace Enf.OcsFFT.Core
                 }
 
                 // --------------------------------------------------------------
+                // R275 (the rolling-window round — his rolling-Vpp verdict:
+                // «توی مود رولینگ ولتاژ Vpp سینوس رو 4 و 4 دهم ولت حساب
+                // می‌کنه ولی توی مود تریگر همچین مشکلی نداره ... هر بار یک
+                // طوری حساب می‌کنه»): the rolling record described everything
+                // since RUN START, so a startup transient lived in min/max
+                // FOREVER while the chart scrolled on and forgot it — each
+                // run caught a different transient and read a different
+                // Vpp. The DC case is the same law: after sine -> DC the
+                // old extremes kept the sine's span (Vpp completely wrong
+                // on a flat line) and the crossing rings kept announcing
+                // the sine's pace («فرکانس قبلی روش می‌مونه ... باید دوباره
+                // رانش کنم که صفرش نشون بده»). Two laws close it, both
+                // pinned here and in tools/mirrors/mirror_r275.py:
+                //   THE RECORD WINDOW (SetRecordWindow) — the record
+                //   describes the LAST W samples (rolling: the visible
+                //   window, 10 x s/div); W <= 8192 is an exact sliding
+                //   window, larger windows quantize to 1024-sample segment
+                //   summaries (the described span is the last W..W+1023
+                //   samples, documented, never silent).
+                //   THE STALE-EDGE GUARD — FrequencyHz/Duty return 0 once
+                //   the samples added since the newest up-crossing exceed
+                //   3x the median period: a live tone cannot trip it, a
+                //   flat stream zeroes within three periods of silence,
+                //   and an idle stream (trigger between captures) advances
+                //   no samples, so its frozen reading survives.
+                // --------------------------------------------------------------
+                {
+                    double fs = 10000.0;
+                    double f0 = 50.0;
+                    int period = (int)(fs / f0);   // 200 samples per cycle
+                    var tone = new double[6000];   // 300 cycles of a 3 Vpp sine
+                    for (int i = 0; i < tone.Length; i++)
+                    {
+                        tone[i] = 1.5 * Math.Sin(2.0 * Math.PI * f0 * i / fs);
+                    }
+
+                    // (a) the startup transient leaves the record: a 4.4 V
+                    // spike ahead of the clean 3 Vpp tone. Since-run-start
+                    // would read Vpp 5.9 forever (the 4.46 V bench shape);
+                    // the windowed record reads the tone alone once the
+                    // window slides past the spike.
+                    var spiked = new RunningMeasurements();
+                    spiked.SetRecordWindow(200);   // exactly one period: the exact shape
+                    spiked.Add(new[] { 4.4 });
+                    spiked.Add(tone);
+                    SelfTest.Check(Math.Abs(spiked.Vpp - 3.0) < 0.02,
+                        "the record window law: a startup transient scrolls out of Vpp exactly like it scrolls out of the trace (since-run-start read 5.9 forever - the 4.46 V bench shape)",
+                        spiked.Vpp.ToString("F3", CultureInfo.InvariantCulture));
+
+                    // (b) his DC complaint, verbatim: sine for a while, then
+                    // a flat 0.5 V line — WITHOUT re-running. The windowed
+                    // record forgets the sine: Vpp 0, mean/RMS the DC level.
+                    // (the flat run is 5 periods long: the DC STEP at the
+                    // boundary is a genuine level crossing and stamps one
+                    // final up — the silence AFTER it is what the guard
+                    // measures, three periods of it and past)
+                    var dcAfter = new RunningMeasurements();
+                    dcAfter.SetRecordWindow(200);
+                    dcAfter.Add(tone);
+                    double[] flat = new double[1000];
+                    for (int i = 0; i < flat.Length; i++) flat[i] = 0.5;
+                    dcAfter.Add(flat);
+                    SelfTest.Check(Math.Abs(dcAfter.Vpp) < 1e-9
+                        && Math.Abs(dcAfter.Mean - 0.5) < 1e-9
+                        && Math.Abs(dcAfter.Rms - 0.5) < 1e-9,
+                        "the record window law: DC after a sine reads Vpp 0 / mean 0.5 / RMS 0.5 WITHOUT a re-run (the old law kept the sine's extremes forever)",
+                        "Vpp " + dcAfter.Vpp.ToString("F3", CultureInfo.InvariantCulture)
+                            + " / mean " + dcAfter.Mean.ToString("F3", CultureInfo.InvariantCulture)
+                            + " / RMS " + dcAfter.Rms.ToString("F3", CultureInfo.InvariantCulture));
+
+                    // (c) the stale-edge guard: the same stream's frequency.
+                    // The old run-continuous rings announced 50 Hz forever
+                    // after the signal went flat; the guard zeroes once the
+                    // silence exceeds three periods (600 samples of DC here).
+                    SelfTest.Check(dcAfter.FrequencyHz(fs) == 0.0 && dcAfter.Duty == 0.0,
+                        "the stale-edge guard: a flat stream zeroes frequency AND duty within three periods of silence (the old rings announced the sine's pace forever - his exact complaint)",
+                        "freq " + dcAfter.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / duty " + (dcAfter.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture) + "%");
+
+                    // (d) the guard never fires on a LIVE tone: the newest
+                    // crossing of a live 50 Hz is under one period old (200
+                    // samples), far inside the 3x horizon.
+                    var live = new RunningMeasurements();
+                    live.SetRecordWindow(200);
+                    live.Add(tone);
+                    SelfTest.Check(Math.Abs(live.FrequencyHz(fs) - 50.0) < 0.5
+                        && Math.Abs(live.Duty - 0.5) < 0.02,
+                        "the stale-edge guard cannot fire on a live tone (its newest crossing is under one period old) - freq 50 Hz / duty 50% under the windowed record",
+                        live.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / " + (live.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture) + "%");
+
+                    // (e) the segment shape's documented bounds: W = 20000
+                    // (> 8192) covers the last W..W+1023 samples — the
+                    // granularity that keeps a million-sample window at
+                    // ~50 KB of summaries instead of 8 MB.
+                    var seg = new RunningMeasurements();
+                    seg.SetRecordWindow(20000);
+                    seg.Add(new[] { 9.9 });   // the transient must leave here too
+                    seg.Add(tone);
+                    seg.Add(tone);
+                    seg.Add(tone);   // 18000 samples of tone + 1 spike = 18001
+                    double[] more = new double[25123];
+                    for (int i = 0; i < more.Length; i++)
+                    {
+                        more[i] = 1.5 * Math.Sin(2.0 * Math.PI * f0 * (i + 18001) / fs);
+                    }
+                    seg.Add(more);   // 43124 total: well past the window
+                    SelfTest.Check(seg.Count >= 20000 && seg.Count <= 21023
+                        && Math.Abs(seg.Vpp - 3.0) < 0.02,
+                        "the segment shape: W > 8192 covers the last W..W+1023 samples (documented quantization) and the transient still leaves",
+                        "count " + seg.Count.ToString(CultureInfo.InvariantCulture)
+                            + " / Vpp " + seg.Vpp.ToString("F3", CultureInfo.InvariantCulture));
+
+                    // (f) the exact window is EXACT: the covered count is
+                    // precisely W once the stream is older than the window.
+                    SelfTest.Check(spiked.Count == 200,
+                        "the exact shape (W <= 8192) covers exactly the last W samples - no quantization",
+                        spiked.Count.ToString(CultureInfo.InvariantCulture));
+
+                    // (g) the young record describes everything: fewer
+                    // samples than W are all kept (a bench scope cannot
+                    // measure a window it has not filled yet).
+                    var young = new RunningMeasurements();
+                    young.SetRecordWindow(5000);
+                    double[] head = new double[777];
+                    Array.Copy(tone, head, 777);
+                    young.Add(head);
+                    SelfTest.Check(young.Count == 777,
+                        "the young record describes every sample it has seen (the window is not full yet)",
+                        young.Count.ToString(CultureInfo.InvariantCulture));
+
+                    // (h) chunk independence survives the window: the
+                    // windowed record advances per sample, so no chunking
+                    // of the stream can change any reading. (winWhole /
+                    // winPiece: the names must not collide with the
+                    // chunk-independence test's whole/piece at the Run()
+                    // level - CS0136, the R273 lesson)
+                    var winWhole = new RunningMeasurements();
+                    winWhole.SetRecordWindow(200);
+                    winWhole.Add(new[] { 4.4 });
+                    winWhole.Add(tone);
+                    // feed the same stream in odd-sized chunks
+                    var pieceStats = new RunningMeasurements();
+                    pieceStats.SetRecordWindow(200);
+                    pieceStats.Add(new[] { 4.4 });
+                    int[] sizes = { 1, 7, 113, 200, 3, 999, 4677 };
+                    int off = 0;
+                    foreach (int size in sizes)
+                    {
+                        int take = Math.Min(size, tone.Length - off);
+                        if (take <= 0) break;
+                        var winPiece = new double[take];
+                        Array.Copy(tone, off, winPiece, 0, take);
+                        pieceStats.Add(winPiece);
+                        off += take;
+                    }
+                    if (off < tone.Length)
+                    {
+                        var rest = new double[tone.Length - off];
+                        Array.Copy(tone, off, rest, 0, rest.Length);
+                        pieceStats.Add(rest);
+                    }
+                    SelfTest.CheckEqual(winWhole.Vpp, pieceStats.Vpp, "windowed chunked Vpp identical");
+                    SelfTest.CheckEqual(winWhole.Mean, pieceStats.Mean, "windowed chunked mean identical");
+                    SelfTest.CheckEqual(winWhole.Rms, pieceStats.Rms, "windowed chunked RMS identical");
+                    SelfTest.CheckEqual(winWhole.Count, pieceStats.Count, "windowed chunked count identical");
+                    SelfTest.CheckEqual(winWhole.FrequencyHz(fs), pieceStats.FrequencyHz(fs), "windowed chunked frequency identical");
+
+                    // (i) the idle-stream asymmetry: a stream that STOPS
+                    // arriving keeps its frozen reading (trigger between
+                    // captures adds no samples — the guard's clock stands
+                    // still, exactly the bench counter's behavior).
+                    var idle = new RunningMeasurements();
+                    idle.Add(tone);
+                    double before = idle.FrequencyHz(fs);
+                    SelfTest.Check(before > 49.5 && idle.FrequencyHz(fs) > 49.5,
+                        "the idle-stream asymmetry: no new samples means no staleness - the frozen reading survives (the guard counts samples FED, not wall time)",
+                        idle.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture) + " Hz");
+
+                    // (j) the since-reset law is untouched: window 0 keeps
+                    // the R256 semantics bit-for-bit (the spike stays).
+                    var sinceReset = new RunningMeasurements();
+                    sinceReset.Add(new[] { 4.4 });
+                    sinceReset.Add(tone);
+                    SelfTest.Check(Math.Abs(sinceReset.Vpp - 5.9) < 0.02,
+                        "window 0 (trigger/AUTO) keeps the since-reset law bit-identical - ResetRecord per capture is the bench semantics already",
+                        sinceReset.Vpp.ToString("F3", CultureInfo.InvariantCulture));
+                }
+
+                // --------------------------------------------------------------
                 // R255-a (the math continuity law, BUG-012): the live rolling
                 // tick feeds the math engine whatever the fair drain actually
                 // acquired — a channel can be ABSENT for a tick (null/empty,

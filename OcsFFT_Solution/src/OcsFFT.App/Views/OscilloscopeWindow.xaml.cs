@@ -1046,6 +1046,23 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ConfigHint.Text = "Timebase " + KnobFormat.Engineering(TimebaseSeconds, "s")
                         + "/div \u2014 live.";
+                    // R275: the measurement record's window IS the visible
+                    // window — a live s/div change moves both together (the
+                    // record restarts and rebuilds within one window, what a
+                    // bench scope does when you change s/div in roll mode;
+                    // SetRecordWindow is a no-op when the value did not
+                    // change, so a drag never churns it). Thread-safe by
+                    // construction: the drain (OnStreamTick, a
+                    // DispatcherTimer) and this handler both ride the UI
+                    // thread — the record is never touched from two threads.
+                    if (_activeSampleRate > 0 && _measurements != null)
+                    {
+                        long w = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
+                        for (int ch = 0; ch < _measurements.Length; ch++)
+                        {
+                            _measurements[ch].SetRecordWindow(w);
+                        }
+                    }
                 }
             }
         }
@@ -1939,6 +1956,25 @@ namespace Enf.OcsFFT.App.Views
                 _measurements[ch].Reset();
             }
 
+            // R275 (the rolling record window — his rolling-Vpp verdict:
+            // «توی مود رولینگ Vpp سینوس رو 4 و 4 دهم حساب می‌کنه ولی توی
+            // تریگر مشکلی نداره ... هر بار یک طوری»): the rolling record
+            // now describes the VISIBLE WINDOW (10 x s/div at the run's
+            // rate), the same span the chart shows — a startup transient
+            // scrolls out of the measurement exactly like it scrolls out
+            // of the trace, instead of living in min/max forever (the
+            // since-run-start law every rolling Vpp anomaly shared: the
+            // frozen 4.46 V on a 3 V sine, the DC-after-sine Vpp, the
+            // run-to-run scatter). Triggered/AUTO keep window 0 (their
+            // ResetRecord-per-capture law is the bench semantics already).
+            long recWindowSamples = _activeSampleRate > 0
+                ? (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds)
+                : 0;
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                _measurements[ch].SetRecordWindow(recWindowSamples);
+            }
+
             _triggerMode = false;
             _lastTriggerStatus = "";
             if (_avgers != null)
@@ -2220,6 +2256,22 @@ namespace Enf.OcsFFT.App.Views
             if (_mathFormula != null) MathTickEnsure();   // R255-a: the static math path (DrawMath) needs no tick buffers, but a later switch to rolling must not stall
 
             _autoMode = ModeCombo.SelectedIndex == 2 && !single;   // R236: AUTO = trigger priority, free-run fallback
+
+            // R275 (the mode-transition fresh slate — his «تعقیر حالت از هم
+            // به هم» sweep): StartRolling always reset the measurement
+            // meters, StartTriggered NEVER did — a rolling run's edge
+            // rings, Schmitt state and the adopted _absIndex (millions of
+            // samples in) leaked into the triggered run: the first
+            // captures' cross-window spans were stamped against a phantom
+            // clock and the stale crossings mixed into the fallback median.
+            // A new run is a new experiment (the same law _avgers and
+            // _chanCfg already live under): the meters start clean, and
+            // the record keeps the since-reset law (window 0 — ResetRecord
+            // per capture, R256, bit-identical).
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                _measurements[ch].Reset();
+            }
 
             PrepareDisplayForRun();   // stage 4.5: fresh X-Y buffers / phosphor map
 
@@ -5802,8 +5854,10 @@ namespace Enf.OcsFFT.App.Views
                         + (_rollingWindowSeconds * 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + "ms"
                         // R255-a: the regime tag — a census line must never be
                         // mistakable for the other mode's semantics (rolling
-                        // = since-run-start meters + the drain; triggered =
-                        // last-capture meters + the capture loop).
+                        // = the visible-window record (R275: the last
+                        // 10 x s/div of samples, with the stale-edge guard)
+                        // + the drain; triggered = last-capture meters + the
+                        // capture loop).
                         + (_triggerMode
                             ? " mode=trg" + (_singleShot ? "/single" : "")
                             : " mode=roll")

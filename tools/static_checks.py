@@ -9096,6 +9096,130 @@ def check_r274_window_audit_round():
     return problems
 
 
+def check_r275_rolling_window_round():
+    """R275 (his three-section verdict: «الگوریتم‌های بخش اوسیلوسکوپ رو هم
+    هم در مود رولینگ هم در مود تریگر مثل بخش FFT کامل چک کن ... لطفا
+    یک بار برای همیشه از صفر تا صد این سه بخش رو بررسی کن»): the
+    oscilloscope audit round. One root cause behind every rolling-measurement
+    anomaly he reported, plus one mode-transition leak, both fixed:
+
+    (1) THE SINCE-RUN-START RECORD — rolling fed the record meters
+        everything since Run, so min/max/Vpp could only WIDEN: a startup
+        transient lived in Vpp FOREVER while the chart scrolled on and
+        forgot it (his rolling Vpp 4.4 V on a 3 V sine, a different number
+        every run; the census anomaly Vpp FROZEN at 4.46 while RMS decayed
+        1.57 -> 0.08; DC after a sine keeping the sine's Vpp on a flat
+        line). The record now describes the LAST W SAMPLES (rolling: the
+        visible window, 10 x s/div) - W <= 8192 an exact sliding window,
+        larger windows 1024-sample segment summaries (the described span
+        is the last W..W+1023 samples, documented, never silent).
+
+    (2) THE STALE-EDGE GUARD — the crossing rings are deliberately
+        run-continuous (R256), so a flat stream mints no new crossings
+        and the old median answered forever (his «فرکانس قبلی روش
+        می‌مونه ... باید دوباره رانش کنم که صفرش نشون بده»).
+        FrequencyHz/Duty now return 0 once the samples fed since the
+        newest up-crossing exceed 3x the median period: a live tone
+        cannot trip it (its newest crossing is under one period old),
+        and an idle stream (trigger between captures) feeds no samples,
+        so its frozen reading survives.
+
+    (3) THE MODE-TRANSITION FRESH SLATE — StartRolling always reset the
+        meters, StartTriggered NEVER did: a rolling run's rings, Schmitt
+        state and adopted absolute clock leaked into the triggered run.
+        A new run is a new experiment (the _avgers/_chanCfg law).
+
+    The mirror (mirror_r275.py) runs as part of this check: it is a
+    bit-faithful twin of the WHOLE RunningMeasurements (Schmitt law,
+    reversal floor, ring medians, both record shapes) and proves all
+    three laws from first principles - including that the R256/R260
+    laws are untouched (window 0 keeps the since-reset record
+    bit-identical)."""
+    problems = []
+    core = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core")
+    app = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App")
+
+    rm = read_text(os.path.join(core, "Signals", "RunningMeasurements.cs")).decode("utf-8-sig", errors="replace")
+    for needle in (
+        "public void SetRecordWindow(long windowSamples)",
+        "private const long RecWindowCap = 1000000;",
+        "private const int RecSegment = 1024;",
+        "private const long ExactWindowMax = 8192;",
+        "if ((double)_samplesSinceUp > 3.0 * median) return 0.0;",
+        "if (livePeriod > 0 && (double)_samplesSinceUp > 3.0 * livePeriod) return 0.0;",
+        "private double MedianUpInterval()",
+        "_samplesSinceUp = 0;   // R275: a fresh edge",
+        "if (_recOpenCount == cap && (_recTotal + 1) % cap == 0)",
+        "if (end <= _recTotal - _recWindow)",
+    ):
+        if needle not in rm:
+            problems.append("RunningMeasurements.cs lost '%s' (the R275 record-window/stale-edge laws)" % needle)
+    # the two laws must be separate: the record window may never touch the
+    # edge rings (the R256 law) - the guard lives in the QUERIES only
+    if "RecordAdd(sample);" not in rm:
+        problems.append("RunningMeasurements.cs: AddSample must dispatch the windowed record through RecordAdd")
+    if rm.count("_samplesSinceUp++;") != 1:
+        problems.append("RunningMeasurements.cs: the stale clock must advance exactly once per sample (found %d)"
+                        % rm.count("_samplesSinceUp++;"))
+
+    scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    for needle in (
+        "_measurements[ch].SetRecordWindow(recWindowSamples);",
+        "// R275 (the mode-transition fresh slate",
+        "_measurements[ch].SetRecordWindow(w);",
+    ):
+        if needle not in scope:
+            problems.append("OscilloscopeWindow.xaml.cs lost '%s' (the R275 wiring)" % needle)
+    # the StartTriggered reset must sit between the mode read and the
+    # display prep (the R272a stale-seed class: position is the law)
+    idx_auto = scope.find("_autoMode = ModeCombo.SelectedIndex == 2 && !single;")
+    idx_reset = scope.find("// R275 (the mode-transition fresh slate")
+    idx_prep = scope.find("PrepareDisplayForRun();   // stage 4.5")
+    if not (0 <= idx_auto < idx_reset < idx_prep):
+        problems.append("OscilloscopeWindow.xaml.cs: the StartTriggered meter reset must sit between the "
+                        "mode read and PrepareDisplayForRun (found auto=%d reset=%d prep=%d)"
+                        % (idx_auto, idx_reset, idx_prep))
+    # the rolling window must be the VISIBLE window (10 x s/div at the run's rate)
+    if "long recWindowSamples = _activeSampleRate > 0" not in scope:
+        problems.append("OscilloscopeWindow.xaml.cs: the rolling record window must be computed from "
+                        "_activeSampleRate * _rollingWindowSeconds (the visible window)")
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for label in (
+        "the record window law: a startup transient scrolls out of Vpp",
+        "the record window law: DC after a sine reads Vpp 0",
+        "the stale-edge guard: a flat stream zeroes frequency AND duty",
+        "the stale-edge guard cannot fire on a live tone",
+        "the segment shape: W > 8192 covers the last W..W+1023 samples",
+        "windowed chunked Vpp identical",
+        "window 0 (trigger/AUTO) keeps the since-reset law bit-identical",
+    ):
+        if label not in tests:
+            problems.append("SelfTestCases.cs lost the R275 test '%s'" % label)
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r275.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r275.py is missing (the round's mirror: the full "
+                        "RunningMeasurements twin + the three laws' first-principles proof)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r275 must run clean (the twin proves the record window, the stale-edge "
+                            "guard and the fresh slate, and that R256/R260 are untouched):\n" + run.stdout.strip())
+
+    # the trust checklist (his جمع‌بندی ask) must exist and cover all three sections
+    trust = os.path.join(ROOT, "docs", "TRUST_CHECKLIST.md")
+    if not os.path.exists(trust):
+        problems.append("docs/TRUST_CHECKLIST.md is missing (his explicit ask: a per-algorithm trust "
+                        "checklist for the oscilloscope, FFT and STFT sections)")
+    else:
+        ttext = read_text(trust).decode("utf-8-sig", errors="replace")
+        for section in ("## Oscilloscope", "## FFT", "## STFT", "the trust rubric"):
+            if section.lower() not in ttext.lower():
+                problems.append("docs/TRUST_CHECKLIST.md lost the section '%s'" % section)
+    return problems
+
+
 def check_manual_history_guard():
     """R255-a: the MANUAL_TESTS history massacre. While replacing the current
     card, a card write sliced the file at the wrong anchor and silently
@@ -10293,6 +10417,7 @@ CHECKS.extend([
     ("R272 the measurement-trust round (the math pair law + the lobe-fit amplitude + the chips ride the panel + the DC pocket + the A13 detector)", check_r272_measurement_trust_round),
     ("R273 the window-invariance round (the SNR power ratio - the A07 confirmation)", check_r273_snr_power_law),
     ("R274 the from-scratch window audit (the flat-top sign + the DC pocket + the one-sided peak + the harmonic-bin law)", check_r274_window_audit_round),
+    ("R275 the rolling-window round (the record window + the stale-edge guard + the mode-transition fresh slate + the trust checklist)", check_r275_rolling_window_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3764,6 +3764,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.477 — 2026-10-03 — R275, the rolling-window round: his rolling-Vpp/DC complaints — one root cause, two laws, one leak
+
+**His report:** (1) rolling mode reads the sine's Vpp as **4.4 V while trigger mode is fine — a different number every run, the maximum should be 3**; (2) **DC input keeps the previous frequency** («باید دوباره رانش کنم که صفرش نشون بده») and its **Vpp is completely wrong** — the scope DISPLAYS it right, the CH1/CH2 measurement panel wrong; (3) his fresh FFT ladder (CH1 50 Hz): Rect 2, Hann 8, Hamming 5.6, BH 8.2, **FlatTop 8.2 (was 7.3 — the R274 sign fix CONFIRMED on his board)**, Blackman 8.2, Kaiser («کسینی») 8.2, Gaussian 4.8-4.9; CH2 lower (Hann 6-8, BH «بیشتر سمت 8», Gaussian ~4.5) = the channel's own noise floor. His questions: remove-DC and Jacobsen «تأثیر خاصی نمی‌بینم»، window 65536 lowers the noise floor, and the standing ask: **«یک checklist اعتماد … به هر الگوریتمی چند درصد اعتماد خروجی داریم»** for ALL THREE sections (oscilloscope + FFT + STFT), «از صفر تا صد، با حداکثر دقت».
+
+**The root cause (one law, three faces):** the rolling run fed the RECORD meters (Vpp/min/max/mean/RMS) everything **since RUN START** — min/max can only widen, so a startup transient (or any spike at any moment) lived in Vpp FOREVER while the chart scrolled on and forgot it. (1) Rolling Vpp 4.4 V on a 3 V sine with run-to-run scatter = each run catching a different transient. (2) The census anomaly (3.476): Vpp FROZEN at 4.46 while RMS decayed 1.57→0.08 — run extremes vs the decaying since-start average, the law's own signature. (3) DC after a sine kept the sine's Vpp on a flat line. Trigger was immune by accident of design: `ResetRecord()` per capture (R256) IS a window. **THE RECORD WINDOW (R275):** `SetRecordWindow(W)` makes the record describe the LAST W SAMPLES (rolling: the visible window, 10×s/div, live with the knob, capped at the 1M deep-memory class). W ≤ 8192 = an exact sliding window (circular buffer, sums re-anchored every full wrap — the twin measures mean error 1e-14 over 200 wraps); larger windows = 1024-sample segment summaries (described span = the last W..W+1023 samples — 0.26% at his 2 s/200 kS/s bench — documented, never silent; memory ~50 KB at the cap instead of 8 MB). Trigger/AUTO keep window 0: bit-identical R256 semantics.
+
+**THE STALE-EDGE GUARD:** the crossing rings are deliberately run-continuous (R256 — a per-record rebuild mints false crossings), so a flat stream mints no new crossings and the old median answered FOREVER (his exact «فرکانس قبلی روش می‌مونه»). FrequencyHz/Duty now return 0 once **samples fed since the newest up-crossing exceed 3× the median period** — a live tone cannot trip it (the twin's worst-case live age over 200 phases: 199 samples of a 200-sample period), a flat stream zeroes within three periods of silence (the DC step's own genuine crossing is followed by the silence the guard measures), and an idle stream (trigger between captures) feeds no samples so its frozen reading survives — the bench counter's own asymmetry. `MedianUpInterval()` extracted so freq and duty can never disagree about the pace.
+
+**THE MODE-TRANSITION LEAK:** `StartRolling` always reset the meters, `StartTriggered` NEVER did — a rolling run's rings, Schmitt state and adopted `_absIndex` (millions of samples in) leaked into the triggered run, and the first windows' cross-window spans stamped against a phantom clock. A new run is a new experiment (the `_avgers`/`_chanCfg` law): the meters reset at `StartTriggered` now.
+
+**His FFT questions, answered by physics (now in the checklist):** remove-DC «no effect» = the R274 pocket law excludes the DC lobe from the SNR either way (the tick matters for the amplitude axis and the DC-skew refusal case); Jacobsen «خیلی کم» = interpolation moves f0 sub-bin, not power (visible only in the off-bin tone's frequency readout — R270: 48.8 vs 50.000); N=65536 = processing gain, 10·log10(16) = 12 dB of floor. **His ladder matches the mirror on all three discriminating windows** (Rect 2 vs 2.3, Hamming 5.6 vs 5.6, Gaussian 4.8 vs 4.8) — the rest sit on the board's own 10-bit noise floor, which is the honest reading.
+
+**The deliverable he asked for:** `docs/TRUST_CHECKLIST.md` — the trust rubric (99/95/90/80/≤70 = mirror+self-test+bench / mirror+self-test / mirror+pin / documented regime / open bug) applied per algorithm to all three sections, with every percentage's basis and its known walls (C03, the math triple, the non-shrinking Schmitt reference — his re-Run instinct, documented as the design).
+
+**Shipped:** `RunningMeasurements.cs` (the two laws + the extraction) · `OscilloscopeWindow.xaml.cs` (StartRolling window + the live knob update + the StartTriggered fresh slate + the census comment) · the SelfTestCases R275 block ((a)-(j): transient eviction, DC-after-sine, the guard's zero/live/idle, segment bounds, exactness, chunk-invariance, window-0 untouched) · `tools/mirrors/mirror_r275.py` (the bit-faithful whole-class twin — Schmitt law, reversal floor, ring medians, both record shapes — 24 laws green, including R256/R260 regression proofs) · static **#145** · `docs/TRUST_CHECKLIST.md` · card R275 (rows 2/3 are the bench verdict rows) · BuildInfo R275 · this entry. Console expectation: +14 checks (the R275 block: 9 Check + 5 CheckEqual) → **2794/0**. Firmware untouched 88/88.
+
+**Next session should**
+1. His numbers for card R275 rows 2-6 (the Vpp triple-run, the DC-without-rerun, the mode switch, the live s/div, trigger unchanged).
+2. C03 (the scope frequency at effective rates) — the standing P0, next in the inventory order; then A04.
+3. The math=/mspread= triple + buf= at 150k + the 8-bit text (card rows 7).
 
 ## Session 3.476 — 2026-10-03 — R274, the from-scratch window audit: his «maybe a small bug is hidden somewhere» was right — the flat-top sign
 
