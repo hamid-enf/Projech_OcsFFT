@@ -8818,6 +8818,58 @@ def check_r271_bug_hunt_round():
     return problems
 
 
+def check_cs0165_stored_out_chain():
+    """R271a (his compiler caught it — CS0165 x2 at OscilloscopeWindow 8009):
+    `double visMin, visMax; bool liveView = !x && TryGet(out visMin, out visMax)
+    && visMax > visMin;` — after a PLAIN call, out arguments are definitely
+    assigned; but inside a short-circuited (&&/||) chain the callee may never
+    RUN, and once the chain's result is stored into a bool, the compiler's
+    correlation between that bool and the out arguments is GONE — every later
+    read guarded only by the stored bool (a ternary, an if, an || operand) is
+    CS0165. The sandbox has no compiler, so this class ships silently (the
+    R269a CS0841 lesson, a third face). THE RULE: any local passed as `out`
+    inside a boolean chain that is STORED (not a direct if/while test) must be
+    initialized at its declaration — the initializer is free, the correlation
+    is not."""
+    problems = []
+    type_kw = r"(?:double|float|int|long|short|byte|sbyte|uint|ushort|ulong|decimal|var|object|string|bool|char)"
+    chain_re = re.compile(r"bool\s+(\w+)\s*=\s*[^;]*(?:&&|\|\|)[^;]*\bout\s+(\w+)", re.S)
+    for root, _dirs, files in os.walk(os.path.join(SOLUTION, "src")):
+        for name in files:
+            if not name.endswith(".cs"):
+                continue
+            path = os.path.join(root, name)
+            text = read_text(path).decode("utf-8-sig", errors="replace")
+            decl_re = re.compile(type_kw + r"\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*;")
+            for m in chain_re.finditer(text):
+                stmt_start, stmt_end = m.span()
+                out_vars = set(re.findall(r"\bout\s+(\w+)", text[stmt_start:text.index(";", stmt_start)]))
+                bool_name = m.group(1)
+                for var in out_vars:
+                    # the local declaration of var, WITHOUT an initializer, before the chain
+                    uninit = False
+                    for d in decl_re.finditer(text[:stmt_start]):
+                        seg = d.group(0)
+                        pos = 0
+                        for part in d.group(1).split(","):
+                            nm = part.strip()
+                            nxt = seg.index(nm, pos) + len(nm)
+                            between = seg[nxt:seg.index(",", nxt) if "," in seg[nxt:] else len(seg)]
+                            if nm == var and "=" not in between:
+                                uninit = True
+                            if "=" in between:
+                                break
+                            pos = nxt
+                        if uninit:
+                            break
+                    if not uninit:
+                        continue
+                    # and the var is read after the statement (the CS0165 victim)
+                    if re.search(r"\b" + re.escape(var) + r"\b", text[stmt_end:]):
+                        problems.append("%s: '%s' is passed as out inside the boolean chain stored to '%s' but declared WITHOUT an initializer — the definite-assignment correlation dies with the chain; initialize it at the declaration (CS0165, the R271a lesson)" % (path, var, bool_name))
+    return problems
+
+
 def check_manual_history_guard():
     """R255-a: the MANUAL_TESTS history massacre. While replacing the current
     card, a card write sliced the file at the wrong anchor and silently
@@ -10011,6 +10063,7 @@ CHECKS.extend([
     ("R269 the units/trust round (the raw math seed + the SI time axis + the opt-in cursors + the waveform weights + the live states + the cleaned QUALITY + the loud rate window + the rolling single + the trigger map)", check_r269_units_trust_round),
     ("R270 the precision round (the window-matched estimator + the unit-bearing ticks + the QUALITY v3 + the low-rate decimation + the one-window triggered FFT)", check_r270_precision_round),
     ("R271 the bug-hunt round (the cursor basis + the math seed + the DC peak chip + the 101-entry inventory)", check_r271_bug_hunt_round),
+    ("R271a the CS0165 stored-out-chain guard (no sandbox compiler - the check must catch the class)", check_cs0165_stored_out_chain),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

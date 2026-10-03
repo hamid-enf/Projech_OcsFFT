@@ -8002,7 +8002,12 @@ namespace Enf.OcsFFT.App.Views
                 // the auto-follow owns the view; a user zoom (_viewLocked,
                 // the ZOOMED badge) suspends the clamp honestly — the
                 // cursors keep riding the live edge exactly as R271 wrote.
-                double visMin, visMax;
+                // R271a (his compiler caught it — CS0165 x2 here): inside a
+                // short-circuited chain the out-argument may never be
+                // assigned, and once the chain is STORED into a bool the
+                // compiler's correlation dies — every later read guarded
+                // only by that bool is CS0165. The initializer is free.
+                double visMin = 0.0, visMax = 0.0;
                 bool liveView = !_viewLocked
                     && ScopeChart.TryGetVisibleXRange(out visMin, out visMax)
                     && visMax > visMin;
