@@ -82,8 +82,12 @@ namespace Enf.OcsFFT.Core.Fft
         /// the raw bin.</summary>
         public static double EstimateDeltaWindowMatched(double[] re, double[] im,
                                                         int k, double[] coefficients,
-                                                        bool clampDelta)
+                                                        bool clampDelta,
+                                                        out double fittedAmplitude)
         {
+            // R272: the fitted scale IS the tone's amplitude (0 on every
+            // early exit — the caller falls back to the peak-bin law).
+            fittedAmplitude = 0.0;
             if (re == null || im == null || coefficients == null)
             {
                 throw new ArgumentNullException();
@@ -98,6 +102,10 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 return 0.0;   // a one-sided lobe (nothing to ratio)
             }
+            // R272: the amplitude law needs the true transform length (the
+            // full N-point arrays every caller passes; a non-power-of-two
+            // length cannot be a transform — the honest no-fit exit).
+            bool lengthIsTransform = re.Length > 2 && (re.Length & (re.Length - 1)) == 0;
             double ratio = mLeft / mRight;
             // R270a (his console run caught it — both off-bin laws read
             // the RAW bin, delta=0.0000): the leakage kernel is the
@@ -124,6 +132,7 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 return 0.0;   // not bracketed (noise or a neighbour tone) — the honest raw bin
             }
+            double converged = 0.5 * (lo + hi);
             for (int it = 0; it < 60; it++)
             {
                 double mid = 0.5 * (lo + hi);
@@ -138,7 +147,23 @@ namespace Enf.OcsFFT.Core.Fft
                     hi = mid;
                 }
             }
-            return ClampDelta(0.5 * (lo + hi), clampDelta);
+            // R272 (his «1.5 dB» chip vs the panel's line — the peak-bin
+            // magnitude is SCALLOPED off-bin; the Db array compensates the
+            // window's coherent gain but not the scalloping): the lobe model
+            // already knows the tone's true amplitude — the fit's scale.
+            // A = |X[k+1]| / ((N/2) * |Lobe(1-delta)|)  (the lobe carries
+            // BOTH frequency images — no extra factor of two; mirror_r272:
+            // 1.000 V recovered at bin 20.48 under Blackman where the
+            // peak-bin compensated law reads 0.89).
+            if (lengthIsTransform)
+            {
+                double lobeRight = Math.Abs(Lobe(kernel, 1.0 - converged));
+                if (lobeRight > 1e-12)
+                {
+                    fittedAmplitude = mRight / (0.5 * re.Length * lobeRight);
+                }
+            }
+            return ClampDelta(converged, clampDelta);
         }
 
         /// <summary>The window's own neighbour-bin magnitude ratio

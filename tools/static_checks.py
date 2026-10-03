@@ -8876,6 +8876,81 @@ def check_cs0165_stored_out_chain():
     return problems
 
 
+def check_r272_measurement_trust_round():
+    """R272 (his bench verdict — the measurement-trust continuation):
+    (1) THE MATH PAIR LAW (his «تایم دیویژن رو باز می‌کنم، می‌ره ته ...
+        شاید یک ثانیه عقب بیافته»): the math line appended RAW samples
+        into the ~8192-cap render FIFO while the channels ride the
+        envelope pair path — at 10 kS/s that is 0.82 s of history: the
+        whole window at 15 ms/div, a stub hugging the live edge at
+        1 s/div. The math line now rides the SAME render-density law,
+        ANCHORED on the absolute sample index (a gapped stream must
+        never ride its own counter — the BUG-016 lesson).
+    (2) THE LOBE-FIT AMPLITUDE (his «1.5 dB» chip vs the panel's -88
+        floor): the WindowMatched fit's scale IS the tone's true
+        amplitude — A = |X[k+1]| / ((N/2)|Lobe(1-d)|), scalloping-free
+        (the peak-bin law reads 0.89 where the fit reads 1.000), pinned
+        by a new console law.
+    (3) THE CHIPS RIDE THE PANEL'S NUMBER (his «48.8 روی چارت، 50 در
+        Measurement — این اختلاف رو باید حل کنه»): the fundamental's
+        auto-peak chip reads InterpolatedFundamentalHz +
+        LobeFitAmplitude — one frequency and one amplitude law per
+        screen.
+    (4) THE DC POCKET (his Remove-DC riddle: «تیک میزنم، توی 2.4 هرتز
+        یک هارمونیک نشون میده»): 2.4 Hz is BIN 1 — real LF content of
+        his source, invisible with DC present (Blackman's main lobe
+        covers bins 1..3) and resolved with Remove DC on (the removal
+        moves ONLY bin 0 — mathematically exact). The auto-peak list
+        now skips the DC pocket (bins 0..ceil(ENBW)).
+    (5) THE A13 DETECTOR (his «10 بیت گذاشتم، 12-13 نشون داد — این
+        مسخره است»): a measured ENOB more than half a bit ABOVE the ADC
+        setting is physically impossible — the panel now says so (the
+        setting never reached the run; Stop -> Run arms it)."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+
+    interp = read_text(os.path.join(core, "Fft", "PeakInterpolation.cs")).decode("utf-8-sig", errors="replace")
+    for needle in ("out double fittedAmplitude",
+                   "fittedAmplitude = mRight / (0.5 * re.Length * lobeRight);"):
+        if needle not in interp:
+            problems.append("PeakInterpolation.cs lost '%s' (the lobe-fit amplitude)" % needle)
+
+    analyzer = read_text(os.path.join(core, "Fft", "SpectrumAnalyzer.cs")).decode("utf-8-sig", errors="replace")
+    for needle in ("public double LobeFitAmplitude;",
+                   "out lobeAmplitude);",
+                   "result.LobeFitAmplitude = lobeAmplitude;"):
+        if needle not in analyzer:
+            problems.append("SpectrumAnalyzer.cs lost '%s' (the amplitude field + wiring)" % needle)
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    if "the window-matched AMPLITUDE law" not in tests:
+        problems.append("SelfTestCases.cs lost the window-matched AMPLITUDE console law")
+
+    chart = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "public void AppendStreamEnvelopeAnchored(" not in chart:
+        problems.append("SimpleLineChart.xaml.cs lost AppendStreamEnvelopeAnchored (the math pair law's anchored API)")
+
+    scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    for needle in ("private StreamEnvelope _mathEnv;",
+                   "_mathEnv = new StreamEnvelope(mathStride, 0);",
+                   "AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,"):
+        if needle not in scope:
+            problems.append("OscilloscopeWindow.xaml.cs lost '%s' (the math render-density law)" % needle)
+
+    fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    for needle in ("hz = m.InterpolatedFundamentalHz;   // the panel's number",
+                   "if (k <= dcPocket) continue;",
+                   "the samples are CLEANER than the "):
+        if needle not in fft:
+            problems.append("FftAnalyzerWindow.xaml.cs lost '%s' (the chip law + the pocket + the A13 detector)" % needle)
+
+    if not os.path.exists(os.path.join(ROOT, "tools", "mirrors", "mirror_r272.py")):
+        problems.append("tools/mirrors/mirror_r272.py is missing (the round's mirror: the 0.82 s stub arithmetic, the lobe amplitude, the DC pocket)")
+    return problems
+
+
 def check_manual_history_guard():
     """R255-a: the MANUAL_TESTS history massacre. While replacing the current
     card, a card write sliced the file at the wrong anchor and silently
@@ -10070,6 +10145,7 @@ CHECKS.extend([
     ("R270 the precision round (the window-matched estimator + the unit-bearing ticks + the QUALITY v3 + the low-rate decimation + the one-window triggered FFT)", check_r270_precision_round),
     ("R271 the bug-hunt round (the cursor basis + the math seed + the DC peak chip + the 101-entry inventory)", check_r271_bug_hunt_round),
     ("R271a the CS0165 stored-out-chain guard (no sandbox compiler - the check must catch the class)", check_cs0165_stored_out_chain),
+    ("R272 the measurement-trust round (the math pair law + the lobe-fit amplitude + the chips ride the panel + the DC pocket + the A13 detector)", check_r272_measurement_trust_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

@@ -2383,6 +2383,20 @@ namespace Enf.OcsFFT.App.Views
                   .Append("  (noise; the nameplate says ")
                   .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) + " bit" : "unknown — no live board run")
                   .Append(")").AppendLine();
+                // R272 (A13, his «10 بیت گذاشتم، 12-13 نشون داد — این
+                // مسخره است»): a measured ENOB more than half a bit ABOVE
+                // the ADC setting is physically impossible — the setting
+                // never reached this run's samples (the combo swaps the hub
+                // header instantly but the board arms at the NEXT run; an
+                // older flash accepts the config and samples at 16).
+                if (adcBits > 0 && enobNoise > adcBits + 0.5)
+                {
+                    sb.Append("          the samples are CLEANER than the ")
+                      .Append(adcBits.ToString(CultureInfo.InvariantCulture))
+                      .Append("-bit setting — it never reached this run:").AppendLine();
+                    sb.Append("          set the combo, then Stop and Run again (an old flash accepts it but samples 16-bit)")
+                      .AppendLine();
+                }
             }
             try
             {
@@ -2597,16 +2611,44 @@ namespace Enf.OcsFFT.App.Views
             double spanRight = _spectrumSpanFit ? SpectrumSpanFitHz(m) : _analysisFs / 2;
             int minSepBins = Math.Max(2, (int)Math.Ceiling(spanRight / 25.0 / binHz));
             int[] peaks = SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins);
+            // R272 (his «48.8 روی چارت، 50 در Measurement — این اختلاف رو
+            // باید حل کنه»): the fundamental's chip rides the SAME numbers
+            // the panel prints — the interpolated f0 and the lobe-fit
+            // amplitude (the peak-bin magnitude is scalloped off-bin: his
+            // 1.5 dB chip under Blackman at bin 20.48; the fit reads the
+            // true tone level).
+            int fundBin = m.BinWidthHz > 0 && m.FundamentalHz > 0
+                ? (int)Math.Round(m.FundamentalHz / m.BinWidthHz) : -1;
+            // R272 (his Remove-DC riddle: «تیک میزنم، توی 2.4 هرتز یک
+            // هارمونیک نشون میده، برمی‌دارم دیگه نشونش نمی‌ده»): 2.4 Hz is
+            // BIN 1 — real low-frequency content of his source, INVISIBLE
+            // with DC present (Blackman's main lobe covers bins 1..3) and
+            // resolved with Remove DC on (the removal moves ONLY bin 0).
+            // Both states are honest; the auto-chip flipping between them
+            // was the confusion. The auto-peak list now skips the DC pocket
+            // entirely (the user's own M-markers still read anywhere).
+            int dcPocket = (int)Math.Ceiling(m.EnbwBins);
             double[] peakXs = new double[peaks.Length];
             string[] peakLabels = new string[peaks.Length];
             for (int i = 0; i < peaks.Length; i++)
             {
                 int k = peaks[i];
                 if (k == 0) continue;   // R271: DC is not a tone — his «توی چارت FFT روی فرکانس صفر هم هارمونیک نشون میده، این طبیعی نیست»: DominantPeaks counts bin 0 as a local maximum (it qualifies by beating its single neighbour), so an un-removed DC offset put a peak chip AT 0 Hz and read like a harmonic parked on zero. The chip list speaks tones only; DC is reported by the panel's offset line, never as a peak.
+                if (k <= dcPocket) continue;   // R272: the DC pocket — bins inside ~ENBW of DC are leakage territory, never auto-chipped
                 double hz = (double)k * binHz;
+                double db = m.Db[k];
+                if (k == fundBin && m.InterpolatedFundamentalHz > 0)
+                {
+                    hz = m.InterpolatedFundamentalHz;   // the panel's number — ONE frequency on one screen
+                    if (m.LobeFitAmplitude > 0)
+                    {
+                        db = 20.0 * Math.Log10(m.LobeFitAmplitude);   // the lobe-fit amplitude — scalloping-free
+                        if (db < -300.0) db = -300.0;
+                    }
+                }
                 peakXs[i] = hz;
                 peakLabels[i] = FormatFreqHz(hz) + " "
-                    + m.Db[k].ToString("0.0", CultureInfo.InvariantCulture) + "dB";
+                    + db.ToString("0.0", CultureInfo.InvariantCulture) + "dB";
             }
             SpectrumChart.SetPointMarkers(peakXs, peakLabels);
             MarkerReadout.Text = "";

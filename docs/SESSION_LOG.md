@@ -3765,6 +3765,29 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.469 — 2026-10-03 — R272, the measurement-trust round: the math pair law, the lobe-fit amplitude, the chips ride the panel, the DC pocket, the A13 detector
+
+**His bench verdict (R271 build):** the math trace still misplaces — timebase-dependent: fine at 15 ms/div, at 1 s/div it falls ~1 s behind; FFT CH1 (50 Hz, 10 kS/s, 10-bit, 4096, Blackman, Peak markers): the chips read 48.8 while the panel says 50 («این اختلاف رو باید حل کنه»); the chip's dB read 1.5; Remove DC ON makes a line appear at 2.4 Hz (gone with OFF — «کدوم حالتش درسته؟»); CH1 panel: floor −87, SQNR 62, SNR 34 → ENOB 5.5; CH2 (1 kHz): ENOB 11-13 at a 10-bit setting («این مسخره است»); at the 1 kS/s dial the scope channels show NO frequency (C03 again) while the FFT reads 49.9, floor −91, SNR 45 → ENOB 7-7.5; at 50 kS/s the scope frequencies return.
+
+**THE MATH GAP (root-caused by his number — the lag scaled with the window):** the math line appended RAW samples into the render FIFO capped at ~8192 (RenderFifoCapacity = 4×max(2048, 2×plot width)) while the channels ride the ENVELOPE pair path. At 10 kS/s the math history = 8192/10000 = **0.82 s** (mirror_r272): the whole 150-ms window at 15 ms/div, an 8%-coverage stub at 1 s/div — his «شاید یک ثانیه». The fix: line 5 rides the SAME render-density law — a `StreamEnvelope` at `DisplayStride(mathRate)` feeding the new **AppendStreamEnvelopeAnchored** (the pairs anchor on the CALLER'S absolute sample index; a gapped stream must never ride its own counter — the BUG-016 lesson). Resets at MathTickStop + the formula-change clear.
+
+**THE LOBE-FIT AMPLITUDE:** the WindowMatched fit's scale IS the tone's true amplitude — A = |X[k+1]| / ((N/2)·|Lobe(1−δ)|) (the mirror's first 2× was the rfft length, not the model). Where the peak-bin compensated law reads 0.89 at bin 20.48 (his 1.5 dB chip), the fit reads 1.000. New console law; `SpectrumResult.LobeFitAmplitude` (0 unless the fit ran and bracketed).
+
+**THE CHIPS RIDE THE PANEL'S NUMBER:** the fundamental's auto-peak chip reads `InterpolatedFundamentalHz` + `LobeFitAmplitude` with ANY estimator selected (his Jacobsen test included); the amplitude upgrade needs WindowMatched. The D04 «same number everywhere» law's first delivery.
+
+**THE DC POCKET (his Remove-DC riddle, solved):** 2.4 Hz = BIN 1 (10000/4096 = 2.441). The removal is mathematically exact (a constant subtraction moves ONLY bin 0; verified: the mean over the same block, before the window), so the bin-1 energy is REAL low-frequency content of his source: with DC present, Blackman's main lobe covers bins 1..3 (the DC kernel at bin 1 is 0.25 of its peak) and the line is invisible; with the tick ON it resolves. BOTH states honest; the CHIP flipping was the confusion. The auto-peak list now skips bins 0..ceil(ENBW).
+
+**THE A13 DETECTOR + his numbers explained:** ENOB > nameplate + 0.5 bit is physically impossible — his CH2 11-13 means the 10-bit setting never reached the run's samples (the combo swaps the hub header instantly; the board arms at the NEXT run — or an old flash samples 16-bit); the panel now says so and names the fix. CH1: SQNR 62 = exactly the 10-bit nameplate (6.02·10+1.76 = 61.96 — the setting IS in effect); the noise ENOB 5.5 is his source's own floor (SNR 34). At the 1 kS/s dial ENOB 7-7.5 > CH1's 5.5 at 10 kS/s — the boxcar averaging's +bits visible in his own numbers (Tek's 0.5·log2(D) law).
+
+**C03 stays open** (the scope's frequency readout at effective rates — twice-reported): the next P0; the measurement engine's rate source + min-cycles gate at 925 S/s effective.
+
+**Shipped:** mirror_r272 green (the 0.82 s arithmetic, the lobe amplitude off-bin+on-bin, the DC-pocket cover) · static **142/142** (check #142) · console expectation **2779/0** (+1) · firmware untouched 88/88 · BuildInfo R272 · the R272 card (8 rows) + this entry.
+
+**Next session should**
+1. His bench run of the R272 card (rows 2-6 are the round's proof).
+2. C03 — the scope frequency at effective rates (the standing P0).
+3. The inventory's next P0s: A04 (the limit bars ride the raw-bin f0), A07 (the ENBW normalization audit), A16 (the estimator named on every reading line).
+
 ## Session 3.468 — 2026-10-03 — R271b: the smuggled ampersand — his console caught the R271a Tag clause
 
 **His paste: 2777/1 — `report: the footer carries the build tag` (Automation/HTML report).**

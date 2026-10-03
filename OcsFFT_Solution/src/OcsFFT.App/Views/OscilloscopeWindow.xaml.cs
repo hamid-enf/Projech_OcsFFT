@@ -419,6 +419,12 @@ namespace Enf.OcsFFT.App.Views
         private int[] _mathPendLen;             // the filled length per channel
         private long[] _mathPendStart;          // absolute index of [0] (valid while len > 0)
         private long[] _mathFedTotal;           // absolute fed count — the anchor source
+        // R272: the math line's own envelope decimator — the render-density
+        // law for line 5 (the raw appends eroded at wide timebases: the
+        // ~8192-cap FIFO held 0.82 s at 10 kS/s).
+        private StreamEnvelope _mathEnv;
+        private double[] _mathEnvX;
+        private double[] _mathEnvY;
         private const int MathPendingCap = 1 << 19;   // 512k samples/channel: a starved operand cannot grow its partner's queue forever
         // R255-a (the channel continuity law, BUG-013): toggling a channel is
         // DISPLAY-ONLY while a run is live — the trace hides instantly; the
@@ -4503,7 +4509,48 @@ namespace Enf.OcsFFT.App.Views
                         {
                             mathView[i] = (mathRaw[i] - mpos) / vdiv;
                         }
-                        ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor, MathXPosSeconds());
+                        // R272 (his math-gap verdict: «تایم دیویژن رو باز
+                        // می‌کنم، می‌ره ته ... شاید یک ثانیه عقب بیافته» —
+                        // ROOT): the raw append rode a ~8192-cap render FIFO
+                        // while the channels ride the envelope PAIR path —
+                        // at 10 kS/s the math history was 0.82 s: the whole
+                        // window at 15 ms/div (his «پشتم روی سیگنال
+                        // می‌افته»), a stub hugging the live edge at 1 s/div
+                        // (his «یک ثانیه عقب»). The math line now rides the
+                        // SAME render-density law — min/max pairs at the
+                        // display stride, ANCHORED on the absolute sample
+                        // index (a gapped stream must never ride its own
+                        // counter — the BUG-016 lesson).
+                        int mathStride = DisplayStride(mathRate);
+                        bool mathAppended = false;
+                        if (mathStride > 1)
+                        {
+                            if (_mathEnv == null || _mathEnv.Stride != mathStride)
+                            {
+                                _mathEnv = new StreamEnvelope(mathStride, 0);
+                            }
+                            int mathNeed = 2 * ((mathView.Length + mathStride - 1) / mathStride);
+                            if (_mathEnvX == null || _mathEnvX.Length < mathNeed)
+                            {
+                                int cap = _mathEnvX == null ? 4096 : _mathEnvX.Length;
+                                while (cap < mathNeed) cap *= 2;
+                                _mathEnvX = new double[cap];
+                                _mathEnvY = new double[cap];
+                            }
+                            long mathEnvBase = _mathEnv.StreamIndex;
+                            int mathPairs = _mathEnv.Append(mathView, mathView.Length, _mathEnvX, _mathEnvY);
+                            if (mathPairs > 0)
+                            {
+                                ScopeChart.AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,
+                                    mathPairs, mathEnvBase, mathRate, mathAnchor,
+                                    MathXPosSeconds(), mathView);
+                                mathAppended = true;
+                            }
+                        }
+                        if (!mathAppended)
+                        {
+                            ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor, MathXPosSeconds());
+                        }
                     }
                     _mathFailStreak = 0;
                 }
@@ -6711,6 +6758,7 @@ namespace Enf.OcsFFT.App.Views
             // carries over without a reset.
             if (_running && !_triggerMode && DisplayMode == 0)
             {
+                _mathEnv = null;   // R272: the decimator restarts with the clean line
                 ScopeChart.ClearLine(5);
             }
             DrawMath();   // static views redraw now; rolling picks it up next tick
@@ -8186,6 +8234,9 @@ namespace Enf.OcsFFT.App.Views
             _mathPendLen = null;
             _mathPendStart = null;
             _mathFedTotal = null;
+            _mathEnv = null;   // R272: the math envelope decimator dies with the tick state
+            _mathEnvX = null;
+            _mathEnvY = null;
         }
 
         private void MathTickAdd(int ch, double[] chunk)

@@ -2211,6 +2211,15 @@ namespace Enf.OcsFFT.Core
                     "f0=" + wres.InterpolatedFundamentalHz.ToString("F4", CultureInfo.InvariantCulture)
                     + " delta=" + wres.FundamentalDeltaBins.ToString("F4", CultureInfo.InvariantCulture));
 
+                // R272 (his «1.5 dB» chip vs the panel's floor line): the
+                // lobe fit's SCALE is the tone itself — 1.000 V recovered at
+                // bin 20.48 under Blackman where the peak bin's compensated
+                // law reads 0.89 (the scalloping his chip wore).
+                SelfTest.Check(
+                    Math.Abs(wres.LobeFitAmplitude - 1.0) < 0.01,
+                    "the window-matched AMPLITUDE law: the lobe fit's scale is the tone itself (1.000 V at bin 20.48 under Blackman; the peak bin's compensated law reads 0.89 there — the scalloping his 1.5 dB chip wore)",
+                    "A=" + wres.LobeFitAmplitude.ToString("F4", CultureInfo.InvariantCulture));
+
                 // the Hann case at another off-bin fraction (bin 617.25):
                 double whz = 1234.5;
                 for (int i = 0; i < wn; i++)

@@ -13,7 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R271 (the bug-hunt round — the cursor basis fix, the math X fix, the DC peak-chip fix, and the 101-entry inventory; ~35 minutes)
+## Current card — R272 (the measurement-trust round — the math pair law, the lobe-fit amplitude, the chips ride the panel, the DC pocket, the A13 detector; ~30 minutes)
+
+**What changed, in one breath:** **(۱) گپ مچ حل شد — ریشه عددی بود:** خط مچ نمونهٔ خام را در FIFO با ظرفیت ~۸۱۹۲ می‌ریخت در حالی که کانال‌ها مسیر جفت‌های min/max را می‌روند — در 10 kS/s تاریخچهٔ مچ فقط **۰٫۸۲ ثانیه** بود: در 15ms/div کل پنجره را می‌پوشاند («سالم») و در 1s/div فقط یک دُم کوتاه می‌ماند («شاید یک ثانیه عقب»). حالا خط مچ همان قانون چگالی رندر کانال‌ها را می‌رود (جفت‌های min/max با stride نمایش) و روی ایندکس مطلق لنگر می‌اندازد. **(۲) چیپ‌ها عدد پنل را می‌گویند:** چیپ fundamental حالا f0 درون‌یابی‌شده + دامنهٔ lobe-fit را می‌خواند — یک فرکانس و یک قانون دامنه روی یک صفحه؛ دامنهٔ lobe-fit خودِ تُن است (قانون جدید کنسولی: جایی که قانون bin پیک 0.89 می‌خواند، fit مقدار واقعی 1.000 را برمی‌گرداند — scalloping چیپ 1.5dB تو همان بود). **(۳) معمای Remove DC حل شد:** 2.4Hz = bin 1 — محتوای فرکانس-پایین واقعی سیگنال تو؛ با DC حاضر، لوب اصلی Blackman روی binهای 1-3 می‌نشیند و خط را می‌پوشاند؛ با تیک، حذف دقیقاً فقط bin صفر را جابه‌جا می‌کند و خط آشکار می‌شود. هر دو حالت صادق‌اند؛ چیپ‌های خودکار حالا جیب DC را کامل رد می‌کنند تا دیگر جابه‌جا نشوند. **(۴) آشکارساز ENOB ناممکن:** ENOB اندازه‌گیری‌شدهٔ بیش از نیم-بیت بالاتر از تنظیم ADC فیزیکاً ممکن نیست — پنل حالا صریح می‌گوید («the samples are CLEANER than the N-bit setting — Stop and Run again»؛ تنظیم در Run بعدی مسلح می‌شود).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull → close the exe → **Rebuild** | builds clean |
+| 1 | `tests\\run-tests.bat` | `Passed: 2779   Failed: 0` (+۱ قانون: دامنهٔ lobe-fit) |
+| 2 | **مچ در timebase باز:** رولینگ 10 kS/s، فرمول CH1+CH2؛ اول 15 ms/div، بعد 200 ms/div، بعد 1 s/div | trace مچ در هر سه timebase کل پنجره را می‌پوشاند — دیگر «ته» نمی‌رود و دُم کوتاه نمی‌ماند |
+| 3 | **چیپ = پنل:** کیس 50Hz (Blackman، Window-matched)، Peak markers روشن | چیپ fundamental **50.000 Hz** می‌گوید (عدد پنل) و dB آن دامنهٔ واقعی تُن است — نه 48.8 و نه dB آشفته |
+| 4 | **Jacobsen هم:** Interpolation را روی Jacobsen بگذار | چیپ fundamental همچنان عدد پنل را می‌گوید (f0 درون‌یابی‌شده)؛ فقط دامنهٔ lobe-fit مختص WindowMatched است |
+| 5 | **معمای Remove DC:** کیس خودت را تکرار کن (تیک بزن/بردار) | خط 2.4Hz دیگر بین دو حالت چیپ نمی‌پرد؛ در خود trace با تیک روشن دیده می‌شود (واقعی است — با تیک خاموش زیر لوب DC پنهان بود) |
+| 6 | **آشکارساز ENOB:** ADC را روی 10 بیت بگذار، Stop→Run کن، CH2 (سینوس تمیز) را ببین | اگر ENOB از 10.5 گذشت، خط «CLEANER than the 10-bit setting» ظاهر می‌شود؛ بعد از یک Stop→Run دیگر عدد باید ~10 بیاید |
+| 7 | **اعداد راند قبل:** فرکانس اسکوپ در 1 kS/s (C03) هنوز باز است — اگر این راند مهم‌تر است بگو تا موج بعدی اول آن باشد | حکم تو ترتیب موج‌های اینونتاری را تعیین می‌کند |
+
+**Known open, honest list:** BUG-015 (RMS drift), BUG-019 (closed as CONFIRMED), the 100k pull-rate question, the 200 ms question, forensic FPS §14 (F9), the chart-offset repro, **C03 = the scope's frequency readout at effective (decimated) rates — the next P0**, the R5 DAC-stall snippet, **R273 = the inventory execution continues (A14 the Remove-DC matrix is closed by this round's root; the next P0s: A04 the limit bars, A07 the ENBW audit)**.
+
+---
+
+## Previous card — R271 (the bug-hunt round — the cursor basis fix, the math X fix, the DC peak-chip fix, and the 101-entry inventory)
 
 **What changed, in one breath:** **(۱) کرسرهای A/B زمان دیگر «میاد و میره»:** ریشه پیدا شد — مبنای مختصاتِ لغزش کرسرها span بافر (چند صفحه scrollback) بود در حالی که محور فقط یک صفحهٔ زنده نشان می‌دهد؛ کرسر می‌توانست بیرون از محور به دنیا بیاید (خط SciChart بیرون از بازه نامرئی است = سوسو زدن). حالا مبنا پنجرهٔ دید است، زمان‌های مطلقِ مانده از run قبلی بعد از هر Stop→Run از نو روی قانون ۴۰/۶۰٪ صفحه می‌نشینند و هدف‌ها همیشه داخل پنجره clamp می‌شوند. **(۲) مچ در X-Y:** سورِ کاشتِ لنگر پیدا شد — فرمولی که وسط runِ رولینگ ولی در نمای X-Y اعمال می‌شد، لنگرش از لحظهٔ صفرِ run (اصل مختصات) شروع می‌کرد و trace چند صفحه دورتر می‌افتاد؛ حالا لنگر متعلق به run است نه به نمای فعلی. **(۳) هارمونیک روی فرکانس صفر:** جست‌وجوی پیک، bin صفر (DC) را هم «پیک» می‌شمرد و با DC حذف‌نشده یک چیپ روی 0.0Hz می‌نشست — DC دیگر هرگز پیک نیست. **(۴) مأموریت بزرگ اجرا شد:** `docs/BUG_INVENTORY_R271.md` — **۱۰۱ آیتم** با اولویت FFT → STFT → اسیلوسکوپ، هرکدام با فایل/مکانیزم/چک دقیق؛ شمارش کد مرده هم صادقانه انجام شد (۲ متد + ۱۴ فیلد در ~۲۰ هزار خط: کدبیس تمیز است، باگ‌ها در رفتارند نه در پوسیدگی).
 

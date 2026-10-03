@@ -607,6 +607,70 @@ namespace Enf.OcsFFT.Charting.Views
             _streamPosition[line] += viewSamples.Length;
         }
 
+        /// <summary>R272 (his math-gap report: «تایم دیویژن رو باز می‌کنم،
+        /// می‌ره ته ... شاید یک ثانیه عقب»): the ANCHORED envelope append —
+        /// the render-density pair law for a line with GAPS. The channels
+        /// ride AppendStreamEnvelope, which anchors the pairs onto the
+        /// LINE'S OWN running counter — legal only for contiguous streams.
+        /// The math line appends in bursts with holes (an operand with no
+        /// slice this tick), so its pairs anchor onto the CALLER'S absolute
+        /// sample index exactly like AppendStreamAnchored (the BUG-016
+        /// lesson: a gapped stream must never ride its own counter). Before
+        /// R272 the math line appended RAW samples into the ~8192-cap
+        /// render FIFO — at 10 kS/s that is 0.82 s of history: the whole
+        /// window at 15 ms/div, a stub hugging the live edge at 1 s/div
+        /// (his «یک ثانیه عقب»). pairCount pairs of pairXs/pairYs (anchored
+        /// in the decimator's own numbering relative to decimatorBaseIndex)
+        /// land at absoluteAnchor/rate + tOffset; viewSamples mirror at full
+        /// resolution.</summary>
+        public void AppendStreamEnvelopeAnchored(int line, double[] pairXs, double[] pairYs,
+            int pairCount, long decimatorBaseIndex, double sampleRateHz,
+            long absoluteAnchor, double tOffsetSeconds, double[] viewSamples)
+        {
+            _appendCount++;
+            CheckLine(line);
+            if (pairXs == null || pairYs == null)
+            {
+                throw new ArgumentNullException("pairXs/pairYs");
+            }
+            if (pairCount < 0 || pairCount > pairXs.Length || pairCount > pairYs.Length)
+            {
+                throw new ArgumentOutOfRangeException("pairCount");
+            }
+            if (viewSamples == null || viewSamples.Length == 0)
+            {
+                throw new ArgumentNullException("viewSamples");
+            }
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (absoluteAnchor < 0) absoluteAnchor = 0;
+
+            var series = EnsureStreamSeries(line);
+            double t0 = absoluteAnchor / sampleRateHz + tOffsetSeconds;
+            double dt = 1.0 / sampleRateHz;
+            for (int i = 0; i < pairCount; i++)
+            {
+                pairXs[i] = t0 + (pairXs[i] - decimatorBaseIndex) * dt;
+            }
+            if (pairCount == pairXs.Length)
+            {
+                series.Append(pairXs, pairYs);
+            }
+            else if (pairCount > 0)
+            {
+                // the trailing partial: append exactly pairCount pairs via
+                // the same two-array Append every other path uses (the
+                // SciChart exact-word law — no unproven overload guesses);
+                // exact-sized copies, allocated only on the rare partial.
+                var px = new double[pairCount];
+                var py = new double[pairCount];
+                Array.Copy(pairXs, px, pairCount);
+                Array.Copy(pairYs, py, pairCount);
+                series.Append(px, py);
+            }
+            MirrorAppend(line, viewSamples, t0, dt);
+            _streamPosition[line] = absoluteAnchor + viewSamples.Length;   // the ANCHOR, not a counter
+        }
+
         /// <summary>The plot area's current width in device-independent
         /// pixels — the render-density law's budget input (R251e).</summary>
         public double PlotWidth

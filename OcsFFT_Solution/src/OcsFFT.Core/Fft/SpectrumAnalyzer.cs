@@ -76,6 +76,13 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>R240: the window's equivalent noise bandwidth in bins
         /// (N*sum(w^2)/sum(w)^2 — FFTA's definition).</summary>
         public double EnbwBins;
+
+        /// <summary>R272 (his «1.5 dB» peak chip vs the panel's -88 floor):
+        /// the WINDOW-MATCHED fit's amplitude — the true tone level the lobe
+        /// model implies (scalloping-free, unlike the peak-bin law). Zero
+        /// when the fit did not run or did not bracket (the caller falls
+        /// back to the compensated peak-bin amplitude).</summary>
+        public double LobeFitAmplitude;
     }
 
     /// <summary>R241: the amplitude-unit law (FFTA's AmplitudeUnit) —
@@ -524,8 +531,11 @@ namespace Enf.OcsFFT.Core.Fft
                     }
                     if (windowCoefficients != null)
                     {
+                        double lobeAmplitude;
                         delta = PeakInterpolation.EstimateDeltaWindowMatched(
-                            re, im, peakBin, windowCoefficients, clampDelta);
+                            re, im, peakBin, windowCoefficients, clampDelta,
+                            out lobeAmplitude);
+                        result.LobeFitAmplitude = lobeAmplitude;   // R272: 0 unless the fit succeeded
                     }
                     else
                     {
