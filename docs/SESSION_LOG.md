@@ -3765,6 +3765,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.468 — 2026-10-03 — R271b: the smuggled ampersand — his console caught the R271a Tag clause
+
+**His paste: 2777/1 — `report: the footer carries the build tag` (Automation/HTML report).**
+
+**The root:** the R271a Tag clause spelled the chain operator as `\u0026\u0026` — unicode escapes that dodge every source-level scan (my own write-time assert AND static check #33 both saw a clean literal) but decode to a raw `&&` at RUNTIME. The HTML report embeds the tag ESCAPED (`HtmlReport.Esc`: & -> &amp;) while the self-test demands BuildInfo.Tag VERBATIM in the footer — the escaped pair broke the match. The R153a law's own smuggling hole: the check judged the SOURCE, the report judges the VALUE.
+
+**The fix (two halves):** the Tag speaks words where it meant an operator («a short-circuited AND chain»), and static check #33 now DECODES every `\uXXXX` in the Tag literal before it judges — a hostile character can no longer hide behind an escape, raw or smuggled. The decoded-scan assert ran at write time too (the same law as the check, in the same script).
+
+**Shipped:** static **141/141** (#33 hardened, no new number) · console expectation **2778/0** again · firmware untouched 88/88 · BuildInfo Tag carries the R271b clause (Id stays R271) · card row 1 annotated + this entry.
+
+**Next session should**
+1. His rebuild + the R271 card (twice postponed by my own hotfixes — the card itself is untouched and waiting).
+2. The two owed bench numbers (the math gap, the low-rate frequency panel) + the R5 DAC-stall snippet.
+3. The inventory P0 waves (A14 first).
+
 ## Session 3.467 — 2026-10-03 — R271a: the CS0165 hotfix + the board log read (the DAC stall the 1-second diag caught)
 
 **His report:** CS0165 x2 at OscilloscopeWindow 8009 ('visMin'/'visMax' unassigned) — my own R271 cursor-basis fix; the build died before any card row ran. Plus the question «باگ یابی رو انجام دادی؟» and a board log (enf-hw 0.1.0-p1f, the R5 arb round).

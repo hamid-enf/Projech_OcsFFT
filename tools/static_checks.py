@@ -1149,7 +1149,13 @@ def check_build_tag_html_safe():
     if not m:
         return ["BuildInfo.Tag constant not found"]
     tag = m.group(1)
-    hostile = [ch for ch in ("&", "<", ">", chr(34)) if ch in tag]
+    # R271b (his console caught it - 2777/1): the R271a clause spelled the
+    # chain operator as unicode escapes, which dodge a source-level scan but
+    # decode to hostile characters at RUNTIME (the report escapes the tag,
+    # the self-test demands it verbatim). The judge is the DECODED value.
+    decoded = re.sub(r"\\u([0-9a-fA-F]{4})",
+                     lambda mm: chr(int(mm.group(1), 16)), tag)
+    hostile = [ch for ch in ("&", "<", ">", chr(34)) if ch in decoded]
     if hostile:
         problems.append(
             "BuildInfo.Tag contains HTML-hostile character(s) %r - the HTML report "
