@@ -8746,6 +8746,78 @@ def check_r270_precision_round():
     return problems
 
 
+def check_r271_bug_hunt_round():
+    """R271 (his mission: «مأموریت بزرگی بهت میدم میخوام صد تا صد و پنجاه تا
+    باگ ... به اولویت ابتدا بخش FFT بعد STFT و بعد اسیلوسکوپ ... کد های
+    مرده ... گزینه هایی که باید اعمال بشن درست اعمال نمیشن ... تحقیق کن
+    جستجو کن یاد بگیر از جاهای دیگه»): the bug-hunt round. Three fixes
+    ship with the inventory, each root-caused in the code this round:
+    (1) THE CURSOR BASIS — his «کرسر آ و بی تایم میزنمش یهو میاد و میره»:
+        SlideRollingCursors' coordinate basis was the DRAWN span (the
+        ring/mirror depth, many screens) while the axis shows the LIVE
+        window (one screen, the R67 follow) — the adoption clamp and the
+        both-at-zero spread could place a cursor OUTSIDE the axis range,
+        and a SciChart annotation beyond VisibleRange is invisible (the
+        flicker). The basis is now the VISIBLE window while the
+        auto-follow owns the view; stale absolute cursor times (a
+        Stop-Run cycle restarts X at zero) re-place at the 40/60% screen
+        law; both targets clamp INTO the window.
+    (2) THE MATH SEED'S X-Y HOLE — his «بخش مچسماتیک ایکسش عرض اسکوپ در
+        نمیاد»: OnMathApply's live-edge seed required DisplayMode == 0,
+        so a formula applied while the rolling run was live but the view
+        was X-Y skipped it — the pending queues were born at index 0 (the
+        RUN'S ORIGIN) and the trace anchored screens away when the view
+        returned to Y-T. The seed belongs to the RUN (the pump's counters
+        advance in every display mode).
+    (3) THE DC PEAK CHIP — his «توی چارت FFT روی فرکانس صفر هم هارمونیک
+        نشون میده خب این طبیعی نیست»: DominantPeaks counts bin 0 as a
+        local maximum (it qualifies by beating its single neighbour), so
+        an un-removed DC put a peak chip AT 0.0 Hz that read like a
+        harmonic parked on zero. The chip loop skips k == 0.
+    Plus THE INVENTORY itself: docs/BUG_INVENTORY_R271.md, 101 entries
+    in his priority order (FFT, then STFT, then the oscilloscope, then
+    the cross-cutting laws), every entry anchored to a file/function
+    with a mechanism or a precisely-defined check — and the honest
+    census result (2 dead methods + 14 dead fields: the codebase is
+    clean, the bugs live in behavior)."""
+    problems = []
+    scope = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    fft = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+    scope_code = read_text(scope).decode("utf-8-sig", errors="replace")
+    fft_code = read_text(fft).decode("utf-8-sig", errors="replace")
+
+    for needle in (
+        "bool liveView = !_viewLocked",
+        "double basis = liveView ? (visMax - visMin) : span;",
+        "bool stale = !liveView",
+        "if (mathQueuesWereIdle && _running && !_triggerMode)",
+    ):
+        if needle not in scope_code:
+            problems.append("OscilloscopeWindow.xaml.cs lost '%s' (the R271 cursor-basis + math-seed fixes)" % needle)
+    if "if (mathQueuesWereIdle && _running && !_triggerMode && DisplayMode == 0)" in scope_code:
+        problems.append("OscilloscopeWindow: the math seed still demands DisplayMode == 0 (the X-Y apply hole is back)")
+
+    if "if (k == 0) continue;   // R271: DC is not a tone" not in fft_code:
+        problems.append("FftAnalyzerWindow.xaml.cs lost the DC peak-chip skip (the 0 Hz 'harmonic' returns)")
+
+    inv_path = os.path.join(ROOT, "docs", "BUG_INVENTORY_R271.md")
+    if not os.path.exists(inv_path):
+        problems.append("docs/BUG_INVENTORY_R271.md is missing (the 101-entry mission deliverable)")
+    else:
+        inv = read_text(inv_path).decode("utf-8-sig", errors="replace")
+        order = [inv.find("## A. FFT"), inv.find("## B. STFT"),
+                 inv.find("## C. The oscilloscope"), inv.find("## D. Cross-cutting")]
+        if -1 in order or order != sorted(order):
+            problems.append("BUG_INVENTORY_R271.md lost the priority section order (FFT -> STFT -> scope -> cross-cutting)")
+        entries = re.findall(r"^- \*\*[ABCD]\d{2} ", inv, re.M)
+        if len(entries) < 100:
+            problems.append("BUG_INVENTORY_R271.md dropped below 100 entries (found %d — the mission promised 100-150)" % len(entries))
+        for anchor in ("FIXED-R271", "A03", "A14", "C02", "C10"):
+            if anchor not in inv:
+                problems.append("BUG_INVENTORY_R271.md lost the '%s' anchor" % anchor)
+    return problems
+
+
 def check_manual_history_guard():
     """R255-a: the MANUAL_TESTS history massacre. While replacing the current
     card, a card write sliced the file at the wrong anchor and silently
@@ -9938,6 +10010,7 @@ CHECKS.extend([
     ("R268 the pair/single round (Pos Y in divisions + the math X/Y pair + the Single on-screen guarantee + the cross-mode fresh slate + the first-check overview + the dashed before + the always-ENOB)", check_r268_pair_single_round),
     ("R269 the units/trust round (the raw math seed + the SI time axis + the opt-in cursors + the waveform weights + the live states + the cleaned QUALITY + the loud rate window + the rolling single + the trigger map)", check_r269_units_trust_round),
     ("R270 the precision round (the window-matched estimator + the unit-bearing ticks + the QUALITY v3 + the low-rate decimation + the one-window triggered FFT)", check_r270_precision_round),
+    ("R271 the bug-hunt round (the cursor basis + the math seed + the DC peak chip + the 101-entry inventory)", check_r271_bug_hunt_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

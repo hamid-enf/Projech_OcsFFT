@@ -6669,7 +6669,17 @@ namespace Enf.OcsFFT.App.Views
             // formula-change law keeps them alive on purpose).
             bool mathQueuesWereIdle = _mathTickBuf == null;
             MathTickEnsure();   // R255-a: the tick buffers exist before the first live tick
-            if (mathQueuesWereIdle && _running && !_triggerMode && DisplayMode == 0)
+            // R271 (his «بخش مچسماتیک ایکسش عرض اسکوپ در نمیاد … پوزیشن
+            // ایکس رو باید ببرم جلو که ببینمش» — one proven hole): the seed
+            // used to require DisplayMode == 0, so a formula applied while
+            // the rolling run was live but the view was X-Y (or any non-Y-T
+            // mode) skipped it — the queues were born at index 0, the RUN'S
+            // ORIGIN, and when the view came back to Y-T the trace anchored
+            // screens off-screen at «اون آخر». The rolling pump and its
+            // _chanPulledTotal counters advance in EVERY display mode (the
+            // process path is mode-independent by the R269 law), so the
+            // seed belongs to the RUN, not to the current view.
+            if (mathQueuesWereIdle && _running && !_triggerMode)
             {
                 // R269 (his rolling-math verdict: «باید position X رو بیارم
                 // جلو جلو که معلوم بشه، وگرنه می‌ره اون آخر … هر محاسبه‌ای
@@ -7979,11 +7989,47 @@ namespace Enf.OcsFFT.App.Views
                 double span = spanSeconds;
                 if (span <= 0) return;
 
+                // R271 (his «کرسر آ و بی تایم میزنمش یهو میاد و میره» —
+                // ROOT): the slide's coordinate basis was the DRAWN span —
+                // the ring/mirror depth, many screens of scrollback — while
+                // the axis shows the LIVE window (one screen of s/div, the
+                // R67 follow). The adoption clamp (0.9 × the ring span) and
+                // the both-at-zero spread (0.6/0.3 × the ring span) could
+                // both place a cursor OUTSIDE the axis range, and a SciChart
+                // annotation beyond the VisibleRange is INVISIBLE: a cursor
+                // born at the edge flickered in and out as the two bases
+                // jittered apart. The basis is now the VISIBLE window while
+                // the auto-follow owns the view; a user zoom (_viewLocked,
+                // the ZOOMED badge) suspends the clamp honestly — the
+                // cursors keep riding the live edge exactly as R271 wrote.
+                double visMin, visMax;
+                bool liveView = !_viewLocked
+                    && ScopeChart.TryGetVisibleXRange(out visMin, out visMax)
+                    && visMax > visMin;
+                double basis = liveView ? (visMax - visMin) : span;
+
                 if (!_cursorOffsetsValid)
                 {
-                    _cursorOffsetA = latest - _cursorTimeA;
-                    _cursorOffsetB = latest - _cursorTimeB;
-                    double limit = 0.9 * span;
+                    // R271: _cursorTimeA/B survive a Stop-Run cycle while the
+                    // rolling X axis RESTARTS at zero — the stale absolute
+                    // times adopted as huge negative offsets, clamped both
+                    // cursors onto the live edge and fired the spread branch
+                    // on the WRONG basis. Stale positions re-place at the
+                    // 40%/60% screen law instead of adopting garbage.
+                    bool stale = !liveView
+                        || _cursorTimeA > visMax || _cursorTimeA < visMin
+                        || _cursorTimeB > visMax || _cursorTimeB < visMin;
+                    if (stale)
+                    {
+                        _cursorOffsetA = 0.6 * basis;
+                        _cursorOffsetB = 0.4 * basis;
+                    }
+                    else
+                    {
+                        _cursorOffsetA = latest - _cursorTimeA;
+                        _cursorOffsetB = latest - _cursorTimeB;
+                    }
+                    double limit = 0.9 * basis;
                     if (_cursorOffsetA < 0) _cursorOffsetA = 0;
                     if (_cursorOffsetA > limit) _cursorOffsetA = limit;
                     if (_cursorOffsetB < 0) _cursorOffsetB = 0;
@@ -7991,14 +8037,29 @@ namespace Enf.OcsFFT.App.Views
                     if (Math.Abs(_cursorOffsetA - _cursorOffsetB) < 1e-15)
                     {
                         // both clamped to the same spot -> spread them apart
-                        _cursorOffsetA = 0.6 * span;
-                        _cursorOffsetB = 0.3 * span;
+                        _cursorOffsetA = 0.6 * basis;
+                        _cursorOffsetB = 0.3 * basis;
                     }
                     _cursorOffsetsValid = true;
                 }
 
                 double targetA = latest - _cursorOffsetA;
                 double targetB = latest - _cursorOffsetB;
+                // R271: the on-screen law — whatever the offsets say, a
+                // sliding cursor's target lands INSIDE the live window (a
+                // small inset so the line is never half-clipped at an edge).
+                if (liveView)
+                {
+                    double lo = visMin + 0.005 * (visMax - visMin);
+                    double hi = visMax - 0.005 * (visMax - visMin);
+                    if (hi > lo)
+                    {
+                        if (targetA < lo) targetA = lo;
+                        else if (targetA > hi) targetA = hi;
+                        if (targetB < lo) targetB = lo;
+                        else if (targetB > hi) targetB = hi;
+                    }
+                }
                 if (targetA != _cursorTimeA || targetB != _cursorTimeB)
                 {
                     _slidingCursors = true;

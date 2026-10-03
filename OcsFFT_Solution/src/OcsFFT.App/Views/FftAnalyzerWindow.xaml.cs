@@ -2602,6 +2602,7 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < peaks.Length; i++)
             {
                 int k = peaks[i];
+                if (k == 0) continue;   // R271: DC is not a tone — his «توی چارت FFT روی فرکانس صفر هم هارمونیک نشون میده، این طبیعی نیست»: DominantPeaks counts bin 0 as a local maximum (it qualifies by beating its single neighbour), so an un-removed DC offset put a peak chip AT 0 Hz and read like a harmonic parked on zero. The chip list speaks tones only; DC is reported by the panel's offset line, never as a peak.
                 double hz = (double)k * binHz;
                 peakXs[i] = hz;
                 peakLabels[i] = FormatFreqHz(hz) + " "
