@@ -3765,6 +3765,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.472 — 2026-10-03 — R272c: the scenario card (his ask) + the unexecutable-test catch
+
+**His ask:** the R272b reply's Persian was tangled («جمله‌بندیش درست نیست») — he wants a plain, numbered test scenario list he can run and report back, not prose. Delivered in the reply: six scenarios (the input-disconnect noise verdict, the math=/mspread=/lock= triple, the 8-bit refusal text, the CH2-lag lock= value, the CLEANER yes/no, the 1 s/div screenshot).
+
+**The catch (found while writing the scenarios):** the R272b card row 10 asked for a SIM sine — but the simulation sources are RETIRED from the scope by his own R253-c real-data law (2026-10-01; no path may fabricate samples). The row is replaced with the executable bench version: disconnect CH1's input from the DAC output (or ground it) — the no-signal floor vs the tone-on floor splits «the noise is the source» from «the noise is the chain» in one measurement, and the console's ENOB law (in every run-tests log) already exonerates the math on a known-clean input.
+
+**Shipped:** docs only (card row 10 rewritten) · static 142/142 unchanged · no code, no console change.
+
+**Next session should**
+1. His scenario results — then the math-gap final fix on the numbers.
+
 ## Session 3.471 — 2026-10-03 — R272b: the math-gap instrument (math=/mspread=) + the ENOB doubt answered
 
 **His bench verdict (R272a build — the chips read exactly 50.0, the lobe law held):** the math gap REMAINS, hand-measured this time: ~100-200 ms behind at 10 kS/s (cursor A at 0; at 20 ms/div ~100 ms), completely broken at 1 s/div. FFT CH1 (the board's 50 Hz DAC tone, Remove DC, 4096, Blackman): floor -88.88, SNR 34-35, ENOB 5.3-5.4 — UNCHANGED at 16 bit too («قاعدتاً نباید نویز داشته باشه — ما که داریم سیگنال رو توی خود اسیلوسکوپ تولید میکنیم»); CH2 (the 1 kHz PWM): ENOB 12-13 at BOTH 10 and 16 bit, SNR 77-79, floor -79/-80, THD+N -1.6, ENOBst -0.02 (the sine-test metric correctly meaningless on a PWM); at 100 kS/s CH1 5.5-6; at 150 kS/s: 8-bit REFUSED at Run (the text pending his paste — the app's rate window is resolution-independent, so the refusal is the board's own), CH2 sometimes lags at high rates, and CH1's frequency READS WRONG/varying.
