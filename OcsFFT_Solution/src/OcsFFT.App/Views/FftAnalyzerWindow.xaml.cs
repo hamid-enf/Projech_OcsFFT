@@ -2337,8 +2337,16 @@ namespace Enf.OcsFFT.App.Views
             double[] qre = (double[])r.Re.Clone();
             double[] qim = (double[])r.Im.Clone();
             int qbins = Math.Min(qre.Length, qim.Length);
+            // R274 (his from-scratch audit): the peak search stays on the
+            // ONE-SIDED prefix. A real signal's bins N-k are the mirror
+            // image with EQUAL power — a full-array scan can land the
+            // "fundamental" on the mirror side (a tie broken by float
+            // luck), and the guarded lobe then covers the mirror region
+            // while the TRUE lobe reads as noise (mirror_r274 part A's
+            // NaN class).
+            int qhalf = qbins / 2;
             int qpeak = 1;
-            for (int k = 2; k < qbins; k++)
+            for (int k = 2; k < qhalf; k++)
             {
                 if (qre[k] * qre[k] + qim[k] * qim[k]
                     > qre[qpeak] * qre[qpeak] + qim[qpeak] * qim[qpeak])
@@ -2347,7 +2355,17 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);   // R270: the WINDOW's own lobe width (Blackman ~5, Hann ~4, Rect ~3) — the R269 fixed 4 was blind   // the skirt, never reaching H2
-            int qdcPocket = Math.Max(0, Math.Min(3, qpeak - qguard - 1));   // R270: never eats the tone (at 100 kS/s the tone sits at bin ~2 — the old fixed pocket zeroed it)
+            int qsnrGuard = (int)Math.Ceiling(r.EnbwBins) + 4;   // the GENEROUS lobe guard (ceil(ENBW)+4 — the whole main lobe plus slack; computed here because the pocket below needs the window's own lobe width too)
+            // R274 (the DC pocket root): DC is a tone at bin 0 — its
+            // windowed lobe is exactly as wide as any tone's, and the
+            // FIXED 3-bin pocket left the flat-top's bin-4 delta and the
+            // parametric windows' integer-bin leakage sitting in the noise
+            // sum (mirror_r274 part C: FlatTop + 0.5 V of offset read 44
+            // dB under the old pocket vs 87 under its own lobe guard).
+            // The cap keeps the R270 law: the pocket can never eat the
+            // fundamental's guarded lobe (at 100 kS/s the tone at bin ~2
+            // shrinks it to nothing, exactly as before).
+            int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));
             for (int k = 0; k <= qdcPocket; k++)
             {
                 qre[k] = 0; qim[k] = 0;   // the DC pocket (window leakage of any offset)
@@ -2360,6 +2378,23 @@ namespace Enf.OcsFFT.App.Views
             double snrDb = double.NaN;
             try
             {
+                // R274 (the DC-skew guard): when a DC offset is present it
+                // leaks through the window into bin 1 — under the wide
+                // windows that skew can BEAT the tone and win the peak
+                // search (his 1.93 V offset beats a 1.42 V tone under
+                // FlatTop and Hann), and the "signal lobe" then measures
+                // DC's shoulder while the true tone reads as noise: a
+                // confident, garbage number. No honest power ratio exists
+                // until Remove DC is ticked — the panel says so instead
+                // (the DC-hint line below already names the fix).
+                if (qDcPresent && qpeak <= qsnrGuard)
+                {
+                    sb.Append("  SNR     the signal lobe overlaps the DC lobe (the peak landed at ")
+                      .Append((qpeak * r.BinWidthHz).ToString("F1", nl))
+                      .Append(" Hz) — tick Remove DC before analysis").AppendLine();
+                }
+                else
+                {
                 // R267a batch 2: the result types are NAMESPACE siblings
                 // (using Enf.OcsFFT.Core.Fft), not nested in the preset
                 // classes — the file's own call-site pattern is the law.
@@ -2393,7 +2428,6 @@ namespace Enf.OcsFFT.App.Views
                 }
                 // the GENEROUS lobe guard (ceil(ENBW)+4 — the whole main
                 // lobe plus slack; a tight guard truncates Hann's skirt)
-                int qsnrGuard = (int)Math.Ceiling(r.EnbwBins) + 4;
                 snrDb = SpectrumAnalyzer.SnrPowerRatioDb(
                     r.Re, r.Im, qpeak, qsnrGuard, qdcPocket, qharmList.ToArray());
                 if (!double.IsNaN(snrDb))
@@ -2406,6 +2440,7 @@ namespace Enf.OcsFFT.App.Views
                     snrDb = snr.SnrDb;
                     sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl))
                       .Append(" dB (peak-vs-median — no spread noise to ratio)").AppendLine();
+                }
                 }
             }
             catch (Exception ex)

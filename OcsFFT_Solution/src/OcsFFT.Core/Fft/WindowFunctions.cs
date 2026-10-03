@@ -8,16 +8,25 @@
 //
 //     w[n] = c0 + c1·cos(2πn/N) + c2·cos(4πn/N) + …
 //
-// Coefficients are stored SIGNED (verified numerically — the flat-top's
-// 5th term is negative, which the naive alternating-sign assumption
-// gets wrong: it costs +0.9 dB scalloping instead of the designed
-// < 0.01 dB; caught by the round-20 numeric verification).
+// Coefficients are stored SIGNED (the flat-top's 5th term is POSITIVE,
+// the published SRS-1/D'Antona form — MathWorks flattopwin and scipy
+// both ship a0 - a1·cos + a2·cos - a3·cos + a4·cos).
 //
-// R95 accuracy audit (stage 8.6), independently recomputed in exact
-// arithmetic: this flat-top measures ±0.005 dB flatness across a half
-// bin (BETTER than the classic positive-a4 variant's -0.0098 dB), at
-// the cost of a small negative edge pedestal (w[0] = -0.0143) — an
-// accepted trade for a spectral-analysis window, now documented.
+// R274 (his from-scratch audit verdict: «شاید یک باگ کوچیکی یک جایی
+// مخفی شده باشه» — it was, exactly here): the R20-era code carried the
+// 5th term NEGATIVE, and the R95 accuracy audit accepted it because it
+// measured ±0.005 dB flatness across a half bin — BETTER than the
+// published form's -0.0098 dB. But flatness cannot discriminate the two
+// signs (both are < 0.01 dB); the FAR SKIRT can, and only the published
+// +a4 form has the designed -90s dB sidelobes. The negative sign leaves
+// a negative edge pedestal (w[0] = -0.0143) whose leakage skirt caps
+// any power-ratio SNR at ~49 dB (mirror_r274 part B: the two variants
+// measure 87.2 vs 48.7 dB on the same off-bin tone — 38 dB apart), and
+// his R273 bench caught it live: the FlatTop window read 46 bit-class
+// dB while its Hann/Blackman/BH/Kaiser siblings sat on the 49-51 dB
+// plateau. One character, hidden since R20, laundered by a flatness-only
+// audit; the R273 invariance mirror also modelled the wrong sign, so
+// the round's own proof never covered the shipped window.
 //
 // Coherent gain (CG = mean of the window over one period = c0) is
 // exposed so amplitude readings stay calibrated after windowing: the
@@ -100,9 +109,11 @@ namespace Enf.OcsFFT.Core.Fft
                     // 0.0001 dB; found by the stage-8.6 coefficient audit).
                     return new[] { 0.35875, -0.48829, 0.14128, -0.01168 };
                 case WindowKind.FlatTop:
-                    // Five-term flat-top: < 0.01 dB scalloping. NOTE the
-                    // negative 5th term (verified — see the file header).
-                    return new[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, -0.006947368 };
+                    // Five-term flat-top: < 0.01 dB scalloping, -90s dB
+                    // sidelobes. The 5th term is POSITIVE — the published
+                    // SRS-1/D'Antona sign (see the file header for the R274
+                    // history; the negative sign cost 38 dB of skirt).
+                    return new[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368 };
                 case WindowKind.Blackman:
                     // R240: FFTA's 3-term Blackman (0.42 / 0.5 / 0.08).
                     return new[] { 0.42, -0.5, 0.08 };

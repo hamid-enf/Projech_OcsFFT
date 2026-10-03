@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -8716,14 +8716,14 @@ def check_r270_precision_round():
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["case 4: return InterpolationMethod.WindowMatched;",
          "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);",
-         "int qdcPocket = Math.Max(0, Math.Min(3, qpeak - qguard - 1));",
+         "int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));",
          '"  ENOB    ").Append(enobNoise.ToString("F2", nl)).Append(" bit")',
          "ENOBst",
          "its harmonics",
          "ScopeTapHub.Channels[_liveChannel].LastChunkLength",
          "analyzing ONE window",
          "double f0Hz = r.InterpolatedFundamentalHz > 0"],
-        "the QUALITY v3 + the window cap + the interpolated harmonics + the combo")
+        "the QUALITY v3 + the window cap + the interpolated harmonics + the combo (the pocket pin updated by the R274 audit: DC's lobe guard, not the fixed 3)")
 
     fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml", fft_xaml,
@@ -9004,6 +9004,95 @@ def check_r273_snr_power_law():
 
     if not os.path.exists(os.path.join(ROOT, "tools", "mirrors", "mirror_r273.py")):
         problems.append("tools/mirrors/mirror_r273.py is missing (the round's mirror: the invariance proof + the ENBW-factor disproof + Rect's lower bound)")
+    return problems
+
+
+def check_r274_window_audit_round():
+    """R274 (his from-scratch audit verdict: «کلیه الگوریتم‌های پنجره رو
+    کامل از صفر بررسی کن ... شاید یک باگ کوچیکی یک جایی مخفی شده
+    باشه»): the full pipeline audit, data-arrival to ENOB. The audit
+    found the pipeline clean except THREE laws, each root-caused and
+    fixed this round:
+
+    (1) THE FLAT-TOP SIGN — the 5th coefficient shipped NEGATIVE since
+        R20 (a transcription slip the R95 flatness audit accepted: both
+        signs scallop < 0.01 dB, so flatness cannot discriminate; only
+        the far skirt can — the negative sign's edge pedestal w[0] =
+        -0.0143 caps any power-ratio SNR at ~49 dB, 38 dB below the
+        published SRS-1/D'Antona window. His bench caught it live:
+        FlatTop 46 vs the 49-51 dB plateau of its Hann/Blackman/BH/
+        Kaiser siblings — the one window his sweep disagreed on).
+
+    (2) THE DC POCKET + THE PEAK SEARCH — the QUALITY path pocketed DC
+        with a fixed 3 bins while every tone gets ceil(ENBW)+4 (DC is a
+        tone at bin 0; its windowed lobe is as wide as any tone's), and
+        the peak search scanned the FULL double-sided array (a real
+        signal's bins N-k are the mirror image with equal power — the
+        "fundamental" can land on the mirror side), and a present DC
+        offset's bin-1 skew can win the search outright (his 1.93 V
+        beats a 1.42 V tone under FlatTop/Hann) — the panel now says
+        "tick Remove DC" instead of printing a confident garbage number.
+
+    (3) THE HARMONIC-BIN LAW — Core MeasureCore parked harmonic h at
+        round(peakBin*h), the RAW integer bin, while his 50 Hz sits at
+        bin 20.48: H8 landed 3.8 bins away from the true 163.84, reading
+        Hann's skirt at -50 dB instead of the lobe. The harmonics now
+        ride the INTERPOLATED fundamental (delta==0 under
+        InterpolationMethod.None keeps those numbers bit-identical).
+
+    The mirror (mirror_r274.py) runs as part of this check: it
+    reproduces his whole bench ladder from first principles (Rect
+    ceiling 15.4 vs his 15.2, Hamming 35.4 vs 34, Gaussian 30.8 vs
+    30.4 — the collapses are the windows' own leakage skirts on a
+    half-bin-off tone, physics not bug), settles the flat-top sign
+    (87.2 vs 48.7 dB), proves the pocket law (FlatTop + 0.5 V: 44 dB
+    under the old pocket, 87 under its own lobe guard) and pins the
+    harmonic law (H8: -50.4 dB error -> -0.1)."""
+    problems = []
+    core = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core")
+    app = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App")
+
+    windows = read_text(os.path.join(core, "Fft", "WindowFunctions.cs")).decode("utf-8-sig", errors="replace")
+    if "return new[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368 };" not in windows:
+        problems.append("WindowFunctions.cs: the FlatTop case must carry the published +a4 sign "
+                        "(0.006947368 positive — the SRS-1/D'Antona form)")
+    if "-0.006947368" in windows:
+        problems.append("WindowFunctions.cs: the R20-era negative 5th flat-top coefficient is BACK "
+                        "(the pedestal variant: 38 dB of skirt lost for 0.006 dB of flatness)")
+
+    analyzer = read_text(os.path.join(core, "Fft", "SpectrumAnalyzer.cs")).decode("utf-8-sig", errors="replace")
+    if "double fundamentalBins = peakBin + delta;" not in analyzer:
+        problems.append("SpectrumAnalyzer.cs: the harmonics must ride the interpolated fundamental "
+                        "(fundamentalBins = peakBin + delta — the raw peakBin*h law parked H8 3.8 bins off)")
+    idx_decl = analyzer.find("double fundamentalBins = peakBin + delta;")
+    idx_use = analyzer.find("int bin = (int)Math.Round(fundamentalBins * h);")
+    if idx_decl < 0 or idx_use < 0 or not (idx_decl < idx_use):
+        problems.append("SpectrumAnalyzer.cs: the fundamentalBins declaration must precede the harmonic "
+                        "loop's Round (the R272a stale-seed class: a product computed before its inputs)")
+
+    fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    for needle in ("int qhalf = qbins / 2;",
+                   "for (int k = 2; k < qhalf; k++)",
+                   "int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));",
+                   "if (qDcPresent && qpeak <= qsnrGuard)",
+                   "the signal lobe overlaps the DC lobe"):
+        if needle not in fft:
+            problems.append("FftAnalyzerWindow.xaml.cs lost '%s' (the R274 audit's peak/pocket/guard laws)" % needle)
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    if "FlatTop a4 restored to POSITIVE 0.006947368" not in tests:
+        problems.append("SelfTestCases.cs: the coefficient-table law must state the R274 flat-top restoration "
+                        "(the console law is the round's own witness)")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r274.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r274.py is missing (the round's mirror: the bench-ladder "
+                        "reproduction + the flat-top sign proof + the pocket law + the harmonic law)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r274 must run clean (it reproduces his bench ladder and pins the "
+                            "three fixed laws):\n" + run.stdout.strip())
     return problems
 
 
@@ -10203,6 +10292,7 @@ CHECKS.extend([
     ("R271a the CS0165 stored-out-chain guard (no sandbox compiler - the check must catch the class)", check_cs0165_stored_out_chain),
     ("R272 the measurement-trust round (the math pair law + the lobe-fit amplitude + the chips ride the panel + the DC pocket + the A13 detector)", check_r272_measurement_trust_round),
     ("R273 the window-invariance round (the SNR power ratio - the A07 confirmation)", check_r273_snr_power_law),
+    ("R274 the from-scratch window audit (the flat-top sign + the DC pocket + the one-sided peak + the harmonic-bin law)", check_r274_window_audit_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

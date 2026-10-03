@@ -10101,10 +10101,10 @@ namespace Enf.OcsFFT.Core
                 && CoeffsMatch(WindowKind.BlackmanHarris,
                     new double[] { 0.35875, -0.48829, 0.14128, -0.01168 })
                 && CoeffsMatch(WindowKind.FlatTop,
-                    new double[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, -0.006947368 })
+                    new double[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368 })
                 && CoeffsMatch(WindowKind.Rect, new double[] { 1.0 });
             SelfTest.Check(tablesOk,
-                "windows: Hann/Hamming/BH/FlatTop/Rect coefficients match the published tables exactly (BH c0 corrected to 0.35875 by this audit)");
+                "windows: Hann/Hamming/BH/FlatTop/Rect coefficients match the published tables exactly (BH c0 corrected to 0.35875; FlatTop a4 restored to POSITIVE 0.006947368 by the R274 audit - the published SRS-1/D'Antona form; the R20-era negative sign cost 38 dB of skirt for 0.006 dB of flatness)");
 
             bool meanIsCg = true;
             for (int kind = 0; kind <= 4; kind++)
@@ -10136,7 +10136,7 @@ namespace Enf.OcsFFT.Core
                 if (Math.Abs(db) > worstFlatness) worstFlatness = Math.Abs(db);
             }
             SelfTest.Check(worstFlatness < 0.02,
-                "flat-top: response within ±0.02 dB across a half bin (the R95 audit measured ±0.005)",
+                "flat-top: response within ±0.02 dB across a half bin (the published +a4 form measures -0.0098; the R274 sign fix also restored its -90s dB sidelobes)",
                 worstFlatness.ToString("F4", CultureInfo.InvariantCulture) + " dB");
 
             // ---- FFT: closed-form golden (tone + DC, exact bins) ----------

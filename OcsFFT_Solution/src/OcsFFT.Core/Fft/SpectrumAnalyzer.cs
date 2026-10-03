@@ -613,9 +613,18 @@ namespace Enf.OcsFFT.Core.Fft
                 }
 
                 double harmonicSquareSum = 0;
+                // R274 (his from-scratch audit): the harmonics ride the
+                // INTERPOLATED fundamental, not the raw integer bin. His
+                // bench tone sits at bin 20.48 (50 Hz, 10 kS/s, 4096): the
+                // old round(peakBin*h) law parked H8 at bin 160 while the
+                // true harmonic lives at 163.84 — 3.8 bins away, reading
+                // Hann's skirt at -50 dB instead of the lobe (H4 was off by
+                // -36 dB; mirror_r274 part D). delta is exactly 0 under
+                // InterpolationMethod.None, so those readings are unchanged.
+                double fundamentalBins = peakBin + delta;
                 for (int h = 2; h <= harmonicCount; h++)
                 {
-                    int bin = (int)Math.Round((double)peakBin * h);
+                    int bin = (int)Math.Round(fundamentalBins * h);
                     double amplitude = 0;
                     if (bin >= 1 && bin < half)
                     {
