@@ -147,6 +147,7 @@ namespace Enf.OcsFFT.Core.Fft
                     hi = mid;
                 }
             }
+            converged = 0.5 * (lo + hi);   // R272a (his console caught it — 2776/3): the loop's PRODUCT — the pre-loop seed was STALE (the loop narrows lo/hi, never converged), so every bracketed fit returned delta 0 and the amplitude read Lobe(1-0)
             // R272 (his «1.5 dB» chip vs the panel's line — the peak-bin
             // magnitude is SCALLOPED off-bin; the Db array compensates the
             // window's coherent gain but not the scalloping): the lobe model

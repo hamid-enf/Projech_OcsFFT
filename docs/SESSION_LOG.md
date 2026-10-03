@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.470 — 2026-10-03 — R272a: the stale seed — his console caught the estimator rewrite (2776/3)
+
+**His paste: 2776/3 — both window-matched frequency laws read the raw bin again (f0=48.8281 / 1234.0000, delta=0.0000) and the new amplitude law read A=1.4650.**
+
+**The root (my bug, the console's catch):** the R272 rewrite of the estimator's ending introduced a STALE variable — `converged` was seeded at 0.5*(lo+hi) BEFORE the bisection loop and never recomputed after it; the loop narrows lo/hi, never converged. Every bracketed fit returned delta 0 (the raw bin — his 48.8281 again) and the amplitude law read the lobe at the wrong offset: A=1.4650 is exactly |Lobe(0.52)|/|Lobe(1)|, the wrong-point ratio. The on-bin law passed vacuously (delta truly 0). The mirror had the MATH right (its d is computed after the loop) — the C# TRANSLATION slipped: the mirror models mathematics, not statement structure (the R269a lesson, from the other side — that time the text pinned right while the structure was wrong; this time the mirror computed right while the statement was wrong).
+
+**The fix:** one line — the product is computed AFTER the loop. **The guard:** the static pin now checks the line AND its position (before the loop = the stale seed again). The console laws did their job: the bug could not survive a bench run, and didn't.
+
+**Also this round:** his ENOB question answered in the reply (the human explanation — nameplate vs noise-ENOB vs sine-test ENOB, his own numbers as the worked example).
+
+**Shipped:** static **142/142** (the #142 pin grew the product line + its order) · console expectation **2779/0** again · firmware untouched 88/88 · BuildInfo Tag carries the R272a clause (Id stays R272) · card row 1 annotated + this entry.
+
+**Next session should**
+1. His rebuild of R272 (the card rows 2-6 are still the round's proof).
+2. C03 — the scope frequency at effective rates (the standing P0).
+3. The inventory's next P0s: A04, A07, A16.
+
 ## Session 3.469 — 2026-10-03 — R272, the measurement-trust round: the math pair law, the lobe-fit amplitude, the chips ride the panel, the DC pocket, the A13 detector
 
 **His bench verdict (R271 build):** the math trace still misplaces — timebase-dependent: fine at 15 ms/div, at 1 s/div it falls ~1 s behind; FFT CH1 (50 Hz, 10 kS/s, 10-bit, 4096, Blackman, Peak markers): the chips read 48.8 while the panel says 50 («این اختلاف رو باید حل کنه»); the chip's dB read 1.5; Remove DC ON makes a line appear at 2.4 Hz (gone with OFF — «کدوم حالتش درسته؟»); CH1 panel: floor −87, SQNR 62, SNR 34 → ENOB 5.5; CH2 (1 kHz): ENOB 11-13 at a 10-bit setting («این مسخره است»); at the 1 kS/s dial the scope channels show NO frequency (C03 again) while the FFT reads 49.9, floor −91, SNR 45 → ENOB 7-7.5; at 50 kS/s the scope frequencies return.

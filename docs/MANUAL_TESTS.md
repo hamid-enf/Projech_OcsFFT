@@ -20,7 +20,7 @@ and what appeared instead.
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | Pull → close the exe → **Rebuild** | builds clean |
-| 1 | `tests\\run-tests.bat` | `Passed: 2779   Failed: 0` (+۱ قانون: دامنهٔ lobe-fit) |
+| 1 | `tests\\run-tests.bat` | `Passed: 2779   Failed: 0` (+۱ قانون: دامنهٔ lobe-fit) — **R272a**: بازنویسی پایان تخمین‌گر، حاصل bisection را قبل از حلقه seed کرده بود و هرگز بعدش نمی‌ساخت (delta=0، A=1.465 — کنسول تو گرفت)؛ حالا حاصل بعد از حلقه ساخته می‌شود و پین استاتیک هم جای خط را گارد می‌کند |
 | 2 | **مچ در timebase باز:** رولینگ 10 kS/s، فرمول CH1+CH2؛ اول 15 ms/div، بعد 200 ms/div، بعد 1 s/div | trace مچ در هر سه timebase کل پنجره را می‌پوشاند — دیگر «ته» نمی‌رود و دُم کوتاه نمی‌ماند |
 | 3 | **چیپ = پنل:** کیس 50Hz (Blackman، Window-matched)، Peak markers روشن | چیپ fundamental **50.000 Hz** می‌گوید (عدد پنل) و dB آن دامنهٔ واقعی تُن است — نه 48.8 و نه dB آشفته |
 | 4 | **Jacobsen هم:** Interpolation را روی Jacobsen بگذار | چیپ fundamental همچنان عدد پنل را می‌گوید (f0 درون‌یابی‌شده)؛ فقط دامنهٔ lobe-fit مختص WindowMatched است |

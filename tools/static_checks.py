@@ -8913,9 +8913,12 @@ def check_r272_measurement_trust_round():
 
     interp = read_text(os.path.join(core, "Fft", "PeakInterpolation.cs")).decode("utf-8-sig", errors="replace")
     for needle in ("out double fittedAmplitude",
-                   "fittedAmplitude = mRight / (0.5 * re.Length * lobeRight);"):
+                   "fittedAmplitude = mRight / (0.5 * re.Length * lobeRight);",
+                   "converged = 0.5 * (lo + hi);   // R272a"):
         if needle not in interp:
-            problems.append("PeakInterpolation.cs lost '%s' (the lobe-fit amplitude)" % needle)
+            problems.append("PeakInterpolation.cs lost '%s' (the lobe-fit amplitude / the bisection's post-loop product)" % needle)
+    if "converged = 0.5 * (lo + hi);   // R272a" in interp and interp.index("converged = 0.5 * (lo + hi);   // R272a") < interp.index("for (int it = 0; it < 60; it++)"):
+        problems.append("PeakInterpolation.cs: the bisection's product line sits BEFORE the loop (the R272a stale-seed bug is back — it must be computed AFTER the loop narrows lo/hi)")
 
     analyzer = read_text(os.path.join(core, "Fft", "SpectrumAnalyzer.cs")).decode("utf-8-sig", errors="replace")
     for needle in ("public double LobeFitAmplitude;",
