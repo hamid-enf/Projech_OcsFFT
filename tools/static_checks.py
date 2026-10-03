@@ -9318,6 +9318,103 @@ def check_r276_wire_swap_round():
     return problems
 
 
+def check_r277_fft_audit():
+    """R277 (his explicit prompt: a COMPLETE technical audit of the FFT/
+    Signal-Analysis implementation with NO prior assumptions and NO code
+    changes - 'the diagnosis first; the result goes to another model for
+    independent review'). The audit lives in docs/FFT_AUDIT_R277.md and
+    every quantitative claim is COMPUTED by tools/mirrors/mirror_r277_audit.py
+    (the numpy replication of the shipped laws). Its findings, pinned here:
+
+    (1) THE SCALING CHAIN IS EXACT - an on-bin tone reads its true
+        amplitude to 1e-12 under every window (the CG is the whole
+        correction), DC reads the mean, Parseval closes to 1e-12: no
+        double scaling, no missing scaling, no amplitude/power confusion
+        (his section-4 questions, answered with numbers).
+
+    (2) THE ENOB LAW IS CORRECT ON OWNED TRUTH - a 10-bit quantized sine
+        reads ENOB 9.96 through the Core (the existing console pin,
+        re-derived by the mirror). The 7-9 bit bench number is NOT an
+        FFT-math artifact.
+
+    (3) THE ENOBst BUG (the audit's one INCORRECT) - the QUALITY block's
+        sine-test line runs ThdPlusNAnalyze on the CLEANED COPY whose
+        fundamental's core was zeroed (the R269 'skirt' loop has no
+        +/-2 core exclusion), so the internal peak search crowns a
+        noise/harmonic bin: the SAME spectrum that reads 9.96 through
+        the preset row prints -2.59 through the app path. NOT FIXED THIS
+        ROUND (his no-code-change rule); pinned as the R278 queue head.
+
+    (4) THE GUARD-LEAKAGE CAP - at N=4096/Hann the SNR power ratio's
+        +/-guard leaves part of a half-bin-off tone's skirt in the noise
+        sum: the reading caps ~5 dB under the chain's true limit (54.3
+        vs 59.3 dB at 1.15 mV). His ENOB 8.75 is consistent BOTH with a
+        ~1.15 mV broadband noise (self-consistent with his own floors:
+        the implied Hann per-bin floor -88.5 dB = his observed -77..-87)
+        AND with a cleaner chain (~9.5-10 bit) capped by the guard. The
+        N-sweep (card row) decides. The window ceilings ARE his ladder:
+        Rect 2.30 (his 2.2) / Hamming 5.64 (his 5.6).
+
+    This check pins the audit document's structure (all 11 sections of
+    his prompt + the A-E deliverables), the no-code-change discipline
+    (BuildInfo stays R276, console expectation unchanged 2805/0), and
+    runs the mirror."""
+    problems = []
+    doc = os.path.join(ROOT, "docs", "FFT_AUDIT_R277.md")
+    if not os.path.exists(doc):
+        problems.append("docs/FFT_AUDIT_R277.md is missing (the round's deliverable: the "
+                        "complete FFT technical audit, no code changes)")
+        return problems
+    text = read_text(doc).decode("utf-8-sig", errors="replace")
+    for section in (
+        "## 1. How ENOB is computed",
+        "## 2. Metric-by-metric audit",
+        "## 3. Windowing",
+        "## 4. FFT scaling & normalization",
+        "## 5. Frequency estimation",
+        "## 6. What could take a 16-bit ADC",
+        "## 7. Are we measuring the ADC",
+        "## 8. The reference test design",
+        "## 9. Numerical sanity check",
+        "## 10. Standards & definitions",
+        "## 11. Deliverables",
+        "### A — Metric status",
+        "### B — Likely error sources",
+        "### C — What is missing",
+        "### D — Direct questions",
+        "### E — The verdict",
+    ):
+        if section not in text:
+            problems.append("FFT_AUDIT_R277.md lost the section '%s' (his prompt's own structure)" % section)
+    for pin in (
+        "ENOBst (sine-test)",
+        "qre[k] = 0; qim[k] = 0;",
+        "mirror_r277_audit.py",
+        "(2) Possibly real, but not yet proven",
+        "SnrPowerRatioDb",
+        "ThdPlusNAnalyze",
+    ):
+        if pin not in text:
+            problems.append("FFT_AUDIT_R277.md lost the pin '%s'" % pin)
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r277_audit.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r277_audit.py is missing (the audit's "
+                        "computed evidence - every [Mx] tag in the doc)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r277_audit must run clean (the audit's numbers are its "
+                            "output):\n" + run.stdout.strip())
+
+    # the no-code-change discipline: BuildInfo stays R276 (the audit ships no build)
+    bi = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig", errors="replace")
+    if 'public const string Id = "R276";' not in bi:
+        problems.append("BuildInfo.Id must stay R276 this round (the audit changed no source "
+                        "by his explicit instruction - no build, console expectation unchanged")
+    return problems
+
+
 def check_manual_history_guard():
     """R255-a: the MANUAL_TESTS history massacre. While replacing the current
     card, a card write sliced the file at the wrong anchor and silently
@@ -10517,6 +10614,7 @@ CHECKS.extend([
     ("R274 the from-scratch window audit (the flat-top sign + the DC pocket + the one-sided peak + the harmonic-bin law)", check_r274_window_audit_round),
     ("R275 the rolling-window round (the record window + the stale-edge guard + the mode-transition fresh slate + the trust checklist)", check_r275_rolling_window_round),
     ("R276 the wire-swap round (the reference-adaptation law + the fixed cadence + the flat-window silence)", check_r276_wire_swap_round),
+    ("R277 the FFT technical audit (the doc + the computed-evidence mirror + the no-code-change discipline)", check_r277_fft_audit),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),
