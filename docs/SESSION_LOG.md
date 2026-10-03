@@ -3765,6 +3765,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.473 — 2026-10-03 — R272d: the scenario-1 verdict — his four floors close the noise question
+
+**His results (four bench cases, all 10-bit nameplate):** 50 Hz DAC tone on CH1: floor −87.6 dB, SNR 34.3, ENOB 5.41, THD 0.010%, H2 −82.4 dB, H3 −90.8 dB, ENOBst −0.97 (sine-test). 1 kHz PWM on CH2: floor −80.2, SNR 79.4, **ENOB 12.90 — and the A13 CLEANER line FIRED** (he pasted it: «the samples are CLEANER than the 10-bit setting — it never reached this run»). 3.3 V DC: floor −79.4, ENOB 4.07, the not-a-sine caveat fired. Input GROUNDED: floor **−96.5**, SNR 28.4, ENOB 4.42. All three ENOBs reconstruct exactly from their SNRs by (SNR−1.76)/6.02 — the arithmetic is stable. He also pasted the stats panel twice (n=2506, n=2948) with MATH CH1+CH2 live.
+
+**THE NOISE VERDICT (scenario 1, closed):** grounded floor −96.5 vs tone-on floor −87.6 — the floor RISES 8.9 dB WITH the tone. The noise comes with the signal (the DAC staircase's images + the analog chain), not from the ADC and not from the software. The tone carries its own real H2 at −82 dB (it is not a pure sine). ENOB 5.41 is the honest ENOB of the SOURCE — which is why 16 bit changed nothing (the ADC is not the limiter). The instrument even resolves the rail noise: the 3.3 V input reads −79.4 (the board's own supply noise) vs −96.5 grounded. The grounded case's SNR 28.4 implies a small real tone ~28 dB over the noise — likely 50 Hz mains hum on a less-than-perfect ground; even that it sees. The console's ENOB law (every run-tests log) already exonerates the math on a known-clean input.
+
+**CH2's 12.90 (the A13 case, confirmed live):** the detector fired and he saw it — the 10-bit setting never reached that run's samples. Two causes remain, split by the NEW card row 12 (scenario 7): set 10-bit, Stop, Run, read CH2 — ~10 means it was the mid-run change (>10.5 after a fresh Run means the board flash predates the R264 resolution read-back law: reflash).
+
+**Observations logged for the stream-integrity thread:** CH1's Vpp histogram maxes at 3.678 against a typical 2.79 (±0.043) — an occasional +32% outlier, the same family as his 150 kS/s CH1 instability and the sometimes-lagging CH2. The stats rows also raise a math-Vpp question (the third row's [2.894..3.029] range) — asked him for the MATH row's own Vpp number alongside the scenario-2 numbers.
+
+**Still owed:** the scenario-2 triple (math=/mspread=/lock= at 2/20/200 ms/div + the 1 s/div screenshot), the 8-bit refusal text, the CH2-lag lock= value, the 150 kS/s CH1 frequency triple-read, scenario 7's verdict, and the MATH row's Vpp.
+
+**Shipped:** docs only (card row 10 verdict + row 12) · static 142/142 unchanged · no code, no console change.
+
+**Next session should**
+1. His scenario-2 numbers — then the math gap's final fix on evidence.
+2. Scenario 7's verdict — the 10-bit chain (mid-run change vs old flash).
+3. The Vpp-outlier / high-rate instability thread (the F9 + 100k pull-rate standing questions).
+
 ## Session 3.472 — 2026-10-03 — R272c: the scenario card (his ask) + the unexecutable-test catch
 
 **His ask:** the R272b reply's Persian was tangled («جمله‌بندیش درست نیست») — he wants a plain, numbered test scenario list he can run and report back, not prose. Delivered in the reply: six scenarios (the input-disconnect noise verdict, the math=/mspread=/lock= triple, the 8-bit refusal text, the CH2-lag lock= value, the CLEANER yes/no, the 1 s/div screenshot).
