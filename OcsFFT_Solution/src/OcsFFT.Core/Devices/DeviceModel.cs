@@ -171,6 +171,15 @@ namespace Enf.OcsFFT.Core.Devices
         /// real register). The backends validate; the frequency math itself
         /// is resolution-independent (stated, never faked).</summary>
         public int ResolutionBits;
+        /// <summary>R278 (his sample-time order): the ADC sampling time in
+        /// TENTHS of an ADC-clock cycle, one of the H7 ladder's eight rungs
+        /// (AdcSampleTimeTable.CyclesX10). 0 = the device default (the ENF
+        /// board's 8.5 cycles = 85 — the value the engine hardcoded since
+        /// P1, so an old flash and a fresh one agree bit-for-bit at the
+        /// default). Rides the SET payload's TagSampleTime (0x23); an old
+        /// flash SKIPS the unknown tag (the config law) and simply keeps
+        /// sampling at 8.5 — the device flags that honestly.</summary>
+        public int SampleTimeCyclesX10;
         /// <summary>null = free run.</summary>
         public TriggerRequest Trigger;
 

@@ -267,9 +267,14 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             }
             if (dev->port->engine_start(dev->port->ctx,
                                         dev->cfg.rate,
-                                        dev->cfg.resolution) != 0) {
+                                        dev->cfg.resolution,
+                                        dev->cfg.sample_time_x10) != 0) {
                 return ENF_ST_PARAM;   /* R264: the resolution is real silicon
-                                        * too — a non-native ask arms nothing */
+                                        * too — a non-native ask arms nothing.
+                                        * R278: so is the (rate, sampling,
+                                        * resolution) combination — a pace the
+                                        * chosen sampling window cannot keep
+                                        * arms nothing either. */
             }
         }
         dev->streaming = 1;

@@ -220,6 +220,14 @@ namespace Enf.OcsFFT.Transport
         private DeviceState _state = DeviceState.Disconnected;
         private AcquisitionRequest _request;
         private EnfAcqConfig _config;
+
+        /// <summary>R278 (his sample-time order): TRUE after a Configure
+        /// whose SET echo did NOT carry TagSampleTime — the flash predates
+        /// the control (it skipped the tag by its own forward-compatible
+        /// law) and the board samples at its hardcoded 8.5 cycles. The UI
+        /// reads this to say so honestly instead of pretending the rung
+        /// applied; a fresh flash echoes the tag and this stays false.</summary>
+        public bool SampleTimeNotEchoed { get; private set; }
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
         private int _datagramsReceived;       // EVERY arrival, any content (diagnostics)
@@ -470,6 +478,21 @@ namespace Enf.OcsFFT.Transport
                     "The ENF board's ADCs run the H7's native 8/10/12/14/16 bits — requested "
                     + bits.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".");
             }
+            // R278 (his sample-time order): 0 = the board default (8.5
+            // cycles); anything else must be a rung of the H7 ladder — an
+            // honest refusal beats a silent snap (the resolution's own
+            // law, applied to the sampling window).
+            int smpX10 = request.SampleTimeCyclesX10;
+            if (smpX10 == 0) smpX10 = 85;
+            if (smpX10 != 15 && smpX10 != 25 && smpX10 != 85 && smpX10 != 165
+                && smpX10 != 325 && smpX10 != 645 && smpX10 != 3875 && smpX10 != 8105)
+            {
+                throw new ArgumentException(
+                    "The ENF board's ADC sampling time runs the H7 ladder "
+                    + "(1.5/2.5/8.5/16.5/32.5/64.5/387.5/810.5 cycles) — requested "
+                    + (smpX10 / 10.0).ToString("0.0",
+                        System.Globalization.CultureInfo.InvariantCulture) + " cycles.");
+            }
             var config = new EnfAcqConfig
             {
                 ChannelsMask = mask,
@@ -477,7 +500,8 @@ namespace Enf.OcsFFT.Transport
                 RateHz = (uint)Math.Round(request.SampleRateHz),
                 Mode = 0,
                 Transfer = 0,
-                K = 1
+                K = 1,
+                SampleTimeX10 = smpX10
             };
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetAcqConfig,
                 config.BuildSetPayload(), _options.CommandTimeoutMs, 2);
@@ -494,6 +518,30 @@ namespace Enf.OcsFFT.Transport
                     "SET_ACQ_CONFIG echo mismatch (" +
                     (echoError ?? "values differ from the request") +
                     ") — a stale cached answer is suspected; re-Configure.");
+            }
+            // R278: the sample time's echo is OPTIONAL — an old flash
+            // skips the tag and keeps its 8.5-cycle hardcode (flagged,
+            // never fatal: a working board must keep working); a new
+            // flash echoes the rung and a REAL mismatch is fatal (the
+            // same stale-answer trap the other values close).
+            if (echoed.SampleTimeEchoed)
+            {
+                SampleTimeNotEchoed = false;
+                if (echoed.SampleTimeX10 != config.SampleTimeX10)
+                {
+                    throw new InvalidOperationException(
+                        "SET_ACQ_CONFIG echo mismatch (sample time " +
+                        (echoed.SampleTimeX10 / 10.0).ToString("0.0",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " c != the requested " +
+                        (config.SampleTimeX10 / 10.0).ToString("0.0",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " c) — a stale cached answer is suspected; re-Configure.");
+                }
+            }
+            else
+            {
+                SampleTimeNotEchoed = config.SampleTimeX10 != 85;
             }
             lock (_gate)
             {

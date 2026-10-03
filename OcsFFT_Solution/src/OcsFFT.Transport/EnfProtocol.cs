@@ -83,6 +83,15 @@ namespace Enf.OcsFFT.Transport
         public const byte TagMode = 0x13;
         public const byte TagTransfer = 0x14;
         public const byte TagDecimK = 0x15;
+        /// <summary>R278 (his sample-time order): the ADC sampling
+        /// time in TENTHS of an ADC-clock cycle (the H7 ladder
+        /// 15/25/85/165/325/645/3875/8105). 0x23 sits after the
+        /// firmware's own GAIN (0x22) — free on both sides; an old
+        /// flash SKIPS the unknown tag (enf_config.c's forward-
+        /// compatible law) and keeps its hardcoded 8.5 cycles, so
+        /// the app can always send it and detect the echo's absence
+        /// as "the flash predates the control".</summary>
+        public const byte TagSampleTime = 0x23;
 
         /// <summary>The stream-plane sync "ENFS" (45 4E 46 53).</summary>
         public static readonly byte[] StreamSync = { 0x45, 0x4E, 0x46, 0x53 };
@@ -229,6 +238,16 @@ namespace Enf.OcsFFT.Transport
         public static byte[] TlvU8(byte tag, byte v)
         {
             return Tlv(tag, new[] { v });
+        }
+
+        /// <summary>R278: a u16 TLV value, little-endian (the sampling
+        /// time's tenths-of-a-cycle rides it).</summary>
+        public static byte[] TlvU16(byte tag, ushort v)
+        {
+            return Tlv(tag, new[]
+            {
+                (byte)(v & 0xFF), (byte)((v >> 8) & 0xFF)
+            });
         }
 
         public static byte[] TlvU32(byte tag, uint v)
@@ -522,8 +541,16 @@ namespace Enf.OcsFFT.Transport
         public byte Mode = 0;              // 0 free-run
         public byte Transfer = 0;          // 0 RAW
         public ushort K = 1;               // aggregation window (RAW: 1)
+        /// <summary>R278: the ADC sampling time, tenths of a cycle.
+        /// Default 85 = 8.5 cycles — the value the engine hardcoded
+        /// since P1, so the default wire traffic is unchanged.
+        /// SampleTimeEchoed says whether the ECHO carried the tag
+        /// (a flash without the control never echoes it).</summary>
+        public int SampleTimeX10 = 85;
+        public bool SampleTimeEchoed;
 
-        /// <summary>The SET_ACQ_CONFIG payload (the five value TLVs).</summary>
+        /// <summary>The SET_ACQ_CONFIG payload (the six value
+        /// TLVs — the R278 TagSampleTime rides last).</summary>
         public byte[] BuildSetPayload()
         {
             List<byte[]> tlvs = new List<byte[]>
@@ -532,7 +559,12 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU8(EnfProtocol.TagResolution, (byte)ResolutionBits),
                 EnfProtocol.TlvU32(EnfProtocol.TagRate, RateHz),
                 EnfProtocol.TlvU8(EnfProtocol.TagMode, Mode),
-                EnfProtocol.TlvU8(EnfProtocol.TagTransfer, Transfer)
+                EnfProtocol.TlvU8(EnfProtocol.TagTransfer, Transfer),
+                // R278: always sent — an old flash skips the unknown
+                // tag by its own config law; a new one arms the SMPR
+                // register with it. u16 tenths-of-a-cycle, self-
+                // describing (no shared index table to drift).
+                EnfProtocol.TlvU16(EnfProtocol.TagSampleTime, (ushort)SampleTimeX10)
             };
             int total = 0;
             for (int i = 0; i < tlvs.Count; i++) total += tlvs[i].Length;
@@ -592,6 +624,16 @@ namespace Enf.OcsFFT.Transport
                 && v.Length >= 1) cfg.Transfer = v[0];
             if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagDecimK, out v)
                 && v.Length >= 2) cfg.K = (ushort)(v[0] | (v[1] << 8));
+            // R278: OPTIONAL — a flash that predates the control
+            // echoes no TagSampleTime (it skipped the tag); the
+            // caller reads SampleTimeEchoed to say so instead of
+            // failing a working board.
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagSampleTime, out v)
+                && v.Length >= 2)
+            {
+                cfg.SampleTimeX10 = v[0] | (v[1] << 8);
+                cfg.SampleTimeEchoed = true;
+            }
             parsed = cfg;
             return true;
         }

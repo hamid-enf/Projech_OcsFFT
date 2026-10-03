@@ -447,6 +447,15 @@ namespace Enf.OcsFFT.App.Views
         // would be a double[4] (four doubles!), not four double[] slots.
         private readonly double[][] _deepWindow = new double[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
         private bool _deepWindowFullRate;   // R173: false on the decimated full view (the search must not feed strided samples at the true rate)
+        // R278 (his Single verdict: «سینگل Time Division رو اعمال نمی‌کنه —
+        // مجبورم تیک اوورویو بذارم»): the FROZEN RECORD of the last
+        // triggered capture, kept whole (the deep window is the DRAWN
+        // slice and may shrink with the knob; the record never does) +
+        // each channel's trigger index in it. A stopped timebase turn
+        // re-renders the record at the new s/div (RedrawFrozenRecord) —
+        // the bench-scope law he asked for, no Overview dance.
+        private readonly double[][] _frozenRecord = new double[ChannelCatalog.AnalogInputCount][];
+        private readonly int[] _frozenPre = new int[ChannelCatalog.AnalogInputCount];
         private int _deepGeneration;   // guards async DeepMeasure results
 
         // R192 (batch 2, gaps A4+A5): the DMM face + the disk logger.
@@ -494,6 +503,7 @@ namespace Enf.OcsFFT.App.Views
         private double _cursorOffsetB;
         private int _cursorLastUserMove;
         private bool _slidingCursors;
+        private bool _cursorMouseDrag;   // R278: the slide suspends for the whole press
         private bool _verticalWasOn;
         private const int CursorDragHoldMs = 800;
 
@@ -547,6 +557,36 @@ namespace Enf.OcsFFT.App.Views
             BuildStatsPanel();   // R104: the gated statistics table
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             ScopeChart.CursorMoved += OnChartCursorMoved;
+            // R278 (his verdict: «کرسرهای A/B در ریل‌تایم با درگ ریست
+            // می‌شوند» — fine in Single, broken in rolling): the R47 slide
+            // pauses only 800 ms after the last MOVE, so a drag HELD
+            // still for longer than that had the slide YANK the cursor
+            // out from under the mouse — a fight between two laws, the
+            // user always loses. The slide is now suspended for the WHOLE
+            // press: mouse-down over the chart pauses it, mouse-up
+            // resumes it with the 800 ms grace (the release re-anchors
+            // the offsets from wherever the cursor came to rest).
+            ScopeChart.PreviewMouseLeftButtonDown += delegate
+            {
+                _cursorMouseDrag = true;
+            };
+            ScopeChart.PreviewMouseLeftButtonUp += delegate
+            {
+                if (_cursorMouseDrag)
+                {
+                    _cursorMouseDrag = false;
+                    _cursorLastUserMove = Environment.TickCount;   // the release grace
+                }
+            };
+            ScopeChart.MouseLeave += delegate
+            {
+                // a release outside the window must not wedge the pause
+                if (_cursorMouseDrag)
+                {
+                    _cursorMouseDrag = false;
+                    _cursorLastUserMove = Environment.TickCount;
+                }
+            };
 
             // Stage 7.0: timebase knob (1-2-5 ladder, coarse + Shift-fine)
             // replaces the s/div combo; the old default (index 7 = 200 µs)
@@ -1036,6 +1076,8 @@ namespace Enf.OcsFFT.App.Views
                     // is live with NO restart. Only SEGMENTED runs re-arm:
                     // their windows are fixed at collector construction, so
                     // a settled drag rebuilds the run.
+                    // (the R278 stopped branch is below — a frozen record
+                    // re-renders at the new s/div without the Overview)
                     if (_segmented)
                     {
                         _rearmTimer.Stop();
@@ -1064,6 +1106,15 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                 }
+            }
+            else
+            {
+                // R278 (his Single verdict): a STOPPED scope with a frozen
+                // record re-renders it at the new s/div — the knob is the
+                // zoom, no Overview dance. A running scope keeps the live
+                // laws above; a scope with no record (nothing captured yet)
+                // does nothing, honestly.
+                RedrawFrozenRecord();
             }
         }
 
@@ -1624,6 +1675,63 @@ namespace Enf.OcsFFT.App.Views
                 + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
                 + " dB (6.02N+1.76). The FFT panel's ADC line and the THD+N preset's ENOB follow it; the frequency math itself is resolution-independent (stated, not faked)."
                 + " The FULL chain: the next run's SET_ACQ_CONFIG carries it (TagResolution) and the board's ADCs run it on the real register — with this repo's firmware the engine READS THE RESOLUTION REGISTER BACK after writing it and refuses to start if it did not take (a running stream is the proof, never a label; 88/88 host tests). Reflash the board with this repo's firmware — an older engine accepts the config but silently samples at 16 bit.";
+        }
+
+        /// <summary>R278: the ADC sampling time — the H7 ladder's rung the
+        /// SMP combo holds, in tenths of a cycle. Index 2 = 8.5 cycles =
+        /// the P1 hardcode, so a fresh app and an old flash agree at the
+        /// default.</summary>
+        private int AdcSampleTimeX10()
+        {
+            int index = AdcSampleTimeCombo == null ? 2 : AdcSampleTimeCombo.SelectedIndex;
+            if (index < 0 || index >= AdcSampleTimeTable.CyclesX10.Length) index = 2;
+            return AdcSampleTimeTable.CyclesX10[index];
+        }
+
+        /// <summary>R278 (his sample-time order — the smart coupling): one
+        /// line that says what the STATE can and cannot do — the silicon
+        /// rate ceiling (36 MHz/(smp + N/2 + 0.5), AN5354), the aperture
+        /// filter's honest bandwidth (the sampling window averages the
+        /// input: -3 dB at 0.44/T, first null at 1/T), and the settling
+        /// bound (AN2834 §3.2.7: t_S >= (R_AIN + R_ADC)·C_ADC·ln(2^(N+1)),
+        /// the no-reservoir worst case with the datasheet's C_ADC = 4 pF
+        /// and the measured R_ADC ≈ 2 kΩ — typical, honestly labelled).
+        /// When the dial violates the ceiling the line says so BEFORE Run
+        /// refuses.</summary>
+        private void UpdateSampleTimeHint()
+        {
+            if (AdcSampleTimeCombo == null || DisplayHint == null) return;   // during InitializeComponent
+            int x10 = AdcSampleTimeX10();
+            int bits = AdcResolutionBits();
+            double ceiling = AdcSampleTimeTable.MaxRateHz(x10, bits);
+            double boardCeiling = Math.Min(2000000.0, ceiling);
+            double fs = SelectedSampleRate();
+            double rMax = AdcSampleTimeTable.MaxSourceImpedanceOhms(x10, bits);
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(320);
+            sb.Append("ADC sampling time ").Append(AdcSampleTimeTable.Label(x10))
+              .Append(" at ").Append(bits.ToString(CultureInfo.InvariantCulture)).Append(" bit — max rate ")
+              .Append(FormatRate(boardCeiling)).Append("S/s");
+            if (ceiling > 2000000.0)
+            {
+                sb.Append(" (the board's 2.0 MS/s window caps it)");
+            }
+            sb.Append(" · aperture −3 dB ").Append(FormatRate(AdcSampleTimeTable.ApertureMinus3DbHz(x10)))
+              .Append("Hz, first null ").Append(FormatRate(AdcSampleTimeTable.ApertureNullHz(x10)))
+              .Append("Hz · settles ").Append(bits.ToString(CultureInfo.InvariantCulture))
+              .Append(" bit from ≤ ").Append(FormatRate(rMax)).Append("Ω source (typ: R_ADC 2 kΩ + C_ADC 4 pF, no external charge cap)");
+            if (fs > ceiling)
+            {
+                sb.Append("  ⚠ THE DIAL (").Append(FormatRate(fs))
+                  .Append("S/s) EXCEEDS THIS WINDOW'S CEILING — Run will refuse. Shorten SMP or the rate.");
+            }
+            DisplayHint.Text = sb.ToString();
+        }
+
+        private void OnAdcSampleTimeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (AdcSampleTimeCombo == null || DisplayHint == null) return;   // during InitializeComponent
+            UpdateSampleTimeHint();
+            ConfigChanged();   // the next Run's SET carries the rung (TagSampleTime)
         }
 
         /// <summary>R262 (the FPS ask): the capture-overview strip's toggle —
@@ -2580,6 +2688,10 @@ namespace Enf.OcsFFT.App.Views
 
                 _deepWindow[ch] = window;   // stage 4.6: raw window for DeepMeasure
                 _deepWindowFullRate = true;   // R173: the triggered window is full-rate
+                _frozenRecord[ch] = window;   // R278: the whole record outlives the drawn slice
+                _frozenPre[ch] = result.Triggered
+                    ? Math.Max(0, Math.Min(result.TriggerIndexInWindow, window.Length - 1))
+                    : 0;
 
                 // R257 (the live tap, triggered side): the captured windows
                 // feed the hub RAW — the trigger path bypasses the channel
@@ -2686,6 +2798,145 @@ namespace Enf.OcsFFT.App.Views
             if (display == 0) DrawMath();        // R104: the math channel rides the same grid
             if (display == 0) DrawMask();        // R123 (E3.1 UI): the pass/fail mask rides the same grid
             if (_zoomOn) DrawZoom();   // R261: the zoom panel follows triggered captures too (was rolling-only)
+        }
+
+        /// <summary>R278 (his Single verdict: the s/div knob must move a
+        /// FROZEN record — «مجبورم تیک اوورویو بذارم و بعد سینگل بزنم و
+        /// بعد دوباره روی اوورویو بزنم» was the Overview dance doing this
+        /// by hand). TRIGGERED record: the captured samples are re-drawn
+        /// at the new window law, the TRIGGER kept at its fractional
+        /// position (a bench scope keeps the trigger where the pre/post
+        /// knob put it); a window wider than the record draws the whole
+        /// record on an honest partial axis; a narrower window slices
+        /// around the trigger. ROLLING freeze: the deep ring is the
+        /// record — the newest window re-renders at the new s/div,
+        /// newest sample at the right edge, always (no drift: the anchor
+        /// is the record's own newest sample, never the previous
+        /// render). The measurement PANEL is deliberately NOT re-fed:
+        /// the record stats describe the CAPTURE (bench semantics — a
+        /// display zoom does not re-measure); the cursor readout follows
+        /// the drawn grid for free.</summary>
+        private void RedrawFrozenRecord()
+        {
+            if (_running || DisplayMode != 0 || _activeSampleRate <= 0) return;
+            long window = WindowSamples(_activeSampleRate);
+            if (window < 2) return;
+
+            if (_triggerMode)
+            {
+                // the triggered single's record: slice around the trigger
+                double t0 = 0.0;
+                long drawn = 0;
+                bool any = false;
+                for (int ch = 0; ch < _frozenRecord.Length; ch++)
+                {
+                    double[] record = _frozenRecord[ch];
+                    if (record == null || record.Length < 2) continue;
+                    int pre = _frozenPre[ch];
+                    int start, preOut;
+                    if (window >= record.Length)
+                    {
+                        // the whole record; its own pre stands
+                        start = 0;
+                        preOut = pre;
+                    }
+                    else
+                    {
+                        // keep the trigger at the same FRACTION of the window
+                        double frac = (double)pre / (record.Length - 1);
+                        preOut = (int)Math.Round(frac * (window - 1));
+                        start = pre - preOut;
+                        if (start < 0)
+                        {
+                            preOut += start;   // the trigger sits left of center: clamp
+                            start = 0;
+                        }
+                        if (start + window > record.Length)
+                        {
+                            int shift = (int)(start + window - record.Length);
+                            start -= shift;
+                            preOut += shift;
+                        }
+                        if (preOut < 0) preOut = 0;
+                    }
+                    int len = (int)Math.Min(window, record.Length - start);
+                    if (len < 2) continue;
+                    // a fresh array per channel per redraw: a knob turn is
+                    // user-paced (no per-tick allocation law to honour) and
+                    // every channel's deep window must own its samples
+                    var slice = new double[len];
+                    Array.Copy(record, start, slice, 0, len);
+                    bool showCh = _chanVisible == null || _chanVisible[ch];
+                    if (showCh)
+                    {
+                        ScopeChart.SetLineData(ch, Transform(ch, slice),
+                            _activeSampleRate,
+                            -preOut / _activeSampleRate + XPosSeconds(ch),
+                            _profile.ScopeMaxPointsPerRender);
+                    }
+                    _deepWindow[ch] = slice;   // the consumers ride the DRAWN window
+                    _deepWindowFullRate = true;
+                    if (!any)
+                    {
+                        t0 = -preOut / _activeSampleRate;
+                        drawn = len;
+                        any = true;
+                    }
+                }
+                if (!any) return;
+                // the 10-division axis: a record shorter than the window
+                // draws on a partial axis (the right side honestly empty)
+                ScopeChart.SetXRange(t0, t0 + window / _activeSampleRate);
+                _lastWindowT0 = t0;   // stage 4.9: export/DeepMeasure origin follows
+                _lastWindowSpanSeconds = drawn / Math.Max(1e-9, _activeSampleRate);
+                DrawReference();
+                DrawMath();
+                UpdateCursorReadout();
+                ConfigHint.Text = "Frozen record redrawn at "
+                    + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div — "
+                    + drawn.ToString("N0", CultureInfo.InvariantCulture) + " of "
+                    + window.ToString("N0", CultureInfo.InvariantCulture) + " samples";
+                return;
+            }
+
+            // the rolling freeze: the deep ring is the record
+            int ch0 = FirstEnabledChannel();
+            if (ch0 < 0) return;
+            var ring = _deepBuffer != null ? _deepBuffer[ch0] : null;
+            if (ring == null || ring.Count < 2) return;
+            long take = Math.Min(window, ring.Count);
+            if (take < 2) return;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                var chRing = _deepBuffer[ch];
+                if (chRing == null || chRing.Count < 2) continue;
+                int n = (int)Math.Min(take, chRing.Count);
+                var tail = new double[n];
+                int got = chRing.CopyTail(tail);
+                bool showCh = _chanVisible == null || _chanVisible[ch];
+                if (showCh && got >= 2)
+                {
+                    ScopeChart.SetLineData(ch, Transform(ch, tail),
+                        _activeSampleRate,
+                        -(got - 1) / _activeSampleRate + XPosSeconds(ch),
+                        _profile.ScopeMaxPointsPerRender);
+                }
+                if (got >= 2)
+                {
+                    _deepWindow[ch] = tail;   // a fresh array per channel (see the triggered branch)
+                }
+            }
+            ScopeChart.SetXRange(-window / _activeSampleRate, 1.0 / _activeSampleRate);
+            _lastWindowT0 = -(take - 1) / _activeSampleRate;
+            _lastWindowSpanSeconds = take / Math.Max(1e-9, _activeSampleRate);
+            _cursorOffsetsValid = false;   // the local-time axis re-anchors the cursors
+            DrawReference();
+            DrawMath();
+            UpdateCursorReadout();
+            ConfigHint.Text = "Frozen rolling record redrawn at "
+                + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div — "
+                + take.ToString("N0", CultureInfo.InvariantCulture) + " samples";
         }
 
         // ------------------------------------------------------------------
@@ -3559,6 +3810,36 @@ namespace Enf.OcsFFT.App.Views
                     + FormatRate(fs) + "S/s. Turn the DECADE stair down and Run.";
                 return false;
             }
+            else if (fs > AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()))
+            {
+                // R278 (his sample-time order — the smart rate coupling):
+                // a pace the chosen sampling window cannot keep would ask
+                // the ADC for a conversion while the previous one still
+                // runs; the engine refuses to arm (the port's own ceiling
+                // law) — this refusal names the numbers and the fix BEFORE
+                // the board is touched.
+                int smpX10 = AdcSampleTimeX10();
+                int bits = AdcResolutionBits();
+                double ceiling = AdcSampleTimeTable.MaxRateHz(smpX10, bits);
+                int fits = 0;
+                for (int r = 0; r < AdcSampleTimeTable.CyclesX10.Length; r++)
+                {
+                    if (AdcSampleTimeTable.MaxRateHz(AdcSampleTimeTable.CyclesX10[r], bits) >= fs)
+                    {
+                        fits = AdcSampleTimeTable.CyclesX10[r];
+                        break;
+                    }
+                }
+                error = "Sample-time coupling: the dial is at " + FormatRate(fs)
+                    + "S/s but the " + AdcSampleTimeTable.Label(smpX10)
+                    + " sampling window tops out at " + FormatRate(ceiling)
+                    + "S/s at " + bits.ToString(CultureInfo.InvariantCulture)
+                    + " bit (the 36 MHz kernel's own law: t_conv = t_sample + N/2 + 0.5). "
+                    + (fits > 0
+                        ? "Set SMP to " + AdcSampleTimeTable.Label(fits) + " or shorter, or turn the rate down."
+                        : "Turn the rate down — no rung of the ladder paces this rate at this resolution.");
+                return false;
+            }
 
             // R253-c (the real-data law, ENF's decision 2026-10-01): the
             // scope is a REAL-DATA instrument. Every enabled channel is
@@ -3709,7 +3990,8 @@ namespace Enf.OcsFFT.App.Views
                             var request = new AcquisitionRequest
                             {
                                 SampleRateHz = fs,
-                                ResolutionBits = AdcResolutionBits()   // R264: the full chain — the SET's TagResolution -> the real ADC register
+                                ResolutionBits = AdcResolutionBits(),   // R264: the full chain — the SET's TagResolution -> the real ADC register
+                                SampleTimeCyclesX10 = AdcSampleTimeX10()   // R278: TagSampleTime -> the real SMPR register (an old flash skips it)
                             };
                             foreach (DeviceChannel boardChannel in boardChannels)
                             {
@@ -3728,6 +4010,16 @@ namespace Enf.OcsFFT.App.Views
                             else
                             {
                                 board.Configure(request);
+                                if (board.SampleTimeNotEchoed)
+                                {
+                                    // R278: the flash predates the control — it
+                                    // SKIPPED the tag and samples at its
+                                    // hardcoded 8.5 cycles. Say so; the run is
+                                    // otherwise honest.
+                                    ConfigHint.Text = "SMP " + AdcSampleTimeTable.Label(AdcSampleTimeX10())
+                                        + " NOT applied — the board's flash predates the sample-time control "
+                                        + "(it samples at its fixed 8.5 c). Reflash with this repo's firmware to arm the ladder.";
+                                }
                                 board.Start();
                                 _runDevice = board;
                                 // One tap per mapped channel: scope channel
@@ -4159,6 +4451,7 @@ namespace Enf.OcsFFT.App.Views
             _rateHz = Math.Pow(10.0, RateDecadeSlider.Value) * RateMantissaSlider.Value;
             RateReadout.Text = FormatRate(_rateHz) + "S/s";
             ConfigChanged();   // the old combo's SelectionChanged duty, inherited
+            UpdateSampleTimeHint();   // R278: the coupling line follows the dial (a violation names itself here)
         }
 
         /// <summary>Set the dial from code (autoset / session restore):
@@ -4293,8 +4586,31 @@ namespace Enf.OcsFFT.App.Views
                         // count per call). The sub-slice tail waits in the
                         // ring (at most one slice of latency) exactly as
                         // before.
+                        // R278 (his math-in-rolling report, the measured
+                        // root): the slice floor was the BUDGET's own
+                        // MinPointsPerTick = 1000 — at 10 kS/s that is
+                        // 100 ms of signal per slice while a tick only
+                        // delivers ~167 samples. The math channel rides
+                        // the LEAST-fed operand's edge and the lockstep
+                        // ledger allows a one-slice spread, so the math
+                        // trace stood 1-2 slices = his measured 100-200 ms
+                        // behind the channels, frozen for whole slices at
+                        // a time. The slice now tracks the ARRIVAL (rate x
+                        // tick, floor 64, ceiling SlicePointsPerPull and
+                        // the tick's own budget): at 10 kS/s it is 167
+                        // samples = 16.7 ms, and the structural lag drops
+                        // to <= ~2 slices = ~33 ms — under half a division
+                        // at any timebase he can read. The zero-alloc law
+                        // is untouched (the slice stays a per-run constant;
+                        // the envelope's whole-array contract holds at any
+                        // constant length), the ledger gets finer for free,
+                        // and high rates are bit-identical (the arrival
+                        // clamp never bites above ~61 kS/s at a 16 ms
+                        // tick).
                         int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull,
-                            _pointsPerTick);
+                            Math.Max(64,
+                                (int)Math.Ceiling(_activeSampleRate * TickIntervalMs / 1000.0)));
+                        if (sliceLen > _pointsPerTick) sliceLen = _pointsPerTick;
                         _drainSliceLen = sliceLen;
                         if (_drainSlice == null || _drainSlice.Length != _sources.Length)
                         {
@@ -5157,6 +5473,7 @@ namespace Enf.OcsFFT.App.Views
             DrawMath();
 
             _deepWindow[0] = view;   // stage 4.6/4.7: DeepMeasure analyses the shown window
+            _frozenRecord[0] = null;   // R278: a file view retires the single's record
             _deepWindowFullRate = true;   // R173
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
@@ -5545,6 +5862,7 @@ namespace Enf.OcsFFT.App.Views
 
             _deepWindow[0] = view;
             _deepWindowFullRate = aligned;   // R173: the decimated full view is NOT searchable
+            _frozenRecord[0] = null;   // R278: a file view retires the single's record
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
@@ -5605,6 +5923,7 @@ namespace Enf.OcsFFT.App.Views
 
             _deepWindow[0] = view;
             _deepWindowFullRate = true;   // R173
+            _frozenRecord[0] = null;   // R278: a file view retires the single's record
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
@@ -6208,6 +6527,7 @@ namespace Enf.OcsFFT.App.Views
             }
             for (int i = 0; i < _deepBuffer.Length; i++) _deepBuffer[i].Clear();
             for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
+            for (int i = 0; i < _frozenRecord.Length; i++) _frozenRecord[i] = null;   // R278
             _deepWindowFullRate = false;   // R173
             _persistenceMap = null;
             ScopeHeatmap.ClearAll();
@@ -8131,6 +8451,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_running || _triggerMode) return;
             if (CursorsVerticalCheck == null || CursorsVerticalCheck.IsChecked != true) return;
+            if (_cursorMouseDrag) return;   // R278: a HELD drag owns the cursor — no fight, no reset
             if (Environment.TickCount - _cursorLastUserMove < CursorDragHoldMs) return;
 
             for (int ch = 0; ch < _enable.Length; ch++)

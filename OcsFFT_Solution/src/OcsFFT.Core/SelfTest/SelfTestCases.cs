@@ -1895,8 +1895,17 @@ namespace Enf.OcsFFT.Core
                 {
                     if (censusFail != null) break;
                     double censusRate = censusRates[censusRi];
+                    // R278: the slice tracks the ARRIVAL (rate x tick,
+                    // floor 64), never the budget's own MinPointsPerTick
+                    // floor — the app window's own law (the 100-200 ms
+                    // math lag at 10 kS/s was the 1000-sample budget
+                    // slice); the census models the same expression.
                     int censusSliceLen = Math.Min(StreamDrain.SlicePointsPerPull,
-                        StreamDrain.PointsPerTick(censusRate, 8.0));
+                        Math.Max(64, (int)Math.Ceiling(censusRate * 8.0 / 1000.0)));
+                    if (censusSliceLen > StreamDrain.PointsPerTick(censusRate, 8.0))
+                    {
+                        censusSliceLen = StreamDrain.PointsPerTick(censusRate, 8.0);
+                    }
                     int censusStride = (int)Math.Ceiling(2.0 * censusRate * censusWindow / censusBudget);
                     if (censusStride < 2) censusStride = 2;
                     int censusPairsPerSlice = 2 * ((censusSliceLen + censusStride - 1) / censusStride);
@@ -31482,6 +31491,110 @@ steps:
                 "A1=" + hm.FundamentalAmplitude.ToString("0.0000", CultureInfo.InvariantCulture)
                 + " H5=" + hm.HarmonicAmplitudes[3].ToString("0.0000", CultureInfo.InvariantCulture)
                 + " THD=" + hm.ThdPercent.ToString("0.00", CultureInfo.InvariantCulture) + "%");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // R278 (his sample-time order): the H7 sampling-time ladder's silicon
+    // laws as one table — every number published and sourced (AN2834
+    // Table 2 for the ladder, AN5354 for the conversion cycles t_conv =
+    // t_sample + N/2 + 0.5, the 36 MHz kernel from the port's own clock
+    // tree, the aperture sinc from first principles, AN2834 §3.2.7 for
+    // the settling law with the datasheet's C_ADC = 4 pF and the measured
+    // R_ADC ≈ 2 kΩ). The UI hint, the run refusal and the wire protocol
+    // all read THIS table — one law, three consumers.
+    // ------------------------------------------------------------------
+    internal static class AdcSampleTimeTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Devices/ADC sampling-time table (R278)");
+
+            // (a) the ladder is AN2834 Table 2's STM32H7 column, verbatim
+            int[] want = { 15, 25, 85, 165, 325, 645, 3875, 8105 };
+            bool ladderOk = AdcSampleTimeTable.CyclesX10.Length == want.Length;
+            if (ladderOk)
+            {
+                for (int i = 0; i < want.Length; i++)
+                {
+                    ladderOk = ladderOk && AdcSampleTimeTable.CyclesX10[i] == want[i];
+                }
+            }
+            SelfTest.Check(ladderOk,
+                "the ladder: the eight published rungs in tenths of a cycle (AN2834 Table 2, the STM32H7 column)");
+            SelfTest.Check(AdcSampleTimeTable.IsLegal(85) && AdcSampleTimeTable.IsLegal(8105)
+                && !AdcSampleTimeTable.IsLegal(86) && !AdcSampleTimeTable.IsLegal(0)
+                && !AdcSampleTimeTable.IsLegal(-85),
+                "the legality law: only the eight rungs, nothing else (the honest-refusal law the resolution follows)");
+
+            // (b) the conversion cycles (AN5354: N/2 + 0.5)
+            SelfTest.Check(AdcSampleTimeTable.ConversionCycles(8) == 4.5
+                && AdcSampleTimeTable.ConversionCycles(12) == 6.5
+                && AdcSampleTimeTable.ConversionCycles(16) == 8.5,
+                "the conversion law: 4.5/6.5/8.5 cycles at 8/12/16 bit (t_conv = t_sample + N/2 + 0.5)");
+            bool convThrow = false;
+            try { AdcSampleTimeTable.ConversionCycles(6); }
+            catch (ArgumentOutOfRangeException) { convThrow = true; }
+            SelfTest.Check(convThrow,
+                "the conversion law refuses a non-native resolution (6 bit)");
+
+            // (c) the silicon rate ceiling: kernel/(smp + conv)
+            SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(85, 16) - 36000000.0 / 17.0) < 0.01,
+                "the ceiling at the P1 default: 8.5 c + 16 bit = 2 117 647 S/s (36 MHz / 17 cycles — the number the 2.0 M cap always sat under)");
+            SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(8105, 16) - 360000000.0 / 8190.0) < 0.01,
+                "the ceiling at the longest rung: 810.5 c + 16 bit = 43 956 S/s (the coupling the firmware enforces)");
+            SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(8105, 8) - 360000000.0 / 8150.0) < 0.01,
+                "the shorter SAR pass buys headroom: 810.5 c + 8 bit = 44 172 S/s");
+            bool ceilingMonotone = true;
+            for (int r = 1; r < AdcSampleTimeTable.CyclesX10.Length; r++)
+            {
+                ceilingMonotone = ceilingMonotone
+                    && AdcSampleTimeTable.MaxRateHz(AdcSampleTimeTable.CyclesX10[r], 16)
+                       < AdcSampleTimeTable.MaxRateHz(AdcSampleTimeTable.CyclesX10[r - 1], 16);
+            }
+            for (int bits = 10; bits <= 16; bits += 2)
+            {
+                // start at 10: bits - 2 must stay a native rung (6 bit throws)
+                ceilingMonotone = ceilingMonotone
+                    && AdcSampleTimeTable.MaxRateHz(165, bits) < AdcSampleTimeTable.MaxRateHz(165, bits - 2);
+            }
+            SelfTest.Check(ceilingMonotone,
+                "the ceiling is monotone: longer windows pace slower, higher resolutions pace slower — at every rung");
+
+            // (d) the aperture filter (physics): T = smp/kernel, the sinc's
+            // -3 dB at 0.4425/T, first null at 1/T
+            SelfTest.Check(Math.Abs(AdcSampleTimeTable.ApertureSeconds(85) - 8.5 / 36.0e6) < 1e-15
+                && Math.Abs(AdcSampleTimeTable.ApertureSeconds(8105) - 810.5 / 36.0e6) < 1e-15,
+                "the aperture: 8.5 c = 236 ns, 810.5 c = 22.51 µs at the 36 MHz kernel");
+            SelfTest.Check(Math.Abs(AdcSampleTimeTable.ApertureMinus3DbHz(85) - 0.4425 * 36.0e6 / 8.5) < 1.0
+                && Math.Abs(AdcSampleTimeTable.ApertureNullHz(8105) - 36.0e6 / 810.5) < 0.1,
+                "the aperture bandwidth: 8.5 c −3 dB at 1.87 MHz; 810.5 c null at 44.4 kHz (the honest limit the hint names)");
+
+            // (e) the settling law (AN2834 §3.2.7, no external charge cap):
+            // R_max = T/(C·ln(2^(N+1))) − R_ADC
+            SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxSourceImpedanceOhms(85, 16) - 3010.0) < 5.0,
+                "the settling bound at the P1 default: 8.5 c settles 16 bit from ≤ ~3.0 kΩ (his DAC-noise suspicion's own number)");
+            SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxSourceImpedanceOhms(8105, 16) - 475657.0) < 100.0,
+                "the settling bound at the longest rung: 810.5 c settles 16 bit from ≤ ~476 kΩ — the high-impedance experiment's rung");
+            SelfTest.Check(AdcSampleTimeTable.MaxSourceImpedanceOhms(15, 16) == 0.0
+                && AdcSampleTimeTable.MaxSourceImpedanceOhms(25, 16) == 0.0,
+                "the honest zero: 1.5/2.5 c cannot settle 16 bit even from 0 Ω (the switch's own 94 ns floor exceeds the window)");
+            bool settleMonotone = true;
+            for (int r = 1; r < AdcSampleTimeTable.CyclesX10.Length; r++)
+            {
+                settleMonotone = settleMonotone
+                    && AdcSampleTimeTable.MaxSourceImpedanceOhms(AdcSampleTimeTable.CyclesX10[r], 16)
+                       > AdcSampleTimeTable.MaxSourceImpedanceOhms(AdcSampleTimeTable.CyclesX10[r - 1], 16);
+            }
+            SelfTest.Check(settleMonotone,
+                "the settling bound is monotone in the rung: longer window, higher source impedance, at every step");
+
+            // (f) the label law (one form everywhere: the UI, the refusals,
+            // the card rows)
+            SelfTest.Check(AdcSampleTimeTable.Label(85) == "8.5 c"
+                && AdcSampleTimeTable.Label(8105) == "810.5 c"
+                && AdcSampleTimeTable.Label(3875) == "387.5 c",
+                "the label law: 8.5 c / 387.5 c / 810.5 c — the one spelling every readout prints");
         }
     }
 

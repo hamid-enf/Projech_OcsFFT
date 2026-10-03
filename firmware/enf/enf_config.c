@@ -102,6 +102,7 @@ void ENF_ConfigDefaults(ENF_Config *cfg)
     cfg->vref_uv = 3300000u;
     cfg->gain_num = 1;
     cfg->gain_den = 1;
+    cfg->sample_time_x10 = 85u;   /* R278: 8.5 cycles - the P1 hardcode */
 }
 
 /* ---- the timer ladder (R243 ruling: 3.6 MHz is NOT representable from
@@ -162,7 +163,7 @@ uint8_t ENF_ConfigApply(ENF_Config *cfg, const uint8_t *payload, uint16_t len)
             { ENF_TAG_RECORD, 4 }, { ENF_TAG_PRE_TRIG, 4 },
             { ENF_TAG_POST_TRIG, 4 }, { ENF_TAG_TRIG_LEVEL, 2 },
             { ENF_TAG_TRIG_SLOPE, 1 }, { ENF_TAG_VREF_UV, 4 },
-            { ENF_TAG_GAIN, 8 },
+            { ENF_TAG_GAIN, 8 }, { ENF_TAG_SAMPLE_TIME, 2 },
         };
         uint32_t w;
         for (w = 0; w < sizeof(want) / sizeof(want[0]); w++) {
@@ -253,6 +254,21 @@ uint8_t ENF_ConfigApply(ENF_Config *cfg, const uint8_t *payload, uint16_t len)
                 return ENF_ST_PARAM;
             }
             break;
+        case ENF_TAG_SAMPLE_TIME: {
+            /* R278: the H7's own eight rungs (AN2834 Table 2) - anything
+             * else is refused, never silently snapped (the honest-refusal
+             * law the resolution already follows). */
+            uint16_t x10 = rd_u16(e[i].val);
+            switch (x10) {
+            case 15u: case 25u: case 85u: case 165u: case 325u:
+            case 645u: case 3875u: case 8105u:
+                c.sample_time_x10 = x10;
+                break;
+            default:
+                return ENF_ST_PARAM;
+            }
+            break;
+        }
         default:
             break;                              /* unknown tag: skipped */
         }
@@ -363,6 +379,14 @@ uint16_t ENF_ConfigEcho(const ENF_Config *cfg, uint8_t *out, uint16_t cap)
     wr_u32(v, (uint32_t)cfg->gain_num);
     wr_u32(v + 4, (uint32_t)cfg->gain_den);
     w = ENF_Tlv(out + o, cap - o, ENF_TAG_GAIN, v, 8);
+    if (!w) {
+        return 0;
+    }
+    o = (uint16_t)(o + w);
+    /* R278: the sampling time echoes LAST (tags ascending, after GAIN).
+     * Its absence is the flash-version tell the C# side reads. */
+    wr_u16(v, cfg->sample_time_x10);
+    w = ENF_Tlv(out + o, cap - o, ENF_TAG_SAMPLE_TIME, v, 2);
     if (!w) {
         return 0;
     }

@@ -128,6 +128,7 @@ static void reset_stubs(void)
         stub_adc_startdma_by[i] = 0;
         stub_adc_chan_by[i] = 0;
         stub_adc_dma_len_by[i] = 0;
+        stub_adc_smpr_by[i] = 0;
         memset(&stub_adc_init_by[i], 0, sizeof(stub_adc_init_by[i]));
       } }
     stub_dma1_stream1.NDTR = 0;
@@ -398,11 +399,11 @@ int main(void)
     {
         uint32_t lost = 99u;
         check("engine: the rate window — 3 kHz is below the 16-bit ARR floor",
-              port->engine_start(NULL, 3000u, 16u) == -1);
+              port->engine_start(NULL, 3000u, 16u, 85u) == -1);
         check("engine: 2.5 MS/s is above the 36 MHz kernel ceiling",
-              port->engine_start(NULL, 2500000u, 16u) == -1);
+              port->engine_start(NULL, 2500000u, 16u, 85u) == -1);
         check("engine: 200 kHz arms ALL THREE engines",
-              port->engine_start(NULL, 200000u, 16u) == 0);
+              port->engine_start(NULL, 200000u, 16u, 85u) == 0);
         check("engine: one ARR per pacing timer (240 MHz/rate = 1199, PSC 0)",
               stub_tim6.ARR == 1199u && stub_tim8.ARR == 1199u &&
               stub_tim3.ARR == 1199u &&
@@ -492,9 +493,9 @@ int main(void)
          * the 16-bit container (mid-scale -> 0 at EVERY resolution; the
          * volts law never moves). */
         check("engine: a NON-native resolution (6 bit) arms nothing",
-              port->engine_start(NULL, 200000u, 6u) == -1);
+              port->engine_start(NULL, 200000u, 6u, 85u) == -1);
         check("engine: 12 bit arms all three engines",
-              port->engine_start(NULL, 200000u, 12u) == 0);
+              port->engine_start(NULL, 200000u, 12u, 85u) == 0);
         check("engine: the ADC resolution register follows the ask (12B)",
               stub_adc_init_by[0].Resolution == ADC_RESOLUTION_12B);
         stub_adc_ring[0][2] = 0x0800u;    /* the 12-bit mid-scale code */
@@ -511,18 +512,48 @@ int main(void)
          * (the stub hook flips the field after the HAL write) arms
          * NOTHING; a clean re-arm still runs. */
         check("engine: a 10-bit arm reads back 10B on all three ADC CFGRs",
-              port->engine_start(NULL, 200000u, 10u) == 0 &&
+              port->engine_start(NULL, 200000u, 10u, 85u) == 0 &&
               (stub_adc1.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_10B &&
               (stub_adc2.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_10B &&
               (stub_adc3.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_10B);
         stub_adc_res_corrupt = 1;
         check("engine: a corrupted register write REFUSES to arm (readback)",
-              port->engine_start(NULL, 200000u, 12u) == -1);
+              port->engine_start(NULL, 200000u, 12u, 85u) == -1);
         stub_adc_res_corrupt = 0;
         check("engine: after the refusal a clean 16-bit arm still runs",
-              port->engine_start(NULL, 200000u, 16u) == 0 &&
+              port->engine_start(NULL, 200000u, 16u, 85u) == 0 &&
               (stub_adc1.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_16B &&
               (stub_adc3.CFGR & ADC_CFGR_RES) == ADC_RESOLUTION_16B);
+
+        /* R278 (his sample-time order): the SMPR field follows the rung,
+         * the ladder is enforced, and the (rate, sampling, resolution)
+         * coupling is silicon — AN5354's t_conv = t_sample + N/2 + 0.5
+         * over the 36 MHz kernel. The P1 default (8.5 c) is
+         * bit-identical to every arm above. */
+        check("engine: the default rung (8.5 c) lands SMPR on all three ADCs",
+              stub_adc_smpr_by[0] == ADC_SAMPLETIME_8CYCLES_5 &&
+              stub_adc_smpr_by[1] == ADC_SAMPLETIME_8CYCLES_5 &&
+              stub_adc_smpr_by[2] == ADC_SAMPLETIME_8CYCLES_5);
+        check("engine: a non-rung sampling time (86 tenths) arms nothing",
+              port->engine_start(NULL, 200000u, 16u, 86u) == -1);
+        check("engine: 810.5 c lands its own SMPR field",
+              port->engine_start(NULL, 10000u, 16u, 8105u) == 0 &&
+              stub_adc_smpr_by[0] == ADC_SAMPLETIME_810CYCLES_5 &&
+              stub_adc_smpr_by[1] == ADC_SAMPLETIME_810CYCLES_5 &&
+              stub_adc_smpr_by[2] == ADC_SAMPLETIME_810CYCLES_5);
+        check("engine: 387.5 c lands its own SMPR field",
+              port->engine_start(NULL, 10000u, 16u, 3875u) == 0 &&
+              stub_adc_smpr_by[0] == ADC_SAMPLETIME_387CYCLES_5);
+        check("engine: the coupling — 200 kS/s cannot ride 810.5 c",
+              port->engine_start(NULL, 200000u, 16u, 8105u) == -1);
+        check("engine: the coupling — 90 909 Hz is the 387.5 c @ 16-bit edge",
+              port->engine_start(NULL, 90909u, 16u, 3875u) == 0 &&
+              port->engine_start(NULL, 90910u, 16u, 3875u) == -1);
+        check("engine: shorter conversion buys headroom — 8-bit rides 810.5 c to 44 171 Hz",
+              port->engine_start(NULL, 44171u, 8u, 8105u) == 0 &&
+              port->engine_start(NULL, 44172u, 8u, 8105u) == -1);
+        check("engine: the P1 default's ceiling is above the 2.0 M cap (unchanged law)",
+              port->engine_start(NULL, 2000000u, 16u, 85u) == 0);
     }
 
     /* == 8. the DAC test tones (P1b R247 / P1e auto-start) ================= */

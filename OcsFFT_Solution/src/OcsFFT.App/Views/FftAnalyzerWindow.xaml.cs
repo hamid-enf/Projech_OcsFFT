@@ -2372,7 +2372,25 @@ namespace Enf.OcsFFT.App.Views
             }
             for (int k = Math.Max(0, qpeak - qguard); k <= Math.Min(qbins - 1, qpeak + qguard); k++)
             {
-                qre[k] = 0; qim[k] = 0;   // the fundamental's own skirt
+                // R278 (the R277 audit's one INCORRECT, confirmed live on
+                // his bench — card row 5: SINAD -3.6..-4 dB on a healthy
+                // tone is the bug's own signature, the audit's board-like
+                // prediction was -3.78 dB / ENOBst -0.92 bit): the CORE
+                // (|k-qpeak| <= 2) STAYS. ThdPlusNAnalyze's own signal
+                // group IS peak±2 (the same definition the preset row
+                // uses on the raw arrays), so its internal peak search
+                // still crowns the TRUE fundamental; only the skirt
+                // BEYOND the engine's group (|k-qpeak| in (2, qguard])
+                // is zeroed — the R269 off-bin skirt exclusion keeps its
+                // whole meaning (a between-bins tone's smeared lobe never
+                // counts as noise) while the signal itself is never
+                // deleted from the copy the sine test measures. The DC
+                // pocket can never touch the core (it stops at
+                // qpeak-qsnrGuard-1, always below qpeak-2), so the two
+                // laws cannot collide; the SNR line above is untouched
+                // (it reads the RAW arrays through SnrPowerRatioDb).
+                if (Math.Abs(k - qpeak) <= 2) continue;
+                qre[k] = 0; qim[k] = 0;   // the fundamental's skirt beyond the engine's ±2 signal group
             }
             bool qDcPresent = Math.Abs(r.DcOffset) > 0.02 * Math.Max(1e-12, r.TotalRms);
             double snrDb = double.NaN;

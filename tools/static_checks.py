@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -9407,11 +9407,211 @@ def check_r277_fft_audit():
             problems.append("mirror_r277_audit must run clean (the audit's numbers are its "
                             "output):\n" + run.stdout.strip())
 
-    # the no-code-change discipline: BuildInfo stays R276 (the audit ships no build)
+    # the no-code-change discipline held for the audit round itself; the
+    # FIRST build round after it (R278, which ships the ENOBst fix) legitimately
+    # bumps the id - the pin now requires the audit to have SHIPPED (>= R278)
     bi = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig", errors="replace")
-    if 'public const string Id = "R276";' not in bi:
-        problems.append("BuildInfo.Id must stay R276 this round (the audit changed no source "
-                        "by his explicit instruction - no build, console expectation unchanged")
+    import re as _re
+    m = _re.search(r'public const string Id = "(R(\d+))";', bi)
+    if not m or int(m.group(2)) < 278:
+        problems.append("BuildInfo.Id must be R278 or later (the audit round kept R276 by "
+                        "his instruction; R278 is the build round that ships its queued fix)")
+    return problems
+
+
+def check_r278_round():
+    """R278 (his four-item scope order + the audit's queued ENOBst fix):
+
+    (1) THE ENOBst FIX - the R269 skirt loop zeroed the fundamental's
+        CORE in the QUALITY copy, so ThdPlusNAnalyze crowned a noise bin
+        (his bench: SINAD -3.6..-4 on a healthy tone). The core
+        (|k-qpeak| <= 2 - the engine's own signal group) now stays.
+
+    (2) THE SLICE LAW - the drain slice was the budget's 1000-sample
+        floor (100 ms at 10 kS/s); the math channel rides the least-fed
+        operand and the ledger allows a one-slice spread = his measured
+        100-200 ms lag. The slice now tracks the arrival.
+
+    (3) THE FROZEN-RECORD LAW - a stopped timebase turn re-renders the
+        single's record (the trigger keeps its fractional position), no
+        Overview dance.
+
+    (4) THE CURSOR SUSPENSION - the rolling slide pauses for the WHOLE
+        press, not 800 ms after the last move.
+
+    (5) THE SAMPLE-TIME CONTROL - the H7 ladder end to end: the Core
+        table, the TagSampleTime TLV (0x23, wire-compatible both ways),
+        the EnfDevice pass-through + the not-echoed tell, the firmware
+        SMPR + the silicon rate coupling, the SMP combo + the smart
+        hint + the refusal. NO persistence (his standing call). The DAC
+        output buffer is NOT touched by it (his standing order).
+
+    Runs the round's mirror (mirror_r278.py) and requires BuildInfo R278."""
+    problems = []
+
+    # (1) the ENOBst fix, in the QUALITY block
+    fft = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App",
+                                 "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    for token in (
+        "if (Math.Abs(k - qpeak) <= 2) continue;",
+        "the fundamental's skirt beyond the engine",
+    ):
+        if token not in fft:
+            problems.append("FftAnalyzerWindow.xaml.cs lost the ENOBst core-exclusion "
+                            "fix (missing '%s')" % token)
+
+    # the scope window: all four scope laws
+    scope_path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views",
+                              "OscilloscopeWindow.xaml.cs")
+    scope = read_text(scope_path).decode("utf-8-sig", errors="replace")
+    for token in (
+        # (2) the slice law
+        "int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull,",
+        "Math.Max(64,",
+        "(int)Math.Ceiling(_activeSampleRate * TickIntervalMs / 1000.0)",
+        "if (sliceLen > _pointsPerTick) sliceLen = _pointsPerTick;",
+        # (3) the frozen record
+        "private void RedrawFrozenRecord()",
+        "_frozenRecord[ch] = window;",
+        "RedrawFrozenRecord();",
+        # (4) the cursor suspension
+        "_cursorMouseDrag",
+        "if (_cursorMouseDrag) return;",
+        "ScopeChart.PreviewMouseLeftButtonDown",
+        # (5) the sample time UI + coupling
+        "AdcSampleTimeX10()",
+        "UpdateSampleTimeHint()",
+        "SampleTimeCyclesX10 = AdcSampleTimeX10()",
+        "board.SampleTimeNotEchoed",
+        "AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits())",
+    ):
+        if token not in scope:
+            problems.append("OscilloscopeWindow.xaml.cs lost an R278 law (missing '%s')" % token)
+
+    # the no-persistence law: the new combo must NOT be stored anywhere
+    if "adc.sampletime" in scope.lower() or "smp.cycles" in scope.lower():
+        problems.append("the sample-time control must NOT persist (his standing call: "
+                        "'به نظرم ذخیره هم نشه، فعلاً بهتره') - a config write was found")
+
+    # the XAML combo
+    xaml = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App",
+                                  "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
+    for token in ('x:Name="AdcSampleTimeCombo"',
+                  'SelectionChanged="OnAdcSampleTimeChanged"',
+                  '<ComboBoxItem Content="810.5 c" />',
+                  '<ComboBoxItem Content="387.5 c" />'):
+        if token not in xaml:
+            problems.append("OscilloscopeWindow.xaml lost the SMP combo (missing '%s')" % token)
+
+    # the Core table
+    table_path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                              "Devices", "AdcSampleTimeTable.cs")
+    if not os.path.exists(table_path):
+        problems.append("OcsFFT.Core/Devices/AdcSampleTimeTable.cs is missing (the "
+                        "silicon laws: ladder, ceilings, aperture, settling)")
+    else:
+        table = read_text(table_path).decode("utf-8-sig", errors="replace")
+        for token in ("public static readonly int[] CyclesX10 = { 15, 25, 85, 165, 325, 645, 3875, 8105 };",
+                      "public const double AdcKernelHz = 36.0e6;",
+                      "public static double MaxRateHz(int cyclesX10, int resolutionBits)",
+                      "public static double ApertureMinus3DbHz(int cyclesX10)",
+                      "public static double MaxSourceImpedanceOhms(int cyclesX10, int resolutionBits)",
+                      "resolutionBits / 2.0 + 0.5"):
+            if token not in table:
+                problems.append("AdcSampleTimeTable.cs lost a law (missing '%s')" % token)
+
+    # the console twin: the new section + the census slice law update
+    cases = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                                   "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for token in (
+        "internal static class AdcSampleTimeTests",
+        'SelfTest.Section("Devices/ADC sampling-time table (R278)")',
+        "Math.Max(64, (int)Math.Ceiling(censusRate * 8.0 / 1000.0))",
+    ):
+        if token not in cases:
+            problems.append("SelfTestCases.cs lost an R278 pin (missing '%s')" % token)
+    runner = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                                    "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if 'RunCase("Devices/ADC sampling-time table (R278)", AdcSampleTimeTests.Run);' not in runner:
+        problems.append("SelfTest.cs must register the R278 sampling-time section")
+
+    # the transport: the tag, the payload, the echo tell
+    proto = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Transport",
+                                   "EnfProtocol.cs")).decode("utf-8-sig", errors="replace")
+    for token in (
+        "public const byte TagSampleTime = 0x23;",
+        "public static byte[] TlvU16(byte tag, ushort v)",
+        "EnfProtocol.TlvU16(EnfProtocol.TagSampleTime, (ushort)SampleTimeX10)",
+        "public bool SampleTimeEchoed;",
+        "cfg.SampleTimeEchoed = true;",
+    ):
+        if token not in proto:
+            problems.append("EnfProtocol.cs lost an R278 wire law (missing '%s')" % token)
+    dev = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Transport",
+                                 "EnfDevice.cs")).decode("utf-8-sig", errors="replace")
+    for token in (
+        "public bool SampleTimeNotEchoed { get; private set; }",
+        "The ENF board's ADC sampling time runs the H7 ladder",
+        "SampleTimeX10 = smpX10",
+    ):
+        if token not in dev:
+            problems.append("EnfDevice.cs lost an R278 law (missing '%s')" % token)
+    dm = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                                "Devices", "DeviceModel.cs")).decode("utf-8-sig", errors="replace")
+    if "public int SampleTimeCyclesX10;" not in dm:
+        problems.append("AcquisitionRequest must carry SampleTimeCyclesX10 (R278)")
+    pst = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Transport",
+                                 "EnfProtocolSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "SampleTimeEchoed = false, value = the 85 default" not in pst:
+        problems.append("EnfProtocolSelfTest must pin the old-flash echo tell (R278)")
+
+    # the firmware: the tag, the config law, the SMPR, the coupling
+    hdr = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig", errors="replace")
+    for token in (
+        "#define ENF_TAG_SAMPLE_TIME 0x23",
+        "uint16_t sample_time_x10; /* R278:",
+        "uint16_t sample_time_x10);  /* 0 ok, -1 no */",
+    ):
+        if token not in hdr:
+            problems.append("firmware/enf/enf.h lost an R278 law (missing '%s')" % token)
+    cfg = read_text(os.path.join(ROOT, "firmware", "enf", "enf_config.c")).decode("utf-8", errors="replace")
+    for token in (
+        "cfg->sample_time_x10 = 85u;",
+        "{ ENF_TAG_GAIN, 8 }, { ENF_TAG_SAMPLE_TIME, 2 },",
+        "case ENF_TAG_SAMPLE_TIME: {",
+        "ENF_Tlv(out + o, cap - o, ENF_TAG_SAMPLE_TIME, v, 2)",
+    ):
+        if token not in cfg:
+            problems.append("firmware/enf/enf_config.c lost an R278 law (missing '%s')" % token)
+    port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig", errors="replace")
+    for token in (
+        "#define ENF_ADC_KERNEL_HZ 36000000u",
+        "static uint32_t port_rate_ceiling_hz(uint16_t sample_time_x10,",
+        "static uint32_t port_adc_sample_time(uint16_t x10)",
+        "ch.SamplingTime = port_adc_sample_time(sample_time_x10);",
+        "if (rate > ceiling)",
+    ):
+        if token not in port:
+            problems.append("firmware/enf/enf_stm32_port.c lost an R278 law (missing '%s')" % token)
+    # the DAC output buffer is untouched by the control: SamplingTime is the
+    # ONLY channel-config field the rung rewrites
+    if port.count("ch.SamplingTime =") != 1:
+        problems.append("the sample-time control must touch ONLY ch.SamplingTime "
+                        "(the DAC output buffer is his standing order)")
+
+    # BuildInfo: the round ships
+    bi = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig", errors="replace")
+    if 'public const string Id = "R278";' not in bi:
+        problems.append("BuildInfo.Id must be R278 (the round's build)")
+
+    # the round's mirror runs clean
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r278.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r278.py is missing (the round's twin)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r278 must run clean:\n" + run.stdout.strip())
     return problems
 
 
@@ -10582,16 +10782,20 @@ def check_r264_realtime_round():
     pins("enf_stm32_port.c", port,
         ["static int port_resolution_ok(uint8_t bits)",
          "e->hadc.Init.Resolution = port_adc_resolution(resolution);",
-         "static int engine_arm(int i, uint32_t arr, uint8_t resolution)",
+         # R278: the signature gained the sample-time rung (the 4th arg)
+         "static int engine_arm(int i, uint32_t arr, uint8_t resolution,",
+         "                      uint16_t sample_time_x10)",
          "raw = (uint16_t)(raw << (16u - resolution));"],
         "the native register + the right-aligned code normalize")
     enfh = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig", errors="replace")
     pins("enf.h", enfh,
-        ["uint8_t resolution);  /* 0 ok, -1 no */"],
+        # R278: the signature gained the sample-time rung (the 4th arg)
+        ["uint16_t sample_time_x10);  /* 0 ok, -1 no */"],
         "the engine_start signature carries the resolution")
     ctl = read_text(os.path.join(fw, "enf_ctl.c")).decode("utf-8-sig", errors="replace")
     pins("enf_ctl.c", ctl,
-        ["dev->cfg.resolution) != 0)"],
+        ["dev->cfg.resolution,",
+         "                                        dev->cfg.sample_time_x10) != 0)"],
         "START passes the configured resolution to the engines")
     proto_test = read_text(os.path.join(transport, "EnfProtocolSelfTest.cs")).decode("utf-8-sig", errors="replace")
     if "the SET payload carries TagResolution = 12" not in proto_test:
@@ -10615,6 +10819,7 @@ CHECKS.extend([
     ("R275 the rolling-window round (the record window + the stale-edge guard + the mode-transition fresh slate + the trust checklist)", check_r275_rolling_window_round),
     ("R276 the wire-swap round (the reference-adaptation law + the fixed cadence + the flat-window silence)", check_r276_wire_swap_round),
     ("R277 the FFT technical audit (the doc + the computed-evidence mirror + the no-code-change discipline)", check_r277_fft_audit),
+    ("R278 the scope round (the ENOBst fix + the slice law + the frozen record + the cursor suspension + the sample-time ladder)", check_r278_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

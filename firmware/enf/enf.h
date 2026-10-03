@@ -103,6 +103,13 @@ extern "C" {
 #define ENF_TAG_VREF_UV      0x20
 #define ENF_TAG_FULLSCALE    0x21
 #define ENF_TAG_GAIN         0x22
+/* R278 (his sample-time order): the ADC sampling time in TENTHS of an
+ * ADC-clock cycle - the H7 ladder 15/25/85/165/325/645/3875/8105 (AN2834
+ * Table 2, the STM32H7 column). 0x23 sits after GAIN; a host older than
+ * R278 never sends it (missing tag keeps the current value) and a flash
+ * older than R278 skips it (the unknown-tag law) - both directions stay
+ * wire-compatible, and the ECHO's presence is the version tell. */
+#define ENF_TAG_SAMPLE_TIME 0x23
 #define ENF_TAG_STAT_PRODUCED 0x30
 #define ENF_TAG_STAT_SENT    0x31
 #define ENF_TAG_STAT_DROPPED 0x32
@@ -149,7 +156,15 @@ typedef struct ENF_Port {
      * is refused with -1 and START answers ERR_PARAM). The engines convert
      * at the native resolution and the sample hook normalizes the code
      * into the 16-bit container, so the wire's volts law never changes. */
-    int      (*engine_start)(void *ctx, uint32_t rate_hz, uint8_t resolution);  /* 0 ok, -1 no */
+    /* R278: the sampling time rides engine_start too - tenths of an
+     * ADC-clock cycle, one of the H7 ladder's eight rungs (AN2834 Table
+     * 2). The engine arms the ADC's real SMPR field with it and may
+     * reject the (rate, sampling, resolution) COMBINATION: a paced rate
+     * above kernel/(smp + N/2 + 0.5) would ask for a conversion while
+     * the previous one still runs (AN5354's conversion law) - the
+     * ceiling is real silicon, and START answers ERR_PARAM. */
+    int      (*engine_start)(void *ctx, uint32_t rate_hz, uint8_t resolution,
+                             uint16_t sample_time_x10);  /* 0 ok, -1 no */
     void     (*engine_stop)(void *ctx);
     uint32_t (*engine_status)(void *ctx, uint32_t read_pos, uint32_t *lost);
     int16_t  (*engine_sample)(uint8_t ch, uint32_t n, uint8_t resolution);
@@ -171,6 +186,10 @@ typedef struct {
     uint8_t  trig_slope;     /* 0 rising, 1 falling, 2 both */
     uint32_t vref_uv;
     int32_t  gain_num, gain_den;
+    uint16_t sample_time_x10; /* R278: ADC sampling time, tenths of a
+                               * cycle; 85 = 8.5 cycles = the hardcoded
+                               * P1 default, so old hosts and old flashes
+                               * agree bit-for-bit at the default */
 } ENF_Config;
 
 /* ---- device state (single instance; static allocation, no malloc) ------ */

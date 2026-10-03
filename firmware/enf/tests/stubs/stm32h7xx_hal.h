@@ -170,7 +170,16 @@ typedef struct { ADC_TypeDef *Instance; ADC_InitTypeDef Init; void *DMA_Handle; 
 #define ADC_CHANNEL_3                 0x3u   /* PA6 = ADC12_INP3, PF7 = ADC3_INP3 */
 #define ADC_CHANNEL_15                0xFu   /* PA3 = ADC1_INP15 */
 #define ADC_REGULAR_RANK_1            0x1u
-#define ADC_SAMPLETIME_8CYCLES_5      0x2u   /* real H7 list: 1.5/2.5/8.5/16.5/... — NO 6.5 */
+/* R278: the H7's full SMPR ladder (AN2834 Table 2, the STM32H7 column) —
+ * the field values ARE the SMP code 0..7. 8.5 cycles was the P1 hardcode. */
+#define ADC_SAMPLETIME_1CYCLE_5      0x0u
+#define ADC_SAMPLETIME_2CYCLES_5     0x1u
+#define ADC_SAMPLETIME_8CYCLES_5     0x2u   /* real H7 list: 1.5/2.5/8.5/16.5/... — NO 6.5 */
+#define ADC_SAMPLETIME_16CYCLES_5    0x3u
+#define ADC_SAMPLETIME_32CYCLES_5    0x4u
+#define ADC_SAMPLETIME_64CYCLES_5    0x5u
+#define ADC_SAMPLETIME_387CYCLES_5   0x6u
+#define ADC_SAMPLETIME_810CYCLES_5   0x7u
 #define ADC_SINGLE_ENDED              0x0u
 #define ADC_OFFSET_NONE               0x0u
 #define DISABLE                       0u
@@ -323,6 +332,7 @@ extern int          stub_dma_aborts;
 extern int          stub_adc_stopdma_calls;
 extern uint32_t     stub_adc_chan, stub_adc_dma_len;
 extern uint32_t     stub_adc_chan_by[3], stub_adc_dma_len_by[3];
+extern uint32_t     stub_adc_smpr_by[3];   /* R278: the SMPR ask per ADC */
 extern ADC_InitTypeDef stub_adc_init;
 extern ADC_InitTypeDef stub_adc_init_by[3];
 /* R265: the readback test hook — when set, the stub's HAL_ADC_INIT flips

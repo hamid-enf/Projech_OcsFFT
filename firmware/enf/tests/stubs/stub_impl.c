@@ -41,6 +41,7 @@ int                stub_adc_startdma_by[3], stub_adc_startdma_calls;
 int                stub_adc_stopdma_calls;
 uint32_t           stub_adc_chan, stub_adc_dma_len;
 uint32_t           stub_adc_chan_by[3], stub_adc_dma_len_by[3];
+uint32_t           stub_adc_smpr_by[3];   /* R278: the SMPR ask per ADC */
 ADC_InitTypeDef    stub_adc_init;
 ADC_InitTypeDef    stub_adc_init_by[3];
 DMA_HandleTypeDef *stub_last_dma;
@@ -108,6 +109,7 @@ HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *hadc,
     int i = adc_index(hadc->Instance);
     stub_adc_chan = sConfig->Channel;
     stub_adc_chan_by[i] = sConfig->Channel;
+    stub_adc_smpr_by[i] = sConfig->SamplingTime;   /* R278 */
     return HAL_OK;
 }
 

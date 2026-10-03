@@ -118,6 +118,10 @@ TAG_TRIG_SLOPE = 0x1A
 TAG_VREF_UV = 0x20
 TAG_FULLSCALE = 0x21
 TAG_GAIN = 0x22
+# R278 (his sample-time order): ADC sampling time, tenths of a cycle -
+# the H7 ladder 15/25/85/165/325/645/3875/8105 (AN2834 Table 2). Echoed
+# LAST (after GAIN); its absence in an echo = a pre-R278 flash.
+TAG_SAMPLE_TIME = 0x23
 TAG_STAT_PRODUCED = 0x30
 TAG_STAT_SENT = 0x31
 TAG_STAT_DROPPED = 0x32
@@ -313,6 +317,7 @@ class Config:
         self.vref_uv = 3_300_000
         self.gain_num = 1
         self.gain_den = 1
+        self.sample_time_x10 = 85          # R278: 8.5 c = the P1 hardcode
 
     # ---- wire helpers -----------------------------------------------------
     @property
@@ -351,7 +356,7 @@ class Config:
             TAG_CHANNELS: 1, TAG_RESOLUTION: 1, TAG_RATE: 4, TAG_MODE: 1,
             TAG_TRANSFER: 1, TAG_DECIM_K: 2, TAG_RECORD: 4, TAG_PRE_TRIG: 4,
             TAG_POST_TRIG: 4, TAG_TRIG_LEVEL: 2, TAG_TRIG_SLOPE: 1,
-            TAG_VREF_UV: 4, TAG_GAIN: 8,
+            TAG_VREF_UV: 4, TAG_GAIN: 8, TAG_SAMPLE_TIME: 2,
         }
         for t, ln in want.items():
             if t in d and len(d[t]) != ln:
@@ -407,6 +412,13 @@ class Config:
             c.gain_num, c.gain_den = struct.unpack("<ii", d[TAG_GAIN])
             if c.gain_den == 0:
                 return ST_PARAM, None
+        if TAG_SAMPLE_TIME in d:
+            # R278: the H7's own eight rungs - anything else is refused,
+            # never silently snapped (the honest-refusal law).
+            x10 = int.from_bytes(d[TAG_SAMPLE_TIME], "little")
+            if x10 not in (15, 25, 85, 165, 325, 645, 3875, 8105):
+                return ST_PARAM, None
+            c.sample_time_x10 = x10
         # TAG_FULLSCALE (0x21) is DERIVED from resolution — incoming ignored.
         # Order-independent final validation (R243): whatever order the TLVs
         # arrived in, (rate, mode) must be consistent. A REQUEST above the
@@ -443,6 +455,7 @@ class Config:
         out += tlv(TAG_VREF_UV, struct.pack("<I", self.vref_uv))
         out += tlv(TAG_FULLSCALE, struct.pack("<H", self.fullscale))
         out += tlv(TAG_GAIN, struct.pack("<ii", self.gain_num, self.gain_den))
+        out += tlv(TAG_SAMPLE_TIME, struct.pack("<H", self.sample_time_x10))  # R278, last
         return out
 
     def checksum(self):
@@ -1380,17 +1393,34 @@ def selftest():
     dev3.ctl_feed(setcfg_frame)
     exp_body = struct.pack("<H", dev3.cfg.checksum()) + dev3.cfg.echo_tlvs()
     exp = dgram_header(0, 0, 5) + ctl_response_chunk(0x90, 0x01, ST_OK, exp_body)
-    check("stream: SET response = status + u16 checksum + full echo (87 B)",
-          len(sent) == 1 and sent[0] == exp and len(exp) == 87)
+    check("stream: SET response = status + u16 checksum + full echo (91 B)",
+          len(sent) == 1 and sent[0] == exp and len(exp) == 91)
     sp = StreamParser()
     sp.feed(sent[0])
     resp = sp.ctl_responses[0]
     check("parity: echo checksum verifies host-side",
           resp[3] == exp_body and crc16(resp[3][2:]) == int.from_bytes(resp[3][:2], "little"))
-    check("parity: echo is 14 canonical TLVs, tags ascending",
+    check("parity: echo is 15 canonical TLVs, tags ascending",
           [t for t, _ in parse_tlvs(resp[3][2:])] ==
           [0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A,
-           0x20, 0x21, 0x22])
+           0x20, 0x21, 0x22, 0x23])
+    # R278: the sample-time law - the rungs apply, the non-rungs refuse,
+    # the echo carries the committed value, and the default stays the P1
+    # hardcode (an old host never sends the tag and the echo still says 85).
+    cs = Config()
+    st, _ = cs.apply(tlv(TAG_SAMPLE_TIME, struct.pack("<H", 3875)))
+    check("config: sample time 387.5 c applies", st == ST_OK and cs.sample_time_x10 == 3875)
+    st, _ = cs.apply(tlv(TAG_SAMPLE_TIME, struct.pack("<H", 86)))
+    check("config: sample time 8.6 c -> PARAM (not a rung)", st == ST_PARAM)
+    st, _ = cs.apply(tlv(TAG_SAMPLE_TIME, b"\x55"))
+    check("config: sample time wrong length -> PARAM", st == ST_PARAM)
+    st, _ = cs.apply(b"")
+    check("config: empty SET keeps the committed sample time",
+          st == ST_OK and cs.sample_time_x10 == 3875)
+    cs_d = Config()
+    check("config: default sample time is the P1 hardcode (8.5 c)",
+          cs_d.sample_time_x10 == 85 and
+          tlv(TAG_SAMPLE_TIME, b"\x55\x00") in cs_d.echo_tlvs())
 
     # ---- 9. config-first + order gates --------------------------------------
     sent.clear()

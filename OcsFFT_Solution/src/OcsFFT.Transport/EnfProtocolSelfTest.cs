@@ -8,7 +8,7 @@
 //
 //   * CRC-16/MODBUS check value 0x4B37 ("123456789")
 //   * the doc's PING frame            45 4E 46 01 01 07 00 00 A9 FD
-//   * SET_ACQ_CONFIG (1 MHz RAW i16)  the 30-byte frame, CRC 0x9A7F
+//   * SET_ACQ_CONFIG (1 MHz RAW i16 + the R278 8.5 c rung)  the 34-byte frame, CRC 0x3ADE
 //   * a data datagram (sid 3, 16 ramp samples, tstamp 123456)
 //   * CTL_RESPONSE / STATS / END_OF_SESSION chunk decodes
 //   * the config-echo checksum law (ck 0x6773) + the VALUE law
@@ -56,8 +56,8 @@ namespace Enf.OcsFFT.Transport
             byte[] setCfg = EnfProtocol.BuildFrame(EnfProtocol.CmdSetAcqConfig, 0x01,
                 cfg.BuildSetPayload());
             SelfTest.Check(Hex(setCfg) ==
-                "454E460110011200100101110110120440420F001301001401007F9A",
-                "SET_ACQ_CONFIG frame byte-exact (1 MHz RAW i16)", Hex(setCfg));
+                "454E460110011600100101110110120440420F0013010014010023025500DE3A",
+                "SET_ACQ_CONFIG frame byte-exact (1 MHz RAW i16 + the R278 8.5 c rung)", Hex(setCfg));
 
             SelfTest.CheckThrows<ArgumentException>(delegate
             {
@@ -70,7 +70,7 @@ namespace Enf.OcsFFT.Transport
             bool parsedTlvs = EnfProtocol.TryParseTlvs(setPayload, 0, setPayload.Length,
                                                       out tlvs);
             byte[] v;
-            bool okTlv = parsedTlvs && tlvs.Count == 5
+            bool okTlv = parsedTlvs && tlvs.Count == 6
                 && EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagChannels, out v)
                 && v.Length == 1 && v[0] == 0x01
                 && EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagRate, out v)
@@ -219,6 +219,46 @@ namespace Enf.OcsFFT.Transport
             SelfTest.Check(okEcho12,
                 "CONFIG: the 12-bit echo verifies (checksum + values — the board answers the rung it was asked)",
                 okEcho12 ? null : echoErr12);
+
+            // ---- 8c. R278 (his sample-time order): the rung rides the SET
+            // payload's TagSampleTime, and the echo's PRESENCE is the
+            // flash-version tell — an old flash skips the tag (its own
+            // forward-compatible law) and the parse must still succeed
+            // with SampleTimeEchoed = false, never fail a working board.
+            var cfgSmp = new EnfAcqConfig
+            {
+                ChannelsMask = 0x01,
+                ResolutionBits = 16,
+                RateHz = 10000u,
+                Mode = 0,
+                Transfer = 0,
+                K = 1,
+                SampleTimeX10 = 3875
+            };
+            byte[] payloadSmp = cfgSmp.BuildSetPayload();
+            List<KeyValuePair<byte, byte[]>> tlvsSmp;
+            byte[] smpVal;
+            bool okSmpPayload = EnfProtocol.TryParseTlvs(payloadSmp, 0, payloadSmp.Length, out tlvsSmp)
+                && EnfProtocol.TryFindTlv(tlvsSmp, EnfProtocol.TagSampleTime, out smpVal)
+                && smpVal.Length == 2
+                && (ushort)(smpVal[0] | (smpVal[1] << 8)) == 3875;
+            SelfTest.Check(okSmpPayload,
+                "R278: the SET payload carries TagSampleTime = 3875 (387.5 c, little-endian tenths)");
+            // the OLD-FLASH echo: the same payload minus the last TLV
+            byte[] echoOld = new byte[2 + payloadSmp.Length - 4];
+            ushort ckOld = EnfProtocol.Crc16(payloadSmp, 0, payloadSmp.Length - 4);
+            echoOld[0] = (byte)(ckOld & 0xFF);
+            echoOld[1] = (byte)(ckOld >> 8);
+            Buffer.BlockCopy(payloadSmp, 0, echoOld, 2, payloadSmp.Length - 4);
+            EnfAcqConfig echoedOld;
+            string echoErrOld;
+            bool okOldFlash = EnfAcqConfig.TryVerifyConfigEcho(echoOld, out echoedOld, out echoErrOld)
+                && !echoedOld.SampleTimeEchoed
+                && echoedOld.SampleTimeX10 == 85
+                && echoedOld.RateHz == 10000u;
+            SelfTest.Check(okOldFlash,
+                "R278: an echo WITHOUT the tag verifies, SampleTimeEchoed = false, value = the 85 default (the old-flash tell)",
+                okOldFlash ? null : echoErrOld);
 
             // ---- 9. the volts rail law ---------------------------------------
             // Mid-scale is NOT exactly VREF/2: 65536 codes over a /65535

@@ -161,6 +161,26 @@
                             <ComboBoxItem Content="14 bit" />
                             <ComboBoxItem Content="16 bit" />
                         </ComboBox>
+                        <!-- R278 (his sample-time order): the ADC sampling
+                             window, the H7 ladder's own eight rungs. Default
+                             8.5 c = the P1 hardcode, so a fresh app and an
+                             old flash agree at the default. The smart
+                             coupling: the hint line names the state's max
+                             rate / aperture bandwidth / settling bound, and
+                             Run refuses a pace the window cannot keep. -->
+                        <TextBlock Text="SMP:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="AdcSampleTimeCombo" MinWidth="76" SelectedIndex="2" SelectionChanged="OnAdcSampleTimeChanged"
+                                  ToolTip="The ADC SAMPLING TIME — the window the input is averaged over while the sampling capacitor charges (the H7 ladder: 1.5/2.5/8.5/16.5/32.5/64.5/387.5/810.5 ADC-clock cycles at the 36 MHz kernel). Longer = more settling headroom for a high-impedance source (his DAC-noise suspicion gets its experiment: 387.5/810.5 c at 10 kS/s) but a lower max rate and a narrower aperture bandwidth. The full chain: the next run's SET carries it (TagSampleTime), the engine arms the REAL SMPR register, and the (rate, sampling, resolution) coupling is silicon — t_conv = t_sample + N/2 + 0.5 cycles (AN5354). An older flash skips the tag and keeps its fixed 8.5 c (the status line says so). The DAC output buffer is NOT part of this control.">
+                            <ComboBoxItem Content="1.5 c" />
+                            <ComboBoxItem Content="2.5 c" />
+                            <ComboBoxItem Content="8.5 c" />
+                            <ComboBoxItem Content="16.5 c" />
+                            <ComboBoxItem Content="32.5 c" />
+                            <ComboBoxItem Content="64.5 c" />
+                            <ComboBoxItem Content="387.5 c" />
+                            <ComboBoxItem Content="810.5 c" />
+                        </ComboBox>
                     </WrapPanel>
 
                     <!-- R267 (his dial verdict: «این اسلاید برایی که گذاشتی

@@ -91,6 +91,7 @@ static ENF_Port mock_port = {
 
 static uint32_t eng_w, eng_lost_ret;
 static uint32_t eng_start_calls, eng_stop_calls, eng_start_rate;
+static uint16_t eng_start_smp;   /* R278: the sampling-time ask (tenths) */
 static int      eng_start_fail;
 
 static int16_t eng_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
@@ -101,17 +102,32 @@ static int16_t eng_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
     return (resolution == 8u) ? (int16_t)(v >> 8) : (int16_t)v;
 }
 
-static int eng_start_fn(void *ctx, uint32_t rate, uint8_t resolution)
+static int eng_start_fn(void *ctx, uint32_t rate, uint8_t resolution,
+                        uint16_t sample_time_x10)
 {
     (void)resolution;   /* R264: the mock only counts the ask */
     (void)ctx;
     /* the P1f window: the 16-bit ARR floor (240 MHz/65536 -> 3663 Hz) and
-     * the 36 MHz async-kernel ceiling (2.117 MS/s hard, 2.0 M capped) */
+     * the 36 MHz async-kernel ceiling (2.117 MS/s hard, 2.0 M capped).
+     * R278: the (rate, sampling) coupling is silicon too - the mock
+     * refuses a pace above kernel*10/(smp + 5*bits + 5), exactly the
+     * port's own ceiling law (AN5354: t_conv = t_sample + N/2 + 0.5). */
     if (eng_start_fail || rate < 3663u || rate > 2000000u) {
+        return -1;
+    }
+    if (sample_time_x10 != 15u && sample_time_x10 != 25u
+        && sample_time_x10 != 85u && sample_time_x10 != 165u
+        && sample_time_x10 != 325u && sample_time_x10 != 645u
+        && sample_time_x10 != 3875u && sample_time_x10 != 8105u) {
+        return -1;
+    }
+    if (rate > 360000000u / ((uint32_t)sample_time_x10
+                             + 5u * (uint32_t)resolution + 5u)) {
         return -1;
     }
     eng_start_calls++;
     eng_start_rate = rate;
+    eng_start_smp = sample_time_x10;
     return 0;
 }
 
@@ -382,7 +398,7 @@ int main(void)
         check("config: doc SET applies OK",
               ENF_ConfigApply(&cfg, payload, n) == ENF_ST_OK);
         elen = ENF_ConfigEcho(&cfg, echo, sizeof(echo));
-        check("config: canonical echo == golden (67 B)",
+        check("config: canonical echo == golden (71 B, R278 +0x23)",
               elen == sizeof(g_cfg_echo_canon) && bytes_eq(echo, g_cfg_echo_canon, elen));
         check("config: echo checksum == golden",
               ENF_ConfigChecksum(&cfg) == G_CFG_CKSUM);
@@ -502,7 +518,7 @@ int main(void)
     strcpy(dev.fw_version, "enf-hw 0.1.0");
     dev.ctl_dseq = 5;
     ENF_CtlFeed(&dev, g_ctl_setcfg_doc, 28);
-    check("device: SET response == golden (status+cksum+echo, DSEQ=5, 87 B)",
+    check("device: SET response == golden (status+cksum+echo, DSEQ=5, 91 B)",
           dg_count == 1 && dg_len[0] == sizeof(g_resp_setcfg_doc) &&
           bytes_eq(dg_store[0], g_resp_setcfg_doc, sizeof(g_resp_setcfg_doc)));
     check("device: SET committed (has_config)",
@@ -525,6 +541,112 @@ int main(void)
           bytes_eq(dg_store[0], g_dgram_data_doc, sizeof(g_dgram_data_doc)));
     check("device: batch accounted 4 produced/sent (samples)",
           dev.produced == 4 && dev.sent == 4 && dev.pack_pos == 4);
+
+    /* ---- 9b. R278: the sample-time law, device level -------------------------
+     * (his order: the smart rate coupling). The tag applies, the echo
+     * carries it, START hands it to the engine, and the (rate, sampling,
+     * resolution) coupling is enforced with ERR_PARAM - a pace the chosen
+     * window cannot keep arms nothing, never silently duplicates.
+     * The ceilings (AN5354 t_conv = t_sample + N/2 + 0.5 @ the 36 MHz
+     * kernel): 387.5 c + 16 bit -> 90 909 Hz; 810.5 c + 16 bit -> 43 956 Hz. */
+    dev_reset();
+    mock_now_us = 0;
+    engine_attach();
+    eng_start_calls = 0;
+    {
+        static const unsigned char smp3875[4] = { ENF_TAG_SAMPLE_TIME, 0x02,
+                                                  0x23, 0x0F };   /* 3875 */
+        static const unsigned char smpBadLen[3] = { ENF_TAG_SAMPLE_TIME, 0x01,
+                                                    0x55 };
+        static const unsigned char smpBadVal[4] = { ENF_TAG_SAMPLE_TIME, 0x02,
+                                                    0x56, 0x00 };  /* 8.6 c */
+        static const unsigned char rate10k[6] = { ENF_TAG_RATE, 0x04,
+                                                  0x10, 0x27, 0x00, 0x00 };
+        uint8_t *p;
+
+        /* 1) the doc SET (1 MHz) + the 387.5-cycle rung commits */
+        n = doc_cfg_payload(payload);
+        memcpy(payload + n, smp3875, 4);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n + 4);
+        check("smp: SET with 387.5 c commits + echoes",
+              dev.has_config == 1 && dev.cfg.sample_time_x10 == 3875u);
+
+        /* 2) the coupling NEGATIVE at 387.5: 1 MHz cannot ride the
+         * window (ceiling 90 909 Hz) - ERR_PARAM, nothing armed */
+        feed_cmd(ENF_CMD_START, 2, NULL, 0);
+        check("smp: 1 MHz + 387.5 c + 16 bit -> ERR_PARAM (ceiling 90 909 Hz)",
+              dg_count >= 1
+              && dg_store[dg_count - 1][15] == (ENF_CMD_START | 0x80)
+              && dg_store[dg_count - 1][16] == 2
+              && dg_store[dg_count - 1][17] == ENF_ST_PARAM
+              && dev.streaming == 0 && eng_start_calls == 0);
+
+        /* 3) a legal pace arms and hands the RUNG to the engine */
+        n = doc_cfg_payload(payload);
+        memcpy(payload + n, smp3875, 4);
+        memcpy(payload + n + 4, rate10k, 6);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 3, payload, n + 10);
+        check("smp: 10 kS/s + 387.5 c commits (a legal pace)",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.cfg.rate == 10000u && dev.cfg.sample_time_x10 == 3875u);
+        feed_cmd(ENF_CMD_START, 4, NULL, 0);
+        check("smp: START passes the rung to the engine",
+              dev.streaming == 1 && eng_start_calls == 1
+              && eng_start_smp == 3875u && eng_start_rate == 10000u);
+        feed_cmd(ENF_CMD_STOP, 5, NULL, 0);
+
+        /* 4) the 810.5-cycle rung: 10 kS/s still rides it (the ceiling
+         * 43 956 Hz is above the pace), the engine gets the long rung */
+        p = payload;
+        *p++ = ENF_TAG_SAMPLE_TIME; *p++ = 0x02; *p++ = 0xA9; *p++ = 0x1F;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 6, payload, 4);
+        check("smp: 810.5 c commits at SET time (the pace is START's call)",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.cfg.sample_time_x10 == 8105u);
+        feed_cmd(ENF_CMD_START, 7, NULL, 0);
+        check("smp: 10 kS/s + 810.5 c + 16 bit arms (ceiling 43 956 Hz)",
+              dev.streaming == 1 && eng_start_calls == 2
+              && eng_start_smp == 8105u && eng_start_rate == 10000u);
+        feed_cmd(ENF_CMD_STOP, 8, NULL, 0);
+
+        /* 5) the tighter ceiling refuses 100 kS/s on the same rung */
+        p = payload;
+        *p++ = ENF_TAG_RATE; *p++ = 0x04; *p++ = 0xA0; *p++ = 0x86;
+        *p++ = 0x01; *p++ = 0x00;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 9, payload, 6);
+        check("smp: rate 100 kS/s alone commits (sticky rung 810.5)",
+              dg_store[dg_count - 1][17] == ENF_ST_OK && dev.cfg.rate == 100000u);
+        feed_cmd(ENF_CMD_START, 10, NULL, 0);
+        check("smp: 100 kS/s + 810.5 c + 16 bit -> ERR_PARAM (ceiling 43 956 Hz)",
+              dg_count >= 1
+              && dg_store[dg_count - 1][15] == (ENF_CMD_START | 0x80)
+              && dg_store[dg_count - 1][17] == ENF_ST_PARAM
+              && dev.streaming == 0 && eng_start_calls == 2);
+
+        /* 5) the honest refusals: a wrong length and a non-rung value */
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 11, smpBadLen, 3);
+        check("smp: the tag with the WRONG LENGTH -> ERR_PARAM",
+              dg_count >= 1
+              && dg_store[dg_count - 1][15] == (ENF_CMD_SET_ACQ_CONFIG | 0x80)
+              && dg_store[dg_count - 1][17] == ENF_ST_PARAM
+              && dev.cfg.sample_time_x10 == 8105u);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 12, smpBadVal, 4);
+        check("smp: 86 tenths (not a rung) -> ERR_PARAM, config untouched",
+              dg_count >= 1
+              && dg_store[dg_count - 1][15] == (ENF_CMD_SET_ACQ_CONFIG | 0x80)
+              && dg_store[dg_count - 1][17] == ENF_ST_PARAM
+              && dev.cfg.sample_time_x10 == 8105u);
+
+        /* 6) a SET without the tag keeps the committed rung (an old
+         * host and a new flash stay wire-compatible) */
+        n = doc_cfg_payload(payload);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 13, payload, n);
+        check("smp: a SET without the tag keeps the committed rung",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.cfg.sample_time_x10 == 8105u);
+        eng_start_calls = 0;
+    }
+    engine_detach();
 
     /* ---- 10. config-first + order gates --------------------------------------- */
     dev_reset();

@@ -339,6 +339,24 @@ static uint64_t port_now_us(void *ctx)
 /* 17 cycles @ the 36 MHz async kernel = 472.2 ns -> 2.117 MS/s hard;
  * the 2.0 M cap keeps ~5.6% margin (the P1 cap was 1.6 M @ 30 MHz). */
 #define ENF_ADC_RATE_MAX 2000000u
+/* R278: the kernel clock, named once — the sampling-time coupling law's
+ * own constant (it lived only in comments until now). */
+#define ENF_ADC_KERNEL_HZ 36000000u
+/* R278 (his order: the smart rate coupling): a paced rate must leave the
+ * ADC time to FINISH each conversion — t_conv = t_sample + N/2 + 0.5
+ * cycles (AN5354). All in tenths of a cycle so the integer math is exact:
+ * rate_max = kernel*10 / (smp_x10 + 5*bits + 5). At the P1 default
+ * (8.5 c, 16-bit) this is 360M/170 = 2 117 647 Hz — the hard ceiling the
+ * 2.0 M cap already sat under, so the default law is BIT-IDENTICAL to
+ * the shipped window; the LONG rungs tighten it (810.5 c @ 16-bit caps
+ * at 43 956 Hz). */
+static uint32_t port_rate_ceiling_hz(uint16_t sample_time_x10,
+                                     uint8_t resolution)
+{
+    uint32_t tenths = (uint32_t)sample_time_x10
+                    + 5u * (uint32_t)resolution + 5u;
+    return (ENF_ADC_KERNEL_HZ * 10u) / tenths;
+}
 
 /* per-engine immutable facts — the §12 table, one row per ADC */
 static const struct {
@@ -437,10 +455,37 @@ static uint32_t port_adc_resolution(uint8_t bits)
     }
 }
 
-static int engine_arm(int i, uint32_t arr, uint8_t resolution)
+/* R278: the requested tenths-of-a-cycle -> the H7's SMPR constant. The
+ * SET layer already confines asks to the eight rungs; anything else
+ * reaching this far still arms NOTHING (the honest -1 law). */
+static int port_sample_time_ok(uint16_t x10)
+{
+    return x10 == 15u || x10 == 25u || x10 == 85u || x10 == 165u
+        || x10 == 325u || x10 == 645u || x10 == 3875u || x10 == 8105u;
+}
+
+static uint32_t port_adc_sample_time(uint16_t x10)
+{
+    switch (x10) {
+    case 15u:   return ADC_SAMPLETIME_1CYCLE_5;
+    case 25u:   return ADC_SAMPLETIME_2CYCLES_5;
+    case 165u:  return ADC_SAMPLETIME_16CYCLES_5;
+    case 325u:  return ADC_SAMPLETIME_32CYCLES_5;
+    case 645u:  return ADC_SAMPLETIME_64CYCLES_5;
+    case 3875u: return ADC_SAMPLETIME_387CYCLES_5;
+    case 8105u: return ADC_SAMPLETIME_810CYCLES_5;
+    default:    return ADC_SAMPLETIME_8CYCLES_5;   /* 85 (the only other ok) */
+    }
+}
+
+static int engine_arm(int i, uint32_t arr, uint8_t resolution,
+                      uint16_t sample_time_x10)
 {
     if (!port_resolution_ok(resolution)) {
         return -1;                     /* a non-native ask arms nothing */
+    }
+    if (!port_sample_time_ok(sample_time_x10)) {
+        return -1;                     /* R278: not a ladder rung */
     }
     GPIO_InitTypeDef gpio;
     ADC_ChannelConfTypeDef ch;
@@ -534,8 +579,14 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution)
                                                * = INP3 on ADC2/ADC3 (both
                                                * FAST pads) */
     ch.Rank = ADC_REGULAR_RANK_1;
-    ch.SamplingTime = ADC_SAMPLETIME_8CYCLES_5;   /* 8.5+8.5 = 17 cyc
-                                               (the H7 list has no 6.5) */
+    /* R278 (his order — the P1 hardcode becomes the caller's choice):
+     * the H7 ladder's own rung, one per AN2834 Table 2. The PA3 note
+     * stands: a SLOW channel pad wants settling headroom, and 8.5 cycles
+     * was the deliberate minimum-side choice; the long rungs trade max
+     * rate for source-impedance settling (his DAC-noise suspicion gets
+     * its knob at last). The DAC output buffer is NOT touched by this
+     * control — sampling time only, his standing order. */
+    ch.SamplingTime = port_adc_sample_time(sample_time_x10);
     ch.SingleDiff = ADC_SINGLE_ENDED;
     ch.OffsetNumber = ADC_OFFSET_NONE;
     ch.Offset = 0;
@@ -593,9 +644,10 @@ static void engine_disarm(int i)
     (void)HAL_ADC_Stop_DMA(&e->hadc);
 }
 
-static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution)
+static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
+                             uint16_t sample_time_x10)
 {
-    uint32_t arr;
+    uint32_t arr, ceiling;
     int i;
 
     (void)ctx;
@@ -608,11 +660,22 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution)
     if (!port_resolution_ok(resolution)) {
         return -1;
     }
+    /* R278: and so is the (rate, sampling, resolution) COUPLING — a pace
+     * above kernel/(smp + N/2 + 0.5) would request a conversion while
+     * the previous one still runs; the ring would still fill, but with
+     * silently duplicated samples. At the P1 default the ceiling is
+     * 2.117 MS/s (above the 2.0 M cap — bit-identical window); the long
+     * rungs tighten it, and START answers ERR_PARAM with the refusal
+     * the app already knows how to show. */
+    ceiling = port_rate_ceiling_hz(sample_time_x10, resolution);
+    if (rate > ceiling) {
+        return -1;
+    }
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
     /* arm in index order — the arming lag this leaves between the rings
      * is the LAG the twin models; W = min(W_i) absorbs it honestly */
     for (i = 0; i < 3; i++) {
-        if (engine_arm(i, arr, resolution) != 0) {
+        if (engine_arm(i, arr, resolution, sample_time_x10) != 0) {
             while (--i >= 0) {
                 engine_disarm(i);           /* a partial front end never runs */
             }
