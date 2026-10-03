@@ -287,7 +287,12 @@
         </GroupBox>
 
         <!-- ======================= R67: status bar (always visible, was inside MEASUREMENTS) ======================= -->
-        <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" FontFamily="Consolas" FontSize="11.5" Margin="0,8,0,0" />
+        <!-- R272e (his «اینارو من ندیدم: math= و mspread= و lock=» — ROOT): the
+     status line is 300+ characters and this TextBlock had NO wrapping
+     -- WPF clipped everything past the window edge, so the tail
+     (lock=, box=, buf=, and the R272b math=/mspread= instruments)
+     was physically invisible. Wrap it: the whole line shows. -->
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" FontFamily="Consolas" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap" />
 
         <!-- ======================= R67: fill = tabbed options panel + splitter + chart ======================= -->
         <!-- R68: 5x5 dock grid [dockL][splitL][FILL][splitR][dockR] x

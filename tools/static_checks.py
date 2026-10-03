@@ -8953,6 +8953,10 @@ def check_r272_measurement_trust_round():
         if needle not in fft:
             problems.append("FftAnalyzerWindow.xaml.cs lost '%s' (the chip law + the pocket + the A13 detector)" % needle)
 
+    scope_xaml = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
+    if 'x:Name="StatusText"' not in scope_xaml or "TextWrapping=\"Wrap\"" not in scope_xaml.split('x:Name="StatusText"')[1][:400]:
+        problems.append("OscilloscopeWindow.xaml: the status line lost its TextWrapping (R272e - the 300+ char line was CLIPPED at the window edge; lock=/math=/mspread= were physically invisible)")
+
     if not os.path.exists(os.path.join(ROOT, "tools", "mirrors", "mirror_r272.py")):
         problems.append("tools/mirrors/mirror_r272.py is missing (the round's mirror: the 0.82 s stub arithmetic, the lobe amplitude, the DC pocket)")
     return problems

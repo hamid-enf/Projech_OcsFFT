@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.474 — 2026-10-03 — R272e: the clipped status line — why he never saw lock=/math=/mspread=
+
+**His report:** «اینارو من ندیدم: math= و mspread= و lock=» + the ask: verify GitHub is current, then the CMD sequence to re-pull.
+
+**The verification:** local HEAD == origin/arena/01a0aa09-projech-ocsfft == **90e1293** — everything is pushed (R270..R272d). **The trap:** the repo's default branch is `main`, which still sits at the old base adb46fd — a bare `git clone` checks out main and builds a version MANY ROUNDS OLD. Any re-clone MUST pass `-b arena/01a0aa09-projech-ocsfft`.
+
+**The real reason he never saw the numbers (a UI bug of mine):** the status line is 300+ characters and StatusText had NO TextWrapping — WPF clips a single-line TextBlock at the window edge, so everything past ~200 characters (lock=, box=, buf=, and the R272b math=/mspread=) was PHYSICALLY INVISIBLE, and has been for many rounds (lock= shipped in R251s). Fixed: TextWrapping=Wrap (the line now shows in full, a few rows tall), pinned in check #142. The instruments were there; the window was hiding them.
+
+**Also given (the reply):** the two CMD paths — the in-place update (fetch + checkout the branch + pull, expect top = 90e1293) and the fresh clone (git clone -b arena/01a0aa09-projech-ocsfft ... into a new folder), then VS Rebuild + the 2779/0 console check.
+
+**Shipped:** the one-attribute XAML fix + the #142 pin · static 142/142 · console expectation 2779/0 unchanged · card row 8 note + this entry.
+
+**Next session should**
+1. His re-pull + the scenario-2 numbers (now actually visible).
+2. Scenario 7 (the 10-bit Stop→Run verdict).
+3. The math-gap final fix on the numbers.
+
 ## Session 3.473 — 2026-10-03 — R272d: the scenario-1 verdict — his four floors close the noise question
 
 **His results (four bench cases, all 10-bit nameplate):** 50 Hz DAC tone on CH1: floor −87.6 dB, SNR 34.3, ENOB 5.41, THD 0.010%, H2 −82.4 dB, H3 −90.8 dB, ENOBst −0.97 (sine-test). 1 kHz PWM on CH2: floor −80.2, SNR 79.4, **ENOB 12.90 — and the A13 CLEANER line FIRED** (he pasted it: «the samples are CLEANER than the 10-bit setting — it never reached this run»). 3.3 V DC: floor −79.4, ENOB 4.07, the not-a-sine caveat fired. Input GROUNDED: floor **−96.5**, SNR 28.4, ENOB 4.42. All three ENOBs reconstruct exactly from their SNRs by (SNR−1.76)/6.02 — the arithmetic is stable. He also pasted the stats panel twice (n=2506, n=2948) with MATH CH1+CH2 live.
