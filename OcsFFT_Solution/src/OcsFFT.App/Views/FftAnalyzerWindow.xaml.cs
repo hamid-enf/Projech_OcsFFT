@@ -2364,8 +2364,49 @@ namespace Enf.OcsFFT.App.Views
                 // (using Enf.OcsFFT.Core.Fft), not nested in the preset
                 // classes — the file's own call-site pattern is the law.
                 SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz);
-                snrDb = snr.SnrDb;
-                sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl)).AppendLine();
+                // R273 (his window sweep — A07 CONFIRMED): the preset's SNR
+                // is a bin-HEIGHT spread (the peak bin vs the median bin) —
+                // window-dependent by construction (the window's ENBW lifts
+                // every floor bin, scalloping drops the peak bin): the SAME
+                // tone read 7.0 bit under Rect and 5.2 under Kaiser on his
+                // bench. The QUALITY SNR is now the IEEE POWER RATIO — the
+                // fundamental's summed lobe vs the summed noise (the DC
+                // pocket, the fundamental's skirt and every harmonic's lobe
+                // excluded, with a generous lobe guard): the window's
+                // sum(w^2) appears on BOTH sides and cancels — no ENBW
+                // factor (the console law pins Hann == Blackman ==
+                // FlatTop within 0.6 dB). The preset is
+                // UNTOUCHED (its own laws stand); it stays as the honest
+                // fallback when there is no spread noise to ratio.
+                double qf0 = r.InterpolatedFundamentalHz > 0
+                    ? r.InterpolatedFundamentalHz : r.FundamentalHz;
+                var qharmList = new List<int>();
+                if (qf0 > 0 && r.BinWidthHz > 0)
+                {
+                    int qharmMax = r.HarmonicAmplitudes != null
+                        ? r.HarmonicAmplitudes.Length + 1 : 1;
+                    for (int h = 2; h <= qharmMax; h++)
+                    {
+                        int hb = (int)Math.Round(h * qf0 / r.BinWidthHz);
+                        if (hb > 0 && hb < qbins) qharmList.Add(hb);
+                    }
+                }
+                // the GENEROUS lobe guard (ceil(ENBW)+4 — the whole main
+                // lobe plus slack; a tight guard truncates Hann's skirt)
+                int qsnrGuard = (int)Math.Ceiling(r.EnbwBins) + 4;
+                snrDb = SpectrumAnalyzer.SnrPowerRatioDb(
+                    r.Re, r.Im, qpeak, qsnrGuard, qdcPocket, qharmList.ToArray());
+                if (!double.IsNaN(snrDb))
+                {
+                    sb.Append("  SNR     ").Append(snrDb.ToString("F1", nl))
+                      .Append(" dB (power ratio, window-invariant)").AppendLine();
+                }
+                else
+                {
+                    snrDb = snr.SnrDb;
+                    sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl))
+                      .Append(" dB (peak-vs-median — no spread noise to ratio)").AppendLine();
+                }
             }
             catch (Exception ex)
             {

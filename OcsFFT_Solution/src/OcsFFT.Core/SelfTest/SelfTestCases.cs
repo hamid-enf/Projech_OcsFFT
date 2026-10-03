@@ -2220,6 +2220,57 @@ namespace Enf.OcsFFT.Core
                     "the window-matched AMPLITUDE law: the lobe fit's scale is the tone itself (1.000 V at bin 20.48 under Blackman; the peak bin's compensated law reads 0.89 there — the scalloping his 1.5 dB chip wore)",
                     "A=" + wres.LobeFitAmplitude.ToString("F4", CultureInfo.InvariantCulture));
 
+                // R273 (his window sweep — A07 CONFIRMED on his bench: the
+                // same tone read 7.0/6.6/6.0/5.4 bit under Rect/Hann/
+                // Hamming/BH): the SNR is a POWER RATIO, ENBW-normalized —
+                // window-invariant by construction. The law: the SAME
+                // tone+noise under three windows, ONE answer.
+                {
+                    int sn = 4096;
+                    double sfs = 8192.0;
+                    double sf0 = 500.48 * sfs / sn;      // off-bin, like his bench tone
+                    double sAmp = Math.Sqrt(2.0) * 0.5;  // RMS 0.5 -> tone power 0.25
+                    double sNoise = 0.00281;             // sigma -> the analytic SNR ~ 45 dB
+                    double sTrueSnr = 10.0 * Math.Log10(0.25 / (sNoise * sNoise));
+                    var srng = new Random(20261003);
+                    double[] sraw = new double[sn];
+                    for (int i = 0; i < sn; i++)
+                    {
+                        double u = srng.NextDouble() * 2.0 - 1.0;
+                        sraw[i] = sAmp * Math.Sin(2.0 * Math.PI * sf0 * i / sfs)
+                            + u * sNoise * Math.Sqrt(3.0);   // uniform noise, variance sigma^2
+                    }
+                    double sLo = double.MaxValue, sHi = double.MinValue, sWorstErr = 0;
+                    foreach (WindowKind swin in new[] { WindowKind.Hann, WindowKind.Blackman, WindowKind.FlatTop })
+                    {
+                        double[] sw = WindowFunctions.Generate(swin, sn, null);
+                        double[] sre = new double[sn], sim = new double[sn], sblk = new double[sn];
+                        for (int i = 0; i < sn; i++) sblk[i] = sraw[i] * sw[i];
+                        FftEngine.RealForward(sblk, sre, sim);
+                        int speak = 1;
+                        for (int k = 2; k <= sn / 2; k++)
+                        {
+                            if (sre[k] * sre[k] + sim[k] * sim[k] > sre[speak] * sre[speak] + sim[speak] * sim[speak])
+                            {
+                                speak = k;
+                            }
+                        }
+                        // the GENEROUS lobe guard: the whole main lobe plus
+                        // slack (ceil(ENBW)+4; mirror_r273 — a tight guard
+                        // truncates Hann's skirt and reads low)
+                        int sguard = (int)Math.Ceiling(WindowFunctions.EnbwBins(swin, sn, null)) + 4;
+                        double sSnr = SpectrumAnalyzer.SnrPowerRatioDb(sre, sim, speak, sguard, 3, null);
+                        if (sSnr < sLo) sLo = sSnr;
+                        if (sSnr > sHi) sHi = sSnr;
+                        double sErr = Math.Abs(sSnr - sTrueSnr);
+                        if (sErr > sWorstErr) sWorstErr = sErr;
+                    }
+                    SelfTest.Check(sHi - sLo < 0.6 && sWorstErr < 1.2,
+                        "the SNR POWER-RATIO law: the same tone+noise reads the same SNR under Hann, Blackman and FlatTop (spread < 0.6 dB) and within 1.2 dB of the analytic 45 dB — window-invariant (his sweep read 7.0..5.2 bit from the old peak-vs-median spread; Rect stays a documented lower bound, its sinc tails are real leakage)",
+                        "spread=" + (sHi - sLo).ToString("F2", CultureInfo.InvariantCulture)
+                        + " dB worstErr=" + sWorstErr.ToString("F2", CultureInfo.InvariantCulture) + " dB");
+                }
+
                 // the Hann case at another off-bin fraction (bin 617.25):
                 double whz = 1234.5;
                 for (int i = 0; i < wn; i++)

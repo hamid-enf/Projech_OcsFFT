@@ -118,6 +118,58 @@ namespace Enf.OcsFFT.Core.Fft
         /// <param name="maxCount">At most this many peaks (strongest first).</param>
         /// <param name="minSeparationBins">Kept peaks differ by at least
         /// this many bins (0 = no separation rule).</param>
+        /// <summary>R273 (his window sweep — the A07 confirmation): the
+        /// IEEE POWER-RATIO SNR, window-invariant by construction. The
+        /// preset's SNR was a bin-HEIGHT spread (the peak bin vs the median
+        /// bin) — the window's ENBW lifts every floor bin and scalloping
+        /// drops the peak bin, so the SAME tone read 7.0 bit under Rect and
+        /// 5.2 under Kaiser on his bench. This law sums POWERS instead: the
+        /// fundamental's full lobe (peakBin ± guardBins, guard generous —
+        /// ceil(ENBW)+4) vs every other bin below Nyquist (the DC pocket
+        /// and each harmonic's lobe excluded). NO ENBW factor: the window's
+        /// sum(w^2) appears on BOTH sides of the ratio and cancels — ENBW
+        /// normalization belongs to per-BIN density readings, not to the
+        /// summed power (mirror_r273: Blackman/FlatTop land on the analytic
+        /// SNR within 0.1 dB with no factor; the factor overshot by exactly
+        /// 10log10(ENBW)). Rect stays a documented LOWER bound — its sinc
+        /// tails sit above a 45 dB noise floor and the leakage is real,
+        /// which is why real analysers measure SNR under Blackman-class
+        /// windows. Returns NaN when either side is empty.</summary>
+        public static double SnrPowerRatioDb(double[] re, double[] im,
+            int peakBin, int guardBins, int dcPocketBins, int[] harmonicBins)
+        {
+            if (re == null || im == null) throw new ArgumentNullException();
+            int bins = Math.Min(re.Length, im.Length) / 2 + 1;   // the one-sided prefix (full-length arrays are fine)
+            if (peakBin < 1 || peakBin >= bins || guardBins < 0) return double.NaN;
+            double ps = 0.0, pn = 0.0;
+            for (int k = 1; k < bins; k++)
+            {
+                double p = re[k] * re[k] + im[k] * im[k];
+                if (k >= peakBin - guardBins && k <= peakBin + guardBins)
+                {
+                    ps += p;   // the fundamental's own lobe — ALL of the tone's energy, whatever the window spread it over
+                    continue;
+                }
+                if (k <= dcPocketBins) continue;   // the DC pocket (window leakage of any offset)
+                if (harmonicBins != null)
+                {
+                    bool harmonic = false;
+                    for (int h = 0; h < harmonicBins.Length; h++)
+                    {
+                        if (harmonicBins[h] > 0 && Math.Abs(k - harmonicBins[h]) <= guardBins)
+                        {
+                            harmonic = true;   // a PWM/square's harmonics are SIGNAL, never noise
+                            break;
+                        }
+                    }
+                    if (harmonic) continue;
+                }
+                pn += p;
+            }
+            if (!(ps > 0) || !(pn > 0)) return double.NaN;
+            return 10.0 * Math.Log10(ps / pn);
+        }
+
         public static int[] DominantPeaks(double[] db, int maxCount, int minSeparationBins)
         {
             if (db == null) throw new ArgumentNullException("db");

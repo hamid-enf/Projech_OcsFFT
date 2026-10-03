@@ -8962,6 +8962,51 @@ def check_r272_measurement_trust_round():
     return problems
 
 
+def check_r273_snr_power_law():
+    """R273 (his window sweep — the A07 confirmation): the SAME tone read
+    7.0/6.6/6.0/5.4 bit under Rect/Hann/Hamming/BH on his bench (CH2
+    swung 8..13). The preset's SNR was a bin-HEIGHT spread (the peak bin
+    vs the median bin) — the window's ENBW lifts every floor bin and
+    scalloping drops the peak bin: window-dependent by construction.
+    The QUALITY SNR is now the IEEE POWER RATIO (the fundamental's
+    summed lobe vs the summed noise, the pocket/skirt/harmonics
+    excluded, a generous ceil(ENBW)+4 guard), with NO ENBW factor — the
+    window's sum(w^2) appears on both sides and cancels (mirror_r273
+    caught the first draft's Heinzel factor overshooting by exactly
+    10log10(ENBW)). A console law pins Hann == Blackman == FlatTop
+    within 0.6 dB of the analytic answer; Rect stays a documented lower
+    bound (real sinc-tail leakage). The preset itself is UNTOUCHED (his
+    standing law: the Core presets keep their own console laws)."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+
+    analyzer = read_text(os.path.join(core, "Fft", "SpectrumAnalyzer.cs")).decode("utf-8-sig", errors="replace")
+    for needle in ("public static double SnrPowerRatioDb(double[] re, double[] im,",
+                   "return 10.0 * Math.Log10(ps / pn);",
+                   "NO ENBW factor"):
+        if needle not in analyzer:
+            problems.append("SpectrumAnalyzer.cs lost '%s' (the power-ratio SNR)" % needle)
+    if "ps * enbwBins" in analyzer:
+        problems.append("SpectrumAnalyzer.cs: the ENBW factor is BACK in the power ratio (the mirror disproved it - the sum(w^2) cancels on both sides)")
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    if "the SNR POWER-RATIO law" not in tests:
+        problems.append("SelfTestCases.cs lost the SNR POWER-RATIO console law (the window-invariance pin)")
+
+    fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    for needle in ("int qsnrGuard = (int)Math.Ceiling(r.EnbwBins) + 4;",
+                   "SpectrumAnalyzer.SnrPowerRatioDb(",
+                   "(power ratio, window-invariant)",
+                   "var qharmList = new List<int>();"):
+        if needle not in fft:
+            problems.append("FftAnalyzerWindow.xaml.cs lost '%s' (the QUALITY SNR rewiring)" % needle)
+
+    if not os.path.exists(os.path.join(ROOT, "tools", "mirrors", "mirror_r273.py")):
+        problems.append("tools/mirrors/mirror_r273.py is missing (the round's mirror: the invariance proof + the ENBW-factor disproof + Rect's lower bound)")
+    return problems
+
+
 def check_manual_history_guard():
     """R255-a: the MANUAL_TESTS history massacre. While replacing the current
     card, a card write sliced the file at the wrong anchor and silently
@@ -10157,6 +10202,7 @@ CHECKS.extend([
     ("R271 the bug-hunt round (the cursor basis + the math seed + the DC peak chip + the 101-entry inventory)", check_r271_bug_hunt_round),
     ("R271a the CS0165 stored-out-chain guard (no sandbox compiler - the check must catch the class)", check_cs0165_stored_out_chain),
     ("R272 the measurement-trust round (the math pair law + the lobe-fit amplitude + the chips ride the panel + the DC pocket + the A13 detector)", check_r272_measurement_trust_round),
+    ("R273 the window-invariance round (the SNR power ratio - the A07 confirmation)", check_r273_snr_power_law),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

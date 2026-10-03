@@ -3765,6 +3765,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.475 — 2026-10-03 — R273, the window-invariance round: his sweep confirmed A07; the SNR becomes the IEEE power ratio
+
+**His bench sweep (the SAME tone, eight windows):** CH1 (the 50 Hz DAC tone) read 7.0/6.6/6.0/5.4/~6.0/5.5/5.2-5.4/6.5 bit under Rect/Hann/Hamming/BH/FlatTop/Blackman/Kaiser/Gaussian; CH2 (the PWM) swung 8.0 (Rect) to 12.5-13.5 (Hann). His verdict: «پنجره‌ها روی کیفیت معایبات خیلی تأثیر می‌ذارن؛ ریکت واقع‌بینانه‌ترینه». Plus the harmonics question (CH1 shows H2..H8 at 100..400 Hz, CH2 shows 2k/3k/4k — «ما هارمونیکی به سیگنال ندادیم») and the status line finally visible: **achieved 8.9 kS/s per channel vs fs 10.0** (buf 3.1k).
+
+**The A07 confirmation:** the preset's SNR was a bin-HEIGHT spread — the peak bin vs the MEDIAN bin: the window's ENBW lifts every floor bin (Blackman +2.4 dB) and scalloping drops the peak bin (Rect −3.9 dB at half-bin) — window-dependent by construction. **The fix: the QUALITY SNR is now the IEEE POWER RATIO** (`SpectrumAnalyzer.SnrPowerRatioDb`): the fundamental's summed lobe vs the summed noise (the DC pocket, the skirt and every harmonic's lobe excluded — a PWM's harmonics are SIGNAL), with a generous ceil(ENBW)+4 guard. **NO ENBW factor** — the mirror caught my own first draft applying Heinzel's per-bin correction to a summed power: the window's Σw² appears on BOTH sides and cancels; with the factor the reading overshot by exactly 10log10(ENBW) (mirror_r273, Part 2). The console law: the same tone+noise, Hann == Blackman == FlatTop within 0.6 dB and within 1.2 dB of the analytic 45 dB (the sim measured spread 0.30, errors ≤ 0.27). **Rect stays a documented lower bound**: its sinc tails sit above a 45 dB floor and the leakage into the noise sum is real — which is why real analysers measure SNR under Blackman-class windows. The preset itself is UNTOUCHED (his standing law); it remains as the labelled fallback when there is no spread noise to ratio.
+
+**The harmonics are real:** CH1's 100..400 Hz are the DAC staircase tone's own harmonics (H2 at −82 dB, measured on his bench last round — the 400-point table walked at 20 kHz is a stepped sine, not a pure one) and CH2's 2k/3k/4k are the 30%-duty PWM's Fourier lines (a duty-cycled square carries them by construction). «ما هارمونیکی ندادیم» is true — the GENERATORS carry them intrinsically; the not-a-sine caveat says so.
+
+**The numbers will move:** his 5.4/12.9 were bin-height artifacts; the new SNR/ENOB are full-band power ratios (the IEEE meaning). The card (row 13) asks him to re-run the sweep — the windows should now AGREE.
+
+**The stream-integrity thread grew a number:** achieved 8.9 kS/s vs fs 10.0 with buf 3.1k standing — card row 14 asks for buf= every 30 s (stable = a cadence artifact; growing = a real deficit, the likely root of the high-rate instabilities).
+
+**Shipped:** mirror_r273 green · static **143/143** (check #143) · console expectation **2780/0** (+1) · firmware untouched 88/88 · BuildInfo R273 · card rows 13-14 + this entry.
+
+**Next session should**
+1. His re-pull (daaf090 → this round) + the sweep re-run (row 13) + buf= (row 14).
+2. The math=/mspread= triple (still owed) + scenario 7 + the 8-bit text.
+3. C03 (the scope frequency at effective rates) — the standing P0.
+
 ## Session 3.474 — 2026-10-03 — R272e: the clipped status line — why he never saw lock=/math=/mspread=
 
 **His report:** «اینارو من ندیدم: math= و mspread= و lock=» + the ask: verify GitHub is current, then the CMD sequence to re-pull.
