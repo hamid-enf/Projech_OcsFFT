@@ -9219,6 +9219,104 @@ def check_r275_rolling_window_round():
                 problems.append("docs/TRUST_CHECKLIST.md lost the section '%s'" % section)
     return problems
 
+def check_r276_wire_swap_round():
+    """R276 (his wire-swap bench: «ورودی چنل 2 رو تغییر دادم ... سیگنال نمایشی
+    درسته، ولی توی جزئیات و محاسبات نه؛ حتی پیک‌تو‌پیک درست می‌زنه ولی
+    فرکانسش رو نه» + «مشکلات الکی که با یه ران و ساب حل می‌شن، خب نباید
+    همچین چیزایی باشه»): the R275 record window follows the wire (his Vpp
+    confirmed it live), but the EDGE instrument's reference stayed
+    RUN-continuous (R256 - built for a stationary signal). A swapped source
+    can live entirely above the old mid (it arms once and never re-arms -
+    his frozen frequency), a smaller signal can sit inside the old
+    hysteresis band (it never crosses), a startup transient can POISON the
+    reference (his first incident: freq 0 from sample one), and a signal
+    arriving after a DC era finds a flat reference (the Schmitt never ran).
+
+    THE REFERENCE-ADAPTATION LAW: on a FIXED INTERNAL CADENCE (every 1024
+    samples fed - chunk-independent, the Signals/ house rule; an
+    end-of-chunk hook would make the rebuild timing chunk-dependent), the
+    record window's extremes must still be able to drive BOTH Schmitt
+    thresholds (the AddSample band law verbatim, reversal floor included);
+    when they cannot, the instrument re-references from the window, clears
+    the rings and re-arms - the reading converges on the NEW source within
+    a couple of cycles, no Stop/Run. A FLAT window never rebuilds (the
+    R275 silence law owns that). Window 0 (trigger/AUTO) never adapts (the
+    R256 regime). The FFT propagation claim was verified at the source:
+    the analyzer rides ScopeTapHub.SnapshotLatest (CopyTail - the newest
+    samples of the same tap the display uses), never the scope's meters.
+
+    mirror_r276.py runs as part of this check: the bit-faithful twin of
+    the whole class proves the old law's freeze (the swap armed once and
+    never re-armed), the convergence (freq/duty/Vpp read the new source),
+    the shrunk/poisoned/DC-arrival cases, the steady run's zero rebuilds,
+    the sample-anchored cadence (chunk independence), and that R275/R256/
+    R260 are untouched."""
+    problems = []
+    core = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core")
+
+    rm = read_text(os.path.join(core, "Signals", "RunningMeasurements.cs")).decode("utf-8-sig", errors="replace")
+    for needle in (
+        "private void AdaptStaleReference()",
+        "private void RebuildEdgeReference(double rmin, double rmax)",
+        "private const long AdaptCadence = 1024;",
+        "bool drives = rmax >= mid + band && rmin <= mid - band;",
+        "if (!drives || paceStale)",
+        "if (rmax <= rmin) return;   // a flat window: silence belongs to the R275 guard, not to a rebuild",
+        "_maxReversal = 0;   // the old signal's chatter floor must not gate the new one's band",
+    ):
+        if needle not in rm:
+            problems.append("RunningMeasurements.cs lost '%s' (the R276 reference-adaptation law)" % needle)
+    # the cadence: exactly one hook, inside AddSample, on the fixed grid
+    if rm.count("AdaptStaleReference();") != 1:
+        problems.append("RunningMeasurements.cs: AdaptStaleReference must be called from EXACTLY ONE place "
+                        "(the fixed cadence inside AddSample - found %d)" % rm.count("AdaptStaleReference();"))
+    if "_adaptFed % AdaptCadence == 0" not in rm:
+        problems.append("RunningMeasurements.cs: the cadence must be the fixed grid (_adaptFed % AdaptCadence == 0)")
+    if rm.count("_adaptFed = 0;") != 1 or rm.count("_adaptFed++;") != 1:
+        problems.append("RunningMeasurements.cs: the cadence counter needs exactly one reset (Reset) and one tick (AddSample)")
+    # the rebuild must clear the rings (a signal that no longer exists) but NEVER the record window
+    rb = rm[rm.find("private void RebuildEdgeReference"):]
+    rb = rb[:rb.find("}")]
+    for must in ("_refMin = rmin;", "_crossingCount = 0;", "_downCount = 0;", "_aboveBand = false;"):
+        if must not in rb:
+            problems.append("RebuildEdgeReference lost '%s' (the new edge epoch's reset)" % must)
+    if "_recWindow" in rb:
+        problems.append("RebuildEdgeReference must never touch the record window (the record law is R275's own)")
+
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for label in (
+        "the wire-swap law: a new source at a new level re-references",
+        "the shrunk-signal law",
+        "the poisoned-reference law",
+        "the arrival law: a signal after a DC era",
+        "the silence law under the adaptation",
+        "the return law: the tone's comeback",
+        "the steady-run law",
+        "wire-swap chunked frequency identical",
+    ):
+        if label not in tests:
+            problems.append("SelfTestCases.cs lost the R276 test '%s'" % label)
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r276.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r276.py is missing (the round's mirror: the whole-class twin + "
+                        "the adaptation laws + the old-law freeze repro)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r276 must run clean (the twin proves the adaptation law and the "
+                            "R275/R256/R260 regressions):\n" + run.stdout.strip())
+
+    # the trust checklist must carry the wire-swap law (his R276 bench verdict)
+    trust = os.path.join(ROOT, "docs", "TRUST_CHECKLIST.md")
+    if not os.path.exists(trust):
+        problems.append("docs/TRUST_CHECKLIST.md is missing")
+    else:
+        ttext = read_text(trust).decode("utf-8-sig", errors="replace")
+        if "R276" not in ttext:
+            problems.append("docs/TRUST_CHECKLIST.md lost the R276 wire-swap law row")
+    return problems
+
 
 def check_manual_history_guard():
     """R255-a: the MANUAL_TESTS history massacre. While replacing the current
@@ -10418,6 +10516,7 @@ CHECKS.extend([
     ("R273 the window-invariance round (the SNR power ratio - the A07 confirmation)", check_r273_snr_power_law),
     ("R274 the from-scratch window audit (the flat-top sign + the DC pocket + the one-sided peak + the harmonic-bin law)", check_r274_window_audit_round),
     ("R275 the rolling-window round (the record window + the stale-edge guard + the mode-transition fresh slate + the trust checklist)", check_r275_rolling_window_round),
+    ("R276 the wire-swap round (the reference-adaptation law + the fixed cadence + the flat-window silence)", check_r276_wire_swap_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

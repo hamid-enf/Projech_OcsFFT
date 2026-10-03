@@ -95,6 +95,38 @@
 //     three periods of silence, and a stream that stops arriving
 //     (trigger idle between captures) advances no samples, so its
 //     frozen reading survives honestly.
+//
+// R276 (the wire-swap round — his bench: «ورودی چنل 2 رو تغییر دادم ...
+// سیگنال نمایشی درسته، ولی توی جزئیات و محاسبات نه؛ حتی پیک‌تو‌پیک
+// درست می‌زنه ولی فرکانسش رو نه»): changing the INPUT mid-run left the
+// edge instrument stranded — the Schmitt reference (mid/band) is
+// RUN-continuous since R256, built for a stationary signal. A wire swap
+// (tone -> PWM, big -> small, offset change) can leave the new signal
+// entirely above the old mid (it arms once and never re-arms), or
+// entirely inside the old hysteresis band (it never crosses at all):
+// no new crossings, the frequency froze at 0 or the old pace until a
+// Stop->Run — exactly his «مشکلات الکی که با یه ران و ساب حل می‌شن».
+// THE REFERENCE-ADAPTATION LAW: on a fixed internal cadence (every
+// 1024 samples fed — chunk-independent), when a record window is active, the edge
+// instrument compares its reference against the record window's OWN
+// extremes and rebuilds when the signal has clearly left it:
+//   * the window can no longer reach BOTH Schmitt thresholds, the
+//     AddSample band law verbatim (a new level, a smaller signal inside
+//     the old band, or a transient that poisoned the reference — his
+//     first incident: a startup spike set refMax and the tone never
+//     cleared the poisoned mid+band again, freq 0 from sample one),
+//   * the reference is flat while the window is alive (DC -> signal),
+//   * the pace went stale (3x the median period without an up — the
+//     R275 guard's own condition, here a rebuild trigger too).
+// The rebuild re-references from the window's extremes, clears the
+// crossing rings (they describe a signal that no longer exists) and
+// re-arms the Schmitt — the reading converges within a couple of
+// cycles of the NEW source, no restart. A FLAT window never rebuilds
+// (silence stays the R275 guard's honest 0 — a flat reference has no
+// crossings to miss). Window 0 (trigger/AUTO) never adapts: the R256
+// regime governs there — its windows are captures of one signal, and
+// the per-capture ResetRecord plus run-continuous edges are the bench
+// semantics those modes are pinned to.
 // =====================================================================
 
 using System;
@@ -195,6 +227,13 @@ namespace Enf.OcsFFT.Core.Signals
         // adds no samples, so its reading survives frozen — exactly the
         // asymmetry a bench counter shows.
         private long _samplesSinceUp;
+        // R276 (the fixed adaptation cadence): the reference check fires on
+        // this counter's grid — every 1024 samples FED, whatever the caller's
+        // chunk sizes (chunk-independence is the Signals/ house rule; an
+        // end-of-chunk hook would make the rebuild timing chunk-dependent
+        // and break it).
+        private long _adaptFed;
+        private const long AdaptCadence = 1024;
 
         /// <summary>Samples measured since the last Reset (with the R275
         /// record window active: the samples the record currently covers —
@@ -358,6 +397,7 @@ namespace Enf.OcsFFT.Core.Signals
             _refMax = 0;
             _refHas = false;
             _samplesSinceUp = 0;   // R275: the stale-edge clock starts with the run
+            _adaptFed = 0;      // R276: the adaptation cadence starts with the run
             _recWindow = 0;     // R275: a full reset returns to the since-reset law
             _recOpenBuf = null;
             _segMin = null;
@@ -470,6 +510,95 @@ namespace Enf.OcsFFT.Core.Signals
             _recOpenSumSq = 0;
             _segRingHead = 0;
             _segRingCount = 0;
+        }
+
+        /// <summary>R276 (the wire-swap law): runs on the fixed internal
+        /// cadence (every AdaptCadence samples fed — chunk-independent by
+        /// construction). When a record window is active, the edge
+        /// instrument's RUN-continuous reference (R256 — correct for a
+        /// stationary signal) is compared against the record window's OWN
+        /// extremes; when the signal can no longer drive the Schmitt, the
+        /// instrument is re-referenced from the window and the reading
+        /// converges on the NEW source within a couple of cycles — no
+        /// Stop/Run (his «مشکلات الکی که با یه ران و ساب حل می‌شن»).
+        /// The trigger conditions (any one rebuilds):
+        ///   * the window can no longer reach BOTH Schmitt thresholds
+        ///     (mid+band / mid−band, the AddSample band law verbatim,
+        ///     reversal floor included) — a new level arms once and never
+        ///     re-arms (his frozen-frequency wire swap), a smaller signal
+        ///     sits inside the old band and never crosses at all, and a
+        ///     STARTUP TRANSIENT that poisoned the reference (his first
+        ///     incident: freq 0 from sample one) leaves the tone's peaks
+        ///     under the poisoned mid+band — all the same law: the window
+        ///     cannot drive the instrument;
+        ///   * the reference is flat while the window is alive — a signal
+        ///     arrived after a DC era (the Schmitt block never ran);
+        ///   * the pace went stale — 3x the median period without an
+        ///     up-crossing (the R275 guard's own condition, promoted here
+        ///     to a rebuild trigger: the signal's pace changed that much).
+        /// A FLAT window never rebuilds (silence stays the guard's honest
+        /// 0 — a flat reference has no crossings to miss, and rebuilding
+        /// onto it would turn the after-sine duty 0 into a flat-run 1.0,
+        /// breaking the R275 law). A healthy stationary signal never
+        /// trips any condition: its window reaches both thresholds of its
+        /// own reference (the mirror pins a steady run with zero
+        /// rebuilds). Window 0 (trigger/AUTO) returns immediately — the
+        /// R256 regime governs there.</summary>
+        private void AdaptStaleReference()
+        {
+            if (_recWindow <= 0) return;   // the rolling law only (window 0 = the R256 trigger regime)
+            if (!_refHas) return;
+            if (RecordCount() == 0) return;
+            double rmin = RecordMin();
+            double rmax = RecordMax();
+            if (rmax <= rmin) return;   // a flat window: silence belongs to the R275 guard, not to a rebuild
+
+            double refVpp = _refMax - _refMin;
+            if (refVpp <= 0)
+            {
+                // the reference is flat but the window is alive — a signal
+                // arrived after a DC era (the Schmitt never ran: it needs
+                // _refMax > _refMin)
+                RebuildEdgeReference(rmin, rmax);
+                return;
+            }
+
+            // the AddSample band law, verbatim — the question is whether the
+            // window's signal can still drive BOTH Schmitt transitions
+            double mid = 0.5 * (_refMin + _refMax);
+            double band = 0.05 * refVpp;
+            if (2.0 * _maxReversal > band) band = 2.0 * _maxReversal;
+            bool drives = rmax >= mid + band && rmin <= mid - band;
+            bool paceStale = false;
+            if (_crossingCount >= 2)
+            {
+                double median = MedianUpInterval();
+                if (median > 0 && (double)_samplesSinceUp > 3.0 * median) paceStale = true;
+            }
+            if (!drives || paceStale)
+            {
+                RebuildEdgeReference(rmin, rmax);
+            }
+        }
+
+        /// <summary>R276: re-reference the edge instrument from the record
+        /// window's extremes and start a new edge epoch — the rings, the
+        /// Schmitt arm state and the chatter floor belonged to a signal
+        /// that no longer exists. The stale clock keeps running: a live
+        /// signal's next up-crossing re-zeroes it; silence keeps the R275
+        /// guard's honest 0. The run-continuous reference law resumes
+        /// per-sample from the new base (it can widen again as the signal
+        /// does).</summary>
+        private void RebuildEdgeReference(double rmin, double rmax)
+        {
+            _refMin = rmin;
+            _refMax = rmax;
+            _maxReversal = 0;   // the old signal's chatter floor must not gate the new one's band
+            _aboveBand = false;
+            _crossingCount = 0;
+            _crossingHead = 0;
+            _downCount = 0;
+            _downHead = 0;
         }
 
         /// <summary>Measure a chunk of the stream (in stream order).</summary>
@@ -679,6 +808,17 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             _absIndex++;   // the sample clock never runs backwards within a run
+
+            // R276 (the fixed adaptation cadence): the reference check runs
+            // every AdaptCadence SAMPLES FED — a fixed internal grid, so the
+            // rebuild decision depends only on the sample sequence, never on
+            // how the caller chunked the stream (the Signals/ house rule).
+            // A no-op at window 0 (the R256 trigger regime never adapts).
+            _adaptFed++;
+            if (_adaptFed % AdaptCadence == 0)
+            {
+                AdaptStaleReference();
+            }
         }
 
         // ------------------------------------------------------------------

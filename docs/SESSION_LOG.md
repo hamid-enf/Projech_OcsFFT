@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3764,6 +3764,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.478 — 2026-10-03 — R276, the wire-swap round: his frozen frequency after a mid-run input change — the reference-adaptation law
+
+**His bench:** rolling mode; CH2's input moved from the DAC tone to the PWM output mid-run. First incident (pre-R275 build): freq read 0, the measurement panel showed the OLD data, no refresh — a Stop/Run was needed; he inferred the error propagates to the FFT. Second incident (R275 build, after re-pull): the displayed signal correct, **Vpp correct** («حتی پیک‌تو‌پیک درست می‌زنه» — the R275 record window CONFIRMED live), **frequency wrong** («فرکانسش رو نه»). Plus: «مشکلات الکی که با یه ران و ساب حل می‌شن، خب نباید همچین چیزایی باشه» and the ENOB ceiling observation (~8.5-9 on the PWM source).
+
+**The root cause (the last run-continuous state):** the Schmitt reference (mid/band) is run-continuous since R256 — correct for a stationary signal, stranded after a source change: (1) a new level arms once and never re-arms (his frozen frequency — the twin's M1: exactly ONE crossing in the PWM era, then the R275 guard's honest 0); (2) a smaller signal sits inside the old band (no crossings ever); (3) a startup transient POISONS the reference (refMax=4.4 vs tone peaks 1.5: mid+band lands above the tone — his first incident, freq 0 from sample one); (4) a signal after a DC era finds a flat reference (the Schmitt never ran).
+
+**THE REFERENCE-ADAPTATION LAW:** on a FIXED INTERNAL CADENCE (every 1024 samples fed — chunk-independent; an end-of-chunk hook would break the Signals/ house rule, caught during design), the record window's extremes must still drive BOTH Schmitt thresholds (the AddSample band law verbatim, reversal floor included); when they cannot, `RebuildEdgeReference` re-references from the window, clears the rings, re-arms — the reading converges on the NEW source within a couple of cycles, no Stop/Run. A FLAT window never rebuilds (the R275 silence law owns it — rebuilding onto a flat window would flip the after-sine duty 0 into a flat-run 1.0, breaking R275's pin). Window 0 (trigger/AUTO) never adapts (the R256 regime). Design note: the first draft's plain-mid straddle + 0.25-shrink conditions missed the poisoned-reference borderline (tone max 1.5 vs poisoned mid+band 1.745) — the band-aware `drives` check (both thresholds reachable) catches all four faces with FEWER false rebuilds (a similar-range signal that still drives the old reference keeps working, correctly).
+
+**The FFT-propagation claim, answered at the source:** the live analyzer rides `ScopeTapHub.SnapshotLatest` = `CopyTail` (the newest samples of the same tap the display uses — his display was correct) and never reads the scope's meters; the stale numbers were the measurement instrument's. Card row 5 asks him to name any FFT panel that still freezes. **The ENOB 8.5-9:** the source's own floor (R272d bench: ground −96.5, tone −87.6 — noise arrives WITH the signal); the console law already proved the math reads ≈10 on a clean quantized sine. **The phantom-problems class:** run-continuous state that only a Run resets — R275 closed the record, R276 the reference; a wire swap now converges without a restart.
+
+**Shipped:** `RunningMeasurements.cs` (AdaptStaleReference + RebuildEdgeReference + the fixed cadence + `_adaptFed`) · the SelfTestCases R276 block ((a) wire swap, (b) shrunk, (c) poisoned, (d) DC→arrival ×2, (e) silence+return ×2, (f) steady 30-chunk, (g) chunk-independence ×3) · `tools/mirrors/mirror_r276.py` (the whole-class twin, 11 laws green incl. the old-law freeze repro and R275/R256/R260 regressions) · static **#146** · TRUST_CHECKLIST (Vpp rolling → 95% bench-confirmed; the wire-swap row; his R276 questions 7-10) · card R276 · BuildInfo R276 · this entry. Console expectation: +11 checks → **2805/0**. Firmware untouched 88/88.
+
+**Next session should**
+1. His numbers for card R276 rows 2-6 (the wire swap without Stop/Run is the round's verdict row).
+2. C03 (the scope frequency at effective rates) — the standing P0; then A04.
+3. The standing bench debts: the math=/mspread triple, buf= at 150k, the 8-bit text, the R5 snippet.
 
 ## Session 3.477 — 2026-10-03 — R275, the rolling-window round: his rolling-Vpp/DC complaints — one root cause, two laws, one leak
 

@@ -3406,6 +3406,203 @@ namespace Enf.OcsFFT.Core
                 }
 
                 // --------------------------------------------------------------
+                // R276 (the wire-swap round — his bench: «ورودی چنل 2 رو تغییر
+                // دادم ... سیگنال نمایشی درسته، ولی توی جزئیات و محاسبات نه؛
+                // حتی پیک‌تو‌پیک درست می‌زنه ولی فرکانسش رو نه»): the R275
+                // record window follows the wire (his Vpp confirmed it live),
+                // but the EDGE instrument's reference stayed RUN-continuous
+                // (R256 — built for a stationary signal): a swapped source
+                // can leave the new signal entirely above the old mid (it
+                // arms once and never re-arms), entirely inside the old
+                // hysteresis band (it never crosses at all), or under a
+                // reference POISONED by a startup transient (his first
+                // incident: freq 0 from sample one) — the frequency froze
+                // until a Stop/Run. THE REFERENCE-ADAPTATION LAW: on a fixed
+                // internal cadence (every 1024 samples fed — chunk-indepen-
+                // dent), the window's extremes must still be able to drive
+                // BOTH Schmitt thresholds (the AddSample band law verbatim);
+                // when they cannot, the instrument re-references from the
+                // window, clears the rings and re-arms — the reading
+                // converges on the NEW source within a couple of cycles, no
+                // restart. A flat window never rebuilds (the R275 silence
+                // law owns that); window 0 (trigger/AUTO) never adapts (the
+                // R256 regime). All laws pinned here AND in
+                // tools/mirrors/mirror_r276.py.
+                // --------------------------------------------------------------
+                {
+                    double fs = 10000.0;
+                    double f0 = 50.0;
+                    double[] eraTone = new double[6000];   // 30 cycles of a 3 Vpp sine (the DAC-tone era)
+                    for (int i = 0; i < eraTone.Length; i++)
+                    {
+                        eraTone[i] = 1.5 * Math.Sin(2.0 * Math.PI * f0 * i / fs);
+                    }
+
+                    // (a) THE WIRE SWAP: tone -> PWM at a new level (2..5 V,
+                    // 30% duty, same 50 Hz), fed as live chunks. The old
+                    // reference (mid 0) let the PWM arm ONCE at its first
+                    // sample and never re-arm — the frozen frequency; the
+                    // adaptation re-references and the reading converges.
+                    var swap = new RunningMeasurements();
+                    swap.SetRecordWindow(200);
+                    swap.Add(eraTone);
+                    double[] eraPwm1 = new double[4000];
+                    double[] eraPwm2 = new double[4000];
+                    for (int i = 0; i < eraPwm1.Length; i++) eraPwm1[i] = (i % 200) < 60 ? 5.0 : 2.0;
+                    for (int i = 0; i < eraPwm2.Length; i++) eraPwm2[i] = ((i + 4000) % 200) < 60 ? 5.0 : 2.0;
+                    swap.Add(eraPwm1);   // the swap lands; the reference is still the tone's
+                    swap.Add(eraPwm2);   // the adaptation re-references; crossings resume
+                    SelfTest.Check(Math.Abs(swap.FrequencyHz(fs) - 50.0) < 0.5
+                        && Math.Abs(swap.Duty - 0.30) < 0.01
+                        && Math.Abs(swap.Vpp - 3.0) < 0.02,
+                        "the wire-swap law: a new source at a new level re-references the edge instrument mid-run - freq/duty/Vpp read the NEW signal within a couple of cycles, no Stop/Run",
+                        "freq " + swap.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / duty " + (swap.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture)
+                            + "% / Vpp " + swap.Vpp.ToString("F3", CultureInfo.InvariantCulture));
+
+                    // (b) THE SHRUNK SIGNAL: a big tone -> a small one. The
+                    // old hysteresis band (5% of 3 V = 0.15 V) swallowed the
+                    // 0.2 Vpp signal whole - no crossings ever; the
+                    // adaptation re-references onto the small signal.
+                    var shrink = new RunningMeasurements();
+                    shrink.SetRecordWindow(200);
+                    shrink.Add(eraTone);
+                    double[] eraSmall1 = new double[2000];
+                    double[] eraSmall2 = new double[2000];
+                    for (int i = 0; i < eraSmall1.Length; i++) eraSmall1[i] = 0.1 * Math.Sin(2.0 * Math.PI * f0 * i / fs);
+                    for (int i = 0; i < eraSmall2.Length; i++) eraSmall2[i] = 0.1 * Math.Sin(2.0 * Math.PI * f0 * (i + 2000) / fs);
+                    shrink.Add(eraSmall1);
+                    shrink.Add(eraSmall2);
+                    SelfTest.Check(Math.Abs(shrink.FrequencyHz(fs) - 50.0) < 0.5
+                        && Math.Abs(shrink.Vpp - 0.2) < 0.005,
+                        "the shrunk-signal law: a smaller signal inside the old hysteresis band still gets measured - the reference follows the window, the band follows the reference",
+                        "freq " + shrink.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / Vpp " + shrink.Vpp.ToString("F3", CultureInfo.InvariantCulture));
+
+                    // (c) THE POISONED REFERENCE (his first incident: freq 0
+                    // from sample one): a startup spike sets refMax and the
+                    // tone never clears the poisoned mid+band again. Before
+                    // R276 this stream read frequency 0 FOREVER.
+                    var poison = new RunningMeasurements();
+                    poison.SetRecordWindow(200);
+                    poison.Add(new[] { 4.4 });
+                    poison.Add(eraTone);
+                    SelfTest.Check(Math.Abs(poison.FrequencyHz(fs) - 50.0) < 0.5,
+                        "the poisoned-reference law: a startup transient no longer strands the frequency at 0 - the window evicts the transient from the reference exactly as the record evicted it from Vpp",
+                        poison.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture) + " Hz");
+
+                    // (d) DC -> A SIGNAL ARRIVES: the Schmitt block never ran
+                    // on the flat era (it needs refMax > refMin); the
+                    // adaptation is the arrival's first responder.
+                    var wake = new RunningMeasurements();
+                    wake.SetRecordWindow(200);
+                    double[] eraFlat = new double[2000];
+                    for (int i = 0; i < eraFlat.Length; i++) eraFlat[i] = 0.5;
+                    wake.Add(eraFlat);
+                    SelfTest.Check(wake.Duty == 1.0,
+                        "the DC era keeps the flat-run law (duty 1.0 - the level IS the high; unchanged since R248-3)",
+                        (wake.Duty * 100).ToString("F1", CultureInfo.InvariantCulture) + "%");
+                    double[] eraWake1 = new double[2000];
+                    double[] eraWake2 = new double[2000];
+                    for (int i = 0; i < eraWake1.Length; i++) eraWake1[i] = 1.5 * Math.Sin(2.0 * Math.PI * f0 * i / fs);
+                    for (int i = 0; i < eraWake2.Length; i++) eraWake2[i] = 1.5 * Math.Sin(2.0 * Math.PI * f0 * (i + 2000) / fs);
+                    wake.Add(eraWake1);
+                    wake.Add(eraWake2);
+                    SelfTest.Check(Math.Abs(wake.FrequencyHz(fs) - 50.0) < 0.5
+                        && Math.Abs(wake.Duty - 0.5) < 0.02,
+                        "the arrival law: a signal after a DC era is measured within a couple of cycles (the flat reference is rebuilt from the first alive window - no restart)",
+                        "freq " + wake.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / duty " + (wake.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture) + "%");
+
+                    // (e) SINE -> DC -> SINE, one run: the silence stays the
+                    // R275 guard's honest 0 (a flat window never rebuilds),
+                    // and the return re-reads the tone (same levels - the
+                    // ring converges, no rebuild even needed).
+                    var ret = new RunningMeasurements();
+                    ret.SetRecordWindow(200);
+                    ret.Add(eraTone);
+                    ret.Add(eraFlat);
+                    SelfTest.Check(ret.FrequencyHz(fs) == 0.0 && ret.Duty == 0.0,
+                        "the silence law under the adaptation: DC after a sine still reads freq 0 / duty 0 (a flat window never triggers a rebuild - the R275 law is intact)",
+                        "freq " + ret.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture)
+                            + " / duty " + (ret.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture) + "%");
+                    double[] eraReturn1 = new double[2000];
+                    double[] eraReturn2 = new double[2000];
+                    for (int i = 0; i < eraReturn1.Length; i++) eraReturn1[i] = 1.5 * Math.Sin(2.0 * Math.PI * f0 * i / fs);
+                    for (int i = 0; i < eraReturn2.Length; i++) eraReturn2[i] = 1.5 * Math.Sin(2.0 * Math.PI * f0 * (i + 2000) / fs);
+                    ret.Add(eraReturn1);
+                    ret.Add(eraReturn2);
+                    SelfTest.Check(Math.Abs(ret.FrequencyHz(fs) - 50.0) < 0.5,
+                        "the return law: the tone's comeback re-reads 50 Hz without a restart (the whole cycle - tone, silence, tone - lives in ONE run)",
+                        ret.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture) + " Hz");
+
+                    // (f) NO FALSE REBUILD ON A STEADY RUN: 30 chunks of the
+                    // same tone; a false rebuild would empty the rings and
+                    // drop the frequency to 0 at some chunk boundary.
+                    bool steadyEver = true;
+                    var steady = new RunningMeasurements();
+                    steady.SetRecordWindow(200);
+                    for (int chunk = 0; chunk < 30; chunk++)
+                    {
+                        // steadyPiece: 'piece' alone collides with the Run()-level
+                        // chunk-independence test's local (CS0136 - the name is
+                        // reserved for the whole enclosing block, even textually later)
+                        double[] steadyPiece = new double[200];
+                        Array.Copy(eraTone, (chunk * 200) % 4000, steadyPiece, 0, 200);
+                        steady.Add(steadyPiece);
+                        // from chunk 3: the first cycle's crossing rides the
+                        // still-converging reference (the R248-3 documented
+                        // startup error - the median outvotes it thereafter)
+                        if (chunk >= 3)
+                        {
+                            double f = steady.FrequencyHz(fs);
+                            if (f < 49.5 || f > 50.5) steadyEver = false;
+                        }
+                    }
+                    SelfTest.Check(steadyEver,
+                        "the steady-run law: a stationary signal never trips the adaptation (30 chunks, the frequency never dropped - a false rebuild would empty the rings)",
+                        steady.FrequencyHz(fs).ToString("F1", CultureInfo.InvariantCulture) + " Hz");
+
+                    // (g) CHUNK INDEPENDENCE UNDER THE ADAPTATION: the same
+                    // wire-swap stream fed whole vs in odd chunks must read
+                    // identically - the rebuild cadence is anchored to
+                    // SAMPLES FED, never to the caller's chunk boundaries
+                    // (the Signals/ house rule).
+                    var swapWhole = new RunningMeasurements();
+                    swapWhole.SetRecordWindow(200);
+                    swapWhole.Add(eraTone);
+                    double[] eraPwmAll = new double[8000];
+                    for (int i = 0; i < eraPwmAll.Length; i++) eraPwmAll[i] = (i % 200) < 60 ? 5.0 : 2.0;
+                    swapWhole.Add(eraPwmAll);
+                    var swapPieced = new RunningMeasurements();
+                    swapPieced.SetRecordWindow(200);
+                    swapPieced.Add(eraTone);
+                    int[] swapSizes = { 1, 7, 113, 200, 3, 999, 4677 };
+                    int swapOff = 0;
+                    foreach (int swapSize in swapSizes)   // swapSize: 'size' is the Run-level foreach's (CS0136)
+                    {
+                        int take = Math.Min(swapSize, eraPwmAll.Length - swapOff);
+                        if (take <= 0) break;
+                        double[] swapPiece = new double[take];
+                        Array.Copy(eraPwmAll, swapOff, swapPiece, 0, take);
+                        swapPieced.Add(swapPiece);
+                        swapOff += take;
+                    }
+                    if (swapOff < eraPwmAll.Length)
+                    {
+                        double[] swapRest = new double[eraPwmAll.Length - swapOff];
+                        Array.Copy(eraPwmAll, swapOff, swapRest, 0, swapRest.Length);
+                        swapPieced.Add(swapRest);
+                    }
+                    SelfTest.CheckEqual(swapWhole.FrequencyHz(fs), swapPieced.FrequencyHz(fs), "wire-swap chunked frequency identical");
+                    SelfTest.CheckEqual(swapWhole.Duty, swapPieced.Duty, "wire-swap chunked duty identical");
+                    SelfTest.CheckEqual(swapWhole.Vpp, swapPieced.Vpp, "wire-swap chunked Vpp identical");
+                }
+
+                // --------------------------------------------------------------
                 // R255-a (the math continuity law, BUG-012): the live rolling
                 // tick feeds the math engine whatever the fair drain actually
                 // acquired — a channel can be ABSENT for a tick (null/empty,
