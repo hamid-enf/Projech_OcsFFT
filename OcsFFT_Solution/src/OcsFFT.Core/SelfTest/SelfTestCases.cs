@@ -2243,10 +2243,10 @@ namespace Enf.OcsFFT.Core
                     double sLo = double.MaxValue, sHi = double.MinValue, sWorstErr = 0;
                     foreach (WindowKind swin in new[] { WindowKind.Hann, WindowKind.Blackman, WindowKind.FlatTop })
                     {
-                        double[] sw = WindowFunctions.Generate(swin, sn, null);
-                        double[] sre = new double[sn], sim = new double[sn], sblk = new double[sn];
-                        for (int i = 0; i < sn; i++) sblk[i] = sraw[i] * sw[i];
-                        FftEngine.RealForward(sblk, sre, sim);
+                        double[] swoWin = WindowFunctions.Generate(swin, sn, null);   // R273a: unique names (the R236b shadowing law)
+                        double[] sre = new double[sn], sim = new double[sn], swoBlk = new double[sn];
+                        for (int i = 0; i < sn; i++) swoBlk[i] = sraw[i] * swoWin[i];
+                        FftEngine.RealForward(swoBlk, sre, sim);
                         int speak = 1;
                         for (int k = 2; k <= sn / 2; k++)
                         {
