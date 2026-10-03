@@ -106,7 +106,7 @@ namespace Enf.OcsFFT.Transport
                 byte[] setPayload;
                 byte seq;
                 SelfTest.Check(fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out setPayload, out seq)
-                    && Hex(setPayload) == "100101110110120440420F00130100140100",
+                    && Hex(setPayload) == "100101110110120440420F0013010014010023025500",
                     "configure sent the golden SET_ACQ_CONFIG payload", 
                     setPayload == null ? "no SET seen" : Hex(setPayload));
 
@@ -238,7 +238,7 @@ namespace Enf.OcsFFT.Transport
                 byte seq3;
                 SelfTest.Check(fake3ch.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
                         out setPayload3, out seq3)
-                    && Hex(setPayload3) == "1001071101101204400D0300130100140100",
+                    && Hex(setPayload3) == "1001071101101204400D030013010014010023025500",
                     "3ch: the SET payload carries mask 0x07 (TLV 10 01 07 — bits 0/1/2 = CH1/CH2/CH3)",
                     setPayload3 == null ? "no SET seen" : Hex(setPayload3));
 
@@ -322,7 +322,7 @@ namespace Enf.OcsFFT.Transport
                 byte seqSub;
                 SelfTest.Check(fakeSub.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
                         out setPayloadSub, out seqSub)
-                    && Hex(setPayloadSub) == "1001061101101204400D0300130100140100",
+                    && Hex(setPayloadSub) == "1001061101101204400D030013010014010023025500",
                     "subset: the SET payload carries mask 0x06 (TLV 10 01 06 — CH2+CH3, CH1 not packed)",
                     setPayloadSub == null ? "no SET seen" : Hex(setPayloadSub));
 

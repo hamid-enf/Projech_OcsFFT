@@ -425,9 +425,21 @@ def main():
     ok_d4 = abs(max_source_ohms(85, 16) - 3010.0) < 5.0
     ok_d4 = ok_d4 and abs(max_source_ohms(8105, 16) - 475657.0) < 100.0
     ok_d4 = ok_d4 and max_source_ohms(15, 16) == 0.0 and max_source_ohms(25, 16) == 0.0
+    # R279: the console twin's own law, corrected with it — his console caught
+    # the R278 strict form contradicting the pinned 0 == 0 at 1.5/2.5 c
+    # (0 > 0 is not a law). The contract: never falls anywhere, and strictly
+    # better once past the honest-zero prefix.
+    prev_ohms = None
+    for cx in LADDER:
+        v = max_source_ohms(cx, 16)
+        if prev_ohms is not None:
+            ok_d4 = ok_d4 and v >= prev_ohms and (prev_ohms <= 0 or v > prev_ohms)
+        prev_ohms = v
     check("D4 the settling bound: 8.5c settles 16 bit from <= %.0f OHM; 810.5c from "
           "<= %.0f OHM; 1.5/2.5c read the honest 0 (the switch's own floor exceeds "
-          "the window)" % (max_source_ohms(85, 16), max_source_ohms(8105, 16)), ok_d4)
+          "the window); monotone never-falls, strict past the zero prefix "
+          "(the R279 console-law twin)"
+          % (max_source_ohms(85, 16), max_source_ohms(8105, 16)), ok_d4)
     # D5: the wire bytes — the SET payload's 6th TLV + the canonical echo's
     # new tail (the twin's own regenerated goldens, cross-checked here)
     def tlv(tag, val):

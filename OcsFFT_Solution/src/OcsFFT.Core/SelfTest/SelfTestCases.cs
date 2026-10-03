@@ -31579,15 +31579,24 @@ steps:
             SelfTest.Check(AdcSampleTimeTable.MaxSourceImpedanceOhms(15, 16) == 0.0
                 && AdcSampleTimeTable.MaxSourceImpedanceOhms(25, 16) == 0.0,
                 "the honest zero: 1.5/2.5 c cannot settle 16 bit even from 0 Ω (the switch's own 94 ns floor exceeds the window)");
-            bool settleMonotone = true;
+            bool settleNeverFalls = true;
+            bool settleGrowsPastZero = true;
             for (int r = 1; r < AdcSampleTimeTable.CyclesX10.Length; r++)
             {
-                settleMonotone = settleMonotone
-                    && AdcSampleTimeTable.MaxSourceImpedanceOhms(AdcSampleTimeTable.CyclesX10[r], 16)
-                       > AdcSampleTimeTable.MaxSourceImpedanceOhms(AdcSampleTimeTable.CyclesX10[r - 1], 16);
+                double shorter = AdcSampleTimeTable.MaxSourceImpedanceOhms(AdcSampleTimeTable.CyclesX10[r - 1], 16);
+                double longer = AdcSampleTimeTable.MaxSourceImpedanceOhms(AdcSampleTimeTable.CyclesX10[r], 16);
+                settleNeverFalls = settleNeverFalls && longer >= shorter;
+                // R279 (his console caught the R278 form cold): a STRICT
+                // demand at every step contradicts the honest-zero law pinned
+                // one rule above — 1.5/2.5 c cannot settle 16 bit AT ALL, so
+                // 0 -> 0 there IS the law. The monotone contract is: never
+                // falls anywhere, and strictly better once a window can
+                // settle at all (past the zero prefix).
+                settleGrowsPastZero = settleGrowsPastZero
+                    && (shorter <= 0 || longer > shorter);
             }
-            SelfTest.Check(settleMonotone,
-                "the settling bound is monotone in the rung: longer window, higher source impedance, at every step");
+            SelfTest.Check(settleNeverFalls && settleGrowsPastZero,
+                "the settling bound is monotone in the rung: it never falls, and past the honest-zero 1.5/2.5 c prefix every longer window settles strictly better");
 
             // (f) the label law (one form everywhere: the UI, the refusals,
             // the card rows)

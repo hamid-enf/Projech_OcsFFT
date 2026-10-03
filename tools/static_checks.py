@@ -9599,10 +9599,15 @@ def check_r278_round():
         problems.append("the sample-time control must touch ONLY ch.SamplingTime "
                         "(the DAC output buffer is his standing order)")
 
-    # BuildInfo: the round ships
+    # BuildInfo: the round ships. R279: the exact-R278 pin broke the
+    # moment R279 shipped - the R251q lesson again (a historical check
+    # pins LAWS, never the transient build id; the R277 -> R278 bump
+    # already had to relax this same pattern once). The pin now requires
+    # the round to have SHIPPED (>= R278).
     bi = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig", errors="replace")
-    if 'public const string Id = "R278";' not in bi:
-        problems.append("BuildInfo.Id must be R278 (the round's build)")
+    _m278 = re.search(r'public const string Id = "(R(\d+))";', bi)
+    if not _m278 or int(_m278.group(2)) < 278:
+        problems.append("BuildInfo.Id must be R278 or later (R278 is the scope round this check pins)")
 
     # the round's mirror runs clean
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r278.py")
@@ -9614,6 +9619,100 @@ def check_r278_round():
             problems.append("mirror_r278 must run clean:\n" + run.stdout.strip())
     return problems
 
+
+def check_r279_round():
+    """R279 (his console caught R278 cold: 2796/4 - the suite had never
+    RUN outside his machine, and the R278 census guessed 2822/0 while the
+    truth was 2800: a census counts call sites, loops execute them):
+
+    (1) THE THREE STALE GOLDENS - the R248 EnfDevice battery still
+        expected the five-TLV SET payload after R278 added TagSampleTime;
+        the board now appends 23 02 55 00 (the 8.5 c default; his own
+        paste carried the exact three payloads) and all three goldens
+        (single / 3ch / subset) carry the sixth TLV.
+    (2) THE SELF-CONTRADICTORY MONOTONE LAW - the settling bound was
+        demanded strictly higher at every rung while the rule one above
+        it pins the honest zero at 1.5/2.5 c: asking the zero prefix to
+        beat itself is a contradiction, not a law. The predicate now
+        demands never-falls everywhere and strict growth only past the
+        zero prefix (the mirror D4 twin models the same).
+    (3) THE CLASS FIX - the CI harness ships at tools/ci/
+        console-selftest.yml (the authoring token cannot write workflow
+        paths - GitHub refused the push; the owner activates it with one
+        copy to .github/workflows) and reports to the ci/console-selftest
+        branch: the console expectation stops being a census guess and
+        becomes a run.
+
+    Requires BuildInfo >= R279."""
+    problems = []
+
+    # (1) the six-TLV goldens, all three of them, and no stale copies
+    dev_test = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                      "EnfDeviceSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    for golden in ('"100101110110120440420F0013010014010023025500"',
+                   '"1001071101101204400D030013010014010023025500"',
+                   '"1001061101101204400D030013010014010023025500"'):
+        if golden not in dev_test:
+            problems.append("EnfDeviceSelfTest.cs lost the six-TLV golden %s "
+                            "(the R248 battery must expect TagSampleTime 23 02 55 00)" % golden)
+    if dev_test.count("23025500") < 3:
+        problems.append("EnfDeviceSelfTest.cs must carry the sample-time TLV "
+                        "in all three SET goldens (found %d)" % dev_test.count("23025500"))
+    for stale in ('== "100101110110120440420F00130100140100"',
+                  '== "1001071101101204400D0300130100140100"',
+                  '== "1001061101101204400D0300130100140100"'):
+        if stale in dev_test:
+            problems.append("a stale five-TLV golden is back: %s" % stale)
+
+    # (2) the corrected settling-monotone law
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                   "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for token in ("settleNeverFalls", "settleGrowsPastZero",
+                  "(shorter <= 0 || longer > shorter)"):
+        if token not in cases:
+            problems.append("SelfTestCases.cs lost the corrected settling-monotone "
+                            "law (missing '%s')" % token)
+    if "settleMonotone" in cases:
+        problems.append("the old strict-at-every-rung settling predicate is back "
+                        "(the 0-beats-0 contradiction his console caught)")
+
+    # the mirror twins the corrected law and still runs clean
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r278.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r278.py is missing (the round's twin)")
+    else:
+        mtext = read_text(mirror).decode("utf-8", errors="replace")
+        if "v >= prev_ohms and (prev_ohms <= 0 or v > prev_ohms)" not in mtext:
+            problems.append("mirror_r278 D4 must twin the corrected monotone law "
+                            "(never-falls, strict past the zero prefix)")
+        run = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r278 must run clean:\n" + run.stdout.strip())
+
+    # (3) the CI harness: the suite must RUN, not be censused. It ships at
+    # tools/ci/ because the authoring token cannot write workflow paths
+    # (GitHub refused that push - the owner decides what CI runs); the
+    # file's own header carries the one-copy activation law.
+    wf_path = os.path.join(ROOT, "tools", "ci", "console-selftest.yml")
+    if not os.path.exists(wf_path):
+        problems.append("tools/ci/console-selftest.yml is missing (the class fix: "
+                        "the console suite must run on a real machine, not be censused)")
+    else:
+        wf = read_text(wf_path).decode("utf-8", errors="replace")
+        for token in ("branches: [arena/01a0aa09-projech-ocsfft]",
+                      "ci/console-selftest",
+                      "Enf.OcsFFT.Core.Tests.exe",
+                      "copy this file to  .github/workflows/console-selftest.yml"):
+            if token not in wf:
+                problems.append("tools/ci/console-selftest.yml lost a law (missing '%s')" % token)
+
+    # BuildInfo: the round ships (>= R279, the R251q law)
+    bi = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                                "BuildInfo.cs")).decode("utf-8-sig", errors="replace")
+    m = re.search(r'public const string Id = "(R(\d+))";', bi)
+    if not m or int(m.group(2)) < 279:
+        problems.append("BuildInfo.Id must be R279 or later (the console-debt round)")
+    return problems
 
 def check_manual_history_guard():
     """R255-a: the MANUAL_TESTS history massacre. While replacing the current
@@ -10820,6 +10919,7 @@ CHECKS.extend([
     ("R276 the wire-swap round (the reference-adaptation law + the fixed cadence + the flat-window silence)", check_r276_wire_swap_round),
     ("R277 the FFT technical audit (the doc + the computed-evidence mirror + the no-code-change discipline)", check_r277_fft_audit),
     ("R278 the scope round (the ENOBst fix + the slice law + the frozen record + the cursor suspension + the sample-time ladder)", check_r278_round),
+    ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),
