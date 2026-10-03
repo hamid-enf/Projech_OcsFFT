@@ -425,6 +425,14 @@ namespace Enf.OcsFFT.App.Views
         private StreamEnvelope _mathEnv;
         private double[] _mathEnvX;
         private double[] _mathEnvY;
+        // R272b (his thrice-reported math gap — now a NUMBER, not an
+        // eyeball): the absolute end index of the last math append; the
+        // status line prints the lag behind the most-fed operand (math=)
+        // and the inter-channel fed spread (mspread=) while a formula is
+        // live — the two numbers that split the root: mspread big = the
+        // pending-queue pairing; mspread 0 with math big = the render or
+        // anchor side.
+        private long _mathLastEndIndex;
         private const int MathPendingCap = 1 << 19;   // 512k samples/channel: a starved operand cannot grow its partner's queue forever
         // R255-a (the channel continuity law, BUG-013): toggling a channel is
         // DISPLAY-ONLY while a run is live — the trace hides instantly; the
@@ -4500,6 +4508,7 @@ namespace Enf.OcsFFT.App.Views
                     double[] mathRaw = EvaluateMathAligned(mathRate, out mathAnchor);
                     if (mathRaw.Length > 0)
                     {
+                        _mathLastEndIndex = mathAnchor + mathRaw.Length;   // R272b: the lag instrument's own counter
                         // R261: the math trace's OWN scale + position (was
                         // CH1's V/div, no position).
                         double vdiv = MathVdivOf();
@@ -4641,6 +4650,39 @@ namespace Enf.OcsFFT.App.Views
                 if (_chanPulledTotal[ch] < min) min = _chanPulledTotal[ch];
             }
             return min == long.MaxValue ? 0 : min;
+        }
+
+        /// <summary>R272b (his thrice-reported math gap): the math trace's
+        /// lag behind the most-fed operand, in milliseconds —
+        /// (max fed - the last appended end) / rate. The pairing law ends
+        /// the math trace at the COMMON overlap's end, so a chronically late
+        /// operand channel shows here directly. Prints as math= while a
+        /// formula is live.</summary>
+        private double MathPairLagMs()
+        {
+            if (_mathFedTotal == null || _activeSampleRate <= 0) return 0.0;
+            long maxFed = 0;
+            for (int ch = 0; ch < _mathFedTotal.Length; ch++)
+            {
+                if (_mathFedTotal[ch] > maxFed) maxFed = _mathFedTotal[ch];
+            }
+            return 1000.0 * (maxFed - _mathLastEndIndex) / _activeSampleRate;
+        }
+
+        /// <summary>R272b: the inter-channel fed spread — the pairing
+        /// imbalance's own number (max-min fed across the operand channels),
+        /// milliseconds at the active rate. Prints as mspread=.</summary>
+        private double MathFedSpreadMs()
+        {
+            if (_mathFedTotal == null || _activeSampleRate <= 0) return 0.0;
+            long min = long.MaxValue, max = 0;
+            for (int ch = 0; ch < _mathFedTotal.Length; ch++)
+            {
+                if (_mathFedTotal[ch] > max) max = _mathFedTotal[ch];
+                if (_mathFedTotal[ch] > 0 && _mathFedTotal[ch] < min) min = _mathFedTotal[ch];
+            }
+            if (min == long.MaxValue) return 0.0;
+            return 1000.0 * (max - min) / _activeSampleRate;
         }
 
         /// <summary>R251s: the run-cumulative spread across the lockstep
@@ -5796,6 +5838,17 @@ namespace Enf.OcsFFT.App.Views
                         // ENF photographed IS this number growing; the law
                         // keeps it at 0 or one slice forever.
                         + " lock=" + FormatRate(LockstepSpread()) + "S"
+                        // R272b (his thrice-reported math gap, hand-measured
+                        // at 100-200 ms @10 kS/s): the lag and the pairing
+                        // imbalance as LIVE numbers — math= is the trace's
+                        // lag behind the most-fed operand, mspread= the
+                        // inter-channel fed spread. mspread big = the
+                        // pending-queue pairing; mspread 0 with math big =
+                        // the render or the anchor side.
+                        + (_mathFormula != null
+                            ? " math=" + MathPairLagMs().ToString("F0", CultureInfo.InvariantCulture)
+                              + "ms mspread=" + MathFedSpreadMs().ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                            : "")
                         + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
                         + " buf=" + FormatRate(LiveBacklog())
                         + " drop=" + FormatRate(dropRate) + "S/s"
@@ -8237,6 +8290,7 @@ namespace Enf.OcsFFT.App.Views
             _mathEnv = null;   // R272: the math envelope decimator dies with the tick state
             _mathEnvX = null;
             _mathEnvY = null;
+            _mathLastEndIndex = 0;   // R272b: the lag instrument resets with the queues
         }
 
         private void MathTickAdd(int ch, double[] chunk)

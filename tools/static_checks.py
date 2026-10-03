@@ -8938,9 +8938,13 @@ def check_r272_measurement_trust_round():
     scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     for needle in ("private StreamEnvelope _mathEnv;",
                    "_mathEnv = new StreamEnvelope(mathStride, 0);",
-                   "AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,"):
+                   "AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,",
+                   "private double MathPairLagMs()",
+                   "private double MathFedSpreadMs()",
+                   "_mathLastEndIndex = mathAnchor + mathRaw.Length;",
+                   '" math=" + MathPairLagMs()'):
         if needle not in scope:
-            problems.append("OscilloscopeWindow.xaml.cs lost '%s' (the math render-density law)" % needle)
+            problems.append("OscilloscopeWindow.xaml.cs lost '%s' (the math render-density law + the R272b lag instrument)" % needle)
 
     fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     for needle in ("hz = m.InterpolatedFundamentalHz;   // the panel's number",

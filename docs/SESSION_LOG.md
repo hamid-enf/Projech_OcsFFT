@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.471 — 2026-10-03 — R272b: the math-gap instrument (math=/mspread=) + the ENOB doubt answered
+
+**His bench verdict (R272a build — the chips read exactly 50.0, the lobe law held):** the math gap REMAINS, hand-measured this time: ~100-200 ms behind at 10 kS/s (cursor A at 0; at 20 ms/div ~100 ms), completely broken at 1 s/div. FFT CH1 (the board's 50 Hz DAC tone, Remove DC, 4096, Blackman): floor -88.88, SNR 34-35, ENOB 5.3-5.4 — UNCHANGED at 16 bit too («قاعدتاً نباید نویز داشته باشه — ما که داریم سیگنال رو توی خود اسیلوسکوپ تولید میکنیم»); CH2 (the 1 kHz PWM): ENOB 12-13 at BOTH 10 and 16 bit, SNR 77-79, floor -79/-80, THD+N -1.6, ENOBst -0.02 (the sine-test metric correctly meaningless on a PWM); at 100 kS/s CH1 5.5-6; at 150 kS/s: 8-bit REFUSED at Run (the text pending his paste — the app's rate window is resolution-independent, so the refusal is the board's own), CH2 sometimes lags at high rates, and CH1's frequency READS WRONG/varying.
+
+**The math gap — the guessing is over, the numbers are in:** the R272 pair law was real (the FIFO erosion) but not the whole root — the remaining 100-200 ms lives in the PAIRING layer (the math trace ends at the common overlap of the operand queues) or the anchor side, and the two hypotheses need DATA. The status line now prints, while a formula is live: **math=** (the trace's lag behind the most-fed operand, ms) and **mspread=** (the inter-channel fed spread) beside the existing lock=. mspread big = the queues; mspread 0 with math big = the render/anchor. The card (rows 8-9) asks for the three numbers at 2/20/200 ms/div + the 1 s/div screenshot.
+
+**The ENOB doubt — answered:** his CH1 is the BOARD's DAC staircase tone (the 400-entry table at 20 kHz = exactly 50 Hz — the R5 rig) and CH2 is its TIM5 PWM: the scope DISPLAYS them, it does not synthesize them. The math is exonerated by the R269 console law (a quantized sine reads ENOB ~= its bits); the -88 floor and SNR 34 are the SOURCE's own truth (the staircase's images + the analog chain), which is why 16 bit changed nothing. The decisive bench experiment (card row 10): a SIM sine must read ~the nameplate; the board's tone staying at 5.5 closes the case. CH2's 12-13 at a 10-bit setting is the A13 case — the setting never reached the samples (the R272 detector line should have said so; the card asks whether he saw it).
+
+**Open, waiting his numbers:** the math=/mspread= triple, the 1 s/div screenshot, the 8-bit refusal text, the lock= value at a CH2-lag moment, and whether the A13 line fired. The CH1 frequency instability at 150 kS/s joins the high-rate stream-integrity question (the standing 100k pull-rate item).
+
+**Shipped:** static **142/142** (the #142 pins grew the instrument) · console expectation **2779/0** unchanged · firmware untouched 88/88 · BuildInfo Tag carries the R272b clause (Id stays R272) · card rows 8-11 + this entry.
+
+**Next session should**
+1. His numbers (rows 8-11) — then the math gap's final fix on evidence, not theory.
+2. C03 (the scope frequency at effective rates) — still the standing P0.
+3. The 8-bit refusal text -> the board's law; the 150 kS/s CH1 instability -> the stream-integrity question.
+
 ## Session 3.470 — 2026-10-03 — R272a: the stale seed — his console caught the estimator rewrite (2776/3)
 
 **His paste: 2776/3 — both window-matched frequency laws read the raw bin again (f0=48.8281 / 1234.0000, delta=0.0000) and the new amplitude law read A=1.4650.**

@@ -27,6 +27,10 @@ and what appeared instead.
 | 5 | **معمای Remove DC:** کیس خودت را تکرار کن (تیک بزن/بردار) | خط 2.4Hz دیگر بین دو حالت چیپ نمی‌پرد؛ در خود trace با تیک روشن دیده می‌شود (واقعی است — با تیک خاموش زیر لوب DC پنهان بود) |
 | 6 | **آشکارساز ENOB:** ADC را روی 10 بیت بگذار، Stop→Run کن، CH2 (سینوس تمیز) را ببین | اگر ENOB از 10.5 گذشت، خط «CLEANER than the 10-bit setting» ظاهر می‌شود؛ بعد از یک Stop→Run دیگر عدد باید ~10 بیاید |
 | 7 | **اعداد راند قبل:** فرکانس اسکوپ در 1 kS/s (C03) هنوز باز است — اگر این راند مهم‌تر است بگو تا موج بعدی اول آن باشد | حکم تو ترتیب موج‌های اینونتاری را تعیین می‌کند |
+| 8 | **عدد گپ مچ (مهم‌ترین):** فرمول را روشن نگه‌دار و خط status پایین را بخوان: `math=` و `mspread=` و `lock=` — در 2، 20 و 200 ms/div هر کدام را بنویس | سه عدد در سه timebase = ریشهٔ گپ مچ از داخل خود برنامه (mspread بزرگ = صف‌های جفت‌سازی؛ mspread صفر با math بزرگ = رندر/لنگر) |
+| 9 | **1 s/div:** اسکرین‌شات وقتی «کلاً به هم می‌ریزد» | بگو دقیقاً چه چیزی می‌شکند: فقط مچ؟ همهٔ خطوط؟ محور؟ |
+| 10 | **آزمایش قطعی نویز:** منبع CH1 را به سینوس SIM اپ تغییر بده (همان 50Hz) و ENOB را ببین؛ بعد به تُن DAC برد برگرد | سینوس SIM باید ~پلاک بخواند (قانون کنسولی R269 ریاضی را تبرئه کرده)؛ اگر تُن برد 5.5 ماند، کف منفی 88 صدقِ خود منبع است (پلکانی DAC + زنجیرهٔ آنالوگ) |
+| 11 | **متن رد 8-bit:** متن پیام رد Run در 8bit/150k را کپی کن + لحظهٔ عقب‌ماندن CH2 در نرخ بالا، عدد `lock=` را هم بنویس | رد از خود برد است (پنجرهٔ اپ مستقل از رزولوشن است) — متنش قانونش را می‌گوید؛ lock= چنال‌ها را |
 
 **Known open, honest list:** BUG-015 (RMS drift), BUG-019 (closed as CONFIRMED), the 100k pull-rate question, the 200 ms question, forensic FPS §14 (F9), the chart-offset repro, **C03 = the scope's frequency readout at effective (decimated) rates — the next P0**, the R5 DAC-stall snippet, **R273 = the inventory execution continues (A14 the Remove-DC matrix is closed by this round's root; the next P0s: A04 the limit bars, A07 the ENBW audit)**.
 
