@@ -20,7 +20,7 @@ and what appeared instead.
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | Pull → close the exe → **Rebuild** | builds clean |
-| 1 | `tests\\run-tests.bat` | `Passed: 2778   Failed: 0` (۳ قانون جدید Core — کیس بنچ خودت داخلش پین شده) |
+| 1 | `tests\\run-tests.bat` | `Passed: 2778   Failed: 0` (۳ قانون جدید Core — کیس بنچ خودت داخلش پین شده) — **R270a**: قانون کنسولی کارش را کرد — هستهٔ تخمین‌گر علامتِ مرکزچین‌شدن ضرایب را نگرفته بود و همان ۴۸٫۸۲۸ برمی‌گشت (دو قانون FAIL شد، delta=0)؛ هسته حالا مرکزچین است (mirror: 50.000/1234.500). قانون Gen2 سرشماری هم فقط flake بود — baseline شمارندهٔ خالی پشت GC.Collect ایزوله شد |
 | 2 | **کیس خودت (48.8):** rolling 10 kS/s، CH1=50Hz؛ FFT: block 4096، Blackman، Remove DC روشن؛ Interpolation = Window-matched (پیش‌فرض جدید) | فرکانس **50.000 Hz** (خطای < 0.05 Hz) — نه 48.8؛ حالا Interpolation را روی Jacobsen بگذار: همان ~48.8 برمی‌گردد (اثباتِ ریشه) |
 | 3 | **هارمونیک‌ها:** همان کیس، ردیف‌های هارمونیک پنل را ببین | 150/250 Hz روی f0 درون‌یابی‌شده‌اند — دیگر نیم‌بین شیفت ندارند |
 | 4 | **100 kS/s (ENOB منفی‌ات):** همان سیگنال را با نرخ بالا ببین | ENOB نویز مثبت و معنادار — «ENOB … bit (noise; the nameplate says … bit)»؛ جیب DC دیگر تُن را نمی‌خورد و گارد از خودِ پنجره می‌آید |

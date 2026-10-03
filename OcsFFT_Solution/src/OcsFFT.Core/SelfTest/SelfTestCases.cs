@@ -1914,6 +1914,23 @@ namespace Enf.OcsFFT.Core
                     double censusT0 = 0;                 // the chart's stream position (s)
                     double censusLastX = double.NegativeInfinity;
                     long censusPushed = 0, censusPulled = 0, censusValues = 0, censusPulls = 0;
+                    // R270a (his console run flaked it at the 50k leg:
+                    // "Gen2 moved during the 5 s stream (1 collections)" —
+                    // while the BIGGER 100k/200k legs passed, and the R270
+                    // laws sit LATER in this same sequential method, so
+                    // nothing new had executed yet): the baseline was a
+                    // BARE counter read. A background Gen2 COMPLETING
+                    // mid-stream — heap pressure from the ~2000 earlier
+                    // cases, nothing the pump allocated — moves the
+                    // counter inside the measured window. The baseline now
+                    // isolates the stream behind a full blocking collect:
+                    // whatever the counter does DURING the 5 s is the
+                    // pump's own churn, which is the law this check has
+                    // always meant. The Gen2 == 0 assertion itself is
+                    // untouched.
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
                     int censusGc2Before = GC.CollectionCount(2);
                     int censusTicks = (int)Math.Ceiling(5.0 / 0.008);
                     for (int censusTick = 0; censusTick < censusTicks && censusFail == null; censusTick++)

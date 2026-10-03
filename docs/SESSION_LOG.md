@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.465 — 2026-10-03 — R270a: the centered kernel — his console run caught the estimator's sign law
+
+**His paste (2775 passed / 3 FAILED):** the two new off-bin window-matched laws FAILED with delta=0.0000 — f0=48.8281 (his exact bench number, again) and f0=1234.0000 — the on-bin law passed, and the flow census flaked ("Gen2 moved during the 5 s stream (1 collections)" at the 50k leg).
+
+**The root (mirror_r270a.py, bit-faithful to the shipped math):** delta EXACTLY 0.0000 is the estimator's "not bracketed — the honest raw bin" early exit, not a bisection result. `WindowFunctions.Coefficients` returns the SIGNED time-domain series (Blackman 0.42 / -0.5 / 0.08) and the estimator fed those straight into the sinc lobe — but the DFT leakage kernel is the CENTERED window's response: cos(2*PI*i*(n-N/2)/N) = (-1)^i * cos(2*PI*i*n/N), so the kernel's coefficients are c_i * (-1)^i. The causal signs grow a spurious INTERIOR zero (~0.68 bins under Blackman) inside the neighbour band (0.5..1.5): the measured ratio never brackets and every off-bin tone falls back to the raw bin — on his bench the new default would have laundered the same 48.8 through a different path. The on-bin law passed vacuously (delta truly 0). **The fix:** the kernel is built centered at the estimator's entry. Mirror-verified: 50.0000 / 1234.5000 recovered exactly (delta 0.48 / 0.25); the whole cosine family swept over ±0.48 sub-bin — worst 0.00007 bin (Rect 0.009, the Dirichlet O(1/N) term, inside the 0.02-bin budget); the centered lobe is strictly positive and monotone on the neighbour band while the causal one dips to 0.00015. The three console laws now GUARD the fix: the causal kernel cannot return without law 1 reading 48.828 again.
+
+**The census flake (not R270's code — proven by order):** the census sits at SelfTestCases ~2022, the R270 laws at ~2191 — one sequential method, so nothing new had executed when it failed. The zero-churn law read a BARE GC.CollectionCount(2) baseline: a background Gen2 COMPLETING mid-stream (heap pressure from the ~2000 earlier cases, nothing the pump allocated) moves the counter — the bigger 100k/200k legs passed, the trigger was timing. The baseline now isolates the stream behind a full blocking collect (Collect + WaitForPendingFinalizers + Collect); the Gen2 == 0 assertion itself is untouched.
+
+**Shipped:** mirror_r270a green · static 139/139 (check #139 grew the centered-kernel and census-baseline pins) · console expectation **2778/0** unchanged · firmware untouched 88/88 · BuildInfo Tag carries the R270a clause (Id stays R270) · card row 1 annotated.
+
+**Next session should**
+1. His bench run of the R270 card — the estimator should now read 50.000 on his exact case.
+2. R271 — the IFFT/DSP QUALITY rework (his standing verdict) + the open repros: the chart offset, Remove-DC if it still shows, the 100k pull-rate / 200 ms questions, F9.
+
 ## Session 3.464 — 2026-10-02 — R270, the precision round: the window-matched estimator, the unit-bearing SI ticks, the QUALITY v3, the low-rate decimation, the one-window trigger FFT
 
 **His bench verdict (R269 on his machine):** rolling 10 kS/s, CH1 = 50 Hz reads **48.8 Hz** in the FFT (block 4096, Blackman, Remove DC on, Jacobsen); at 100 kS/s the ENOB reads **minus 1 bit**, SNR 39-40, C-THD negative dB, «ENOB کمتر از ۱۰ بیت»; CH2 = 1 kHz is exact (SNR 70-80, C-THD steady) — the chain is fine, the math was suspect; triggered mode wrecks the frequency (his own diagnosis, correct: every capture < 4096 samples); Apply Mask «بد نیست» ولی «مبهم»; the demands, explicit: «کلیه محاسبات FFT رو باید چک کنی از شروع تا پایان»، «از فرکانس 1 هرتز تا n+1 دقت لازم دارم»، «نمی‌شه که توی یه معادله ساده فرکانس دقیق در بیاد ولی توی FFT فرکانس دقیق در نیاد»; the rolling X axis carries no unit (R269 titled the axis only); Remove DC «هر بار یه جور».

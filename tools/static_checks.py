@@ -8674,8 +8674,10 @@ def check_r270_precision_round():
          "public static double EstimateDeltaWindowMatched(",
          "private static double ProfileRatio(",
          "private static double Lobe(double[] c, double s)",
-         "private static double Sinc(double x)"],
-        "the window-matched estimator")
+         "private static double Sinc(double x)",
+         "kernel[i] = (i & 1) == 0 ? coefficients[i] : -coefficients[i];",
+         "double flo = ProfileRatio(kernel, lo) - ratio;"],
+        "the window-matched estimator (R270a: the CENTERED kernel — the causal signs read his raw 48.828 again)")
 
     analyzer = read_text(os.path.join(core, "Fft", "SpectrumAnalyzer.cs")).decode("utf-8-sig", errors="replace")
     pins("SpectrumAnalyzer.cs", analyzer,
@@ -8688,8 +8690,10 @@ def check_r270_precision_round():
     pins("SelfTestCases.cs", tests,
         ["the window-matched frequency law: 50 Hz at bin 20.48",
          "the window-matched law under Hann",
-         "the window-matched law on-bin"],
-        "the three precision laws")
+         "the window-matched law on-bin",
+         "R270a (his console run flaked it at the 50k leg",
+         "GC.WaitForPendingFinalizers();"],
+        "the three precision laws + the census zero-churn baseline's isolation")
 
     label = read_text(os.path.join(charting, "Views", "EngineeringLabelProvider.cs")).decode("utf-8-sig", errors="replace")
     pins("EngineeringLabelProvider.cs", label,

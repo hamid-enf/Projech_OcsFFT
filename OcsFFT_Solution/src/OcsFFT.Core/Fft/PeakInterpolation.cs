@@ -71,7 +71,15 @@ namespace Enf.OcsFFT.Core.Fft
         /// N >= 1024). Scale-free and phase-free (a pure magnitude ratio),
         /// correct for ANY cosine-sum window (Rect/Hann/Hamming/Blackman/
         /// Harris/FlatTop); the parametric windows (Kaiser/Gaussian) have
-        /// no coefficients — the caller falls back to Jacobsen.</summary>
+        /// no coefficients — the caller falls back to Jacobsen.
+        /// R270a (his console run caught it — both off-bin laws read the
+        /// raw bin, delta 0.0000): the kernel here is the CENTERED
+        /// window's lobe, so the coefficients carry the centering flip
+        /// c_i*(-1)^i (see the kernel construction below). The raw
+        /// time-domain signs model a lobe with an INTERIOR zero inside
+        /// the neighbour band (0.5..1.5 bins) — the measured ratio then
+        /// never brackets and every off-bin tone honestly falls back to
+        /// the raw bin.</summary>
         public static double EstimateDeltaWindowMatched(double[] re, double[] im,
                                                         int k, double[] coefficients,
                                                         bool clampDelta)
@@ -91,9 +99,25 @@ namespace Enf.OcsFFT.Core.Fft
                 return 0.0;   // a one-sided lobe (nothing to ratio)
             }
             double ratio = mLeft / mRight;
+            // R270a (his console run caught it — both off-bin laws read
+            // the RAW bin, delta=0.0000): the leakage kernel is the
+            // CENTERED window's response, not the time-domain series.
+            // Centering flips every other coefficient —
+            // cos(2*PI*i*(n-N/2)/N) = (-1)^i * cos(2*PI*i*n/N) — so the
+            // kernel's coefficients are c_i * (-1)^i. Fed the causal
+            // signs, the modeled lobe grows a spurious INTERIOR zero
+            // (~0.68 bins under Blackman) inside the neighbour band
+            // (0.5..1.5): the measured ratio then never brackets and the
+            // estimator honestly returns the raw bin — his bench number
+            // laundered through a different fallback (mirror_r270a).
+            double[] kernel = new double[coefficients.Length];
+            for (int i = 0; i < coefficients.Length; i++)
+            {
+                kernel[i] = (i & 1) == 0 ? coefficients[i] : -coefficients[i];
+            }
             double lo = -0.5, hi = 0.5;
-            double flo = ProfileRatio(coefficients, lo) - ratio;
-            double fhi = ProfileRatio(coefficients, hi) - ratio;
+            double flo = ProfileRatio(kernel, lo) - ratio;
+            double fhi = ProfileRatio(kernel, hi) - ratio;
             if (flo == 0.0) return ClampDelta(lo, clampDelta);
             if (fhi == 0.0) return ClampDelta(hi, clampDelta);
             if ((flo > 0.0) == (fhi > 0.0))
@@ -103,7 +127,7 @@ namespace Enf.OcsFFT.Core.Fft
             for (int it = 0; it < 60; it++)
             {
                 double mid = 0.5 * (lo + hi);
-                double fm = ProfileRatio(coefficients, mid) - ratio;
+                double fm = ProfileRatio(kernel, mid) - ratio;
                 if ((fm > 0.0) == (flo > 0.0))
                 {
                     lo = mid;
