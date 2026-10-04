@@ -409,7 +409,7 @@ namespace Enf.OcsFFT.Transport
         public int DseqGaps;      // per sid: dseq != last + 1 (one count per datagram)
         public int DataDatagrams; // datagrams that carried sample chunks
         public int UnknownEvents;   // 0xFC events this build does not know
-        public int OverflowEvents;  // the board's overflow reports (ev 0x01) // 0xFC events this build does not know (skipped, counted)
+        public int OverflowEvents;  // the board's overflow reports (ev 0x01)
 
         /// <summary>R280: the FFT-results events, arrival order (the
         /// hardware-parity panel's feed).</summary>

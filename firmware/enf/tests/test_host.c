@@ -1390,6 +1390,7 @@ int main(void)
             static const unsigned char badWin[3] = { 0x25,0x01,0x07 };
             static const unsigned char badSize[4] = { 0x26,0x02,0x00,0x0C }; /* 12 */
             static const unsigned char tinySize[4] = { 0x26,0x02,0x80,0x00 }; /* 128 LE */
+            static const unsigned char hugeSize[4] = { 0x26,0x02,0x00,0x80 }; /* 32768 LE */
             static const unsigned char badCh[3] = { 0x28,0x01,0x03 };
             feed_cmd(ENF_CMD_SET_FFT_CONFIG, 2, badWin, 3);
             check("fft: window 7 (no FFTA counterpart) -> ERR_PARAM",
@@ -1402,7 +1403,12 @@ int main(void)
             feed_cmd(ENF_CMD_SET_FFT_CONFIG, 4, tinySize, 4);
             check("fft: size 128 (below the 256 floor) -> ERR_PARAM",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
-            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 5, badCh, 3);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 5, hugeSize, 4);
+            check("fft: size 32768 (the one pow2 the u16 TLV expresses above "
+                  "the arena) -> ERR_PARAM, never committed-silent",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.fft.size == 4096u);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 6, badCh, 3);
             check("fft: channel 3 (no such ADC) -> ERR_PARAM",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
@@ -1415,7 +1421,7 @@ int main(void)
                 0x25,0x01,0x01, 0x26,0x02,0x00,0x08,     /* Hann, 2048 */
                 0x27,0x01,0x01, 0x28,0x01,0x01
             };
-            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 6, withUnknown, 19);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 7, withUnknown, 19);
             check("fft: an unknown TLV is skipped; the known ones apply",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.fft.window == 1u && dev.fft.size == 2048u
@@ -1425,16 +1431,16 @@ int main(void)
         /* 5) LEGAL WHILE STREAMING — the analyzer's live-change law */
         {
             n = doc_cfg_payload(payload);
-            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 7, payload, n);
-            feed_cmd(ENF_CMD_START, 8, NULL, 0);
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 8, payload, n);
+            feed_cmd(ENF_CMD_START, 9, NULL, 0);
             check("fft: the session arms (3ch mask)", dev.streaming == 1);
-            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 9, fftEcho, 16);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 10, fftEcho, 16);
             check("fft: SET_FFT_CONFIG is legal WHILE STREAMING (no ORDER)",
                   dg_store[dg_count - 1][15] == (ENF_CMD_SET_FFT_CONFIG | 0x80)
                   && dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.streaming == 1
                   && dev.fft.size == 4096u && dev.fft.window == 3u);
-            feed_cmd(ENF_CMD_STOP, 10, NULL, 0);
+            feed_cmd(ENF_CMD_STOP, 11, NULL, 0);
         }
 
         /* 6) the results packet is byte-exact (the twin's golden) */

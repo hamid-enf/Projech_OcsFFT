@@ -51,6 +51,11 @@ uint8_t ENF_FftConfigApply(ENF_FftConfig *cfg, const uint8_t *payload,
             if (e[i].len != 2) return ENF_ST_PARAM;
             v = (uint16_t)(e[i].val[0] | ((uint16_t)e[i].val[1] << 8));
             if (v < 256u) return ENF_ST_PARAM;   /* u16: >65536 by construction */
+            if (v > ENF_FFT_MAX_N) return ENF_ST_PARAM;
+                /* R280a: the arena's ceiling, refused AT THE COMMAND -
+                 * a size the engine cannot run must never commit and
+                 * stay silent (the engine's poll would return 0 with
+                 * no event: the round's own silent-drop class) */
             m = v;
             while ((m & 1u) == 0u) m >>= 1;
             if (m != 1u) return ENF_ST_PARAM;              /* pow2 law */

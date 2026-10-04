@@ -11023,8 +11023,21 @@ def check_r280_round():
             or "0x66,0x66,0xBE,0xC2" not in host_c):
         problems.append("test_host.c lost the 47-B FFT-results golden packet (the C "
                         "twin of the C# golden - one law, both languages)")
-    if "ENF_FFT_MAX_LOG2" not in read_text(os.path.join(fw, "enf_fft_engine.c")).decode("utf-8-sig", errors="replace"):
-        problems.append("enf_fft_engine.c lost the arena bound")
+    # R280a (the post-commit fixup): the arena ceiling is ONE law -
+    # single-sourced in enf.h, refused at the command in enf_fft.c, and
+    # the promised huge-size refusal test actually exists
+    enf_h = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig", errors="replace")
+    if ("#define ENF_FFT_MAX_LOG2" not in enf_h
+            or "#define ENF_FFT_MAX_N" not in enf_h):
+        problems.append("enf.h lost the single-source FFT arena bound (ENF_FFT_MAX_LOG2/"
+                        "ENF_FFT_MAX_N - the wire law and the engine's buffers are one ceiling)")
+    enf_fft_c = read_text(os.path.join(fw, "enf_fft.c")).decode("utf-8-sig", errors="replace")
+    if "ENF_FFT_MAX_N" not in enf_fft_c:
+        problems.append("enf_fft.c lost the arena ceiling refusal (a size the engine cannot "
+                        "run must be refused AT the command, never committed-silent)")
+    if "hugeSize" not in host_c or "32768" not in host_c:
+        problems.append("test_host.c lost the huge-size refusal (32768 - the one pow2 the "
+                        "u16 TLV expresses above the arena)")
     run_sh = read_text(os.path.join(fwtests, "run.sh")).decode("utf-8-sig", errors="replace")
     if "test_ffta_parity" not in run_sh:
         problems.append("run.sh lost the FFTA parity battery")

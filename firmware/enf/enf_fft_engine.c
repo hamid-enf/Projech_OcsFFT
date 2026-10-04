@@ -42,10 +42,9 @@
 #include "fft_analyzer.h"
 
 /* ---- the compute arena (static, single instance — the device's own law) */
-#ifndef ENF_FFT_MAX_LOG2
-#define ENF_FFT_MAX_LOG2 14          /* 16384-point ceiling by default */
-#endif
-#define ENF_FFT_MAX_N   (1u << ENF_FFT_MAX_LOG2)
+/* R280a: the arena bounds come from enf.h (ENF_FFT_MAX_LOG2 /
+ * ENF_FFT_MAX_N) - ONE law with the wire's size refusal, so a build
+ * with a smaller arena automatically tightens the command too. */
 #define ENF_FFT_MAX_BINS ((ENF_FFT_MAX_N / 2u) + 1u)
 
 static float _fft_time[ENF_FFT_MAX_N];

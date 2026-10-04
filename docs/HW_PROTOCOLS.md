@@ -314,7 +314,7 @@ reports "flash predates R280" and keeps the software analyzer):
 |---|---|---|---|
 | 0x24 | enable | u8 | 0/1 — the only gate; 0 = the engine goes silent |
 | 0x25 | window | u8 | the ENGINE's own enum: 0 Rect · 1 Hann · 2 Hamming · 3 Blackman · 4 FlatTop · 5 Kaiser (β 8.6) · 6 Gaussian (σ 0.4). **Blackman-Harris has no counterpart — the C# side refuses it by name**; the parametric PARAMETERS do not ride the wire (FFTA's own defaults) |
-| 0x26 | size | **u16** | 256..16384, power of two (the arena's own bound — `ENF_FFT_MAX_LOG2` = 14) |
+| 0x26 | size | **u16** | 256..16384, power of two — the arena's own bound (`ENF_FFT_MAX_LOG2` = 14, single-sourced in `enf.h`), **refused at the command**: 32768 (the one pow2 the u16 can express above the arena) answers `ERR_PARAM`, never a committed config the engine silently cannot run (v1.2 fixup) |
 | 0x27 | remove_dc | u8 | 0/1 — the analyzer's own checkbox |
 | 0x28 | channel | u8 | 0..2, must be in the session's channels mask |
 

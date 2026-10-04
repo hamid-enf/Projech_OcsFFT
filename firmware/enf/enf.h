@@ -353,6 +353,18 @@ typedef struct enf_device {
 /* ---- public API -------------------------------------------------------- */
 
 /* ---- R280: the on-board FFT channel (enf_fft.c) ------------------------ */
+/* R280a (the post-commit review fixup): the FFT arena's ceiling is
+ * SINGLE-SOURCED here - the wire law (SET_FFT_CONFIG's size refusal)
+ * and the engine's static buffers are ONE bound. Before this the
+ * command accepted 32768 (pow2, >= 256, fits the u16 TLV) and echoed
+ * OK while the engine's poll silently returned 0 - a committed config
+ * that can never run, the very silent-drop class this round kills.
+ * Build-time override stays possible, and a smaller arena now
+ * automatically tightens the command's refusal too. */
+#ifndef ENF_FFT_MAX_LOG2
+#define ENF_FFT_MAX_LOG2 14u          /* 16384-point ceiling by default */
+#endif
+#define ENF_FFT_MAX_N   (1u << ENF_FFT_MAX_LOG2)
 /* Apply the SET_FFT_CONFIG TLV payload (unknown tags skipped - the
  * forward-compatible law). Returns ENF_ST_OK or ENF_ST_PARAM/BAD_LEN. */
 uint8_t ENF_FftConfigApply(ENF_FftConfig *cfg, const uint8_t *payload,

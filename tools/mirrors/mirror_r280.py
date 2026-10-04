@@ -253,6 +253,39 @@ def main():
           "1234.567 Hz, A1 1.25 V, RMS 0.9 V, floor -95.2 dB, bin 101, "
           "Blackman, log2 12)", ok_b3)
 
+    # B4 (R280a, the post-commit review): the size arena is ONE law in
+    # both languages. The u16 size TLV can express every pow2 256..32768;
+    # the arena cuts at 2^14 = 16384; the ONE pow2 above the arena
+    # (32768) is exactly the trap the firmware's command must refuse -
+    # before the fixup it committed (echo OK) while the engine's poll
+    # silently returned 0: the round's own silent-drop class, on the
+    # config plane. The C# client refuses the same bound before the wire.
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+    with open(os.path.join(root, "firmware", "enf", "enf.h"),
+              encoding="utf-8") as f:
+        enf_h = f.read()
+    with open(os.path.join(root, "firmware", "enf", "enf_fft.c"),
+              encoding="utf-8") as f:
+        enf_fft_c = f.read()
+    with open(os.path.join(root, "OcsFFT_Solution", "src",
+                           "OcsFFT.Transport", "EnfDevice.cs"),
+              encoding="utf-8") as f:
+        device_cs = f.read()
+    pow2s = [1 << i for i in range(17)]
+    expressible = [v for v in pow2s if 256 <= v <= 65535]
+    trap = [v for v in expressible if v > 16384]
+    check("B4 the arena ceiling is one law in both languages: the u16 TLV "
+          "expresses pow2 256..32768, the arena cuts at 2^14 = 16384, and "
+          "the one pow2 above it (%s) is refused at the firmware command "
+          "(ENF_FFT_MAX_N in enf_fft.c) AND client-side (C# 16384u) - "
+          "never committed-silent" % trap,
+          trap == [32768]
+          and "#define ENF_FFT_MAX_LOG2 14" in enf_h
+          and "ENF_FFT_MAX_N" in enf_fft_c
+          and "16384u" in device_cs)
+
     print()
     print("== C. THE COMPUTE PARITY (both engines' laws from their sources) ==")
     cs_board = csharp_guard_snr(bipolar)
