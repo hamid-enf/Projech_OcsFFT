@@ -7573,6 +7573,60 @@ def check_r282i_ch2_and_citizens():
 
 
 
+
+
+def _cs0029_string_numeric_hits(text, rel):
+    """CS0029 stand-in (R282i fix: his compiler caught 'double preNote =
+    ""' at FftAnalyzerWindow 1129 — a string-literal initializer on a
+    NUMERIC local, which this sandbox's no-dotnet build could never see).
+    The walk is offset-safe: matches are found on the comment/string-
+    BLANKED text (so a commented-out line can never match), then the
+    ORIGINAL character right after '=' decides — a quote there is a real
+    string literal initializing a numeric local (and the symmetric twin:
+    a string local initialized by a bare numeric literal). Both ways
+    validated on fixtures before it ran on the tree."""
+    problems = []
+    stripped = _strip_comments_strings(text)
+    if len(stripped) != len(text):
+        return [rel + ": the stripper changed length — offsets unsafe"]
+    numeric = r"(?:double|float|decimal|int|uint|long|ulong|short|ushort|byte|sbyte|bool|char)"
+    # numeric local  =  <string literal>   (CS0029: string -> numeric).
+    # Match only up to '=' on the BLANKED text (a live-code proof), then
+    # walk the ORIGINAL text to the initializer's first character — if it
+    # is a quote, a string literal initializes a numeric local.
+    for m in re.finditer(r"\b" + numeric + r"\s+([A-Za-z_]\w*)\s*=", stripped):
+        pos = m.end()
+        while pos < len(text) and text[pos] in " \t\r\n":
+            pos += 1
+        if pos < len(text) and text[pos] == '"':
+            line = text.count("\n", 0, m.start()) + 1
+            problems.append("%s:%d numeric local '%s %s' initialized by a string literal (CS0029 string -> numeric)"
+                            % (rel, line, m.group(0).split()[0], m.group(1)))
+    # string local  =  <bare numeric literal>   (CS0029: numeric -> string)
+    for m in re.finditer(r"\bstring\s+([A-Za-z_]\w*)\s*=\s*([+-]?(?:0x[0-9a-fA-F]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)[fFdDmMlL]?)\s*(?=[;,)])", stripped):
+        # a real string literal position can never be a digit in the ORIGINAL —
+        # guard: the literal must also be a digit in the original text
+        s = m.start(2)
+        if s < len(text) and text[s] in "0123456789+-":
+            line = text.count("\n", 0, m.start()) + 1
+            problems.append("%s:%d string local '%s' initialized by the numeric literal '%s' (CS0029 numeric -> string)"
+                            % (rel, line, m.group(1), m.group(2)))
+    return problems
+
+
+def check_cs0029_string_numeric():
+    """R282i fix: the sandbox cannot compile, so the check must — the
+    CS0029 class (a string literal meeting a numeric local, either
+    direction) never reaches his build again. Born from his exact report
+    (three errors, one root: 'double preNote = ""' at 1129)."""
+    problems = []
+    for path in iter_files(os.path.join(SOLUTION, "src"), {".cs"}):
+        rel = os.path.relpath(path, SOLUTION)
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        problems += _cs0029_string_numeric_hits(text, rel)
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -12173,6 +12227,7 @@ CHECKS.extend([
     ("R282g the no-drop law (staging grows, never drops on a wall) + SUM frames (window mean) + the unit live-edge clock", check_r282g_no_drop_law),
     ("R282h the live-knobs round (the parametric proofs, the armed knobs, the overview data version, the dB hold, the live STFT tick, the slice toolbar, the Measurements scroll law)", check_r282h_live_knobs),
     ("R282i the CH2 hang (the linear crossing cursor + the always-worker law) + the marker ladder + the taskbar citizenship + the firewall gate + the STFT knob arming + the detrend number", check_r282i_ch2_and_citizens),
+    ("CS0029 never ships (a string literal meeting a numeric local, either direction — his FftAnalyzerWindow 1129 class; the sandbox cannot compile, so the check must)", check_cs0029_string_numeric),
 ])
 
 

@@ -1126,7 +1126,7 @@ namespace Enf.OcsFFT.App.Views
                     double pMean = 0;
                     for (int pi = 0; pi < pn; pi++) pMean += samples[pi];
                     pMean /= pn;
-                    double preNote = "";
+                    string preNote = "";
                     if (removeDc)
                     {
                         preNote += "removeDC -" + pMean.ToString("0.####", CultureInfo.InvariantCulture) + " V";
