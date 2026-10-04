@@ -813,6 +813,100 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 throw new ArgumentException("times/labels must have equal length.");
             }
+            // R282k (his verdict — «مارکرها روی همدیگی میفتن … خودش
+            // تشخیص بده بر حسب اینکه چقدر از هم فاصله دارن و متنشون رو
+            // بالا پایین کن که روی همدیگه نیفتن روی پیک قبلی یا بعدی»):
+            // the R282i order-cycle (i%5) assumed markers five apart in
+            // ORDER are five apart in X — clustered peaks (or a wide
+            // delta chip) still collided, and a 3.5% lane pitch is
+            // VERTICALLY overlapping on a short chart anyway (a 17 px chip
+            // on a 400 px chart is 4.3%). The lanes are now assigned by
+            // the markers' MEASURED X DISTANCE: each chip claims the
+            // horizontal span its text will actually occupy (chars x the
+            // 11 px glyph width, relative to the surface), and takes the
+            // LOWEST lane whose placed chips it does not touch — close
+            // neighbours never share a lane, far-apart markers always do,
+            // and the lane pitch is one full chip in PIXELS (no vertical
+            // overlap at any chart height). Labels own at most the top
+            // 45% of the chart; a pile-up beyond that takes the
+            // least-crowded lane (density beats falling off the chart).
+            double xMin, xMax;
+            if (!TryGetVisibleXRange(out xMin, out xMax))
+            {
+                xMin = double.PositiveInfinity;
+                xMax = double.NegativeInfinity;
+                for (int i = 0; i < times.Length; i++)
+                {
+                    if (times[i] < xMin) xMin = times[i];
+                    if (times[i] > xMax) xMax = times[i];
+                }
+                if (!(xMax > xMin))
+                {
+                    xMin -= 0.5;
+                    xMax += 0.5;
+                }
+            }
+            double spanInv = 1.0 / (xMax - xMin);
+            double surfaceWidth = Chart.ActualWidth > 50 ? Chart.ActualWidth
+                : ActualWidth > 50 ? ActualWidth : 800.0;
+            double surfaceHeight = Chart.ActualHeight > 50 ? Chart.ActualHeight
+                : ActualHeight > 50 ? ActualHeight : 400.0;
+            const double pxPerChar = 6.6;   // the 11 px chip font's average glyph
+            const double chipPx = 19.0;     // the 11 px chip's height incl. padding
+            double lanePitch = chipPx / surfaceHeight;
+            const double topMargin = 0.02;
+            int maxLane = Math.Max(0, (int)Math.Floor((0.45 - topMargin) / lanePitch));
+
+            int count = times.Length;
+            var left = new double[count];
+            var right = new double[count];
+            var lane = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                double relX = (times[i] - xMin) * spanInv;
+                double halfChip = ((labels[i] ?? "").Length * pxPerChar + 12.0)
+                    / (2.0 * surfaceWidth);
+                left[i] = relX - halfChip;
+                right[i] = relX + halfChip;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                int chosen = -1;
+                for (int l = 0; l <= maxLane && chosen < 0; l++)
+                {
+                    bool free = true;
+                    for (int j = 0; j < i; j++)
+                    {
+                        if (lane[j] == l && left[i] < right[j] && left[j] < right[i])
+                        {
+                            free = false;
+                            break;
+                        }
+                    }
+                    if (free) chosen = l;
+                }
+                if (chosen < 0)
+                {
+                    // the pile-up fallback: the least-crowded lane in the
+                    // span (a dense cluster must still place its chips)
+                    int occupancy = int.MaxValue;
+                    for (int l = 0; l <= maxLane; l++)
+                    {
+                        int crowd = 0;
+                        for (int j = 0; j < i; j++)
+                        {
+                            if (lane[j] == l && left[i] < right[j] && left[j] < right[i]) crowd++;
+                        }
+                        if (crowd < occupancy)
+                        {
+                            occupancy = crowd;
+                            chosen = l;
+                        }
+                    }
+                }
+                lane[i] = chosen;
+            }
+
             for (int i = 0; i < times.Length; i++)
             {
                 var line = new VerticalLineAnnotation
@@ -825,20 +919,13 @@ namespace Enf.OcsFFT.Charting.Views
                 Chart.Annotations.Add(line);
                 _pointMarkerAnnotations.Add(line);
                 // R227: stacked labels at the same height fell on each other —
-                // each marker gets its OWN band plus a solid chip so the
+                // each marker gets its OWN lane plus a solid chip so the
                 // text reads over the trace.
-                // R282i (his ladder verdict — «هر چند تا بهشون ارتفاع
-                // مختلف بدی بهتر میشه … هر بعد هر پنج تاشون دوباره ریست
-                // بشه»): the ladder CYCLES over FIVE heights instead of
-                // marching down the screen — twelve markers used to eat the
-                // chart's whole top half («الان جا نیست»), and the 6th
-                // height is the 1st height again: markers five apart in
-                // ORDER are five apart in X, so the cycle cannot collide.
                 var chip = new TextAnnotation
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeY,
                     X1 = times[i],
-                    Y1 = 0.02 + (i % 5) * 0.035,
+                    Y1 = topMargin + lane[i] * lanePitch,
                     Text = labels[i] ?? "",
                     Foreground = MarkerTextBrush,
                     Background = LabelChipBackground,

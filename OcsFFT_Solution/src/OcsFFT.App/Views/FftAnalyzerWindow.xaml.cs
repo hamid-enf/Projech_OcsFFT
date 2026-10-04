@@ -1152,7 +1152,12 @@ namespace Enf.OcsFFT.App.Views
                     string preNote = "";
                     if (removeDc)
                     {
-                        preNote += "removeDC -" + pMean.ToString("0.####", CultureInfo.InvariantCulture) + " V";
+                        // R282k: sign-aware (the old text hard-coded a
+                        // minus — a NEGATIVE mean printed a double dash)
+                        // and COMPACT (one line): the R282i verbosity
+                        // wrapped to three lines and the hint's arrival
+                        // resized the whole options deck.
+                        preNote += "removeDC " + (-pMean).ToString("+0.####;-0.####", CultureInfo.InvariantCulture) + " V";
                     }
                     if (detrend)
                     {
@@ -1166,8 +1171,8 @@ namespace Enf.OcsFFT.App.Views
                         double slope = den > 0 ? num / den : 0.0;
                         preNote += (preNote.Length > 0 ? " · " : "") + "detrend "
                             + (Math.Abs(slope) * pn > 1e-9
-                                ? "removed " + slope.ToString("0.###E0", CultureInfo.InvariantCulture)
-                                  + " V/s (Δ " + (slope * pn).ToString("0.###", CultureInfo.InvariantCulture) + " V across the block)"
+                                ? slope.ToString("0.###E0", CultureInfo.InvariantCulture)
+                                  + " V/s (Δ " + (slope * pn).ToString("0.###", CultureInfo.InvariantCulture) + " V)"
                                 : "no measurable trend (< "
                                   + (1e-9 / Math.Max(1e-12, pn * fs)).ToString("0.#", CultureInfo.InvariantCulture) + " V/s)");
                     }

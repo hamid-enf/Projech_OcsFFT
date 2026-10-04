@@ -34,7 +34,8 @@ namespace Enf.OcsFFT.Core.Fft
     {
         private readonly int _n;
         private readonly int _hop;
-        private readonly double _cg;
+        // R282k: _cg moved into the WindowSet holder (one volatile swap:
+        // coefficients + coherent gain travel together).
         // R282h: no longer readonly — the tick turns LIVE (his verdict:
         // the remove-DC state had to survive a whole stop/start cycle to
         // change anything). Volatile: the Feed runs on a worker while the
@@ -42,7 +43,13 @@ namespace Enf.OcsFFT.Core.Fft
         private volatile bool _removeDc;   // R240: FFTA cfg.removeDc
         private readonly bool _computePhase;   // R241: FFTA cfg.computePhase
         private double[] _lastPhase;            // R241: the newest frame's phase
-        private readonly double[] _window;
+        // R282k: the window coefficients + their coherent gain travel as
+        // ONE volatile reference — a live swap (UpdateWindow) replaces the
+        // whole set atomically, so a frame in flight on the worker uses
+        // either the old set or the new one, never a mix. (A volatile
+        // double field is forbidden by the repo's CS0677 law; the holder
+        // is the clean shape.)
+        private volatile WindowSet _windowSet;
         private readonly double[] _buf;
         private int _bufCount;
         private readonly double[] _re;
@@ -117,23 +124,73 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 if (customWindow.Length < fftSize)
                     throw new ArgumentException("The custom window must hold fftSize samples.");
-                _window = new double[fftSize];
-                for (int i = 0; i < fftSize; i++) _window[i] = customWindow[i];
+                var custom = new double[fftSize];
+                for (int i = 0; i < fftSize; i++) custom[i] = customWindow[i];
                 // The custom window's coherent gain is its numeric mean
                 // (the calibrated-amplitude law must survive the override).
                 double sum = 0;
-                for (int i = 0; i < fftSize; i++) sum += _window[i];
-                _cg = sum / fftSize;
+                for (int i = 0; i < fftSize; i++) sum += custom[i];
+                _windowSet = new WindowSet(custom, sum / fftSize);
             }
             else
             {
-                _cg = WindowFunctions.CoherentGain(window, fftSize, windowParams);
-                _window = new double[fftSize];
-                for (int i = 0; i < fftSize; i++) _window[i] = WindowFunctions.Value(window, i, fftSize, windowParams);
+                _windowSet = BuildWindowSet(window, fftSize, windowParams);
             }
             _buf = new double[fftSize];
             _re = new double[fftSize];
             _im = new double[fftSize];
+        }
+
+        /// <summary>The window coefficients and their coherent gain —
+        /// one immutable set, swapped by reference (see _windowSet).</summary>
+        private sealed class WindowSet
+        {
+            public readonly double[] Coefficients;
+            public readonly double CoherentGain;
+
+            public WindowSet(double[] coefficients, double coherentGain)
+            {
+                Coefficients = coefficients;
+                CoherentGain = coherentGain;
+            }
+        }
+
+        private static WindowSet BuildWindowSet(WindowKind window, int fftSize, WindowParams windowParams)
+        {
+            double cg = WindowFunctions.CoherentGain(window, fftSize, windowParams);
+            var coefficients = new double[fftSize];
+            for (int i = 0; i < fftSize; i++)
+            {
+                coefficients[i] = WindowFunctions.Value(window, i, fftSize, windowParams);
+            }
+            return new WindowSet(coefficients, cg);
+        }
+
+        /// <summary>R282k (his verdict: «مقدار آلفا و بتا به صورت
+        /// ریل تایم در پنل STFT آپدیت نمیشم» — a stop/start cycle was
+        /// the only way a typed β/σ ever reached the waterfall): swap the
+        /// window COEFFICIENTS live. The frame GRID (N, hop) keeps its
+        /// shape — only the shaping changes, so the very NEXT frame is
+        /// windowed with the new numbers (the swap is one volatile
+        /// reference write; a frame in flight on the worker completes on
+        /// the old set, whole). Returns true when the coefficients
+        /// actually changed (a no-op re-type of the same number swaps
+        /// nothing and says so).</summary>
+        public bool UpdateWindow(WindowKind window, WindowParams windowParams)
+        {
+            WindowSet fresh = BuildWindowSet(window, _n, windowParams);
+            WindowSet current = _windowSet;
+            if (current != null)
+            {
+                bool same = current.CoherentGain == fresh.CoherentGain;
+                for (int i = 0; same && i < _n; i++)
+                {
+                    if (current.Coefficients[i] != fresh.Coefficients[i]) same = false;
+                }
+                if (same) return false;
+            }
+            _windowSet = fresh;
+            return true;
         }
 
         /// <summary>
@@ -174,9 +231,10 @@ namespace Enf.OcsFFT.Core.Fft
                     for (int q = 0; q < _n; q++) frameMean += _buf[q];
                     frameMean /= _n;
                 }
+                WindowSet windowSet = _windowSet;   // R282k: one read — a live swap lands between frames, whole
                 for (int i = 0; i < _n; i++)
                 {
-                    _re[i] = (_buf[i] - frameMean) * _window[i];
+                    _re[i] = (_buf[i] - frameMean) * windowSet.Coefficients[i];
                     _im[i] = 0;
                 }
                 FftEngine.Forward(_re, _im);
@@ -192,7 +250,7 @@ namespace Enf.OcsFFT.Core.Fft
                 {
                     double mag = Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]);
                     double scale = (k == 0 || k == bins - 1) ? 1.0 / _n : 2.0 / _n;
-                    double amp = mag * scale / _cg;
+                    double amp = mag * scale / windowSet.CoherentGain;
                     double db = amp > 0 ? 20.0 * Math.Log10(amp) : SpectrumAnalyzer.DbFloor;
                     if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
                     row[k] = db;

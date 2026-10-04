@@ -125,7 +125,7 @@
                         <TextBlock Text="Detect:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="DetectCombo" MinWidth="100" SelectedIndex="0" SelectionChanged="OnDetectModeChanged"
-                              ToolTip="The acquisition mode. Sample: one point per interval (the default). Peak Detect: the highest and lowest of each consecutive pair — a glitch narrower than the interval can never hide again (the interval rate halves, honestly reported). Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter). Average: the running mean over N windows — the repetitive signal reinforces, uncorrelated noise cancels (sigma falls exactly 1/sqrt(N)). Envelope: the min/max of each pair across the last N acquisitions — a glitch that appears ONCE stays painted for the whole cycle.">
+                              ToolTip="WHAT TO USE WHEN — Sample: the honest default, one stored point per interval; use it unless you are hunting something specific. Peak Detect: for HUNTING GLITCHES — it keeps the highest AND lowest of every pair, so a narrow spike between samples can never hide again; the effective rate halves (said honestly). Hi-Res: for a STEADIER TRACE of a slow signal — each pair is averaged, the noise drops (each halving of bandwidth buys about half a bit of vertical resolution); fast edges smear. Average: for a REPETITIVE signal buried in noise — N captures are averaged, the signal reinforces and the random noise falls by exactly sqrt(N); only for repetitive signals (a one-shot event is averaged away). Envelope: for seeing a RARE GLITCH AT LEAST ONCE — the min/max of the last N captures stays painted, so an event that appeared one single time stays on screen for the whole cycle. The number on the right is N (Average/Envelope depth, 2..512): bigger N = more noise reduction (Average) or a longer glitch memory (Envelope) — and a slower response.">
                             <ComboBoxItem Content="Sample" />
                             <ComboBoxItem Content="Peak detect" />
                             <ComboBoxItem Content="Hi-Res" />
@@ -137,7 +137,7 @@
                         <TextBlock Text="Sinc:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="SincCombo" MinWidth="52" SelectedIndex="0" SelectionChanged="OnSincChanged"
-                                  ToolTip="sin(x)/x display reconstruction: the ideal-bandlimited curve between the sample points (Blackman-windowed, 12 taps). DISPLAY-ONLY — the measurements, cursors and the recorder stay on the RAW samples; the chart's time span is unchanged (the rate scales by the same factor).">
+                                  ToolTip="Sinc = the smooth CURVE DRAWN BETWEEN THE DOTS. A real oscilloscope screen connects the sample points with the ideal bandlimited curve (sin(x)/x), not with straight lines — at x2/x4/x8 the chart interpolates that curve (Blackman-windowed, 12 taps), so a fast edge reads as the analog edge it really is instead of a zigzag. It is DRAWING ONLY: every measurement, cursor and the recorder still use the raw samples, and the time span never changes. Turn it up when the trace looks blocky at high zoom; leave it Off when you want to see the raw samples as they are.">
                             <ComboBoxItem Content="Off" />
                             <ComboBoxItem Content="×2" />
                             <ComboBoxItem Content="×4" />
@@ -1062,7 +1062,8 @@
                     <TextBox x:Name="CmbEventsBox" Width="48" Text="2"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="× B" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
-                <StackPanel x:Name="VideoTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                <StackPanel x:Name="VideoTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed"
+                    ToolTip="WHAT THIS IS FOR: composite video (the old PAL/NTSC TV signal on one wire). The trigger locks to the video's own sync pulses — All lines fires on every line, Line fires only on the chosen line number per field. IT IS NOT A FAKE MODE, but it does NOTHING unless the trigger channel carries a real composite-video signal: on a sine or a square it simply never fires (a video trigger cannot find TV sync in your waveform). If you never feed it composite video, leave the trigger on Edge.">
                     <TextBlock Text="Standard:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="VideoStdCombo" MinWidth="70" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="PAL" />

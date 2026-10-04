@@ -1109,6 +1109,38 @@ namespace Enf.OcsFFT.App.Views
             GaussianSigmaBox.IsEnabled = WindowCombo != null && WindowCombo.SelectedIndex == 7;
         }
 
+        /// <summary>R282k (his verdict: «مقدار آلفا و بتا به صورت ریل
+        /// تایم در پنل STFT آپدیت نمیشم و من باید برنامه رو استاپ کنم
+        /// دوباره رانش کنم»): the parametric boxes are LIVE — every parse
+        /// of β/σ swaps the live streamer's window coefficients, so the
+        /// very next frame carries the new shaping (no stop, no restart;
+        /// the frame grid N/hop keeps its shape). The offline Analyze
+        /// path always read the boxes at click time — nothing to do there.
+        /// Mid-typing non-numbers are ignored (the last good window keeps
+        /// running); the XAML-load-time TextChanged finds both boxes but
+        /// no live session and is a no-op.</summary>
+        private void OnWindowParamChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (KaiserBetaBox == null || GaussianSigmaBox == null) return;   // still parsing the XAML
+            if (!_liveRunning || _liveStreamer == null) return;
+            double beta, sigma;
+            if (!double.TryParse((KaiserBetaBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out beta)
+                || !double.TryParse((GaussianSigmaBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out sigma))
+            {
+                return;   // mid-typing: the last good window keeps shaping the frames
+            }
+            if (_liveStreamer.UpdateWindow(SelectedWindow(), BuildWindowParams()))
+            {
+                var wp = BuildWindowParams();
+                HintText.Text = "Live window updated \u2014 \u03b2=" 
+                    + wp.KaiserBeta.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " \u00b7 \u03c3=" + wp.GaussianSigma.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " rides the NEXT frame (the frames already on the waterfall keep their own shaping \u2014 the history is honest).";
+            }
+        }
+
         private WindowKind SelectedWindow()
         {
             switch (WindowCombo.SelectedIndex)

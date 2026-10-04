@@ -7544,6 +7544,45 @@ namespace Enf.OcsFFT.Core
                 "streamer rejects a null chunk");
 
             // --------------------------------------------------------------
+            // R282k (his verdict: the STFT panel's beta/sigma only ever
+            // took effect after a full stop/start): the LIVE WINDOW SWAP.
+            // A streamer built at beta=5, reset, swapped to beta=14 and
+            // refed must be BIT-IDENTICAL to one CONSTRUCTED at beta=14;
+            // the same numbers swapped again change nothing (false).
+            // --------------------------------------------------------------
+            {
+                var wpBeta5 = new WindowParams(); wpBeta5.KaiserBeta = 5; wpBeta5.Clamp();
+                var wpBeta14 = new WindowParams(); wpBeta14.KaiserBeta = 14; wpBeta14.Clamp();
+                var liveK = new StftStreamer(N, Hop, WindowKind.Kaiser, Fs, wpBeta5, false);
+                var rowsK5 = liveK.Feed(block, 0, block.Length);
+                liveK.Reset();
+                bool swapped = liveK.UpdateWindow(WindowKind.Kaiser, wpBeta14);
+                var rowsK14 = liveK.Feed(block, 0, block.Length);
+                var freshK14 = new StftStreamer(N, Hop, WindowKind.Kaiser, Fs, wpBeta14, false);
+                var rowsFresh14 = freshK14.Feed(block, 0, block.Length);
+                bool identicalToFresh = swapped && rowsK14.Count == rowsFresh14.Count;
+                for (int f = 0; identicalToFresh && f < rowsK14.Count; f++)
+                {
+                    for (int k = 0; k < rowsK14[f].Length; k++)
+                    {
+                        if (rowsK14[f][k] != rowsFresh14[f][k]) { identicalToFresh = false; break; }
+                    }
+                }
+                bool sameShape = rowsK5.Count == rowsK14.Count;
+                for (int f = 0; sameShape && f < rowsK5.Count; f++)
+                {
+                    for (int k = 0; k < rowsK5[f].Length; k++)
+                    {
+                        if (rowsK5[f][k] != rowsK14[f][k]) { sameShape = false; break; }   // the swap DID reshape the frames
+                    }
+                }
+                SelfTest.Check(identicalToFresh && !sameShape
+                    && !liveK.UpdateWindow(WindowKind.Kaiser, wpBeta14),
+                    "R282k the live window swap: beta=14 mid-stream is bit-identical to a beta=14 construction, reshapes the frames, and a same-number swap is a no-op",
+                    "swapped=" + swapped + " rows=" + rowsK14.Count + " fresh=" + rowsFresh14.Count);
+            }
+
+            // --------------------------------------------------------------
             // CellDb — the marker readout mapping (mirror-verified semantics:
             // uniform cells [k*hop, (k+1)*hop) x [j*bw, (j+1)*bw); the
             // Nyquist bin is the last cell and stays readable).

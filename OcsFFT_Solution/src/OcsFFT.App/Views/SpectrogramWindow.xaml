@@ -109,10 +109,10 @@
                                          removeDc + the N/8 hop (87.5% overlap). -->
                                     <StackPanel Orientation="Horizontal" Grid.Row="1" Grid.Column="1" Margin="0,6,0,0">
                                         <TextBlock Text="β:" VerticalAlignment="Center" />
-                                        <TextBox x:Name="KaiserBetaBox" Width="44" Margin="4,0,0,0" Text="8.6"
+                                        <TextBox x:Name="KaiserBetaBox" Width="44" Margin="4,0,0,0" Text="8.6" TextChanged="OnWindowParamChanged"
                                                  ToolTip="The Kaiser window's beta (FFTA's common range 5..14)." />
                                         <TextBlock Text="σ:" VerticalAlignment="Center" Margin="8,0,4,0" />
-                                        <TextBox x:Name="GaussianSigmaBox" Width="44" Text="0.5"
+                                        <TextBox x:Name="GaussianSigmaBox" Width="44" Text="0.5" TextChanged="OnWindowParamChanged"
                                                  ToolTip="The Gaussian window's sigma (FFTA's typical range 0.3..0.5)." />
                                     </StackPanel>
                                     <CheckBox x:Name="RemoveDcCheck" Content="Remove DC per frame"

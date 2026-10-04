@@ -263,6 +263,7 @@ namespace Enf.OcsFFT.App.Views
         // produced, shown by the ONE display callback allowed in flight —
         // a queued backlog can never grow past a single frame.
         private volatile TriggeredCaptureResult _latestCapture;
+        private volatile int _latestCaptureGen;   // R282k: the capture's run — written BEFORE the capture (the reader's stale-branch re-read pairs them)
         private int _displayQueued;   // 0 = free, 1 = a display callback is queued
         // R255-b: the run's trigger task, handed to the background device
         // teardown (the UI thread no longer Waits it at Stop — the teardown
@@ -2883,6 +2884,12 @@ namespace Enf.OcsFFT.App.Views
                 // callback queued at most, and every callback shows
                 // whichever capture arrived LAST — the backlog is one
                 // frame, ever.
+                // R282k: the generation rides WITH the capture (gen first,
+                // capture second — the display callback's stale-branch
+                // re-read pairs the two writes; both precede the CAS full
+                // fence, so any callback that runs after a failed CAS sees
+                // the fresh pair).
+                _latestCaptureGen = capturedGeneration;
                 _latestCapture = captured;
                 if (System.Threading.Interlocked.CompareExchange(ref _displayQueued, 1, 0) == 0)
                 {
@@ -2896,7 +2903,27 @@ namespace Enf.OcsFFT.App.Views
                         // one is not.
                         _displayQueued = 0;
                         TriggeredCaptureResult latest = _latestCapture;
-                        if (latest != null && capturedGeneration == _triggerGeneration)
+                        int latestGen = _latestCaptureGen;
+                        if (latest != null && latestGen != _triggerGeneration)
+                        {
+                            // R282k (his «در حالت تریگر وقتی دکمه سینگل رو
+                            // میزنم دیتا روی چارت کلا میره» — THE SINGLE
+                            // EATER, closed): this callback is STALE — its
+                            // run died while it sat in the queue (Stop →
+                            // Single restarts bump the generation past it).
+                            // The NEW run's capture may already be waiting:
+                            // its own CAS failed against THIS gate, and a
+                            // SINGLE-SHOT loop never queues another callback
+                            // (it broke out right after the capture) — the
+                            // single's one window died exactly here, leaving
+                            // the ClearAll-empty chart forever. Its writes
+                            // (gen, capture) preceded its failed CAS, so the
+                            // fresh pair is visible NOW: re-read once and
+                            // display it if it belongs to the living run.
+                            latest = _latestCapture;
+                            latestGen = _latestCaptureGen;
+                        }
+                        if (latest != null && latestGen == _triggerGeneration)
                         {
                             DisplayTriggered(latest, true);
                             RefreshHistoryList();
@@ -2932,6 +2959,16 @@ namespace Enf.OcsFFT.App.Views
                 if (_singleShot && !_viewLocked)
                 {
                     ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
+                }
+                // R282k: the single SAYS what it holds — a one-shot that
+                // ends in silence reads as "the data went away" (his
+                // verdict); the held window's capture number and the next
+                // moves are one line away.
+                if (_singleShot)
+                {
+                    ConfigHint.Text = "Single \u2014 capture #" + _captureCount.ToString(CultureInfo.InvariantCulture)
+                        + " held on screen (" + KnobFormat.Engineering(_lastWindowSpanSeconds, "s")
+                        + " window). Single again for the next one; Run for continuous.";
                 }
                 UpdateStatus();
                 ReportWorkbenchBusy();

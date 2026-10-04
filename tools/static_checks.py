@@ -7545,8 +7545,12 @@ def check_r282i_ch2_and_citizens():
         problems.append("the rail dot lost its open state")
 
     chart = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
-    if "Y1 = 0.02 + (i % 5) * 0.035," not in chart:
-        problems.append("the marker chips lost the five-height cycle")
+    # R282k evolution: his five-height cycle became the DISTANCE-AWARE lane
+    # law (his new order - clustered peaks still collided under the order
+    # cycle); the R282i pin follows the law it was guarding.
+    if "Y1 = topMargin + lane[i] * lanePitch," not in chart \
+            or "double lanePitch = chipPx / surfaceHeight;" not in chart:
+        problems.append("the marker chips lost their lane placement")
 
     fft = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     if "peakXList" not in fft:
@@ -7689,6 +7693,130 @@ def check_r282j_open_list_round():
                    "private static string OrdinalWord"):
         if needle not in code:
             problems.append("the honest-search round lost '%s'" % needle)
+    return problems
+
+
+def check_r282k_six_item_round():
+    """R282k (his six-item verdict list, the closing round): (1) THE
+    MARKER LANE LAW - his order was DISTANCE-AWARE placement («خودش
+    تشخیص بده بر حسب اینکه چقدر از هم فاصله دارن»); the R282i i%5 cycle
+    collided twice over (clustered markers five apart in ORDER can sit
+    five apart in X's same neighbourhood, and a 3.5% relative pitch is
+    14 px against a 17 px chip on a 400 px chart - an 18% vertical
+    overlap at EVERY chart height). The lanes are assigned by the
+    markers' measured X spans now: each chip claims its estimated pixel
+    width, takes the lowest free lane, the pitch is one full chip in
+    pixels, the stack is capped at the top 45%, and a pile-up takes the
+    least-crowded lane. (2) THE STFT LIVE WINDOW SWAP - beta/sigma built
+    the streamer's window once at construction (his stop/start cycle);
+    the coefficients now travel as ONE volatile WindowSet and a typed
+    number swaps them for the very next frame. (3) THE SINGLE EATER - a
+    display callback queued by a dead run held the _displayQueued gate
+    and compared its CLOSURE's generation against the living run: the
+    single's only capture had failed its CAS against that gate and broke
+    out - its window was discarded by a stale callback and the chart
+    stayed ClearAll-empty (his «دیتا روی چارت کلا میره هم توی چارت هم
+    توی کپچر ویو» - the history list refreshed in the same discarded
+    callback, which is why the capture view went too). The generation
+    rides the capture now (written before it, both preceding the CAS
+    fence) and a stale callback re-reads the pair once. (4) THE VIDEO
+    TRIGGER AUDIT - it is REAL (a PAL/NTSC sync-separator engine with
+    goldens); it stays, with an honest tooltip that says what it needs.
+    (5) THE ACQUISITION PLAIN LANGUAGE - the mode combo, the N box and
+    the sinc knob say WHAT TO USE WHEN, benefit-first. (6) THE DETREND
+    TIC JUMP - the FFT hint row is a reserved 48 px and the detrend note
+    is compact and sign-aware (the old text hard-coded a minus: a
+    negative mean printed a double dash)."""
+    problems = []
+    chart_cs = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
+    streamer_cs = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft", "StftStreamer.cs")
+    cases_cs = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    stft_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "SpectrogramWindow.xaml.cs")
+    stft_xaml = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "SpectrogramWindow.xaml")
+    fft_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_xaml = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml")
+    win_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    win_xaml = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml")
+
+    chart = read_text(chart_cs).decode("utf-8-sig", errors="replace")
+    streamer = read_text(streamer_cs).decode("utf-8-sig", errors="replace")
+    cases = read_text(cases_cs).decode("utf-8-sig", errors="replace")
+    stft = read_text(stft_cs).decode("utf-8-sig", errors="replace")
+    stftx = read_text(stft_xaml).decode("utf-8-sig", errors="replace")
+    fft = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    fftx = read_text(fft_xaml).decode("utf-8-sig", errors="replace")
+    code = read_text(win_cs).decode("utf-8-sig", errors="replace")
+    xaml = read_text(win_xaml).decode("utf-8-sig", errors="replace")
+
+    # (1) the lane law
+    if "(i % 5)" in chart:
+        problems.append("the order-cycle ladder is still in the chart (the lane law replaced it)")
+    for needle in ("Y1 = topMargin + lane[i] * lanePitch,",
+                   "double lanePitch = chipPx / surfaceHeight;",
+                   "const double pxPerChar = 6.6;",
+                   "int maxLane = Math.Max(0, (int)Math.Floor((0.45 - topMargin) / lanePitch));",
+                   "if (!TryGetVisibleXRange(out xMin, out xMax))",
+                   "HorizontalAnchorPoint = HorizontalAnchorPoint.Center,"):
+        if needle not in chart:
+            problems.append("the lane law lost '%s'" % needle)
+    if "least-crowded lane" not in chart:
+        problems.append("the lane law lost its pile-up fallback (a dense cluster must still place)")
+
+    # (2) the live window swap (the CS0677 law: no volatile double - the holder IS the design)
+    for needle in ("private volatile WindowSet _windowSet;",
+                   "public bool UpdateWindow(WindowKind window, WindowParams windowParams)",
+                   "private static WindowSet BuildWindowSet(",
+                   "WindowSet windowSet = _windowSet;   // R282k: one read",
+                   "windowSet.Coefficients[i]",
+                   "windowSet.CoherentGain;"):
+        if needle not in streamer:
+            problems.append("the live window swap lost '%s'" % needle)
+    if "private readonly double[] _window;" in streamer or "private readonly double _cg;" in streamer:
+        problems.append("a stale window/cg FIELD survived (the coefficients travel in the WindowSet holder)")
+    if "private void OnWindowParamChanged" not in stft \
+            or "_liveStreamer.UpdateWindow(SelectedWindow(), BuildWindowParams())" not in stft:
+        problems.append("the beta/sigma boxes are not wired to the live swap")
+    if stftx.count('TextChanged="OnWindowParamChanged"') != 2:
+        problems.append("both parametric boxes must announce their changes (found %d wirings)"
+                        % stftx.count('TextChanged="OnWindowParamChanged"'))
+
+    # (3) the single eater
+    if "private volatile int _latestCaptureGen;" not in code:
+        problems.append("the capture's generation field is gone")
+    if "_latestCaptureGen = capturedGeneration;\n                _latestCapture = captured;" not in code:
+        problems.append("the write order broke (the generation must precede the capture, both before the CAS fence)")
+    if "if (latest != null && capturedGeneration == _triggerGeneration)" in code:
+        problems.append("the stale callback still judges by its OWN closure generation (the single eater)")
+    for needle in ("latest = _latestCapture;\n                            latestGen = _latestCaptureGen;",
+                   "if (latest != null && latestGen == _triggerGeneration)",
+                   'ConfigHint.Text = "Single \\u2014 capture #"'):
+        if needle not in code:
+            problems.append("the single's display path lost '%s'" % needle[:60])
+
+    # (4) the video honesty
+    if "IT IS NOT A FAKE MODE" not in xaml or "cannot find TV sync in your waveform" not in xaml:
+        problems.append("the video trigger lost its honest what-it-needs tooltip")
+
+    # (5) the plain-language knobs
+    for needle in ("WHAT TO USE WHEN", "for HUNTING GLITCHES", "for a STEADIER TRACE",
+                   "buried in noise", "RARE GLITCH AT LEAST ONCE",
+                   "the smooth CURVE DRAWN BETWEEN THE DOTS"):
+        if needle not in xaml:
+            problems.append("the plain-language tooltips lost '%s'" % needle)
+
+    # (6) the detrend tic jump
+    if 'Height="48" Foreground="{DynamicResource Brush.TextDim}"' not in fftx:
+        problems.append("the FFT hint row is not a reserved fixed height (the detrend tick resizes the deck)")
+    if '"removeDC " + (-pMean).ToString("+0.####;-0.####"' not in fft:
+        problems.append("the removeDC note lost its sign-aware format (a negative mean printed a double dash)")
+    if "across the block)" in fft:
+        problems.append("the R282i detrend verbosity is still in (it wrapped the hint row and resized the deck)")
+    if "no measurable trend (" not in fft or "V/s (\u0394 " not in fft:
+        problems.append("the detrend note lost its number")
+
+    # the console proof row (+1 -> the 2836/0 expectation)
+    if "R282k the live window swap: beta=14 mid-stream is bit-identical" not in cases:
+        problems.append("the console proof row for the live window swap is gone")
     return problems
 
 
@@ -12295,6 +12423,7 @@ CHECKS.extend([
     ("R282i the CH2 hang (the linear crossing cursor + the always-worker law) + the marker ladder + the taskbar citizenship + the firewall gate + the STFT knob arming + the detrend number", check_r282i_ch2_and_citizens),
     ("CS0029 never ships (a string literal meeting a numeric local, either direction — his FftAnalyzerWindow 1129 class; the sandbox cannot compile, so the check must)", check_cs0029_string_numeric),
     ("R282j the phase-2 evaluation round (the mask-ride cadence keys on the effective block + the XFER mid-run announcement + the search's trigger-channel window and its honest zero-fire arithmetic)", check_r282j_open_list_round),
+    ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video honesty + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
 ])
 
 

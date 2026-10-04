@@ -226,8 +226,16 @@
                 <CheckBox x:Name="DetrendCheck" Content="Detrend linear before analysis" VerticalAlignment="Center"
                           Margin="0,4,0,0"
                           ToolTip="Subtract the least-squares linear trend BEFORE the window (FFTA's preprocess — the window would otherwise smear a trend into every bin)." />
+                <!-- R282k (his «تیک دترنت رو که میزنم اون متن پایینش مدام عرض ارتفاع
+                     پنل رو کم و زیاد میکنه و پنل های پایینی خراب میشه»):
+                     the hint row is FIXED-HEIGHT — a wrapped hint of two or
+                     three lines (the detrend number's arrival) used to grow
+                     the whole options deck and shove the panels below it
+                     around, frame to frame on live runs. Three lines of
+                     headroom, reserved permanently: the deck never moves
+                     again; longer transient hints clip at the third line. -->
                 <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource Brush.TextDim}" />
+                           Height="48" Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
         </GroupBox>
 
