@@ -435,6 +435,17 @@ def law_d_pins():
           and "ring.CopyTail(tail);" in win
           and '"gate window (full capture) "' in win)
 
+    # D23: his console caught the two stale R251m rows the day the law
+    # landed (2823/2 — «dropped 0 kept 20»): the rows asserted the OLD
+    # drop-on-wall law. They now assert the growth law, and this pin
+    # keeps them from ever drifting back.
+    cases = src("OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    check("D23 the console rows ride the growth law (his 2823/2 verdict)",
+          "a single over-long pass GROWS the staging — all 20 kept in order, nothing dropped" in cases
+          and "grows once and keeps all 16 in order, 0 dropped" in cases
+          and "drops the oldest across passes" not in cases
+          and "the 12 oldest dropped and counted" not in cases)
+
 
 def main():
     print("mirror_r282g — the no-drop law + the SUM frames + the unit clock")

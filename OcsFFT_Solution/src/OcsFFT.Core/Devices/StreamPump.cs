@@ -160,9 +160,10 @@ namespace Enf.OcsFFT.Core.Devices
             return moved;
         }
 
-        /// <summary>The staging append (caller holds _gate). Mirrors the
-        /// border ring's overflow law exactly: an over-long pass keeps its
-        /// tail, a full ring drops its OLDEST, both counted.</summary>
+        /// <summary>The staging append (caller holds _gate). R282g: the
+        /// staging GROWS — an over-long pass or a full ring never drops on
+        /// a wall (his data-integrity law); only the absolute array
+        /// ceiling keeps the newest, counted.</summary>
         private void AppendCore(double[] values, int count)
         {
             // R282g (his data-integrity law — «هیچ دیتایی رو نریزی دور ...

@@ -13406,7 +13406,14 @@ namespace Enf.OcsFFT.Core
                 "a drained staging ring returns 0 (the live-stream contract)");
             intoTap.Dispose();
 
-            // ---- staging overflow: the oldest goes first, counted ---------
+            // ---- staging growth: nothing drops on the wall (R282g) -------
+            // His console caught the stale law the day it landed: these two
+            // rows asserted the R251m drop-on-wall behaviour exactly
+            // («dropped 0 kept 20» — his log) — but his R282g order («هیچ
+            // دیتایی رو نریزی دور … ممکنه تاخیر نمایش داشته باشیم ولی
+            // دیتایی نباید از دست بره») replaced it: the ring GROWS, the
+            // over-long pass is kept WHOLE, in order, and only the absolute
+            // array ceiling (mirror_r282g §A) ever counts a drop.
             FakeDevice overDevice = new FakeDevice();
             DeviceStreamSource overTap = new DeviceStreamSource(overDevice, "CH1", 1000, 4096);
             PumpedSampleSource overStage = new PumpedSampleSource(overTap, 8);
@@ -13415,16 +13422,17 @@ namespace Enf.OcsFFT.Core
             overDevice.Push(Frame(0, twenty));
             overStage.PumpOnce();
             double[] kept = overStage.Generate(100);
-            bool keptOk = kept.Length == 8;
-            for (int i = 0; keptOk && i < 8; i++) keptOk = Near(kept[i], 12 + i);
-            SelfTest.Check(keptOk && overStage.OverflowDroppedSamples == 12,
-                "a single over-long pass keeps the staging tail (12..19), the 12 oldest dropped and counted",
+            bool keptOk = kept.Length == 20 && overStage.PumpedSamples == 20;
+            for (int i = 0; keptOk && i < 20; i++) keptOk = Near(kept[i], i);
+            SelfTest.Check(keptOk && overStage.OverflowDroppedSamples == 0,
+                "a single over-long pass GROWS the staging — all 20 kept in order, nothing dropped (his R282g no-drop law)",
                 "dropped " + overStage.OverflowDroppedSamples + " kept " + kept.Length);
             overTap.Dispose();
 
-            // gradual overflow: the ring fills BETWEEN passes (the second
-            // push is SMALLER than the ring — the buffered-overflow path,
-            // not the over-long-pass trim above)
+            // gradual growth: the ring fills BETWEEN passes (the second
+            // push is SMALLER than the ring — the buffered path, not the
+            // over-long pass above). The first pass grows 8→16, the second
+            // lands in the grown room: 16 kept in order, 0 dropped.
             FakeDevice gradDevice = new FakeDevice();
             DeviceStreamSource gradTap = new DeviceStreamSource(gradDevice, "CH1", 1000, 4096);
             PumpedSampleSource gradStage = new PumpedSampleSource(gradTap, 8);
@@ -13436,10 +13444,10 @@ namespace Enf.OcsFFT.Core
             gradDevice.Push(Frame(10, sixB));
             gradStage.PumpOnce();
             double[] gradKept = gradStage.Generate(100);
-            bool gradOk = gradKept.Length == 8;
-            for (int i = 0; gradOk && i < 8; i++) gradOk = Near(gradKept[i], 8 + i);
-            SelfTest.Check(gradOk && gradStage.OverflowDroppedSamples == 8,
-                "gradual overflow (a 10 pass then a 6 pass into a ring of 8) drops the oldest across passes, counted once honestly",
+            bool gradOk = gradKept.Length == 16 && gradStage.PumpedSamples == 16;
+            for (int i = 0; gradOk && i < 16; i++) gradOk = Near(gradKept[i], i);
+            SelfTest.Check(gradOk && gradStage.OverflowDroppedSamples == 0,
+                "gradual fill (a 10 pass then a 6 pass into a ring of 8) grows once and keeps all 16 in order, 0 dropped",
                 "dropped " + gradStage.OverflowDroppedSamples + " kept " + gradKept.Length);
             gradTap.Dispose();
 

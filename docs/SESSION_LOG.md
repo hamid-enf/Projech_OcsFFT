@@ -3765,6 +3765,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.492 — 2026-10-04 — R282g fix round: his console answered 2823/2 and the two FAILs were the OLD law's own rows — rewritten to the growth law, same day.
+
+THE VERDICT IN HIS OUTPUT ITSELF: both failures live in "Devices/stream pump (R251m)" and both details read «dropped 0 kept 20» / «dropped 0 kept 16» — the staging kept EVERYTHING and dropped NOTHING, which is exactly his R282g order («هیچ دیتایی رو نریزی دور»). The rows were stale: they asserted the R251m drop-on-wall law the growth law replaced. The engine was right; the expectations were the bug.
+
+THE FIX (expectations, not engine): row 1 (a 20-sample pass into a ring of 8) now asserts all 20 kept IN ORDER with 0 dropped and PumpedSamples==20; row 2 (a 10 pass then a 6 pass into a ring of 8) asserts one growth 8→16 and all 16 kept in order with 0 dropped. Both simulated against the mirror twin BEFORE the rewrite (kept=20/dropped=0 and kept=16/dropped=0 — PASS). The stale class doc summary in StreamPump.cs («a full ring drops its OLDEST») was corrected to the growth law too. Mirror D23 pins both row texts and forbids the old strings ("drops the oldest across passes", "the 12 oldest dropped and counted") — the class of a law changed while its tests still pin the old one is now guarded on both sides.
+
+Row count unchanged (2 rows rewritten in place) -> console expectation stays 2825/0.
+
+**Counts:** static 159/159 · mirror_r282g 49/49 (D23) · host 142/142 x2 · stub 96/96 x2 · parity 27/27 x2 · console expectation 2825/0 (his next run should read exactly that).
+
+**Next session should**
+1. ENF — re-run the console on the new build: expect 2825/0, then the R282g card rows 1-8 (quake band, no-drop stop line, SUM chart + Sigma=, the live DMM/statistics in rolling AND trg, the gate-cursor row, the layout pass, the stalled-trg census line if it reproduces).
+
 ## Session 3.491 — 2026-10-04 — R282g: his two bench laws landed — «هیچ دیتایی رو نریزی دور» (the staging GROWS, never drops on a wall) and the blank-SUM chart got its frames — plus the quake's root closed at the unit live-edge clock, and the dead DMM/statistics panels traced to a degenerate cursor gate + a _deepWindow that live rolling never fills.
 
 THE NO-DROP LAW (his 1 MS/s bench number birthed it: 134,598 overflow-dropped while the UI froze): PumpedSampleSource.AppendCore no longer drops the oldest past a fixed wall — the staging ring GROWS geometrically (doubling to int.MaxValue-1, re-seated: the ring's counters restart, _totalAppended stays monotonic = PumpedSamples), and only the absolute ceiling of a single array keeps the NEWEST and counts the loss. Conservation is the invariant: emitted + dropped + buffered == total. The mirror's §A proves it numerically (a 14-deep debt on a 4-deep wall loses nothing; the ceiling case keeps 5..12 of 12 and counts 4).
