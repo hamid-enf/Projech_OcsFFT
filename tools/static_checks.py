@@ -11113,6 +11113,18 @@ def check_r281_round():
             or "#error" not in eng or '.dtcmram' not in eng):
         problems.append("enf_fft_engine.c lost the DTCM build law (the arena option + the "
                         "LOG2<=12 guard must be a BUILD error, never silent)")
+    # R281a (HIS MEMORY MAP): the default ceiling is 13 - his map read
+    # 460.42/512 KB on R280 = his app 204.40 + the LOG2=14 arena 256.02;
+    # the R281 CMSIS scratch (128 K at 14) would have made the default
+    # build 588 K > 512 - a LINK ERROR on the only real board. And the
+    # scratch pays RAM only in CMSIS builds.
+    enf_h_text = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig", errors="replace")
+    if "#define ENF_FFT_MAX_LOG2 13u" not in enf_h_text:
+        problems.append("enf.h lost the default ceiling 13 (his map's law - the 14 default "
+                        "does not link with his measured 204.4 K app + the 384 K arena+scratch)")
+    if "#ifdef FFTA_USE_CMSIS_DSP\nstatic float _fft_scratch" not in eng:
+        problems.append("enf_fft_engine.c lost the scratch's CMSIS guard (a reference-only "
+                        "build must not pay the 2N scratch)")
 
     run_sh = read_text(os.path.join(fwtests, "run.sh")).decode("utf-8-sig", errors="replace")
     if ("test_ffta_parity_cmsis" not in run_sh

@@ -372,9 +372,18 @@ typedef struct enf_device {
  * OK while the engine's poll silently returned 0 - a committed config
  * that can never run, the very silent-drop class this round kills.
  * Build-time override stays possible, and a smaller arena now
- * automatically tightens the command's refusal too. */
+ * automatically tightens the command's refusal too.
+ *
+ * R281a (HIS MEMORY MAP, the measured law): his RAM_D1 map closed the
+ * budget - the R280 build's 460.42 KB = his app's own 204.40 KB + the
+ * LOG2=14 arena's 256.02 KB (to 0.1 KB). The R281 fast path added the
+ * CMSIS 2N scratch (128 KB at 14): 204.4 + 256.0 + 128.0 = 588.4 KB >
+ * 512 - the 14 default would NOT link on the only real board. The
+ * default is 13 (8192) now: arena 128.0 + scratch 64.0 + his app 204.4
+ * = 396.4 KB (77%, ~116 KB free). A LOG2=14 override remains for
+ * builds whose other .bss stays under ~128 KB. */
 #ifndef ENF_FFT_MAX_LOG2
-#define ENF_FFT_MAX_LOG2 14u          /* 16384-point ceiling by default */
+#define ENF_FFT_MAX_LOG2 13u          /* 8192-point ceiling by default (his map's law) */
 #endif
 #define ENF_FFT_MAX_N   (1u << ENF_FFT_MAX_LOG2)
 /* Apply the SET_FFT_CONFIG TLV payload (unknown tags skipped - the

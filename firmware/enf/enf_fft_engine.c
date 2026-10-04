@@ -61,12 +61,14 @@
  *     project to land arena+scratch+state in his .dtcmram section (the
  *     CPU-only fast home his own example uses). The 128 K DTCM then
  *     caps the arena at LOG2 <= 12 (4096: 64 K arena + 32 K scratch +
- *     state ~= 97 K, ~31 K headroom); the #error below makes a misfit a
+ *     state ~= 96 K, ~32 K headroom); the #error below makes a misfit a
  *     BUILD error, never a silent one. The default build keeps plain
- *     .bss (RAM_D1) with the 16384 ceiling — one source, two recipes. */
+ *     .bss (RAM_D1) with the 8192 ceiling (R281a, his map's law: his
+ *     app's own 204.4 KB left no room for the 14 ceiling's 384 K) —
+ *     one source, two recipes. */
 #if defined(ENF_FFT_ARENA_DTCM)
 #  if ENF_FFT_MAX_LOG2 > 12
-#    error "ENF_FFT_ARENA_DTCM: the 128K DTCM holds the arena only at ENF_FFT_MAX_LOG2 <= 12 (64K arena + 32K scratch + state)"
+#    error "ENF_FFT_ARENA_DTCM: the 128K DTCM holds arena+scratch only at ENF_FFT_MAX_LOG2 <= 12 (4096: 64K + 32K + state ~= 96K) - define ENF_FFT_MAX_LOG2=12 with the DTCM recipe"
 #  endif
 #  define ENF_FFT_DTCM __attribute__((section(".dtcmram"), aligned(32)))
 #else
@@ -78,10 +80,15 @@ static float _fft_win[ENF_FFT_MAX_N]             ENF_FFT_DTCM;
 static FFTA_Complex32 _fft_spec[ENF_FFT_MAX_BINS] ENF_FFT_DTCM;
 static float _fft_mag[ENF_FFT_MAX_BINS]          ENF_FFT_DTCM;
 static float _fft_phase[ENF_FFT_MAX_BINS]        ENF_FFT_DTCM;
-/* the CMSIS backend's own buffers (assigned always; read only by the
- * FFTA_USE_CMSIS_DSP builds — the reference fallback ignores them) */
+/* the CMSIS backend's own buffers — R281a: they pay RAM ONLY in
+ * FFTA_USE_CMSIS_DSP builds (the reference path needs neither; the
+ * bytes are real .bss even when unused, and his map closed the RAM_D1
+ * budget at 204.4 KB of app — a reference-only build keeps the arena
+ * alone) */
+#ifdef FFTA_USE_CMSIS_DSP
 static float _fft_scratch[2u * ENF_FFT_MAX_N]    ENF_FFT_DTCM;
 static FFTA_CmsisRfftF32State _fft_state         ENF_FFT_DTCM;
+#endif
 
 /* The engine's re-init key: the context is rebuilt when the analysis
  * shape changes (size / window / remove-dc / rate) — a steady run pays
@@ -157,11 +164,14 @@ int ENF_FftEngineTick(ENF_Device *dev)
         work.phase = _fft_phase;           work.phaseLength = ENF_FFT_MAX_BINS;
         /* R281: the CMSIS path's own buffers — the 2N scratch law
          * (in-place CFFT + non-aliasing) and the state; the reference
-         * fallback ignores both. */
+         * fallback ignores both (and a reference-only build does not
+         * even allocate them — R281a). */
+#ifdef FFTA_USE_CMSIS_DSP
         work.backendScratch = _fft_scratch;
         work.backendScratchLength = 2u * ENF_FFT_MAX_N;
         work.backendState = &_fft_state;
         work.backendStateBytes = sizeof(_fft_state);
+#endif
         if (FFTA_InitF32(&_fft_ctx, &fc, &work) != FFTA_OK) {
             _fft_ctx_ready = 0;
             return 0;               /* honest refusal — no event */

@@ -295,16 +295,25 @@ def main():
                            "OcsFFT.Transport", "EnfDevice.cs"),
               encoding="utf-8") as f:
         device_cs = f.read()
+    # R281a evolution (HIS MEMORY MAP, the measured law): the default
+    # ceiling moved 14 -> 13 - his RAM_D1 map read 460.42/512 KB on R280
+    # (= his app 204.40 + the LOG2=14 arena 256.02, to 0.1 KB) and the
+    # R281 CMSIS 2N scratch (128 K at 14) would have made the default
+    # 588 K - a LINK ERROR. The LAW is unchanged: the ceiling is
+    # SINGLE-SOURCED in enf.h, refused AT THE COMMAND, and the client
+    # keeps its own 16384 refusal; only the default number moved.
     pow2s = [1 << i for i in range(17)]
     expressible = [v for v in pow2s if 256 <= v <= 65535]
-    trap = [v for v in expressible if v > 16384]
+    arena_default = 1 << 13
+    trap = [v for v in expressible if v > arena_default]
     check("B4 the arena ceiling is one law in both languages: the u16 TLV "
-          "expresses pow2 256..32768, the arena cuts at 2^14 = 16384, and "
-          "the one pow2 above it (%s) is refused at the firmware command "
+          "expresses pow2 256..32768, the arena cuts at the build's "
+          "ENF_FFT_MAX_LOG2 (default 8192 since R281a - his map's law), "
+          "everything above it (%s) is refused at the firmware command "
           "(ENF_FFT_MAX_N in enf_fft.c) AND client-side (C# 16384u) - "
           "never committed-silent" % trap,
-          trap == [32768]
-          and "#define ENF_FFT_MAX_LOG2 14" in enf_h
+          trap == [16384, 32768]
+          and "#define ENF_FFT_MAX_LOG2 13u" in enf_h
           and "ENF_FFT_MAX_N" in enf_fft_c
           and "16384u" in device_cs)
 

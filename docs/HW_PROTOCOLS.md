@@ -332,7 +332,7 @@ reports "flash predates R280" and keeps the software analyzer):
 |---|---|---|---|
 | 0x24 | enable | u8 | 0/1 — the only gate; 0 = the engine goes silent |
 | 0x25 | window | u8 | the ENGINE's own enum: 0 Rect · 1 Hann · 2 Hamming · 3 Blackman · 4 FlatTop · 5 Kaiser (β 8.6) · 6 Gaussian (σ 0.4). **Blackman-Harris has no counterpart — the C# side refuses it by name**; the parametric PARAMETERS do not ride the wire (FFTA's own defaults) |
-| 0x26 | size | **u16** | 256..16384, power of two — the arena's own bound (`ENF_FFT_MAX_LOG2` = 14, single-sourced in `enf.h`), **refused at the command**: 32768 (the one pow2 the u16 can express above the arena) answers `ERR_PARAM`, never a committed config the engine silently cannot run (v1.2 fixup) |
+| 0x26 | size | **u16** | 256..8192 power of two by default (`ENF_FFT_MAX_LOG2` = 13, single-sourced in `enf.h` — his memory map's law: the 14 ceiling's arena+scratch = 384 K does not fit his measured 204.4 K app in 512 K RAM_D1; 16384 rides a `LOG2=14` override where RAM allows), **refused at the command**: anything above the build's arena answers `ERR_PARAM` (32768 was the silent-drop trap the R280a fixup closed), never a committed config the engine silently cannot run |
 | 0x27 | remove_dc | u8 | 0/1 — the analyzer's own checkbox |
 | 0x28 | channel | u8 | 0..2, must be in the session's channels mask |
 
@@ -375,16 +375,18 @@ preset's own skirt law; without it an off-bin tone's skirt counts as
 noise and SNR reads ~44 dB low); RMS is accumulated before
 `FFTA_ProcessF32` (the processor works in the time buffer).
 
-**The arena's placement (the linker question, pinned):** the engine's
-five static arrays are PLAIN `.bss` — no section attribute, no
-linker-script requirement (the library's own
+**The arena's placement (the linker question, pinned — and MEASURED,
+his map):** the engine's five static arrays are PLAIN `.bss` — no
+section attribute, no linker-script requirement (the library's own
 `libs/FFT_lib/platform/ffta_memory_sections.ld` is optional integrator
-guidance; FFTA itself forces nothing). At `ENF_FFT_MAX_LOG2` = 14 the
-arena is exactly **262,160 B ≈ 256 KB** (time 65,536 + win 65,536 +
-spec 8193×8 = 65,544 + mag 32,772 + phase 32,772) of RAM_D1's 512 KB,
-CPU-ONLY — the samples arrive through `sample_fn`, the SAME pull the
-stream packer uses, so the cache-coherency law is inherited and the
-engine opens NO new DMA path. A stock script that heaps `.bss` into
+guidance; FFTA itself forces nothing). At LOG2=14 the arena is exactly
+**262,160 B ≈ 256 KB** (time 65,536 + win 65,536 + spec 8193×8 =
+65,544 + mag 32,772 + phase 32,772); at the default LOG2=13 it is
+131,088 B = 128 KB; CPU-ONLY — the samples arrive through `sample_fn`,
+the SAME pull the stream packer uses, so the cache-coherency law is
+inherited and the engine opens NO new DMA path. **His own map closed
+the budget**: RAM_D1 460.42/512 KB on the R280 build = his app's
+204.40 KB + the LOG2=14 arena's 256.02 KB (to 0.1 KB). A stock script that heaps `.bss` into
 RAM_D1 therefore needs NO edit, and the script's own
 `._user_heap_stack` guard turns an overflow into a LINK ERROR — a
 misfit can never land silently. The optional DTCM upgrade (the
@@ -407,10 +409,12 @@ ran an O(N²) DFT per analysis. The CMSIS path needs its own memory:
 must not alias) + the state — both wired in the engine, sized by the
 arena. THE RECIPES (one source, two builds):
 
-| Build | Defines | Arena home | Ceiling |
-|---|---|---|---|
-| default | — (host batteries) | `.bss` → RAM_D1 | 16384 (256 K arena + 128 K scratch) |
-| **the speed build** | `FFTA_USE_CMSIS_DSP` (+ his `FFTA_USE_CMSIS_FAST_ATAN2`, `FFTA_USE_FAST_F32_ACCUM`, `FFTA_ENABLE_STAGE_PROFILING`) and `ENF_FFT_ARENA_DTCM` | `.dtcmram` (his linker section) | **4096** — the `#error` guard makes LOG2>12 a BUILD error (64 K arena + 32 K scratch + state ≈ 97 K of the 128 K DTCM) |
+| Build | Defines | Arena home | Ceiling | RAM_D1 total (his 204.4 K app) |
+|---|---|---|---|---|
+| default (CMSIS) | his `FFTA_USE_CMSIS_DSP` (+ the fast-atan2/accum/profiling defines) | `.bss` → RAM_D1 | **8192** (`LOG2=13`) | 204.4 + 128.0 arena + 64.0 scratch ≈ **396 K / 512 K (77%)** |
+| default (no CMSIS) | — (the host batteries) | `.bss` → RAM_D1 | 8192 | 204.4 + 128.0 ≈ 332 K (65%) — the scratch pays ZERO (R281a) |
+| **the DTCM speed build** | the CMSIS defines + `ENF_FFT_ARENA_DTCM` + `ENF_FFT_MAX_LOG2=12` | `.dtcmram` (his linker section) | **4096** — the `#error` guard makes LOG2>12 a BUILD error (64 K + 32 K + state ≈ 96 K of the 128 K DTCM) | RAM_D1 back to his app alone (~204 K, 60% free) |
+| LOG2=14 override | `ENF_FFT_MAX_LOG2=14` | `.bss` → RAM_D1 | 16384 | 204.4 + 256.0 + 128.0 = **588 K — DOES NOT LINK** on his board (needs ≤128 K of other .bss) |
 
 The same parity battery runs BOTH backends on the host (`run.sh`'s
 `test_ffta_parity_cmsis` — CMSIS-DSP compiles on the host through its

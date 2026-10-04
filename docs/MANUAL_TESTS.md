@@ -19,7 +19,7 @@ and what appeared instead.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 0 | Pull → Clean → Rebuild؛ فریمور را با defineهای خودت (`FFTA_USE_CMSIS_DSP`، `FFTA_USE_CMSIS_FAST_ATAN2=1`، `FFTA_USE_FAST_F32_ACCUM=1`، `FFTA_ENABLE_STAGE_PROFILING=1`) + `ENF_FFT_ARENA_DTCM` بیلد و **ری‌فلش** کن | بیلد پاک؛ در بوت اگر `ENF_CRC_HW` هم تعریف کرده‌ای: خط `DBG crc: HW unit active (self-check passed)` |
+| 0 | Pull → Clean → Rebuild. **بیلد پیش‌فرض R281 بدون هیچ define جدیدی جا می‌شود** (سقف 8192؛ ‏RAM_D1 ≈ 77%). دستور العمل سرعت (پیشنهادی، همان بنچ خودت): defineهای خودت (`FFTA_USE_CMSIS_DSP`، `FFTA_USE_CMSIS_FAST_ATAN2=1`، `FFTA_USE_FAST_F32_ACCUM=1`، `FFTA_ENABLE_STAGE_PROFILING=1`) + `ENF_FFT_ARENA_DTCM` + `ENF_FFT_MAX_LOG2=12` → آرنا+اسکرچ در DTCM (‏96K از 128K؛ بالای 12 خطای کامپایل صریح) و RAM_D1 به ~204K برمی‌گردد. اگر `ENF_CRC_HW` هم تعریف کرده‌ای در بوت `DBG crc:` می‌گوید کدام برنده است. ری‌فلش | بیلد پاک؛ در نقشهٔ حافظه: پنج نماد `_fft_*` یا در 0x2400_xxxx (پیش‌فرض) یا در DTCMRAM (دستور العمل سرعت)؛ RAM_D1 ≤ ~400K |
 | 1 | `tests\\run-tests.bat` | `Failed: 0` — انتظار **2815/0** |
 | 2 | **سرعت پاریتی (قلب راند):** همان تُن CH1، 10kS/s، Blackman 4096، پنل پاریتی روشن | رویدادها روان و با نرخ پنجره (≈ هر 410ms در 4096@10kS/s)؛ «سنگینی» سیستم رفته؛ اعداد همان قوانین مستند: f0 موافق، A1≈0.67/0.70، SNR −2..3dB، ENOB≈0.45bit پایین‌تر. اگر هنوز کند است: خروجی `FFTA_PrintStageProfile` را بفرست |
 | 3 | **کنسول سیم:** حین run بورد، منوی Tools → «ENF wire» را تیک بزن | خطوط بنفش WIRE زنده: `RX ENFS sid=… dseq=… · … B · ch: …` و `TX ENFC SET_FFT_CONFIG seq=…`؛ با COM بسته هم چاپ می‌شود؛ تیک خاموش = سکوت کامل |

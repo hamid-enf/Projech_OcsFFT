@@ -132,11 +132,14 @@ def main():
           "fc.backend = FFTA_BACKEND_NATIVE_FAST;" in eng
           and "fc.backend = FFTA_BACKEND_PORTABLE_REFERENCE;" not in eng)
     check("E2 the CMSIS path's own memory laws wired: the 2N scratch "
-          "(in-place CFFT + non-aliasing) and the state",
+          "(in-place CFFT + non-aliasing) and the state, paying RAM ONLY "
+          "in FFTA_USE_CMSIS_DSP builds (R281a - a reference-only build "
+          "allocates neither)",
           "_fft_scratch[2u * ENF_FFT_MAX_N]" in eng
           and "work.backendScratch = _fft_scratch;" in eng
           and "work.backendState = &_fft_state;" in eng
-          and "ffta_backend_cmsis.h" in eng)
+          and "ffta_backend_cmsis.h" in eng
+          and "#ifdef FFTA_USE_CMSIS_DSP\nstatic float _fft_scratch" in eng)
     check("E3 the DTCM option is a BUILD law, not a silent one: "
           "ENF_FFT_ARENA_DTCM + the #error at LOG2>12 (128K DTCM)",
           "#if defined(ENF_FFT_ARENA_DTCM)" in eng
@@ -151,6 +154,26 @@ def main():
           "scratch (%.1f KB) + state fit the 128K DTCM with headroom"
           % (arena12 / 1024.0, scratch12 / 1024.0),
           arena12 + scratch12 + 256 < 131072)
+    # E6 (R281a, HIS MEMORY MAP - the measured law): his RAM_D1 map read
+    # 460.42/512 KB on the R280 build = his app 204.40 + the LOG2=14
+    # arena 256.02 (closes to 0.1 KB). The R281 scratch (128 K at 14)
+    # would have pushed the default build to 588 K > 512 - a LINK ERROR
+    # on the only real board, caught by his map BEFORE his build. The
+    # default ceiling is 13 (8192) now: 204.4 + 128.0 + 64.0 = 396.4 K
+    # (77%); the DTCM recipe stays 12; the 14 override is documented as
+    # not-linking on his app size.
+    enf_h_text = src("firmware/enf/enf.h")
+    app_kb = 460.42 - 262160 / 1024.0
+    total13 = app_kb + 131088 / 1024.0 + 65536 / 1024.0
+    total14 = app_kb + 262160 / 1024.0 + 131072 / 1024.0
+    check("E6 HIS MAP'S LAW: the default ceiling is 13 (his app %.1f K + "
+          "128.0 arena + 64.0 scratch = %.1f K of 512 fits; the 14 default "
+          "would have needed %.1f K - his map caught the misfit before his "
+          "build)" % (app_kb, total13, total14),
+          "#define ENF_FFT_MAX_LOG2 13u" in enf_h_text
+          and total13 < 512 and total14 > 512
+          and "204.40" in enf_h_text)
+
     runsh = src("firmware/enf/tests/run.sh")
     check("E5 one law, BOTH backends: run.sh builds and runs the SAME parity "
           "battery on the CMSIS fast backend (the __GNUC_PYTHON__ host path)",
