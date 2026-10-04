@@ -357,6 +357,29 @@ preset's own skirt law; without it an off-bin tone's skirt counts as
 noise and SNR reads ~44 dB low); RMS is accumulated before
 `FFTA_ProcessF32` (the processor works in the time buffer).
 
+**The arena's placement (the linker question, pinned):** the engine's
+five static arrays are PLAIN `.bss` — no section attribute, no
+linker-script requirement (the library's own
+`libs/FFT_lib/platform/ffta_memory_sections.ld` is optional integrator
+guidance; FFTA itself forces nothing). At `ENF_FFT_MAX_LOG2` = 14 the
+arena is exactly **262,160 B ≈ 256 KB** (time 65,536 + win 65,536 +
+spec 8193×8 = 65,544 + mag 32,772 + phase 32,772) of RAM_D1's 512 KB,
+CPU-ONLY — the samples arrive through `sample_fn`, the SAME pull the
+stream packer uses, so the cache-coherency law is inherited and the
+engine opens NO new DMA path. A stock script that heaps `.bss` into
+RAM_D1 therefore needs NO edit, and the script's own
+`._user_heap_stack` guard turns an overflow into a LINK ERROR — a
+misfit can never land silently. The optional DTCM upgrade (the
+library's "fast work buffers" home): the arena fits a 128 K DTCMRAM
+only at `ENF_FFT_MAX_LOG2` ≤ 12 (64 KB at N=4096; the 128.0 KB at
+N=8192 just misses) — the ceiling is single-sourced in `enf.h`, so a
+build-time drop tightens the wire's own size refusal automatically;
+the placement itself would ride
+`__attribute__((section(".dtcmram")))` + the fragment's `.dtcmram`
+output section. Post-rebuild check: the `.map` must show
+`_fft_time`/`_fft_win`/`_fft_spec`/`_fft_mag`/`_fft_phase` in RAM_D1
+(0x2400_xxxx) and `.bss` + `._user_heap_stack` inside 512 K.
+
 ## 3. IMPLEMENTATION RULINGS (R243 — pinned by the twin before the C)
 
 The v1.1 text left four details ambiguous and carried three wrong example
