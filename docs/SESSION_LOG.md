@@ -3765,6 +3765,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.494 — 2026-10-04 — R282h fix round: his compiler caught THREE — the MC3089 (my DeepMeasure ScrollViewer had TWO children: the header row and the table; the one-child wrap I named in the plan and then dropped), and two CS0168 dead declarations in EnfDeviceSelfTest (the xferPayload/xferSeq pair, a leftover of the R282b rename that xferSetPayload/xferSetSeq replaced).
+
+THE FIXES: the DeepMeasure block's header row and ListView now live inside ONE StackPanel (the ScrollViewer owns only that); the dead pair is REMOVED, not silenced; and the lesson is paid forward — check_xaml_single_child's one-child family grows from GroupBox/ContentControl to ScrollViewer/Window/UserControl (property elements like UserControl.Resources excluded), so this MC3089 class can never reach his build again. The hardened check's first sweep found only the false positive that taught it the property-element rule.
+
+Console count unchanged (the dead declarations were no Check rows) -> expectation stays 2833/0.
+
+**Counts:** static 160/160 (the hardened single-child check) · mirror_r282h 31/31 · mirror_r282g 49/49 · mirror_r282 84/84 · host 142/142 x2 · stub 96/96 x2 · parity 27/27 x2.
+
+**Next session should**
+1. ENF — rebuild on 519487d + this fix: the MC3089 is gone, the two warnings are gone; console expectation 2833/0, then the R282h card rows 1-8.
+
 ## Session 3.493 — 2026-10-04 — R282h: his FFT/STFT evaluation round — the α bug was REAL (the averager was rebuilt every frame: no memory, α did nothing), the overviews never repainted on new data (the dirty signature ignored values), the STFT tick was frozen mid-run, and the Measurements scroll went tab-wide.
 
 THE α BUG (his instinct was right): FeedFftaPowerHold rebuilt the SpectrumAverager EVERY frame for the exponential hold — a fresh EMA each time means the held trace IS the current frame and α changes nothing. Fixed at the root: the averager persists (the EMA keeps its state) and SpectrumAverager gains a live Alpha setter; the knob now turns the recurrence mid-run. The bug's own numbers are console rows: seed 1.0, feed 0.0, α=0.25 -> 0.75; α turned to 0.9 live -> 0.075.

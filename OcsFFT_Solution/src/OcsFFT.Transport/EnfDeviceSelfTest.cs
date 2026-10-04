@@ -516,8 +516,10 @@ namespace Enf.OcsFFT.Transport
                         && device.EchoedAcqSummary.Contains("\u00f74")),
                     "R282: Configure(req, MINMAX, 4) — the echo verifies mode+K and the app receives the honest 5 kS/s grid",
                     device.EchoedAcqSummary);
-                byte[] xferPayload;
-                byte xferSeq;
+                // R282h (his compiler's CS0168 x2): the xferPayload/xferSeq
+                // pair was a dead leftover of the R282b rename — the
+                // xferSetPayload/xferSetSeq pair below is the one the row
+                // uses. Removed, not silenced.
                 // R282b: the K TLV rides TAG-ASCENDING (0x15 lands between
                 // the transfer tag and the SMP tag — NOT at the tail; my
                 // first row guessed the tail and his bench caught it).

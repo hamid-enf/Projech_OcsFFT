@@ -1167,6 +1167,11 @@
                      outside so they still wrap. -->
                 <ScrollViewer HorizontalScrollBarVisibility="Auto"
                               VerticalScrollBarVisibility="Disabled">
+                    <!-- R282h fix (his compiler's MC3089 — the one-child law
+                         I named in the plan and then dropped): the header
+                         row AND the table are ONE StackPanel's children,
+                         the ScrollViewer owns only that panel. -->
+                    <StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                     <TextBlock Text="DeepMeasure:" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <ComboBox x:Name="DeepChannelCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0">
@@ -1190,6 +1195,7 @@
                         </GridView>
                     </ListView.View>
                 </ListView>
+                    </StackPanel>
                 </ScrollViewer>
                 <!-- R282h: the wrapping summary lives UNDER the scrolled
                      block — inside the horizontal viewer it would measure

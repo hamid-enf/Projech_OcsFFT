@@ -207,11 +207,19 @@ def check_xaml_single_child():
             continue  # reported by the well-formed check
         for el in tree.iter():
             tag = el.tag.split("}")[-1] if isinstance(el.tag, str) else ""
-            if tag in ("GroupBox", "ContentControl"):
-                kids = [k for k in el if isinstance(k.tag, str)]
+            # R282h (his compiler's MC3089 — the ScrollViewer I gave TWO
+            # children): the one-child family grows to every content
+            # control the XAML compiler enforces — GroupBox,
+            # ContentControl, ScrollViewer, Window, UserControl. The
+            # static check must catch this class BEFORE his build does.
+            if tag in ("GroupBox", "ContentControl", "ScrollViewer", "Window", "UserControl"):
+                # property elements (UserControl.Resources, Window.Resources,
+                # .CommandBindings, ...) are PROPERTIES, not content children —
+                # the XAML compiler does not count them toward MC3089.
+                kids = [k for k in el if isinstance(k.tag, str) and "." not in k.tag]
                 if len(kids) > 1:
-                    problems.append("%s has %d element children (GroupBox/ContentControl accept ONE): %s"
-                                    % (os.path.relpath(path, ROOT), len(kids),
+                    problems.append("%s has %d element children (%s accepts ONE): %s"
+                                    % (os.path.relpath(path, ROOT), len(kids), tag,
                                        ", ".join(k.tag.split("}")[-1] for k in kids)))
     return problems
 
