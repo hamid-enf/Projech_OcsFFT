@@ -213,6 +213,12 @@ namespace Enf.OcsFFT.Transport
         private readonly IEnfDatagramSource _stream;
         private readonly EnfDeviceOptions _options;
         private readonly object _gate = new object();
+        // R282: the command plane's serializer — two threads may now
+        // command the same board (the UI's Configure/Stop and the FFT
+        // window's best-effort parity disable, which moved OFF the UI
+        // thread in R282 so a closing window can never block the UI).
+        // Two interleaved writers on the serial would corrupt frames.
+        private readonly object _commandLock = new object();
         private readonly object _respGate = new object();
         private readonly List<EnfCtlResponse> _pending = new List<EnfCtlResponse>();
         private readonly EnfStreamParser _parser = new EnfStreamParser();
@@ -239,6 +245,7 @@ namespace Enf.OcsFFT.Transport
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
         private int _datagramsReceived;       // EVERY arrival, any content (diagnostics)
+        private long _bytesReceived;          // R282: their payload bytes — the ethernet RX meter
         /// <summary>The mask-selected channels of the armed session, in caps
         /// order, with their wire chunk bytes (0/1/2 — the parser indexes
         /// samples sid -> CHANNEL BYTE -> i16 list; the board packs one
@@ -311,6 +318,12 @@ namespace Enf.OcsFFT.Transport
         /// socket at all (destination/firewall/link); &gt;0 with no matched
         /// response = the answers arrive but parse as something else.</summary>
         public int DatagramsReceived { get { lock (_gate) { return _datagramsReceived; } } }
+
+        /// <summary>R282 (his ethernet-meter question — «آیا استاندارد و
+        /// به‌اندازه دریافت می‌کنی؟»): total UDP payload bytes received
+        /// since Open — the rx= census line's KB/s rides it, the honest
+        /// answer to "is the plane delivering the demand".</summary>
+        public long BytesReceived { get { lock (_gate) { return _bytesReceived; } } }
         public long SamplesEmitted { get { lock (_gate) { return _sessionEmitted; } } }
         public EnfStats LastStats { get { lock (_gate) { return LastStatsValue; } } }
         private EnfStats LastStatsValue;
@@ -358,7 +371,7 @@ namespace Enf.OcsFFT.Transport
                 _stream.DatagramReceived += OnDatagram;
                 _streamSubscribed = true;
             }
-            lock (_gate) { _datagramsReceived = 0; }   // armed before the socket exists
+            lock (_gate) { _datagramsReceived = 0; _bytesReceived = 0; }   // armed before the socket exists
             _stream.Start();
             try
             {
@@ -444,7 +457,42 @@ namespace Enf.OcsFFT.Transport
 
         public void Configure(AcquisitionRequest request)
         {
+            Configure(request, EnfProtocol.TmRaw, 1);
+        }
+
+        /// <summary>R282 (his transfer order): Configure with the wire's
+        /// transfer mode + decimation ratio — the aggregate modes pack K
+        /// input samples per wire value on the BOARD (RAW/SKIP/AVG/MINMAX/
+        /// RMS/SUM, the §2.3 family). RAW keeps the payload byte-identical
+        /// to the R278 goldens (the K TLV rides only with the aggregates).
+        /// After the echo verifies, EffectiveSampleRateHz carries the
+        /// sample grid the app actually receives.</summary>
+        public void Configure(AcquisitionRequest request, byte transferMode, ushort decimK)
+        {
             if (request == null) throw new ArgumentNullException("request");
+            // the mode laws, client-side first (an honest refusal BEFORE
+            // the wire beats a refused wire answer)
+            if (transferMode > EnfProtocol.TmSum)
+            {
+                throw new ArgumentException(
+                    "The transfer mode must be RAW(0), MINMAX(1), AVG(2), SKIP(3), RMS(4) or SUM(5) — requested "
+                    + transferMode.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".");
+            }
+            if (decimK < 1)
+            {
+                throw new ArgumentException("The decimation ratio K must be at least 1.");
+            }
+            if (transferMode != EnfProtocol.TmRaw && decimK < 2)
+            {
+                throw new ArgumentException(
+                    "An aggregate transfer mode needs K >= 2 — K=1 " +
+                    "(RAW itself for SKIP/AVG, or MINMAX doubling the bytes) is a misconfiguration.");
+            }
+            if (transferMode == EnfProtocol.TmRaw && decimK != 1)
+            {
+                throw new ArgumentException(
+                    "RAW carries every sample — the decimation ratio is meaningless (use an aggregate mode).");
+            }
             lock (_gate)
             {
                 if (_state == DeviceState.Disconnected)
@@ -524,7 +572,8 @@ namespace Enf.OcsFFT.Transport
                 ResolutionBits = bits,
                 RateHz = (uint)Math.Round(request.SampleRateHz),
                 Mode = 0,
-                Transfer = 0,
+                Transfer = transferMode,
+                K = decimK,
                 K = 1,
                 SampleTimeX10 = smpX10
             };
@@ -537,7 +586,10 @@ namespace Enf.OcsFFT.Transport
                 || echoed.ChannelsMask != config.ChannelsMask
                 || echoed.RateHz != config.RateHz
                 || echoed.ResolutionBits != config.ResolutionBits
-                || echoed.Transfer != config.Transfer)
+                || echoed.Transfer != config.Transfer
+                // R282: K verifies with the aggregate modes (a RAW session
+                // sends no K TLV; the board's own default 1 is the truth)
+                || (config.Transfer != EnfProtocol.TmRaw && echoed.K != config.K))
             {
                 throw new InvalidOperationException(
                     "SET_ACQ_CONFIG echo mismatch (" +
@@ -568,6 +620,12 @@ namespace Enf.OcsFFT.Transport
             {
                 SampleTimeNotEchoed = config.SampleTimeX10 != 85;
             }
+            // R282: the transfer state from the board's OWN echo + the
+            // effective rate the app receives
+            TransferMode = echoed.Transfer;
+            DecimK = (ushort)(echoed.Transfer == EnfProtocol.TmRaw ? 1 : echoed.K);
+            EffectiveSampleRateHz = EnfStreamLimits.EffectiveSampleRateHz(
+                config.RateHz, echoed.Transfer, DecimK);
             // R281: the board's own echoed config — the applied-settings
             // proof (rate/bits/SMP/channels), surfaced on the panel
             EchoedAcqSummary =
@@ -579,7 +637,11 @@ namespace Enf.OcsFFT.Transport
                     System.Globalization.CultureInfo.InvariantCulture) + " c"
                 + (echoed.SampleTimeEchoed
                     ? "" : " (the flash's default — its echo carried no SMP tag)")
-                + " · " + ChannelMaskText(echoed.ChannelsMask);
+                + " · " + ChannelMaskText(echoed.ChannelsMask)
+                + (echoed.Transfer == EnfProtocol.TmRaw
+                    ? "" : " · XFER " + TransferModeText(echoed.Transfer)
+                        + " ÷" + echoed.K.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture));
             lock (_gate)
             {
                 _config = config;
@@ -648,6 +710,19 @@ namespace Enf.OcsFFT.Transport
         /// then keeps this build's default, false, and the panel's DC law
         /// falls back to the software side's own checkbox state).</summary>
         public bool FftConfigEchoedRemoveDc { get; private set; }
+
+        /// <summary>R282: the session's wire transfer mode (the board's
+        /// own echo, not our request).</summary>
+        public byte TransferMode { get; private set; }
+
+        /// <summary>R282: the session's decimation ratio (the echo's).</summary>
+        public ushort DecimK { get; private set; }
+
+        /// <summary>R282: the sample grid the app actually receives after
+        /// the board's aggregation — EnfStreamLimits.EffectiveSampleRateHz
+        /// (one law; the scope's meters, the display and the analyzers'
+        /// time axis all ride it).</summary>
+        public double EffectiveSampleRateHz { get; private set; }
 
         public void Start()
         {
@@ -723,6 +798,11 @@ namespace Enf.OcsFFT.Transport
                 _config = null;
                 _sid = 0;
                 if (_state != DeviceState.Faulted) _state = DeviceState.Disconnected;
+                // R282: the transfer state dies with the session — a
+                // reused instance must not speak a closed session's grid
+                TransferMode = EnfProtocol.TmRaw;
+                DecimK = 1;
+                EffectiveSampleRateHz = 0;
             }
             try { _command.Close(); } catch (Exception) { }
         }
@@ -787,6 +867,19 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        public static string TransferModeText(byte mode)
+        {
+            switch (mode)
+            {
+                case EnfProtocol.TmMinmax: return "MINMAX";
+                case EnfProtocol.TmAvg: return "AVG";
+                case EnfProtocol.TmSkip: return "SKIP";
+                case EnfProtocol.TmRms: return "RMS";
+                case EnfProtocol.TmSum: return "SUM";
+                default: return "RAW";
+            }
+        }
+
         private static string ChannelMaskText(byte mask)
         {
             var sb = new StringBuilder(12);
@@ -819,6 +912,7 @@ namespace Enf.OcsFFT.Transport
             lock (_gate)
             {
                 _datagramsReceived++;   // every arrival counts — the diagnostic wire
+                _bytesReceived += dgram.Length;   // R282: the RX meter — every byte, any content
                 // R251: the multi-channel law — snapshot every session
                 // channel's buffered count BEFORE the feed; what each gains
                 // through this datagram is one lockstep frame (the board
@@ -1004,6 +1098,16 @@ namespace Enf.OcsFFT.Transport
 
         private EnfCtlResponse SendCommand(byte cmd, byte[] payload, int timeoutMs,
                                            int tries)
+        {
+            // R282: one command on the wire at a time, from ANY thread
+            lock (_commandLock)
+            {
+            return SendCommandLocked(cmd, payload, timeoutMs, tries);
+            }
+        }
+
+        private EnfCtlResponse SendCommandLocked(byte cmd, byte[] payload, int timeoutMs,
+                                                 int tries)
         {
             byte seq = _seq++;
             byte[] frame = EnfProtocol.BuildFrame(cmd, seq, payload);

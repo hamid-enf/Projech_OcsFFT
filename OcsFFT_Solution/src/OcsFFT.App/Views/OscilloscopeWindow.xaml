@@ -181,6 +181,40 @@
                             <ComboBoxItem Content="387.5 c" />
                             <ComboBoxItem Content="810.5 c" />
                         </ComboBox>
+                        <!-- R282 (his transfer order): the WIRE's transfer
+                             family, selectable from the PC. RAW = every
+                             sample, the R278/R281 golden byte law (default —
+                             a fresh app behaves exactly as every round
+                             before). The aggregates pack K input samples per
+                             wire value ON THE BOARD: MINMAX keeps every
+                             peak (the envelope), AVG/RMS ship one honest
+                             i16 per window, SKIP takes every K-th, SUM
+                             carries the energy (i32, never truncated). K is
+                             meaningless on RAW (the law refuses it). No
+                             persistence for tool toggles — each app starts
+                             RAW, honestly. -->
+                        <TextBlock Text="XFER:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="TransferModeCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnTransferModeChanged"
+                                  ToolTip="The wire TRANSFER MODE (his smart-transfer order): RAW ships every sample (the measurement path — FFT, recording, the goldens' byte law); the aggregates let the BOARD pack K input samples into each wire value so a stream above the sender ceiling still ships: MINMAX keeps every peak ([min][max] per window — the display loses nothing), AVG/RMS ship one honest i16 per window, SKIP takes every K-th sample, SUM carries the i32 energy (SumWindows). Capture Rate is NOT Transfer Rate: the ADC still samples at the dial's rate; only the wire packs. The echo verifies mode AND K; the status line announces the effective rate the app receives.">
+                            <ComboBoxItem Content="RAW" />
+                            <ComboBoxItem Content="MINMAX" />
+                            <ComboBoxItem Content="AVG" />
+                            <ComboBoxItem Content="SKIP" />
+                            <ComboBoxItem Content="RMS" />
+                            <ComboBoxItem Content="SUM" />
+                        </ComboBox>
+                        <TextBlock Text="K:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="TransferKCombo" MinWidth="56" SelectedIndex="0" IsEnabled="False"
+                                  ToolTip="The aggregation ratio K — how many input samples the board packs into each wire value (MINMAX: per window pair; AVG/RMS/SUM: per window; SKIP: stride). K = 1 is refused on the aggregates (use RAW); K is meaningless and disabled on RAW.">
+                            <ComboBoxItem Content="&#247;2" />
+                            <ComboBoxItem Content="&#247;4" />
+                            <ComboBoxItem Content="&#247;8" />
+                            <ComboBoxItem Content="&#247;16" />
+                            <ComboBoxItem Content="&#247;32" />
+                            <ComboBoxItem Content="&#247;64" />
+                        </ComboBox>
                     </WrapPanel>
 
                     <!-- R267 (his dial verdict: «این اسلاید برایی که گذاشتی

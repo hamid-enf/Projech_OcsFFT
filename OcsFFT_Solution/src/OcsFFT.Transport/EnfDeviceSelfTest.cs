@@ -499,6 +499,41 @@ namespace Enf.OcsFFT.Transport
                 SelfTest.Check(badSize,
                     "R280: a non-power-of-two size is refused BEFORE the wire");
                 device.Stop();
+
+                // ---- R282: the transfer mode rides Configure ------------------
+                // (his transfer order: the wire's aggregate family, selectable
+                // from the PC — the echo must verify BOTH the mode and K)
+                var xferReq = new AcquisitionRequest();
+                xferReq.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                xferReq.SampleRateHz = 10000;
+                device.Configure(xferReq, EnfProtocol.TmMinmax, (ushort)4);
+                SelfTest.Check(device.State == DeviceState.Armed
+                    && device.TransferMode == EnfProtocol.TmMinmax
+                    && device.DecimK == 4
+                    && Math.Abs(device.EffectiveSampleRateHz - 5000.0) < 1e-9
+                    && (device.EchoedAcqSummary == null ? false
+                        : device.EchoedAcqSummary.Contains("XFER MINMAX")
+                        && device.EchoedAcqSummary.Contains("\u00f74")),
+                    "R282: Configure(req, MINMAX, 4) — the echo verifies mode+K and the app receives the honest 5 kS/s grid",
+                    device.EchoedAcqSummary);
+                byte[] xferPayload;
+                byte xferSeq;
+                SelfTest.Check(fakeFft.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
+                        out xferPayload, out xferSeq)
+                    && xferPayload[xferPayload.Length - 3] == EnfProtocol.TagDecimK
+                    && xferPayload[xferPayload.Length - 2] == 2,
+                    "R282: the SET payload carries the K TLV (0x15) with the aggregates");
+
+                bool refusedK1 = false;
+                try { device.Configure(xferReq, EnfProtocol.TmMinmax, 1); }
+                catch (ArgumentException) { refusedK1 = true; }
+                bool refusedRawK = false;
+                try { device.Configure(xferReq, EnfProtocol.TmRaw, 4); }
+                catch (ArgumentException) { refusedRawK = true; }
+                SelfTest.Check(refusedK1 && refusedRawK,
+                    "R282: the mode laws refuse K=1 aggregates and RAW-with-K BEFORE the wire");
+
+                device.Stop();
             }
         }
 

@@ -266,6 +266,35 @@ ENF: min-max was one method — the family is a first-class config
 | AVG / SKIP / RMS | 2 | 57.6 | ✓ |
 | SUM | 4 | 57.6 | ✓ |
 | RECORD mode | — | (download after STOP) | ✓ any ADC rate |
+**THE PC SIDE SPEAKS THE FAMILY NOW (R282, 2026-10-04 — not one wire byte changed):**
+the C# parser decoded only RAW/I8 until R281 — every aggregate datagram
+counted as **Garbage** (the promissory class: the firmware packed the
+family since P0, the twin mirrored it, the app never read it). Since R282:
+
+* **The decode:** MINMAX32 interleaves each window's `[min][max]` into the
+  stream in order (the display keeps every peak); AVG16/RMS16 read one i16
+  per window; SUM32 lands in its own `SumWindows` list — an i32 that never
+  truncates into the i16 sample stream. SKIP rides plain I16 (no code of
+  its own — `enf_stream.c` line 75), so the RAW path already covers it.
+* **The K TLV is conditional:** tag 0x15 rides the SET only with an
+  aggregate mode — a RAW session's payload stays byte-identical to the
+  R278 goldens, and the board's own gate forces k=1 on RAW anyway.
+* **Selectable from the PC:** the scope's acquisition row carries XFER + K
+  (RAW default, no persistence for tool toggles); `Configure` sends mode+K,
+  the echo must verify BOTH, and the client refuses the misconfigurations
+  before the wire (an aggregate needs K ≥ 2; RAW ignores K).
+* **The honest rates:** `EnfStreamLimits.WireValuesPerSecond` (MINMAX ships
+  2·rate/K wire values per channel, the rest rate/K) feeds a mode-aware
+  sender ceiling — 3 × 1 MS/s RAW still refuses, 3 × 1 MS/s MINMAX ÷4 =
+  1.5 M wire-values/s ships. `EffectiveSampleRateHz` (MINMAX 2·rate/K, else
+  rate/K) becomes the app's ONE grid — the taps, the meters, the FFT, the
+  recorder and the tap header all ride it; Capture Rate ≠ Transfer Rate,
+  and the display never mistakes one for the other.
+* **The RX meter:** the census line carries `rx=<datagrams/s>/<B/s>/ovf=`
+  from the device's own counters — the receive plane's delivery against
+  the demand, per second (his «آیا استاندارد و به‌اندازه دریافت
+  می‌کنی؟» gets its number).
+
 
 Per-channel transfer modes are a v2 extension (the TLV space allows
 it); v1 is session-global.

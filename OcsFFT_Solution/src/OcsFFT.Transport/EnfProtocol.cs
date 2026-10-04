@@ -70,6 +70,24 @@ namespace Enf.OcsFFT.Transport
         // ---- sample format codes (FLAGS bits 1..3) ------------------------
         public const int FmtI16 = 0;
         public const int FmtI8 = 1;
+        // R282 (his transfer order): the AGGREGATE wire formats, decoded
+        // on the PC since this round (the firmware has packed them since
+        // P0 — the parser used to count these datagrams as GARBAGE, the
+        // promissory class again). Codes = FLAGS bits 1..3 (HW §2.3).
+        public const int FmtMinmax32 = 2;   // [i16 min][i16 max] per window
+        public const int FmtAvg16 = 3;      // i16 mean of K
+        public const int FmtRms16 = 5;      // i16 rms of K
+        public const int FmtSum32 = 6;      // i32 sum of K (SumWindows)
+        // the transfer MODES (SET_ACQ_CONFIG tag 0x14 — the firmware's
+        // ENF_TM_* law, mirrored; the fmt code is the mode's wire form)
+        public const byte TmRaw = 0;
+        public const byte TmMinmax = 1;
+        public const byte TmAvg = 2;
+        public const byte TmSkip = 3;
+        public const byte TmRms = 4;
+        public const byte TmSum = 5;
+        // (SKIP has no fmt code of its own: the board subsamples and ships
+        // plain I16 — enf_stream.c line 75 — so FmtI16 already covers it)
 
         // ---- GET_INFO descriptor TLV tags ----------------------------------
         public const byte TagBoardId = 0x01;
@@ -414,6 +432,9 @@ namespace Enf.OcsFFT.Transport
         /// <summary>R280: the FFT-results events, arrival order (the
         /// hardware-parity panel's feed).</summary>
         public readonly List<EnfFftResults> FftResults = new List<EnfFftResults>();
+        /// <summary>R282: the SUM32 transfer mode's per-window sums
+        /// (i32, arrival order) — an energy feed, never a waveform.</summary>
+        public readonly List<int> SumWindows = new List<int>();
 
         /// <summary>sid -> channel -> the decoded i16 samples, arrival order.
         /// Non-RAW formats are COUNTED (TotalSamples) but not decoded here —
@@ -442,6 +463,7 @@ namespace Enf.OcsFFT.Transport
             Stats.Clear();
             EndOfSession = null;
             FftResults.Clear();
+            SumWindows.Clear();
             Garbage = 0;
             DseqGaps = 0;
             DataDatagrams = 0;
@@ -523,7 +545,11 @@ namespace Enf.OcsFFT.Transport
                     {
                         case EnfProtocol.FmtI16: per = 2; break;
                         case EnfProtocol.FmtI8: per = 1; break;
-                        default: per = 0; break;   // the aggregate formats: count-only later
+                        case EnfProtocol.FmtMinmax32: per = 4; break;   // R282: [min][max] per window
+                        case EnfProtocol.FmtAvg16: per = 2; break;
+                        case EnfProtocol.FmtRms16: per = 2; break;
+                        case EnfProtocol.FmtSum32: per = 4; break;
+                        default: per = 0; break;
                     }
                     if (per == 0 || len % per != 0) { Garbage++; return false; }
                     Dictionary<byte, List<short>> channels;
@@ -545,11 +571,45 @@ namespace Enf.OcsFFT.Transport
                             values.Add((short)(dgram[off + i] | (dgram[off + i + 1] << 8)));
                         }
                     }
-                    else
+                    else if (fmt == EnfProtocol.FmtI8)
                     {
                         for (int i = 0; i < len; i++)
                         {
                             values.Add((short)(sbyte)dgram[off + i]);
+                        }
+                    }
+                    else if (fmt == EnfProtocol.FmtMinmax32)
+                    {
+                        // R282: each window of K samples arrives as its
+                        // [i16 min][i16 max] pair — BOTH extremes join the
+                        // sample stream in arrival order, so the display's
+                        // own column envelope renders every peak and
+                        // glitch (nothing between the extremes is claimed)
+                        for (int i = 0; i < len; i += 4)
+                        {
+                            values.Add((short)(dgram[off + i] | (dgram[off + i + 1] << 8)));
+                            values.Add((short)(dgram[off + i + 2] | (dgram[off + i + 3] << 8)));
+                        }
+                    }
+                    else if (fmt == EnfProtocol.FmtSum32)
+                    {
+                        // R282: the energy path — a per-window i32 is NOT a
+                        // waveform sample; it lands in its OWN list (the
+                        // PowerProfiler's feed), never truncated into the
+                        // sample stream (a silent i32->i16 cut would be a
+                        // lie, the R280 silent-drop class)
+                        for (int i = 0; i < len; i += 4)
+                        {
+                            SumWindows.Add((int)(dgram[off + i] | (dgram[off + i + 1] << 8)
+                                | (dgram[off + i + 2] << 16) | (dgram[off + i + 3] << 24)));
+                        }
+                    }
+                    else
+                    {
+                        // AVG16 / RMS16: one honest i16 per window
+                        for (int i = 0; i < len; i += 2)
+                        {
+                            values.Add((short)(dgram[off + i] | (dgram[off + i + 1] << 8)));
                         }
                     }
                 }
@@ -631,6 +691,14 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU32(EnfProtocol.TagRate, RateHz),
                 EnfProtocol.TlvU8(EnfProtocol.TagMode, Mode),
                 EnfProtocol.TlvU8(EnfProtocol.TagTransfer, Transfer),
+                // R282 (his transfer order): the decimation ratio rides
+                // ONLY with the aggregate modes — a RAW session's payload
+                // stays byte-identical to the R278 goldens (K is
+                // meaningless for RAW; the firmware forces k=1 there).
+                // Tag-ascending: 0x14 transfer, then 0x15 K.
+                Transfer == EnfProtocol.TmRaw
+                    ? null
+                    : EnfProtocol.TlvU16(EnfProtocol.TagDecimK, K),
                 // R278: always sent — an old flash skips the unknown
                 // tag by its own config law; a new one arms the SMPR
                 // register with it. u16 tenths-of-a-cycle, self-
@@ -638,11 +706,15 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU16(EnfProtocol.TagSampleTime, (ushort)SampleTimeX10)
             };
             int total = 0;
-            for (int i = 0; i < tlvs.Count; i++) total += tlvs[i].Length;
+            for (int i = 0; i < tlvs.Count; i++)
+            {
+                if (tlvs[i] != null) total += tlvs[i].Length;
+            }
             byte[] payload = new byte[total];
             int p = 0;
             for (int i = 0; i < tlvs.Count; i++)
             {
+                if (tlvs[i] == null) continue;
                 Buffer.BlockCopy(tlvs[i], 0, payload, p, tlvs[i].Length);
                 p += tlvs[i].Length;
             }
@@ -916,6 +988,48 @@ namespace Enf.OcsFFT.Transport
             if (channelCount <= 0) return false;
             if (!(sampleRateHz > 0)) return false;
             return sampleRateHz * channelCount <= MaxTotalStreamSamplesPerSecond;
+        }
+
+        // ---- R282 (his transfer order): the ceiling is on the WIRE ------
+        // The board's sender budget buys WIRE VALUES per second, not ADC
+        // samples: the aggregate modes pack K input samples into one wire
+        // value (two for MINMAX), so a decimated stream buys K times the
+        // ADC rate (K/2 for MINMAX). 3 x 1 MS/s MINMAX/4 ships where RAW
+        // was refused — the whole point of his order.
+
+        /// <summary>Wire values per second for a stream: RAW = the sample
+        /// rate; SKIP/AVG/RMS = rate/K; MINMAX = 2*rate/K (both extremes);
+        /// SUM = rate/K.</summary>
+        public static double WireValuesPerSecond(double sampleRateHz, int channelCount,
+            byte transferMode, ushort decimK)
+        {
+            double k = decimK < 1 ? 1 : decimK;
+            double perInput = transferMode == EnfProtocol.TmRaw ? 1.0
+                : transferMode == EnfProtocol.TmMinmax ? 2.0 / k
+                : 1.0 / k;
+            return sampleRateHz * perInput * channelCount;
+        }
+
+        /// <summary>The sender-ceiling question, transfer-mode aware.</summary>
+        public static bool TotalStreamRateFits(double sampleRateHz, int channelCount,
+            byte transferMode, ushort decimK)
+        {
+            if (channelCount <= 0) return false;
+            if (!(sampleRateHz > 0)) return false;
+            return WireValuesPerSecond(sampleRateHz, channelCount, transferMode, decimK)
+                <= MaxTotalStreamSamplesPerSecond;
+        }
+
+        /// <summary>R282: the sample grid the APP sees after the wire's
+        /// aggregation — the honest effective rate for the display, the
+        /// meters and the analyzers' time axis (SKIP/AVG/RMS: rate/K;
+        /// MINMAX: the [min][max] pair stream runs at 2*rate/K; RAW: the
+        /// rate). One law, the device and the scope both read it.</summary>
+        public static double EffectiveSampleRateHz(uint rateHz, byte transferMode, ushort decimK)
+        {
+            if (transferMode == EnfProtocol.TmRaw || decimK < 1) return rateHz;
+            if (transferMode == EnfProtocol.TmMinmax) return 2.0 * rateHz / decimK;
+            return (double)rateHz / decimK;
         }
     }
 }

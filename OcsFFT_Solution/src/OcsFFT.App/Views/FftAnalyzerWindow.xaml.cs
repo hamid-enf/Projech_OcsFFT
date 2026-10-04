@@ -428,18 +428,25 @@ namespace Enf.OcsFFT.App.Views
                 // tearing down with the scope's run — a closed port is not
                 // an error here, the engine's own tick gate (streaming +
                 // enabled) is the truth on the wire.
-                try
+                // R282 (his window-close freeze): the disable is a WIRE
+                // roundtrip — it now leaves the UI thread (a closing window
+                // must never wait a command timeout; the scope's own
+                // teardown serializes with the device's command lock).
+                System.Threading.Tasks.Task.Run(delegate
                 {
-                    board.SetFftConfig(new Enf.OcsFFT.Transport.EnfFftConfig
+                    try
                     {
-                        Enable = false,
-                        Window = 1,
-                        Size = 4096,
-                        RemoveDc = false,
-                        Channel = 0
-                    });
-                }
-                catch (Exception) { }
+                        board.SetFftConfig(new Enf.OcsFFT.Transport.EnfFftConfig
+                        {
+                            Enable = false,
+                            Window = 1,
+                            Size = 4096,
+                            RemoveDc = false,
+                            Channel = 0
+                        });
+                    }
+                    catch (Exception) { }
+                });
             }
             if (HwParityStatus != null) HwParityStatus.Text = "off";
             if (HwParityText != null) HwParityText.Text = "off — no hardware results";

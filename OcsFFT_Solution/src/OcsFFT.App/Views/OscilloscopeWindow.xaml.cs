@@ -236,6 +236,8 @@ namespace Enf.OcsFFT.App.Views
         // PINNED at capacity and 1,020,729 samples overflow-dropped while
         // every app phase read small). Reported per second as drop=.
         private long _censusDropBase = -1;
+        private long _censusDgramBase = -1;   // R282: the rx= meter's per-second base (datagrams)
+        private long _censusByteBase = -1;    // R282: and payload bytes
         private int _censusCaptureBase;   // R255-a: the trigger census's per-second capture meter
         private int _gc0Base, _gc1Base, _gc2Base;
         private long _gcBaseTickMs;
@@ -517,6 +519,7 @@ namespace Enf.OcsFFT.App.Views
         private int _cursorLastUserMove;
         private bool _slidingCursors;
         private bool _cursorMouseDrag;   // R278: the slide suspends for the whole press
+        private bool _cursorUserPlaced;  // R282: the last move was a USER drag — re-adoption anchors to the data, never the 60/40 default
         private bool _verticalWasOn;
         private const int CursorDragHoldMs = 800;
 
@@ -1752,6 +1755,82 @@ namespace Enf.OcsFFT.App.Views
             DisplayHint.Text = sb.ToString();
         }
 
+        // ==================================================================
+        // R282: the wire's transfer family (his smart-transfer order)
+        // ==================================================================
+
+        /// <summary>The K rungs the K combo offers — powers of two, the
+        /// board's own aggregation law (2..64).</summary>
+        private static readonly ushort[] TransferKChoices = { 2, 4, 8, 16, 32, 64 };
+
+        /// <summary>The wire transfer mode the next run will carry: RAW
+        /// (default — the goldens' byte law) or one of the §2.3 aggregates
+        /// the board packs per K input samples. No persistence for tool
+        /// toggles — a fresh app starts RAW.</summary>
+        private byte SelectedTransferMode()
+        {
+            int sel = TransferModeCombo == null ? 0 : TransferModeCombo.SelectedIndex;
+            if (sel == 1) return Enf.OcsFFT.Transport.EnfProtocol.TmMinmax;
+            if (sel == 2) return Enf.OcsFFT.Transport.EnfProtocol.TmAvg;
+            if (sel == 3) return Enf.OcsFFT.Transport.EnfProtocol.TmSkip;
+            if (sel == 4) return Enf.OcsFFT.Transport.EnfProtocol.TmRms;
+            if (sel == 5) return Enf.OcsFFT.Transport.EnfProtocol.TmSum;
+            return Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
+        }
+
+        /// <summary>The aggregation ratio K for the next run (meaningless
+        /// on RAW — the combo disables itself and the device law refuses
+        /// it anyway).</summary>
+        private ushort SelectedTransferK()
+        {
+            int sel = TransferKCombo == null ? 0 : TransferKCombo.SelectedIndex;
+            if (sel < 0 || sel >= TransferKChoices.Length) return TransferKChoices[0];
+            return TransferKChoices[sel];
+        }
+
+        private void OnTransferModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (TransferKCombo == null) return;   // still parsing the XAML
+            bool raw = TransferModeCombo == null || TransferModeCombo.SelectedIndex <= 0;
+            TransferKCombo.IsEnabled = !raw;      // K is meaningless on RAW
+            if (raw) TransferKCombo.SelectedIndex = 0;
+        }
+
+        /// <summary>R282: the run-start hint — the honest numbers law. The
+        /// transfer family announces what the board packs and what the app
+        /// receives; the low-rate path announces its averaging. (The old
+        /// code wrote the low-rate hint at the TOP of StartRolling and the
+        /// run-start clear a hundred lines later WIPED it — a wipe bug
+        /// caught while placing this; one composed hint, written once, at
+        /// the end of the start path.)</summary>
+        private string TransferHint()
+        {
+            Enf.OcsFFT.Transport.EnfDevice enf =
+                _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+            if (enf != null && enf.TransferMode != Enf.OcsFFT.Transport.EnfProtocol.TmRaw)
+            {
+                return "Transfer " + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(enf.TransferMode)
+                    + " \u00f7" + enf.DecimK.ToString(CultureInfo.InvariantCulture)
+                    + " — the board packs " + enf.DecimK.ToString(CultureInfo.InvariantCulture)
+                    + " input samples per wire value; the app receives "
+                    + FormatRate(enf.EffectiveSampleRateHz) + "S/s effective"
+                    + (_decimFactor > 1
+                        ? " and averages \u00d7" + _decimFactor.ToString(CultureInfo.InvariantCulture)
+                          + " to " + FormatRate(_activeSampleRate) + "S/s on the grid"
+                        : "")
+                    + ".";
+            }
+            if (_decimFactor > 1)
+            {
+                return "Low-rate mode: the board runs at 3.7 kS/s and the scope decimates \u00d7"
+                    + _decimFactor.ToString(CultureInfo.InvariantCulture)
+                    + " (averaged) to " + FormatRate(_activeSampleRate) + "S/s effective — real samples, the Hi-Res law. "
+                    + "The FFT's resolution: bin = rate/N ("
+                    + KnobFormat.Engineering(_activeSampleRate / 4096.0, "Hz") + " at a 4096 block).";
+            }
+            return "";
+        }
+
         private void OnAdcSampleTimeChanged(object sender, SelectionChangedEventArgs e)
         {
             if (AdcSampleTimeCombo == null || DisplayHint == null) return;   // during InitializeComponent
@@ -2065,17 +2144,10 @@ namespace Enf.OcsFFT.App.Views
             }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
-            // R270: the low-rate announcement — the effective rate is the
-            // contract (the dial asked, the board delivers the floor, the
-            // scope averages the difference).
-            if (_decimFactor > 1)
-            {
-                ConfigHint.Text = "Low-rate mode: the board runs at 3.7 kS/s and the scope decimates ×"
-                    + _decimFactor.ToString(CultureInfo.InvariantCulture)
-                    + " (averaged) to " + FormatRate(_activeSampleRate) + "S/s effective — real samples, the Hi-Res law. "
-                    + "The FFT's resolution: bin = rate/N ("
-                    + KnobFormat.Engineering(_activeSampleRate / 4096.0, "Hz") + " at a 4096 block).";
-            }
+            // R270/R282: the low-rate and transfer announcements are
+            // composed ONCE at the end of the start path (TransferHint) —
+            // the old early write here was wiped by the run-start clear a
+            // hundred lines below and never shown.
             // R255-b: the pending queues and their absolute anchors are
             // PER-RUN — the chart's BeginStream re-zeros its stream positions
             // for the new run, and the math anchor shares that origin (a
@@ -2151,7 +2223,9 @@ namespace Enf.OcsFFT.App.Views
             }
             _displayStrideRate = -1;
             _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
-            _censusDropBase = -1;   // R251j: the drop rate re-baselines with the run's own taps
+            _censusDropBase = -1;
+            _censusDgramBase = -1;   // R282: the rx= meter re-baselines with the run
+            _censusByteBase = -1;   // R251j: the drop rate re-baselines with the run's own taps
             // R257: the run is LIVE on the tap hub — the analyzer windows
             // (FFT/STFT) read the stream from the first sample; the header
             // carries the rate and the regime (rolling = the coupled,
@@ -2184,8 +2258,9 @@ namespace Enf.OcsFFT.App.Views
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
             _running = true;
             _cursorOffsetsValid = false;   // R47: re-adopt cursor offsets for the new run
+            _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
-            ConfigHint.Text = "";
+            ConfigHint.Text = TransferHint();   // R282: the honest numbers (transfer / low-rate), written once
             _streamTimer.Start();
             UpdateStatus();
             ReportWorkbenchBusy();
@@ -2422,7 +2497,13 @@ namespace Enf.OcsFFT.App.Views
             }
 
 
-            _activeSampleRate = SelectedSampleRate();
+            // R282: the session's OWN grid — an ENF run carries the
+            // board's effective rate (TryBuildSources set it; the transfer
+            // family changed it); only a device-less run keeps the dial's.
+            if (_runDevice == null)
+            {
+                _activeSampleRate = SelectedSampleRate();
+            }
             _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy, seeded before the task starts
             long window = WindowSamples(_activeSampleRate);
             _postSamples = (int)(window / 2);
@@ -2462,7 +2543,9 @@ namespace Enf.OcsFFT.App.Views
             // panel follows whatever session is live.
             ScopeTapHub.SetLiveBoard(_runDevice as Enf.OcsFFT.Transport.EnfDevice);
             _censusCaptureBase = 0;   // R255-a: the trigger census re-baselines with the run
-            _censusDropBase = -1;     // R255-a: the drop meter re-baselines too (the census now runs in trigger mode)
+            _censusDropBase = -1;
+            _censusDgramBase = -1;   // R282: the rx= meter re-baselines with the run
+            _censusByteBase = -1;     // R255-a: the drop meter re-baselines too (the census now runs in trigger mode)
             // R256: the census instruments start with the run — before, the
             // GC bases lived in StartRolling only, so a trigger run read the
             // PREVIOUS run's collections (and the very first run, zeros from
@@ -2488,7 +2571,7 @@ namespace Enf.OcsFFT.App.Views
 
             _running = true;
             RunButton.Content = "Stop";
-            ConfigHint.Text = "";
+            ConfigHint.Text = TransferHint();   // R282: the honest numbers (transfer / low-rate), written once
             int generation = ++_triggerGeneration;
             _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
             _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog starts armed
@@ -3803,8 +3886,19 @@ namespace Enf.OcsFFT.App.Views
             // follows a stop).
             if (_deviceTeardown != null && !_deviceTeardown.IsCompleted)
             {
-                try { _deviceTeardown.Wait(3000); }
+                // R282 (his mode-switch hang, seen twice): the wait used to
+                // be 3 s of FROZEN UI and then RACED the still-open serial
+                // port anyway — the failed open read as a dead scope. One
+                // honest fast-fail beats a 3 s freeze and a port race: the
+                // board carries ONE session; a retry a moment later wins
+                // (the teardown keeps closing in the background).
+                try { _deviceTeardown.Wait(1500); }
                 catch (Exception) { }
+                if (!_deviceTeardown.IsCompleted)
+                {
+                    error = "The previous session is still closing the board (one session at a time) — Run again in a moment.";
+                    return false;
+                }
             }
             _enabledCount = 0;
             double fs = SelectedSampleRate();
@@ -3901,6 +3995,7 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
 
+            double boardEffGrid = double.NaN;   // R282: the ENF session's effective grid (the echo's word)
             if (enfChannels.Count > 0)
             {
                 // R251r (the honest refusal — the sender ceiling): refuse a
@@ -3915,16 +4010,30 @@ namespace Enf.OcsFFT.App.Views
                 // source passes — a refusal names the limit and the rung
                 // that lifts it, instead of a session the finals would
                 // convict only at Stop.
+                // R282 (his transfer order): the sender ceiling now buys
+                // WIRE values — the transfer family is the rung that lifts
+                // a stream the RAW ceiling refuses, BEFORE any hardware is
+                // touched (the same honest-refusal seam).
+                byte xferMode = SelectedTransferMode();
+                ushort xferK = SelectedTransferK();
                 if (!Enf.OcsFFT.Transport.EnfStreamLimits.TotalStreamRateFits(
-                        fs, enfChannels.Count))
+                        fs, enfChannels.Count, xferMode, xferK))
                 {
+                    double wireRate = Enf.OcsFFT.Transport.EnfStreamLimits.WireValuesPerSecond(
+                        fs, enfChannels.Count, xferMode, xferK);
                     error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
                         + " channel(s) at "
-                        + FormatRate(fs) + "S/s = "
-                        + FormatRate(fs * enfChannels.Count) + "S/s of stream — above the board's own sender ceiling ("
+                        + FormatRate(fs) + "S/s in "
+                        + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
+                        + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? ""
+                            : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
+                        + " = " + FormatRate(wireRate) + "S/s of wire values — above the board's own sender ceiling ("
                         + FormatRate(Enf.OcsFFT.Transport.EnfStreamLimits.MaxTotalStreamSamplesPerSecond)
                         + "S/s; its finals dropped 2.9M then 6.9M samples at the source at 3 x 1 MS/s). "
-                        + "Drop to 2 channels or a lower rate rung (3 x 500 kS/s and 2 x 1 MS/s both ship losslessly).";
+                        + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                            ? "Drop to 2 channels or a lower rate rung, or lift it with the transfer family: "
+                              + "XFER MINMAX \u00f74 packs 4 samples per window and keeps every peak at a quarter of the wire."
+                            : "Raise K on the acquisition row — the wire shrinks 1/K.");
                     return false;
                 }
                 // R248 (phase 3) / R251: the REAL board on the same official
@@ -4040,7 +4149,12 @@ namespace Enf.OcsFFT.App.Views
                             }
                             else
                             {
-                                board.Configure(request);
+                                // R282 (his transfer order): the wire's
+                                // family rides the SET — the echo verifies
+                                // BOTH the mode and K, and the board's own
+                                // effective rate becomes the app's grid.
+                                board.Configure(request, xferMode, xferK);
+                                boardEffGrid = board.EffectiveSampleRateHz;
                                 if (board.SampleTimeNotEchoed)
                                 {
                                     // R278: the flash predates the control — it
@@ -4058,8 +4172,12 @@ namespace Enf.OcsFFT.App.Views
                                 // boardChannels[k] (same name, same grid).
                                 for (int k = 0; k < boardChannels.Count; k++)
                                 {
+                                    // R282: the tap's grid is what the
+                                    // board ACTUALLY sends (the family's
+                                    // effective rate), never the raw clock —
+                                    // the sample axis must not lie.
                                     var tap = new DeviceStreamSource(board,
-                                        boardChannels[k].Id, fs,
+                                        boardChannels[k].Id, boardEffGrid,
                                         DeviceStreamSource.DefaultCapacity);
                                     _runDeviceTaps.Add(tap);
                                     _sources[enfChannels[k]] = tap;
@@ -4086,10 +4204,19 @@ namespace Enf.OcsFFT.App.Views
                 if (error != null) return false;
             }
 
-            // R270: the EFFECTIVE rate — the display grid, the FFT, the
-            // measurements and the recorder all live at the dial's rate
-            // (the decimated samples), never the board's raw clock.
-            _activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;
+            // R270/R282: the EFFECTIVE rate — one honest grid for the
+            // display, the meters, the FFT, the recorder and the tap
+            // header. An ENF session carries the board's OWN effective rate
+            // (the transfer family's K, MINMAX's doubling); the low-rate
+            // path then composes its averaging on top. Never the raw clock.
+            if (!double.IsNaN(boardEffGrid))
+            {
+                _activeSampleRate = _decimFactor > 1 ? boardEffGrid / _decimFactor : boardEffGrid;
+            }
+            else
+            {
+                _activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;
+            }
             return true;
         }
 
@@ -4772,7 +4899,7 @@ namespace Enf.OcsFFT.App.Views
                     if (_drainRoundBudget[fairCh] < _drainRoundSliceLen) continue;
                     if (_drainRoundLockstep[fairCh]
                         && _chanPulledTotal[fairCh] - LockstepMinPulled()
-                            > _drainRoundSliceLen) continue;   // R251s: the ledger — too far ahead, let the others catch up
+                            > 0) continue;   // R251s/R282: the EXACT ledger — see the PASS-2 note below
                     var fairSource = _sources[fairCh] as IBufferedSampleSource;
                     if (fairSource == null
                         || fairSource.BufferedCount < _drainRoundSliceLen) continue;
@@ -4817,9 +4944,27 @@ namespace Enf.OcsFFT.App.Views
                         int r = (_drainRoundHead + rr) % roundCount;
                         int roundCh = _drainRoundChannels[r];
                         if (_drainRoundBudget[roundCh] < _drainRoundSliceLen) continue;
+                        // R251s/R282 (his CH1 X-shift — «مثل کشیدن محور X
+                        // عقب‌جلو» — ROOT): the ledger's tolerance used to
+                        // be ONE SLICE. At 1 MS/s a slice is 4096 samples
+                        // = 4.1 ms — TWO full screens at 200 µs/div. A
+                        // channel that ran one slice ahead (a momentary
+                        // PASS-2 catch-up while a sibling's stage hiccuped)
+                        // kept that lead as a CONSTANT X offset against its
+                        // partner, and the lead SNAPPED back when the
+                        // sibling repaid — the axis-drag he watched, worst
+                        // on CH1 (first registered, longest exposed, and
+                        // the cursor readouts ride its drawn window). The
+                        // board's datagrams are LOCKSTEP by wire (every
+                        // enabled channel rides every datagram), so the
+                        // drain can be exact: a lockstep channel never
+                        // pulls ahead of the least-pulled AT ALL (equality
+                        // within a rotation is the whole tolerance). The
+                        // traces cannot walk apart by even one sample;
+                        // catch-up still happens, rotation by rotation.
                         if (_drainRoundLockstep[roundCh]
                             && _chanPulledTotal[roundCh] - LockstepMinPulled()
-                                > _drainRoundSliceLen) continue;   // R251s: the ledger
+                                > 0) continue;   // R251s/R282: the EXACT ledger — not one sample ahead
                         var roundSource = _sources[roundCh] as IBufferedSampleSource;
                         if (roundSource == null
                             || roundSource.BufferedCount < _drainRoundSliceLen) continue;
@@ -4861,7 +5006,13 @@ namespace Enf.OcsFFT.App.Views
                 for (int r = 0; r < _drainRoundChannels.Count; r++)
                 {
                     int stuckCh = _drainRoundChannels[r];
-                    if (_drainRoundProgress[stuckCh] || !_drainRoundHadData[stuckCh])
+                    if (_drainRoundProgress[stuckCh] || !_drainRoundHadData[stuckCh]
+                        // R282: the exact ledger's own wait — a channel
+                        // holding data while a lockstep sibling lags is
+                        // WAITING, not stuck (the one-slice era could not
+                        // reach this state; the census must not name it).
+                        || (_drainRoundLockstep[stuckCh]
+                            && _chanPulledTotal[stuckCh] > LockstepMinPulled()))
                     {
                         _drainStuckTicks[stuckCh] = 0;
                     }
@@ -6194,6 +6345,25 @@ namespace Enf.OcsFFT.App.Views
                     Enf.OcsFFT.Transport.EnfDevice censusBoard =
                         _runDevice as Enf.OcsFFT.Transport.EnfDevice;
                     int wireGaps = censusBoard != null ? censusBoard.DseqGaps : 0;
+                    // R282 (his ethernet-meter question — «پیمانه دریافت
+                    // دیتا از اترنت — آیا استاندارد و به‌اندازه دریافت
+                    // می‌کنی؟»): the receive plane's own per-second numbers —
+                    // datagrams and payload bytes off the socket, plus the
+                    // board's overflow events. The demand side sits right
+                    // there in cfg= (channels x rate); rx= answers whether
+                    // the plane DELIVERED it (the transfer family made the
+                    // demand-vs-wire gap a dial choice — now it is measured).
+                    long rxDg = 0, rxBytes = 0;
+                    if (censusBoard != null)
+                    {
+                        rxDg = censusBoard.DatagramsReceived;
+                        rxBytes = censusBoard.BytesReceived;
+                        if (_censusDgramBase < 0)
+                        {
+                            _censusDgramBase = rxDg;
+                            _censusByteBase = rxBytes;
+                        }
+                    }
                     // R251p: the stuck census — SILENT when healthy (the
                     // fair-share pass makes a stuck tick unreachable; a
                     // number > 0 here is the parachute saying it opened).
@@ -6265,6 +6435,11 @@ namespace Enf.OcsFFT.App.Views
                         + " buf=" + FormatRate(LiveBacklog())
                         + " drop=" + FormatRate(dropRate) + "S/s"
                         + " wire=" + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
+                        + (censusBoard != null
+                            ? " rx=" + ((int)((rxDg - _censusDgramBase) / seconds)).ToString(CultureInfo.InvariantCulture) + "dg"
+                              + "/" + FormatRate((rxBytes - _censusByteBase) / seconds) + "B/s"
+                              + " ovf=" + censusBoard.OverflowEvents.ToString(CultureInfo.InvariantCulture)
+                            : "")
                         + (stuckMax > 0
                             ? " stuck=" + stuckMax.ToString(CultureInfo.InvariantCulture)
                             : "")
@@ -6273,6 +6448,13 @@ namespace Enf.OcsFFT.App.Views
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen1=" + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s";
+                    // R282: the rx= bases advance with the second (the
+                    // drop-base law — the next line's delta is this second's)
+                    if (censusBoard != null)
+                    {
+                        _censusDgramBase = rxDg;
+                        _censusByteBase = rxBytes;
+                    }
                     Log.Info(census);
                     _censusLines.Enqueue(census);   // R251i: the one-click record
                     if (_censusLines.Count > 64) _censusLines.Dequeue();
@@ -8426,6 +8608,7 @@ namespace Enf.OcsFFT.App.Views
                 // re-anchor the offsets from wherever the cursor now rests.
                 _cursorLastUserMove = Environment.TickCount;
                 _cursorOffsetsValid = false;
+                _cursorUserPlaced = true;   // R282: this placement is the user's word
             }
             UpdateCursorReadout();
         }
@@ -8536,10 +8719,22 @@ namespace Enf.OcsFFT.App.Views
                     // cursors onto the live edge and fired the spread branch
                     // on the WRONG basis. Stale positions re-place at the
                     // 40%/60% screen law instead of adopting garbage.
+                    // R282 (his «کرسر بعد از جابه‌جایی به جای اولش
+                    // برمی‌گردد» — ROOT): a USER-PLACED cursor anchors to
+                    // the DATA it was dropped on. The old law clamped every
+                    // re-adoption to 0.9 x the VISIBLE window — a drag that
+                    // landed on the older left side of the screen exceeded
+                    // the clamp and the cursor SNAPPED BACK to the 60/40
+                    // default home. Only a fresh run (or stale garbage)
+                    // takes the default spread; a drag's offsets may reach
+                    // the ring's whole drawn history (the readout works on
+                    // any drawn sample, not just this screen).
+                    bool userPlaced = _cursorUserPlaced;
+                    _cursorUserPlaced = false;
                     bool stale = !liveView
                         || _cursorTimeA > visMax || _cursorTimeA < visMin
                         || _cursorTimeB > visMax || _cursorTimeB < visMin;
-                    if (stale)
+                    if (stale && !userPlaced)
                     {
                         _cursorOffsetA = 0.6 * basis;
                         _cursorOffsetB = 0.4 * basis;
@@ -8549,12 +8744,13 @@ namespace Enf.OcsFFT.App.Views
                         _cursorOffsetA = latest - _cursorTimeA;
                         _cursorOffsetB = latest - _cursorTimeB;
                     }
-                    double limit = 0.9 * basis;
+                    double limit = userPlaced ? span : 0.9 * basis;
                     if (_cursorOffsetA < 0) _cursorOffsetA = 0;
                     if (_cursorOffsetA > limit) _cursorOffsetA = limit;
                     if (_cursorOffsetB < 0) _cursorOffsetB = 0;
                     if (_cursorOffsetB > limit) _cursorOffsetB = limit;
-                    if (Math.Abs(_cursorOffsetA - _cursorOffsetB) < 1e-15)
+                    if (!userPlaced
+                        && Math.Abs(_cursorOffsetA - _cursorOffsetB) < 1e-15)
                     {
                         // both clamped to the same spot -> spread them apart
                         _cursorOffsetA = 0.6 * basis;

@@ -374,6 +374,121 @@ namespace Enf.OcsFFT.Transport
                 "R280: the board's overflow event is counted by name (OverflowEvents, never Garbage)");
         }
 
+            // ---- 11. R282: the TRANSFER-MODE family decodes ----------------
+            // (the firmware has packed these since P0; the parser used to
+            // count the aggregate datagrams as GARBAGE — the promissory
+            // class, caught by his transfer order)
+
+            // 11a. MINMAX32: every window's [min][max] pair joins the
+            // stream IN ORDER — the display's column envelope then holds
+            // every peak and glitch at a fraction of the bytes.
+            {
+                var mmDg = new EnfStreamParser();
+                byte[] mmPayload =
+                {
+                    0x9C, 0xFF, 0x64, 0x00,     // -100, +100
+                    0x38, 0xFF, 0x32, 0x00      // -200, +50
+                };
+                byte[] mmDgram = EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtMinmax32 << 1)), 1),
+                    EnfProtocol.Chunk(0x00, mmPayload));
+                bool fedMm = mmDg.Feed(mmDgram);
+                List<short> mmSamples = null;
+                bool okMm = fedMm && mmDg.Garbage == 0
+                    && mmDg.Samples.Count == 1
+                    && mmDg.Samples[1].TryGetValue((byte)0, out mmSamples)
+                    && mmSamples.Count == 4
+                    && mmSamples[0] == -100 && mmSamples[1] == 100
+                    && mmSamples[2] == -200 && mmSamples[3] == 50;
+                SelfTest.Check(okMm,
+                    "R282: MINMAX32 decodes — each window's [min][max] pair joins the stream in order");
+            }
+
+            // 11b. AVG16 / RMS16: one honest i16 per window
+            {
+                var agDg = new EnfStreamParser();
+                byte[] agDgram = EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtAvg16 << 1)), 1),
+                    EnfProtocol.Chunk(0x00, new byte[] { 0x0A, 0x00, 0xEC, 0xFF }));
+                bool fedAg = agDg.Feed(agDgram);
+                List<short> agSamples = null;
+                bool okAg = fedAg && agDg.Garbage == 0 && agDg.Samples.Count == 1
+                    && agDg.Samples[1].TryGetValue((byte)0, out agSamples)
+                    && agSamples.Count == 2 && agSamples[0] == 10 && agSamples[1] == -20;
+                var rmDg = new EnfStreamParser();
+                byte[] rmDgram = EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtRms16 << 1)), 1),
+                    EnfProtocol.Chunk(0x00, new byte[] { 0x1E, 0x00 }));
+                bool fedRm = rmDg.Feed(rmDgram);
+                List<short> rmSamples = null;
+                bool okRm = fedRm && rmDg.Garbage == 0
+                    && rmDg.Samples[1].TryGetValue((byte)0, out rmSamples)
+                    && rmSamples.Count == 1 && rmSamples[0] == 30;
+                SelfTest.Check(okAg && okRm,
+                    "R282: AVG16 and RMS16 decode — one i16 per window, never garbage");
+            }
+
+            // 11c. SUM32: the energy path lands in its OWN list — an i32
+            // never truncates into the i16 sample stream
+            {
+                var suDg = new EnfStreamParser();
+                byte[] suPayload =
+                {
+                    0xA0, 0x86, 0x01, 0x00,     // 100000
+                    0x30, 0x1F, 0xFC, 0xFF      // -200000
+                };
+                byte[] suDgram = EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtSum32 << 1)), 1),
+                    EnfProtocol.Chunk(0x00, suPayload));
+                bool fedSu = suDg.Feed(suDgram);
+                bool okSu = fedSu && suDg.Garbage == 0
+                    && (suDg.Samples.Count == 0 || suDg.TotalSamples(1) == 0)
+                    && suDg.SumWindows.Count == 2
+                    && suDg.SumWindows[0] == 100000 && suDg.SumWindows[1] == -200000;
+                SelfTest.Check(okSu,
+                    "R282: SUM32 lands in SumWindows (i32 exact, the sample stream untouched)");
+            }
+
+            // 11d. the K TLV rides ONLY with the aggregate modes — a RAW
+            // session's payload stays byte-identical to the R278 goldens
+            {
+                var rawCfg = new EnfAcqConfig { ChannelsMask = 1, ResolutionBits = 10,
+                    RateHz = 10000, Mode = 0, Transfer = EnfProtocol.TmRaw, K = 1 };
+                var mmCfg = new EnfAcqConfig { ChannelsMask = 1, ResolutionBits = 10,
+                    RateHz = 10000, Mode = 0, Transfer = EnfProtocol.TmMinmax, K = 4 };
+                byte[] rawPayload = rawCfg.BuildSetPayload();
+                byte[] mmPayload2 = mmCfg.BuildSetPayload();
+                List<KeyValuePair<byte, byte[]>> tlvs;
+                bool okRawTlvs = EnfProtocol.TryParseTlvs(rawPayload, 0, rawPayload.Length,
+                                                          out tlvs);
+                bool rawHasK = false;
+                for (int i = 0; okRawTlvs && i < tlvs.Count; i++)
+                {
+                    if (tlvs[i].Key == EnfProtocol.TagDecimK) rawHasK = true;
+                }
+                bool okMmTlvs = EnfProtocol.TryParseTlvs(mmPayload2, 0, mmPayload2.Length,
+                                                        out tlvs);
+                bool mmK = false;
+                for (int i = 0; okMmTlvs && i < tlvs.Count; i++)
+                {
+                    if (tlvs[i].Key == EnfProtocol.TagDecimK && tlvs[i].Value.Length == 2
+                        && tlvs[i].Value[0] == 4 && tlvs[i].Value[1] == 0) mmK = true;
+                }
+                SelfTest.Check(okRawTlvs && !rawHasK && okMmTlvs && mmK,
+                    "R282: the decim-K TLV rides only with the aggregates (RAW stays R278-byte-identical)");
+            }
+
+            // 11e. the mode-aware sender ceiling + the effective rate
+            SelfTest.Check(
+                !EnfStreamLimits.TotalStreamRateFits(1000000, 3)
+                && !EnfStreamLimits.TotalStreamRateFits(1000000, 3, EnfProtocol.TmRaw, 1)
+                && EnfStreamLimits.TotalStreamRateFits(1000000, 3, EnfProtocol.TmMinmax, 4)
+                && EnfStreamLimits.TotalStreamRateFits(1000000, 3, EnfProtocol.TmSkip, 2)
+                && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmMinmax, 4) == 5000.0
+                && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmAvg, 4) == 2500.0
+                && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmRaw, 1) == 10000.0,
+                "R282: the ceiling buys WIRE values (3x1MS MINMAX/4 ships) and the effective rate is the honest grid");
+
         // ---- helpers --------------------------------------------------------
 
         private static string Hex(byte[] data)

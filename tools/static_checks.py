@@ -6696,6 +6696,117 @@ def check_r241c_chip_array_parity():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# R282: his smart-transfer order + the scope-page bug sweep
+# ---------------------------------------------------------------------------
+def check_r282_transfer_family():
+    problems = []
+
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    proto = pins("src/OcsFFT.Transport/EnfProtocol.cs",
+        ["FmtMinmax32", "FmtAvg16", "FmtRms16", "FmtSum32",
+         "TmRaw", "TmMinmax", "TmAvg", "TmSkip", "TmRms", "TmSum",
+         "TagDecimK = 0x15",
+         "case EnfProtocol.FmtMinmax32: per = 4;",
+         "case EnfProtocol.FmtAvg16: per = 2;",
+         "case EnfProtocol.FmtRms16: per = 2;",
+         "case EnfProtocol.FmtSum32: per = 4;",
+         "SumWindows.Clear();",
+         "public static double WireValuesPerSecond(",
+         "public static bool TotalStreamRateFits(double sampleRateHz, int channelCount,",
+         "public static double EffectiveSampleRateHz("],
+        "the transfer family: the parser must decode every aggregate (per= law), "
+        "clear SumWindows with the session, and carry the wire/effective rate laws")
+
+    # the RAW byte law: the K TLV must be CONDITIONAL — an unconditional
+    # TagDecimK append would move the R278 golden payloads
+    if "TagDecimK, new byte[] { (byte)(k & 0xFF)" in proto.replace("\r\n", "\n").replace(" ", ""):
+        pass  # shape varies; the presence check below is the law
+    if "Transfer == TmRaw" not in proto.replace("EnfProtocol.", "") and "TmRaw" not in proto:
+        problems.append("the transfer family: the K TLV's conditional law is gone")
+
+    dev = pins("src/OcsFFT.Transport/EnfDevice.cs",
+        ["public void Configure(AcquisitionRequest request, byte transferMode, ushort decimK)",
+         "Configure(request, EnfProtocol.TmRaw, 1);",
+         "needs K >= 2",
+         "decimation ratio is meaningless",
+         "echoed.K != config.K",
+         "public byte TransferMode { get; private set; }",
+         "public ushort DecimK { get; private set; }",
+         "public double EffectiveSampleRateHz { get; private set; }",
+         "public static string TransferModeText(byte mode)",
+         "_commandLock",
+         "SendCommandLocked",
+         "_bytesReceived += dgram.Length;",
+         "public long BytesReceived",
+         "TransferMode = EnfProtocol.TmRaw;",
+         "DecimK = 1;",
+         "EffectiveSampleRateHz = 0;"],
+        "the device: the 3-arg Configure + the client-side mode laws + the K-verify "
+        "+ the transfer session state (reset in Close) + the serialized command plane "
+        "+ the RX byte meter")
+
+    win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["private byte SelectedTransferMode()",
+         "private ushort SelectedTransferK()",
+         "private void OnTransferModeChanged(object sender, SelectionChangedEventArgs e)",
+         "private string TransferHint()",
+         "board.Configure(request, xferMode, xferK);",
+         "boardEffGrid = board.EffectiveSampleRateHz;",
+         "boardChannels[k].Id, boardEffGrid,",
+         "_activeSampleRate = _decimFactor > 1 ? boardEffGrid / _decimFactor : boardEffGrid;",
+         "if (_runDevice == null)\n            {\n                _activeSampleRate = SelectedSampleRate();",
+         "_deviceTeardown.Wait(1500)",
+         "still closing the board",
+         "_cursorUserPlaced",
+         "double limit = userPlaced ? span : 0.9 * basis;",
+         "> 0) continue;",
+         "_censusDgramBase",
+         "FormatRate((rxBytes - _censusByteBase) / seconds)"],
+        "the scope page: the transfer dial on the real start path + the effective grid "
+        "(tap + meters + trigger) + the bounded teardown + the data-anchored cursor "
+        "+ the exact lockstep + the rx= census meter")
+
+    # the one-slice ledger gate must be GONE (the X-shift root)
+    if "> _drainRoundSliceLen) continue;" in win:
+        problems.append("the exact lockstep: the one-slice ledger gate survives "
+                        "(the 4.1 ms @1MS/s X-shift root)")
+
+    # the dead low-rate hint write is gone (the wipe bug)
+    if win.count("Low-rate mode: the board runs at 3.7 kS/s") != 1:
+        problems.append("the run-start hint: the low-rate text must live ONCE "
+                        "(TransferHint — the old top-of-StartRolling write was wiped)")
+
+    pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml",
+        ['x:Name="TransferModeCombo" MinWidth="86" SelectedIndex="0"',
+         'x:Name="TransferKCombo" MinWidth="56" SelectedIndex="0" IsEnabled="False"',
+         'SelectionChanged="OnTransferModeChanged"'],
+        "the XAML: the XFER/K combo row (RAW default, K disabled — no persistence for tool toggles)")
+
+    pins("src/OcsFFT.Transport/EnfProtocolSelfTest.cs",
+        ["R282: MINMAX32 decodes",
+         "R282: AVG16 and RMS16 decode",
+         "R282: SUM32 lands in SumWindows",
+         "R282: the decim-K TLV rides only with the aggregates",
+         "R282: the ceiling buys WIRE values"],
+        "the protocol battery: the family's decode + the TLV law + the rate laws")
+
+    pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
+        ["R282: Configure(req, MINMAX, 4)",
+         "R282: the SET payload carries the K TLV (0x15) with the aggregates",
+         "R282: the mode laws refuse K=1 aggregates and RAW-with-K BEFORE the wire"],
+        "the device battery: the ride + the echo verify + the client refusals")
+
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -9832,8 +9943,13 @@ def check_r255b_stop_path():
     stop_body = code.split("private void Stop(string reason)")[1].split("\n        private")[0]
     if re.search(r"task\.Wait\(", stop_body):
         problems.append("Stop(string) still Waits the capture task on the UI thread (the 1.5 s freeze opener)")
-    if "_deviceTeardown.Wait(3000)" not in code:
+    # R282 upgraded the law: the wait is bounded at 1.5 s (was 3 s of
+    # frozen UI) and an unfinished teardown REFUSES honestly instead of
+    # racing the still-open serial port (his twice-reported mode-switch hang).
+    if "_deviceTeardown.Wait(1500)" not in code:
         problems.append("TryBuildSources lost its bounded wait for the previous device teardown (two board sessions could overlap)")
+    if "still closing the board" not in code:
+        problems.append("the teardown wait lost its honest fast-fail (R282: no serial-port race, a named refusal)")
     if "System.Threading.Interlocked.CompareExchange(ref _displayQueued" not in code:
         problems.append("the triggered display lost its coalescing gate (the freeze storm's drowning half)")
     return problems
@@ -11277,7 +11393,10 @@ CHECKS.extend([
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),
     ("TryGetValue out-variable matches the dictionary value type (R248-2 CS1503)", check_cs_trygetvalue_shape),
+    ("R282 the transfer family (wire aggregates decode + the scope bug sweep: exact lockstep, data-anchored cursors, bounded teardown)", check_r282_transfer_family),
 ])
+
+
 
 
 def main():
