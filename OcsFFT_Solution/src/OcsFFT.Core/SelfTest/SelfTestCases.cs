@@ -4234,11 +4234,20 @@ namespace Enf.OcsFFT.Core
                 // THE STFT LIVE TICK: the streamer's remove-DC turns
                 // mid-stream — the very next frame obeys (his «احساس میکنم
                 // تغییرش معکوس اعمال میشه» verdict needed the tick LIVE).
+                // R282h fix (his bench caught my threshold: off=-10.5,
+                // on=-45.7 — a 35 dB drop, not 40): the first fixture's
+                // 50 Hz tone holds 12.8 periods in the 256-sample window —
+                // an OFF-period sine's ARITHMETIC mean is not zero, and
+                // that residue (not the window, not the engine) owned the
+                // bin-0 reading after the tick. The tone now holds EXACTLY
+                // 5 periods per window: the mean subtraction is exact and
+                // the drop is the pure windowed-mean mismatch (python twin
+                // on the C# BH coefficients: 229 dB).
                 var streamer = new StftStreamer(256, 128, WindowKind.BlackmanHarris, Fsp, null, false);
                 var chunk = new double[256];
                 for (int i = 0; i < 256; i++)
                 {
-                    chunk[i] = 0.3 + 0.5 * Math.Sin(2.0 * Math.PI * 50 * i / Fsp);
+                    chunk[i] = 0.3 + 0.5 * Math.Sin(2.0 * Math.PI * 5.0 * i / 256.0);
                 }
                 System.Collections.Generic.List<double[]> rowsA = streamer.Feed(chunk, 0, chunk.Length);
                 streamer.RemoveDcPerFrame = true;   // R282h: the LIVE turn

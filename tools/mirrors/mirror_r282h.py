@@ -126,6 +126,35 @@ def law_a_proofs():
           r_off > 0.1 and r_on < r_off / 100.0,
           "off=%.4f on=%.2e" % (r_off, r_on))
 
+    # --- the STFT streamer fixture (the C# row his bench broke open):
+    #    the exact window (the C# 4-term BH, periodic), the exact streamer
+    #    frame layout, the exact threshold. An off-period tone's arithmetic
+    #    mean owns the bin-0 residue (his log: off=-10.5, on=-45.7); the
+    #    on-period tone makes the drop the pure windowed-mean mismatch.
+    N2 = 256
+    c2 = [0.35875, -0.48829, 0.14128, -0.01168]
+    n2 = np.arange(N2)
+    w2 = c2[0] + c2[1]*np.cos(2*np.pi*n2/N2) + c2[2]*np.cos(4*np.pi*n2/N2) + c2[3]*np.cos(6*np.pi*n2/N2)
+    cg2 = w2.sum()/N2
+    def streamer_bin0_db(x, remove_dc):
+        if remove_dc:
+            x = x - x.mean()
+        return 20*np.log10(max(abs(np.fft.rfft(x*w2)[0])/(N2*cg2), 1e-12))
+    chunk_off = 0.3 + 0.5*np.sin(2*np.pi*50.0*np.arange(256)/1000.0)          # 12.8 periods
+    fA = chunk_off[0:256]
+    fB = np.concatenate([chunk_off[128:256], chunk_off[0:128]])
+    drop_offperiod = streamer_bin0_db(fA, False) - streamer_bin0_db(fB, True)
+    check("A9 the off-period tone's arithmetic mean owns the residue (his log's 35 dB, reproduced)",
+          20.0 < drop_offperiod < 45.0,
+          "drop=%.1f dB (his bench: 35.2)" % drop_offperiod)
+    chunk_on = 0.3 + 0.5*np.sin(2*np.pi*5.0*np.arange(256)/256.0)             # exactly 5 periods
+    fA2 = chunk_on[0:256]
+    fB2 = np.concatenate([chunk_on[128:256], chunk_on[0:128]])
+    drop_onperiod = streamer_bin0_db(fA2, False) - streamer_bin0_db(fB2, True)
+    check("A10 the on-period fixture (the C# row's tone): the drop is the pure window law (> 40 dB, python: %.0f)" % drop_onperiod,
+          drop_onperiod > 40.0,
+          "off=%.1f on=%.1f drop=%.1f dB" % (streamer_bin0_db(fA2, False), streamer_bin0_db(fB2, True), drop_onperiod))
+
     # --- the live apply laws (the audit's verdict, said with numbers)
     check("A8 the per-frame remove-DC residue at bin 0 after subtracting the "
           "ARITHMETIC mean (his faint line): the windowed DC of the frame is "

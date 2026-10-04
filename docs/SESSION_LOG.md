@@ -3765,6 +3765,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.495 — 2026-10-04 — R282h fix 2: his console read 2832/1 and the FAIL was my own proof row — the STFT live-tick fixture's tone held 12.8 periods in its 256-sample window, so the OFF-period sine's ARITHMETIC mean (not the engine, not the window) owned the bin-0 residue after the tick: his log's off=-10.5 / on=-45.7 = a 35 dB drop, honestly short of my guessed 40 dB threshold.
+
+THE FIX (the fixture, not the engine — the second python-first lesson this week): the tone now holds EXACTLY 5 periods per window, the mean subtraction is exact, and the drop is the pure windowed-mean mismatch. The mirror twin (§A9/A10) reproduces BOTH sides on the C#'s own BH coefficients: the off-period fixture reads 30 dB (his bench: 35.2 — same physics), the on-period fixture reads 229.5 dB. The threshold is proven now, never guessed; A9 pins the class (an off-period tone's arithmetic mean owns the residue) so the next fixture author knows it too.
+
+Console count unchanged (the row is fixed in place) -> expectation stays 2833/0.
+
+**Counts:** static 160/160 · mirror_r282h 33/33 (A9/A10) · mirror_r282g 49/49 · mirror_r282 84/84.
+
+**Next session should**
+1. ENF — rebuild + console: expect exactly 2833/0, then the R282h card rows 1-8.
+
 ## Session 3.494 — 2026-10-04 — R282h fix round: his compiler caught THREE — the MC3089 (my DeepMeasure ScrollViewer had TWO children: the header row and the table; the one-child wrap I named in the plan and then dropped), and two CS0168 dead declarations in EnfDeviceSelfTest (the xferPayload/xferSeq pair, a leftover of the R282b rename that xferSetPayload/xferSetSeq replaced).
 
 THE FIXES: the DeepMeasure block's header row and ListView now live inside ONE StackPanel (the ScrollViewer owns only that); the dead pair is REMOVED, not silenced; and the lesson is paid forward — check_xaml_single_child's one-child family grows from GroupBox/ContentControl to ScrollViewer/Window/UserControl (property elements like UserControl.Resources excluded), so this MC3089 class can never reach his build again. The hardened check's first sweep found only the false positive that taught it the property-element rule.
