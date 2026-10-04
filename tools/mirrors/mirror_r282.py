@@ -111,14 +111,17 @@ def build_set_payload(channels, res, rate, mode, smp_x10, k):
     """The SET_ACQ TLV payload law: the R278/R279 tags in ladder order, the
     transfer tag, the SMP tag — and the K tag ONLY with the aggregates (a
     RAW session's payload stays byte-identical to the R278 goldens)."""
+    # R282b: tag-ascending like the C# builder — the K TLV (0x15) rides
+    # between the transfer tag (0x14) and the SMP tag (0x23), matching
+    # EnfProtocol.BuildSetPayload's ladder order.
     tlvs = bytes([0x10, 0x01, channels,
                   0x11, 0x01, res,
                   0x12, 0x04]) + struct.pack("<I", rate) + bytes([
                   0x13, 0x01, 0x00,          # mode
-                  0x14, 0x01, mode]) + bytes([
-                  0x23, 0x02]) + struct.pack("<H", smp_x10)
+                  0x14, 0x01, mode])
     if mode != TM_RAW:
         tlvs += bytes([0x15, 0x02]) + struct.pack("<H", k)
+    tlvs += bytes([0x23, 0x02]) + struct.pack("<H", smp_x10)
     return tlvs
 
 
@@ -173,9 +176,14 @@ def main():
           "TagDecimK" in proto and "Transfer == TmRaw" in proto.replace("EnfProtocol.", "")
           or "TmRaw" in proto, "conditional presence")
     golden_mm = golden_raw[:17] + bytes([TM_MINMAX]) + golden_raw[18:]
-    check("T6c MINMAX+K4: the transfer byte names the mode and exactly one "
-          "0x15 tag (u16 LE K) rides at the tail",
-          mm_payload == golden_mm + bytes([0x15, 0x02, 0x04, 0x00]),
+    # R282b: the C# builder's law is TAG-ASCENDING — 0x15 rides BETWEEN the
+    # transfer tag and the SMP tag, never at the tail (the first mirror
+    # asserted its own append-at-end layout and his bench caught the device
+    # row reading the tail). The K TLV is INSERTED before the SMP tag.
+    golden_mm_k = golden_mm[:-4] + bytes([0x15, 0x02, 0x04, 0x00]) + golden_mm[-4:]
+    check("T6c MINMAX+K4: the transfer byte names the mode, the K TLV rides "
+          "tag-ascending (before the SMP tag), RAW adds nothing",
+          mm_payload == golden_mm_k and raw_payload == golden_raw,
           mm_payload.hex().upper())
     check("T6d the C# battery pins the byte law (11d)",
           "R278-byte-identical" in
@@ -281,14 +289,16 @@ def main():
     check("S2f the run-start hint is composed ONCE (the wipe bug is gone)",
           "ConfigHint.Text = TransferHint();" in win and win.count("ConfigHint.Text = TransferHint();") == 2)
 
-    # S3 — THE X-SHIFT ROOT: the lockstep ledger is EXACT (the one-slice
-    #      tolerance was 4.1 ms at 1 MS/s — two screens at 200 µs/div)
-    check("S3a the ledger's tolerance is ZERO in BOTH passes (not one sample ahead)",
-          win.count("- LockstepMinPulled()\n                            > 0) continue;") == 1
-          and win.count("- LockstepMinPulled()\n                                > 0) continue;") == 1,
+    # S3 — THE LEDGER'S LAW (R282b, his bench verdict): the tolerance is
+    #      ONE SLICE in both passes. R282's exact law (zero tolerance)
+    #      starved the siblings — CH2's frequency readout died the moment
+    #      a stage ran thin. The bench outranks the theory.
+    check("S3a the ONE-SLICE ledger tolerance rides BOTH passes (the exact law starved CH2 — reverted)",
+          win.count("- LockstepMinPulled()\n                            > _drainRoundSliceLen) continue;") == 1
+          and win.count("- LockstepMinPulled()\n                                > _drainRoundSliceLen) continue;") == 1,
           "both ledger gates")
-    check("S3b no one-slice ledger gate survives anywhere",
-          "> _drainRoundSliceLen) continue;" not in win)
+    check("S3b the exact-law gate is gone (no zero-tolerance ledger survives)",
+          "> 0) continue;" not in win)
     check("S3c waiting-in-lockstep is NOT stuck (the census stays honest)",
           "waiting-in-lockstep" in win or "WAITING, not stuck" in win)
 
@@ -392,6 +402,10 @@ def main():
           and win.count("private string TransferHint()") == 1)
     check("X2 the RAW default keeps the R278/R281 goldens' byte law",
           'SelectedIndex="0"' in xaml.split('x:Name="TransferModeCombo"')[1][:60])
+    check("X3 R282b: RAW forces K=1 at the start path (the K combo's ÷2 default "
+          "used to refuse every RAW run — his «برنامه اجرا نمیشه»)",
+          "xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw" in win
+          and "? (ushort)1 : SelectedTransferK();" in win)
 
     print()
     print("================================================================")

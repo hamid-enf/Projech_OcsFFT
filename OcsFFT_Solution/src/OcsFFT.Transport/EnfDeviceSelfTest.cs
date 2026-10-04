@@ -518,11 +518,37 @@ namespace Enf.OcsFFT.Transport
                     device.EchoedAcqSummary);
                 byte[] xferPayload;
                 byte xferSeq;
-                SelfTest.Check(fakeFft.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
-                        out xferPayload, out xferSeq)
-                    && xferPayload[xferPayload.Length - 3] == EnfProtocol.TagDecimK
-                    && xferPayload[xferPayload.Length - 2] == 2,
-                    "R282: the SET payload carries the K TLV (0x15) with the aggregates");
+                // R282b: the K TLV rides TAG-ASCENDING (0x15 lands between
+                // the transfer tag and the SMP tag — NOT at the tail; my
+                // first row guessed the tail and his bench caught it).
+                // Parse the payload — the position can never lie again.
+                byte[] xferSetPayload;
+                byte xferSetSeq;
+                if (!fakeFft.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
+                        out xferSetPayload, out xferSetSeq))
+                {
+                    xferSetPayload = new byte[0];
+                }
+                {
+                    List<KeyValuePair<byte, byte[]>> setTlvs;
+                    bool okSetTlvs = EnfProtocol.TryParseTlvs(xferSetPayload, 0,
+                        xferSetPayload.Length, out setTlvs);
+                    bool hasK = false, hasSmpAfterK = false;
+                    int kIdx = -1, smpIdx = -1;
+                    for (int ti = 0; okSetTlvs && ti < setTlvs.Count; ti++)
+                    {
+                        if (setTlvs[ti].Key == EnfProtocol.TagDecimK)
+                        {
+                            kIdx = ti;
+                            hasK = setTlvs[ti].Value.Length == 2
+                                && setTlvs[ti].Value[0] == 4 && setTlvs[ti].Value[1] == 0;
+                        }
+                        if (setTlvs[ti].Key == EnfProtocol.TagSampleTime) smpIdx = ti;
+                    }
+                    if (hasK && kIdx >= 0 && smpIdx > kIdx) hasSmpAfterK = true;
+                    SelfTest.Check(okSetTlvs && hasK && hasSmpAfterK,
+                        "R282: the SET payload carries the K TLV (0x15, u16 LE K=4) with the aggregates — tag-ascending, before the SMP tag");
+                }
 
                 bool refusedK1 = false;
                 try { device.Configure(xferReq, EnfProtocol.TmMinmax, 1); }

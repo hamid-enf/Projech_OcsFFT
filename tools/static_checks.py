@@ -6768,17 +6768,20 @@ def check_r282_transfer_family():
          "still closing the board",
          "_cursorUserPlaced",
          "double limit = userPlaced ? span : 0.9 * basis;",
-         "> 0) continue;",
+         "> _drainRoundSliceLen) continue;",
+         "? (ushort)1 : SelectedTransferK();",
          "_censusDgramBase",
          "FormatRate((rxBytes - _censusByteBase) / seconds)"],
         "the scope page: the transfer dial on the real start path + the effective grid "
         "(tap + meters + trigger) + the bounded teardown + the data-anchored cursor "
         "+ the exact lockstep + the rx= census meter")
 
-    # the one-slice ledger gate must be GONE (the X-shift root)
-    if "> _drainRoundSliceLen) continue;" in win:
-        problems.append("the exact lockstep: the one-slice ledger gate survives "
-                        "(the 4.1 ms @1MS/s X-shift root)")
+    # R282b (his bench verdict): the ONE-SLICE ledger gate is the LAW —
+    # the exact law starved CH2's frequency readout. A zero-tolerance
+    # ledger gate must never come back without bench numbers.
+    if "> 0) continue;" in win:
+        problems.append("the exact lockstep: a ZERO-tolerance ledger gate is back "
+                        "(his bench starved CH2 with it — one slice is the law)")
 
     # the dead low-rate hint write is gone (the wipe bug)
     if win.count("Low-rate mode: the board runs at 3.7 kS/s") != 1:
@@ -6801,7 +6804,7 @@ def check_r282_transfer_family():
 
     pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
         ["R282: Configure(req, MINMAX, 4)",
-         "R282: the SET payload carries the K TLV (0x15) with the aggregates",
+         "R282: the SET payload carries the K TLV (0x15, u16 LE K=4) with the aggregates",
          "R282: the mode laws refuse K=1 aggregates and RAW-with-K BEFORE the wire"],
         "the device battery: the ride + the echo verify + the client refusals")
 

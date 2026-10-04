@@ -388,8 +388,14 @@ namespace Enf.OcsFFT.Transport
                     0x9C, 0xFF, 0x64, 0x00,     // -100, +100
                     0x38, 0xFF, 0x32, 0x00      // -200, +50
                 };
+                // R282b: the tstamp FLAG promises an 8-byte timestamp after
+                // the header — the board always sends one, and the parser
+                // skips those 8 bytes before the first chunk. His bench run
+                // caught my first vector without it (the parser read the
+                // chunk header mid-payload and the row failed at runtime).
                 byte[] mmDgram = EnfTestBytes.Concat(
                     EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtMinmax32 << 1)), 1),
+                    new byte[8],
                     EnfProtocol.Chunk(0x00, mmPayload));
                 bool fedMm = mmDg.Feed(mmDgram);
                 List<short> mmSamples = null;
@@ -408,6 +414,7 @@ namespace Enf.OcsFFT.Transport
                 var agDg = new EnfStreamParser();
                 byte[] agDgram = EnfTestBytes.Concat(
                     EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtAvg16 << 1)), 1),
+                    new byte[8],
                     EnfProtocol.Chunk(0x00, new byte[] { 0x0A, 0x00, 0xEC, 0xFF }));
                 bool fedAg = agDg.Feed(agDgram);
                 List<short> agSamples = null;
@@ -417,6 +424,7 @@ namespace Enf.OcsFFT.Transport
                 var rmDg = new EnfStreamParser();
                 byte[] rmDgram = EnfTestBytes.Concat(
                     EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtRms16 << 1)), 1),
+                    new byte[8],
                     EnfProtocol.Chunk(0x00, new byte[] { 0x1E, 0x00 }));
                 bool fedRm = rmDg.Feed(rmDgram);
                 List<short> rmSamples = null;
@@ -434,10 +442,11 @@ namespace Enf.OcsFFT.Transport
                 byte[] suPayload =
                 {
                     0xA0, 0x86, 0x01, 0x00,     // 100000
-                    0x30, 0x1F, 0xFC, 0xFF      // -200000
+                    0x00, 0x2C, 0xCF, 0xFF      // -200000 (R282b: the old bytes were -254160)
                 };
                 byte[] suDgram = EnfTestBytes.Concat(
                     EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtSum32 << 1)), 1),
+                    new byte[8],
                     EnfProtocol.Chunk(0x00, suPayload));
                 bool fedSu = suDg.Feed(suDgram);
                 bool okSu = fedSu && suDg.Garbage == 0

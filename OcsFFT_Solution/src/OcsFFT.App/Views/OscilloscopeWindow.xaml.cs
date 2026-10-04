@@ -4035,7 +4035,13 @@ namespace Enf.OcsFFT.App.Views
                 // a stream the RAW ceiling refuses, BEFORE any hardware is
                 // touched (the same honest-refusal seam).
                 byte xferMode = SelectedTransferMode();
-                ushort xferK = SelectedTransferK();
+                // R282b (his bench: «برنامه اجرا نمیشه»): the K combo's
+                // rungs start at ÷2 — its index 0 is NOT "no K". With XFER
+                // on RAW the disabled combo still read ÷2, the law saw
+                // RAW-with-K and refused EVERY default run. K is 1 by law
+                // on RAW (the firmware forces it, the SET omits the tag).
+                ushort xferK = xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                    ? (ushort)1 : SelectedTransferK();
                 if (!Enf.OcsFFT.Transport.EnfStreamLimits.TotalStreamRateFits(
                         fs, enfChannels.Count, xferMode, xferK))
                 {
@@ -4919,7 +4925,7 @@ namespace Enf.OcsFFT.App.Views
                     if (_drainRoundBudget[fairCh] < _drainRoundSliceLen) continue;
                     if (_drainRoundLockstep[fairCh]
                         && _chanPulledTotal[fairCh] - LockstepMinPulled()
-                            > 0) continue;   // R251s/R282: the EXACT ledger — see the PASS-2 note below
+                            > _drainRoundSliceLen) continue;   // R251s: the ledger — too far ahead, let the others catch up
                     var fairSource = _sources[fairCh] as IBufferedSampleSource;
                     if (fairSource == null
                         || fairSource.BufferedCount < _drainRoundSliceLen) continue;
@@ -4964,27 +4970,22 @@ namespace Enf.OcsFFT.App.Views
                         int r = (_drainRoundHead + rr) % roundCount;
                         int roundCh = _drainRoundChannels[r];
                         if (_drainRoundBudget[roundCh] < _drainRoundSliceLen) continue;
-                        // R251s/R282 (his CH1 X-shift — «مثل کشیدن محور X
-                        // عقب‌جلو» — ROOT): the ledger's tolerance used to
-                        // be ONE SLICE. At 1 MS/s a slice is 4096 samples
-                        // = 4.1 ms — TWO full screens at 200 µs/div. A
-                        // channel that ran one slice ahead (a momentary
-                        // PASS-2 catch-up while a sibling's stage hiccuped)
-                        // kept that lead as a CONSTANT X offset against its
-                        // partner, and the lead SNAPPED back when the
-                        // sibling repaid — the axis-drag he watched, worst
-                        // on CH1 (first registered, longest exposed, and
-                        // the cursor readouts ride its drawn window). The
-                        // board's datagrams are LOCKSTEP by wire (every
-                        // enabled channel rides every datagram), so the
-                        // drain can be exact: a lockstep channel never
-                        // pulls ahead of the least-pulled AT ALL (equality
-                        // within a rotation is the whole tolerance). The
-                        // traces cannot walk apart by even one sample;
-                        // catch-up still happens, rotation by rotation.
+                        // R251s/R282b (his bench verdict, 2026-10-04): the
+                        // ledger's tolerance is ONE SLICE — R282 tried ZERO
+                        // (the wire IS lockstep, the theory said the drain
+                        // can be exact) and his bench paid for it: the
+                        // moment one sibling's stage ran thin, the exact
+                        // law froze EVERY lockstep channel behind it and
+                        // CH2's frequency readout starved to death. One
+                        // slice is the bench-proven trade — a bounded,
+                        // visible drift (lock= in the census names it)
+                        // instead of a stall. The X-shift he STILL sees is
+                        // not this ledger; the census line at the moment it
+                        // shows (pull=/drop=/lock=/buf=) decides the next
+                        // hunt. No more theories without numbers.
                         if (_drainRoundLockstep[roundCh]
                             && _chanPulledTotal[roundCh] - LockstepMinPulled()
-                                > 0) continue;   // R251s/R282: the EXACT ledger — not one sample ahead
+                                > _drainRoundSliceLen) continue;   // R251s/R282b: the bench-proven ledger
                         var roundSource = _sources[roundCh] as IBufferedSampleSource;
                         if (roundSource == null
                             || roundSource.BufferedCount < _drainRoundSliceLen) continue;
