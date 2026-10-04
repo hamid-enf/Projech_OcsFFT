@@ -56,6 +56,17 @@ namespace Enf.OcsFFT.App.Views
         private double[] _liveBlock;      // the newest snapshot (cloned — the worker reads it async)
         private long _liveFrameCount;
         private long _liveSkippedTicks;
+        // R280 (the hardware-FFT parity): the board's own FFTA engine runs
+        // the SAME config this window runs, and its results stream back on
+        // the 0xFC event. Opt-in, per-window, NEVER persisted; every
+        // refusal is honest and named (no counterpart window, out-of-arena
+        // block, parametric-window parameters, an old flash).
+        private bool _hwParityOn;
+        private Enf.OcsFFT.Transport.EnfDevice _hwParityBoard;
+        private Enf.OcsFFT.Transport.EnfFftResults _hwParityLast;
+        private long _hwParityEvents;
+        private string _hwParityConfigSig;
+        private System.Windows.Threading.DispatcherTimer _hwParityTimer;
         // R258 (ENF's freeze report: 1702/2007 ms with the analyzers open —
         // the scope's render law comes to the FFT window): while the editor
         // HOLDS a modification, the live refresh WAITS — every analysis
@@ -350,10 +361,288 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture));
             }
             LiveChannelCombo.SelectedIndex = 0;
-            Closed += delegate { StopLive(); };   // the tap dies with the window
+            Closed += delegate { StopLive(); HwParityStop(); };   // the tap AND the parity feed die with the window
             HintText.Text = "build " + BuildInfo.Tag
                 + " — pick a source: Live scope (start a run on the oscilloscope first) or Open .enfcap…, then Analyze.";
 
+        }
+
+        // ==================================================================
+        // R280: the hardware-FFT parity panel
+        // ==================================================================
+        // The scope owns the board session; this panel rides it through
+        // ScopeTapHub.LiveBoard — it NEVER opens a device of its own. The
+        // config push is the one command LEGAL WHILE STREAMING, so the
+        // panel re-sends it whenever this window's own settings move (the
+        // signature poll below). Results arrive on the receive-pump thread
+        // and marshal here.
+
+        private void OnHwParityToggle(object sender, RoutedEventArgs e)
+        {
+            if (HwParityCheck != null && HwParityCheck.IsChecked == true)
+            {
+                HwParityStart();
+            }
+            else
+            {
+                HwParityStop();
+            }
+        }
+
+        private void HwParityStart()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = ScopeTapHub.LiveBoard;
+            if (board == null)
+            {
+                HwParityRefuse("no ENF board session — the oscilloscope must be running a board run (local sources have no hardware FFT)");
+                return;
+            }
+            _hwParityBoard = board;
+            _hwParityOn = true;
+            _hwParityEvents = 0;
+            _hwParityLast = null;
+            board.FftResultsReceived += OnHwParityResults;
+            if (_hwParityTimer == null)
+            {
+                _hwParityTimer = new System.Windows.Threading.DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(500)
+                };
+                _hwParityTimer.Tick += delegate { HwParitySignatureTick(); };
+            }
+            _hwParityTimer.Start();
+            HwParityStatus.Text = "on — sending the config…";
+            HwParityPushConfig();
+        }
+
+        private void HwParityStop()
+        {
+            _hwParityOn = false;
+            if (_hwParityTimer != null) _hwParityTimer.Stop();
+            Enf.OcsFFT.Transport.EnfDevice board = _hwParityBoard;
+            _hwParityBoard = null;
+            if (board != null)
+            {
+                board.FftResultsReceived -= OnHwParityResults;
+                // the disable is best-effort: the board may already be
+                // tearing down with the scope's run — a closed port is not
+                // an error here, the engine's own tick gate (streaming +
+                // enabled) is the truth on the wire.
+                try
+                {
+                    board.SetFftConfig(new Enf.OcsFFT.Transport.EnfFftConfig
+                    {
+                        Enable = false,
+                        Window = 1,
+                        Size = 4096,
+                        RemoveDc = false,
+                        Channel = 0
+                    });
+                }
+                catch (Exception) { }
+            }
+            if (HwParityStatus != null) HwParityStatus.Text = "off";
+            if (HwParityText != null) HwParityText.Text = "off — no hardware results";
+        }
+
+        /// <summary>The window-kind -> engine-code map, with the honest
+        /// refusals named: Blackman-Harris has no hardware counterpart;
+        /// the parametric windows ride FFTA's OWN default parameters (the
+        /// wire carries the window TYPE — beta/sigma do not ride it).</summary>
+        private static bool TryHwWindowCode(WindowKind kind, WindowParams wp,
+            out byte code, out string refusal)
+        {
+            code = 0;
+            refusal = null;
+            switch (kind)
+            {
+                case WindowKind.Rect: code = 0; return true;
+                case WindowKind.Hann: code = 1; return true;
+                case WindowKind.Hamming: code = 2; return true;
+                case WindowKind.Blackman: code = 3; return true;
+                case WindowKind.FlatTop: code = 4; return true;
+                case WindowKind.Kaiser:
+                    if (wp == null || Math.Abs(wp.KaiserBeta - 8.6) > 1e-9)
+                    {
+                        refusal = "Kaiser parity rides FFTA's own beta 8.6 — the wire carries the window type, not the parameter (set beta 8.6)";
+                        return false;
+                    }
+                    code = 5; return true;
+                case WindowKind.Gaussian:
+                    if (wp == null || Math.Abs(wp.GaussianSigma - 0.4) > 1e-9)
+                    {
+                        refusal = "Gaussian parity rides FFTA's own sigma 0.4 — the wire carries the window type, not the parameter (set sigma 0.4)";
+                        return false;
+                    }
+                    code = 6; return true;
+                default:
+                    refusal = "Blackman-Harris (4-term) has no hardware counterpart — the engine's family ends at the 3-term Blackman";
+                    return false;
+            }
+        }
+
+        /// <summary>Translate THIS window's analyzer settings onto the
+        /// board's engine — or refuse, naming the reason on the status
+        /// line. Called on toggle-on and on every setting change while
+        /// parity is on (the live-change law).</summary>
+        private void HwParityPushConfig()
+        {
+            if (!_hwParityOn) return;
+            Enf.OcsFFT.Transport.EnfDevice board = _hwParityBoard;
+            if (board == null) return;
+            byte windowCode;
+            string refusal;
+            if (!TryHwWindowCode(SelectedWindow(), BuildWindowParams(), out windowCode, out refusal))
+            {
+                HwParityRefuse(refusal);
+                return;
+            }
+            int block = SelectedBlock();
+            if (block < 256 || block > 16384)
+            {
+                HwParityRefuse("the hardware engine's arena runs 256..16384 — this block (" +
+                    block.ToString(CultureInfo.InvariantCulture) + ") is out of range");
+                return;
+            }
+            int channel = Math.Max(0, LiveChannelCombo != null ? LiveChannelCombo.SelectedIndex : 0);
+            if (channel > 2)
+            {
+                HwParityRefuse("the hardware FFT reads CH1..CH3");
+                return;
+            }
+            bool removeDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
+            var config = new Enf.OcsFFT.Transport.EnfFftConfig
+            {
+                Enable = true,
+                Window = windowCode,
+                Size = (uint)block,
+                RemoveDc = removeDc,
+                Channel = (byte)channel
+            };
+            _hwParityConfigSig = HwParitySignature(windowCode, block, channel, removeDc);
+            try
+            {
+                board.SetFftConfig(config);
+            }
+            catch (Exception ex)
+            {
+                HwParityRefuse("the board refused the FFT config: " + ex.Message);
+                return;
+            }
+            HwParityStatus.Text = "on — " + WindowChipText[_windowIndex] + " " +
+                block.ToString(CultureInfo.InvariantCulture) + " pts, CH" +
+                (channel + 1).ToString(CultureInfo.InvariantCulture) +
+                (removeDc ? ", DC removed" : ", DC kept") +
+                // the old-flash tell: the echo carried no remove-dc tag, so
+                // the board's own checkbox law is this window's checkbox
+                (board.FftConfigEchoedRemoveDc == removeDc
+                    ? ""
+                    : " (the flash's echo carried no DC tag — this window's checkbox is the truth)") +
+                " — waiting for the board's events…";
+        }
+
+        private void HwParityRefuse(string reason)
+        {
+            // uncheck FIRST: the toggle's Unchecked fires HwParityStop
+            // synchronously (unsubscribe + the best-effort disable), then
+            // the reason lands on the lines HwParityStop just reset.
+            if (HwParityCheck != null) HwParityCheck.IsChecked = false;
+            if (HwParityStatus != null) HwParityStatus.Text = "off — " + reason;
+            if (HwParityText != null) HwParityText.Text = "off — " + reason;
+        }
+
+        private static string HwParitySignature(byte windowCode, int block, int channel, bool removeDc)
+        {
+            return windowCode.ToString(CultureInfo.InvariantCulture) + ":" +
+                block.ToString(CultureInfo.InvariantCulture) + ":" +
+                channel.ToString(CultureInfo.InvariantCulture) + ":" +
+                (removeDc ? "1" : "0");
+        }
+
+        /// <summary>The 500 ms signature poll: while parity is on, a change
+        /// in THIS window's settings re-pushes the config (the wire
+        /// command is legal mid-session); a scope run change re-binds the
+        /// board handle.</summary>
+        private void HwParitySignatureTick()
+        {
+            if (!_hwParityOn) return;
+            Enf.OcsFFT.Transport.EnfDevice board = ScopeTapHub.LiveBoard;
+            if (board != _hwParityBoard)
+            {
+                // the scope's run ended or restarted — re-bind
+                Enf.OcsFFT.Transport.EnfDevice old = _hwParityBoard;
+                if (old != null) old.FftResultsReceived -= OnHwParityResults;
+                _hwParityBoard = board;
+                if (board == null)
+                {
+                    HwParityStatus.Text = "on — the scope's board run ended; waiting for the next run…";
+                    return;
+                }
+                board.FftResultsReceived += OnHwParityResults;
+                HwParityPushConfig();
+                return;
+            }
+            byte windowCode;
+            string refusal;
+            if (!TryHwWindowCode(SelectedWindow(), BuildWindowParams(), out windowCode, out refusal))
+            {
+                HwParityStatus.Text = "on, paused — " + refusal;
+                return;
+            }
+            int channel = Math.Max(0, LiveChannelCombo != null ? LiveChannelCombo.SelectedIndex : 0);
+            string sig = HwParitySignature(windowCode, SelectedBlock(), channel,
+                RemoveDcCheck != null && RemoveDcCheck.IsChecked == true);
+            if (sig != _hwParityConfigSig)
+            {
+                HwParityPushConfig();
+            }
+        }
+
+        private void OnHwParityResults(object sender, Enf.OcsFFT.Transport.EnfFftResultsEventArgs e)
+        {
+            // the receive-pump thread — marshal, never touch UI state here
+            Enf.OcsFFT.Transport.EnfFftResults results = e.Results;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!_hwParityOn || results == null) return;
+                _hwParityLast = results;
+                _hwParityEvents++;
+                HwParityRender();
+            }));
+        }
+
+        private void HwParityRender()
+        {
+            Enf.OcsFFT.Transport.EnfFftResults r = _hwParityLast;
+            if (r == null) return;
+            string windowName = "window " + r.Window.ToString(CultureInfo.InvariantCulture);
+            string[] windowNames = { "Rect", "Hann", "Hamming", "Blackman", "FlatTop", "Kaiser", "Gaussian" };
+            if (r.Window < windowNames.Length) windowName = windowNames[r.Window];
+            var sb = new StringBuilder();
+            sb.Append("event #").Append(_hwParityEvents.ToString(CultureInfo.InvariantCulture))
+              .Append(" · engine seq ").Append(r.Seq.ToString(CultureInfo.InvariantCulture))
+              .Append(" · ").Append(windowName)
+              .Append(" · ").Append((1 << r.SizeLog2).ToString(CultureInfo.InvariantCulture))
+              .Append(" pts · ").Append((r.Flags & 1) != 0 ? "DC removed" : "DC kept")
+              .Append(" · ").Append("bin ").Append(r.PeakBin.ToString(CultureInfo.InvariantCulture))
+              .AppendLine();
+            sb.Append("  f0      ").Append(FormatHw(r.F0Hz, 3)).Append(" Hz")
+              .Append("     A1     ").Append(FormatHw(r.AmplitudeV, 4)).Append(" V (peak-bin)").AppendLine();
+            sb.Append("  RMS     ").Append(FormatHw(r.RmsV, 4)).Append(" V")
+              .Append("     THD    ").Append(FormatHw(r.ThdPercent, 4)).Append(" %").AppendLine();
+            sb.Append("  SNR     ").Append(FormatHw(r.SnrDb, 2)).Append(" dB")
+              .Append("     SINAD  ").Append(FormatHw(r.SinadDb, 2)).Append(" dB").AppendLine();
+            sb.Append("  ENOB    ").Append(FormatHw(r.Enob, 2)).Append(" b")
+              .Append("     SFDR   ").Append(FormatHw(r.SfdrDb, 2)).Append(" dB").AppendLine();
+            sb.Append("  floor   ").Append(FormatHw(r.NoiseFloorDb, 2)).Append(" dB").AppendLine();
+            sb.Append("Hardware engine vs software analyzer: A1 is the engine's peak-bin law (the software's lobe-fit reads the true tone); f0 carries the engine's parabolic interpolation; small deltas are the two engines' own laws, not errors.");
+            HwParityText.Text = sb.ToString();
+        }
+
+        private static string FormatHw(double value, int decimals)
+        {
+            return value.ToString("F" + decimals.ToString(CultureInfo.InvariantCulture),
+                CultureInfo.InvariantCulture);
         }
 
         // ==================================================================

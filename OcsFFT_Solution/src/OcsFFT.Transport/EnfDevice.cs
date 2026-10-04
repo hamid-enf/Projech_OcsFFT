@@ -293,6 +293,10 @@ namespace Enf.OcsFFT.Transport
         // ---- honesty accounting (read after Stop; parser counters) --------
         public int DseqGaps { get { lock (_gate) { return _parser.DseqGaps; } } }
         public int GarbageDatagrams { get { lock (_gate) { return _parser.Garbage; } } }
+        /// <summary>R280: the board's overflow EVENTS received (ev 0x01 —
+        /// its own loss reports, once silently counted as garbage). Read
+        /// after Stop beside the wire diagnostics.</summary>
+        public int OverflowEvents { get { lock (_gate) { return _parser.OverflowEvents; } } }
         /// <summary>EVERY UDP datagram that reached this device since Open —
         /// any content, counted before parsing. The timeout diagnostics'
         /// first number: 0 = the board's answers are not reaching this
@@ -308,6 +312,11 @@ namespace Enf.OcsFFT.Transport
 
         public event EventHandler<DeviceDataEventArgs> DataAvailable;
         public event EventHandler<DeviceErrorEventArgs> Error;
+
+        /// <summary>R280 (the hardware-FFT parity): one event per 0xFC
+        /// FFT-results datagram the board streams. Raised on the receive
+        /// pump thread — the panel marshals to its own thread.</summary>
+        public event EventHandler<EnfFftResultsEventArgs> FftResultsReceived;
 
         /// <summary>Never raised — a live ENF session has no completion event
         /// the app consumes (EOS is reconciled inside Stop).</summary>
@@ -553,6 +562,65 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>R280 (the hardware-FFT parity): apply the software
+        /// analyzer's FFT config onto the BOARD'S engine — the one
+        /// command that is deliberately LEGAL WHILE STREAMING (the
+        /// analyzer's live-change law; SET_ACQ refuses it). The echo is
+        /// verified with the same checksum-AND-values parity as the acq
+        /// config. An old flash answers ST_BAD_CMD — the caller reports
+        /// "flash predates R280" and keeps the software analyzer (the
+        /// honest refusal, never an exception swallowed into silence).</summary>
+        public void SetFftConfig(EnfFftConfig config)
+        {
+            if (config == null) throw new ArgumentNullException("config");
+            // the engine's own laws, checked client-side first (an honest
+            // refusal BEFORE the wire beats a refused wire answer)
+            if (config.Size < 256u || config.Size > 16384u
+                || (config.Size & (config.Size - 1u)) != 0u)
+            {
+                throw new ArgumentException(
+                    "The hardware FFT runs powers of two 256..16384 — requested " +
+                    config.Size.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".");
+            }
+            if (config.Channel > 2)
+            {
+                throw new ArgumentException(
+                    "The hardware FFT reads CH1, CH2 or CH3 (channel 0..2) — requested " +
+                    config.Channel.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".");
+            }
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException(
+                        "SetFftConfig: open the device first.");
+                }
+            }
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetFftConfig,
+                config.BuildSetPayload(), _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_FFT_CONFIG");
+            EnfFftConfig echoed;
+            string echoError;
+            if (!EnfFftConfig.TryVerifyEcho(response.Body, out echoed, out echoError)
+                || echoed.Enable != config.Enable
+                || echoed.Window != config.Window
+                || echoed.Size != config.Size
+                || echoed.Channel != config.Channel)
+            {
+                throw new InvalidOperationException(
+                    "SET_FFT_CONFIG echo mismatch (" +
+                    (echoError ?? "values differ from the request") +
+                    ") — a stale cached answer is suspected.");
+            }
+            FftConfigEchoedRemoveDc = echoed.RemoveDc;
+        }
+
+        /// <summary>R280: what the board's echo actually carried for
+        /// remove-dc (an older flash's echo may omit the tag — the parser
+        /// then keeps this build's default, false, and the panel's DC law
+        /// falls back to the software side's own checkbox state).</summary>
+        public bool FftConfigEchoedRemoveDc { get; private set; }
+
         public void Start()
         {
             lock (_gate)
@@ -642,6 +710,7 @@ namespace Enf.OcsFFT.Transport
             List<PendingFrame> frames = null;
             List<EnfCtlResponse> responses = null;
             EnfStats stats = null;
+            List<EnfFftResults> fftEvents = null;
             lock (_gate)
             {
                 _datagramsReceived++;   // every arrival counts — the diagnostic wire
@@ -674,6 +743,13 @@ namespace Enf.OcsFFT.Transport
                     stats = _parser.Stats[_parser.Stats.Count - 1];
                     _parser.Stats.Clear();
                     LastStatsValue = stats;
+                }
+                if (_parser.FftResults.Count > 0)
+                {
+                    // R280: the hardware-parity feed — snap the batch out
+                    // under the lock, fire on the pump thread below.
+                    fftEvents = new List<EnfFftResults>(_parser.FftResults);
+                    _parser.FftResults.Clear();
                 }
                 if (live)
                 {
@@ -730,6 +806,22 @@ namespace Enf.OcsFFT.Transport
                 foreach (PendingFrame frame in frames)
                 {
                     EmitFrame(frame);
+                }
+            }
+            if (fftEvents != null)
+            {
+                EventHandler<EnfFftResultsEventArgs> fftHandler = FftResultsReceived;
+                if (fftHandler != null)
+                {
+                    foreach (EnfFftResults fft in fftEvents)
+                    {
+                        try { fftHandler(this, new EnfFftResultsEventArgs(fft)); }
+                        catch (Exception ex)
+                        {
+                            FireError("FftResultsReceived consumer failed: "
+                                + ex.Message, ex);
+                        }
+                    }
                 }
             }
         }
@@ -983,4 +1075,17 @@ namespace Enf.OcsFFT.Transport
             public short[][] RawChannels;
         }
     }
+    /// <summary>R280: the payload of EnfDevice.FftResultsReceived — one
+    /// hardware-FFT results event, as parsed off the 0xFC chunk.</summary>
+    public sealed class EnfFftResultsEventArgs : EventArgs
+    {
+        public readonly EnfFftResults Results;
+
+        public EnfFftResultsEventArgs(EnfFftResults results)
+        {
+            if (results == null) throw new ArgumentNullException("results");
+            Results = results;
+        }
+    }
+
 }

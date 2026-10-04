@@ -1,4 +1,4 @@
-# ENF OcsFFT — Hardware Wire Protocols v1.1 (ENF-CTL · ENF-STREAM)
+# ENF OcsFFT — Hardware Wire Protocols v1.2 (ENF-CTL · ENF-STREAM)
 
 > The byte-exact contract between the STM32H743IIT6 library
 > (`firmware/enf/`) and the C# `Stm32ControlLink`/`Stm32DataLink`.
@@ -7,6 +7,20 @@
 > raw ADC codes and nothing else; scale/units travel as session
 > metadata on the control plane. All multi-byte fields are
 > **little-endian**.
+>
+> **v1.2 (R280, ENF's order, 2026-10-04):** **(5) THE FFT PLANE** — the
+> hardware-FFT parity (his order: every software FFT config gets its
+> hardware twin on the board, the results under the FFT measurements
+> panel; **opt-in only**, the panel's checkbox, never persisted): the
+> `0x16 SET_FFT_CONFIG` command (the ONE command deliberately legal
+> while streaming — the analyzer's live-change law), the five value
+> TLVs `0x24..0x28`, and the `0xFC`/`0x05` results event (47 bytes) —
+> §2.6. The event family is now first-class on the PC side (the
+> overflow reports once silently counted as garbage are counted by
+> name). The design law stands everywhere else: the data plane still
+> carries raw ADC codes and nothing else; the FFT plane is a PARITY
+> instrument, a second opinion on the same samples, never a
+> replacement for the C# double engine.
 >
 > **v1.1 (ENF's directives, 2026-09-28):** **(1) STRICT ONE-WAY PLANES**
 > — the serial link carries ONLY commands, PC → device (the software's
@@ -86,6 +100,7 @@ the host retry covers it.
 | 0x12 | **STOP** | — | `u32 produced` `u32 sent` `u32 dropped` | yes |
 | 0x13 | **SET_TRIGGER** | trigger TLVs | echo | yes (executed from P3) |
 | 0x15 | **SET_NET** | `u32 dest_ip` `u16 dest_port` | echo — where UDP flows | yes |
+| 0x16 | **SET_FFT_CONFIG** (v1.2) | FFT TLVs (§2.6) | `u16 ck` + the effective FFT config echo — the same checksum-AND-values parity law as 0x10 | yes (legal WHILE STREAMING — the live-change law) |
 
 **STATUS byte** (first payload byte of every response): `0x00` OK ·
 `0x01` ERR_BAD_CMD · `0x02` ERR_BAD_LEN · `0x03` ERR_PARAM · `0x04`
@@ -203,7 +218,7 @@ unit (matches `channels_mask` bit position). Reserved ids:
 
 | CH | Type | Payload |
 |---|---|---|
-| 0xFC | **EVENT** | `u8 event_code` + context TLVs — 0x01 stream_overflow, 0x02 trigger_hit (P3), 0x03 record_complete, 0x04 thermal/lockup warning |
+| 0xFC | **EVENT** | `u8 event_code` + context TLVs — 0x01 stream_overflow (counted by name on the PC since v1.2), 0x02 trigger_hit (P3), 0x03 record_complete, 0x04 thermal/lockup warning, **0x05 fft_results (v1.2, §2.6 — the 47-byte hardware-parity report)** |
 | 0xFD | **CTL_RESPONSE** | `[resp_cmd u8][seq u8][status u8][response TLVs…]` — the answer to a §1 command |
 | 0xFE | **STATS** | `[u32 produced][u32 sent][u32 dropped][u32 dma_overruns]` — every ~100 ms so the PC UI shows honest live loss |
 | 0xFF | **END_OF_SESSION** | after STOP: `[u32 produced][u32 sent]` — the PC reconciles its gap counter against the device's own count and reports the true loss |
@@ -281,6 +296,63 @@ device response cache (§1) — the only retransmission in the whole
 system, and it rides the command plane, not the data plane.
 
 ---
+
+### 2.6 THE FFT PLANE (v1.2 — R280, the hardware-parity instrument)
+
+**The law:** the board's own FFT engine (the FFTA port,
+`firmware/enf/enf_fft_engine.c`) runs the SAME config the C# analyzer
+runs, on the SAME stream, and reports its results back — a second
+opinion rendered beside the software's in the FFT analyzer's parity
+panel. OPT-IN ONLY (the panel's checkbox, never persisted); disabled,
+the engine costs one branch per poll.
+
+**SET_FFT_CONFIG (0x16)** — five value TLVs, tags after the firmware's
+free `0x24..0x28` span (an old flash answers `ERR_BAD_CMD`; the panel
+reports "flash predates R280" and keeps the software analyzer):
+
+| Tag | Field | Type | Law |
+|---|---|---|---|
+| 0x24 | enable | u8 | 0/1 — the only gate; 0 = the engine goes silent |
+| 0x25 | window | u8 | the ENGINE's own enum: 0 Rect · 1 Hann · 2 Hamming · 3 Blackman · 4 FlatTop · 5 Kaiser (β 8.6) · 6 Gaussian (σ 0.4). **Blackman-Harris has no counterpart — the C# side refuses it by name**; the parametric PARAMETERS do not ride the wire (FFTA's own defaults) |
+| 0x26 | size | **u16** | 256..16384, power of two (the arena's own bound — `ENF_FFT_MAX_LOG2` = 14) |
+| 0x27 | remove_dc | u8 | 0/1 — the analyzer's own checkbox |
+| 0x28 | channel | u8 | 0..2, must be in the session's channels mask |
+
+Echo = `[u16 ck][the five TLVs]` (ck = CRC-16 of the TLV span) — the
+same checksum-AND-values parity as SET_ACQ_CONFIG. Legal while
+STREAMING (the one command that is — the analyzer's live-change law);
+a shape change (size/rate/window/dc) re-inits the engine's context.
+
+**THE RESULTS EVENT (0xFC, ev 0x05 — 47 bytes):**
+
+| Off | Field | Type | Law |
+|---|---|---|---|
+| 0 | ev | u8 | 0x05 |
+| 1 | seq | u32 | the engine's own sequence (per session) |
+| 5 | f0 | u32 | mHz (the parabolic interpolation's fundamental) |
+| 9 | A1 | f32 | V — the PEAK-BIN amplitude (the C# lobe-fit reads the true tone; the divergence is documented, not an error) |
+| 13 | RMS | f32 | V — the time-domain RMS of the RAW pulled window, **DC included** (the C# TotalRms law; measured BEFORE the processor windowed the buffer) |
+| 17 | SNR | f32 | dB — the engine's own law (signal = the single peak bin's power; the C# guard law sums the whole lobe — the ~2-3 dB definitional delta is documented in mirror_r280 C4) |
+| 21 | THD | f32 | % |
+| 25 | SINAD | f32 | dB |
+| 29 | ENOB | f32 | bit |
+| 33 | SFDR | f32 | dB |
+| 37 | floor | f32 | dB — the engine's mean-amplitude floor, converted to dB (−240 when silent) |
+| 41 | peak_bin | u16 | |
+| 43 | window | u8 | the engine code in force |
+| 44 | size_log2 | u8 | |
+| 45 | flags | u8 | bit 0 = DC was removed |
+| 46 | rsv | u8 | 0 |
+
+**The engine's own laws** (pinned by `firmware/enf/tests/test_ffta_parity.c`,
+27/27): one analysis per FULL NEW window of the configured channel (the
+cursor is `produced` — grid samples since START; the pull reads the
+last N samples through the port's `sample_fn` at absolute indices); the
+i16→volts law is the wire's own (`(raw+32768)/65535·vref`); the metric
+guard is the WINDOW's ENBW (`exclusionBins = ceil(ENBW)+4` — the C#
+preset's own skirt law; without it an off-bin tone's skirt counts as
+noise and SNR reads ~44 dB low); RMS is accumulated before
+`FFTA_ProcessF32` (the processor works in the time buffer).
 
 ## 3. IMPLEMENTATION RULINGS (R243 — pinned by the twin before the C)
 

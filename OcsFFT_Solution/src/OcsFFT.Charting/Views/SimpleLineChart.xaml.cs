@@ -2379,6 +2379,32 @@ namespace Enf.OcsFFT.Charting.Views
                 _mirrorStart[line] = 0;
                 _mirrorY[line] = new double[MirrorCapacity];
             }
+            else if (dx > 0 && Math.Abs(x0 - (_gridX0[line]
+                    + _gridTotal[line] * _gridDx[line])) > dx * 0.5)
+            {
+                // R280 (his rolling signal-math report: «در حالت single
+                // خوبه ولی ریل‌تایم نه»): the ANCHORED append (the math
+                // line's R272 path) can arrive with a HOLE — its burst
+                // starts past the mirror's tail (an operand produced no
+                // slice for a span). The ring is contiguous-only: laid
+                // contiguously, the burst reads back at WRONG x positions
+                // under the cursor (the math trace's readout diverged from
+                // the single mode's exact static mirror). The honest law:
+                // a hole RESTARTS the ring at the burst's own x0 — the
+                // cursor then reads the burst exactly and honestly misses
+                // ("—") the pre-hole span instead of misreading it. The
+                // channel lines never hit this (their appends are
+                // contiguous by construction — AppendStreamEnvelope's own
+                // counter anchors them); only the anchored math path can
+                // gap. A sub-half-sample offset is a rounding hair, not a
+                // hole.
+                _gridX0[line] = x0;
+                _gridDx[line] = dx;
+                _gridTotal[line] = 0;
+                _mirrorCount[line] = 0;
+                _mirrorHead[line] = 0;
+                _mirrorStart[line] = 0;
+            }
             _gridDx[line] = dx;
             double[] ring = _mirrorY[line];
             for (int i = 0; i < ys.Length; i++)

@@ -409,6 +409,29 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         break;
     }
 
+
+    case ENF_CMD_SET_FFT_CONFIG: {
+        uint8_t apply_st;
+        uint16_t ck;
+        /* R280: NO streaming check — the whole point is the analyzer's
+         * LIVE config changes (window/N/remove-DC/channel) reaching the
+         * board without Stop/Run. The engine reads the config at its next
+         * tick; a mid-session change simply re-shapes the next analysis. */
+        apply_st = ENF_FftConfigApply(&dev->fft, payload, len);
+        if (apply_st != ENF_ST_OK) {
+            return apply_st;
+        }
+        ck = ENF_FftConfigChecksum(&dev->fft);
+        dev->echo_len = ENF_FftConfigEcho(&dev->fft, dev->echo, ENF_ECHO_BUF);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
     default:
         st = ENF_ST_BAD_CMD;
         break;

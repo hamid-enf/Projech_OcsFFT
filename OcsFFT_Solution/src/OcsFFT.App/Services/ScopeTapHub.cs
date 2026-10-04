@@ -219,6 +219,29 @@ namespace Enf.OcsFFT.App.Services
         private static ScopeTapRunHeader _header =
             new ScopeTapRunHeader(0, 0, 0.0, "", false, 0);
 
+        // R280 (the hardware-FFT parity): the LIVE board behind the current
+        // run, when there is one. The scope owns the session and publishes
+        // the handle here — the analyzer windows NEVER open their own
+        // device (the one-session law). Volatile: set on run start, cleared
+        // on teardown; a reader sees the old board or none, never a torn
+        // state. Null = the run rides local synthetic sources.
+        private static volatile Enf.OcsFFT.Transport.EnfDevice _liveBoard;
+
+        /// <summary>The live ENF board of the current scope run (null when
+        /// the run is not on a board). Read it, do not Dispose it — the
+        /// scope owns the lifecycle.</summary>
+        public static Enf.OcsFFT.Transport.EnfDevice LiveBoard
+        {
+            get { return _liveBoard; }
+        }
+
+        /// <summary>The scope publishes the run's board (or clears it).
+        /// Called on the UI thread at run start and at teardown.</summary>
+        public static void SetLiveBoard(Enf.OcsFFT.Transport.EnfDevice board)
+        {
+            _liveBoard = board;
+        }
+
         /// <summary>The current run's header (an atomic reference read —
         /// old run or new run, never a torn pair).</summary>
         public static ScopeTapRunHeader Current

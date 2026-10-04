@@ -407,6 +407,85 @@ namespace Enf.OcsFFT.Transport
                 && !EnfStreamLimits.TotalStreamRateFits(0.0, 2)
                 && EnfStreamLimits.MaxTotalStreamSamplesPerSecond == 2.0e6,
                 "the sender ceiling: the board's proven boundary — 3 x 500k, 2 x 1M, 1 x 2M and 4 x 100k all FIT (<= 2.0M stream samples/s), 3 x 1M and 5 x 500k are REFUSED (the board dropped 2.9M then 6.9M at the source at 3 x 1M — its own finals), and degenerate asks (no channels, no rate) are refused, never thrown");
+
+            // ---- R280: the hardware-FFT parity plane. SET_FFT_CONFIG is
+            //      the one command LEGAL WHILE STREAMING, and the 0xFC
+            //      results events surface through FftResultsReceived.
+            var fakeFft = new FakeEnfBoard();
+            using (EnfDevice device = new EnfDevice(fakeFft, fakeFft.Source, null))
+            {
+                device.Open();
+                var request = new AcquisitionRequest { SampleRateHz = 10000 };
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                device.Configure(request);
+                device.Start();
+                SelfTest.Check(device.State == DeviceState.Streaming,
+                    "R280: the session is streaming before the FFT config rides");
+                device.SetFftConfig(new EnfFftConfig
+                {
+                    Enable = true,
+                    Window = 3,
+                    Size = 4096,
+                    RemoveDc = true,
+                    Channel = 0
+                });
+                byte[] fftSent;
+                byte fftSeqSent;
+                SelfTest.Check(fakeFft.LastPayloadOf(EnfProtocol.CmdSetFftConfig,
+                    out fftSent, out fftSeqSent)
+                    && fftSent.Length == 16
+                    && fftSent[0] == EnfProtocol.TagFftEnable && fftSent[2] == 1
+                    && fftSent[3] == EnfProtocol.TagFftWindow && fftSent[5] == 3
+                    && fftSent[6] == EnfProtocol.TagFftSize
+                    && fftSent[8] == 0x00 && fftSent[9] == 0x10
+                    && fftSent[10] == EnfProtocol.TagFftRemoveDc && fftSent[12] == 1
+                    && fftSent[13] == EnfProtocol.TagFftChannel && fftSent[15] == 0,
+                    "R280: SET_FFT_CONFIG rode the wire MID-SESSION (enable/Blackman/4096/dc/ch0, 16 B)");
+                SelfTest.Check(device.State == DeviceState.Streaming,
+                    "R280: the session KEPT streaming (the live-change law)");
+                SelfTest.Check(device.FftConfigEchoedRemoveDc,
+                    "R280: the echo's remove-dc surfaced (the panel's DC fallback tell)");
+
+                var received = new List<EnfFftResults>();
+                device.FftResultsReceived += delegate(object s, EnfFftResultsEventArgs e)
+                {
+                    lock (received) received.Add(e.Results);
+                };
+                // the board streams ONE 0xFC results event (the C twin's
+                // 47-byte golden payload)
+                fakeFft.PushData(EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(1, 0, 1),
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent, Unhex(
+                        "050700000087D612000000A03F6666663F9A997742" +
+                        "3D0AD73E66667042295C1B419A9988426666BEC2" +
+                        "6500030C0000"))));
+                WaitFor(delegate
+                {
+                    int n;
+                    lock (received) n = received.Count;
+                    return n >= 1;
+                }, 5000);
+                bool okEvt;
+                lock (received)
+                {
+                    okEvt = received.Count == 1 && received[0].Seq == 7u
+                        && Math.Abs(received[0].F0Hz - 1234.567) < 0.0005
+                        && Math.Abs(received[0].AmplitudeV - 1.25) < 1e-6
+                        && Math.Abs(received[0].RmsV - 0.9) < 1e-6
+                        && Math.Abs(received[0].NoiseFloorDb - -95.2) < 1e-4
+                        && received[0].PeakBin == 101 && received[0].SizeLog2 == 12;
+                }
+                SelfTest.Check(okEvt,
+                    "R280: the 0xFC event surfaced through FftResultsReceived (seq 7, f0 1234.567 Hz, A1 1.25 V)");
+
+                // the refusal laws, client-side and honest
+                bool badSize = false;
+                try { device.SetFftConfig(new EnfFftConfig { Enable = true, Size = 1000 }); }
+                catch (ArgumentException) { badSize = true; }
+                SelfTest.Check(badSize,
+                    "R280: a non-power-of-two size is refused BEFORE the wire");
+                device.Stop();
+            }
         }
 
         // ------------------------------------------------------------------
@@ -623,6 +702,15 @@ namespace Enf.OcsFFT.Transport
                     Respond(cmd, seq, EnfProtocol.StOk, new byte[] { 1 });
                     lock (_gate) _dseq = 0;
                     break;
+                case EnfProtocol.CmdSetFftConfig:
+                {
+                    // R280: the echo law — [ck u16][the request's TLVs],
+                    // the same parity as SET_ACQ_CONFIG.
+                    ushort ck = EnfProtocol.Crc16(payload, 0, payload.Length);
+                    Respond(cmd, seq, EnfProtocol.StOk,
+                        EnfTestBytes.Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, payload));
+                    break;
+                }
                 case EnfProtocol.CmdSetNet:
                 {
                     // enf_ctl.c law: the payload length MUST be 6 (else

@@ -1187,6 +1187,16 @@ static void dac_diag_line(void)
 
 /* ---- the port ------------------------------------------------------------ */
 
+/* R280: the on-board FFT engine's poll hook — ENF_Poll calls it inside
+ * the streaming block; the engine (enf_fft_engine.c) reads the device's
+ * FFT config and its own sample_fn rings. NULL would mean "no hardware
+ * FFT"; the board wires it — his library is the whole point of R280. */
+static void port_fft_poll(void *ctx, ENF_Device *dev)
+{
+    (void)ctx;
+    (void)ENF_FftEngineTick(dev);
+}
+
 static const ENF_Port stm32_port = {
     NULL,
     port_stream_send,
@@ -1196,7 +1206,8 @@ static const ENF_Port stm32_port = {
     port_engine_start,
     port_engine_stop,
     port_engine_status,
-    port_engine_sample
+    port_engine_sample,
+    port_fft_poll          /* R280: the on-board FFTA engine */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

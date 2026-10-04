@@ -104,6 +104,24 @@ int ENF_EmitStats(ENF_Device *dev)
     return enf_tx(dev, dev->dg, (uint16_t)(h + 19));
 }
 
+/* R280: the on-board FFT's results event — a SESSION product like STATS
+ * (rides ses_dseq, so the host's gap accounting stays honest), payload =
+ * ENF_FftResultsPacket's 47 bytes (enf_fft.c owns the layout). */
+int ENF_EmitFftResults(ENF_Device *dev, const ENF_FftResults *r)
+{
+    uint8_t payload[47];
+    uint16_t h;
+    if (ENF_FftResultsPacket(r, payload, sizeof(payload)) != 47) {
+        return -1;
+    }
+    h = dgram_header(dev->sid, 0x0010u, dev->ses_dseq, 0, dev->dg);
+    dev->dg[h] = ENF_CH_EVENT;
+    wr16(dev->dg + h + 1, 47);
+    memcpy(dev->dg + h + 3, payload, 47);
+    dev->ses_dseq++;
+    return enf_tx(dev, dev->dg, (uint16_t)(h + 3 + 47));
+}
+
 int ENF_EmitEndOfSession(ENF_Device *dev)
 {
     uint16_t h = dgram_header(dev->sid, 0x0000u, dev->ses_dseq, 0, dev->dg);

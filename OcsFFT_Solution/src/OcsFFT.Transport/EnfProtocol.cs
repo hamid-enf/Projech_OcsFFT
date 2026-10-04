@@ -46,6 +46,11 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdStop = 0x12;
         public const byte CmdSetTrigger = 0x13;
         public const byte CmdSetNet = 0x15;
+        /// <summary>R280 (the hardware-FFT parity): the FFT engine's
+        /// config — LEGAL WHILE STREAMING (the analyzer's live-change
+        /// law, the one command 0x10 refuses). Echo law: [ck u16][TLVs],
+        /// the same checksum-and-values parity as SET_ACQ_CONFIG.</summary>
+        public const byte CmdSetFftConfig = 0x16;
 
         // ---- status codes -------------------------------------------------
         public const byte StOk = 0x00;
@@ -92,6 +97,25 @@ namespace Enf.OcsFFT.Transport
         /// the app can always send it and detect the echo's absence
         /// as "the flash predates the control".</summary>
         public const byte TagSampleTime = 0x23;
+        // R280 (the hardware-FFT parity): the SET_FFT_CONFIG TLV set —
+        // five self-describing values, tags after the firmware's own
+        // free 0x24..0x28 span. An old flash answers ST_BAD_CMD (the
+        // honest refusal; the panel reports "flash predates R280" and
+        // keeps the software analyzer).
+        public const byte TagFftEnable = 0x24;
+        public const byte TagFftWindow = 0x25;
+        public const byte TagFftSize = 0x26;
+        public const byte TagFftRemoveDc = 0x27;
+        public const byte TagFftChannel = 0x28;
+        /// <summary>The 0xFC EVENT payload's event code for the FFT
+        /// results (47 bytes, enf_fft.c ENF_FftResultsPacket).</summary>
+        public const byte EvFftResults = 0x05;
+        /// <summary>The board's overflow event (enf_stream.c
+        /// ENF_EmitOverflowEvent): the wire's own loss report, TLV context
+        /// of produced/sent/dropped. R280: counted by name — before, the
+        /// whole 0xFC family was counted as GARBAGE and the board's loss
+        /// reports died in the dark (the R278 audit's silent-drop).</summary>
+        public const byte EvOverflow = 0x01;
 
         /// <summary>The stream-plane sync "ENFS" (45 4E 46 53).</summary>
         public static readonly byte[] StreamSync = { 0x45, 0x4E, 0x46, 0x53 };
@@ -292,6 +316,15 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>Parse a TLV span (the strict law: an out-of-bounds length
         /// fails the WHOLE parse, never a partial list).</summary>
+        /// <summary>R280: a little-endian u32 out of a byte array — the
+        /// events and the FFT TLVs speak LE (the wire's own law).</summary>
+        public static uint ReadU32(byte[] d, int o)
+        {
+            if (d == null) throw new ArgumentNullException("d");
+            if (o < 0 || o + 4 > d.Length) throw new ArgumentException("u32 out of bounds.");
+            return (uint)(d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24));
+        }
+
         public static bool TryParseTlvs(byte[] data, int offset, int count,
                                         out List<KeyValuePair<byte, byte[]>> tlvs)
         {
@@ -375,6 +408,12 @@ namespace Enf.OcsFFT.Transport
         public int Garbage;       // malformed datagrams (skipped whole)
         public int DseqGaps;      // per sid: dseq != last + 1 (one count per datagram)
         public int DataDatagrams; // datagrams that carried sample chunks
+        public int UnknownEvents;   // 0xFC events this build does not know
+        public int OverflowEvents;  // the board's overflow reports (ev 0x01) // 0xFC events this build does not know (skipped, counted)
+
+        /// <summary>R280: the FFT-results events, arrival order (the
+        /// hardware-parity panel's feed).</summary>
+        public readonly List<EnfFftResults> FftResults = new List<EnfFftResults>();
 
         /// <summary>sid -> channel -> the decoded i16 samples, arrival order.
         /// Non-RAW formats are COUNTED (TotalSamples) but not decoded here —
@@ -402,9 +441,12 @@ namespace Enf.OcsFFT.Transport
             CtlResponses.Clear();
             Stats.Clear();
             EndOfSession = null;
+            FftResults.Clear();
             Garbage = 0;
             DseqGaps = 0;
             DataDatagrams = 0;
+            UnknownEvents = 0;
+            OverflowEvents = 0;
         }
 
         /// <summary>Feed one UDP datagram. Returns true when it parsed.</summary>
@@ -511,9 +553,38 @@ namespace Enf.OcsFFT.Transport
                         }
                     }
                 }
+                else if (ch == EnfProtocol.ChEvent && len >= 1)
+                {
+                    // R280: the EVENT chunk family. ev 0x05 = the FFT
+                    // results (the hardware-parity panel's own feed);
+                    // any OTHER event code is a FUTURE device speaking
+                    // forward — skipped and counted, never garbage (the
+                    // R278 audit's silent-drop bug, fixed with the
+                    // feature it was hiding).
+                    byte ev = dgram[off];
+                    EnfFftResults fft;
+                    if (ev == EnfProtocol.EvFftResults && len == 47
+                        && EnfFftResults.TryParse(dgram, off, out fft))
+                    {
+                        FftResults.Add(fft);
+                    }
+                    else if (ev == EnfProtocol.EvFftResults)
+                    {
+                        Garbage++;                // 0x05 but not 47 bytes
+                        return false;
+                    }
+                    else if (ev == EnfProtocol.EvOverflow)
+                    {
+                        OverflowEvents++;         // the board's own loss report — never garbage again
+                    }
+                    else
+                    {
+                        UnknownEvents++;
+                    }
+                }
                 else
                 {
-                    Garbage++;                    // 0xFC event / unknown chunk
+                    Garbage++;                    // unknown chunk id
                     return false;
                 }
                 off += len;
@@ -648,6 +719,170 @@ namespace Enf.OcsFFT.Transport
         public static double ToVolts(short raw, double vref)
         {
             return (raw + 32768.0) / 65535.0 * vref;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // R280 (the hardware-FFT parity): the FFT config request, its echo
+    // verifier (the checksum-AND-values parity law) and the 47-byte
+    // results event. The goldens in EnfProtocolSelfTest were generated by
+    // the C twin (firmware/enf/tests) — the twin-polices-its-author law.
+    // -----------------------------------------------------------------------
+
+    /// <summary>The hardware FFT engine's config — the software
+    /// analyzer's OWN settings, translated 1:1 onto the wire. Size is a
+    /// power of two 256..16384; Window is the ENGINE's code (the C#
+    /// WindowKind maps through FftWindowCode.FromWindowKind); Channel is
+    /// the session channel index 0..2.</summary>
+    public sealed class EnfFftConfig
+    {
+        public bool Enable;
+        public byte Window = 1;      // Hann — the analyzer's own default
+        public uint Size = 4096;
+        public bool RemoveDc;
+        public byte Channel;
+
+        /// <summary>The SET_FFT_CONFIG payload — the five value TLVs in
+        /// tag order (the firmware's echo law is tag-ascending). The SIZE
+        /// TLV is u16 on the wire (the firmware demands len == 2 — the
+        /// twin caught a TlvU32 here before it ever reached a board:
+        /// the firmware would have answered ST_PARAM).</summary>
+        public byte[] BuildSetPayload()
+        {
+            List<byte[]> tlvs = new List<byte[]>
+            {
+                EnfProtocol.TlvU8(EnfProtocol.TagFftEnable, (byte)(Enable ? 1 : 0)),
+                EnfProtocol.TlvU8(EnfProtocol.TagFftWindow, Window),
+                EnfProtocol.TlvU16(EnfProtocol.TagFftSize, (ushort)Size),
+                EnfProtocol.TlvU8(EnfProtocol.TagFftRemoveDc, (byte)(RemoveDc ? 1 : 0)),
+                EnfProtocol.TlvU8(EnfProtocol.TagFftChannel, Channel)
+            };
+            int total = 0;
+            for (int i = 0; i < tlvs.Count; i++) total += tlvs[i].Length;
+            byte[] payload = new byte[total];
+            int p = 0;
+            for (int i = 0; i < tlvs.Count; i++)
+            {
+                Buffer.BlockCopy(tlvs[i], 0, payload, p, tlvs[i].Length);
+                p += tlvs[i].Length;
+            }
+            return payload;
+        }
+
+        /// <summary>Verify a SET_FFT_CONFIG echo body: [ck u16 LE][TLVs].
+        /// Checks the checksum AND the values (the stale-answer trap the
+        /// acq echo closes). Unknown tags are skipped — a newer flash may
+        /// carry more than the five this build speaks.</summary>
+        public static bool TryVerifyEcho(byte[] body, out EnfFftConfig parsed,
+                                         out string error)
+        {
+            parsed = null;
+            error = null;
+            if (body == null || body.Length < 2)
+            {
+                error = "echo body too short";
+                return false;
+            }
+            ushort ck = (ushort)(body[0] | (body[1] << 8));
+            ushort want = EnfProtocol.Crc16(body, 2, body.Length - 2);
+            if (ck != want)
+            {
+                error = "checksum mismatch (echo corrupt or stale)";
+                return false;
+            }
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (!EnfProtocol.TryParseTlvs(body, 2, body.Length - 2, out tlvs))
+            {
+                error = "echo body is not a TLV span";
+                return false;
+            }
+            var cfg = new EnfFftConfig();
+            bool any = false;
+            for (int i = 0; i < tlvs.Count; i++)
+            {
+                byte tag = tlvs[i].Key;
+                byte[] v = tlvs[i].Value;
+                if (tag == EnfProtocol.TagFftEnable && v.Length == 1)
+                { cfg.Enable = v[0] != 0; any = true; }
+                else if (tag == EnfProtocol.TagFftWindow && v.Length == 1)
+                { cfg.Window = v[0]; any = true; }
+                else if (tag == EnfProtocol.TagFftSize && v.Length == 2)
+                { cfg.Size = (uint)(v[0] | (v[1] << 8)); any = true; }
+                else if (tag == EnfProtocol.TagFftRemoveDc && v.Length == 1)
+                { cfg.RemoveDc = v[0] != 0; any = true; }
+                else if (tag == EnfProtocol.TagFftChannel && v.Length == 1)
+                { cfg.Channel = v[0]; any = true; }
+            }
+            if (!any)
+            {
+                error = "echo carried no FFT TLV";
+                return false;
+            }
+            parsed = cfg;
+            return true;
+        }
+    }
+
+    /// <summary>One hardware-FFT results event (the 47-byte payload after
+    /// the event code). All floats are little-endian on the wire.</summary>
+    public sealed class EnfFftResults
+    {
+        public uint Seq;
+        public double F0Hz;
+        public double AmplitudeV;    // A1, the PEAK-BIN law (see the panel note)
+        public double RmsV;          // time-domain, DC INCLUDED (TotalRms law)
+        public double SnrDb;
+        public double ThdPercent;
+        public double SinadDb;
+        public double Enob;
+        public double SfdrDb;
+        public double NoiseFloorDb;
+        public ushort PeakBin;
+        public byte Window;
+        public byte SizeLog2;
+        public byte Flags;           // bit 0 = DC was removed
+
+        /// <summary>Parse the 47-byte FFT-results payload at offset (the
+        /// event code byte is payload[0]). Endian-safe: the floats are
+        /// assembled from LE bytes, then converted (net472 has no
+        /// Int32BitsToSingle).</summary>
+        public static bool TryParse(byte[] d, int off, out EnfFftResults r)
+        {
+            r = null;
+            if (d == null || off < 0 || off + 47 > d.Length) return false;
+            if (d[off] != EnfProtocol.EvFftResults) return false;
+            var x = new EnfFftResults();
+            x.Seq = EnfProtocol.ReadU32(d, off + 1);
+            x.F0Hz = EnfProtocol.ReadU32(d, off + 5) / 1000.0;   // mHz -> Hz
+            x.AmplitudeV = ReadF32(d, off + 9);
+            x.RmsV = ReadF32(d, off + 13);
+            x.SnrDb = ReadF32(d, off + 17);
+            x.ThdPercent = ReadF32(d, off + 21);
+            x.SinadDb = ReadF32(d, off + 25);
+            x.Enob = ReadF32(d, off + 29);
+            x.SfdrDb = ReadF32(d, off + 33);
+            x.NoiseFloorDb = ReadF32(d, off + 37);
+            x.PeakBin = (ushort)(d[off + 41] | (d[off + 42] << 8));
+            x.Window = d[off + 43];
+            x.SizeLog2 = d[off + 44];
+            x.Flags = d[off + 45];
+            r = x;
+            return true;
+        }
+
+        private static double ReadF32(byte[] d, int o)
+        {
+            // net472's BitConverter has no Int32BitsToSingle — the four LE
+            // bytes go through a scratch buffer and ToSingle (Windows x86/
+            // x64 is little-endian, the wire's own law). A LOCAL scratch:
+            // TryParse is static, a shared array would race across parser
+            // instances.
+            byte[] scratch = new byte[4];
+            scratch[0] = d[o];
+            scratch[1] = d[o + 1];
+            scratch[2] = d[o + 2];
+            scratch[3] = d[o + 3];
+            return BitConverter.ToSingle(scratch, 0);
         }
     }
 

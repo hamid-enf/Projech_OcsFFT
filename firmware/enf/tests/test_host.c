@@ -84,7 +84,10 @@ static uint64_t mock_now(void *ctx)
 
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
-    NULL, NULL, NULL, NULL        /* P1 engine (set per-test, §13d) */
+    NULL, NULL, NULL, NULL,       /* P1 engine (set per-test, §13d) */
+    NULL                          /* R280: no hardware FFT here — the
+                                   * compute parity lives in its own
+                                   * battery (test_ffta_parity.c) */
 };
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -1318,6 +1321,160 @@ int main(void)
                 }
                 check("budget: idle poll sends no data", more == 0);
             }
+        }
+    }
+
+
+    /* ---- 10. R280: the on-board FFT channel (his FFTA library) ----------
+     * The config command is legal WHILE STREAMING (the analyzer's live
+     * changes must reach the board without Stop/Run), the echo carries
+     * the checksum + the canonical TLVs, and the results event packet
+     * is byte-exact (the twin generated the golden). The compute parity
+     * itself lives in test_ffta_parity.c — the real FFTA library against
+     * the C# engine's pinned numbers. */
+    dev_reset();
+    mock_now_us = 0;
+    engine_attach();
+    {
+        static const unsigned char fftDoc[26] = {
+            0x45,0x4E,0x46,0x01,0x16,0x01,0x10,0x00,
+            0x24,0x01,0x01,          /* enable = 1 */
+            0x25,0x01,0x03,          /* window = FFTA BLACKMAN (3-term) */
+            0x26,0x02,0x00,0x10,     /* size = 4096 */
+            0x27,0x01,0x00,          /* remove-dc = 0 */
+            0x28,0x01,0x00,          /* channel = 0 (CH1) */
+            0x70,0x65                /* CRC (the twin's) */
+        };
+        static const unsigned char fftEcho[16] = {
+            0x24,0x01,0x01, 0x25,0x01,0x03, 0x26,0x02,0x00,0x10,
+            0x27,0x01,0x00, 0x28,0x01,0x00
+        };
+        static const unsigned char fftPkt[47] = {
+            0x05,0x07,0x00,0x00,0x00,             /* ev 5, seq 7 */
+            0x87,0xD6,0x12,0x00,                  /* f0 = 1 234 567 mHz */
+            0x00,0x00,0xA0,0x3F,                  /* amp 1.25 */
+            0x66,0x66,0x66,0x3F,                  /* rms 0.9 */
+            0x9A,0x99,0x77,0x42,                  /* snr 61.9 */
+            0x3D,0x0A,0xD7,0x3E,                  /* thd 0.42 % */
+            0x66,0x66,0x70,0x42,                  /* sinad 60.1 */
+            0x29,0x5C,0x1B,0x41,                  /* enob 9.71 */
+            0x9A,0x99,0x88,0x42,                  /* sfdr 68.3 */
+            0x66,0x66,0xBE,0xC2,                  /* floor -95.2 */
+            0x65,0x00,                            /* peak bin 101 */
+            0x03,0x0C,0x00,0x00                   /* window 3, log2=12, flags, rsv */
+        };
+        uint8_t body[32];
+        uint16_t bn, ck;
+
+        /* 1) the doc frame commits + echoes (ck 0x93B6, the twin's) */
+        ENF_CtlFeed(&dev, fftDoc, 26);
+        check("fft: SET_FFT_CONFIG commits (enable/window/size/dc/ch)",
+              dg_count >= 1
+              && dg_store[dg_count - 1][15] == (ENF_CMD_SET_FFT_CONFIG | 0x80)
+              && dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.fft.enable == 1u && dev.fft.window == 3u
+              && dev.fft.size == 4096u && dev.fft.remove_dc == 0u
+              && dev.fft.channel == 0u);
+        bn = (uint16_t)(dg_store[dg_count - 1][18]
+                        | ((uint16_t)dg_store[dg_count - 1][19] << 8));
+        check("fft: the response carries the echo checksum 0x93B6 + the TLVs",
+              bn == 0x93B6u
+              && bytes_eq(dg_store[dg_count - 1] + 20, fftEcho, 16));
+
+        /* 2) the checksum law: CRC-16 over the echo span */
+        ck = ENF_FftConfigChecksum(&dev.fft);
+        check("fft: ENF_FftConfigChecksum == the echoed ck", ck == 0x93B6u);
+
+        /* 3) the honest refusals: bad window, non-pow2, tiny, huge, ch 3 */
+        {
+            static const unsigned char badWin[3] = { 0x25,0x01,0x07 };
+            static const unsigned char badSize[4] = { 0x26,0x02,0x00,0x0C }; /* 12 */
+            static const unsigned char tinySize[4] = { 0x26,0x02,0x80,0x00 }; /* 128 LE */
+            static const unsigned char badCh[3] = { 0x28,0x01,0x03 };
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 2, badWin, 3);
+            check("fft: window 7 (no FFTA counterpart) -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.fft.window == 3u);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 3, badSize, 4);
+            check("fft: size 12 (not pow2) -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.fft.size == 4096u);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 4, tinySize, 4);
+            check("fft: size 128 (below the 256 floor) -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 5, badCh, 3);
+            check("fft: channel 3 (no such ADC) -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        }
+
+        /* 4) the forward-compatible law: an unknown tag is SKIPPED, the
+         * known ones still apply (an older flash keeps working) */
+        {
+            static const unsigned char withUnknown[19] = {
+                0x24,0x01,0x01, 0x77,0x01,0x55,          /* unknown 0x77 */
+                0x25,0x01,0x01, 0x26,0x02,0x00,0x08,     /* Hann, 2048 */
+                0x27,0x01,0x01, 0x28,0x01,0x01
+            };
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 6, withUnknown, 19);
+            check("fft: an unknown TLV is skipped; the known ones apply",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.fft.window == 1u && dev.fft.size == 2048u
+                  && dev.fft.remove_dc == 1u && dev.fft.channel == 1u);
+        }
+
+        /* 5) LEGAL WHILE STREAMING — the analyzer's live-change law */
+        {
+            n = doc_cfg_payload(payload);
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 7, payload, n);
+            feed_cmd(ENF_CMD_START, 8, NULL, 0);
+            check("fft: the session arms (3ch mask)", dev.streaming == 1);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 9, fftEcho, 16);
+            check("fft: SET_FFT_CONFIG is legal WHILE STREAMING (no ORDER)",
+                  dg_store[dg_count - 1][15] == (ENF_CMD_SET_FFT_CONFIG | 0x80)
+                  && dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.streaming == 1
+                  && dev.fft.size == 4096u && dev.fft.window == 3u);
+            feed_cmd(ENF_CMD_STOP, 10, NULL, 0);
+        }
+
+        /* 6) the results packet is byte-exact (the twin's golden) */
+        {
+            ENF_FftResults r;
+            uint8_t out[47];
+            memset(&r, 0, sizeof(r));
+            r.seq = 7u; r.f0_hz = 1234.567f; r.amp_v = 1.25f; r.rms_v = 0.9f;
+            r.snr_db = 61.9f; r.thd_pct = 0.42f; r.sinad_db = 60.1f;
+            r.enob = 9.71f; r.sfdr_db = 68.3f; r.floor_db = -95.2f;
+            r.peak_bin = 101u; r.window = 3u; r.size_log2 = 12u; r.flags = 0u;
+            check("fft: ENF_FftResultsPacket packs the 47-B golden",
+                  ENF_FftResultsPacket(&r, out, sizeof(out)) == 47
+                  && bytes_eq(out, fftPkt, 47));
+        }
+
+        /* 7) the emitter: the EVENT chunk on the wire (ses_dseq family) */
+        {
+            ENF_FftResults r;
+            uint32_t dseq_before = dev.ses_dseq;
+            int i, found = -1;
+            memset(&r, 0, sizeof(r));
+            r.seq = 1u; r.f0_hz = 100.0f; r.amp_v = 1.0f;
+            r.window = 1u; r.size_log2 = 12u;
+            (void)memset(body, 0, sizeof(body));
+            check("fft: ENF_EmitFftResults sends one datagram, 0 fail",
+                  ENF_EmitFftResults(&dev, &r) == 0);
+            for (i = dg_count > 3 ? dg_count - 3 : 0; i < dg_count; i++) {
+                /* the chunks start AFTER the 12-B ENFS header (the same
+                 * offset law the CTL_RESPONSE golden pins: [12]=CH,
+                 * [13..14]=len, [15]=payload) */
+                if (dg_len[i] >= 15 && dg_store[i][12] == 0xFC) { found = i; }
+            }
+            check("fft: the datagram carries the 0xFC EVENT chunk (47 B)",
+                  found >= 0
+                  && (uint16_t)(dg_store[found][13]
+                                | ((uint16_t)dg_store[found][14] << 8)) == 47u
+                  && dg_store[found][15] == 0x05);
+            check("fft: the event rides the session dseq (ses_dseq +1)",
+                  dev.ses_dseq == dseq_before + 1u);
         }
     }
 

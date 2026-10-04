@@ -10902,6 +10902,135 @@ def check_r264_realtime_round():
     return problems
 
 
+
+
+def check_r280_round():
+    """R280 (his four-item order: the 2 ms wall, the rolling signal-math
+    mirror, the dead-code audit, the hardware-FFT parity):
+
+    (1) THE 2MS WALL - «محدوده به 2ms و کمتر عمل نمی‌کند سلکتور
+        time/div»: MinWindowSamples 256 -> 2 (the sample-faithful law;
+        the trigger engine's own minimum), and the readout names
+        "sample-limited" when the knob asks for less than the floor.
+    (2) THE ROLLING SIGNAL-MATH MIRROR - «در حالت single خوبه ولی
+        ریل‌تایم نه»: MirrorAppend is hole-aware - an ANCHORED burst with
+        a gap restarts the ring at its own x0 instead of laying
+        contiguously under wrong x positions.
+    (3) THE DEAD-CODE AUDIT - «دیباگ اساسی کد مرده و بهینه‌سازی‌هایی که
+        اعمال نمی‌شوند»: the C# parser's 0xFC EVENT family is legal (the
+        FFT results parse; the overflow events count BY NAME, never
+        garbage - the R278 audit's silent-drop); the audit doc exists.
+    (4) THE HARDWARE-FFT PARITY - opt-in only, never persisted: the wire
+        command + the engine + the C# transport + the panel under the FFT
+        measurements; the twin goldens (frame/echo/47-B event) must stay
+        byte-identical across BOTH twins (the C# battery and the C
+        battery - twin-polices-its-author, made mechanical).
+
+    Requires BuildInfo >= R280."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    transport = os.path.join(SOLUTION, "src", "OcsFFT.Transport")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+    fw = os.path.join(ROOT, "firmware", "enf")
+    fwtests = os.path.join(fw, "tests")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    # (1) the wall
+    scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "private const long MinWindowSamples = 256;" in scope:
+        problems.append("the 256-sample floor is back (the 2 ms wall: at 10 kS/s it "
+                        "pinned every rung below 2 ms/div onto one 256-sample window)")
+    pins("OscilloscopeWindow.xaml.cs", scope,
+        ["private const long MinWindowSamples = 2;",
+         "(sample-limited:"],
+        "the sample-faithful floor + the honest readout")
+
+    # (2) the mirror
+    chart = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("SimpleLineChart.xaml.cs", chart,
+        ["a hole RESTARTS the ring at the burst's own x0"],
+        "the hole-aware mirror (the anchored math bursts read at their own x)")
+
+    # (3) the event family + the audit doc
+    proto = read_text(os.path.join(transport, "EnfProtocol.cs")).decode("utf-8-sig", errors="replace")
+    pins("EnfProtocol.cs", proto,
+        ["public const byte EvOverflow = 0x01;",
+         "public int OverflowEvents;",
+         "public int UnknownEvents;"],
+        "the 0xFC family is legal: overflow by name, unknown counted, never garbage")
+    if "// 0xFC event / unknown chunk" in proto:
+        problems.append("the old 0xFC-as-garbage branch is back (the silent-drop)")
+    if not os.path.exists(os.path.join(ROOT, "docs", "DEAD_CODE_R280.md")):
+        problems.append("docs/DEAD_CODE_R280.md is missing (the audit round's own doc)")
+    if not os.path.exists(os.path.join(ROOT, "tools", "mirrors", "mirror_r280.py")):
+        problems.append("tools/mirrors/mirror_r280.py is missing (the round's twin)")
+
+    # (4) the parity plane - the law pins on both sides of the wire
+    device = read_text(os.path.join(transport, "EnfDevice.cs")).decode("utf-8-sig", errors="replace")
+    pins("EnfDevice.cs", device,
+        ["public void SetFftConfig(EnfFftConfig config)",
+         "public event EventHandler<EnfFftResultsEventArgs> FftResultsReceived;",
+         "public int OverflowEvents { get"],
+        "the live config command + the results event + the overflow counter")
+    fft_window = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_window,
+        ["private void OnHwParityToggle(object sender, RoutedEventArgs e)",
+         "private void HwParityStop()",
+         "Blackman-Harris (4-term) has no hardware counterpart"],
+        "the opt-in panel + the honest window refusal")
+    fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fft_xaml,
+        ['x:Name="HwParityCheck"', 'x:Name="HwParityStatus"', 'x:Name="HwParityText"'],
+        "the parity panel's named elements (under the measurements deck)")
+    # the opt-in law: the parity state is window-local, NEVER persisted -
+    # the HwParity names must not appear in any persistence-bearing file
+    for persist_name in ("Settings", "Persist", "UserSettings", "App.config"):
+        for dirpath, _dirnames, filenames in os.walk(SOLUTION):
+            if "obj" in dirpath:
+                continue
+            for fn in filenames:
+                if fn.endswith((".cs", ".xaml", ".config")) and persist_name in fn:
+                    full = os.path.join(dirpath, fn)
+                    text = read_text(full).decode("utf-8-sig", errors="replace")
+                    if "HwParity" in text:
+                        problems.append("%s mentions HwParity - the parity state is "
+                                        "per-window opt-in, never persisted" % full)
+    # the twin goldens: the 47-B event + the frame + the echo ck must be
+    # byte-identical in BOTH twins (C# battery and the C battery)
+    proto_test = read_text(os.path.join(transport, "EnfProtocolSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    dev_test = read_text(os.path.join(transport, "EnfDeviceSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    golden_event = "050700000087D612000000A03F6666663F9A997742"
+    for where, text in (("EnfProtocolSelfTest.cs", proto_test),
+                        ("EnfDeviceSelfTest.cs", dev_test)):
+        if golden_event not in text:
+            problems.append("%s lost the 47-B FFT-results golden payload "
+                            "(the twin-polices-its-author law)" % where)
+    golden_frame = "454E460116011000240101250103260200102701002801007065"
+    if golden_frame not in proto_test:
+        problems.append("EnfProtocolSelfTest.cs lost the SET_FFT_CONFIG frame golden")
+    if "93B624010125010326020010270100280100" not in proto_test:
+        problems.append("EnfProtocolSelfTest.cs lost the echo golden (ck 0x93B6)")
+    # the C twin carries the same event golden (cross-language pin): the
+    # 47-B packet in test_host.c (C array form) must carry the SAME bytes
+    # the C# golden spells as a hex string (f0 1234567 mHz LE = 87 D6 12 00)
+    host_c = read_text(os.path.join(fwtests, "test_host.c")).decode("utf-8-sig", errors="replace")
+    if ("static const unsigned char fftPkt[47]" not in host_c
+            or "0x87,0xD6,0x12,0x00" not in host_c
+            or "0x66,0x66,0xBE,0xC2" not in host_c):
+        problems.append("test_host.c lost the 47-B FFT-results golden packet (the C "
+                        "twin of the C# golden - one law, both languages)")
+    if "ENF_FFT_MAX_LOG2" not in read_text(os.path.join(fw, "enf_fft_engine.c")).decode("utf-8-sig", errors="replace"):
+        problems.append("enf_fft_engine.c lost the arena bound")
+    run_sh = read_text(os.path.join(fwtests, "run.sh")).decode("utf-8-sig", errors="replace")
+    if "test_ffta_parity" not in run_sh:
+        problems.append("run.sh lost the FFTA parity battery")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -10920,6 +11049,7 @@ CHECKS.extend([
     ("R277 the FFT technical audit (the doc + the computed-evidence mirror + the no-code-change discipline)", check_r277_fft_audit),
     ("R278 the scope round (the ENOBst fix + the slice law + the frozen record + the cursor suspension + the sample-time ladder)", check_r278_round),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
+    ("R280 the hardware-parity round (the 2ms wall + the hole-aware math mirror + the 0xFC event family + the opt-in board FFT plane with twin goldens)", check_r280_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

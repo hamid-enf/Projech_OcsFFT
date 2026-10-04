@@ -1,4 +1,4 @@
-/*
+﻿/*
  * enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat.
  *
  * ENF_Poll runs in thread context (never IRQ): it drains the command
@@ -30,6 +30,15 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version)
     dev->fw_version[i] = 0;
 
     ENF_ConfigDefaults(&dev->cfg);
+    /* R280: the on-board FFT's defaults — DISABLED (his opt-in rule), the
+     * FFTA Hann window, N=4096 (the C# engine's own fast-path ceiling),
+     * no DC removal, CH1. Sticky like cfg until SET_FFT_CONFIG says else. */
+    dev->fft.enable = 0u;
+    dev->fft.window = 1u;             /* FFTA_WINDOW_HANN */
+    dev->fft.size = 4096u;
+    dev->fft.remove_dc = 0u;
+    dev->fft.channel = 0u;
+    dev->fft_seq = 0u;
     dev->sample_fn = ENF_P0Sample;
     /* P1 (R246): an engine-bearing port swaps the sample source through
      * the same hook — the packer and the protocol stay untouched. */
@@ -129,6 +138,15 @@ void ENF_Poll(ENF_Device *dev)
                 }
             }
         }
+        /* R280: the on-board FFT engine — one tick per poll, through the
+         * PORT's hook (the P1f engine pattern: the library stays FFTA-
+         * free; the port owns the compute). The tick itself is gated
+         * (enabled + a full NEW window of the configured channel), so a
+         * port without the hook or a disabled config costs one branch. */
+        if (dev->port->fft_poll != NULL) {
+            dev->port->fft_poll(dev->port->ctx, dev);
+        }
+
         /* STATS cadence ~100 ms */
         if ((now - dev->last_stats_us) >= ENF_STATS_PERIOD_US) {
             dev->last_stats_us = now;

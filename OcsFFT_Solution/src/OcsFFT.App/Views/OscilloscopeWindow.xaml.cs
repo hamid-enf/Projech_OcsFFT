@@ -55,7 +55,20 @@ namespace Enf.OcsFFT.App.Views
     {
         private const int MetricCount = 8;
         private const long MaxWindowSamples = 2000000;
-        private const long MinWindowSamples = 256;
+        // R280 (his «محدوده به 2ms و کمتر عمل نمی‌کند سلکتور time/div»): the
+        // window is SAMPLE-FAITHFUL — as many samples as the s/div asks
+        // for, floored only at the trigger engine's own minimum (post >= 1
+        // with pre >= 1: TWO samples). The old 256-sample floor was the
+        // 2 ms wall itself: at 10 kS/s it pinned every rung from 1 µs to
+        // 2 ms/div onto the SAME 256-sample window (2.56 ms/div on the
+        // axis — the selector looked dead below 2 ms). Now 2 ms/div = 200
+        // samples, 1 ms = 100, ... 20 µs = 2 — the axis follows the knob
+        // down to the samples' own span, and BELOW that (the request
+        // would be < 2 samples) the window honestly stays 2 samples while
+        // the knob readout names it "sample-limited". The drawn polyline
+        // IS the linear interpolation between the real samples — the
+        // honest display at sub-sample-per-division (no invented shape).
+        private const long MinWindowSamples = 2;
         private const int GraticuleHalfDivisions = 4; // 8-division grid
 
         private static readonly string[] MetricNames =
@@ -933,7 +946,19 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateTimebaseReadout()
         {
             if (SdivReadout == null) return;   // during InitializeComponent
-            SdivReadout.Text = KnobFormat.Engineering(TimebaseSeconds, "s") + "/div";
+            string text = KnobFormat.Engineering(TimebaseSeconds, "s") + "/div";
+            // R280: the sample-faithful window's honest label — when the
+            // knob asks for fewer than the engine's 2-sample minimum, the
+            // window stays 2 samples and the AXIS shows their own span;
+            // the readout names the limit instead of lying about the div.
+            if (_activeSampleRate > 0
+                && 10.0 * TimebaseSeconds * _activeSampleRate < (double)MinWindowSamples)
+            {
+                text += "  (sample-limited: " + MinWindowSamples.ToString(
+                    CultureInfo.InvariantCulture) + " pts at "
+                    + KnobFormat.Engineering(1.0 / _activeSampleRate, "s") + ")";
+            }
+            SdivReadout.Text = text;
         }
 
         private void UpdateVerticalReadouts()
@@ -2132,6 +2157,9 @@ namespace Enf.OcsFFT.App.Views
             // carries the rate and the regime (rolling = the coupled,
             // channel-processed acquired stream).
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "rolling", AdcResolutionBits());
+            // R280: publish the run's live board — the FFT analyzer's
+            // hardware-parity panel rides THIS session (never its own).
+            ScopeTapHub.SetLiveBoard(_runDevice as Enf.OcsFFT.Transport.EnfDevice);
             // R251p: the per-channel pull meters start with the run — the
             // first census line's deltas are the run's own, not the
             // previous run's tail.
@@ -2430,6 +2458,9 @@ namespace Enf.OcsFFT.App.Views
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits());
+            // R280: same publication for the triggered regime — the parity
+            // panel follows whatever session is live.
+            ScopeTapHub.SetLiveBoard(_runDevice as Enf.OcsFFT.Transport.EnfDevice);
             _censusCaptureBase = 0;   // R255-a: the trigger census re-baselines with the run
             _censusDropBase = -1;     // R255-a: the drop meter re-baselines too (the census now runs in trigger mode)
             // R256: the census instruments start with the run — before, the
@@ -4177,6 +4208,9 @@ namespace Enf.OcsFFT.App.Views
             // but the rings KEEP the last block (analyzable after Stop —
             // the next RunStarted clears them).
             ScopeTapHub.RunStopped();
+            // R280: the board handle dies with the run — the parity panel
+            // must never talk to a board the scope is tearing down.
+            ScopeTapHub.SetLiveBoard(null);
 
             long stagingDropped = DetachPump();   // R251m: the pump stops before the border closes
             if (_runDevice == null) return "";
@@ -4246,6 +4280,7 @@ namespace Enf.OcsFFT.App.Views
             // Logged every run (the bench habit); folded into the hint
             // only when the wire itself lost something.
             int enfWireGaps = 0, enfGarbage = 0;
+            int enfOverflowEvents = 0;
             long enfUnaccounted = 0;
             Enf.OcsFFT.Transport.EnfDevice enfBoard =
                 device as Enf.OcsFFT.Transport.EnfDevice;
@@ -4253,6 +4288,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 enfWireGaps = enfBoard.DseqGaps;
                 enfGarbage = enfBoard.GarbageDatagrams;
+                // R280: the board's own overflow EVENTS (once silently
+                // counted as garbage — the audit's silent-drop, fixed).
+                enfOverflowEvents = enfBoard.OverflowEvents;
                 // R251p (the wire guard — the honest finals cross-check):
                 // the dseq counter can only see losses of FRAMED datagrams
                 // that carried sequential numbers. The board's own finals
@@ -4277,7 +4315,8 @@ namespace Enf.OcsFFT.App.Views
                     + " (finals " + (enfBoard.LastFinals.Valid ? "valid" : "not reported")
                     + "); wire: " + enfWireGaps.ToString(CultureInfo.InvariantCulture)
                     + " dseq gap(s), " + enfGarbage.ToString(CultureInfo.InvariantCulture)
-                    + " garbage datagram(s), "
+                    + " garbage datagram(s), " + enfOverflowEvents.ToString(CultureInfo.InvariantCulture)
+                    + " overflow event(s), "
                     + enfUnaccounted.ToString(CultureInfo.InvariantCulture)
                     + " sample(s) unaccounted, "
                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)

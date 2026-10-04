@@ -44,6 +44,10 @@ extern "C" {
 #define ENF_CMD_STOP         0x12
 #define ENF_CMD_SET_TRIGGER  0x13
 #define ENF_CMD_SET_NET      0x15
+/* R280: the on-board FFT channel (his FFTA library). Legal while
+ * STREAMING - the analyzer's live config changes must reach the board
+ * without Stop/Run (his order: the same config, both sides). */
+#define ENF_CMD_SET_FFT_CONFIG 0x16
 
 /* status codes */
 #define ENF_ST_OK            0x00
@@ -65,6 +69,10 @@ extern "C" {
 #define ENF_EV_TRIGGER       0x02
 #define ENF_EV_RECORD_COMPLETE 0x03
 #define ENF_EV_THERMAL       0x04
+/* R280: the FFT results event - payload = ENF_FftResultsPacket (47 B,
+ * little-endian, the layout enf_fft.c owns). Rides the session dseq
+ * like STATS (a session product, not a control answer). */
+#define ENF_EV_FFT_RESULTS   0x05
 
 /* transfer modes */
 #define ENF_TM_RAW           0
@@ -110,6 +118,14 @@ extern "C" {
  * older than R278 skips it (the unknown-tag law) - both directions stay
  * wire-compatible, and the ECHO's presence is the version tell. */
 #define ENF_TAG_SAMPLE_TIME 0x23
+/* R280: the FFT config TLVs (SET_FFT_CONFIG; same TLV law as the
+ * acquisition config - unknown tags are SKIPPED by the apply, so an
+ * older flash ignores what it does not know and echoes the rest). */
+#define ENF_TAG_FFT_ENABLE    0x24   /* u8:  0 off, 1 on */
+#define ENF_TAG_FFT_WINDOW    0x25   /* u8:  FFTA_WindowType 0..6 */
+#define ENF_TAG_FFT_SIZE      0x26   /* u16: pow2 256..65536 */
+#define ENF_TAG_FFT_REMOVE_DC 0x27   /* u8:  0/1 */
+#define ENF_TAG_FFT_CHANNEL   0x28   /* u8:  0..2 (mask bit index) */
 #define ENF_TAG_STAT_PRODUCED 0x30
 #define ENF_TAG_STAT_SENT    0x31
 #define ENF_TAG_STAT_DROPPED 0x32
@@ -124,6 +140,10 @@ extern "C" {
 #define ENF_STATS_PERIOD_US  100000u     /* STATS chunk cadence */
 
 /* ---- the port: ENF passes handles; the library stays portable ---------- */
+
+/* forward declaration: ENF_Port's fft_poll hook (R280) receives the
+ * device before its full definition below */
+typedef struct enf_device ENF_Device;
 
 typedef struct ENF_Port {
     void *ctx;
@@ -168,6 +188,13 @@ typedef struct ENF_Port {
     void     (*engine_stop)(void *ctx);
     uint32_t (*engine_status)(void *ctx, uint32_t read_pos, uint32_t *lost);
     int16_t  (*engine_sample)(uint8_t ch, uint32_t n, uint8_t resolution);
+    /* R280: the on-board FFT engine's poll hook — OPTIONAL (NULL = no
+     * hardware FFT; the config command still answers, the analyzer's
+     * checkbox reports the honest state). The STM32 port wires it to
+     * ENF_FftEngineTick (enf_fft_engine.c, the FFTA glue); ENF_Poll calls
+     * it inside the streaming block. The engine reads dev->fft + the
+     * device's own sample_fn — no extra port surface. */
+    void     (*fft_poll)(void *ctx, ENF_Device *dev);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */
@@ -191,6 +218,42 @@ typedef struct {
                                * P1 default, so old hosts and old flashes
                                * agree bit-for-bit at the default */
 } ENF_Config;
+
+/* ---- R280: the on-board FFT (his FFTA library) --------------------------
+ * The host's FFT config travels to the board (SET_FFT_CONFIG), the board
+ * computes the SAME analysis on the SAME stream through FFTA (his measured
+ * ~1 us at N=4096 with the DTCM+cache placement - the C# double engine's
+ * own fast path ends at 4096, the board keeps going), and the metrics come
+ * back as the ENF_EV_FFT_RESULTS event for the parity panel. OPT-IN only
+ * (his rule: the software's checkbox decides) and never persisted. */
+typedef struct {
+    uint8_t  enable;      /* 0 off, 1 on */
+    uint8_t  window;      /* FFTA_WindowType: 0 RECT, 1 HANN, 2 HAMMING,
+                           * 3 BLACKMAN(3-term), 4 FLATTOP, 5 KAISER,
+                           * 6 GAUSSIAN - the C# BlackmanHarris(4-term) has
+                           * NO FFTA counterpart; the app refuses it before
+                           * the wire (the documented divergence) */
+    uint16_t size;        /* pow2, 256..65536 */
+    uint8_t  remove_dc;   /* 0/1 */
+    uint8_t  channel;     /* 0..2 - the acquisition mask's bit index */
+} ENF_FftConfig;
+
+typedef struct {
+    uint32_t seq;         /* analysis counter (device-side) */
+    float    f0_hz;       /* fundamental frequency */
+    float    amp_v;       /* fundamental amplitude, volts peak (FFTA PEAK) */
+    float    rms_v;       /* full-signal RMS, volts */
+    float    snr_db;
+    float    thd_pct;
+    float    sinad_db;
+    float    enob;
+    float    sfdr_db;
+    float    floor_db;    /* FFTA's own (mean-based) floor estimate */
+    uint16_t peak_bin;
+    uint8_t  window;      /* the config echo (which window computed) */
+    uint8_t  size_log2;
+    uint8_t  flags;       /* bit0 = remove-dc applied */
+} ENF_FftResults;
 
 /* ---- device state (single instance; static allocation, no malloc) ------ */
 
@@ -225,7 +288,7 @@ typedef struct {
     uint16_t bad_ver, bad_len, bad_crc;
 } ENF_CTLParser;
 
-typedef struct {
+typedef struct enf_device {
     /* the port (handles in, calls out) */
     const ENF_Port *port;
 
@@ -235,6 +298,11 @@ typedef struct {
     /* effective config (sticky until re-set) */
     ENF_Config cfg;
     uint8_t    has_config;
+
+    /* R280: the on-board FFT config (SET_FFT_CONFIG; sticky like cfg) and
+     * the analysis counter the results events carry */
+    ENF_FftConfig fft;
+    uint32_t      fft_seq;
 
     /* session */
     uint8_t    streaming;
@@ -283,6 +351,27 @@ typedef struct {
 } ENF_Device;
 
 /* ---- public API -------------------------------------------------------- */
+
+/* ---- R280: the on-board FFT channel (enf_fft.c) ------------------------ */
+/* Apply the SET_FFT_CONFIG TLV payload (unknown tags skipped - the
+ * forward-compatible law). Returns ENF_ST_OK or ENF_ST_PARAM/BAD_LEN. */
+uint8_t ENF_FftConfigApply(ENF_FftConfig *cfg, const uint8_t *payload,
+                           uint16_t len);
+/* The canonical echo TLV span (no checksum prefix). Returns its length. */
+uint16_t ENF_FftConfigEcho(const ENF_FftConfig *cfg, uint8_t *out,
+                           uint16_t cap);
+/* CRC-16 over the echo span (the config-echo parity law). */
+uint16_t ENF_FftConfigChecksum(const ENF_FftConfig *cfg);
+/* Pack the results into the 47-byte ENF_EV_FFT_RESULTS payload. */
+int ENF_FftResultsPacket(const ENF_FftResults *r, uint8_t *out, uint16_t cap);
+/* The compute engine: reads the LAST cfg.size grid samples of cfg.channel
+ * through dev->sample_fn (the same hook the packer pulls - random access by
+ * absolute grid index, no extra ring), converts them to volts (the border
+ * law: (raw+32768)/65535*VREF), runs FFTA, and emits the results event.
+ * Call from the port's poll. Returns 1 when an analysis was emitted. */
+int ENF_FftEngineTick(ENF_Device *dev);
+/* The emitter (enf_stream.c): the results event datagram on the wire. */
+int ENF_EmitFftResults(ENF_Device *dev, const ENF_FftResults *r);
 
 /* Wire the device to its port. fw_version e.g. "enf-hw 0.1.0-p0". */
 void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version);

@@ -504,6 +504,7 @@
             </StackPanel>
         </GroupBox>
 
+
         <!-- ======================= Measurements + edit diff =======================
              BOUNDED height (R23c): the panel scrolls instead of growing, so the
              charts can never be squeezed out of the window (the R23 layout bug:
@@ -551,6 +552,38 @@
                                Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
             </ScrollViewer>
+        </GroupBox>
+        <!-- ======================= R280: the hardware-FFT parity panel =======================
+             UNDER the measurements panel (his own placement). The board's FFT
+             engine (the FFTA port, firmware/enf/enf_fft_engine.c) runs the
+             SAME config this analyzer runs — window, block, DC law, channel —
+             and streams its own results back on the 0xFC event; the panel
+             shows them beside the software's. OPT-IN (the checkbox), never
+             persisted, and every refusal is honest and named:
+               * no board session → "the scope is not running an ENF board";
+               * Blackman-Harris → no hardware counterpart (named, not faked);
+               * Kaiser/Gaussian → only at FFTA's own default parameters
+                 (beta 8.6 / sigma 0.4 — the wire carries the window TYPE,
+                 not the parameters);
+               * block > 16384 → the engine's arena tops out there;
+               * an old flash → ST_BAD_CMD, reported, the software analyzer
+                 keeps running untouched. -->
+        <GroupBox Header="HARDWARE FFT PARITY (R280) — the board's own engine, the same config"
+                  Margin="0,10,0,0">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <CheckBox x:Name="HwParityCheck" Content="Run the board's FFT engine in parallel"
+                              VerticalAlignment="Center" Checked="OnHwParityToggle" Unchecked="OnHwParityToggle"
+                              ToolTip="Opt-in, per-window, never persisted: send this analyzer's FFT config to the board's own engine and show its results beside the software's. The wire command is legal while streaming (the live-change law)." />
+                    <TextBlock x:Name="HwParityStatus" Text="off" Margin="10,0,0,0" VerticalAlignment="Center"
+                               FontSize="11" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Border Background="#1FFFFFFF" BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,4,0,0">
+                    <TextBlock x:Name="HwParityText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
+                               Text="off — no hardware results" />
+                </Border>
+            </StackPanel>
         </GroupBox>
 
                     </StackPanel>

@@ -15,7 +15,7 @@ CC="${CC:-gcc}"
 echo "== building with $CC =="
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
-    ../enf_ctl.c ../enf_device.c \
+    ../enf_ctl.c ../enf_device.c ../enf_fft.c \
     test_host.c -o build/test_host
 
 echo "== running =="
@@ -24,10 +24,48 @@ echo "== running =="
 # The adapter itself: type-checked + behaviour-tested on the host against
 # the fake HAL/lwIP headers in stubs/ (the R243a lesson — gnetif was an
 # undeclared Cube global that only ENF's ARM build caught).
+# R280: the hardware-FFT parity battery — the REAL FFTA library
+# (libs/FFT_lib, the same sources his board compiles) against the C#
+# engine's pinned numbers (the golden tones the software self-test uses).
+# The portable reference backend runs on the host; on the board the CMSIS
+# fast backend answers the same math (his ~1 us DTCM benchmark).
+echo "== building the FFTA parity tests =="
+FFTA_SRC="../../../libs/FFT_lib/src"
+"$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. -I../../../libs/FFT_lib/include \
+    $FFTA_SRC/fft_analyzer.c \
+    ../../../libs/FFT_lib/src/ffta_fft_ref_f32.c \
+    ../../../libs/FFT_lib/src/ffta_window.c \
+    ../../../libs/FFT_lib/src/ffta_metrics.c \
+    ../../../libs/FFT_lib/src/ffta_peak.c \
+    ../../../libs/FFT_lib/src/ffta_interpolation.c \
+    ../../../libs/FFT_lib/src/ffta_harmonic.c \
+    ../../../libs/FFT_lib/src/ffta_noise.c \
+    ../../../libs/FFT_lib/src/ffta_preprocess.c \
+    ../../../libs/FFT_lib/src/ffta_spectrum.c \
+    ../../../libs/FFT_lib/src/ffta_math.c \
+    ../../../libs/FFT_lib/src/ffta_memory.c \
+    $FFTA_SRC/ffta_profiler.c $FFTA_SRC/ffta_config.c $FFTA_SRC/ffta_ifft.c \
+    $FFTA_SRC/ffta_mask.c \
+    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
+    ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
+    test_ffta_parity.c -o build/test_ffta_parity -lm
+
+echo "== running =="
+./build/test_ffta_parity
+
 echo "== building the port stub tests =="
+# R280: the port now carries the fft_poll hook -> the engine + FFTA link in
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. -I.. -Istubs \
-    ../enf_stm32_port.c stubs/stub_impl.c stubs/test_port_stub.c \
-    -o build/test_port_stub
+    -I../../../libs/FFT_lib/include \
+    ../enf_stm32_port.c ../enf_fft.c ../enf_fft_engine.c \
+    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
+    $FFTA_SRC/fft_analyzer.c $FFTA_SRC/ffta_fft_ref_f32.c $FFTA_SRC/ffta_window.c \
+    $FFTA_SRC/ffta_metrics.c $FFTA_SRC/ffta_peak.c $FFTA_SRC/ffta_interpolation.c \
+    $FFTA_SRC/ffta_harmonic.c $FFTA_SRC/ffta_noise.c $FFTA_SRC/ffta_preprocess.c \
+    $FFTA_SRC/ffta_spectrum.c $FFTA_SRC/ffta_math.c $FFTA_SRC/ffta_memory.c \
+    $FFTA_SRC/ffta_profiler.c $FFTA_SRC/ffta_config.c $FFTA_SRC/ffta_ifft.c \
+    $FFTA_SRC/ffta_mask.c stubs/stub_impl.c stubs/test_port_stub.c \
+    -o build/test_port_stub -lm
 
 echo "== running =="
 ./build/test_port_stub
