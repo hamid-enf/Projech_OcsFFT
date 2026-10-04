@@ -4129,6 +4129,127 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < N1; i++) nyquist[i] = (i % 2 == 0) ? 1.0 : -1.0;
             SpectrumResult rn = SpectrumAnalyzer.Analyze(nyquist, Fs1, WindowKind.Rect, 8);
             SelfTest.Check(Math.Abs(rn.Amplitudes[N1 / 2] - 1.0) < 1e-9, "Nyquist bin amplitude exact (not doubled)");
+
+            // --------------------------------------------------------------
+            // R282h (his parametric-knob verdict — «این ضریب بتا و آلفاس
+            // نمیدونم اینا واقعا تاثیر ایجاد میکنن … برام با سند اثبات کن»):
+            // THE PROOF BATTERY. Every knob that felt inert gets its own
+            // number here. Python-mirrored first (mirror_r282h §A): β 5→14
+            // drops the +30-bin skirt 53 dB with the calibrated peak
+            // EQUAL; σ 0.3→0.8 moves the skirt 18 dB with the peak equal;
+            // the EMA's memory numbers are exact (0.75 / 0.075); remove-DC
+            // and detrend each collapse their bin by >100 dB. All rows are
+            // RELATIVE laws (drops/equality), so the window conventions
+            // cannot drift them.
+            // --------------------------------------------------------------
+            {
+                const int Np = 1024;
+                const double Fsp = 1000.0;
+                double binP = Fsp / Np;
+                int kP = 50;   // the on-bin tone's bin
+                var toneP = new double[Np];
+                for (int i = 0; i < Np; i++)
+                {
+                    toneP[i] = 0.7 * Math.Sin(2.0 * Math.PI * kP * binP * i / Fsp);
+                }
+                var wp5 = new WindowParams { KaiserBeta = 5.0, GaussianSigma = 0.5 };
+                var wp14 = new WindowParams { KaiserBeta = 14.0, GaussianSigma = 0.5 };
+                SpectrumResult r5 = SpectrumAnalyzer.Analyze(toneP, Fsp, WindowKind.Kaiser, 8,
+                    wp5, InterpolationMethod.None, true, false, false);
+                SpectrumResult r14 = SpectrumAnalyzer.Analyze(toneP, Fsp, WindowKind.Kaiser, 8,
+                    wp14, InterpolationMethod.None, true, false, false);
+                SelfTest.Check(Math.Abs(r5.Amplitudes[kP] - 0.7) < 2e-3
+                    && Math.Abs(r14.Amplitudes[kP] - 0.7) < 2e-3,
+                    "R282h the beta proof: the calibrated peak NEVER moves with beta (5 vs 14, both 0.700)",
+                    "peak5=" + r5.Amplitudes[kP].ToString("F4", CultureInfo.InvariantCulture)
+                    + " peak14=" + r14.Amplitudes[kP].ToString("F4", CultureInfo.InvariantCulture));
+                double skirt5 = 20.0 * Math.Log10(r5.Amplitudes[kP + 30] / r5.Amplitudes[kP]);
+                double skirt14 = 20.0 * Math.Log10(r14.Amplitudes[kP + 30] / r14.Amplitudes[kP]);
+                SelfTest.Check(skirt14 < skirt5 - 12.0,
+                    "R282h the beta proof: beta 5 -> 14 drops the +30-bin leakage skirt > 12 dB (python: 53 dB)",
+                    "skirt5=" + skirt5.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB skirt14=" + skirt14.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+
+                var wpS3 = new WindowParams { KaiserBeta = 8.6, GaussianSigma = 0.3 };
+                var wpS8 = new WindowParams { KaiserBeta = 8.6, GaussianSigma = 0.8 };
+                SpectrumResult rs3 = SpectrumAnalyzer.Analyze(toneP, Fsp, WindowKind.Gaussian, 8,
+                    wpS3, InterpolationMethod.None, true, false, false);
+                SpectrumResult rs8 = SpectrumAnalyzer.Analyze(toneP, Fsp, WindowKind.Gaussian, 8,
+                    wpS8, InterpolationMethod.None, true, false, false);
+                double skirtS3 = 20.0 * Math.Log10(rs3.Amplitudes[kP + 30] / rs3.Amplitudes[kP]);
+                double skirtS8 = 20.0 * Math.Log10(rs8.Amplitudes[kP + 30] / rs8.Amplitudes[kP]);
+                SelfTest.Check(Math.Abs(rs3.Amplitudes[kP] - 0.7) < 2e-3
+                    && Math.Abs(rs8.Amplitudes[kP] - 0.7) < 2e-3
+                    && Math.Abs(skirtS3 - skirtS8) > 6.0,
+                    "R282h the sigma proof: sigma 0.3 vs 0.8 moves the skirt > 6 dB (python: 18 dB), peak equal",
+                    "skirt03=" + skirtS3.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB skirt08=" + skirtS8.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+
+                // THE ALPHA PROOF + its bug's own regression: the EMA keeps
+                // its memory (the analyzer used to rebuild it every frame —
+                // no memory at all, alpha did NOTHING) and alpha turns LIVE.
+                var ema = new SpectrumAverager(
+                    new AveragingConfig { Method = AveragingMethod.Exponential, Alpha = 0.25 }, 1);
+                var feed = new double[1];
+                var held = new double[1];
+                feed[0] = 1.0;
+                ema.Process(feed, held);   // seed: held = 1.0
+                feed[0] = 0.0;
+                ema.Process(feed, held);   // a=0.25: 0.25*0 + 0.75*1 = 0.75
+                SelfTest.Check(Math.Abs(held[0] - 0.75) < 1e-12,
+                    "R282h the alpha proof: the EMA KEEPS ITS MEMORY (seed 1.0, feed 0.0, a=0.25 -> 0.75)",
+                    "held=" + held[0].ToString("F4", CultureInfo.InvariantCulture));
+                ema.Alpha = 0.9;           // R282h: the LIVE turn
+                ema.Process(feed, held);   // 0.9*0 + 0.1*0.75 = 0.075
+                SelfTest.Check(Math.Abs(held[0] - 0.075) < 1e-12,
+                    "R282h the alpha proof: alpha turns LIVE mid-run (a -> 0.9, feed 0.0 -> 0.075)",
+                    "held=" + held[0].ToString("F4", CultureInfo.InvariantCulture));
+
+                // the preprocess proofs: remove-DC and detrend each collapse
+                // their own bin by > 100 dB (python: 119 / 240 dB)
+                var dcTone = new double[Np];
+                for (int i = 0; i < Np; i++)
+                {
+                    dcTone[i] = 0.3 + 0.5 * Math.Sin(2.0 * Math.PI * kP * binP * i / Fsp);
+                }
+                SpectrumResult dcOff = SpectrumAnalyzer.Analyze(dcTone, Fsp, WindowKind.Kaiser, 8,
+                    wp5, InterpolationMethod.None, true, false, false);
+                SpectrumResult dcOn = SpectrumAnalyzer.Analyze(dcTone, Fsp, WindowKind.Kaiser, 8,
+                    wp5, InterpolationMethod.None, true, true, false);
+                SelfTest.Check(dcOff.Amplitudes[0] > 0.1 && dcOn.Amplitudes[0] < dcOff.Amplitudes[0] / 100.0,
+                    "R282h the remove-DC proof: the DC bin collapses > 40 dB with the tick (python: 119 dB)",
+                    "off=" + dcOff.Amplitudes[0].ToString("F4", CultureInfo.InvariantCulture)
+                    + " on=" + dcOn.Amplitudes[0].ToString("E2", CultureInfo.InvariantCulture));
+                var ramp = new double[Np];
+                for (int i = 0; i < Np; i++) ramp[i] = (double)i / (Np - 1);
+                SpectrumResult trOff = SpectrumAnalyzer.Analyze(ramp, Fsp, WindowKind.Kaiser, 8,
+                    wp5, InterpolationMethod.None, true, false, false);
+                SpectrumResult trOn = SpectrumAnalyzer.Analyze(ramp, Fsp, WindowKind.Kaiser, 8,
+                    wp5, InterpolationMethod.None, true, false, true);
+                SelfTest.Check(trOff.Amplitudes[0] > 0.1 && trOn.Amplitudes[0] < trOff.Amplitudes[0] / 100.0,
+                    "R282h the detrend proof: the trend's DC smear collapses > 40 dB with the tick (python: 240 dB)",
+                    "off=" + trOff.Amplitudes[0].ToString("F4", CultureInfo.InvariantCulture)
+                    + " on=" + trOn.Amplitudes[0].ToString("E2", CultureInfo.InvariantCulture));
+
+                // THE STFT LIVE TICK: the streamer's remove-DC turns
+                // mid-stream — the very next frame obeys (his «احساس میکنم
+                // تغییرش معکوس اعمال میشه» verdict needed the tick LIVE).
+                var streamer = new StftStreamer(256, 128, WindowKind.BlackmanHarris, Fsp, null, false);
+                var chunk = new double[256];
+                for (int i = 0; i < 256; i++)
+                {
+                    chunk[i] = 0.3 + 0.5 * Math.Sin(2.0 * Math.PI * 50 * i / Fsp);
+                }
+                System.Collections.Generic.List<double[]> rowsA = streamer.Feed(chunk, 0, chunk.Length);
+                streamer.RemoveDcPerFrame = true;   // R282h: the LIVE turn
+                System.Collections.Generic.List<double[]> rowsB = streamer.Feed(chunk, 0, chunk.Length);
+                double bin0Off = rowsA[rowsA.Count - 1][0];
+                double bin0On = rowsB[rowsB.Count - 1][0];
+                SelfTest.Check(bin0Off > -20.0 && bin0On < bin0Off - 40.0,
+                    "R282h the STFT live tick: remove-DC turned MID-STREAM drops the next frame's DC bin > 40 dB",
+                    "off=" + bin0Off.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB on=" + bin0On.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+            }
         }
     }
 

@@ -1148,7 +1148,6 @@
                             </StackPanel>
                         </ScrollViewer>
                         <ScrollViewer x:Name="MeasureTab" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Auto"
                                       Margin="6,0,6,6" Visibility="Collapsed">
                             <StackPanel>
                 <Grid x:Name="MeasurementGrid" Margin="0,6,0,0" />
@@ -1156,6 +1155,18 @@
                 <!-- Stage 4.6: DeepMeasure — per-cycle statistics over the
                      whole data (rolling buffer since Run / last triggered
                      window / full opened capture). -->
+                <!-- R282h (his scroll verdict — «این اسکرول رو من فقط برای
+                     همون مباحث پایینش میخواستم نه ما چیزای بالاش نباید
+                     اسکرول بخوره … چنل یک و چنل دو خیلی از هم فاصله گرفته»):
+                     the R282g tab-wide horizontal scroll is GONE — it gave
+                     the star columns an unbounded width and stretched CH1
+                     and CH2 apart. The scroll now lives ONLY on the
+                     DeepMeasure block at the bottom (its 8-column table is
+                     the one wide thing); the measurement table above keeps
+                     the panel's own width, and the wrapping texts stay
+                     outside so they still wrap. -->
+                <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                     <TextBlock Text="DeepMeasure:" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <ComboBox x:Name="DeepChannelCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0">
@@ -1163,10 +1174,6 @@
                     </ComboBox>
                     <Button Content="Analyze" MinWidth="80" Margin="8,0,0,0" Click="OnDeepMeasure" />
                 </StackPanel>
-                <!-- Own row: a wrapping TextBlock inside a horizontal StackPanel
-                     gets infinite measure width and overflows the window. -->
-                <TextBlock x:Name="DeepMeasureSummary" Margin="0,4,0,0"
-                           FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
                 <ListView x:Name="DeepMeasureList" MaxHeight="140" Margin="0,6,0,0"
                           FontFamily="Consolas" FontSize="11"
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -1183,6 +1190,12 @@
                         </GridView>
                     </ListView.View>
                 </ListView>
+                </ScrollViewer>
+                <!-- R282h: the wrapping summary lives UNDER the scrolled
+                     block — inside the horizontal viewer it would measure
+                     at infinite width and never wrap. -->
+                <TextBlock x:Name="DeepMeasureSummary" Margin="0,4,0,0"
+                           FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
 
                 <TextBlock Text="Rolling: measured on the live stream since Run. Triggered/file: measured on the shown window. Frequency/duty use the running mid-level; the first cycle carries a small startup error. No smoothing, no invented points."
                            TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"

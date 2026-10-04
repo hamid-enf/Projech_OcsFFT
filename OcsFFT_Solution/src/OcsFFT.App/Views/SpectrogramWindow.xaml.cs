@@ -162,7 +162,6 @@ namespace Enf.OcsFFT.App.Views
             // R81: zoom-linked axes — when the heatmap's view changes, the
             // slice's frequency axis follows it.
             SpectrogramChart.ViewChanged += OnHeatmapViewChanged;
-            SliceZoomBar.Target = SliceChart;
             BuildColormapChips();
             for (int ch = 0; ch < Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount; ch++)
             {
@@ -270,7 +269,18 @@ namespace Enf.OcsFFT.App.Views
             }
 
             SpectrogramChart.SetData(z, 0.0, r.HopSeconds, 0.0, r.BinWidthHz);
-            double ceiling = Math.Ceiling(r.MaxDb);
+            // R282h: the manual ceiling (empty box = the honest auto: the
+            // loudest bin). His faint-line-at-zero mystery was the AUTO
+            // ceiling's: with DC present and remove-DC off, the DC bin owns
+            // MaxDb and the palette stretches over it (everything else
+            // dims); with remove-DC on, the ceiling rides the signal and
+            // the low-frequency residue near 0 becomes visible. The box
+            // pins the palette so both states read at their own scale.
+            double ceiling;
+            if (!TryParseCeilingBox(out ceiling))
+            {
+                ceiling = Math.Ceiling(r.MaxDb);
+            }
             ApplyColorRange(floor, Math.Max(ceiling, floor + 20.0));
             // R261: a fresh analysis is a fresh VIEW (auto axes) — but the
             // user's freq band, if any, rides it (clamped to the new fs/2).
@@ -304,6 +314,61 @@ namespace Enf.OcsFFT.App.Views
             }
             UpdateMarkerReadout();
             UpdateSlice();
+        }
+
+        /// <summary>R282h: the manual ceiling parser (empty or unparsable
+        /// = auto — never a crash on a half-typed number).</summary>
+        private bool TryParseCeilingBox(out double ceiling)
+        {
+            ceiling = 0.0;
+            if (CeilingBox == null) return false;
+            string text = (CeilingBox.Text ?? "").Trim();
+            if (text.Length == 0) return false;
+            double value;
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                && !double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value))
+            {
+                return false;
+            }
+            ceiling = value;
+            return true;
+        }
+
+        /// <summary>R282h (his live verdict — the color knobs were frozen
+        /// for the whole run): floor and ceiling re-apply the MOMENT the
+        /// number parses, live or not.</summary>
+        private void OnColorRangeChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (FloorBox == null || SpectrogramChart == null) return;   // during InitializeComponent
+            double floor;
+            if (!double.TryParse(FloorBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out floor)
+                && !double.TryParse(FloorBox.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out floor))
+            {
+                return;   // a half-typed number waits honestly
+            }
+            double ceiling;
+            if (!TryParseCeilingBox(out ceiling))
+            {
+                ceiling = Math.Max(_liveCeilingDb, floor + 20.0);   // auto: keep the run's ceiling
+            }
+            if (ceiling < floor + 20.0) ceiling = floor + 20.0;
+            _liveFloorDb = floor;
+            _liveCeilingDb = ceiling;
+            ApplyColorRange(floor, ceiling);
+        }
+
+        /// <summary>R282h (his remove-DC verdict): the tick turns LIVE —
+        /// the running waterfall's very next frame already obeys it. (The
+        /// static Analyze path re-reads the tick on every click anyway.)
+        /// </summary>
+        private void OnRemoveDcChanged(object sender, RoutedEventArgs e)
+        {
+            if (RemoveDcCheck == null) return;   // during InitializeComponent
+            bool removeDc = RemoveDcCheck.IsChecked == true;
+            if (_liveStreamer != null)
+            {
+                _liveStreamer.RemoveDcPerFrame = removeDc;
+            }
         }
 
         // ==================================================================
@@ -388,7 +453,9 @@ namespace Enf.OcsFFT.App.Views
             WindowCombo.IsEnabled = false;
             SizeCombo.IsEnabled = false;
             HopCombo.IsEnabled = false;
-            FloorBox.IsEnabled = false;
+            // R282h: FloorBox stays ENABLED (his live verdict — the color
+            // knobs were frozen for the whole run); the TextChanged handler
+            // re-applies the range the moment the number parses.
             LiveButton.Content = "Stop live";
 
             _liveTimer = new System.Windows.Threading.DispatcherTimer
@@ -479,7 +546,19 @@ namespace Enf.OcsFFT.App.Views
         {
             // R258: the ceiling only RISES (+6 dB over the loudest frame so
             // far) — monotone, so the palette never flickers frame to frame.
-            if (frameMax != double.NegativeInfinity && frameMax + 6.0 > _liveCeilingDb)
+            // R282h: a MANUAL ceiling (the box) pins the palette — the auto
+            // rise is suspended while the number holds (his DC-dims-the-
+            // waterfall mystery: the auto ceiling rides the DC bin).
+            double manualCeiling;
+            if (TryParseCeilingBox(out manualCeiling))
+            {
+                if (Math.Abs(_liveCeilingDb - manualCeiling) > 0.01)
+                {
+                    _liveCeilingDb = manualCeiling;
+                    ApplyColorRange(_liveFloorDb, _liveCeilingDb);
+                }
+            }
+            else if (frameMax != double.NegativeInfinity && frameMax + 6.0 > _liveCeilingDb)
             {
                 _liveCeilingDb = Math.Ceiling(frameMax + 6.0);
                 ApplyColorRange(_liveFloorDb, _liveCeilingDb);

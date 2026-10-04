@@ -51,7 +51,7 @@ namespace Enf.OcsFFT.Core.Fft
     public sealed class SpectrumAverager
     {
         private readonly double[] _state;
-        private readonly AveragingConfig _config;
+        private AveragingConfig _config;   // R282h: no longer readonly — Alpha turns LIVE
         private int _count;
 
         /// <summary>Create the averager for buffers of the given length.</summary>
@@ -72,6 +72,27 @@ namespace Enf.OcsFFT.Core.Fft
         public int Count
         {
             get { return _count; }
+        }
+
+        /// <summary>R282h (his verdict — «این ضریب بتا و آلفاس … به نظر که
+        /// ایجاد میکنن» / α felt inert): the exponential average's alpha,
+        /// LIVE — settable between frames WITHOUT losing the accumulated
+        /// memory. The analyzer used to rebuild the averager every frame
+        /// (a fresh EMA each time = no memory at all = alpha did nothing);
+        /// now the knob turns the recurrence itself.</summary>
+        public double Alpha
+        {
+            get { return _config.Alpha; }
+            set
+            {
+                if (_config.Method != AveragingMethod.Exponential) return;
+                if (value <= 0 || value > 1)
+                {
+                    throw new ArgumentOutOfRangeException("value",
+                        "Alpha must be in (0, 1].");
+                }
+                _config.Alpha = value;
+            }
         }
 
         /// <summary>Reset the state (the next Process re-seeds).</summary>

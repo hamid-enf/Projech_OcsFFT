@@ -116,6 +116,12 @@ namespace Enf.OcsFFT.App.Views
         // re-pin while it holds. Fit/Full (or the toolbar's fit) resume.
         private bool _spectrumSpanFit;
         private bool _spectrumSpanManual;
+        // R282h (his nav verdict — «بالا پایین تنظیم نیست»): the dB axis's
+        // own hold. The X axis had its manual law since R259; the Y axis
+        // was re-pinned by EVERY live frame (SetYRange on each render), so
+        // the toolbar's ▲▼ and the ± buttons' Y half snapped back within
+        // one frame. Same law as X: a user view takes it, fit hands it back.
+        private bool _spectrumYManual;
         // R260 (the «two different modes» bug): the fit edge's hysteresis
         // latch — its Hz and the bin count it was computed on.
         private double _spanFitLatchedHz;
@@ -176,10 +182,14 @@ namespace Enf.OcsFFT.App.Views
                 _rmsPowerHoldDb = new double[bins];
                 live = false;
             }
+            // R282h (his verdict — α felt inert, and it WAS): the old path
+            // REBUILT the averager every frame — a fresh EMA with no memory,
+            // so the held trace was just the current frame and the α box
+            // changed nothing. The averager now persists (the EMA keeps its
+            // state) and α turns the recurrence LIVE, mid-run.
             if (method == AveragingMethod.Exponential && alpha > 0)
             {
-                averager = new SpectrumAverager(
-                    new AveragingConfig { Method = method, Alpha = alpha }, bins);
+                averager.Alpha = alpha;
             }
             var power = new double[bins];
             var averaged = new double[bins];
@@ -307,6 +317,7 @@ namespace Enf.OcsFFT.App.Views
             SpectrumChart.IsOverviewVisible = false;   // R264: off by default (the checkbox owns it)
             SpectrumChart.UserViewChanged += delegate
             {
+                _spectrumYManual = true;   // R282h: the user's view owns the dB axis too
                 if (!_spectrumSpanManual)
                 {
                     _spectrumSpanManual = true;
@@ -317,10 +328,12 @@ namespace Enf.OcsFFT.App.Views
             };
             SpectrumChart.ViewFit += delegate
             {
+                _spectrumYManual = false;   // R282h: fit hands the dB axis back to the data
                 SetSpanMode(_spectrumSpanFit);
             };
             WaveformHost.FloatingChanged += OnWaveformFloatingChanged;
             BuildSelectorChips();
+            UpdateParamKnobArmed();   // R282h: the knobs start in their true state
 
             // R79: the waveform chart is created HERE, not in XAML — a
             // UserControl is a XAML namescope boundary, so a named chart
@@ -1441,6 +1454,8 @@ namespace Enf.OcsFFT.App.Views
             _lastSpectrumYMin = yMin;
             _lastSpectrumYMax = yMax;
             SpectrumChart.SetAxisAutoRange(false, false);
+            // R282h: the dB axis is only re-pinned while AUTO owns it — a
+            // manual Y (the boxes / the toolbar / a hand zoom) HOLDS.
             // R258/R259 (the span law): FULL = the whole band; FIT =
             // auto-zoom to the signal; MANUAL = the user's zoom is held
             // (UserViewChanged / the from-to boxes) — the render leaves the
@@ -1450,7 +1465,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 SpectrumChart.SetXRange(0, spanRight);
             }
-            SpectrumChart.SetYRange(yMin, yMax);
+            if (!_spectrumYManual)
+            {
+                SpectrumChart.SetYRange(yMin, yMax);
+            }
             // R268: the header names what is on screen — the pair law in
             // words (his «کدام اصلی است؟» answered before it is asked).
             if (SpectrumGroup != null)
@@ -1903,6 +1921,7 @@ namespace Enf.OcsFFT.App.Views
         /// buttons.</summary>
         private void SetSpanMode(bool fit)
         {
+            _spectrumYManual = false;   // R282h: the span buttons re-fit the dB axis too
             _spectrumSpanFit = fit;
             _spectrumSpanManual = false;
             if (SpanFitButton != null) SpanFitButton.IsEnabled = !fit;
@@ -2030,6 +2049,56 @@ namespace Enf.OcsFFT.App.Views
             EnsureCursorsInside(to);
             HintText.Text = "X span: MANUAL " + FormatFreqHz(from) + " .. " + FormatFreqHz(to)
                 + " — held on every refresh (Fit signal / Full (fs/2) resume the auto spans).";
+        }
+
+        /// <summary>R282h (his limiter ask): the manual dB range — the Y
+        /// twin of OnSpanSet. Applies and HOLDS the axis on every live
+        /// refresh; the toolbar's fit (or Fit signal / Full) hands it back
+        /// to the data.</summary>
+        private void OnYRangeSet(object sender, RoutedEventArgs e)
+        {
+            if (SpectrumChart == null || YMinBox == null || YMaxBox == null) return;
+            double yMin, yMax;
+            if (!double.TryParse((YMinBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out yMin)
+                || !double.TryParse((YMaxBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out yMax))
+            {
+                HintText.Text = "Y range needs two numbers (dB), e.g. -120 and 0.";
+                return;
+            }
+            if (yMax <= yMin)
+            {
+                HintText.Text = "Y range needs Top > Bottom (both in dB), e.g. -120 .. 0.";
+                return;
+            }
+            _spectrumYManual = true;
+            SpectrumChart.SetAxisAutoRange(false, false);
+            SpectrumChart.SetYRange(yMin, yMax);
+            HintText.Text = "Y dB: MANUAL " + yMin.ToString("0.#", CultureInfo.InvariantCulture)
+                + " .. " + yMax.ToString("0.#", CultureInfo.InvariantCulture)
+                + " — held on every refresh (the chart toolbar's fit hands it back to the data).";
+        }
+
+        /// <summary>R282h (his parametric-knob verdict — «این ضریب بتا و
+        /// آلفاس نمیدونم اینا واقعا تاثیر ایجاد میکنن»): the knobs ARM
+        /// themselves. β only shapes the KAISER window, σ only the
+        /// GAUSSIAN, and α only the EXPONENTIAL hold — on any other
+        /// setting the box is genuinely inert (the value is read but
+        /// nothing consumes it), which is exactly why a mid-run turn
+        /// «did nothing» on his bench. The boxes grey out when their
+        /// owner is not selected: an armed knob is obvious, a dead one is
+        /// honest. The values themselves were ALWAYS live (RunAnalysis
+        /// re-reads every box each frame) — the arming makes it VISIBLE.
+        /// </summary>
+        private void UpdateParamKnobArmed()
+        {
+            bool kaiser = SelectedWindow() == WindowKind.Kaiser;
+            bool gaussian = SelectedWindow() == WindowKind.Gaussian;
+            bool exponential = HoldCombo != null && HoldCombo.SelectedIndex == 7;
+            if (KaiserBetaBox != null) KaiserBetaBox.IsEnabled = kaiser;
+            if (GaussianSigmaBox != null) GaussianSigmaBox.IsEnabled = gaussian;
+            if (ExpAlphaBox != null) ExpAlphaBox.IsEnabled = exponential;
         }
 
         // ==================================================================
@@ -3287,6 +3356,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnHoldChanged(object sender, SelectionChangedEventArgs e)
         {
             if (HoldCombo == null || SpectrumChart == null) return; // during InitializeComponent
+            UpdateParamKnobArmed();   // R282h: α arms with the exponential hold
             if (_lastMeasure == null) return;
             // the new hold starts from the CURRENT trace - one feed, one frame
             if (HoldCombo.SelectedIndex == 1)
@@ -3867,6 +3937,7 @@ namespace Enf.OcsFFT.App.Views
             if (index < 0 || index >= WindowKinds.Length) return;
             _windowIndex = index;
             HighlightSelectorChips();
+            UpdateParamKnobArmed();   // R282h: β/σ arm with their window's chip
             if (!_analyzing) RunAnalysis();   // instant re-analysis: the bench-knob feel
         }
 

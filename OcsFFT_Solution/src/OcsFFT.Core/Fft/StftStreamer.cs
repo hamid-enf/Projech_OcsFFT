@@ -35,7 +35,11 @@ namespace Enf.OcsFFT.Core.Fft
         private readonly int _n;
         private readonly int _hop;
         private readonly double _cg;
-        private readonly bool _removeDc;   // R240: FFTA cfg.removeDc
+        // R282h: no longer readonly — the tick turns LIVE (his verdict:
+        // the remove-DC state had to survive a whole stop/start cycle to
+        // change anything). Volatile: the Feed runs on a worker while the
+        // toggle lands on the UI thread.
+        private volatile bool _removeDc;   // R240: FFTA cfg.removeDc
         private readonly bool _computePhase;   // R241: FFTA cfg.computePhase
         private double[] _lastPhase;            // R241: the newest frame's phase
         private readonly double[] _window;
@@ -52,6 +56,16 @@ namespace Enf.OcsFFT.Core.Fft
         public int Bins { get { return _n / 2 + 1; } }
         /// <summary>Total frames emitted since construction/Reset.</summary>
         public long FramesEmitted { get; private set; }
+
+        /// <summary>R282h (his live verdict): the per-frame remove-DC,
+        /// LIVE — settable any moment; the very next frame obeys it. (The
+        /// frame GRID — N, hop, window — still owns its shape and needs a
+        /// restart; this flag is per-frame data prep, safe to turn.)</summary>
+        public bool RemoveDcPerFrame
+        {
+            get { return _removeDc; }
+            set { _removeDc = value; }
+        }
 
         /// <summary>R241: the newest frame's PHASE (rad; null when
         /// computePhase is off) — FFTA's STFT_GetSpectrum phase half.</summary>

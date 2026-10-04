@@ -7391,6 +7391,90 @@ def check_r282g_no_drop_law():
 
 
 
+def check_r282h_live_knobs():
+    """R282h (his FFT/STFT evaluation round): (1) the parametric knobs get
+    their PROOF (console rows: beta/sigma move the skirt with the peak
+    equal, the EMA keeps its memory and alpha turns live, remove-DC and
+    detrend collapse their bins, the STFT tick turns mid-stream); (2) the
+    knobs ARM with their owner (beta<->Kaiser, sigma<->Gaussian,
+    alpha<->exponential) so an inert box is honest; (3) the overview's
+    dirty signature folds a DATA version (same geometry, new values ->
+    repaint — his toggle-off/on dance); (4) the dB axis earns the manual
+    hold (the Y twin of the span law) + the Y min/max limiter row; (5) the
+    STFT remove-DC turns LIVE (volatile, per-frame) and the color knobs
+    (floor + the new ceiling) turn live too; (6) the slice chart's nav
+    toolbar is GONE; (7) the Measurements tab's horizontal scroll lives
+    ONLY on the DeepMeasure block (the tab-wide scroll stretched CH1/CH2
+    apart)."""
+    problems = []
+
+    chart = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "private long _dataSerial;" not in chart:
+        problems.append("the overview's data version is gone")
+    if "sig = sig * 31 + _dataSerial;" not in chart:
+        problems.append("the dirty signature no longer folds the data version")
+
+    avg = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAverager.cs")).decode("utf-8-sig", errors="replace")
+    if "public double Alpha" not in avg or "private AveragingConfig _config;" not in avg:
+        problems.append("the averager's live alpha is gone")
+
+    fft = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if fft.count("averager = new SpectrumAverager(") != 1:
+        problems.append("the per-frame averager rebuild is back (the no-memory bug)")
+    if "averager.Alpha = alpha;" not in fft:
+        problems.append("alpha no longer turns the live recurrence")
+    if "private bool _spectrumYManual;" not in fft or "if (!_spectrumYManual)" not in fft:
+        problems.append("the dB axis's manual hold is gone")
+    if "private void OnYRangeSet(object sender, RoutedEventArgs e)" not in fft:
+        problems.append("the Y limiter handler is gone")
+    if "private void UpdateParamKnobArmed()" not in fft:
+        problems.append("the knob arming is gone")
+
+    fftx = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
+    if 'x:Name="YMinBox"' not in fftx or 'x:Name="YMaxBox"' not in fftx or 'Click="OnYRangeSet"' not in fftx:
+        problems.append("the Y dB limiter row is gone")
+
+    streamer = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs")).decode("utf-8-sig", errors="replace")
+    if "private volatile bool _removeDc;" not in streamer or "public bool RemoveDcPerFrame" not in streamer:
+        problems.append("the STFT live remove-DC is gone")
+
+    stft = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "_liveStreamer.RemoveDcPerFrame = removeDc;" not in stft:
+        problems.append("the STFT window no longer wires the live tick")
+    if "TryParseCeilingBox" not in stft or "private void OnColorRangeChanged" not in stft:
+        problems.append("the live color knobs are gone")
+    if "FloorBox.IsEnabled = false;" in stft:
+        problems.append("the floor freezes again during live runs")
+
+    stftx = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml")).decode("utf-8-sig", errors="replace")
+    if "SliceZoomBar" in stftx:
+        problems.append("the slice chart's nav toolbar is back")
+    if 'x:Name="CeilingBox"' not in stftx:
+        problems.append("the ceiling box is gone")
+
+    scope = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
+    mt = scope.find('x:Name="MeasureTab"')
+    mt_tag = scope[mt:scope.find(">", mt)]
+    if "HorizontalScrollBarVisibility" in mt_tag:
+        problems.append("the Measurements tab went back to a tab-wide horizontal scroll")
+    deep_block = scope[scope.find("R282h (his scroll verdict"):scope.find('x:Name="DeepMeasureList"')]
+    if 'HorizontalScrollBarVisibility="Auto"' not in deep_block:
+        problems.append("the DeepMeasure block lost its own horizontal scroll")
+
+    cases = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    proofs = ["R282h the beta proof: the calibrated peak NEVER moves with beta",
+              "R282h the alpha proof: the EMA KEEPS ITS MEMORY",
+              "R282h the STFT live tick: remove-DC turned MID-STREAM"]
+    for pin in proofs:
+        if pin not in cases:
+            problems.append("a proof row went missing: " + pin[:40])
+
+    if problems:
+        return ["R282h the live-knobs round: " + p for p in problems]
+    return []
+
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11989,6 +12073,7 @@ CHECKS.extend([
     ("R282e the exact-math-window round (the 4096-ghost class: e=f+4096-common, the poison-tail regression, the view-state trail)", check_r282e_math_window_exact),
     ("R282f the rolling-nav-follows round (zoom/pan follow the live edge, the freeze moves to stopped/triggered only, the xq=/xw= quake instrument)", check_r282f_rolling_nav_follows),
     ("R282g the no-drop law (staging grows, never drops on a wall) + SUM frames (window mean) + the unit live-edge clock", check_r282g_no_drop_law),
+    ("R282h the live-knobs round (the parametric proofs, the armed knobs, the overview data version, the dB hold, the live STFT tick, the slice toolbar, the Measurements scroll law)", check_r282h_live_knobs),
 ])
 
 

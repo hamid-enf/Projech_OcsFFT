@@ -116,7 +116,8 @@
                                     </StackPanel>
                                     <CheckBox x:Name="RemoveDcCheck" Content="Remove DC per frame"
                                               Grid.Row="2" Grid.Column="1" Margin="0,6,0,0"
-                                              ToolTip="FFTA's cfg.removeDc: subtract each frame's mean BEFORE the window (default OFF — DC is displayed, never silently removed)." />
+                                              Checked="OnRemoveDcChanged" Unchecked="OnRemoveDcChanged"
+                                              ToolTip="FFTA's cfg.removeDc: subtract each frame's mean BEFORE the window (default OFF — DC is displayed, never silently removed). R282h: turns LIVE — the very next frame of a running waterfall already obeys it (the frame grid N/hop/window still needs a restart)." />
                                 </Grid>
                                 <Grid Margin="0,6,0,0">
                                     <Grid.ColumnDefinitions>
@@ -143,13 +144,37 @@
                                         <ComboBoxItem Content="N" />
                                     </ComboBox>
                                 </Grid>
+                                <!-- R282h (his remove-DC verdict — «احساس
+                                     میکنم تغییرش معکوس اعمال میشه»): the
+                                     color law said out loud. WITHOUT remove-DC
+                                     a DC offset owns the loudest bin, the
+                                     auto ceiling rides IT, and everything
+                                     else fades into the palette (the 50 Hz
+                                     line survives, the noise near 0 vanishes).
+                                     WITH remove-DC the ceiling drops to the
+                                     signal's own level and the low-frequency
+                                     residue near 0 becomes a FAINT visible
+                                     band — the tick was never inverted; the
+                                     CEILING was the story. The manual ceiling
+                                     box pins the palette so both states read
+                                     honestly, and both knobs now turn LIVE
+                                     (they were frozen during a live run). -->
                                 <Grid Margin="0,6,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="88" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="floor (dB):" VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="1" x:Name="FloorBox">-110</TextBox>
+                                    <TextBox Grid.Column="1" x:Name="FloorBox" TextChanged="OnColorRangeChanged">-110</TextBox>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="ceiling (dB):" VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1" x:Name="CeilingBox" TextChanged="OnColorRangeChanged"
+                                             ToolTip="The color scale's top (dB). Empty = AUTO (the loudest bin + 6 dB, monotone) — with a DC offset and remove-DC off, the DC bin OWNS the auto ceiling and dims the whole waterfall. Type a number to pin it, live or not." />
                                 </Grid>
                                 <!-- R261 (ENF's asks: «توی پنجرهٔ STFT هم نمایشی
                                      فرکانس رو محدود کنیم مثل FFT — از صفر تا
@@ -257,10 +282,15 @@
                 <charting:SimpleHeatmapChart Grid.Row="0" x:Name="SpectrogramChart" />
                 <GridSplitter Grid.Row="1" Height="7" HorizontalAlignment="Stretch" Background="#33FFFFFF" />
                 <GroupBox Grid.Row="2" Header="SPECTRUM SLICE @ the amber time marker — drag it · the frequency axis follows the heatmap zoom">
+                    <!-- R282h (his order — «چارت اسپکروم اسلایس اون آپشن
+                         های چارتش که رو خودش هست عقب جلو بزرگ و کوچک و فیت
+                         و اینا رو نمیخواد»): the slice chart's nav toolbar
+                         is GONE. The slice FOLLOWS the heatmap (its time
+                         marker picks the row, its frequency axis follows the
+                         waterfall's zoom) — pan/zoom/fit buttons on it were
+                         noise that fought the follow law. -->
                     <Grid>
                         <charting:SimpleLineChart x:Name="SliceChart" />
-                        <charting:ZoomToolbar x:Name="SliceZoomBar" HorizontalAlignment="Right"
-                                              VerticalAlignment="Top" Margin="0,6,8,0" />
                     </Grid>
                 </GroupBox>
             </Grid>

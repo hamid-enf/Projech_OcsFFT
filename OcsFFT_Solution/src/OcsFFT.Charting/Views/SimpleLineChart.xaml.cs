@@ -1865,6 +1865,7 @@ namespace Enf.OcsFFT.Charting.Views
             sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Base);
             sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Span);
             for (int i = 0; i < LineCount; i++) sig = sig * 31 + _gridTotal[i];
+            sig = sig * 31 + _dataSerial;   // R282h: same geometry, new data -> repaint
             if (sig != _overviewSignature)
             {
                 _overviewSignature = sig;
@@ -2332,6 +2333,14 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly double[] _gridX0 = new double[LineCount];
         private readonly double[] _gridDx = new double[LineCount];
         private readonly long[] _gridTotal = new long[LineCount];
+        // R282h (his overview verdict — «برای اینکه آپدیت بشه من باید فعال
+        // غیر فعالشون کنم»): the data VERSION. The overview's dirty
+        // signature was region + POINT COUNTS — a live FFT rewrites the
+        // same N points over the same frequency span every frame, so the
+        // signature never changed, the envelope never repainted, and only
+        // an off/on toggle (which forces RedrawOverview) showed the new
+        // frame. Every data mutation bumps this; the signature folds it in.
+        private long _dataSerial;
         private readonly int[] _gridFifoCap = new int[LineCount];        // stream: visible = newest min(total, cap)
         private int _renderFifoSeed = 100000;   // R251f: the render series' capacity seed (the law cap after BeginStream)
         private readonly double[][] _mirrorY = new double[LineCount][];
@@ -2352,6 +2361,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void MirrorStatic(int line, double[] ys, double x0, double dx)
         {
+            _dataSerial++;   // R282h: same span, same count, NEW values — the overview must see it
             _gridUniform[line] = true;
             _gridLinear[line] = true;
             _gridX0[line] = x0;
@@ -2366,6 +2376,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void MirrorAppend(int line, double[] ys, double x0, double dx)
         {
+            _dataSerial++;   // R282h: the streaming half of the data version
             if (!_gridUniform[line] || _gridLinear[line])
             {
                 // (re)start the ring for this line

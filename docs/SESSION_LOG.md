@@ -3765,6 +3765,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.493 — 2026-10-04 — R282h: his FFT/STFT evaluation round — the α bug was REAL (the averager was rebuilt every frame: no memory, α did nothing), the overviews never repainted on new data (the dirty signature ignored values), the STFT tick was frozen mid-run, and the Measurements scroll went tab-wide.
+
+THE α BUG (his instinct was right): FeedFftaPowerHold rebuilt the SpectrumAverager EVERY frame for the exponential hold — a fresh EMA each time means the held trace IS the current frame and α changes nothing. Fixed at the root: the averager persists (the EMA keeps its state) and SpectrumAverager gains a live Alpha setter; the knob now turns the recurrence mid-run. The bug's own numbers are console rows: seed 1.0, feed 0.0, α=0.25 -> 0.75; α turned to 0.9 live -> 0.075.
+
+THE PROOF BATTERY (his «برام با سند اثبات کن»): 8 console rows, python-mirrored first (mirror_r282h §A): β 5→14 keeps the calibrated peak at 0.700 and drops the +30-bin skirt 53 dB; σ 0.3→0.8 moves the skirt 18 dB with the peak equal; remove-DC collapses the DC bin 119 dB; detrend collapses the trend's smear 240 dB; the STFT tick turned mid-stream drops the next frame's DC bin >40 dB. THE LIVE-APPLY AUDIT: β/σ/interp/detrend/remove-DC were ALWAYS read per frame (RunAnalysis re-reads every box) — but only VISIBLE on their owning mode, which is why they felt inert: the boxes now ARM with their owner (β<->Kaiser chip, σ<->Gaussian, α<->exponential hold; greyed otherwise — UpdateParamKnobArmed).
+
+THE OVERVIEW REFRESH (his «باید فعال غیر فعالشون کنم»): the overview's dirty signature was region + POINT COUNTS — a live FFT rewrites the same N points over the same span, so the signature never changed and the envelope never repainted; only the toggle (which forces RedrawOverview) showed anything. A _dataSerial (bumped by MirrorStatic/MirrorAppend) now folds into the signature — both FFT charts refresh on every frame.
+
+THE dB AXIS (his limiter ask «بر حسب همون DB»): the Y min/max limiter row (Y dB: from/to/Set Y) — the Y twin of the X span law — plus the CALIBRATION fix: the render re-pinned SetYRange every frame, so the toolbar's ▲▼/±-Y snapped back within one frame (his «بالا پایین تنظیم نیست»); the _spectrumYManual hold (user view takes it, fit/span buttons hand it back) fixes both.
+
+THE STFT ROUND: the remove-DC tick is NOT inverted (the document: 119 dB down, exactly as the label says) but it WAS frozen mid-run — baked into the streamer at Start. StftStreamer's flag is now volatile and settable; the very next frame obeys. The color law said out loud: the auto ceiling rides the loudest bin, and with DC present that bin is DC — his faint-line-at-zero with the tick ON is the low-frequency residue the DC-driven ceiling was hiding (mirror §B: the same -60 dB band sits 41% vs 45% up the palette between the two states). The new ceiling (dB) box + the now-live floor let him pin the palette and close the question with one screenshot. The slice chart's nav toolbar is GONE (his order — the slice follows the heatmap).
+
+THE MEASUREMENTS SCROLL (his correction): the R282g tab-wide horizontal scroll stretched the star columns apart («چنل یک و چنل دو خیلی از هم فاصله گرفته»); the tab is vertical-only again and ONLY the DeepMeasure block (the wide 8-column table at the bottom) carries its own horizontal scroll; the wrapping summary moved under it (infinite measure width would have unwrapped it).
+
+**Counts:** static 160/160 (#160) · mirror_r282h 31/31 · mirror_r282g 49/49 · mirror_r282 84/84 · hw_proto 153/153 · host 142/142 x2 · stub 96/96 x2 · parity 27/27 x2 · console expectation 2833/0 (+8 proof rows).
+
+**Next session should**
+1. ENF — the R282h card: console 2833/0 first, then rows 1-8 (the scroll, Y dB + nav hold, the β/α documents on their ARMED chips, the live overviews, the live STFT tick + pinned-ceiling two-state photo, the slice toolbar's absence).
+2. If the faint line at 0 Hz survives a pinned ceiling in BOTH tick states — one screenshot closes it (real LF energy vs a residue law).
+3. Still open from his evaluation list: Mask-on-rolling fps cost, SKIP modes in active runs, WAVEFORM MASK at 10 Hz, NTH/RISETIME/FALLTIME markers, the startup double-freeze.
+
 ## Session 3.492 — 2026-10-04 — R282g fix round: his console answered 2823/2 and the two FAILs were the OLD law's own rows — rewritten to the growth law, same day.
 
 THE VERDICT IN HIS OUTPUT ITSELF: both failures live in "Devices/stream pump (R251m)" and both details read «dropped 0 kept 20» / «dropped 0 kept 16» — the staging kept EVERYTHING and dropped NOTHING, which is exactly his R282g order («هیچ دیتایی رو نریزی دور»). The rows were stale: they asserted the R251m drop-on-wall law the growth law replaced. The engine was right; the expectations were the bug.
