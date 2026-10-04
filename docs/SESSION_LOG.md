@@ -3765,6 +3765,14 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.486 — 2026-10-04 — R282b: his compiler caught TWO more of my shapes — CS1912 (the K member initialized twice in ONE config initializer: my batch-2 edit anchored on `Transfer = 0,` and never saw the old `K = 1,` two lines below) and CS0136 (section 11d's `tlvs` vs section 3's method-scope `tlvs` — a nested local shadowing an enclosing one). Both fixed; both classes now have mechanical guards (static #155), each validated BOTH WAYS: zero hits on the fixed tree, the compiler's exact line on the reconstructed broken file (577 and 460).
+
+The two fixes: the duplicate `K = 1,` line is gone from the EnfAcqConfig initializer (the wire's `K = decimK` is the one that counts), and section 11d's local is `familyTlvs` now (the method scope has owned `tlvs` since section 3 — sibling blocks are legal, nesting is not).
+
+Static #155's two scans, both over the comment/string-stripped tree: **CS1912** — every `new ... { ... }` initializer walked at its own depth, a member assigned twice in one initializer names both lines (the naive depth-counting variant of **CS0136** was a false-positive factory: 245 hits, then 93 — the truth needed a real FRAME STACK, sibling scopes pop, so same-name siblings at any depths are legal exactly as C# rules it; keywords and for/foreach/using/catch headers excluded). The numbers: CS1912 0/caught-577, CS0136 0/caught-460.
+
+Full re-run after a sandbox reset (the workspace was rebuilt from the pushed branch — everything survived in git; only numpy had to be reinstalled for the old mirrors): static **155/155** · mirror_r282 **83/83** · r281 23/23 · r280 30/30 · hw_proto 153/153 · host **142/142 ×2** (plain + ASan/UBSan) · stub **96/96 ×2**. Console stays **2824/0** (compiler fixes add no rows).
+
 ## Session 3.485 — 2026-10-04 — R282a: his compiler caught my class-level battery (CS1519), his firmware question answered with the code itself, and the two external audit reports verified finding by finding — F-01/F-02/F-03 confirmed and fixed (the GET_INFO stack overflow under a NEW ASan/UBSan battery), F-04 a documented false positive
 
 **(1) THE BUILD BREAK — his compiler, my mistake:** R282's protocol-battery section 11 landed AFTER Run()'s closing brace, at CLASS level — balanced braces, legal tokens, and my brace-balancer blessed it while his compiler answered CS1519/CS0116 twenty times. Moved inside the method; the honest guard is DEPTH-AWARE (static #153: every SelfTest.Check must sit at brace depth >= 3 — on the broken layout it names 36 class-level calls, on the fixed file zero).

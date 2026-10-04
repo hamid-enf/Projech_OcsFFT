@@ -457,21 +457,21 @@ namespace Enf.OcsFFT.Transport
                     RateHz = 10000, Mode = 0, Transfer = EnfProtocol.TmMinmax, K = 4 };
                 byte[] rawPayload = rawCfg.BuildSetPayload();
                 byte[] mmPayload2 = mmCfg.BuildSetPayload();
-                List<KeyValuePair<byte, byte[]>> tlvs;
+                List<KeyValuePair<byte, byte[]>> familyTlvs;
                 bool okRawTlvs = EnfProtocol.TryParseTlvs(rawPayload, 0, rawPayload.Length,
-                                                          out tlvs);
+                                                          out familyTlvs);
                 bool rawHasK = false;
-                for (int i = 0; okRawTlvs && i < tlvs.Count; i++)
+                for (int i = 0; okRawTlvs && i < familyTlvs.Count; i++)
                 {
-                    if (tlvs[i].Key == EnfProtocol.TagDecimK) rawHasK = true;
+                    if (familyTlvs[i].Key == EnfProtocol.TagDecimK) rawHasK = true;
                 }
                 bool okMmTlvs = EnfProtocol.TryParseTlvs(mmPayload2, 0, mmPayload2.Length,
-                                                        out tlvs);
+                                                        out familyTlvs);
                 bool mmK = false;
-                for (int i = 0; okMmTlvs && i < tlvs.Count; i++)
+                for (int i = 0; okMmTlvs && i < familyTlvs.Count; i++)
                 {
-                    if (tlvs[i].Key == EnfProtocol.TagDecimK && tlvs[i].Value.Length == 2
-                        && tlvs[i].Value[0] == 4 && tlvs[i].Value[1] == 0) mmK = true;
+                    if (familyTlvs[i].Key == EnfProtocol.TagDecimK && familyTlvs[i].Value.Length == 2
+                        && familyTlvs[i].Value[0] == 4 && familyTlvs[i].Value[1] == 0) mmK = true;
                 }
                 SelfTest.Check(okRawTlvs && !rawHasK && okMmTlvs && mmK,
                     "R282: the decim-K TLV rides only with the aggregates (RAW stays R278-byte-identical)");

@@ -573,8 +573,7 @@ namespace Enf.OcsFFT.Transport
                 RateHz = (uint)Math.Round(request.SampleRateHz),
                 Mode = 0,
                 Transfer = transferMode,
-                K = decimK,
-                K = 1,
+                K = decimK,   // R282: the wire's decimation ratio (the old K=1 rode below — CS1912, his compiler again)
                 SampleTimeX10 = smpX10
             };
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetAcqConfig,

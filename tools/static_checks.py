@@ -7013,6 +7013,168 @@ def check_r282a_audit_fixes():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R282b: two more compiler classes his build caught and my brace-balancer
+# blessed — CS1912 (a duplicate member in ONE object initializer: the K
+# assignment rode twice) and CS0136 (a local redeclared inside a nested
+# block while the enclosing scope owns the name: section 11d's tlvs vs
+# section 3's). Both are mechanical scans over a comment/string-stripped
+# tree; both were validated BOTH WAYS (zero hits on the fixed tree, the
+# exact compiler line on the reconstructed broken file).
+# ---------------------------------------------------------------------------
+def _strip_comments_strings(src):
+    """Blank comments and string/char literals (keep newlines + lengths)."""
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c == '/' and i + 1 < n and src[i+1] == '/':
+            j = src.find('\n', i)
+            j = n if j < 0 else j
+            out.append(' ' * (j - i)); i = j
+        elif c == '/' and i + 1 < n and src[i+1] == '*':
+            j = src.find('*/', i + 2)
+            j = n if j < 0 else j + 2
+            out.append(''.join(ch if ch == '\n' else ' ' for ch in src[i:j])); i = j
+        elif c == '@' and i + 1 < n and src[i+1] == '"':
+            j = i + 2
+            while j < n:
+                if src[j] == '"' and j + 1 < n and src[j+1] == '"': j += 2; continue
+                if src[j] == '"': j += 1; break
+                j += 1
+            j = min(j, n); out.append(' ' * (j - i)); i = j
+        elif c == '"':
+            j = i + 1
+            while j < n:
+                if src[j] == '\\': j += 2; continue
+                if src[j] == '"': j += 1; break
+                j += 1
+            j = min(j, n); out.append(' ' * (j - i)); i = j
+        elif c == "'":
+            j = i + 1
+            while j < n:
+                if src[j] == '\\': j += 2; continue
+                if src[j] == "'": j += 1; break
+                j += 1
+            j = min(j, n); out.append(' ' * (j - i)); i = j
+        else:
+            out.append(c); i += 1
+    return ''.join(out)
+
+
+# C# keywords that may sit where a declaration's type/name would match
+_R282B_KEYWORDS = {
+ 'return','else','throw','new','using','lock','do','case','when','yield','await',
+ 'in','out','ref','get','set','add','remove','this','base','null','true','false',
+ 'typeof','sizeof','nameof','is','as','switch','if','for','foreach','while','try',
+ 'catch','finally','delegate','event','explicit','implicit','operator','params',
+ 'checked','unchecked','fixed','stackalloc','unsafe','virtual','override','sealed',
+ 'abstract','async','partial','goto','break','continue','const','readonly','value',
+ 'var','where','select','from','not','and','or','with','record','init','required',
+ 'file','scoped','nuint','nint','dynamic','arglist','make','let',
+}
+
+
+def _cs1912_duplicates(clean, rel):
+    """CS1912 stand-in: a member assigned twice in ONE object initializer."""
+    hits = []
+    for m in re.finditer(r'\bnew\b[^;{()]*\{', clean):
+        start = m.end() - 1
+        depth = 0
+        i = start
+        members = {}
+        while i < len(clean):
+            c = clean[i]
+            if c == '{':
+                depth += 1
+            elif c == '}':
+                depth -= 1
+                if depth == 0:
+                    break
+            elif depth == 1 and c == '=' and i > 0 and i + 1 < len(clean) \
+                    and clean[i-1] not in '=<>!+-*/%&|^' and clean[i+1] not in '=>':
+                j = i - 1
+                while j >= 0 and clean[j] in ' \t':
+                    j -= 1
+                end = j + 1
+                if j >= 0 and (clean[j].isalnum() or clean[j] == '_'):
+                    while j >= 0 and (clean[j].isalnum() or clean[j] == '_'):
+                        j -= 1
+                    name = clean[j+1:end]
+                    if name and not name[0].isdigit() and clean[j] != '.':
+                        ln = clean.count('\n', 0, i) + 1
+                        if name in members and members[name] != ln:
+                            hits.append(rel + ":%d duplicate initializer member '%s' "
+                                        "(first at line %d) - CS1912" % (ln, name, members[name]))
+                        elif name not in members:
+                            members[name] = ln
+            i += 1
+    return hits
+
+
+_R282B_DECL = re.compile(
+    r'(?:^|[;{}])(?P<gap>\s*)(?P<type>var\b|[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*'
+    r'(?:\s*<[^=;{}]*?>)?\s*(?:\[\s*\])?)\s+(?P<name>[a-z_][A-Za-z0-9_]*)\s*(?:;|=(?![=>]))',
+    re.S)
+
+
+def _cs0136_shadowed(clean, rel):
+    """CS0136 stand-in: a local declared while an ENCLOSING block of the same
+    function already owns the name. A real frame stack (sibling scopes pop,
+    so same-name siblings at any depths are legal - exactly C#'s rule)."""
+    hits = []
+    events = [(m.start(), m.group(0)) for m in re.finditer(r'[{}]', clean)]
+    decls = []
+    for m in _R282B_DECL.finditer(clean):
+        name = m.group('name')
+        typ = m.group('type').split('<')[0].strip()
+        if name in _R282B_KEYWORDS or typ.split('.')[0].strip() in _R282B_KEYWORDS:
+            continue
+        anchor = m.start('type')
+        if clean.count('{', 0, anchor) - clean.count('}', 0, anchor) < 3:
+            continue   # not inside a method body (namespace -> class -> method)
+        prefix = clean[max(0, anchor - 100):anchor]
+        if re.search(r'\b(for|foreach|using|catch)\s*\([^()]*$', prefix, re.S):
+            continue   # loop/using/catch variables live in their own scopes
+        decls.append((anchor, name))
+    decls.sort()
+    ei = 0
+    frames = [set()]
+    frame_line = [1]
+    for anchor, name in decls:
+        while ei < len(events) and events[ei][0] < anchor:
+            pos, ch = events[ei]
+            if ch == '{':
+                frames.append(set())
+                frame_line.append(clean.count('\n', 0, pos) + 1)
+            elif len(frames) > 1:
+                frames.pop()
+                frame_line.pop()
+            ei += 1
+        if len(frames) - 1 < 3:
+            continue
+        for fi in range(3, len(frames) - 1):
+            if name in frames[fi]:
+                hits.append(rel + ":%d local '%s' shadows the declaration in the "
+                            "enclosing block from line %d - CS0136"
+                            % (clean.count('\n', 0, anchor) + 1, name, frame_line[fi]))
+                break
+        else:
+            frames[-1].add(name)
+    return hits
+
+
+def check_r282b_compiler_shapes():
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        rel = os.path.relpath(path, ROOT)
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        clean = _strip_comments_strings(text)
+        problems += _cs1912_duplicates(clean, rel)
+        problems += _cs0136_shadowed(clean, rel)
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11602,6 +11764,7 @@ CHECKS.extend([
     ("R282 the transfer family (wire aggregates decode + the scope bug sweep: exact lockstep, data-anchored cursors, bounded teardown)", check_r282_transfer_family),
     ("R282a the battery-placement guard (every SelfTest.Check inside a method — the class-level section his compiler caught)", check_r282a_battery_placement),
     ("R282a the external audit's fixes pinned (F-01 the GET_INFO overflow, F-02 the Modbus guard order, F-03 the trigger volt law, F-04's false-positive verdict)", check_r282a_audit_fixes),
+    ("R282b the compiler-shape guards (CS1912 duplicate initializer member + CS0136 a local shadowing an enclosing local — both caught by his build, both validated both-ways)", check_r282b_compiler_shapes),
 ])
 
 
