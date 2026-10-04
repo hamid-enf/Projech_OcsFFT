@@ -6,7 +6,7 @@
         Title="Oscilloscope — CH1..CH2"
         Width="1240" Height="800" MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- Phase 4 analog instrument. Stage 2 adds the real-scope controls:
          rolling vs TRIGGERED acquisition (edge trigger on one channel,

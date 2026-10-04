@@ -1114,6 +1114,42 @@ namespace Enf.OcsFFT.App.Views
                     hint = "Capture shorter than the selected block — analyzed the first "
                         + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
                 }
+                // R282i (his detrend verdict — «کاربرد این تیک دترنر لینیر
+                // بیفور آنالایز رو نمیبینم کار خاصی انجام بده»): the
+                // preprocess knobs' effect, SAID WITH NUMBERS. On a
+                // trend-free signal detrend honestly changes ~nothing —
+                // and now the hint SAYS so with the measured slope; on a
+                // drifted capture it names exactly what was removed.
+                if (removeDc || detrend)
+                {
+                    int pn = samples.Length;
+                    double pMean = 0;
+                    for (int pi = 0; pi < pn; pi++) pMean += samples[pi];
+                    pMean /= pn;
+                    double preNote = "";
+                    if (removeDc)
+                    {
+                        preNote += "removeDC -" + pMean.ToString("0.####", CultureInfo.InvariantCulture) + " V";
+                    }
+                    if (detrend)
+                    {
+                        // the least-squares slope the engine removes
+                        double num = 0, den = 0, mid = (pn - 1) / 2.0;
+                        for (int pi = 0; pi < pn; pi++)
+                        {
+                            num += (pi - mid) * (samples[pi] - pMean);
+                            den += (pi - mid) * (pi - mid);
+                        }
+                        double slope = den > 0 ? num / den : 0.0;
+                        preNote += (preNote.Length > 0 ? " · " : "") + "detrend "
+                            + (Math.Abs(slope) * pn > 1e-9
+                                ? "removed " + slope.ToString("0.###E0", CultureInfo.InvariantCulture)
+                                  + " V/s (Δ " + (slope * pn).ToString("0.###", CultureInfo.InvariantCulture) + " V across the block)"
+                                : "no measurable trend (< "
+                                  + (1e-9 / Math.Max(1e-12, pn * fs)).ToString("0.#", CultureInfo.InvariantCulture) + " V/s)");
+                    }
+                    hint += (hint.Length > 0 ? " — " : "") + preNote;
+                }
 
                 double rawMin = 0, rawMax = 0;
                 for (int i = 0; i < samples.Length; i++)
@@ -3108,8 +3144,12 @@ namespace Enf.OcsFFT.App.Views
             // was the confusion. The auto-peak list now skips the DC pocket
             // entirely (the user's own M-markers still read anywhere).
             int dcPocket = (int)Math.Ceiling(m.EnbwBins);
-            double[] peakXs = new double[peaks.Length];
-            string[] peakLabels = new string[peaks.Length];
+            // R282i: the skipped pockets used to leave PHANTOM entries in
+            // the arrays (x=0, label null — a dashed line parked on 0 Hz
+            // and an empty chip). The list COMPACTS: only qualifying tones
+            // become chips, and the five-height ladder counts real ones.
+            var peakXList = new List<double>(peaks.Length);
+            var peakLabelList = new List<string>(peaks.Length);
             for (int i = 0; i < peaks.Length; i++)
             {
                 int k = peaks[i];
@@ -3126,11 +3166,11 @@ namespace Enf.OcsFFT.App.Views
                         if (db < -300.0) db = -300.0;
                     }
                 }
-                peakXs[i] = hz;
-                peakLabels[i] = FormatFreqHz(hz) + " "
-                    + db.ToString("0.0", CultureInfo.InvariantCulture) + "dB";
+                peakXList.Add(hz);
+                peakLabelList.Add(FormatFreqHz(hz) + " "
+                    + db.ToString("0.0", CultureInfo.InvariantCulture) + "dB");
             }
-            SpectrumChart.SetPointMarkers(peakXs, peakLabels);
+            SpectrumChart.SetPointMarkers(peakXList.ToArray(), peakLabelList.ToArray());
             MarkerReadout.Text = "";
         }
 

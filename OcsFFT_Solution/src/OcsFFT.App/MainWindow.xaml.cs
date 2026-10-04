@@ -1064,7 +1064,13 @@ namespace Enf.OcsFFT.App
                 string reason = Workbench.Current.BusyReason(instrument.Id);
                 Window open;
                 bool isOpen = _instrumentWindows.TryGetValue(instrument.Id, out open) && open.IsLoaded;
-                dot.Opacity = busy ? 1.0 : 0.25;
+                // R282i (his lights verdict — the scope's dot lights but
+                // FFT/STFT's never did): the dot names its OWN state — a
+                // merely-OPEN instrument reads at 0.6 (visible), a BUSY one
+                // at full. The old law lit the dot for BUSY only, and only
+                // the scope ever registers busy — the analyzer windows were
+                // lit by nothing.
+                dot.Opacity = busy ? 1.0 : (isOpen ? 0.6 : 0.25);
                 status.Text = busy
                     ? "busy · " + reason
                     : (isOpen ? "open" : "idle");

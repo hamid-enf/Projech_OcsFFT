@@ -4,7 +4,7 @@
         Title="Static I/O — virtual GPIO · buttons · LEDs"
         Width="1080" Height="720" MinWidth="940" MinHeight="620"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R150 (D13, the Static I/O pack): the VIRTUAL GPIO bench — the
          WaveForms static-I/O pattern. 16 pins D0..D15; each pin is an LED

@@ -163,6 +163,7 @@ namespace Enf.OcsFFT.App.Views
             // slice's frequency axis follows it.
             SpectrogramChart.ViewChanged += OnHeatmapViewChanged;
             BuildColormapChips();
+            UpdateParamKnobArmed();   // R282i: the knobs start in their true state
             for (int ch = 0; ch < Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount; ch++)
             {
                 LiveChannelCombo.Items.Add("CH" + (ch + 1).ToString(
@@ -1083,6 +1084,29 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = "Export failed: " + ex.Message;
             }
+        }
+
+        /// <summary>R282i: the window combo's change re-arms the parametric
+        /// knobs (β with Kaiser, σ with Gaussian). The re-ANALYSIS stays on
+        /// the Analyze button — the STFT's own cadence.</summary>
+        private void OnWindowChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (WindowCombo == null) return;   // during InitializeComponent
+            UpdateParamKnobArmed();
+        }
+
+        /// <summary>R282i (his STFT verdict — «توی پنل STFT دوباره این مقدار
+        /// بتا و آلفا برای همه پنجره ها فعال اگر قرار مثل همون FFTش بکن»):
+        /// the parametric knobs ARM with their owner, exactly like the FFT
+        /// panel — β only shapes the KAISER window, σ only the GAUSSIAN; on
+        /// any other window the box is genuinely inert (the value is read
+        /// but nothing consumes it). An armed knob is obvious, a dead one
+        /// is honest.</summary>
+        private void UpdateParamKnobArmed()
+        {
+            if (KaiserBetaBox == null || GaussianSigmaBox == null) return;
+            KaiserBetaBox.IsEnabled = WindowCombo != null && WindowCombo.SelectedIndex == 6;
+            GaussianSigmaBox.IsEnabled = WindowCombo != null && WindowCombo.SelectedIndex == 7;
         }
 
         private WindowKind SelectedWindow()

@@ -4222,6 +4222,40 @@ namespace Enf.OcsFFT.App.Views
                     }
                     catch (Exception ex)
                     {
+                        // R282i (his security verdict — «فایروال ویندوز من
+                        // چند روز خاموشه این اصلاً قابل قبول نیست»): the
+                        // firewall is no longer the user's problem to
+                        // disable. When the open fails AND the firewall
+                        // policy shows NO inbound rule for our UDP port,
+                        // offer to add it RIGHT HERE — one UAC confirmation,
+                        // the app relaunches itself elevated, adds the rule
+                        // and exits; the firewall stays ON.
+                        bool? ruleMissing = Enf.OcsFFT.App.Services.FirewallGate
+                            .UdpInboundAllowed(link.UdpListenPort);
+                        if (ruleMissing == false
+                            && MessageBox.Show(
+                                "The ENF board link failed, and the Windows Firewall has "
+                                + "no inbound rule for UDP "
+                                + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                                + ".\n\nAdd the rule now? (one Windows UAC confirmation — "
+                                + "the firewall stays ON)",
+                                "ENF OcsFFT — firewall rule",
+                                MessageBoxButton.YesNo, MessageBoxImage.Question)
+                            == MessageBoxResult.Yes)
+                        {
+                            if (!Enf.OcsFFT.App.Services.FirewallGate
+                                .LaunchElevatedRuleAdd(link.UdpListenPort))
+                            {
+                                ConfigHint.Text = "The firewall elevation was declined — "
+                                    + "the rule was not added.";
+                            }
+                            else
+                            {
+                                ConfigHint.Text = "Firewall rule requested — after the UAC "
+                                    + "confirmation, turn the firewall back ON if it was off, "
+                                    + "then press Run again.";
+                            }
+                        }
                         throw new InvalidOperationException(
                             "open failed (" + ex.Message + "). The link checklist: "
                             + "(1) the board is powered with Ethernet to this PC "
@@ -4230,8 +4264,8 @@ namespace Enf.OcsFFT.App.Views
                             + " on that adapter), (2) the Windows Firewall allows "
                             + "this app inbound UDP "
                             + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
-                            + " on private networks (the bench's python was allowed; "
-                            + "the app must be too), (3) nothing else holds "
+                            + " (the app can add this rule itself — run again and accept "
+                            + "the UAC prompt when offered), (3) nothing else holds "
                             + link.Port + " or UDP "
                             + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
                             + " (close terminals and captures).", ex);
@@ -7218,11 +7252,15 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            // A full .enfcap can hold millions of cycles: never analyse that
-            // on the UI thread. Worker + generation guard (the established
+            // R282i (his CH2 freeze): the old 2M-sample worker gate NEVER
+            // fired for a rolling run — the deep ring caps at 1M, so the
+            // analysis always ran SYNCHRONOUSLY ON THE UI THREAD (and the
+            // engine's crossing search was quadratic in the cycle count —
+            // CH2's higher frequency froze the app for seconds, then
+            // worse). EVERY analysis rides the worker now; the UI thread
+            // only renders. Worker + generation guard (the established
             // pattern); the picked arrays are stable snapshots (copies or
             // per-capture windows), safe to read off-thread.
-            if (data.Length > 2000000)
             {
                 int generation = ++_deepGeneration;
                 DeepMeasureSummary.Text = "analysing " + data.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
@@ -7248,17 +7286,6 @@ namespace Enf.OcsFFT.App.Views
                         ShowDeepResult(result, channel, label, snapshot.Length);
                     }));
                 });
-                return;
-            }
-
-            try
-            {
-                ShowDeepResult(DeepMeasure.Analyze(data, fs), ch, source, data.Length);
-            }
-            catch (Exception ex)
-            {
-                DeepMeasureSummary.Text = "DeepMeasure failed: " + ex.Message;
-                DeepMeasureList.ItemsSource = null;
             }
         }
 

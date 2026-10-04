@@ -5,7 +5,7 @@
         Title="Signal Lab — Create · Preview · Record · Replay · Annotate (3.8 · R37)"
         Width="1180" Height="720" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <Grid Margin="10">
         <Grid.RowDefinitions>

@@ -4,7 +4,7 @@
         Title="CAN Analyzer — DBC · decode · log"
         Width="1120" Height="780" MinWidth="940" MinHeight="620"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R142 (E4.3, the CAN pack UI): load a DBC (the frame dictionary),
          decode single frames symbolically (id + hex bytes -> named values

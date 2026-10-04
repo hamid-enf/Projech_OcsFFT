@@ -6,7 +6,7 @@
         Title="{DynamicResource Str.LaTitle}"
         Width="1250" Height="780" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- Phase 6 stage 6.1: the LOGIC ANALYZER — finite digital captures from
          the synthetic pattern sources (protocol-independent), edge-based

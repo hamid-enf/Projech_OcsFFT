@@ -3765,6 +3765,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.496 — 2026-10-04 — R282i: his bench round — the DeepMeasure CH2 hang was TWO real bugs (a quadratic crossing search + a worker gate the rolling run could never reach), and the windows/firewall/marker asks all landed.
+
+THE CH2 HANG (his report: fast on CH1, slower every press on CH2, third press nearly hung, crashed and reopened — «با توجه به فرکانسش میاد»): (1) DeepMeasure's crossing searches rescanned the falling list FROM INDEX ZERO for every cycle — O(cycles x crossings); CH1's low frequency hid it, CH2's higher frequency paid 800M inner iterations at 20k cycles (mirror-measured), and each press analyzed a fuller rolling buffer. The walk is ONE monotone cursor now (O(n+C)) — the equivalence oracle row proves the cursor matches the naive scan's duty on EVERY cycle of a mixed-frequency block, and the 20k-cycle row proves the class (the phase +0.3 keeps the fixture's crossings off the sine's float-noise zeros — python-measured: duty worst 0.05 without the phase, exactly 0.0 with it; the last round's lesson, applied before his bench this time). (2) The >2M worker gate never fired for rolling (the ring caps at 1M) — the analysis ALWAYS ran synchronously on the UI thread. Every analysis rides the worker now.
+
+THE MARKER LADDER (his law, verbatim: five heights, reset every five): Y1 = 0.02 + (i%5)*0.035 — twelve markers stay in the top 16% of the chart (the old ladder ate 40%). The auto-peak chips compact their lists too (the skipped DC pockets used to leave phantom chips at 0 Hz).
+
+THE STFT KNOBS arm with their window exactly like the FFT's (beta with Kaiser, sigma with Gaussian; the combo reports changes now). THE DETREND KNOB SAYS ITS NUMBER: the hint prints the measured least-squares slope (V/s and delta-V across the block) or an honest "no measurable trend" — his «کارش رو نمیبینم» was correct on trend-free signals, and now the knob says so instead of looking dead.
+
+THE WINDOWS became taskbar citizens: all 16 instrument views ShowInTaskbar=True (each its own button, alt-tab, click-to-raise — the minimize-the-whole-program dance is dead) and the rail dot names its own state (open at 0.6, busy at 1.0 — FFT/STFT were lit by nothing before).
+
+THE FIREWALL (his security verdict — off for days, unacceptable): FirewallGate owns the rule. Query unelevated (late-bound HNetCfg.FwPolicy2, reflection only — no COM references, no dynamic); on an ENF open failure with the rule missing, a Yes/No offer relaunches the app elevated with --add-enf-firewall-rule <port> (App.OnStartup handles it before any window: adds "ENF OcsFFT UDP <port>", all profiles, reports, exits). One UAC confirmation, the firewall STAYS ON.
+
+**Counts:** static 161/161 (#161) · mirror_r282i 17/17 · mirror_r282h 33/33 · mirror_r282g 49/49 · mirror_r282 84/84 · hw_proto 153/153 · host 142/142 x2 · stub 96/96 x2 · parity 27/27 x2 · console expectation 2835/0 (+2).
+
+**Next session should**
+1. ENF — the R282i card: console 2835/0, then rows 1-6 (CH2 speed, the ladder, the STFT knobs, detrend's number, the taskbar dance's death, and the firewall ON test — his firewall should go back ON today).
+2. Then his "phase 2" — the remaining evaluation list (Mask fps cost, SKIP modes, WAVEFORM MASK at 10 Hz, NTH/RISETIME/FALLTIME, the startup double-freeze) or whatever he names next.
+
 ## Session 3.495 — 2026-10-04 — R282h fix 2: his console read 2832/1 and the FAIL was my own proof row — the STFT live-tick fixture's tone held 12.8 periods in its 256-sample window, so the OFF-period sine's ARITHMETIC mean (not the engine, not the window) owned the bin-0 residue after the tick: his log's off=-10.5 / on=-45.7 = a 35 dB drop, honestly short of my guessed 40 dB threshold.
 
 THE FIX (the fixture, not the engine — the second python-first lesson this week): the tone now holds EXACTLY 5 periods per window, the mean subtraction is exact, and the drop is the pure windowed-mean mismatch. The mirror twin (§A9/A10) reproduces BOTH sides on the C#'s own BH coefficients: the off-period fixture reads 30 dB (his bench: 35.2 — same physics), the on-period fixture reads 229.5 dB. The threshold is proven now, never guessed; A9 pins the class (an off-period tone's arithmetic mean owns the residue) so the next fixture author knows it too.

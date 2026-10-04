@@ -5,7 +5,7 @@
         Title="Arbitrary Waveform Editor — dual channel · points · expression · import (3.7 · R223)"
         Width="1280" Height="860" MinWidth="980" MinHeight="620"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R223 (ENF: "دو تا سیگنال رو ساپورت بکنه ... time division و volt
          division و سایر optionها"): the editor goes DUAL — two independent

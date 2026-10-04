@@ -4,7 +4,7 @@
         Title="3-Phase &amp; Efficiency — sequence · unbalance · Clarke-Park · eta"
         Width="1150" Height="780" MinWidth="940" MinHeight="600"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R136 (E4.1, the Power pack's last UI): the THREE-PHASE workbench.
          Six explicit channel slots (one .enfcap each — never a guessed

@@ -6958,6 +6958,101 @@ namespace Enf.OcsFFT.Core
                 delegate { DeepMeasure.Analyze(null, 1000.0); }, "null samples rejected");
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate { DeepMeasure.Analyze(new double[10], 0.0); }, "fs <= 0 rejected");
+
+            // --------------------------------------------------------------
+            // R282i (his CH2 hang — «روی چنل دو زمانی که میزنمش برنامه وای
+            // میسته … با توجه به فرکانسش میاد»): the crossing searches used
+            // to rescan the falling list from index ZERO for every cycle —
+            // O(cycles x crossings). The walk is one monotone cursor now
+            // (O(n + C)); these two rows pin the law.
+            // --------------------------------------------------------------
+            {
+                // ROW 1 — the equivalence oracle: the naive scan (the old
+                // law's exact semantics) vs the engine's cursor walk, on a
+                // signal with MIXED frequencies and amplitude steps (every
+                // crossing-density regime in one block).
+                const int Nm = 60000;
+                const double Fsm = 100000.0;
+                var mixedBlock = new double[Nm];
+                for (int i = 0; i < Nm; i++)
+                {
+                    double tm = i / Fsm;
+                    double f = i < 20000 ? 700.0 : (i < 45000 ? 1900.0 : 1100.0);
+                    double amp = i < 45000 ? 1.0 : 0.55;
+                    mixedBlock[i] = amp * Math.Sin(2.0 * Math.PI * f * tm) + 0.05 * Math.Sin(2.0 * Math.PI * 137.0 * tm);
+                }
+                DeepMeasureResult mm = DeepMeasure.Analyze(mixedBlock, Fsm);
+                // the oracle: recompute the crossings and the NAIVE
+                // first-falling/prev-falling scans (the old algorithm)
+                double vmin = mixedBlock[0], vmax = mixedBlock[0];
+                for (int i = 0; i < Nm; i++)
+                {
+                    if (mixedBlock[i] < vmin) vmin = mixedBlock[i];
+                    if (mixedBlock[i] > vmax) vmax = mixedBlock[i];
+                }
+                double midm = (vmin + vmax) / 2.0;
+                var risingM = new List<int>();
+                var fallingM = new List<int>();
+                for (int i = 1; i < Nm; i++)
+                {
+                    if (mixedBlock[i - 1] < midm && mixedBlock[i] >= midm) risingM.Add(i);
+                    else if (mixedBlock[i - 1] >= midm && mixedBlock[i] < midm) fallingM.Add(i);
+                }
+                bool dutyMatches = mm.Cycles.Count == risingM.Count - 1;
+                for (int k = 0; dutyMatches && k + 1 < risingM.Count; k++)
+                {
+                    int rM = risingM[k], rnextM = risingM[k + 1];
+                    int fNaive = -1;
+                    for (int fi = 0; fi < fallingM.Count; fi++)
+                    {
+                        if (fallingM[fi] > rM)
+                        {
+                            if (fallingM[fi] < rnextM) fNaive = fallingM[fi];
+                            break;
+                        }
+                    }
+                    double? dutyNaive = fNaive >= 0
+                        ? (double)(fNaive - rM) / (rnextM - rM) : (double?)null;
+                    DeepCycle c = mm.Cycles[k];
+                    if (dutyNaive.HasValue != c.Duty.HasValue
+                        || (dutyNaive.HasValue
+                            && Math.Abs(dutyNaive.Value - c.Duty.Value) > 1e-12))
+                    {
+                        dutyMatches = false;
+                    }
+                }
+                SelfTest.Check(dutyMatches,
+                    "R282i the linear-cursor equivalence: the cursor walk matches the naive scan's duty on EVERY cycle of a mixed-frequency block",
+                    "cycles=" + mm.Cycles.Count.ToString(CultureInfo.InvariantCulture));
+
+                // ROW 2 — the CH2 class itself: 20k cycles (the old code did
+                // 2 x 20k^2 = 800M inner iterations here; the cursor is one
+                // pass). Correctness, not timing: the count and the laws.
+                const int Nn = 400000;
+                var many = new double[Nn];
+                for (int i = 0; i < Nn; i++)
+                {
+                    // the +0.3 PHASE keeps every mid-crossing off the sine's
+                    // float-noise zeros (sin(pi*k) is +/-2e-16, not 0 — a
+                    // no-phase fixture shifts crossings by a sample and the
+                    // row would fail on his bench, python-measured: duty
+                    // worst 0.05 without the phase, exactly 0.0 with it).
+                    many[i] = Math.Sin(2.0 * Math.PI * 5000.0 * i / Fsm + 0.3);
+                }
+                DeepMeasureResult mn = DeepMeasure.Analyze(many, Fsm);
+                bool manyOk = mn.CycleCount >= 19000;
+                for (int i = 0; manyOk && i < mn.Cycles.Count; i++)
+                {
+                    if (Math.Abs(mn.Cycles[i].FrequencyHz - 5000.0) > 50.0
+                        || Math.Abs(mn.Cycles[i].Duty.Value - 0.5) > 0.02)
+                    {
+                        manyOk = false;
+                    }
+                }
+                SelfTest.Check(manyOk,
+                    "R282i the CH2 class: ~20k cycles analyze in ONE pass — every cycle 5 kHz +/- 1%, duty 0.5 +/- 0.02",
+                    "cycles=" + mn.CycleCount.ToString(CultureInfo.InvariantCulture));
+            }
         }
     }
 

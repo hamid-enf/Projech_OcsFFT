@@ -4,7 +4,7 @@
         Title="Motor Analyzer — RPM · orders · waterfall"
         Width="1020" Height="640" MinWidth="860" MinHeight="520"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R138/R140 (E4.2, the Motor pack UI): tab 1 = the steady-state
          tach + order workbench; tab 2 = the ORDER WATERFALL over an RPM

@@ -5,7 +5,7 @@
         Title="Digital Output — pattern generator D0..D15"
         Width="1120" Height="720" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R237 (ENF: the conceptual fix): this is the DIGITAL OUTPUT — the
          pattern generator instrument. It DRIVES the D0..D15 bus (per-line

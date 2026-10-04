@@ -4,7 +4,7 @@
         Title="AC Power Analyzer — single phase · P/Q/S/PF · harmonics · limits"
         Width="1180" Height="800" MinWidth="960" MinHeight="620"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R131 (E4.1): the Power pack window. Load a VOLTAGE capture and a
          CURRENT capture (.enfcap; the current channel may go through a

@@ -5,7 +5,7 @@
         Title="IoT Power Profiler — states · battery · A/B"
         Width="1150" Height="780" MinWidth="940" MinHeight="600"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R128 (E3.6 UI): the Otii/Joulescope workflow on our hardware.
          Left deck: the current BANDS (one per line: name, min, max —

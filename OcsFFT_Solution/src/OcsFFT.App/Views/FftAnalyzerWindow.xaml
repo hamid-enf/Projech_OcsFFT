@@ -6,7 +6,7 @@
         Title="FFT Analyzer — spectrum · editor · measurements (5.2–5.5 · R33)"
         Width="1280" Height="900" MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- Phase 5 flagship instrument. Stage 5.1: block spectrum analysis over
          the FFTA-aligned host engine (Core/Fft). Stage 5.2: the spectrum

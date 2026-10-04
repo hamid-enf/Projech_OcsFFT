@@ -4,7 +4,7 @@
         Title="Lab Player — course mode"
         Width="1000" Height="660" MinWidth="860" MinHeight="540"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- R145 (E4.4, the Education pack UI): the student workbench — load a
          lab (.enflab), step through it, answer, submit, get the graded card.

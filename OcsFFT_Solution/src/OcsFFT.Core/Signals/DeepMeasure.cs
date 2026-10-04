@@ -139,22 +139,34 @@ namespace Enf.OcsFFT.Core.Signals
             result.CycleCount = Math.Max(0, rising.Count - 1);
             if (rising.Count < 2) return result;
 
+            // R282i (his CH2 hang — «روی چنل دو زمانی که میزنمش برنامه وای
+            // میسته … هر بار بیشتر وای میسته»): the crossing searches used
+            // to rescan the falling list FROM INDEX ZERO for EVERY cycle —
+            // O(cycles x crossings). CH1's low frequency (dozens of cycles)
+            // hid it; CH2's higher frequency turned it quadratic (his own
+            // words: it scales with the frequency), and each press analyzed
+            // a fuller rolling buffer — the progressive freeze, the crash.
+            // The lists are sorted by construction; ONE monotone cursor
+            // walks them in a single pass. The whole analysis is O(n + C).
+            int fallCursor = 0;
+            int prevFalling = 0;
             for (int k = 0; k + 1 < rising.Count; k++)
             {
                 int r = rising[k];
                 int rnext = rising[k + 1];
 
+                // advance the cursor past every falling <= r (equality is
+                // impossible: an index is a rising OR a falling crossing,
+                // never both) — prevFalling = the last falling before r.
+                while (fallCursor < falling.Count && falling[fallCursor] <= r)
+                {
+                    prevFalling = falling[fallCursor];
+                    fallCursor++;
+                }
                 // First falling crossing inside the cycle (guaranteed to exist
                 // for a complete period, but kept honest: null duty if absent).
-                int f = -1;
-                for (int fi = 0; fi < falling.Count; fi++)
-                {
-                    if (falling[fi] > r)
-                    {
-                        if (falling[fi] < rnext) f = falling[fi];
-                        break;
-                    }
-                }
+                int f = fallCursor < falling.Count && falling[fallCursor] < rnext
+                    ? falling[fallCursor] : -1;
 
                 // Per-cycle stats over [r, rnext).
                 double cmin = samples[r], cmax = samples[r];
@@ -184,13 +196,8 @@ namespace Enf.OcsFFT.Core.Signals
 
                 // ---- rise time: last <= low10 in [prevFalling, r], first
                 //      >= high90 in [r, f] (or [r, rnext) when no falling) —
-                //      linear interpolation on both brackets.
-                int prevFalling = 0;
-                for (int fi = 0; fi < falling.Count; fi++)
-                {
-                    if (falling[fi] < r) prevFalling = falling[fi];
-                    else break;
-                }
+                //      linear interpolation on both brackets. (prevFalling
+                // rides the R282i cursor above — no per-cycle rescan.)
                 int iLow = -1;
                 for (int i = r; i >= prevFalling; i--)
                 {

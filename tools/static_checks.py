@@ -7483,6 +7483,96 @@ def check_r282h_live_knobs():
 
 
 
+def check_r282i_ch2_and_citizens():
+    """R282i (his bench round): (1) the DeepMeasure CH2 hang — the engine's
+    crossing searches were O(cycles x crossings) (CH1's low frequency hid
+    it; CH2's higher frequency froze the app, worse every press as the
+    rolling buffer filled) and the >2M worker gate never fired (the ring
+    caps at 1M — the analysis ran ON THE UI THREAD): the walk is one
+    monotone cursor now and EVERY analysis rides the worker; (2) the
+    marker chips cycle over FIVE heights (his «هر بعد هر پنج تاشون دوباره
+    ریست بشه»); (3) every instrument window is a taskbar citizen
+    (ShowInTaskbar=True — no more minimize-the-program dance to reach a
+    covered window) and the rail dot names its own state; (4) the firewall
+    gate: the app owns its inbound UDP rule (query unelevated, add via one
+    UAC relaunch) — the firewall STAYS ON; (5) the STFT parametric knobs
+    arm with their window like the FFT's; (6) the detrend knob says its
+    measured slope (or an honest no-trend)."""
+    problems = []
+
+    dm = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals/DeepMeasure.cs")).decode("utf-8-sig", errors="replace")
+    if "int fallCursor = 0;" not in dm:
+        problems.append("the linear crossing cursor is gone")
+    if "while (fallCursor < falling.Count && falling[fallCursor] <= r)" not in dm:
+        problems.append("the cursor's advance loop is gone")
+    if "for (int fi = 0; fi < falling.Count; fi++)" in dm:
+        problems.append("the per-cycle rescan is back (the quadratic class)")
+
+    win = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "data.Length > 2000000" in win:
+        problems.append("the 2M worker gate is back (rolling freezes on the UI thread again)")
+    if "UdpInboundAllowed(link.UdpListenPort)" not in win or "LaunchElevatedRuleAdd(link.UdpListenPort)" not in win:
+        problems.append("the firewall offer no longer rides the ENF open failure")
+
+    gate_path = os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Services/FirewallGate.cs")
+    if not os.path.exists(gate_path):
+        problems.append("the firewall gate service is gone")
+    else:
+        gate = read_text(gate_path).decode("utf-8-sig", errors="replace")
+        for pin in ['Type.GetTypeFromProgID("HNetCfg.FwPolicy2")',
+                    'Type.GetTypeFromProgID("HNetCfg.FWRule")',
+                    "public static bool? UdpInboundAllowed(int port)",
+                    "public static string TryAddInboundUdpRule(int port)",
+                    "public static bool LaunchElevatedRuleAdd(int port)",
+                    '"--add-enf-firewall-rule "']:
+            if pin not in gate:
+                problems.append("the firewall gate lost: " + pin[:40])
+
+    app = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if '"--add-enf-firewall-rule"' not in app or "TryAddInboundUdpRule(rulePort)" not in app:
+        problems.append("the elevated helper mode is gone from the startup")
+
+    still_hidden = []
+    for path in list(iter_files("OcsFFT_Solution/src/OcsFFT.App/Views", {".xaml"})):
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        if 'ShowInTaskbar="False"' in text:
+            still_hidden.append(os.path.relpath(path, ROOT))
+    if still_hidden:
+        problems.append("windows still hidden from the taskbar: " + ", ".join(still_hidden))
+
+    main = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "dot.Opacity = busy ? 1.0 : (isOpen ? 0.6 : 0.25);" not in main:
+        problems.append("the rail dot lost its open state")
+
+    chart = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "Y1 = 0.02 + (i % 5) * 0.035," not in chart:
+        problems.append("the marker chips lost the five-height cycle")
+
+    fft = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "peakXList" not in fft:
+        problems.append("the peak chips' compaction is gone (phantoms at 0 Hz)")
+    if "no measurable trend (" not in fft or "V/s (Δ " not in fft:
+        problems.append("the detrend knob no longer says its number")
+
+    stft = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "private void UpdateParamKnobArmed()" not in stft:
+        problems.append("the STFT knob arming is gone")
+    stftx = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml")).decode("utf-8-sig", errors="replace")
+    if 'SelectionChanged="OnWindowChanged"' not in stftx:
+        problems.append("the STFT window combo no longer reports its changes")
+
+    cases = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for pin in ["R282i the linear-cursor equivalence: the cursor walk matches the naive scan's duty on EVERY cycle",
+                "R282i the CH2 class: ~20k cycles analyze in ONE pass"]:
+        if pin not in cases:
+            problems.append("a DeepMeasure proof row went missing: " + pin[:40])
+
+    if problems:
+        return ["R282i the CH2 hang + citizenship round: " + p for p in problems]
+    return []
+
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -12082,6 +12172,7 @@ CHECKS.extend([
     ("R282f the rolling-nav-follows round (zoom/pan follow the live edge, the freeze moves to stopped/triggered only, the xq=/xw= quake instrument)", check_r282f_rolling_nav_follows),
     ("R282g the no-drop law (staging grows, never drops on a wall) + SUM frames (window mean) + the unit live-edge clock", check_r282g_no_drop_law),
     ("R282h the live-knobs round (the parametric proofs, the armed knobs, the overview data version, the dB hold, the live STFT tick, the slice toolbar, the Measurements scroll law)", check_r282h_live_knobs),
+    ("R282i the CH2 hang (the linear crossing cursor + the always-worker law) + the marker ladder + the taskbar citizenship + the firewall gate + the STFT knob arming + the detrend number", check_r282i_ch2_and_citizens),
 ])
 
 

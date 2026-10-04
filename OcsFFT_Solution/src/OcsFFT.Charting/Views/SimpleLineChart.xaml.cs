@@ -825,13 +825,20 @@ namespace Enf.OcsFFT.Charting.Views
                 Chart.Annotations.Add(line);
                 _pointMarkerAnnotations.Add(line);
                 // R227: stacked labels at the same height fell on each other —
-                // each marker gets its OWN band (0.02, 0.055, 0.09, ...) plus
-                // a solid chip so the text reads over the trace.
+                // each marker gets its OWN band plus a solid chip so the
+                // text reads over the trace.
+                // R282i (his ladder verdict — «هر چند تا بهشون ارتفاع
+                // مختلف بدی بهتر میشه … هر بعد هر پنج تاشون دوباره ریست
+                // بشه»): the ladder CYCLES over FIVE heights instead of
+                // marching down the screen — twelve markers used to eat the
+                // chart's whole top half («الان جا نیست»), and the 6th
+                // height is the 1st height again: markers five apart in
+                // ORDER are five apart in X, so the cycle cannot collide.
                 var chip = new TextAnnotation
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeY,
                     X1 = times[i],
-                    Y1 = 0.02 + i * 0.035,
+                    Y1 = 0.02 + (i % 5) * 0.035,
                     Text = labels[i] ?? "",
                     Foreground = MarkerTextBrush,
                     Background = LabelChipBackground,

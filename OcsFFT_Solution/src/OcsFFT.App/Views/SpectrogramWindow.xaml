@@ -5,7 +5,7 @@
         Title="STFT Spectrogram — time · frequency (5.4–5.5 · R33)"
         Width="1200" Height="760" MinWidth="900" MinHeight="560"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}">
     <!-- Phase 5 stage 5.4: the STFT spectrogram — time-frequency heatmap over
          the FFTA-aligned host engine (frame k covers [k·hop, k·hop+N), the
@@ -94,7 +94,8 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Window:" VerticalAlignment="Center" Grid.Row="0" />
-                                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="WindowCombo" SelectedIndex="1">
+                                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="WindowCombo" SelectedIndex="1"
+                                              SelectionChanged="OnWindowChanged">
                                         <ComboBoxItem Content="Rect (none)" />
                                         <ComboBoxItem Content="Hann" />
                                         <ComboBoxItem Content="Hamming" />

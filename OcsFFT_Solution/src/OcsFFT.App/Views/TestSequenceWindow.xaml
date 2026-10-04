@@ -4,7 +4,7 @@
         Title="Test Sequences — YAML ATE"
         Width="1080" Height="760" MinWidth="880" MinHeight="580"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        ShowInTaskbar="True"
         Style="{DynamicResource WindowStyle}"
         PreviewKeyDown="OnWindowKey">
     <!-- R122 (E3.2/E3.3 UI): the ATE workbench — the YAML test sequences

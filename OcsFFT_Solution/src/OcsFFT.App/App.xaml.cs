@@ -41,6 +41,36 @@ namespace Enf.OcsFFT.App
         {
             base.OnStartup(e);
 
+            // R282i (his security verdict — «فایروال ویندوز من چند روز
+            // خاموشه این اصلاً قابل قبول نیست»): the elevated helper mode.
+            // The scope relaunches THIS exe with --add-enf-firewall-rule
+            // <port>; the child adds the inbound UDP allow-rule through the
+            // firewall's own COM API, reports, and exits — the firewall
+            // STAYS ON. Handled before any window or config exists.
+            if (e.Args != null && e.Args.Length >= 2
+                && e.Args[0] == "--add-enf-firewall-rule")
+            {
+                int rulePort;
+                if (!int.TryParse(e.Args[1], out rulePort) || rulePort < 1 || rulePort > 65535)
+                {
+                    MessageBox.Show("ENF firewall helper: bad port '" + e.Args[1] + "'.",
+                        "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
+                    Shutdown();
+                    return;
+                }
+                string failure = Services.FirewallGate.TryAddInboundUdpRule(rulePort);
+                MessageBox.Show(failure == null
+                    ? "Windows Firewall rule added: inbound UDP " + rulePort
+                      + " is now allowed for the ENF board stream.\n\n"
+                      + "You can turn the firewall back ON if it was off — "
+                      + "then press Run again on the oscilloscope."
+                    : "Could not add the firewall rule:\n" + failure,
+                    "ENF OcsFFT — firewall", MessageBoxButton.OK,
+                    failure == null ? MessageBoxImage.Information : MessageBoxImage.Error);
+                Shutdown();
+                return;
+            }
+
             AppPaths.EnsureDirs();
             Log.Init(AppPaths.LogDir());
 
