@@ -7627,6 +7627,71 @@ def check_cs0029_string_numeric():
     return problems
 
 
+
+
+def check_r282j_open_list_round():
+    """R282j (his phase-2 evaluation list): three code-certain roots,
+    fixed with numbers, plus two bench-decided items left honestly open.
+    (1) THE MASK-FPS CADENCE: the live FFT's sweep time keyed on the
+    COMBO's block while the mask ride forces the analyzed block to the
+    mask's own N — a 131072-point mask rode the 250 ms cadence of an
+    8192 combo, ~8 MB of per-frame LOH arrays four times a second (the
+    gen2 freezes the scope's fps paid for). The cadence keys on the
+    EFFECTIVE block now. (2) THE XFER MID-RUN SILENCE: the wire family
+    rides the configure — a mid-run combo change can only land at the
+    next Run, and the old UI said NOTHING (his SKIP read dead); the
+    change now names the running mode, the queued mode, and the next-Run
+    law. (3) THE NO-MARK FAMILIES: the search fed CH1's window
+    UNCONDITIONALLY (a CH2 trigger judged CH1's trace) and a zero-fire
+    search said a bare '0' while the walls were arithmetic — NthEdge N=2
+    needs TWO directed crossings in the window, the rise/fall defaults
+    0..100 us cannot match a 50 Hz sine's 1.333 ms 0.1->0.7 V span,
+    A->NxB restarts its count at every A (an alternating A-B signal
+    never passes 1). The window follows the trigger channel and every
+    wall is SAID with its measured number."""
+    problems = []
+    fft_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+    win_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    win_xaml = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml")
+    fft = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    code = read_text(win_cs).decode("utf-8-sig", errors="replace")
+    xaml = read_text(win_xaml).decode("utf-8-sig", errors="replace")
+
+    # (1) the cadence law
+    if "private int EffectiveLiveBlock()" not in fft:
+        problems.append("the live cadence's effective-block helper is gone")
+    if fft.count("LiveIntervalMs(EffectiveLiveBlock())") != 2:
+        problems.append("the live cadence must key on the EFFECTIVE block at BOTH call sites "
+                        "(the timer's birth and the per-tick re-arm) - found %d" % fft.count("LiveIntervalMs(EffectiveLiveBlock())"))
+    if "LiveIntervalMs(SelectedBlock())" in fft:
+        problems.append("a live cadence call site still keys on the combo's block (the mask's N is the analyzed block)")
+
+    # (2) the XFER announcement
+    if 'SelectionChanged="OnTransferKChanged"' not in xaml:
+        problems.append("the K combo is not wired to its mid-run announcement handler")
+    for needle in ("private void OnTransferKChanged",
+                   "private void AnnounceTransferPendingIfRunning()",
+                   "the wire family is sent with the NEXT Run"):
+        if needle not in code:
+            problems.append("the XFER mid-run announcement lost '%s'" % needle)
+    if code.count("AnnounceTransferPendingIfRunning();") != 2:
+        problems.append("the announcement must be called from BOTH the mode change and the K change")
+
+    # (3) the search's channel law + the honest-empty law
+    for needle in ("int searchChannel = TrigChannelCombo == null ? 0",
+                   "double[] view = _deepWindow[searchChannel];",
+                   "Transform(searchChannel, view)",
+                   '+ (times.Count == 0 ? SearchEmptyWhy(fs, view, searchChannel) : "")',
+                   "private string SearchEmptyWhy",
+                   "private static int CountDirectedCrossings(",
+                   "private static int LongestBRunAfterArm(",
+                   "private static bool FirstTransitionSpanMs(",
+                   "private static string OrdinalWord"):
+        if needle not in code:
+            problems.append("the honest-search round lost '%s'" % needle)
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11091,7 +11156,8 @@ def check_r258_fft_live_render():
          "liveMaskApplied ? editor.CopySpectrumRe() : result.Re,",   # the WORKER measure (inside Task.Run; R260 evolved the call to feed the riding mask)
          "private void EnsureEditorArrays()",
          "private static int LiveIntervalMs(int blockSamples)",
-         "LiveIntervalMs(SelectedBlock())",
+         "LiveIntervalMs(EffectiveLiveBlock())",   # R282j: the cadence keys on the block the frame ANALYZES (the mask's N while the ride is on) - both call sites
+         "private int EffectiveLiveBlock()",
          "_liveTimer.Interval != TimeSpan.FromMilliseconds(interval)",   # the mid-live re-arm
          "_livePausedAnnounced",                     # the edit-hold is announced once
          "_editor != null && _editor.IsModified",    # the live tick WAITS while the editor holds an edit
@@ -12228,6 +12294,7 @@ CHECKS.extend([
     ("R282h the live-knobs round (the parametric proofs, the armed knobs, the overview data version, the dB hold, the live STFT tick, the slice toolbar, the Measurements scroll law)", check_r282h_live_knobs),
     ("R282i the CH2 hang (the linear crossing cursor + the always-worker law) + the marker ladder + the taskbar citizenship + the firewall gate + the STFT knob arming + the detrend number", check_r282i_ch2_and_citizens),
     ("CS0029 never ships (a string literal meeting a numeric local, either direction — his FftAnalyzerWindow 1129 class; the sandbox cannot compile, so the check must)", check_cs0029_string_numeric),
+    ("R282j the phase-2 evaluation round (the mask-ride cadence keys on the effective block + the XFER mid-run announcement + the search's trigger-channel window and its honest zero-fire arithmetic)", check_r282j_open_list_round),
 ])
 
 

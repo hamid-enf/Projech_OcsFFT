@@ -214,7 +214,7 @@
                         </ComboBox>
                         <TextBlock Text="K:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="TransferKCombo" MinWidth="56" SelectedIndex="0" IsEnabled="False"
+                        <ComboBox x:Name="TransferKCombo" MinWidth="56" SelectedIndex="0" IsEnabled="False" SelectionChanged="OnTransferKChanged"
                                   ToolTip="The aggregation ratio K — how many input samples the board packs into each wire value (MINMAX: per window pair; AVG/RMS/SUM: per window; SKIP: stride). K = 1 is refused on the aggregates (use RAW); K is meaningless and disabled on RAW.">
                             <ComboBoxItem Content="&#247;2" />
                             <ComboBoxItem Content="&#247;4" />

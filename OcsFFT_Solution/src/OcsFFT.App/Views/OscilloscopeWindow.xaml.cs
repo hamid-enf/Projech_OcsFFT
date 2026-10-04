@@ -1899,6 +1899,43 @@ namespace Enf.OcsFFT.App.Views
             bool raw = TransferModeCombo == null || TransferModeCombo.SelectedIndex <= 0;
             TransferKCombo.IsEnabled = !raw;      // K is meaningless on RAW
             if (raw) TransferKCombo.SelectedIndex = 0;
+            AnnounceTransferPendingIfRunning();   // R282j: a mid-run change names its fate
+        }
+
+        /// <summary>R282j (his «SKIP در حالت فعال ...» — the XFER combo
+        /// changed mid-run and NOTHING answered): the wire family rides
+        /// the CONFIGURE — the board is told the mode at Run time, so a
+        /// combo turned while a stream runs cannot take effect until the
+        /// next Run, and the old UI said NOTHING (the change looked
+        /// dead: «nothing shows in active mode»). The trigger panel's
+        /// own live-update law (ApplyTriggerOptionsLive: "the next
+        /// capture fires on it") is the convention — the XFER change now
+        /// names the running mode, the queued mode, and the fact that
+        /// the next Run carries it. The run itself is never touched.</summary>
+        private void OnTransferKChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (TransferKCombo == null || TransferModeCombo == null) return;   // still parsing
+            AnnounceTransferPendingIfRunning();
+        }
+
+        private void AnnounceTransferPendingIfRunning()
+        {
+            if (!_running || TransferModeCombo == null) return;
+            Enf.OcsFFT.Transport.EnfDevice enf =
+                _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+            if (enf == null) return;   // a non-ENF run has no wire family to queue
+            byte want = SelectedTransferMode();
+            // the R282b law: K is 1 by law on RAW (the run-start path forces
+            // it; the announcement must not read the disabled combo's ÷2)
+            ushort wantK = want == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                ? (ushort)1 : SelectedTransferK();
+            if (want == enf.TransferMode && wantK == enf.DecimK) return;   // nothing actually changed
+            ConfigHint.Text = "XFER " + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(want)
+                + " \u00f7" + wantK.ToString(CultureInfo.InvariantCulture)
+                + " queued \u2014 the board is streaming "
+                + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(enf.TransferMode)
+                + " \u00f7" + enf.DecimK.ToString(CultureInfo.InvariantCulture)
+                + "; the wire family is sent with the NEXT Run (Stop is not needed \u2014 the change rides the next configure).";
         }
 
         /// <summary>R282: the run-start hint — the honest numbers law. The
@@ -6113,7 +6150,15 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Search needs the YT (time) display.";
                 return;
             }
-            double[] view = _deepWindow != null ? _deepWindow[0] : null;
+            // R282j (his evaluation item «NTH/RISETIME/FALLTIME/A&B
+            // مارک نمی‌کنن»): the search fed CH1's window UNCONDITIONALLY
+            // while the trigger rides its own channel combo — a CH2
+            // trigger searched CH1's trace with CH2's rule (wrong marks,
+            // or none). The window is the TRIGGER channel's now.
+            int searchChannel = TrigChannelCombo == null ? 0
+                : Math.Max(0, TrigChannelCombo.SelectedIndex);
+            if (searchChannel >= _deepWindow.Length) searchChannel = 0;
+            double[] view = _deepWindow[searchChannel];
             if (view == null || view.Length < 2)
             {
                 ConfigHint.Text = "Nothing to search yet - take a triggered window (Single) or load a capture first.";
@@ -6166,7 +6211,7 @@ namespace Enf.OcsFFT.App.Views
                 ZoneCondition condition = ZoneCondCombo.SelectedIndex == 1
                     ? ZoneCondition.MustNotEnter
                     : ZoneCondition.MustEnter;
-                double[] displayView = Transform(0, view);   // display volts (the mask convention)
+                double[] displayView = Transform(searchChannel, view);   // display volts (the mask convention)
                 foreach (long fire in fires)
                 {
                     bool qualifies;
@@ -6217,7 +6262,236 @@ namespace Enf.OcsFFT.App.Views
                     ? " (capture #" + _captureCount.ToString(CultureInfo.InvariantCulture)
                       + "; marks stay until re-marked or cleared)"
                     : "")
+                // R282j (his «NTH/RISETIME/FALLTIME/A&B مارک نمی‌کنن» —
+                // the honest empty): a zero-fire search now SAYS ITS
+                // ARITHMETIC instead of a bare 0. The measured walls on a
+                // one-cycle-per-window bench (python-twinned before this
+                // shipped): NthEdge N=2 needs TWO directed crossings in
+                // the window; rise/fall defaults 0..100 µs cannot match a
+                // 50 Hz sine's 0.1→0.7 V span of 1.333 ms; A→N×B needs N
+                // B-crossings after the arm. The engine was never broken —
+                // the numbers just never reached the user.
+                + (times.Count == 0 ? SearchEmptyWhy(fs, view, searchChannel) : "")
                 + ".";
+        }
+
+        /// <summary>R282j: the zero-fire search's arithmetic, said out
+        /// loud (the honest-numbers law — a bare "0 fire(s)" taught
+        /// nothing while the families looked dead on the bench). Mirrors
+        /// the ENGINE's own machines (hysteresis 0 — the advanced
+        /// families' boxes carry no hysteresis knob).</summary>
+        private string SearchEmptyWhy(double fs, double[] view, int ch)
+        {
+            int type = Math.Max(0, TrigTypeCombo == null ? 0 : TrigTypeCombo.SelectedIndex);
+            string err = null;
+            if (type == 6)
+            {
+                // Nth edge: the window's directed crossings vs N
+                double level = Parse(TrigLevelBox.Text, 0, ref err, "trigger level");
+                int nth = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref err, "nth edge count");
+                bool rising = TrigEdgeCombo == null || TrigEdgeCombo.SelectedIndex != 1;
+                if (err == null)
+                {
+                    int crossings = CountDirectedCrossings(view, level, rising);
+                    if (crossings < nth)
+                    {
+                        return " \u2014 CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + "'s window holds " + crossings.ToString(CultureInfo.InvariantCulture)
+                            + " " + (rising ? "rising" : "falling") + " crossing(s) at "
+                            + level.ToString("0.###", CultureInfo.InvariantCulture) + " V; N="
+                            + nth.ToString(CultureInfo.InvariantCulture) + " fires on every "
+                            + OrdinalWord(nth) + " \u2014 widen the window (s/div) or lower N";
+                    }
+                }
+            }
+            else if (type == 7 || type == 8)
+            {
+                // rise/fall: the measured Low<->High transition vs the bounds
+                double low = Parse(TrigLowerBox.Text, 0.1, ref err, "trigger lower level");
+                double high = Parse(TrigUpperBox.Text, 0.7, ref err, "trigger upper level");
+                double rmin = Parse(RfMinBox.Text, 0, ref err, "rise/fall lower bound");
+                double rmax = Parse(RfMaxBox.Text, 0.0001, ref err, "rise/fall upper bound");
+                if (err == null && low < high)
+                {
+                    double spanMs;
+                    bool complete = FirstTransitionSpanMs(view, fs, low, high, type == 7, out spanMs);
+                    if (!complete)
+                    {
+                        return " \u2014 CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + "'s window holds no complete " + (type == 7 ? "rise" : "fall") + " "
+                            + low.ToString("0.###", CultureInfo.InvariantCulture) + "\u2192"
+                            + high.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " V transition lives in the window \u2014 the levels never pair up here";
+                    }
+                    bool inside = spanMs * 0.001 >= rmin && spanMs * 0.001 <= rmax;
+                    if (!inside)
+                    {
+                        return " \u2014 CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + "'s " + (type == 7 ? "rise" : "fall") + " "
+                            + low.ToString("0.###", CultureInfo.InvariantCulture) + "\u2192"
+                            + high.ToString("0.###", CultureInfo.InvariantCulture) + " V measures "
+                            + spanMs.ToString("0.###", CultureInfo.InvariantCulture) + " ms; the bounds are "
+                            + (rmin * 1000.0).ToString("0.###", CultureInfo.InvariantCulture) + ".."
+                            + (rmax * 1000.0).ToString("0.###", CultureInfo.InvariantCulture)
+                            + " \u00b5s \u2014 widen the bounds (Rf max) or narrow the levels";
+                    }
+                }
+            }
+            else if (type == 9 || type == 10)
+            {
+                // A\u2192B: the B crossings available after the first A arm
+                double levelA = Parse(CmbLevelABox.Text, 0.5, ref err, "A level");
+                double levelB = Parse(CmbLevelBBox.Text, 0.5, ref err, "B level");
+                bool risingA = CmbEdgeACombo == null || CmbEdgeACombo.SelectedIndex != 1;
+                bool risingB = CmbEdgeBCombo != null && CmbEdgeBCombo.SelectedIndex != 1;
+                int events = type == 10
+                    ? ParseInt(CmbEventsBox.Text, 2, 1, 1000000, ref err, "combo events")
+                    : 1;
+                if (err == null)
+                {
+                    int aCount = CountDirectedCrossings(view, levelA, risingA);
+                    int longestRun = LongestBRunAfterArm(view, levelA, risingA, levelB, risingB);
+                    if (aCount == 0)
+                    {
+                        return " \u2014 CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + ": the A arm (" + levelA.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " V " + (risingA ? "rising" : "falling") + ") never crosses in the window";
+                    }
+                    if (longestRun < events)
+                    {
+                        return " \u2014 CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + ": the A arm fires but the longest B run (" 
+                            + levelB.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " V " + (risingB ? "rising" : "falling")
+                            + ") between two A arms is " + longestRun.ToString(CultureInfo.InvariantCulture)
+                            + (type == 10
+                                ? "; N=" + events.ToString(CultureInfo.InvariantCulture)
+                                  + " needs " + events.ToString(CultureInfo.InvariantCulture)
+                                  + " BEFORE the next A restarts the count \u2014 lower N, or make B fire twice before A arms again"
+                                : " \u2014 no B follows an A arm inside the window; widen the window (s/div)");
+                    }
+                }
+            }
+            return "";   // the other families have no wall to name here
+        }
+
+        /// <summary>The engine's own crossing machine at hysteresis 0: how
+        /// many directed crossings the window holds.</summary>
+        private static int CountDirectedCrossings(double[] view, double level, bool rising)
+        {
+            if (view == null || view.Length < 2) return 0;
+            bool high = view[0] >= level;
+            int count = 0;
+            for (int i = 1; i < view.Length; i++)
+            {
+                if (!high && view[i] >= level)
+                {
+                    high = true;
+                    if (rising) count++;
+                }
+                else if (high && view[i] <= level)
+                {
+                    high = false;
+                    if (!rising) count++;
+                }
+            }
+            return count;
+        }
+
+        /// <summary>The LONGEST run of B-direction crossings between two
+        /// A arms (the A\u2192B availability under the engine's own
+        /// restart law: the LATEST A re-arms and RESTARTS the count, so
+        /// on an alternating A-B-A-B signal the count never passes 1 —
+        /// the run length, not the total, is what N compares against).
+        /// Both machines run together, exactly like the combo triggers'
+        /// children.</summary>
+        private static int LongestBRunAfterArm(double[] view,
+            double levelA, bool risingA, double levelB, bool risingB)
+        {
+            if (view == null || view.Length < 2) return 0;
+            bool highA = view[0] >= levelA;
+            bool highB = view[0] >= levelB;
+            bool armed = false;
+            int sinceArm = 0;
+            int longest = 0;
+            for (int i = 1; i < view.Length; i++)
+            {
+                if (!highA && view[i] >= levelA)
+                {
+                    highA = true;
+                    if (risingA)
+                    {
+                        if (longest < sinceArm) longest = sinceArm;
+                        sinceArm = 0;   // the LATEST A restarts the count
+                        armed = true;
+                    }
+                }
+                else if (highA && view[i] <= levelA)
+                {
+                    highA = false;
+                    if (!risingA)
+                    {
+                        if (longest < sinceArm) longest = sinceArm;
+                        sinceArm = 0;   // the LATEST A restarts the count
+                        armed = true;
+                    }
+                }
+                if (!highB && view[i] >= levelB)
+                {
+                    highB = true;
+                    if (armed && risingB) sinceArm++;
+                }
+                else if (highB && view[i] <= levelB)
+                {
+                    highB = false;
+                    if (armed && !risingB) sinceArm++;
+                }
+            }
+            if (longest < sinceArm) longest = sinceArm;   // the tail run counts too
+            return longest;
+        }
+
+        /// <summary>The R170 two-level machine at hysteresis 0: the FIRST
+        /// complete Low\u2192High (rise) or High\u2192Low (fall) span, in ms.
+        /// False when no complete transition lives in the window.</summary>
+        private static bool FirstTransitionSpanMs(double[] view, double fs,
+            double low, double high, bool rise, out double spanMs)
+        {
+            spanMs = 0;
+            if (view == null || view.Length < 2) return false;
+            bool highLow = view[0] >= low;
+            bool highHigh = view[0] >= high;
+            long anchor = -1;
+            for (int i = 1; i < view.Length; i++)
+            {
+                bool riseLow = !highLow && view[i] >= low;
+                bool fallLow = highLow && view[i] <= low;
+                bool riseHigh = !highHigh && view[i] >= high;
+                bool fallHigh = highHigh && view[i] <= high;
+                if (riseLow) { highLow = true; if (rise) anchor = i; }
+                else if (fallLow) { highLow = false; }
+                if (riseHigh) { highHigh = true; }
+                else if (fallHigh) { highHigh = false; if (!rise) anchor = i; }
+                if (rise && riseHigh && anchor >= 0)
+                {
+                    spanMs = (i - anchor) / fs * 1000.0;
+                    return true;
+                }
+                if (!rise && fallLow && anchor >= 0)
+                {
+                    spanMs = (i - anchor) / fs * 1000.0;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static string OrdinalWord(int n)
+        {
+            if (n == 1) return "1st";
+            if (n == 2) return "2nd";
+            if (n == 3) return "3rd";
+            return n.ToString(CultureInfo.InvariantCulture) + "th";
         }
 
         private void OnSearchClearMarks(object sender, RoutedEventArgs e)

@@ -716,7 +716,7 @@ namespace Enf.OcsFFT.App.Views
                 // 131072-point block sweeps once a second — the big block's
                 // per-tick allocations (result + editor + measure, several
                 // MB of doubles) were GC-storming the UI at 4 Hz.
-                Interval = TimeSpan.FromMilliseconds(LiveIntervalMs(SelectedBlock()))
+                Interval = TimeSpan.FromMilliseconds(LiveIntervalMs(EffectiveLiveBlock()))   // R282j: the mask's N when riding
             };
             _liveTimer.Tick += OnLiveTick;
             _liveTimer.Start();
@@ -736,6 +736,29 @@ namespace Enf.OcsFFT.App.Views
             if (blockSamples <= 32768) return 250;
             if (blockSamples <= 65536) return 500;
             return 1000;
+        }
+
+        /// <summary>R282j (his «اینقدر FPS نگیره» — the mask-on-rolling
+        /// FPS cost): the cadence law keyed itself on the COMBO's block
+        /// while the mask ride FORCES the analyzed block to the mask's
+        /// own N (the ride's grid law) — a mask applied on a 131072-point
+        /// block rode the 250 ms cadence of an 8192 combo and paid the
+        /// big block's full freight (the FFT + TWO IFFTs + the measure +
+        /// ~8 MB of per-frame arrays, most of them Large-Object-Heap) four
+        /// times a second: the gen2 collections that follow are UI
+        /// freezes, and the SCOPE's fps paid for the analyzer's cadence.
+        /// The cadence now keys on the block the frame actually analyzes
+        /// — the mask's N when the ride is on, the combo's N otherwise —
+        /// so a riding mask sweeps at its own sweep-time, exactly like an
+        /// unmasked block of the same size always has.</summary>
+        private int EffectiveLiveBlock()
+        {
+            if (_liveMaskGain != null)
+            {
+                int maskN = 2 * (_liveMaskGain.Length - 1);
+                if (maskN > 0) return maskN;
+            }
+            return SelectedBlock();
         }
 
         /// <summary>One refresh: snapshot the newest block and re-run the
@@ -813,7 +836,7 @@ namespace Enf.OcsFFT.App.Views
                 // sweep-time law — a mid-live block change re-arms it).
                 if (_liveTimer != null)
                 {
-                    int interval = LiveIntervalMs(SelectedBlock());
+                    int interval = LiveIntervalMs(EffectiveLiveBlock());   // R282j: the mask's N when riding
                     if (_liveTimer.Interval != TimeSpan.FromMilliseconds(interval))
                     {
                         _liveTimer.Interval = TimeSpan.FromMilliseconds(interval);
