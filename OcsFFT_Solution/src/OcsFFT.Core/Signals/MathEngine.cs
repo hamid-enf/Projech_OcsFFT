@@ -176,9 +176,24 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 if (names[i] == null) continue;
                 if (buffers[i] == null || lengths[i] <= 0) continue;
-                if (lengths[i] == common)
+                // R282e (his bench census: math=-378ms(e=396736,f=392960)
+                // — e AHEAD of f by 4096-common, arithmetic-exact for every
+                // line he pasted: 3936/3776/3616 = 4096 minus a 1/2/3-slice
+                // window): the caller's buffers are REUSED SCRATCH whose
+                // .Length is the CAPACITY (4096), not the window — the old
+                // zero-copy fast path handed the whole scratch to Evaluate,
+                // which trusts .Length, and the engine evaluated the stale
+                // tail of the previous tick BEYOND the common window: the
+                // math trace appended 4096 samples per eval at the window's
+                // anchor — a ghost running up to 377 ms INTO THE FUTURE,
+                // every later eval appending over it again (his «دو بار
+                // میفته روی چارت … دو تا سینوسی 90/180 درجه … مدام عقب
+                // جلو میشه»). The window must be EXACT — a buffer longer
+                // than the window is COPIED to the exact length; the stale
+                // tail can never reach the engine again.
+                if (lengths[i] == common && buffers[i].Length == common)
                 {
-                    channels[names[i]] = buffers[i];   // the common case: zero copies
+                    channels[names[i]] = buffers[i];   // exact fit: zero copies
                 }
                 else
                 {

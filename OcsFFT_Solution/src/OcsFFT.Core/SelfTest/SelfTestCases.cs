@@ -3643,6 +3643,35 @@ namespace Enf.OcsFFT.Core
                     "the math continuity law: unequal tick channels evaluate over the common prefix (a channel a slice ahead never kills the formula)",
                     truncated.Length.ToString(CultureInfo.InvariantCulture) + " samples");
 
+                // R282e (his bench census arithmetic: e=f+4096-common for
+                // every line — 3936/3776/3616): the rolling tick's buffers
+                // are REUSED SCRATCH, capacity 4096, whose tail beyond the
+                // window holds the PREVIOUS tick's data. The old zero-copy
+                // fast path (lengths[i]==common) handed the whole scratch to
+                // Evaluate, which trusts .Length — the engine evaluated the
+                // stale tail, the math line appended a 4096-sample ghost up
+                // to 377 ms into the future, and every later eval appended
+                // over it again (his doubled, phase-shifting trace). The
+                // window must be EXACT even when the buffer is longer.
+                var scratchA = new double[4096];
+                var scratchB = new double[4096];
+                for (int i = 0; i < 4096; i++)
+                {
+                    scratchA[i] = i < 160 ? i : 12345.0;      // window: 0..159; stale tail: poison
+                    scratchB[i] = i < 160 ? 2 * i : -777.0;
+                }
+                var exact = MathEngine.EvaluateCommonPrefix("CH1+CH2", tickNames,
+                    new[] { scratchA, scratchB }, new[] { 160, 160 }, 10000.0);
+                bool exactOk = exact.Length == 160;
+                for (int i = 0; exactOk && i < 160; i++)
+                {
+                    exactOk = exact[i] == 3 * i;               // the poison must never surface
+                }
+                SelfTest.Check(exactOk,
+                    "R282e: the math engine's window is EXACT — a scratch buffer longer than the window (stale tail beyond the common prefix) never leaks into the trace",
+                    exact.Length.ToString(CultureInfo.InvariantCulture) + " samples (the ghost class: 4096-length appends, e=f+"
+                    + (4096 - 160).ToString(CultureInfo.InvariantCulture) + ")");
+
                 var solo = MathEngine.EvaluateCommonPrefix("CH1*2", tickNames,
                     new double[][] { sumA, null }, new[] { 4, 0 }, 500000.0);
                 SelfTest.Check(solo.Length == 4 && solo[2] == 6,

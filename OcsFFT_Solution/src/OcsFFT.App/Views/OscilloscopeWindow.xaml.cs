@@ -653,12 +653,27 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _viewLocked = true;
                     UpdateViewBadge();
+                    // R282e (his «هرچی بزنم خراب میشه»): the freeze is BY
+                    // DESIGN (inspect the captured buffer) — but from the
+                    // chair it READS as "the chart broke and shows
+                    // nothing": the live data keeps streaming past the
+                    // frozen window and the screen empties in seconds.
+                    // The state machine now SPEAKS in the console, so his
+                    // next log tells us exactly which state the view was
+                    // in when it looked dead.
+                    Log.Info("View: frozen (user zoom/pan) — the live window is PAUSED, data still streams underneath; press Fit or the LIVE badge to resume.");
                 }
             };
             ScopeChart.ViewFit += delegate
             {
                 _viewLocked = false;
                 UpdateViewBadge();
+                // R282e: fit must recover a rolling run IMMEDIATELY — the
+                // next tick would re-pin the window anyway, but ZoomExtents
+                // just set X auto-range (fit-ALL: the whole scrollback as a
+                // hairball for one visible frame). Re-pin NOW.
+                ResumeLiveWindow();
+                Log.Info("View: live again (fit).");
             };
             UpdateViewBadge();
 
@@ -1076,7 +1091,33 @@ namespace Enf.OcsFFT.App.Views
             {
                 ScopeChart.ZoomExtents();   // stopped: fit what was captured
             }
-            // running: the next stream tick re-pins the live window
+            else
+            {
+                ResumeLiveWindow();         // R282e: instant, not next-tick
+                Log.Info("View: live again (badge).");
+            }
+        }
+
+        /// <summary>R282e (his «فیت رو که میزنم خب خراب میشه»): re-pin the
+        /// rolling live window RIGHT NOW — the same law the stream tick
+        /// applies (the newest sample at the right edge, 10 x s/div wide),
+        /// executed at the moment Fit/LIVE is pressed instead of waiting a
+        /// tick. Auto-range's fit-ALL flash (the whole scrollback for one
+        /// frame) never reaches the screen.</summary>
+        private void ResumeLiveWindow()
+        {
+            if (!_running || _triggerMode || DisplayMode != 0) return;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                double latestX, spanSeconds;
+                if (_sources[ch] != null
+                    && ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
+                {
+                    ScopeChart.SetXRange(latestX - _rollingWindowSeconds,
+                        latestX + 1.0 / _activeSampleRate);
+                    break;
+                }
+            }
         }
 
         // ------------------------------------------------------------------

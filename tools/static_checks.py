@@ -7217,6 +7217,50 @@ def check_r282c_bench_census():
     return []
 
 
+
+def check_r282e_math_window_exact():
+    """R282e (his bench census arithmetic — e=f+4096-common on every line he
+    pasted: 3936/3776/3616): the math engine's rolling window must be
+    EXACT. The old zero-copy fast path handed the caller's reused SCRATCH
+    (capacity 4096) to Evaluate, which trusts .Length — the engine
+    evaluated the stale tail beyond the common window and the math line
+    appended a 4096-sample ghost up to 377 ms into the future, every later
+    eval appending over it (his doubled, phase-shifting trace). Plus the
+    view-state trail: the rolling freeze/fit cycle now SPEAKS in the
+    console, and fit re-pins the live window INSTANTLY."""
+    problems = []
+
+    eng = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals/MathEngine.cs")).decode("utf-8-sig", errors="replace")
+    if "lengths[i] == common && buffers[i].Length == common" not in eng:
+        problems.append("the exact-window law is gone — the zero-copy path "
+                        "again trusts a scratch buffer whose .Length is the capacity")
+    if "tail can never reach the engine again" not in eng:
+        problems.append("the R282e root comment is gone from MathEngine")
+
+    st = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    if "R282e: the math engine's window is EXACT" not in st:
+        problems.append("the R282e regression row is gone from the console battery")
+    if "12345.0" not in st:
+        problems.append("the poison-tail fixture is gone (the regression must "
+                        "fail loudly on the old code)")
+
+    win = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "View: frozen (user zoom/pan)" not in win:
+        problems.append("the view-freeze trail line is gone (his next log must "
+                        "show which state the view was in)")
+    if "View: live again (fit)." not in win or "View: live again (badge)." not in win:
+        problems.append("the view-resume trail lines are gone")
+    if "private void ResumeLiveWindow()" not in win:
+        problems.append("the instant re-pin helper is gone (fit must recover a "
+                        "rolling run immediately, not next-tick)")
+    if "ResumeLiveWindow();" not in win:
+        problems.append("nothing calls the instant re-pin")
+
+    if problems:
+        return ["R282e the exact-math-window round: " + p for p in problems]
+    return []
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11808,6 +11852,7 @@ CHECKS.extend([
     ("R282a the external audit's fixes pinned (F-01 the GET_INFO overflow, F-02 the Modbus guard order, F-03 the trigger volt law, F-04's false-positive verdict)", check_r282a_audit_fixes),
     ("R282b the compiler-shape guards (CS1912 duplicate initializer member + CS0136 a local shadowing an enclosing local — both caught by his build, both validated both-ways)", check_r282b_compiler_shapes),
     ("R282c the bench-census round (the value-built SUM payload, the math lag decomposition, the render-side xdrift)", check_r282c_bench_census),
+    ("R282e the exact-math-window round (the 4096-ghost class: e=f+4096-common, the poison-tail regression, the view-state trail)", check_r282e_math_window_exact),
 ])
 
 
