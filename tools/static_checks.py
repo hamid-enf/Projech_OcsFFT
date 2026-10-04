@@ -11049,6 +11049,153 @@ def check_r280_round():
     return problems
 
 
+def check_r281_round():
+    """R281 (his live-bench verdict + orders): the engine's speed root
+    cause, the wire console, the CRC (silicon + portable law), SFDR
+    surfaced, and the honest answers to his ENOB / applied-settings
+    doubts.
+
+    (1) THE ENGINE'S SPEED - «خیلی کند ... سیستم سنگین شده احتمالا از
+        بکند غیر فصلش استفاده شده»: he was RIGHT - the engine hardcoded
+        FFTA_BACKEND_PORTABLE_REFERENCE (an O(N^2) DFT per analysis on
+        his board) while a comment promised the fast path. The engine
+        selects FFTA_BACKEND_NATIVE_FAST now (his build's
+        FFTA_USE_CMSIS_DSP rides arm_rfft_fast; without CMSIS the library
+        falls back on its own #else - host batteries stay green), the 2N
+        backendScratch + the CMSIS state are wired, and the DTCM arena is
+        a BUILD law (ENF_FFT_ARENA_DTCM + #error at LOG2>12 - his
+        .dtcmram section, 64K arena + 32K scratch + state ~= 97K < 128K).
+        The SAME parity battery runs BOTH backends (run.sh's
+        test_ffta_parity_cmsis through CMSIS's own __GNUC_PYTHON__ host
+        path).
+    (2) THE WIRE CONSOLE - «دیتای سریالی که بورد داره ارسال میکنه رو توی
+        همین محیط سریال برنامه نشونش بدی ولی با یه رنگ دیگری»: the
+        scope's UDP link prints in the serial console as Direction.Wire
+        (its own brush in both themes, distinct from Rx/Tx/Info/Error),
+        one named line per datagram (sid + dseq + chunk ids) and per TX
+        command, ONLY while subscribed (the null-guard cost law), bounded
+        (512, drops named), drained BEFORE the serial-worker gate (the
+        two links are independent units), behind a menu toggle that is
+        NEVER persisted, re-binding to the scope's runs via
+        ScopeTapHub.LiveBoard.
+    (3) THE CRC - he enabled the H7 CRC unit: the portable law is
+        table-driven now (bit-exact with the bitwise reference - the host
+        battery proves it on the check value 0x4B37, the doc PING span and
+        a mixed buffer), ENF_WEAK so the port's ENF_CRC_HW build can
+        override it with the silicon unit - which self-checks at boot on
+        two vectors and falls back to software on ANY mismatch (a wrong
+        peripheral config can never corrupt the wire).
+    (4) THE HONEST ANSWERS - his ENOB 8.2 (software) vs 7.7 (hardware) is
+        the documented definitional delta (2.7 dB / 6.02 = 0.45 bit -
+        peak-bin signal vs lobe sum; the panel footer names his numbers),
+        SFDR is surfaced in the QUALITY block (Core computed it since
+        R241 - his «نداریمش» was the panel, not the engine), and his
+        applied-settings doubt gets the board's OWN echoed acq config
+        (EchoedAcqSummary) printed beside the parity config.
+    """
+    problems = []
+    fw = os.path.join(ROOT, "firmware", "enf")
+    fwtests = os.path.join(fw, "tests")
+    app = os.path.join(SOLUTION, "src")
+    transport = os.path.join(app, "OcsFFT.Transport")
+
+    eng = read_text(os.path.join(fw, "enf_fft_engine.c")).decode("utf-8-sig", errors="replace")
+    if "fc.backend = FFTA_BACKEND_NATIVE_FAST;" not in eng:
+        problems.append("enf_fft_engine.c lost the fast backend (NATIVE_FAST - his board "
+                        "ran the O(N^2) reference)")
+    if "fc.backend = FFTA_BACKEND_PORTABLE_REFERENCE;" in eng:
+        problems.append("enf_fft_engine.c still hardcodes the portable reference")
+    if ("work.backendScratch = _fft_scratch;" not in eng
+            or "_fft_scratch[2u * ENF_FFT_MAX_N]" not in eng
+            or "work.backendState = &_fft_state;" not in eng):
+        problems.append("enf_fft_engine.c lost the CMSIS path's memory laws (2N scratch + state)")
+    if ("ENF_FFT_ARENA_DTCM" not in eng or "ENF_FFT_MAX_LOG2 > 12" not in eng
+            or "#error" not in eng or '.dtcmram' not in eng):
+        problems.append("enf_fft_engine.c lost the DTCM build law (the arena option + the "
+                        "LOG2<=12 guard must be a BUILD error, never silent)")
+
+    run_sh = read_text(os.path.join(fwtests, "run.sh")).decode("utf-8-sig", errors="replace")
+    if ("test_ffta_parity_cmsis" not in run_sh
+            or "-DFFTA_USE_CMSIS_DSP=1" not in run_sh):
+        problems.append("run.sh lost the CMSIS-backend parity battery (one law, both backends)")
+
+    enf_h = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig", errors="replace")
+    crc_c = read_text(os.path.join(fw, "enf_crc.c")).decode("utf-8-sig", errors="replace")
+    port = read_text(os.path.join(fw, "enf_stm32_port.c")).decode("utf-8-sig", errors="replace")
+    if "#define ENF_WEAK" not in enf_h:
+        problems.append("enf.h lost the ENF_WEAK override law")
+    if ("ENF_WEAK uint16_t ENF_Crc16" not in crc_c
+            or "uint16_t ENF_Crc16Reference" not in crc_c
+            or "_crc_tab[256]" not in crc_c):
+        problems.append("enf_crc.c lost the table law / the weak / the reference yardstick")
+    if ("0x4B37u" not in port or "0xFDA9u" not in port
+            or "ENF_Crc16Reference(p, n)" not in port
+            or "enf_crc_hw_init()" not in port):
+        problems.append("the port lost the silicon CRC self-check + fallback law")
+
+    host_c = read_text(os.path.join(fwtests, "test_host.c")).decode("utf-8-sig", errors="replace")
+    if ("the MODBUS check value 0x4B37" not in host_c
+            or "ENF_Crc16Reference" not in host_c):
+        problems.append("test_host.c lost the table-vs-reference CRC law")
+
+    enums = read_text(os.path.join(app, "OcsFFT.Core", "Enums.cs")).decode("utf-8-sig", errors="replace")
+    if ("Wire" not in enums or 'case Direction.Wire: return "wire";' not in enums):
+        problems.append("Direction.Wire lost (the console's two-units law)")
+
+    dark = read_text(os.path.join(app, "OcsFFT.App", "Themes", "Dark.xaml")).decode("utf-8-sig", errors="replace")
+    light = read_text(os.path.join(app, "OcsFFT.App", "Themes", "Light.xaml")).decode("utf-8-sig", errors="replace")
+    if 'x:Key="Brush.Wire"' not in dark or 'x:Key="Brush.Wire"' not in light:
+        problems.append("Brush.Wire lost from a theme (its own color, both themes)")
+
+    serial = read_text(os.path.join(app, "OcsFFT.App", "Services", "SerialService.cs")).decode("utf-8-sig", errors="replace")
+    if ("public void EnqueueWire(string line)" not in serial
+            or "_wireQueue.Count >= 512" not in serial):
+        problems.append("SerialService lost the bounded wire enqueue")
+    tick_at = serial.find("private void OnTimerTick(")
+    drain_at = serial.find("DrainWire();", tick_at)
+    gate_at = serial.find("SerialWorker worker = _worker;", tick_at)
+    if not (tick_at >= 0 and drain_at >= 0 and gate_at >= 0 and drain_at < gate_at):
+        problems.append("the wire drain must run BEFORE the serial-worker gate (the UDP link "
+                        "prints even with the COM port closed)")
+
+    dev = read_text(os.path.join(transport, "EnfDevice.cs")).decode("utf-8-sig", errors="replace")
+    if ("public event Action<string> WireLine;" not in dev
+            or dev.count("Action<string> wireTap = WireLine;") != 2
+            or "public string EchoedAcqSummary" not in dev):
+        problems.append("EnfDevice lost the wire tap or the echoed-acq summary")
+
+    devtest = read_text(os.path.join(transport, "EnfDeviceSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "R281: the wire tap names each datagram" not in devtest:
+        problems.append("the device battery lost the wire-tap row (the console's own view)")
+
+    mw_xaml = read_text(os.path.join(app, "OcsFFT.App", "MainWindow.xaml")).decode("utf-8-sig", errors="replace")
+    mw = read_text(os.path.join(app, "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if ('x:Name="EnfWireMenu"' not in mw_xaml
+            or "OnEnfWireToggle" not in mw or "ScopeTapHub.LiveBoard" not in mw):
+        problems.append("the console lost the ENF wire toggle / the LiveBoard rebind")
+
+    ffa = read_text(os.path.join(app, "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz)" not in ffa:
+        problems.append("SFDR lost from the QUALITY block (his «نداریمش» - the software twin)")
+    if "8.2 vs 7.7" not in ffa or "2.7 dB / 6.02" not in ffa:
+        problems.append("the parity footer lost the ENOB delta law (his bench numbers)")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r281.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r281.py lost")
+
+    # the no-persistence law, same class as R280's
+    for rel in ("OcsFFT_Solution/src/OcsFFT.Core/Configuration.cs",
+                "OcsFFT_Solution/src/OcsFFT.App/Services/SettingsStore.cs"):
+        path = os.path.join(ROOT, rel)
+        if os.path.exists(path):
+            body = read_text(path).decode("utf-8-sig", errors="replace")
+            if "EnfWireMenu" in body or "HwParityCheck" in body:
+                problems.append(rel + " must never persist the wire/parity toggles")
+
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -11068,6 +11215,7 @@ CHECKS.extend([
     ("R278 the scope round (the ENOBst fix + the slice law + the frozen record + the cursor suspension + the sample-time ladder)", check_r278_round),
     ("R279 the console-debt round (the three stale R248 goldens + the self-contradictory settling monotone law + the CI harness that RUNS the suite)", check_r279_round),
     ("R280 the hardware-parity round (the 2ms wall + the hole-aware math mirror + the 0xFC event family + the opt-in board FFT plane with twin goldens)", check_r280_round),
+    ("R281 the bench-verdict round (the engine's fast backend + the wire console in its own color + the CRC's silicon law + SFDR surfaced + the honest ENOB/settings answers)", check_r281_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

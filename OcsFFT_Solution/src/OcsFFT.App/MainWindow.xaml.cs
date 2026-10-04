@@ -1106,6 +1106,75 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.PatternOut);
         }
 
+        // ------------------------------------------------------------------
+        // R281 (his order): the ENF wire tap — the scope's UDP link prints
+        // in THIS console in its own color (Direction.Wire); the serial
+        // link above stays its own unit, distinguishable at a glance. The
+        // menu toggle owns the tap; a 500 ms rebind follows the scope's
+        // runs (ScopeTapHub.LiveBoard — the scope owns the session, the
+        // console only watches, it never opens a device).
+        // ------------------------------------------------------------------
+        private Enf.OcsFFT.Transport.EnfDevice _wireBoard;
+        private System.Windows.Threading.DispatcherTimer _wireRebindTimer;
+
+        private void OnEnfWireToggle(object sender, RoutedEventArgs e)
+        {
+            if (EnfWireMenu.IsChecked == true)
+            {
+                RebindEnfWire();
+                if (_wireRebindTimer == null)
+                {
+                    _wireRebindTimer = new System.Windows.Threading.DispatcherTimer
+                    {
+                        Interval = TimeSpan.FromMilliseconds(500)
+                    };
+                    _wireRebindTimer.Tick += delegate { RebindEnfWire(); };
+                }
+                _wireRebindTimer.Start();
+                _service.EnqueueWire("— ENF wire tap on — the scope's UDP link prints here "
+                    + "in its own color; the serial link stays its own unit —");
+            }
+            else
+            {
+                if (_wireRebindTimer != null) _wireRebindTimer.Stop();
+                if (_wireBoard != null)
+                {
+                    _wireBoard.WireLine -= OnEnfWireLine;
+                    _wireBoard = null;
+                }
+                _service.EnqueueWire("— ENF wire tap off —");
+            }
+        }
+
+        private void RebindEnfWire()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = Services.ScopeTapHub.LiveBoard;
+            if (board == _wireBoard)
+            {
+                return;
+            }
+            if (_wireBoard != null)
+            {
+                _wireBoard.WireLine -= OnEnfWireLine;
+            }
+            _wireBoard = board;
+            if (board != null)
+            {
+                board.WireLine += OnEnfWireLine;
+                _service.EnqueueWire("— ENF wire bound to the scope's board run —");
+            }
+            else
+            {
+                _service.EnqueueWire("— the scope's board run ended; waiting for the next run —");
+            }
+        }
+
+        private void OnEnfWireLine(string line)
+        {
+            // the UDP pump thread — the enqueue is the thread-safe hop
+            _service.EnqueueWire(line);
+        }
+
         private void OnScpiConsole(object sender, RoutedEventArgs e)
         {
             // R116 (E2.4): the in-app SCPI console drives the oscilloscope

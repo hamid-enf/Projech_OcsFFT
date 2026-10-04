@@ -324,6 +324,7 @@ namespace Enf.OcsFFT.App.Views
                 case Direction.Tx: return "Brush.Tx";
                 case Direction.Info: return "Brush.Info";
                 case Direction.Error: return "Brush.Error";
+                case Direction.Wire: return "Brush.Wire";   // R281: the scope's UDP link, its own unit
                 default: return "Brush.Rx";
             }
         }

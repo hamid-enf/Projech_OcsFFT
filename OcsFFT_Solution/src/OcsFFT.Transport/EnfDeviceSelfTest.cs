@@ -478,6 +478,20 @@ namespace Enf.OcsFFT.Transport
                 SelfTest.Check(okEvt,
                     "R280: the 0xFC event surfaced through FftResultsReceived (seq 7, f0 1234.567 Hz, A1 1.25 V)");
 
+                // R281: the wire tap — the console's own view of the link.
+                // One datagram in, one named line out (ENFS + dseq + the
+                // chunk ids); the tap is silent while unsubscribed.
+                string wireSeen = null;
+                device.WireLine += delegate(string line) { wireSeen = line; };
+                fakeFft.PushData(EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(1, 0, 2),
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent,
+                        new byte[] { 0x01, 0x10, 0x01, 0x04, 0x40, 0x42, 0x0F, 0x00 })));
+                WaitFor(delegate { return wireSeen != null; }, 5000);
+                SelfTest.Check(wireSeen != null && wireSeen.Contains("ENFS")
+                    && wireSeen.Contains("dseq=2") && wireSeen.Contains("FC"),
+                    "R281: the wire tap names each datagram (ENFS dseq + chunk ids) — the console's own view");
+
                 // the refusal laws, client-side and honest
                 bool badSize = false;
                 try { device.SetFftConfig(new EnfFftConfig { Enable = true, Size = 1000 }); }

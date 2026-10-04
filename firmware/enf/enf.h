@@ -25,6 +25,18 @@
 extern "C" {
 #endif
 
+/* ---- ENF_WEAK (R281): the port may STRONG-override a selected library
+ * law with a silicon implementation (the H7 CRC peripheral overrides
+ * ENF_Crc16 when the Cube build defines ENF_CRC_HW). The override must
+ * stay BIT-EXACT with the reference law — the port self-checks at boot
+ * and falls back to software on any mismatch (never trust an untested
+ * peripheral config with the wire). */
+#if defined(__GNUC__) || defined(__clang__)
+#define ENF_WEAK __attribute__((weak))
+#else
+#define ENF_WEAK
+#endif
+
 /* ---- wire constants (mirrored in the twin; do not diverge) ------------- */
 
 #define ENF_PROTO_VER        0x01

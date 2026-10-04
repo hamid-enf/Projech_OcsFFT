@@ -27,8 +27,11 @@ echo "== running =="
 # R280: the hardware-FFT parity battery — the REAL FFTA library
 # (libs/FFT_lib, the same sources his board compiles) against the C#
 # engine's pinned numbers (the golden tones the software self-test uses).
-# The portable reference backend runs on the host; on the board the CMSIS
-# fast backend answers the same math (his ~1 us DTCM benchmark).
+# R281: the engine selects FFTA_BACKEND_NATIVE_FAST — the build below
+# (no FFTA_USE_CMSIS_DSP) rides the library's portable fallback; the
+# SECOND battery below runs the SAME checks on the REAL CMSIS-DSP fast
+# backend (compiled on the host through the library's own __GNUC_PYTHON__
+# path): one law, BOTH backends, both green.
 echo "== building the FFTA parity tests =="
 FFTA_SRC="../../../libs/FFT_lib/src"
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. -I../../../libs/FFT_lib/include \
@@ -52,6 +55,58 @@ FFTA_SRC="../../../libs/FFT_lib/src"
 
 echo "== running =="
 ./build/test_ffta_parity
+
+# R281: the SAME battery on the CMSIS-DSP fast backend (what his board
+# runs — FFTA_USE_CMSIS_DSP + arm_rfft_fast). CMSIS-DSP compiles on the
+# host through its own __GNUC_PYTHON__ path (the vendor's host-test law);
+# the board build uses ARM gcc + the real CMSIS without that define.
+echo "== building the FFTA parity tests (CMSIS fast backend) =="
+CMSIS="../../../libs/FFT_lib/CMSIS-DSP"
+FFTA_BK="../../../libs/FFT_lib/backends/cmsis"
+"$CC" -std=c99 -Wall -Wextra -Werror -O2 \
+    -DFFTA_USE_CMSIS_DSP=1 -D__GNUC_PYTHON__ \
+    -I. -I../../../libs/FFT_lib/include -I"$FFTA_BK" \
+    -I"$CMSIS/Include" -I"$CMSIS/PrivateInclude" \
+    -I../../../libs/FFT_lib/CMSIS-Core/Include \
+    $FFTA_SRC/fft_analyzer.c \
+    ../../../libs/FFT_lib/src/ffta_fft_ref_f32.c \
+    ../../../libs/FFT_lib/src/ffta_window.c \
+    ../../../libs/FFT_lib/src/ffta_metrics.c \
+    ../../../libs/FFT_lib/src/ffta_peak.c \
+    ../../../libs/FFT_lib/src/ffta_interpolation.c \
+    ../../../libs/FFT_lib/src/ffta_harmonic.c \
+    ../../../libs/FFT_lib/src/ffta_noise.c \
+    ../../../libs/FFT_lib/src/ffta_preprocess.c \
+    ../../../libs/FFT_lib/src/ffta_spectrum.c \
+    ../../../libs/FFT_lib/src/ffta_math.c \
+    ../../../libs/FFT_lib/src/ffta_memory.c \
+    $FFTA_SRC/ffta_profiler.c $FFTA_SRC/ffta_config.c $FFTA_SRC/ffta_ifft.c \
+    $FFTA_SRC/ffta_mask.c \
+    "$FFTA_BK/ffta_backend_cmsis_rfft_f32.c" \
+    "$CMSIS/Source/TransformFunctions/arm_rfft_fast_f32.c" \
+    "$CMSIS/Source/TransformFunctions/arm_rfft_fast_init_f32.c" \
+    "$CMSIS/Source/TransformFunctions/arm_cfft_f32.c" \
+    "$CMSIS/Source/TransformFunctions/arm_cfft_init_f32.c" \
+    "$CMSIS/Source/TransformFunctions/arm_cfft_radix4_f32.c" \
+    "$CMSIS/Source/TransformFunctions/arm_cfft_radix8_f32.c" \
+    "$CMSIS/Source/TransformFunctions/arm_bitreversal.c" \
+    "$CMSIS/Source/TransformFunctions/arm_bitreversal2.c" \
+    "$CMSIS/Source/ComplexMathFunctions/arm_cmplx_conj_f32.c" \
+    "$CMSIS/Source/ComplexMathFunctions/arm_cmplx_mag_f32.c" \
+    "$CMSIS/Source/BasicMathFunctions/arm_add_f32.c" \
+    "$CMSIS/Source/BasicMathFunctions/arm_mult_f32.c" \
+    "$CMSIS/Source/BasicMathFunctions/arm_offset_f32.c" \
+    "$CMSIS/Source/BasicMathFunctions/arm_scale_f32.c" \
+    "$CMSIS/Source/BasicMathFunctions/arm_sub_f32.c" \
+    "$CMSIS/Source/SupportFunctions/arm_copy_f32.c" \
+    "$CMSIS/Source/CommonTables/arm_common_tables.c" \
+    "$CMSIS/Source/CommonTables/arm_const_structs.c" \
+    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
+    ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
+    test_ffta_parity.c -o build/test_ffta_parity_cmsis -lm
+
+echo "== running =="
+./build/test_ffta_parity_cmsis
 
 echo "== building the port stub tests =="
 # R280: the port now carries the fft_poll hook -> the engine + FFTA link in

@@ -538,6 +538,10 @@ namespace Enf.OcsFFT.App.Views
                 (board.FftConfigEchoedRemoveDc == removeDc
                     ? ""
                     : " (the flash's echo carried no DC tag — this window's checkbox is the truth)") +
+                // R281 (his doubt: «آیا تنظیمات واقعا اعمال می‌شوند؟»): the
+                // board's OWN echoed acq config — the applied-settings proof
+                (board.EchoedAcqSummary == null
+                    ? "" : " · board: " + board.EchoedAcqSummary) +
                 " — waiting for the board's events…";
         }
 
@@ -635,7 +639,7 @@ namespace Enf.OcsFFT.App.Views
             sb.Append("  ENOB    ").Append(FormatHw(r.Enob, 2)).Append(" b")
               .Append("     SFDR   ").Append(FormatHw(r.SfdrDb, 2)).Append(" dB").AppendLine();
             sb.Append("  floor   ").Append(FormatHw(r.NoiseFloorDb, 2)).Append(" dB").AppendLine();
-            sb.Append("Hardware engine vs software analyzer: A1 is the engine's peak-bin law (the software's lobe-fit reads the true tone); f0 carries the engine's parabolic interpolation; small deltas are the two engines' own laws, not errors.");
+            sb.Append("Hardware engine vs software analyzer: A1 is the engine's peak-bin law (the software's lobe-fit reads the true tone); f0 carries the engine's parabolic interpolation; ENOB rides the same law — the engine's metrics carry the peak-bin signal, so its ENOB sits ~0.45 bit under the software's (2.7 dB / 6.02; his bench 8.2 vs 7.7 is exactly this); SFDR/THD/floor read the same law both sides. Deltas are the two engines' own laws, not errors.");
             HwParityText.Text = sb.ToString();
         }
 
@@ -2806,6 +2810,23 @@ namespace Enf.OcsFFT.App.Views
             {
                 sb.Append("  THD+N  ").Append(ShortWhy(ex)).AppendLine();
                 sb.Append("  ENOBst  (sine-test; needs a clear fundamental above the floor)").AppendLine();
+            }
+            // R281 (his bench: «SFDR رو توی سخت‌افزار دارم ولی توی نرم‌افزار
+            // نداریمش»): SFDR surfaced — Core has computed it since R241
+            // (the unified metrics round); the panel never showed it. It
+            // rides the SAME cleaned copy the sine test measures (the spur
+            // scan skips the signal's own group), so the parity panel's
+            // hardware SFDR row now has its software twin — one law, both
+            // engines.
+            try
+            {
+                SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz);
+                sb.Append("  SFDR    ").Append(sfdr.SfdrDb.ToString("F1", nl))
+                  .Append(" dB (the largest spur outside the signal's group)").AppendLine();
+            }
+            catch (Exception ex)
+            {
+                sb.Append("  SFDR    ").Append(ShortWhy(ex)).AppendLine();
             }
             sb.AppendLine("— HARMONICS —");
             if (r.HarmonicAmplitudes == null || r.HarmonicAmplitudes.Length == 0)

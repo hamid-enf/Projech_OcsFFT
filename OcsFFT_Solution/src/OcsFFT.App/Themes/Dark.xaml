@@ -33,6 +33,8 @@
     <SolidColorBrush x:Key="Brush.Tx" Color="#FFF0B458" />
     <SolidColorBrush x:Key="Brush.Info" Color="#FF9A9DA8" />
     <SolidColorBrush x:Key="Brush.Error" Color="#FFE06C6C" />
+    <!-- R281: the ENF scope's wire traffic (his order: a unit of its own, distinct from Rx/Tx/Info/Error) -->
+    <SolidColorBrush x:Key="Brush.Wire" Color="#FFC586C0" />
     <SolidColorBrush x:Key="Brush.Timestamp" Color="#FF6C7080" />
     <SolidColorBrush x:Key="Brush.Success" Color="#FF5FBF87" />
     <SolidColorBrush x:Key="Brush.Warning" Color="#FFE0B458" />

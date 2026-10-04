@@ -43,6 +43,63 @@
 
 ENF_Device ENF_DeviceInstance;
 
+/* ---- R281: the H7 hardware CRC unit (his build defines ENF_CRC_HW) ------ */
+
+#ifdef ENF_CRC_HW
+
+/* The wire's CRC-16/MODBUS (poly 0x8005 reflected-in/out, init 0xFFFF)
+ * on the silicon unit he enabled. THE LAW: the override must answer
+ * BIT-EXACTLY with the software reference — a wrong peripheral config
+ * would corrupt the whole wire — so the port self-checks at boot on two
+ * known vectors (the MODBUS check value 0x4B37 and the doc PING span
+ * 0xFDA9) and falls back to the software law on ANY mismatch. Never
+ * trust an untested peripheral config silently. */
+static CRC_HandleTypeDef hwcrc;
+static int hwcrc_ok;
+
+static void enf_crc_hw_init(void)
+{
+    uint32_t got;
+    __HAL_RCC_CRC_CLK_ENABLE();
+    hwcrc.Instance = CRC;
+    hwcrc.Init.DefaultPolynomialUse    = DISABLE;
+    hwcrc.Init.Polynomial              = 0x8005u;   /* MODBUS, MSB-first form */
+    hwcrc.Init.CRCLength               = CRC_POLYLENGTH_16B;
+    hwcrc.Init.DefaultInitValueUse     = DISABLE;
+    hwcrc.Init.InitValue               = 0xFFFFu;
+    hwcrc.Init.InputDataInversionMode  = CRC_INPUTDATA_INVERSION_BYTE;   /* reflected-in */
+    hwcrc.Init.OutputDataInversionMode = CRC_OUTPUTDATA_INVERSION_ENABLE; /* reflected-out */
+    hwcrc.Init.InputDataFormatMode     = CRC_INPUTDATA_FORMAT_BYTES;
+    if (HAL_CRC_Init(&hwcrc) != HAL_OK) {
+        hwcrc_ok = 0;
+    } else {
+        /* the boot self-check: two vectors, both must match the law */
+        static const uint8_t v1[] = "123456789";                 /* -> 0x4B37 */
+        static const uint8_t v2[] = { 0x01,0x01,0x07,0x00,0x00 }; /* -> 0xFDA9 */
+        got = HAL_CRC_Calculate(&hwcrc, (uint32_t *)(uintptr_t)v1, 9u);
+        hwcrc_ok = ((uint16_t)(got & 0xFFFFu) == 0x4B37u);
+        got = HAL_CRC_Calculate(&hwcrc, (uint32_t *)(uintptr_t)v2, 5u);
+        hwcrc_ok = hwcrc_ok && ((uint16_t)(got & 0xFFFFu) == 0xFDA9u);
+    }
+    printf("DBG crc: %s\r\n",
+           hwcrc_ok ? "HW unit active (self-check passed)"
+                    : "HW mismatch - the software law carries the wire");
+}
+
+/* the STRONG override of the library's ENF_WEAK ENF_Crc16 (enf_crc.c);
+ * bit-exact with ENF_Crc16Reference by the boot self-check above */
+uint16_t ENF_Crc16(const uint8_t *p, size_t n)
+{
+    if (hwcrc_ok && n > 0u) {
+        uint32_t got = HAL_CRC_Calculate(&hwcrc, (uint32_t *)(uintptr_t)p,
+                                         (uint32_t)n);
+        return (uint16_t)(got & 0xFFFFu);
+    }
+    return ENF_Crc16Reference(p, n);
+}
+
+#endif /* ENF_CRC_HW */
+
 /* ---- UART RX: circular DMA, polled -------------------------------------- */
 
 /* forward declarations: the poll-path DAC diag (defined further down in
@@ -1218,6 +1275,10 @@ const ENF_Port *ENF_STM32_Port(void)
 int ENF_STM32_Init(void)
 {
     dwt_start();
+
+#ifdef ENF_CRC_HW
+    enf_crc_hw_init();       /* R281: the silicon CRC, self-checked at boot */
+#endif
 
     /* the CYCCNT divisor: c_k (SYSCLK >> D1CPRE) straight from the
      * registers, cached once — clocks do not change at runtime here, and

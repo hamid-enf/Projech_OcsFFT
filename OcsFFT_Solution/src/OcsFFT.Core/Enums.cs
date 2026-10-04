@@ -284,7 +284,12 @@ namespace Enf.OcsFFT.Core
         Rx,
         Tx,
         Info,
-        Error
+        Error,
+        /// <summary>R281 (his order): the ENF scope's OWN wire traffic —
+        /// the UDP link the oscilloscope rides, printed in the serial
+        /// console in its own color. The console's serial link and the
+        /// scope's wire stay TWO units, distinguishable at a glance.</summary>
+        Wire
     }
 
     public static class DirectionExtensions
@@ -296,6 +301,7 @@ namespace Enf.OcsFFT.Core
                 case Direction.Tx: return "tx";
                 case Direction.Info: return "info";
                 case Direction.Error: return "error";
+                case Direction.Wire: return "wire";
                 default: return "rx";
             }
         }
@@ -307,6 +313,7 @@ namespace Enf.OcsFFT.Core
                 case Direction.Tx: return "TX";
                 case Direction.Info: return "INFO";
                 case Direction.Error: return "ERROR";
+                case Direction.Wire: return "WIRE";
                 default: return "RX";
             }
         }

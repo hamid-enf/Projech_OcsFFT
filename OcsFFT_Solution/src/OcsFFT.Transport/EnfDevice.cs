@@ -42,6 +42,7 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using System.Text;
 using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Transport
@@ -228,6 +229,13 @@ namespace Enf.OcsFFT.Transport
         /// reads this to say so honestly instead of pretending the rung
         /// applied; a fresh flash echoes the tag and this stays false.</summary>
         public bool SampleTimeNotEchoed { get; private set; }
+
+        /// <summary>R281 (his doubt: «آیا تنظیمات ADC واقعا اعمال می‌شوند؟»):
+        /// the board's OWN word for what it applied — the SET_ACQ_CONFIG
+        /// echo (checksum AND values), not our request echoed back
+        /// blindly. The parity panel prints this beside its config so the
+        /// applied rate/bits/sample-time/channels are VISIBLE, live.</summary>
+        public string EchoedAcqSummary { get; private set; }
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
         private int _datagramsReceived;       // EVERY arrival, any content (diagnostics)
@@ -317,6 +325,14 @@ namespace Enf.OcsFFT.Transport
         /// FFT-results datagram the board streams. Raised on the receive
         /// pump thread — the panel marshals to its own thread.</summary>
         public event EventHandler<EnfFftResultsEventArgs> FftResultsReceived;
+
+        /// <summary>R281 (his order: print the board's wire traffic in the
+        /// serial console, in its own color — the console's serial link and
+        /// the scope's UDP link are TWO units): one line per datagram that
+        /// ARRIVES (the UDP pump thread) and one per command that RIDES the
+        /// wire. Raised ONLY while subscribed — the guard is the cost law
+        /// (an off tap is exactly one null check per datagram).</summary>
+        public event Action<string> WireLine;
 
         /// <summary>Never raised — a live ENF session has no completion event
         /// the app consumes (EOS is reconciled inside Stop).</summary>
@@ -552,6 +568,18 @@ namespace Enf.OcsFFT.Transport
             {
                 SampleTimeNotEchoed = config.SampleTimeX10 != 85;
             }
+            // R281: the board's own echoed config — the applied-settings
+            // proof (rate/bits/SMP/channels), surfaced on the panel
+            EchoedAcqSummary =
+                (echoed.RateHz / 1000.0).ToString("0.###",
+                    System.Globalization.CultureInfo.InvariantCulture) + " kS/s · "
+                + echoed.ResolutionBits.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture) + "-bit · "
+                + (echoed.SampleTimeX10 / 10.0).ToString("0.0",
+                    System.Globalization.CultureInfo.InvariantCulture) + " c"
+                + (echoed.SampleTimeEchoed
+                    ? "" : " (the flash's default — its echo carried no SMP tag)")
+                + " · " + ChannelMaskText(echoed.ChannelsMask);
             lock (_gate)
             {
                 _config = config;
@@ -705,8 +733,85 @@ namespace Enf.OcsFFT.Transport
         // The stream plane
         // ------------------------------------------------------------------
 
+        // ---- R281: the wire tap's own formatters (pure, lock-free) ---------
+
+        private static string DescribeDatagram(byte[] dgram)
+        {
+            if (dgram == null || dgram.Length < 12
+                || dgram[0] != 0x45 || dgram[1] != 0x4E
+                || dgram[2] != 0x46 || dgram[3] != 0x53)
+            {
+                return "RX " + (dgram == null ? 0 : dgram.Length).ToString(
+                    System.Globalization.CultureInfo.InvariantCulture) + " B (not ENFS)";
+            }
+            var sb = new StringBuilder(64);
+            sb.Append("RX ENFS sid=").Append(dgram[5].ToString(
+                    System.Globalization.CultureInfo.InvariantCulture))
+              .Append(" dseq=").Append(EnfProtocol.ReadU32(dgram, 8).ToString(
+                    System.Globalization.CultureInfo.InvariantCulture))
+              .Append(" · ").Append(dgram.Length.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)).Append(" B · ch:");
+            int off = 12;
+            while (off + 3 <= dgram.Length)
+            {
+                byte id = dgram[off];
+                int len = dgram[off + 1] | (dgram[off + 2] << 8);
+                sb.Append(' ').Append(id.ToString("X2",
+                    System.Globalization.CultureInfo.InvariantCulture));
+                if (len > 0)
+                {
+                    sb.Append('[').Append(len.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)).Append(']');
+                }
+                off += 3 + len;
+            }
+            return sb.ToString();
+        }
+
+        private static string DescribeCommand(byte cmd)
+        {
+            switch (cmd)
+            {
+                case EnfProtocol.CmdPing: return "PING";
+                case EnfProtocol.CmdGetInfo: return "GET_INFO";
+                case EnfProtocol.CmdGetStatus: return "GET_STATUS";
+                case EnfProtocol.CmdGetConfig: return "GET_CONFIG";
+                case EnfProtocol.CmdSetAcqConfig: return "SET_ACQ_CONFIG";
+                case EnfProtocol.CmdStart: return "START";
+                case EnfProtocol.CmdStop: return "STOP";
+                case EnfProtocol.CmdSetTrigger: return "SET_TRIGGER";
+                case EnfProtocol.CmdSetNet: return "SET_NET";
+                case EnfProtocol.CmdSetFftConfig: return "SET_FFT_CONFIG";
+                default: return "cmd 0x" + cmd.ToString("X2",
+                    System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+
+        private static string ChannelMaskText(byte mask)
+        {
+            var sb = new StringBuilder(12);
+            for (int i = 0; i < 3; i++)
+            {
+                if ((mask & (1 << i)) != 0)
+                {
+                    if (sb.Length > 0) sb.Append('+');
+                    sb.Append("CH").Append((i + 1).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture));
+                }
+            }
+            return sb.Length > 0 ? sb.ToString() : "(none)";
+        }
+
         private void OnDatagram(byte[] dgram)
         {
+            // R281: the wire tap — one line per arriving datagram, only
+            // while subscribed (the guard is the cost law)
+            Action<string> wireTap = WireLine;
+            if (wireTap != null)
+            {
+                wireTap(DescribeDatagram(dgram));
+            }
+
             List<PendingFrame> frames = null;
             List<EnfCtlResponse> responses = null;
             EnfStats stats = null;
@@ -902,6 +1007,15 @@ namespace Enf.OcsFFT.Transport
         {
             byte seq = _seq++;
             byte[] frame = EnfProtocol.BuildFrame(cmd, seq, payload);
+            // R281: the wire tap's TX half — the command's own line
+            Action<string> wireTap = WireLine;
+            if (wireTap != null)
+            {
+                wireTap("TX ENFC " + DescribeCommand(cmd) + " seq="
+                    + seq.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " · " + (payload == null ? 0 : payload.Length).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + " B");
+            }
             for (int attempt = 0; attempt < tries; attempt++)
             {
                 _command.Write(frame, 0, frame.Length);

@@ -25,9 +25,14 @@
  * ARENA is static, sized by ENF_FFT_MAX_LOG2 (default 14 = 16384,
  * ~256 KB) — move it to DTCM or shrink it in the Cube tree; a config
  * above the arena is refused honestly (no event, the app reports it).
- * The backend is the portable reference (host-testable); the Cube tree
- * may switch to FFTA_BACKEND_NATIVE_FAST (CMSIS arm_rfft_fast — needs
- * backendScratch 2N + state, and his DTCM placement).
+ * R281 (his bench: «خیلی کند … سیستم سنگین شده»): the backend is
+ * FFTA_BACKEND_NATIVE_FAST — his build's FFTA_USE_CMSIS_DSP rides
+ * arm_rfft_fast (his own ~µs bench at N=4096); a build without CMSIS
+ * falls back to the portable reference on the library's own #else (the
+ * host batteries stay green). The first draft hardoded the reference
+ * and his board ran an O(N^2) DFT per analysis — the round's own
+ * promissory-note class, caught on the bench. backendScratch 2N floats
+ * + the CMSIS state ride the arena (DTCM optional, below).
  */
 
 #include <string.h>
@@ -40,6 +45,7 @@
 #include "ffta_config.h"
 #include "ffta_window.h"
 #include "fft_analyzer.h"
+#include "ffta_backend_cmsis.h"   /* R281: FFTA_CmsisRfftF32State (the fast path's state) */
 
 /* ---- the compute arena (static, single instance — the device's own law) */
 /* R280a: the arena bounds come from enf.h (ENF_FFT_MAX_LOG2 /
@@ -47,11 +53,35 @@
  * with a smaller arena automatically tightens the command too. */
 #define ENF_FFT_MAX_BINS ((ENF_FFT_MAX_N / 2u) + 1u)
 
-static float _fft_time[ENF_FFT_MAX_N];
-static float _fft_win[ENF_FFT_MAX_N];
-static FFTA_Complex32 _fft_spec[ENF_FFT_MAX_BINS];
-static float _fft_mag[ENF_FFT_MAX_BINS];
-static float _fft_phase[ENF_FFT_MAX_BINS];
+/* R281: the FAST path's own memory laws.
+ * (a) SCRATCH: the CMSIS forward path needs 2N floats (input copy +
+ *     packed output — the CFFT is in-place and its in/out must not
+ *     alias); the reference fallback ignores it.
+ * (b) DTCM (optional, his build): define ENF_FFT_ARENA_DTCM in the Cube
+ *     project to land arena+scratch+state in his .dtcmram section (the
+ *     CPU-only fast home his own example uses). The 128 K DTCM then
+ *     caps the arena at LOG2 <= 12 (4096: 64 K arena + 32 K scratch +
+ *     state ~= 97 K, ~31 K headroom); the #error below makes a misfit a
+ *     BUILD error, never a silent one. The default build keeps plain
+ *     .bss (RAM_D1) with the 16384 ceiling — one source, two recipes. */
+#if defined(ENF_FFT_ARENA_DTCM)
+#  if ENF_FFT_MAX_LOG2 > 12
+#    error "ENF_FFT_ARENA_DTCM: the 128K DTCM holds the arena only at ENF_FFT_MAX_LOG2 <= 12 (64K arena + 32K scratch + state)"
+#  endif
+#  define ENF_FFT_DTCM __attribute__((section(".dtcmram"), aligned(32)))
+#else
+#  define ENF_FFT_DTCM
+#endif
+
+static float _fft_time[ENF_FFT_MAX_N]            ENF_FFT_DTCM;
+static float _fft_win[ENF_FFT_MAX_N]             ENF_FFT_DTCM;
+static FFTA_Complex32 _fft_spec[ENF_FFT_MAX_BINS] ENF_FFT_DTCM;
+static float _fft_mag[ENF_FFT_MAX_BINS]          ENF_FFT_DTCM;
+static float _fft_phase[ENF_FFT_MAX_BINS]        ENF_FFT_DTCM;
+/* the CMSIS backend's own buffers (assigned always; read only by the
+ * FFTA_USE_CMSIS_DSP builds — the reference fallback ignores them) */
+static float _fft_scratch[2u * ENF_FFT_MAX_N]    ENF_FFT_DTCM;
+static FFTA_CmsisRfftF32State _fft_state         ENF_FFT_DTCM;
 
 /* The engine's re-init key: the context is rebuilt when the analysis
  * shape changes (size / window / remove-dc / rate) — a steady run pays
@@ -107,9 +137,10 @@ int ENF_FftEngineTick(ENF_Device *dev)
         || _fft_key_dc != dev->fft.remove_dc)
     {
         fc = FFTA_DefaultConfig(n, (float)dev->cfg.rate);
-        fc.backend = FFTA_BACKEND_PORTABLE_REFERENCE;   /* host-safe; the
-            * Cube tree may define ENF_FFT_USE_CMSIS and switch to
-            * FFTA_BACKEND_NATIVE_FAST (needs backendScratch 2N + state) */
+        fc.backend = FFTA_BACKEND_NATIVE_FAST;   /* R281: the FAST path —
+            * FFTA_USE_CMSIS_DSP builds ride arm_rfft_fast (his ~µs
+            * bench); without CMSIS the library falls back to the
+            * reference on its own #else (host batteries stay green) */
         fc.window.type = (FFTA_WindowType)dev->fft.window;
         fc.enableDcRemoval = dev->fft.remove_dc ? 1 : 0;
         fc.amplitudeUnit = FFTA_AMPLITUDE_PEAK;   /* the C# A1 convention */
@@ -124,6 +155,13 @@ int ENF_FftEngineTick(ENF_Device *dev)
         work.spectrum = _fft_spec;         work.spectrumLength = ENF_FFT_MAX_BINS;
         work.magnitude = _fft_mag;         work.magnitudeLength = ENF_FFT_MAX_BINS;
         work.phase = _fft_phase;           work.phaseLength = ENF_FFT_MAX_BINS;
+        /* R281: the CMSIS path's own buffers — the 2N scratch law
+         * (in-place CFFT + non-aliasing) and the state; the reference
+         * fallback ignores both. */
+        work.backendScratch = _fft_scratch;
+        work.backendScratchLength = 2u * ENF_FFT_MAX_N;
+        work.backendState = &_fft_state;
+        work.backendStateBytes = sizeof(_fft_state);
         if (FFTA_InitF32(&_fft_ctx, &fc, &work) != FFTA_OK) {
             _fft_ctx_ready = 0;
             return 0;               /* honest refusal — no event */

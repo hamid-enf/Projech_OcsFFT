@@ -16,6 +16,9 @@ extern "C" {
 /* ---- enf_crc.c --------------------------------------------------------- */
 
 uint16_t ENF_Crc16(const uint8_t *p, size_t n);
+/* R281: the bitwise reference law (the table and any silicon override
+ * must answer bit-exactly with it — the port's boot self-check uses it). */
+uint16_t ENF_Crc16Reference(const uint8_t *p, size_t n);
 
 /* ---- TLV helpers (enf_config.c) ---------------------------------------- */
 

@@ -22,6 +22,12 @@
 > instrument, a second opinion on the same samples, never a
 > replacement for the C# double engine.
 >
+> **R281 (2026-10-04, same v1.2 wire — not one wire byte changed):**
+> implementation laws only, from his live bench: the engine's FAST
+> backend (§2.6's speed build), the CRC's silicon law (§1.1), and the
+> wire-console tap on the PC side (a VIEW of the wire, never a wire
+> change).
+>
 > **v1.1 (ENF's directives, 2026-09-28):** **(1) STRICT ONE-WAY PLANES**
 > — the serial link carries ONLY commands, PC → device (the software's
 > serial port transmits, period); the Ethernet link carries ONLY
@@ -86,6 +92,18 @@ Receiver resync: on CRC failure or bad VER, hunt the next `45 4E 46`
 (in-bounds check: LEN ≤ 1024 before reading) and drop the garbage,
 counted. A CRC-failed command is never executed and never answered —
 the host retry covers it.
+
+**The CRC's implementation law (R281 — he enabled the H7 CRC unit):**
+the portable implementation is TABLE-DRIVEN (one lookup per byte — the
+old bitwise loop cost ~8 shifts per byte on every datagram's span), and
+it is `ENF_WEAK`: a Cube build that defines `ENF_CRC_HW` overrides it
+with the silicon unit (poly 0x8005, init 0xFFFF, REV_IN by byte,
+REV_OUT enabled, byte format). THE OVERRIDE NEVER TRUSTS ITSELF — the
+port self-checks at boot on two known vectors (the MODBUS check value
+`"123456789"` → `0x4B37`, and the §1.5 PING span → `0xFDA9`) and falls
+back to the software law on ANY mismatch: a wrong peripheral config can
+never corrupt the wire. The bitwise reference (`ENF_Crc16Reference`)
+stays as the yardstick both for the boot check and the host battery.
 
 ### 1.2 Command set v1.1
 
@@ -379,6 +397,26 @@ the placement itself would ride
 output section. Post-rebuild check: the `.map` must show
 `_fft_time`/`_fft_win`/`_fft_spec`/`_fft_mag`/`_fft_phase` in RAM_D1
 (0x2400_xxxx) and `.bss` + `._user_heap_stack` inside 512 K.
+
+**THE SPEED BUILD (R281 — his bench: «خیلی کند … سیستم سنگین شده»):**
+the engine selects `FFTA_BACKEND_NATIVE_FAST` — with his build's
+`FFTA_USE_CMSIS_DSP` it rides `arm_rfft_fast` (his own ~µs bench at
+N=4096); the first draft hardcoded the portable reference and his board
+ran an O(N²) DFT per analysis. The CMSIS path needs its own memory:
+`backendScratch` = **2N floats** (the CFFT is in-place and its in/out
+must not alias) + the state — both wired in the engine, sized by the
+arena. THE RECIPES (one source, two builds):
+
+| Build | Defines | Arena home | Ceiling |
+|---|---|---|---|
+| default | — (host batteries) | `.bss` → RAM_D1 | 16384 (256 K arena + 128 K scratch) |
+| **the speed build** | `FFTA_USE_CMSIS_DSP` (+ his `FFTA_USE_CMSIS_FAST_ATAN2`, `FFTA_USE_FAST_F32_ACCUM`, `FFTA_ENABLE_STAGE_PROFILING`) and `ENF_FFT_ARENA_DTCM` | `.dtcmram` (his linker section) | **4096** — the `#error` guard makes LOG2>12 a BUILD error (64 K arena + 32 K scratch + state ≈ 97 K of the 128 K DTCM) |
+
+The same parity battery runs BOTH backends on the host (`run.sh`'s
+`test_ffta_parity_cmsis` — CMSIS-DSP compiles on the host through its
+own `__GNUC_PYTHON__` path): one law, both backends, both green. The
+DTCM ceiling drop is honest on the wire too — a size the build cannot
+run is refused at the command (`ERR_PARAM`, the R280a law).
 
 ## 3. IMPLEMENTATION RULINGS (R243 — pinned by the twin before the C)
 

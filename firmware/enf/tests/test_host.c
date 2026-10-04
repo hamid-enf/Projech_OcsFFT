@@ -360,6 +360,25 @@ int main(void)
     check("crc: doc SET_ACQ_CONFIG frame verifies (7F 9A)",
           ENF_Crc16(g_ctl_setcfg_doc + 3, 5 + 18) == 0x9A7Fu);
 
+    /* ---- 1b. R281: the CRC law — the fast TABLE must answer bit-exactly
+     * with the bitwise reference (and any silicon override too: the port's
+     * ENF_CRC_HW self-check uses the same yardstick at boot). -------- */
+    {
+        static const uint8_t checkvec[] = "123456789";
+        uint8_t mix[64];
+        for (i = 0; i < 64; i++) {
+            mix[i] = (uint8_t)(i * 7u + 3u);
+        }
+        check("crc: the MODBUS check value 0x4B37 (table AND reference)",
+              ENF_Crc16(checkvec, 9) == 0x4B37u
+              && ENF_Crc16Reference(checkvec, 9) == 0x4B37u);
+        check("crc: the table law == the bitwise reference (64-B mix)",
+              ENF_Crc16(mix, 64) == ENF_Crc16Reference(mix, 64));
+        check("crc: the table law == the reference (the doc SET span)",
+              ENF_Crc16(g_ctl_setcfg_doc + 3, 5 + 18)
+              == ENF_Crc16Reference(g_ctl_setcfg_doc + 3, 5 + 18));
+    }
+
     /* ---- 2. frame builder byte-parity with the doc ----------------------- */
     flen = ctl_frame(buf, ENF_CMD_PING, 0x07, NULL, 0);
     check("frame: built PING == doc §1.5 (10 B)",

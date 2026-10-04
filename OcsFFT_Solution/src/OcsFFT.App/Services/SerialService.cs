@@ -55,6 +55,14 @@ namespace Enf.OcsFFT.App.Services
         private SerialSettings _settings;
         private ConnectionState _state = ConnectionState.Disconnected;
 
+        // R281 (his order: print the board's wire traffic in THIS console,
+        // in its own color — the console's serial link and the scope's UDP
+        // link are TWO units). The UDP pump thread enqueues; the frame tick
+        // drains — bounded, so a datagram firehose can never flood the UI.
+        private readonly object _wireLock = new object();
+        private readonly Queue<string> _wireQueue = new Queue<string>();
+        private int _wireDropped;
+
         /// <summary>New chunks are appended to the terminal buffer (UI thread).</summary>
         public event Action<IList<TerminalChunk>> ChunksAppended;
 
@@ -277,6 +285,54 @@ namespace Enf.OcsFFT.App.Services
             FireChunks(chunk);
         }
 
+        /// <summary>R281: one ENF wire line, from ANY thread (the UDP
+        /// pump). Bounded: past 512 pending lines the oldest-looking
+        /// arrivals drop and the drain names the count — a diagnostic
+        /// feed must never stall the wire it watches.</summary>
+        public void EnqueueWire(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return;
+            lock (_wireLock)
+            {
+                if (_wireQueue.Count >= 512)
+                {
+                    _wireDropped++;
+                    return;
+                }
+                _wireQueue.Enqueue(line);
+            }
+        }
+
+        private void DrainWire()
+        {
+            List<TerminalChunk> wireChunks = null;
+            lock (_wireLock)
+            {
+                if (_wireQueue.Count > 0)
+                {
+                    wireChunks = new List<TerminalChunk>(_wireQueue.Count);
+                    while (_wireQueue.Count > 0)
+                    {
+                        wireChunks.Add(_buffer.AppendText(Direction.Wire,
+                            _wireQueue.Dequeue()));
+                    }
+                    if (_wireDropped > 0)
+                    {
+                        wireChunks.Add(_buffer.AppendText(Direction.Error,
+                            "⚠ " + _wireDropped.ToString(
+                                System.Globalization.CultureInfo.InvariantCulture)
+                            + " ENF wire line(s) dropped — the display could not keep up."));
+                        _wireDropped = 0;
+                    }
+                }
+            }
+            if (wireChunks != null)
+            {
+                Action<IList<TerminalChunk>> handler = ChunksAppended;
+                if (handler != null) handler(wireChunks);
+            }
+        }
+
         public void ResetCounters()
         {
             if (_worker != null) _worker.ResetCounters();
@@ -289,6 +345,10 @@ namespace Enf.OcsFFT.App.Services
         // ------------------------------------------------------------------
         private void OnTimerTick(object sender, EventArgs e)
         {
+            // R281: the ENF wire lines print even with the serial link
+            // CLOSED — the scope's UDP link is independent of the COM port.
+            DrainWire();
+
             SerialWorker worker = _worker;
             if (worker == null)
             {
