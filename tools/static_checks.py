@@ -11012,8 +11012,13 @@ def check_r280_round():
     golden_frame = "454E460116011000240101250103260200102701002801007065"
     if golden_frame not in proto_test:
         problems.append("EnfProtocolSelfTest.cs lost the SET_FFT_CONFIG frame golden")
-    if "93B624010125010326020010270100280100" not in proto_test:
-        problems.append("EnfProtocolSelfTest.cs lost the echo golden (ck 0x93B6)")
+    # R280 fixup 2 (his console 2813/1): the ck VALUE is 0x93B6 but the wire
+    # carries it LITTLE-ENDIAN (B6 93) - the first golden laid the value down
+    # as raw hex and the reader's honest refusal named it. The pin is the
+    # wire's own bytes now.
+    if "B69324010125010326020010270100280100" not in proto_test:
+        problems.append("EnfProtocolSelfTest.cs lost the echo golden (ck 0x93B6 "
+                        "carried LITTLE-ENDIAN - bytes B6 93 + the TLV span)")
     # the C twin carries the same event golden (cross-language pin): the
     # 47-B packet in test_host.c (C array form) must carry the SAME bytes
     # the C# golden spells as a hex string (f0 1234567 mHz LE = 87 D6 12 00)

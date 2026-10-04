@@ -318,7 +318,10 @@ reports "flash predates R280" and keeps the software analyzer):
 | 0x27 | remove_dc | u8 | 0/1 — the analyzer's own checkbox |
 | 0x28 | channel | u8 | 0..2, must be in the session's channels mask |
 
-Echo = `[u16 ck][the five TLVs]` (ck = CRC-16 of the TLV span) — the
+Echo = `[u16 ck LITTLE-ENDIAN][the five TLVs]` (ck = CRC-16 of the TLV
+span, carried LE like every u16 on this wire — v1.2 fixup: the C#
+battery's first hand-written golden laid the value down big-endian and
+his console caught it, 2813/1) — the
 same checksum-AND-values parity as SET_ACQ_CONFIG. Legal while
 STREAMING (the one command that is — the analyzer's live-change law);
 a shape change (size/rate/window/dc) re-inits the engine's context.

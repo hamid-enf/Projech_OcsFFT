@@ -232,9 +232,31 @@ def main():
     check("B1 the SET_FFT_CONFIG frame (26 B, enable/Blackman/4096/no-dc/ch0) "
           "byte-exact with the C golden, CRC 0x6570", ok_b1)
     ck = crc16(payload)
+    # R280 fixup 2 (his console 2813/1): the ck VALUE is 0x93B6, but the
+    # wire carries it LITTLE-ENDIAN (B6 93) like every u16 on this wire.
+    # The first draft of the C# golden laid the VALUE down as raw hex
+    # (93 B6) and the C# reader - correctly - reads LE: the echo looked
+    # corrupt. The twin had verified the NUMBER, never the BYTE ORDER of
+    # the hand-written golden; this law now pins BOTH (and the computed
+    # goldens - the fake board - were always right).
+    import os
+    _root = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+    with open(os.path.join(_root, "OcsFFT_Solution", "src",
+                           "OcsFFT.Transport", "EnfProtocolSelfTest.cs"),
+              encoding="utf-8") as _f:
+        _proto_selftest = _f.read()
+    _le_body = "B693" + "24010125010326020010270100280100"
+    _be_ghost = "93B6" + "24010125010326020010270100280100"
     check("B2 the echo law: ck over the 16-B TLV span = 0x%04X (the C golden "
-          "0x93B6 — checksum AND values, the SET_ACQ parity law)"
-          % ck, ck == 0x93B6)
+          "0x93B6 — checksum AND values, the SET_ACQ parity law) AND the body "
+          "carries it LITTLE-ENDIAN (B6 93 — every u16 on this wire): the C# "
+          "golden pinned byte-exact, the big-endian ghost gone (his console "
+          "caught the first draft, 2813/1)"
+          % ck,
+          ck == 0x93B6
+          and _le_body in _proto_selftest
+          and _be_ghost not in _proto_selftest)
     golden_event = ("050700000087D612000000A03F6666663F9A997742"
                     "3D0AD73E66667042295C1B419A9988426666BEC2"
                     "6500030C0000").upper()

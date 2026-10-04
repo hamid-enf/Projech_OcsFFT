@@ -292,8 +292,13 @@ namespace Enf.OcsFFT.Transport
                 Hex(fftFrame));
 
             // 10b. the echo law — checksum AND values (the golden echo the
-            // firmware emits for that very request).
-            byte[] fftEcho = Unhex("93B624010125010326020010270100280100");
+            // firmware emits for that very request). The ck rides the wire
+            // LITTLE-ENDIAN (B6 93 - every u16 on this wire). The first
+            // draft of this golden laid the VALUE down as raw hex
+            // (93 B6) and his console caught it (2813/1) - the twin had
+            // verified the NUMBER, never the byte order. mirror B2 pins
+            // both now.
+            byte[] fftEcho = Unhex("B69324010125010326020010270100280100");
             EnfFftConfig echoedFft;
             string fftEchoErr;
             bool okFftEcho = EnfFftConfig.TryVerifyEcho(fftEcho, out echoedFft, out fftEchoErr)
