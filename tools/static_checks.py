@@ -7178,6 +7178,45 @@ def check_r282b_compiler_shapes():
     return problems
 
 
+
+def check_r282c_bench_census():
+    """R282c (his bench census round): the last console row's root (a
+    hand-typed hex literal encoding -3,200,000 while the row asserted
+    -200,000 — the SECOND wrong encoding of the same number), the
+    value-built payload law that kills the class, the census instruments
+    that name the two open hunts (the math lag decomposition e=/f= and
+    the render-side xdrift=), and the lag instrument resetting with its
+    generation."""
+    problems = []
+
+    st = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocolSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    # the payload is BUILT FROM THE VALUES — hex literals claiming decimals die here
+    if "BitConverter.GetBytes(-200000)" not in st or "BitConverter.GetBytes(100000)" not in st:
+        problems.append("the SUM vector's payload is not value-built "
+                        "(the hand-typed hex class failed twice on his bench)")
+    if "0x00, 0x2C, 0xCF, 0xFF" in st or "0x30, 0x1F, 0xFC, 0xFF" in st:
+        problems.append("a hand-typed i32 hex literal survives in the SUM vector")
+
+    win = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    # the census instruments: the math lag decomposition + the render spread
+    if "private long MathFedMax()" not in win:
+        problems.append("the math lag's raw-counter decomposition helper is gone")
+    if '"ms(e=" + _mathLastEndIndex' not in win or '",f=" + MathFedMax()' not in win:
+        problems.append("the census math= line no longer prints its e=/f= counters")
+    if "private double DrawnWindowSpreadMs(out int windows)" not in win:
+        problems.append("the render-side spread instrument (xdrift=) is gone")
+    if '" xdrift="' not in win:
+        problems.append("the census no longer prints xdrift=")
+    # the lag instrument resets with its generation (Ensure's rebirth)
+    if "_mathLastEndIndex = 0;   // R282c: the lag instrument resets" not in win:
+        problems.append("Ensure's rebirth no longer resets the lag instrument "
+                        "(a reborn fed counter judged against a dead generation's end)")
+
+    if problems:
+        return ["R282c the bench-census round: " + p for p in problems]
+    return []
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11768,6 +11807,7 @@ CHECKS.extend([
     ("R282a the battery-placement guard (every SelfTest.Check inside a method — the class-level section his compiler caught)", check_r282a_battery_placement),
     ("R282a the external audit's fixes pinned (F-01 the GET_INFO overflow, F-02 the Modbus guard order, F-03 the trigger volt law, F-04's false-positive verdict)", check_r282a_audit_fixes),
     ("R282b the compiler-shape guards (CS1912 duplicate initializer member + CS0136 a local shadowing an enclosing local — both caught by his build, both validated both-ways)", check_r282b_compiler_shapes),
+    ("R282c the bench-census round (the value-built SUM payload, the math lag decomposition, the render-side xdrift)", check_r282c_bench_census),
 ])
 
 

@@ -439,18 +439,23 @@ namespace Enf.OcsFFT.Transport
             // never truncates into the i16 sample stream
             {
                 var suDg = new EnfStreamParser();
-                byte[] suPayload =
-                {
-                    0xA0, 0x86, 0x01, 0x00,     // 100000
-                    0x00, 0x2C, 0xCF, 0xFF      // -200000 (R282b: the old bytes were -254160)
-                };
+                // R282c: the payload is BUILT FROM THE VALUES — a hand-typed
+                // hex literal claiming a decimal in a comment failed TWICE
+                // on his bench (first -254160, then -3,200,000 — the row
+                // asserted -200,000 both times). The value and the bytes
+                // can never diverge again.
+                byte[] suPayload = EnfTestBytes.Concat(
+                    BitConverter.GetBytes(100000), BitConverter.GetBytes(-200000));
                 byte[] suDgram = EnfTestBytes.Concat(
                     EnfProtocol.StreamHeader(1, (ushort)(0x0001 | (EnfProtocol.FmtSum32 << 1)), 1),
                     new byte[8],
                     EnfProtocol.Chunk(0x00, suPayload));
                 bool fedSu = suDg.Feed(suDgram);
+                // the sample stream is untouched: the parser may register
+                // the channel (registration precedes the format switch) but
+                // it carries ZERO samples — the i32s live in SumWindows only
                 bool okSu = fedSu && suDg.Garbage == 0
-                    && (suDg.Samples.Count == 0 || suDg.TotalSamples(1) == 0)
+                    && suDg.TotalSamples(1) == 0
                     && suDg.SumWindows.Count == 2
                     && suDg.SumWindows[0] == 100000 && suDg.SumWindows[1] == -200000;
                 SelfTest.Check(okSu,

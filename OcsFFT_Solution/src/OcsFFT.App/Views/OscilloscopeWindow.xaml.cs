@@ -5240,12 +5240,55 @@ namespace Enf.OcsFFT.App.Views
         private double MathPairLagMs()
         {
             if (_mathFedTotal == null || _activeSampleRate <= 0) return 0.0;
+            return 1000.0 * (MathFedMax() - _mathLastEndIndex) / _activeSampleRate;
+        }
+
+        /// <summary>R282c (his bench census: math=-330..-378ms with
+        /// mspread=0 — a lag the pairing law cannot produce: the trace's
+        /// end index runs AHEAD of the most-fed operand, which no single
+        /// generation of the queues can do, lastEnd is born ≤ the least
+        /// fed). The metric's two raw counters now ride the census line —
+        /// e= the trace's last end index, f= the most-fed operand total —
+        /// so the next bench run names the generator: f restarting small
+        /// = a reborn fed counter; e far beyond the run's depth = a stale
+        /// generation's end; both large and close = the draw side.</summary>
+        private long MathFedMax()
+        {
             long maxFed = 0;
+            if (_mathFedTotal == null) return 0;
             for (int ch = 0; ch < _mathFedTotal.Length; ch++)
             {
                 if (_mathFedTotal[ch] > maxFed) maxFed = _mathFedTotal[ch];
             }
-            return 1000.0 * (maxFed - _mathLastEndIndex) / _activeSampleRate;
+            return maxFed;
+        }
+
+        /// <summary>R282c (his CH1 X-shift — the census verdict round): the
+        /// RENDER-side alignment number. His census line exonerated the wire
+        /// and the drain (lock=0, drop=0, wire=0g, pull= equal) — so the
+        /// shift, if it is real data-vs-data, lives where the traces are
+        /// PLACED. This is the spread between the channels' DRAWN window
+        /// end positions: xdrift big = the render anchors differ (the
+        /// shift, caught red-handed); xdrift ~0 while the shift is still
+        /// on screen = the axis/view layer (SetXRange, zoom), a different
+        /// hunt. Prints as xdrift= while two or more channels are drawn.</summary>
+        private double DrawnWindowSpreadMs(out int windows)
+        {
+            windows = 0;
+            if (_sources == null || _activeSampleRate <= 0) return 0.0;
+            double min = double.MaxValue, max = double.MinValue;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                double latestX, spanSeconds;
+                if (ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
+                {
+                    windows++;
+                    if (latestX < min) min = latestX;
+                    if (latestX > max) max = latestX;
+                }
+            }
+            if (windows < 2) return 0.0;
+            return 1000.0 * (max - min);
         }
 
         /// <summary>R272b: the inter-channel fed spread — the pairing
@@ -6385,6 +6428,10 @@ namespace Enf.OcsFFT.App.Views
                             _censusByteBase = rxBytes;
                         }
                     }
+                    // R282c (his CH1 X-shift — the census verdict round):
+                    // the render-side spread, computed BEFORE the census
+                    // string is built (it gates its own xdrift= field).
+                    double drawnSpreadMs = DrawnWindowSpreadMs(out int drawnWindows);
                     // R251p: the stuck census — SILENT when healthy (the
                     // fair-share pass makes a stuck tick unreachable; a
                     // number > 0 here is the parachute saying it opened).
@@ -6450,7 +6497,16 @@ namespace Enf.OcsFFT.App.Views
                         // the render or the anchor side.
                         + (_mathFormula != null
                             ? " math=" + MathPairLagMs().ToString("F0", CultureInfo.InvariantCulture)
-                              + "ms mspread=" + MathFedSpreadMs().ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                              + "ms(e=" + _mathLastEndIndex.ToString(CultureInfo.InvariantCulture)
+                              + ",f=" + MathFedMax().ToString(CultureInfo.InvariantCulture) + ")"
+                              + " mspread=" + MathFedSpreadMs().ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                            : "")
+                        // R282c: the render-side verdict number — see
+                        // DrawnWindowSpreadMs. The wire and the drain stand
+                        // exonerated by lock/drop/wire/pull; this is the
+                        // trace-placement spread, the shift's own number.
+                        + (drawnWindows >= 2
+                            ? " xdrift=" + drawnSpreadMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                             : "")
                         + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
                         + " buf=" + FormatRate(LiveBacklog())
@@ -8896,6 +8952,7 @@ namespace Enf.OcsFFT.App.Views
             _mathPendLen = new int[n];
             _mathPendStart = new long[n];
             _mathFedTotal = new long[n];
+            _mathLastEndIndex = 0;   // R282c: the lag instrument resets with its generation — a reborn fed counter must never be judged against a dead generation's end
         }
 
         private void MathTickReset()
