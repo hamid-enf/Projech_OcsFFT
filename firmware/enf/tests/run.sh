@@ -20,6 +20,22 @@ echo "== building with $CC =="
 
 echo "== running =="
 ./build/test_host
+# R282a (the external audit's F-01 lesson): the SAME battery under
+# AddressSanitizer + UBSan — the firmware is the one part of this repo
+# that really compiles, and it must not ship unsanitized. The audit's
+# 8-byte stack overwrite lived here for months because -O2 alone never
+# looked. If this toolchain lacks sanitizer support the step SKIPs
+# LOUDLY (never silently) so a limited bench knows what it missed.
+echo "== building with $CC + ASan/UBSan =="
+if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I. \
+    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
+    ../enf_ctl.c ../enf_device.c ../enf_fft.c \
+    test_host.c -o build/test_host_asan 2>build/asan_build_err.txt; then
+    ./build/test_host_asan
+else
+    echo "== SKIP: $CC cannot build the sanitizer battery (see build/asan_build_err.txt) =="
+    cat build/asan_build_err.txt
+fi
 
 # The adapter itself: type-checked + behaviour-tested on the host against
 # the fake HAL/lwIP headers in stubs/ (the R243a lesson — gnetif was an
@@ -124,3 +140,24 @@ echo "== building the port stub tests =="
 
 echo "== running =="
 ./build/test_port_stub
+
+# R282a: the port adapter under ASan/UBSan too — the audit asked for
+# exactly this coverage (enf_stm32_port.c is 1300+ lines of the only
+# code that really ships to silicon).
+echo "== building the port stub tests (ASan/UBSan) =="
+if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I. -I.. -Istubs \
+    -I../../../libs/FFT_lib/include \
+    ../enf_stm32_port.c ../enf_fft.c ../enf_fft_engine.c \
+    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
+    $FFTA_SRC/fft_analyzer.c $FFTA_SRC/ffta_fft_ref_f32.c $FFTA_SRC/ffta_window.c \
+    $FFTA_SRC/ffta_metrics.c $FFTA_SRC/ffta_peak.c $FFTA_SRC/ffta_interpolation.c \
+    $FFTA_SRC/ffta_harmonic.c $FFTA_SRC/ffta_noise.c $FFTA_SRC/ffta_preprocess.c \
+    $FFTA_SRC/ffta_spectrum.c $FFTA_SRC/ffta_math.c $FFTA_SRC/ffta_memory.c \
+    $FFTA_SRC/ffta_profiler.c $FFTA_SRC/ffta_config.c $FFTA_SRC/ffta_ifft.c \
+    $FFTA_SRC/ffta_mask.c stubs/stub_impl.c stubs/test_port_stub.c \
+    -o build/test_port_stub_asan -lm 2>build/stub_asan_err.txt; then
+    ./build/test_port_stub_asan
+else
+    echo "== SKIP: $CC cannot build the sanitizer battery (see build/stub_asan_err.txt) =="
+    cat build/stub_asan_err.txt
+fi

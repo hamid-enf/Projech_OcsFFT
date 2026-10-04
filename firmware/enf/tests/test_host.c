@@ -1211,6 +1211,44 @@ int main(void)
             }
             check("info: descriptor TLVs ascending 01..06", ok);
         }
+        /* R282a (the external audit's F-01, ASan-proven): a version
+         * string of 17+ chars used to write 8 bytes past v[16] on
+         * EVERY connect. The repo's own "-p1f-parity" tag (23 chars)
+         * is the regression vector: re-init the device with it, run
+         * GET_INFO, and demand the FULL 23 bytes ride the FW tag.
+         * Under the ASan battery this is the proof the class is dead. */
+        {
+            SParse sp2;
+            const char *longver = "enf-hw 0.1.0-p1f-parity";
+            ENF_Init(&dev, &mock_port, longver);
+            dg_count = 0;   /* the response lands in slot 0 again */
+            feed_cmd(ENF_CMD_GET_INFO, 2, NULL, 0);
+            memset(&sp2, 0, sizeof(sp2));
+            sp_feed(&sp2, dg_store[0], dg_len[0]);
+            {
+                const uint8_t *b = dg_store[0] + 18;
+                uint16_t len = (uint16_t)(dg_len[0] - 18);
+                uint16_t off = 0;
+                int found = 0, match = 1;
+                uint8_t k2;
+                while (off + 2 <= len) {
+                    if (b[off] == ENF_TAG_FW_VERSION) {
+                        uint8_t vlen = b[off + 1];
+                        found = (vlen == 23);
+                        for (k2 = 0; k2 < vlen && k2 < 23; k2++) {
+                            if (b[off + 2 + k2] != (uint8_t)longver[k2]) {
+                                match = 0;
+                            }
+                        }
+                        break;
+                    }
+                    off = (uint16_t)(off + 2 + b[off + 1]);
+                }
+                check("info: a 23-char version rides WHOLE (the F-01 overflow class is dead)",
+                      found && match && sp2.ctl_resp == 1);
+            }
+            dev_reset();
+        }
         feed_cmd(ENF_CMD_SET_NET, 2, netpay, 6);
         check("net: SET_NET echo + port hook",
               dg_store[dg_count - 1][15] == (ENF_CMD_SET_NET | 0x80) &&

@@ -160,7 +160,13 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     }
 
     case ENF_CMD_GET_INFO: {
-        uint8_t v[16];
+        /* R282a (the external audit's F-01, ASan-proven): v was [16] while
+         * the loop ran to ENF_FW_LEN (24) — a 17+-char version string (the
+         * repo's own "-p1f-parity" tag is 23) wrote 8 bytes past the array
+         * on EVERY connect (GET_INFO is the mandatory open sequence's 4th
+         * command). The buffer now sizes to the law it serves and the guard
+         * names BOTH bounds. */
+        uint8_t v[ENF_FW_LEN];
         const char *board = "STM32H743IIT6";
         uint16_t i;
         if (len != 0) {
@@ -168,7 +174,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         }
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_BOARD_ID,
                                    (const uint8_t *)board, 13));
-        for (i = 0; dev->fw_version[i] && i < ENF_FW_LEN; i++) {
+        for (i = 0; i < ENF_FW_LEN && i < (uint16_t)sizeof(v)
+                && dev->fw_version[i]; i++) {
             v[i] = (uint8_t)dev->fw_version[i];
         }
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_FW_VERSION,

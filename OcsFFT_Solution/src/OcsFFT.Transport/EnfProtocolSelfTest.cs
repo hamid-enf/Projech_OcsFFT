@@ -372,7 +372,6 @@ namespace Enf.OcsFFT.Transport
             SelfTest.Check(fedOv && ovDg.Garbage == 0 && ovDg.OverflowEvents == 1
                 && ovDg.UnknownEvents == 0 && ovDg.FftResults.Count == 0,
                 "R280: the board's overflow event is counted by name (OverflowEvents, never Garbage)");
-        }
 
             // ---- 11. R282: the TRANSFER-MODE family decodes ----------------
             // (the firmware has packed these since P0; the parser used to
@@ -488,6 +487,7 @@ namespace Enf.OcsFFT.Transport
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmAvg, 4) == 2500.0
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmRaw, 1) == 10000.0,
                 "R282: the ceiling buys WIRE values (3x1MS MINMAX/4 ships) and the effective rate is the honest grid");
+        }
 
         // ---- helpers --------------------------------------------------------
 

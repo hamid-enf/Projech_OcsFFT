@@ -16425,6 +16425,21 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && rtuRows.Rows[1].StartSeconds == 1300e-6 && rtuRows.Rows[1].EndSeconds == 3800e-6
                 && rtuRows.Rows[2].StartSeconds == 4200e-6 && rtuRows.Rows[2].EndSeconds == 4400e-6,
                 "rtu golden: the row spans are the byte spans (query 100..900 us, response 1300..3800 us, short 4200..4400 us)");
+            // R282a (the external audit's F-02): a stray SINGLE byte on the
+            // lane used to THROW (the items[from+1] read sat above the
+            // count<4 guard) and kill the whole decode pass. The
+            // one-byte run must judge honestly, exactly like the 2-byte
+            // one beside it — the IDecoder contract, pinned.
+            DecoderResult stray = rtu.Decode(new LogicCapture(
+                EncodeRtuFrames(new[] { new[] { 0x01 }, wire.ToArray() }, 400), fs, lanes),
+                SerialConfig(0, baud));
+            SelfTest.Check(stray.Error == null && stray.Rows.Count == 2
+                && stray.Rows[0].Kind == "error"
+                && stray.Rows[0].Text == "RTU frame too short (1 bytes)"
+                && stray.Rows[1].Kind == "rtu"
+                && stray.Rows[1].Text == "RTU addr 1 · read holding registers (0x03) · 8 bytes · CRC OK",
+                "R282a: a stray single RTU byte is an honest too-short row (never a throw) and the frames after it still decode",
+                stray.Error ?? ("rows " + stray.Rows.Count));
             var corrupt = new List<int>(wire);
             corrupt[corrupt.Count - 1] ^= 0x01;                  // flip the CRC's high byte
             DecoderResult crcErr = rtu.Decode(new LogicCapture(

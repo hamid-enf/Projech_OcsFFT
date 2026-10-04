@@ -254,6 +254,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int count = to - from + 1;
             double startSeconds = items[from].StartSample / fs;
             double endSeconds = items[to].EndSample / fs;
+            // R282a (the external audit's F-02): this guard used to sit
+            // BELOW the items[from + 1] read — a stray SINGLE byte (its
+            // own silence group on the lane) THREW instead of judging,
+            // killing the whole decode pass; the 256-split recursion
+            // inherited the same crash for a 1-byte tail. The contract
+            // (IDecoder never throws on invalid data) rides first.
+            if (count < 4)
+            {
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
+                    "RTU frame too short (" + count + " bytes)"));
+                result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
+                return;
+            }
             if (count > 256)
             {
                 result.Rows.Add(new DecoderRow(startSeconds,
@@ -268,13 +281,6 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int function = items[from + 1].Value;
             string head = "RTU addr " + addr + " · " + Modbus.FunctionText(function)
                 + " · " + count + " bytes · ";
-            if (count < 4)
-            {
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
-                    "RTU frame too short (" + count + " bytes)"));
-                result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
-                return;
-            }
             var payload = new List<int>(count - 2);
             for (int k = from; k <= to - 2; k++)
             {

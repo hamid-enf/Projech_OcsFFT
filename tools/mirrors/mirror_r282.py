@@ -319,6 +319,73 @@ def main():
           win.count("_censusDgramBase = -1;") >= 2)
 
     print()
+    print("== A. R282a — THE EXTERNAL AUDIT (two reports, every verdict verified) ==")
+
+    # A1 — F-01 CONFIRMED + FIXED: the GET_INFO stack overflow
+    enf_ctl = src("firmware/enf/enf_ctl.c")
+    check("A1a F-01 fixed: the version buffer sizes to the law it serves (v[ENF_FW_LEN], not v[16])",
+          "uint8_t v[ENF_FW_LEN];" in enf_ctl
+          and "uint8_t v[16];" not in enf_ctl)
+    check("A1b F-01 fixed: the loop guard names BOTH bounds",
+          "i < ENF_FW_LEN && i < (uint16_t)sizeof(v)" in enf_ctl)
+    test_host = src("firmware/enf/tests/test_host.c")
+    check("A1c the regression row: GET_INFO with the repo's own 23-char tag",
+          '"enf-hw 0.1.0-p1f-parity"' in test_host
+          and "the F-01 overflow class is dead" in test_host)
+    runsh = src("firmware/enf/tests/run.sh")
+    check("A1d the ASan/UBSan battery rides run.sh (the audit's process order)",
+          "-fsanitize=address,undefined" in runsh and runsh.count("-fsanitize=address,undefined") == 2)
+
+    # A2 — F-02 CONFIRMED + FIXED: the Modbus single-byte throw
+    modbus = src("OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs")
+    guard_pos = modbus.find("if (count < 4)")
+    access_pos = modbus.find("int function = items[from + 1].Value;")
+    check("A2a F-02 fixed: the too-short guard rides BEFORE the items[from+1] read",
+          0 < guard_pos < access_pos,
+          "guard@%d access@%d" % (guard_pos, access_pos))
+    cases = src("OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    check("A2b the regression row: a stray single byte judges honestly",
+          '"RTU frame too short (1 bytes)"' in cases
+          and "never a throw" in cases)
+
+    # A3 — F-03 CONFIRMED + FIXED: the five lost trigger levels (the volt law)
+    check("A3a F-03 fixed: the ONE resolver exists and the level box delegates to it",
+          "private double RawLevel(double displayedVolts)" in win
+          and "return RawLevel(_trigLevel);" in win)
+    for tok in ("RawLevel(_trigLower)", "RawLevel(_trigUpper)",
+                "RawLevel(_cmbLevelA)", "RawLevel(_cmbLevelB)", "RawLevel(_videoSlice)"):
+        check("A3b F-03 fixed: %s rides the front end" % tok, tok in win)
+    # no unconverted level survives inside BuildAdvancedTrigger
+    bat_start = win.find("private IStreamTrigger BuildAdvancedTrigger")
+    bat_end = win.find("private void ConfigChanged()")
+    adv = win[bat_start:bat_end]
+    check("A3c no unconverted level remains in BuildAdvancedTrigger",
+          "WindowTrigger(_trigLower" not in adv
+          and "RuntRule(_trigLower" not in adv
+          and "RiseFallTimeRule(_trigType == 7,\n                        _trigLower" not in adv
+          and "EdgeRule(_cmbLevelA" not in adv
+          and "_videoSlice, sampleRateHz" not in adv)
+
+    # A4 — F-04 FALSE POSITIVE (verified, documented): the file path is
+    #      ALREADY in one domain — the recorder appends AFTER the front end
+    #      (ProcessAcquiredChunk) and the triggered windows are coupled IN
+    #      PLACE before history/display/search (R260). The stale comment
+    #      that misled the audit is corrected.
+    check("A4a F-04 verdict pinned: the recorder stores the ACQUIRED (front-ended) volts",
+          "_recorder.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform" in win)
+    check("A4b F-04 verdict pinned: the deep window's comment names the COUPLED domain now",
+          "the COUPLED window (ApplyChannelFrontEnd already" in win)
+    check("A4c the in-place coupling law still rides the capture path (R260)",
+          "ApplyChannelFrontEnd(result);   // R260 (BUG-020): coupling/probe/invert apply at capture time" in win)
+
+    # A5 — the build-break fix (his compiler's CS1519 storm): section 11
+    #      landed at CLASS level; the batteries' placement is now guarded
+    statics = src("tools/static_checks.py")
+    check("A5 the placement guard rides the static suite (a statement outside any method can never ship again)",
+          "check_r282a_battery_placement" in statics
+          and "a SelfTest.Check at brace depth" in statics)
+
+    print()
     print("== X. THE ORDER'S OWN LAW («کدهای بیهوده ایجاد نشن») ==")
     check("X1 every new function is ON the real path (no dead handlers)",
           "OnTransferModeChanged" in xaml and "TransferHint()" in win

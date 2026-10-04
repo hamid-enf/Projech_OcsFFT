@@ -6807,6 +6807,212 @@ def check_r282_transfer_family():
 
     return problems
 
+# ---------------------------------------------------------------------------
+# R282a: the battery-placement guard — statements must live INSIDE a method.
+# His compiler caught what my brace-balancer could not: R282's section 11
+# landed at CLASS level (after Run's closing brace) — balanced braces, legal
+# tokens, CS1519/CS0116 all over. A depth-aware scan is the honest guard:
+# every SelfTest.Check call in the battery files must sit at brace depth
+# >= 3 (namespace -> class -> method), and no battery file may contain a
+# bare statement block at class level.
+# ---------------------------------------------------------------------------
+def _lex_depths(text):
+    """Yield (index, depth) at every '{'/'}}' boundary; skip strings/comments."""
+    depths = []
+    i, n, depth = 0, len(text), 0
+    while i < n:
+        c = text[i]
+        if c == '/' and i + 1 < n and text[i+1] == '/':
+            j = text.find('\n', i)
+            i = n if j < 0 else j
+        elif c == '/' and i + 1 < n and text[i+1] == '*':
+            j = text.find('*/', i + 2)
+            i = n if j < 0 else j + 2
+        elif c == '@' and i + 1 < n and text[i+1] == '"':
+            i += 2
+            while i < n:
+                if text[i] == '"' and i + 1 < n and text[i+1] == '"':
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+        elif c == '"':
+            i += 1
+            while i < n:
+                if text[i] == '\\':
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+        elif c == "'":
+            i += 1
+            while i < n:
+                if text[i] == '\\':
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    i += 1
+                    break
+                i += 1
+        elif c == '{':
+            depth += 1
+            i += 1
+        elif c == '}':
+            depth -= 1
+            i += 1
+        else:
+            i += 1
+    return depth
+
+
+def check_r282a_battery_placement():
+    problems = []
+    battery_files = [
+        "src/OcsFFT.Transport/EnfProtocolSelfTest.cs",
+        "src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
+    ]
+    for rel in battery_files:
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        if _lex_depths(text) != 0:
+            problems.append(rel + ": unbalanced braces")
+            continue
+        # walk with depth: every SelfTest.Check call site must be at depth >= 3
+        i, n, depth = 0, len(text), 0
+        while i < n:
+            c = text[i]
+            if c == '/' and i + 1 < n and text[i+1] == '/':
+                j = text.find('\n', i)
+                i = n if j < 0 else j
+            elif c == '/' and i + 1 < n and text[i+1] == '*':
+                j = text.find('*/', i + 2)
+                i = n if j < 0 else j + 2
+            elif c == '@' and i + 1 < n and text[i+1] == '"':
+                i += 2
+                while i < n:
+                    if text[i] == '"' and i + 1 < n and text[i+1] == '"':
+                        i += 2
+                        continue
+                    if text[i] == '"':
+                        i += 1
+                        break
+                    i += 1
+            elif c == '"':
+                i += 1
+                while i < n:
+                    if text[i] == '\\':
+                        i += 2
+                        continue
+                    if text[i] == '"':
+                        i += 1
+                        break
+                    i += 1
+            elif c == "'":
+                i += 1
+                while i < n:
+                    if text[i] == '\\':
+                        i += 2
+                        continue
+                    if text[i] == "'":
+                        i += 1
+                        break
+                    i += 1
+            elif c == '{':
+                depth += 1
+                i += 1
+            elif c == '}':
+                depth -= 1
+                i += 1
+            else:
+                if text.startswith("SelfTest.Check", i) and depth < 3:
+                    line = text.count('\n', 0, i) + 1
+                    problems.append(rel + ": a SelfTest.Check at brace depth "
+                                    + str(depth) + " (line " + str(line)
+                                    + ") — a statement OUTSIDE any method "
+                                      "(the R282 section-11 class, CS1519/CS0116)")
+                i += 1
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282a: the external audit's verified findings (two reports) — the fixes
+# are pinned like code, the false positive's verdict is pinned like a law
+# ---------------------------------------------------------------------------
+def check_r282a_audit_fixes():
+    problems = []
+
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel) if rel.startswith("src/") else os.path.join(ROOT, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    # F-01 (P0, ASan-proven): the GET_INFO stack buffer sized to its law
+    ctl = pins("firmware/enf/enf_ctl.c",
+        ["uint8_t v[ENF_FW_LEN];",
+         "i < ENF_FW_LEN && i < (uint16_t)sizeof(v)"],
+        "F-01: the version buffer + the two-sided guard")
+    if "uint8_t v[16];" in ctl:
+        problems.append("F-01: the 16-byte version buffer survived (24-byte writes went 8 past it)")
+
+    # the regression row + the sanitizer batteries
+    pins("firmware/enf/tests/test_host.c",
+        ['"enf-hw 0.1.0-p1f-parity"', "the F-01 overflow class is dead"],
+        "F-01: the 23-char GET_INFO regression row")
+    runsh = pins("firmware/enf/tests/run.sh",
+        ["-fsanitize=address,undefined"],
+        "the sanitizer batteries")
+    if runsh.count("-fsanitize=address,undefined") < 2:
+        problems.append("the sanitizer batteries: both the host suite AND the port stubs must ride ASan/UBSan")
+
+    # F-02 (P1): the too-short guard rides BEFORE the items[from+1] read
+    modbus_path = os.path.join(SOLUTION, "src/OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs")
+    modbus = read_text(modbus_path).decode("utf-8-sig")
+    guard_pos = modbus.find("if (count < 4)")
+    access_pos = modbus.find("int function = items[from + 1].Value;")
+    if not (0 < guard_pos < access_pos):
+        problems.append("F-02: JudgeRtu reads items[from+1] before the count<4 guard "
+                        "(a stray single byte throws — guard@%d access@%d)" % (guard_pos, access_pos))
+    pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+        ['"RTU frame too short (1 bytes)"'],
+        "F-02: the single-byte regression row")
+
+    # F-03 (P0, the volt law): every trigger level rides the front end
+    win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["private double RawLevel(double displayedVolts)",
+         "return RawLevel(_trigLevel);",
+         "RawLevel(_trigLower)", "RawLevel(_trigUpper)",
+         "RawLevel(_cmbLevelA)", "RawLevel(_cmbLevelB)", "RawLevel(_videoSlice)"],
+        "F-03: the resolver + the five lost levels")
+    bat_start = win.find("private IStreamTrigger BuildAdvancedTrigger")
+    bat_end = win.find("private void ConfigChanged()")
+    if bat_start >= 0 and bat_end > bat_start:
+        adv = win[bat_start:bat_end]
+        for bad in ("WindowTrigger(_trigLower", "RuntRule(_trigLower",
+                    "EdgeRule(_cmbLevelA", "EdgeRule(_cmbLevelB",
+                    "_videoSlice, sampleRateHz"):
+            if bad in adv:
+                problems.append("F-03: an unconverted trigger level survives in "
+                                "BuildAdvancedTrigger ('%s')" % bad)
+
+    # F-04 — FALSE POSITIVE, verdict pinned: the recorder appends AFTER the
+    # front end and the triggered windows are coupled IN PLACE before every
+    # consumer; the file/search path is one domain (displayed volts)
+    pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["_recorder.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform",
+         "the COUPLED window (ApplyChannelFrontEnd already",
+         "ApplyChannelFrontEnd(result);   // R260 (BUG-020): coupling/probe/invert apply at capture time"],
+        "F-04 (false positive, pinned): the file path's ONE domain")
+
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11394,6 +11600,8 @@ CHECKS.extend([
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),
     ("TryGetValue out-variable matches the dictionary value type (R248-2 CS1503)", check_cs_trygetvalue_shape),
     ("R282 the transfer family (wire aggregates decode + the scope bug sweep: exact lockstep, data-anchored cursors, bounded teardown)", check_r282_transfer_family),
+    ("R282a the battery-placement guard (every SelfTest.Check inside a method — the class-level section his compiler caught)", check_r282a_battery_placement),
+    ("R282a the external audit's fixes pinned (F-01 the GET_INFO overflow, F-02 the Modbus guard order, F-03 the trigger volt law, F-04's false-positive verdict)", check_r282a_audit_fixes),
 ])
 
 

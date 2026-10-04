@@ -2641,10 +2641,25 @@ namespace Enf.OcsFFT.App.Views
         /// This maps the box onto the comparator's scale through the
         /// channel's external front end (v = raw × probe × scale + offset,
         /// inverted). With no front end configured it is the identity.</summary>
-        private double RawTrigLevel()
+        /// <summary>R282a (the external audit's F-03 — the volt law, one
+        /// resolver): EVERY volt level the trigger family reads from the
+        /// boxes rides the SAME front-end inverse. The Window/Runt/Rise-Fall
+        /// bounds, the sequence A/B edge levels and the video slice used to
+        /// reach the comparators RAW while their boxes speak DISPLAYED
+        /// volts — with a 10X probe (or the R267 external divider) a Window
+        /// level sat 2000x off the pin's scale and could never fire, and an
+        /// offset could flip its sign. The comparators watch the raw wire
+        /// (the R260 law); the boxes speak the tip's volts (ScopeChannel's
+        /// own contract) — this is the one bridge.</summary>
+        private double RawLevel(double displayedVolts)
         {
             int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
-            return _chanCfg[ch].RawFromVolts(_trigLevel);
+            return _chanCfg[ch].RawFromVolts(displayedVolts);
+        }
+
+        private double RawTrigLevel()
+        {
+            return RawLevel(_trigLevel);   // R282a: one law, every level rides it
         }
 
         private void CollectTriggeredWindows(int generation)
@@ -2800,7 +2815,12 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (window.Length > maxWindowLength) maxWindowLength = window.Length;
 
-                _deepWindow[ch] = window;   // stage 4.6: raw window for DeepMeasure
+                // stage 4.6: the COUPLED window (ApplyChannelFrontEnd already
+                // ran IN PLACE, R260) — display volts, the same domain every
+                // BuildFileTrigger consumer and the search judge. (The old
+                // "raw window" comment was stale since R260 and misled the
+                // external audit's F-04 into a false positive.)
+                _deepWindow[ch] = window;
                 _deepWindowFullRate = true;   // R173: the triggered window is full-rate
                 _frozenRecord[ch] = window;   // R278: the whole record outlives the drawn slice
                 _frozenPre[ch] = result.Triggered
@@ -9311,9 +9331,13 @@ namespace Enf.OcsFFT.App.Views
                     return new WaveformRuleStream(PulseWidthRule(rawLevel, _trigEdge,
                         _pulseCondition, _pulseMin, _pulseMax), sampleRateHz, _holdoffSeconds);
                 case 2:
-                    return new WindowTrigger(_trigLower, _trigUpper, _windowEvent);
+                    // R282a (F-03): Window/Runt/Rise-Fall/sequence/video
+                    // levels ride RawLevel like the main level always has
+                    return new WindowTrigger(RawLevel(_trigLower), RawLevel(_trigUpper),
+                        _windowEvent);
                 case 3:
-                    return new WaveformRuleStream(RuntRule(_trigLower, _trigUpper, _runtDirection),
+                    return new WaveformRuleStream(
+                        RuntRule(RawLevel(_trigLower), RawLevel(_trigUpper), _runtDirection),
                         sampleRateHz, _holdoffSeconds);
                 case 4:
                     return new WaveformRuleStream(GlitchRule(rawLevel, _glitchPolarity, _glitchMax),
@@ -9328,27 +9352,29 @@ namespace Enf.OcsFFT.App.Views
                 case 7:
                 case 8:
                     return new WaveformRuleStream(RiseFallTimeRule(_trigType == 7,
-                        _trigLower, _trigUpper, _rfMin, _rfMax),
+                        RawLevel(_trigLower), RawLevel(_trigUpper), _rfMin, _rfMax),
                         sampleRateHz, _holdoffSeconds);
                 case 9:
                 {
-                    IStreamTrigger arm = new WaveformRuleStream(EdgeRule(_cmbLevelA, _cmbRisingA),
-                        sampleRateHz, 0);
-                    IStreamTrigger fire = new WaveformRuleStream(EdgeRule(_cmbLevelB, _cmbRisingB),
-                        sampleRateHz, 0);
+                    IStreamTrigger arm = new WaveformRuleStream(
+                        EdgeRule(RawLevel(_cmbLevelA), _cmbRisingA), sampleRateHz, 0);
+                    IStreamTrigger fire = new WaveformRuleStream(
+                        EdgeRule(RawLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
                     return new SequenceTrigger(arm, fire, _cmbWindowSeconds, sampleRateHz, _holdoffSeconds);
                 }
                 case 10:
                 {
-                    IStreamTrigger arm = new WaveformRuleStream(EdgeRule(_cmbLevelA, _cmbRisingA),
-                        sampleRateHz, 0);
-                    IStreamTrigger fire = new WaveformRuleStream(EdgeRule(_cmbLevelB, _cmbRisingB),
-                        sampleRateHz, 0);
+                    IStreamTrigger arm = new WaveformRuleStream(
+                        EdgeRule(RawLevel(_cmbLevelA), _cmbRisingA), sampleRateHz, 0);
+                    IStreamTrigger fire = new WaveformRuleStream(
+                        EdgeRule(RawLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
                     return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
                 }
                 case 11:
+                    // the slice is volts on the SAME displayed scale (the
+                    // -0.18 V default sits inside the sync tip)
                     return new VideoTrigger(_videoStandard, _videoMode, _videoLine,
-                        _videoSlice, sampleRateHz, _holdoffSeconds);
+                        RawLevel(_videoSlice), sampleRateHz, _holdoffSeconds);
                 default:
                     return null;
             }
