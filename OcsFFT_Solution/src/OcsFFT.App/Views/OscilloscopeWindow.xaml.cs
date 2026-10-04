@@ -1167,20 +1167,15 @@ namespace Enf.OcsFFT.App.Views
         private void ResumeLiveWindow()
         {
             if (!_running || _triggerMode || DisplayMode != 0) return;
-            for (int ch = 0; ch < _sources.Length; ch++)
+            double latestX;
+            if (TryGetLiveEdgeX(out latestX))   // R282g: the run's own clock, never the first channel's turn
             {
-                double latestX, spanSeconds;
-                if (_sources[ch] != null
-                    && ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
-                {
-                    double followWidth = !double.IsNaN(_liveViewWidthSeconds)
-                        ? _liveViewWidthSeconds : _rollingWindowSeconds;   // R282f
-                    if (followWidth <= 0) followWidth = _rollingWindowSeconds;
-                    double right = latestX + 1.0 / _activeSampleRate
-                        - _liveViewOffsetSeconds;
-                    ScopeChart.SetXRange(right - followWidth, right);
-                    break;
-                }
+                double followWidth = !double.IsNaN(_liveViewWidthSeconds)
+                    ? _liveViewWidthSeconds : _rollingWindowSeconds;   // R282f
+                if (followWidth <= 0) followWidth = _rollingWindowSeconds;
+                double right = latestX + 1.0 / _activeSampleRate
+                    - _liveViewOffsetSeconds;
+                ScopeChart.SetXRange(right - followWidth, right);
             }
         }
 
@@ -1924,6 +1919,12 @@ namespace Enf.OcsFFT.App.Views
                     + " — the board packs " + enf.DecimK.ToString(CultureInfo.InvariantCulture)
                     + " input samples per wire value; the app receives "
                     + FormatRate(enf.EffectiveSampleRateHz) + "S/s effective"
+                    // R282g: SUM's display law, said out loud — his bench
+                    // saw a blank chart and did not know it was the mode's
+                    // own shape. Now it is impossible to miss.
+                    + (enf.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSum
+                        ? " — SUM: the trace draws each window's MEAN (sum÷K); the raw i32 energy rides the census Sigma= readout"
+                        : "")
                     + (_decimFactor > 1
                         ? " and averages \u00d7" + _decimFactor.ToString(CultureInfo.InvariantCulture)
                           + " to " + FormatRate(_activeSampleRate) + "S/s on the grid"
@@ -5278,35 +5279,34 @@ namespace Enf.OcsFFT.App.Views
             // stopped/triggered runs freeze for inspection.
             if (DisplayMode == 0 && !_viewLocked)
             {
-                for (int ch = 0; ch < _sources.Length; ch++)
+                double latestX;
+                if (TryGetLiveEdgeX(out latestX))
                 {
-                    if (_sources[ch] == null) continue;
-                    double latestX, spanSeconds;
-                    if (ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
+                    // R282f: the quake sampler — the axis's right edge
+                    // vs the newest sample, BEFORE this tick's re-pin.
+                    double qA, qB;
+                    if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
                     {
-                        // R282f: the quake sampler — the axis's right edge
-                        // vs the newest sample, BEFORE this tick's re-pin.
-                        double qA, qB;
-                        if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
-                        {
-                            double lagMs = 1000.0 * (qB - latestX);
-                            if (lagMs < _axisLagMinMs) _axisLagMinMs = lagMs;
-                            if (lagMs > _axisLagMaxMs) _axisLagMaxMs = lagMs;
-                            _axisLagSamples++;
-                        }
-                        double followWidth = !double.IsNaN(_liveViewWidthSeconds)
-                            ? _liveViewWidthSeconds : _rollingWindowSeconds;
-                        if (followWidth <= 0) followWidth = _rollingWindowSeconds;
-                        double right = latestX + 1.0 / _activeSampleRate
-                            - _liveViewOffsetSeconds;
-                        if (_liveViewOffsetSeconds > 0
-                            && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
-                        {
-                            _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
-                        }
-                        ScopeChart.SetXRange(right - followWidth, right);
-                        break;
+                        double lagMs = 1000.0 * (qB - latestX);
+                        if (lagMs < _axisLagMinMs) _axisLagMinMs = lagMs;
+                        if (lagMs > _axisLagMaxMs) _axisLagMaxMs = lagMs;
+                        _axisLagSamples++;
                     }
+                    // R282g: the NEWEST drawn sample across ALL channels —
+                    // the rotation can no longer stall the axis (his xq=
+                    // read -16..-96ms: six 16 ms quanta of freeze, then a
+                    // jump — the quake). The clock advances every tick.
+                    double followWidth = !double.IsNaN(_liveViewWidthSeconds)
+                        ? _liveViewWidthSeconds : _rollingWindowSeconds;
+                    if (followWidth <= 0) followWidth = _rollingWindowSeconds;
+                    double right = latestX + 1.0 / _activeSampleRate
+                        - _liveViewOffsetSeconds;
+                    if (_liveViewOffsetSeconds > 0
+                        && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
+                    {
+                        _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
+                    }
+                    ScopeChart.SetXRange(right - followWidth, right);
                 }
             }
 
@@ -5374,6 +5374,32 @@ namespace Enf.OcsFFT.App.Views
         /// the math trace at the COMMON overlap's end, so a chronically late
         /// operand channel shows here directly. Prints as math= while a
         /// formula is live.</summary>
+        /// <summary>R282g (his quake verdict — the xq= numbers named it):
+        /// the run's live edge = the NEWEST drawn sample across ALL
+        /// channels, not the first channel that happens to hold data this
+        /// tick. The old first-channel law stalled the axis (and the
+        /// cursors) whenever the drain rotation held channel 0's slice —
+        /// his census read xq=-16..-96ms: the axis frozen for up to six
+        /// 16 ms quanta, then jumping — the «زلزله مانند» back-and-forth.
+        /// One monotone clock for the axis re-pin AND the cursor ride.</summary>
+        private bool TryGetLiveEdgeX(out double latestX)
+        {
+            latestX = 0.0;
+            bool any = false;
+            for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
+            {
+                double latest, spanSeconds;
+                if (_sources[ch] != null
+                    && ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds)
+                    && spanSeconds > 0)
+                {
+                    if (!any || latest > latestX) latestX = latest;
+                    any = true;
+                }
+            }
+            return any;
+        }
+
         private double MathPairLagMs()
         {
             if (_mathFedTotal == null || _activeSampleRate <= 0) return 0.0;
@@ -6670,6 +6696,14 @@ namespace Enf.OcsFFT.App.Views
                               + "/" + FormatRate((rxBytes - _censusByteBase) / seconds) + "B/s"
                               + " ovf=" + censusBoard.OverflowEvents.ToString(CultureInfo.InvariantCulture)
                             : "")
+                        // R282g: SUM's own readout — the raw i32 energy the
+                        // wire carries (never truncated, never hidden; his
+                        // data-integrity law). The trace shows the window
+                        // MEAN; this is the sum itself.
+                        + (censusBoard != null && censusBoard.SumWindowsEmitted > 0
+                            ? " Sigma=" + censusBoard.LastSumWindow.ToString(CultureInfo.InvariantCulture)
+                              + "(#" + censusBoard.SumWindowsEmitted.ToString(CultureInfo.InvariantCulture) + ")"
+                            : "")
                         + (stuckMax > 0
                             ? " stuck=" + stuckMax.ToString(CultureInfo.InvariantCulture)
                             : "")
@@ -7816,10 +7850,22 @@ namespace Enf.OcsFFT.App.Views
                 DmmReadoutText.Text = "—";
                 return;
             }
+            // R282g: the label keeps the RAW cursor span (the user always
+            // sees where the cursors ARE) and names the fallback when the
+            // reading is riding the whole-window gate law instead — judged
+            // against the SELECTED channel's own meter window (the rolling
+            // ring's tail or the static capture), never a stale _lastWindow.
+            int meterCh = Math.Max(0, DmmChannelCombo == null
+                ? 0 : DmmChannelCombo.SelectedIndex);
+            if (meterCh > 3) meterCh = 0;
+            double meterT0, meterSpan, gateA, gateB;
+            double[] meterWin = MeterWindow(meterCh, out meterT0, out meterSpan);
+            bool cursorGate = meterWin != null
+                && TryGetGateSeconds(meterT0, meterSpan, out gateA, out gateB);
             DmmGateText.Text = "gate "
                 + Math.Min(_cursorTimeA, _cursorTimeB).ToString("0.######", CultureInfo.InvariantCulture)
                 + " .. " + Math.Max(_cursorTimeA, _cursorTimeB).ToString("0.######", CultureInfo.InvariantCulture)
-                + " s";
+                + " s" + (cursorGate ? "" : "  (reading: full window)");
             string freqText = double.IsNaN(reading.FrequencyHz)
                 ? "—"
                 : reading.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture);
@@ -7835,6 +7881,90 @@ namespace Enf.OcsFFT.App.Views
                 + " (" + reading.CounterHz.ToString("0.###", CultureInfo.InvariantCulture) + "/s)";
         }
 
+        /// <summary>R282g (the gate law): the measurement panels' gate —
+        /// the A/B cursor span when it is REAL (at least one sample wide
+        /// and actually over the displayed window), otherwise the WHOLE
+        /// displayed window. The cursor gate was the only gate before,
+        /// which meant the DMM/statistics read ONE sample (frequency 0,
+        /// dashes) until the user happened to enable and drag cursors —
+        /// and in triggered mode the rolling cursor ride never runs, so
+        /// the stale absolute cursor times missed the window's small
+        /// domain forever. Returns true when the cursor gate won.</summary>
+        private bool TryGetGateSeconds(out double a, out double b)
+        {
+            return TryGetGateSeconds(_lastWindowT0, _lastWindowSpanSeconds,
+                out a, out b);
+        }
+
+        private bool TryGetGateSeconds(double t0, double spanSeconds,
+            out double a, out double b)
+        {
+            a = Math.Min(_cursorTimeA, _cursorTimeB);
+            b = Math.Max(_cursorTimeA, _cursorTimeB);
+            if (_activeSampleRate > 0 && spanSeconds > 0)
+            {
+                double t1 = t0 + spanSeconds;
+                bool realGate = (b - a) >= 1.0 / _activeSampleRate
+                    && b > t0 && a < t1;
+                if (realGate) return true;
+                a = t0;   // the bench law: no gate set -> read the capture
+                b = t1;
+                return false;
+            }
+            // no window yet: keep the cursor span as-is (the caller's own
+            // guards decide what is honest to show)
+            return a != b;
+        }
+
+        /// <summary>R282g (the rolling meter window): the measurement
+        /// panels' window for one channel. The static paths (triggered
+        /// capture, frozen record, file view) own _deepWindow; a LIVE
+        /// ROLLING run never touches it — the DMM/statistics panels read
+        /// "—" for the whole run while the data streamed past in the deep
+        /// ring. The ring's newest VISIBLE window (the follow width, the
+        /// same span the user sees) is the meter's window now — the
+        /// tail's t0 sits back from the unit live edge by exactly its
+        /// span.</summary>
+        private double[] MeterWindow(int ch, out double t0, out double spanSeconds)
+        {
+            t0 = 0.0;
+            spanSeconds = 0.0;
+            if (DisplayMode != 0) return null;
+            if (_activeSampleRate <= 0) return null;
+            double[] window = _deepWindow[ch];
+            if (window != null && window.Length > 0)
+            {
+                t0 = _lastWindowT0;
+                spanSeconds = _lastWindowSpanSeconds > 0
+                    ? _lastWindowSpanSeconds
+                    : window.Length / _activeSampleRate;
+                return window;
+            }
+            if (_running && !_triggerMode && _deepBuffer != null)
+            {
+                Enf.OcsFFT.Core.Signals.ScopeAcquisition.DeepRing ring =
+                    _deepBuffer[ch];
+                if (ring != null && ring.Count >= 2)
+                {
+                    double width = !double.IsNaN(_liveViewWidthSeconds)
+                        && _liveViewWidthSeconds > 0
+                        ? _liveViewWidthSeconds : _rollingWindowSeconds;
+                    if (width <= 0) width = _rollingWindowSeconds;
+                    int take = (int)Math.Min(ring.Count,
+                        Math.Max(2.0, width * _activeSampleRate));
+                    var tail = new double[take];
+                    ring.CopyTail(tail);
+                    spanSeconds = take / _activeSampleRate;
+                    double latestX;
+                    t0 = TryGetLiveEdgeX(out latestX)
+                        ? latestX - spanSeconds + 1.0 / _activeSampleRate
+                        : 0.0;
+                    return tail;
+                }
+            }
+            return null;
+        }
+
         /// <summary>The meter reading over the selected channel's gate,
         /// or null when there is nothing honest to show (no window, no
         /// Y-T view, or a gate that misses every sample).</summary>
@@ -7843,15 +7973,22 @@ namespace Enf.OcsFFT.App.Views
             if (DisplayMode != 0) return null;
             int ch = Math.Max(0, DmmChannelCombo == null ? 0 : DmmChannelCombo.SelectedIndex);
             if (ch > 3) ch = 0;
-            double[] window = _deepWindow[ch];
-            if (window == null || window.Length == 0 || _activeSampleRate <= 0) return null;
-            double a = Math.Min(_cursorTimeA, _cursorTimeB);
-            double b = Math.Max(_cursorTimeA, _cursorTimeB);
+            if (_activeSampleRate <= 0) return null;
+            // R282g: the meter rides the gate law — a degenerate/missing
+            // cursor gate reads the WHOLE window (see TryGetGateSeconds) —
+            // and its window is the METER window: the static capture when
+            // there is one, else the rolling ring's newest visible window
+            // (a live rolling run left the meter at "—" before).
+            double winT0, winSpan;
+            double[] window = MeterWindow(ch, out winT0, out winSpan);
+            if (window == null || window.Length == 0) return null;
+            double a, b;
+            TryGetGateSeconds(winT0, winSpan, out a, out b);
             try
             {
                 int i0, i1;
                 MeasurementMath.GateWindow(_activeSampleRate, window.Length,
-                    a - _lastWindowT0, b - _lastWindowT0, out i0, out i1);
+                    a - winT0, b - winT0, out i0, out i1);
                 int count = i1 - i0 + 1;
                 if (count < 1) return null;
                 var gated = new double[count];
@@ -8005,13 +8142,45 @@ namespace Enf.OcsFFT.App.Views
                 StatsGateText.Text = "gate — (Y-T only)";
                 return;
             }
-            double a = Math.Min(_cursorTimeA, _cursorTimeB);
-            double b = Math.Max(_cursorTimeA, _cursorTimeB);
-            StatsGateText.Text = "gate " + a.ToString("0.######", CultureInfo.InvariantCulture)
+            // R282g (his evaluation round — «متغیرهای ریاضی (MEAN/MIN/MAX/
+            // SIGMA/RMS) فیلدهاشون مقدار نمی‌گیرن» + «DMM Logger در trg
+            // کار نکرد» + CH2's frequency reading 0 in trg): the panels
+            // were HOSTAGE to the A/B cursor gate, and that gate is
+            // degenerate until the user enables and places cursors —
+            // [0,0] over a triggered window gates ONE sample (frequency
+            // 0 Hz, dashes), and stale rolling cursor times (hundreds of
+            // seconds) miss the little triggered domain entirely. A bench
+            // scope's meter reads the CAPTURE when no gate is set: no
+            // valid cursor gate -> the WHOLE window, named as such.
+            // the panel gate rides the FIRST channel's meter window (the
+            // static capture or the rolling ring's tail — the same window
+            // the rows read), never a stale _lastWindow from an older mode.
+            double a = 0.0, b = 0.0;
+            bool cursorGate = false, anyMeterWindow = false;
+            for (int ch = 0; ch < _deepWindow.Length; ch++)
+            {
+                double probeT0, probeSpan;
+                double[] probe = MeterWindow(ch, out probeT0, out probeSpan);
+                if (probe == null || probe.Length == 0) continue;
+                cursorGate = TryGetGateSeconds(probeT0, probeSpan, out a, out b);
+                anyMeterWindow = true;
+                break;
+            }
+            if (!anyMeterWindow)
+            {
+                TryGetGateSeconds(out a, out b);   // no window: the cursor span as-is
+            }
+            StatsGateText.Text = (cursorGate ? "gate " : "gate window (full capture) ")
+                + a.ToString("0.######", CultureInfo.InvariantCulture)
                 + " .. " + b.ToString("0.######", CultureInfo.InvariantCulture) + " s";
             for (int ch = 0; ch < _deepWindow.Length; ch++)   // R253: the two-channel law
             {
-                double[] window = _deepWindow[ch];
+                // R282g: the row's window is the METER window — the static
+                // capture when there is one, else the rolling ring's newest
+                // visible window (the live run's rows filled with "—"
+                // before; the data was in the ring the whole time).
+                double rowT0, rowSpan;
+                double[] window = MeterWindow(ch, out rowT0, out rowSpan);
                 if (window == null || window.Length == 0)
                 {
                     BlankStatsRow(ch);
@@ -8021,7 +8190,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     int i0, i1;
                     MeasurementMath.GateWindow(_activeSampleRate, window.Length,
-                        a - _lastWindowT0, b - _lastWindowT0, out i0, out i1);
+                        a - rowT0, b - rowT0, out i0, out i1);
                     MeasurementStats s = MeasurementMath.Statistics(window, i0, i1);
                     TextBlock[] cells = _statsCells[ch];
                     cells[1].Text = s.Count.ToString(CultureInfo.InvariantCulture);
@@ -8909,16 +9078,31 @@ namespace Enf.OcsFFT.App.Views
             if (_cursorMouseDrag) return;   // R278: a HELD drag owns the cursor — no fight, no reset
             if (Environment.TickCount - _cursorLastUserMove < CursorDragHoldMs) return;
 
+            // R282g (his realtime cursor verdict — «کرسر آبی تو ریل تایم
+            // واقعا مشکل داره»): the ride's reference is the run's OWN
+            // live-edge clock (the newest drawn sample across ALL enabled
+            // channels), never the first channel that happened to hold a
+            // slice this tick — the rotation stall that froze the axis
+            // (xq=-16..-96ms) froze the cursors against it, and the two
+            // jittered apart. One clock, one motion.
+            double latest = 0.0;
+            double span = 0.0;
+            bool anyCursorBasis = false;
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
-                double latest, spanSeconds;
-                if (!ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds) || spanSeconds <= 0)
+                double chLatest, spanSeconds;
+                if (!ScopeChart.TryGetDrawnWindow(ch, out chLatest, out spanSeconds)
+                    || spanSeconds <= 0)
                 {
                     continue;
                 }
-                double span = spanSeconds;
-                if (span <= 0) return;
+                if (!anyCursorBasis || chLatest > latest) latest = chLatest;
+                if (spanSeconds > span) span = spanSeconds;
+                anyCursorBasis = true;
+            }
+            if (anyCursorBasis)
+            {
 
                 // R271 (his «کرسر آ و بی تایم میزنمش یهو میاد و میره» —
                 // ROOT): the slide's coordinate basis was the DRAWN span —

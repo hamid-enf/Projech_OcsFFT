@@ -927,7 +927,11 @@ namespace Enf.OcsFFT.Transport
                     before = new int[sessionChannelBytes.Length];
                     for (int i = 0; i < sessionChannelBytes.Length; i++)
                     {
-                        before[i] = CountChannelSamples(sessionChannelBytes[i]);
+                        // R282g: in SUM mode the frame's unit is a WINDOW —
+                        // the before-counts read the per-channel sum lists.
+                        before[i] = TransferMode == EnfProtocol.TmSum
+                            ? SumListOf(sessionChannelBytes[i]).Count
+                            : CountChannelSamples(sessionChannelBytes[i]);
                     }
                 }
                 _parser.Feed(dgram);
@@ -949,7 +953,54 @@ namespace Enf.OcsFFT.Transport
                     fftEvents = new List<EnfFftResults>(_parser.FftResults);
                     _parser.FftResults.Clear();
                 }
-                if (live)
+                if (live && TransferMode == EnfProtocol.TmSum)
+                {
+                    // R282g (his SUM bench verdict — the chart was BLANK in
+                    // SUM while the wire flowed): the sums never became
+                    // frames. Each i32 window now becomes ONE display sample
+                    // = the window MEAN (sum/K, rounded — the mean of K
+                    // i16s always fits i16, so the cast is honest to 1 LSB,
+                    // never the silent i32 cut the R280 law forbids). The
+                    // grid is EffectiveSampleRateHz = rate/K (the taps' own
+                    // law). The RAW i32 energy rides the census (Sigma=) —
+                    // his law: nothing discarded.
+                    int count = int.MaxValue;
+                    for (int i = 0; i < sessionChannelBytes.Length; i++)
+                    {
+                        int fresh = SumListOf(sessionChannelBytes[i]).Count - before[i];
+                        if (fresh < count) count = fresh;
+                    }
+                    if (count > 0)
+                    {
+                        var rawChannels = new short[sessionChannelBytes.Length][];
+                        for (int i = 0; i < sessionChannelBytes.Length; i++)
+                        {
+                            List<int> sums = SumListOf(sessionChannelBytes[i]);
+                            rawChannels[i] = new short[count];
+                            for (int j = 0; j < count; j++)
+                            {
+                                rawChannels[i][j] = (short)Math.Round(
+                                    sums[before[i] + j] / (double)DecimK);
+                            }
+                            if (i == 0)
+                            {
+                                LastSumWindow = sums[before[i] + count - 1];
+                            }
+                        }
+                        SumWindowsEmitted += count;
+                        frames = new List<PendingFrame>
+                        {
+                            new PendingFrame
+                            {
+                                FirstSampleIndex = _sessionEmitted,
+                                Channels = sessionChannels,
+                                RawChannels = rawChannels
+                            }
+                        };
+                        _sessionEmitted += count;
+                    }
+                }
+                else if (live)
                 {
                     // The lockstep law: the frame's length is the SHORTEST
                     // fresh run across the session's channels (they ride one
@@ -1072,6 +1123,22 @@ namespace Enf.OcsFFT.Transport
             return values;
         }
 
+        private List<int> SumListOf(byte channelByte)
+        {
+            List<int> sums;
+            return _parser.SumWindowsByChannel.TryGetValue(channelByte, out sums)
+                ? sums : EmptySums;
+        }
+        private static readonly List<int> EmptySums = new List<int>();
+
+        /// <summary>R282g: the last emitted SUM window (i32, the first
+        /// session channel's) — the census's Sigma= readout. The raw
+        /// energy, never truncated, never hidden.</summary>
+        public int LastSumWindow { get; private set; }
+        /// <summary>R282g: total SUM windows emitted this session — the
+        /// conservation account's numerator for the energy path.</summary>
+        public long SumWindowsEmitted { get; private set; }
+
         private int CountChannelSamples(byte channelByte)
         {
             List<short> live = ChannelSamples(channelByte);
@@ -1082,6 +1149,16 @@ namespace Enf.OcsFFT.Transport
         /// any channel) — the not-consumed path must not grow memory.</summary>
         private void ClearLiveSamples()
         {
+            // R282g (his data-integrity law — «هیچ دیتایی رو نریزی دور»):
+            // the SUM windows ride the same flat-memory sweep. Before this
+            // the lists grew UNBOUNDED across the whole session (a leak)
+            // while nothing ever read them — data neither shown nor
+            // accounted. The emit path consumes them every frame.
+            _parser.SumWindows.Clear();
+            foreach (KeyValuePair<byte, List<int>> entry in _parser.SumWindowsByChannel)
+            {
+                entry.Value.Clear();
+            }
             foreach (Dictionary<byte, List<short>> channels in _parser.Samples.Values)
             {
                 foreach (List<short> values in channels.Values)

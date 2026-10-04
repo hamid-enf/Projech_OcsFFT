@@ -193,10 +193,18 @@
                              meaningless on RAW (the law refuses it). No
                              persistence for tool toggles — each app starts
                              RAW, honestly. -->
+                        <!-- R282g (his layout order — «زیاد چسبیدن به باتم
+                             های بالا اون آپشن ورودی XRF و اوکاش چسبیده به
+                             دکمه ران سینگل یکمی خلاقیت به خرج بده»): the
+                             wire's XFER/K controls get their OWN row — a
+                             separator and breathing room above, so they
+                             read as the acquisition deck's second law, not
+                             a growth on the Run/Single buttons. -->
+                        <Separator Margin="0,4,0,4" Width="{Binding RelativeSource={RelativeSource AncestorType=WrapPanel}, Path=ActualWidth}" />
                         <TextBlock Text="XFER:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="TransferModeCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnTransferModeChanged"
-                                  ToolTip="The wire TRANSFER MODE (his smart-transfer order): RAW ships every sample (the measurement path — FFT, recording, the goldens' byte law); the aggregates let the BOARD pack K input samples into each wire value so a stream above the sender ceiling still ships: MINMAX keeps every peak ([min][max] per window — the display loses nothing), AVG/RMS ship one honest i16 per window, SKIP takes every K-th sample, SUM carries the i32 energy (SumWindows). Capture Rate is NOT Transfer Rate: the ADC still samples at the dial's rate; only the wire packs. The echo verifies mode AND K; the status line announces the effective rate the app receives.">
+                                  ToolTip="The wire TRANSFER MODE (his smart-transfer order): RAW ships every sample (the measurement path — FFT, recording, the goldens' byte law); the aggregates let the BOARD pack K input samples into each wire value so a stream above the sender ceiling still ships: MINMAX keeps every peak ([min][max] per window — the display loses nothing), AVG/RMS ship one honest i16 per window, SKIP takes every K-th sample, SUM carries the i32 energy (SumWindows). Capture Rate is NOT Transfer Rate: the ADC still samples at the dial's rate; only the wire packs. The echo verifies mode AND K; the status line announces the effective rate the app receives. SUM: the chart draws each window's MEAN (sum÷K); the raw i32 energy rides the census Sigma= readout.">
                             <ComboBoxItem Content="RAW" />
                             <ComboBoxItem Content="MINMAX" />
                             <ComboBoxItem Content="AVG" />
@@ -228,10 +236,18 @@
                          pebbles but the wide levers a rate dial deserves. -->
                     <Grid Margin="10,6,0,0">
                         <Grid.ColumnDefinitions>
+                            <!-- R282g (his dial verdict — «اسلایدر اول کوچکتر
+                                 کن به جاش اسلایدر دوم بزرگتر کن چون اسلایدر
+                                 اول ضریب ده هست و گاماش کوچیکه ولی اسلایدر
+                                 دوم گاماش بزرگه اینجوری دقیق تر میشه تنظیمش
+                                 کرد»): the MANTISSA knob (the fine steps, the
+                                 one a real rate setting lives on) takes the
+                                 lion's share; the decade stair (11 rungs,
+                                 coarse) shrinks to what 11 ticks need. -->
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="0.34*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="0.72*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Rate:" VerticalAlignment="Center" Grid.Column="0"
@@ -778,7 +794,12 @@
                         <TextBlock x:Name="DmmReadoutText" Text="—" FontFamily="Consolas"
                                    FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" />
                         <Separator Margin="0,8,0,6" />
-                        <StackPanel Orientation="Horizontal">
+                        <!-- R282g (his order — «اینجا هم من مجبورم پنل رو
+                             بکشم تا دکمه استارتش رو ببینم»): the logger row
+                             FLOWS — at a narrow panel the path box and the
+                             Start button wrap to their own line instead of
+                             clipping the button off-screen. -->
+                        <WrapPanel>
                             <TextBox x:Name="DmmLogPathBox" MinWidth="170" VerticalAlignment="Center"
                                      ToolTip="The CSV the logger appends to (timestamp_utc + vdc, vac, vrms, vpp, freq, edges). Blank = the honest refusal at Start." />
                             <Button Content="..." MinWidth="30" Margin="4,0,0,0" Click="OnDmmLogBrowse"
@@ -789,7 +810,7 @@
                             <Button x:Name="DmmLogButton" Content="Start" MinWidth="64" Margin="8,0,0,0"
                                     Click="OnDmmLogToggle"
                                     ToolTip="Log one meter row per second: UTC timestamp + the six columns. Every row is flushed before the next." />
-                        </StackPanel>
+                        </WrapPanel>
                         <TextBlock x:Name="DmmLogStatusText" Text="idle" FontSize="10.5" Margin="0,6,0,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
@@ -1127,6 +1148,7 @@
                             </StackPanel>
                         </ScrollViewer>
                         <ScrollViewer x:Name="MeasureTab" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Auto"
                                       Margin="6,0,6,6" Visibility="Collapsed">
                             <StackPanel>
                 <Grid x:Name="MeasurementGrid" Margin="0,6,0,0" />

@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -7308,6 +7308,89 @@ def check_r282f_rolling_nav_follows():
     return []
 
 
+def check_r282g_no_drop_law():
+    """R282g (his two bench laws — «هیچ دیتایی رو نریزی دور» and the
+    blank-SUM chart): (1) NO layer drops data on a fixed wall — StreamPump's
+    staging GROWS geometrically (re-seated ring, _totalAppended monotonic;
+    only the absolute int.MaxValue-1 array ceiling counts a drop, keeping
+    the NEWEST); (2) a SUM window becomes a real frame (the window MEAN,
+    sum/K rounded — honest to 1 LSB since the mean of K i16s fits i16);
+    (3) the run's CLOCK is the unit live edge (TryGetLiveEdgeX — the newest
+    drawn sample across ALL channels owns the re-pin, ResumeLiveWindow and
+    the cursor ride the same basis; the first-channel's-turn quake is
+    dead)."""
+    problems = []
+
+    pump = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Devices/StreamPump.cs")).decode("utf-8-sig", errors="replace")
+    # the growth law replaces the drop law
+    if "the staging GROWS instead of dropping" not in pump:
+        problems.append("the growth law's banner comment is gone")
+    if "while (buffered + n > newCap)" not in pump:
+        problems.append("the geometric growth loop is gone (fixed wall drops again)")
+    if "newCap = (int)Math.Min((long)newCap * 2, int.MaxValue - 1);" not in pump:
+        problems.append("the doubling-with-ceiling law is gone")
+    if "_totalAppended += n;" not in pump:
+        problems.append("the monotonic PumpedSamples total is gone")
+    if "_drained = 0;              // re-seat: the ring's origin moves" not in pump:
+        problems.append("the growth re-seat of the ring is gone")
+    if "_overflowDropped += drop;" not in pump:
+        problems.append("the absolute-ceiling drop is no longer counted")
+    if "_drained += drop;" not in pump or "keep the" not in pump or "NEWEST" not in pump:
+        problems.append("the ceiling's keep-the-newest law is gone")
+
+    proto = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs")).decode("utf-8-sig", errors="replace")
+    if "public readonly Dictionary<byte, List<int>> SumWindowsByChannel" not in proto:
+        problems.append("the per-channel SUM window store is gone")
+    if "SumWindowsByChannel.Clear();" not in proto:
+        problems.append("the SUM store no longer resets with the run")
+
+    dev = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")).decode("utf-8-sig", errors="replace")
+    if "if (live && TransferMode == EnfProtocol.TmSum)" not in dev:
+        problems.append("the SUM frame branch is gone (blank chart again)")
+    if dev.find("if (live && TransferMode == EnfProtocol.TmSum)") > dev.find("else if (live)"):
+        problems.append("the SUM branch no longer outranks the lockstep path")
+    if "before[i] = TransferMode == EnfProtocol.TmSum" not in dev:
+        problems.append("the state-aware before-counts are gone")
+    if "LastSumWindow = sums[before[i] + count - 1];" not in dev:
+        problems.append("the last-window readout seed is gone")
+    if "SumWindowsEmitted += count;" not in dev:
+        problems.append("the emitted-window counter is gone")
+    if "private static readonly List<int> EmptySums" not in dev:
+        problems.append("the never-null sums guard is gone")
+
+    win = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    if "private bool TryGetLiveEdgeX(out double latestX)" not in win:
+        problems.append("the unit live-edge clock helper is gone")
+    if "the run's own clock, never the first channel's turn" not in win:
+        problems.append("the re-pin no longer rides the unit clock")
+    if "anyCursorBasis" not in win:
+        problems.append("the cursor's max-latest basis is gone (the quake returns to the cursor)")
+    if "censusBoard.SumWindowsEmitted > 0" not in win:
+        problems.append("the census Sigma= readout is gone")
+    if "SUM: the trace draws each window's MEAN" not in win:
+        problems.append("the SUM display-law hint is gone")
+    # the gate law (his dead-meter verdict: the DMM/stats fields never
+    # filled — the panels were hostage to a degenerate cursor gate and a
+    # _deepWindow that live rolling never fills)
+    if "private bool TryGetGateSeconds(double t0, double spanSeconds," not in win:
+        problems.append("the window-relative gate law is gone")
+    if "private double[] MeterWindow(int ch, out double t0, out double spanSeconds)" not in win:
+        problems.append("the meter window resolver is gone")
+    if "ring's newest VISIBLE window" not in win:
+        problems.append("the rolling meter window (the deep ring tail) is gone")
+    if '"gate window (full capture) "' not in win:
+        problems.append("the fallback gate no longer names itself")
+    if win.count("MeterWindow(ch, out rowT0, out rowSpan)") != 1:
+        problems.append("the stats rows no longer ride the meter window")
+    if "TryGetGateSeconds(winT0, winSpan, out a, out b);" not in win:
+        problems.append("the DMM no longer gates on its own meter window")
+
+    if problems:
+        return ["R282g the no-drop law + SUM frames + unit clock: " + p for p in problems]
+    return []
+
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -8969,7 +9052,11 @@ def check_r267_ergonomics_round():
     scope_xaml = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml", scope_xaml,
         ['x:Name="RateDecadeSlider"', 'x:Name="RateMantissaSlider"',
-         '<ColumnDefinition Width="*" />', '<ColumnDefinition Width="0.72*" />',
+         # R282g re-tuned the dial's proportions by his order («اسلایدر اول
+         # کوچکتر کن به جاش اسلایدر دوم بزرگتر کن») — the mantissa knob is
+         # now the FULL star and the decade stair shrank to 0.34*: the pin
+         # tracks the dial's star-sized STRETCH, not the old coefficient.
+         '<ColumnDefinition Width="*" />', '<ColumnDefinition Width="0.34*" />',
          'UniformGrid Columns="2"',
          'x:Name="Ch1XPos"', 'x:Name="Ch2XPos"',
          'x:Name="Ch1ExtScale"', 'x:Name="Ch1ExtOffset"',
@@ -11901,6 +11988,7 @@ CHECKS.extend([
     ("R282c the bench-census round (the value-built SUM payload, the math lag decomposition, the render-side xdrift)", check_r282c_bench_census),
     ("R282e the exact-math-window round (the 4096-ghost class: e=f+4096-common, the poison-tail regression, the view-state trail)", check_r282e_math_window_exact),
     ("R282f the rolling-nav-follows round (zoom/pan follow the live edge, the freeze moves to stopped/triggered only, the xq=/xw= quake instrument)", check_r282f_rolling_nav_follows),
+    ("R282g the no-drop law (staging grows, never drops on a wall) + SUM frames (window mean) + the unit live-edge clock", check_r282g_no_drop_law),
 ])
 
 

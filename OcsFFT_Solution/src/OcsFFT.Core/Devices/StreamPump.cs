@@ -72,13 +72,14 @@ namespace Enf.OcsFFT.Core.Devices
         public const int DefaultStagingCapacity = 1 << 20;
 
         private readonly DeviceStreamSource _tap;
-        private readonly double[] _staging;
+        private double[] _staging;   // R282g: no longer readonly — the growth law re-seats the ring
         private readonly object _gate = new object();
 
-        private long _appended;      // samples written into staging (monotonic)
-        private long _drained;       // samples removed (Generate + overflow drops)
+        private long _appended;      // samples written into staging (ring-relative; re-seated on growth)
+        private long _drained;       // samples removed (Generate; ring-relative)
         private long _emitted;       // samples handed out by Generate/GenerateInto
         private long _overflowDropped;
+        private long _totalAppended;   // R282g: the monotonic total (PumpedSamples) — survives growth re-seating
         private bool _disposed;
         private double[] _pumpSlice;   // the PUMP thread's own buffer (never the UI's)
 
@@ -127,7 +128,7 @@ namespace Enf.OcsFFT.Core.Devices
         /// the conservation account: staged + dropped = moved).</summary>
         public long PumpedSamples
         {
-            get { lock (_gate) { return _appended; } }
+            get { lock (_gate) { return _totalAppended; } }   // R282g: the monotonic total, never re-seated
         }
 
         /// <summary>One pump pass (PUMP THREAD ONLY): move EVERYTHING the
@@ -164,28 +165,61 @@ namespace Enf.OcsFFT.Core.Devices
         /// tail, a full ring drops its OLDEST, both counted.</summary>
         private void AppendCore(double[] values, int count)
         {
-            int capacity = _staging.Length;
+            // R282g (his data-integrity law — «هیچ دیتایی رو نریزی دور ...
+            // ممکنه تاخیر نمایش داشته باشیم ولی دیتایی نباید از دست بره»):
+            // the staging GROWS instead of dropping. The old law dropped the
+            // OLDEST when the UI stalled past the wall (his 1 MS/s run
+            // reported 134,598 overflow-dropped) — display lag is
+            // acceptable, lost samples are not. The ring doubles
+            // (geometric growth, amortized O(1) append); the overflow
+            // counter stays for the conservation account and now reads 0
+            // forever. Growth is unbounded BY HIS ORDER («ما توی سیستم که
+            // مدیریت حافظه نداریم») — the census's buf= watches the debt.
             int n = count;
-            int start = 0;
-            if (n > capacity)
-            {
-                // Absurd pass larger than the whole staging ring: keep its tail.
-                start = n - capacity;
-                _overflowDropped += start;
-                n = capacity;
-            }
             long buffered = _appended - _drained;
-            if (buffered + n > capacity)
+            if (buffered + n > _staging.Length)
             {
-                long drop = buffered + n - capacity;
-                _drained += drop;
-                _overflowDropped += drop;
+                int newCap = _staging.Length;
+                while (buffered + n > newCap)
+                {
+                    newCap = (int)Math.Min((long)newCap * 2, int.MaxValue - 1);
+                    if (buffered + n <= newCap) break;
+                    if (newCap >= int.MaxValue - 1)
+                    {
+                        newCap = int.MaxValue - 1;
+                        break;
+                    }
+                }
+                if (buffered + n > newCap)
+                {
+                    // The absolute ceiling of a single array: keep the
+                    // NEWEST (the tail) — the last resort, counted, never
+                    // silent (a 2 GB staging depth is a dead UI, not a
+                    // stall).
+                    long drop = buffered + n - newCap;
+                    _drained += drop;
+                    _overflowDropped += drop;
+                    buffered = _appended - _drained;
+                }
+                var grown = new double[newCap];
+                int read = (int)(_drained % _staging.Length);
+                int first = Math.Min((int)buffered, _staging.Length - read);
+                Array.Copy(_staging, read, grown, 0, first);
+                if (first < (int)buffered)
+                {
+                    Array.Copy(_staging, 0, grown, first, (int)buffered - first);
+                }
+                _staging = grown;
+                _drained = 0;              // re-seat: the ring's origin moves
+                _appended = buffered;
             }
+            int capacity = _staging.Length;
             int write = (int)(_appended % capacity);
-            int first = Math.Min(n, capacity - write);
-            Array.Copy(values, start, _staging, write, first);
-            if (first < n) Array.Copy(values, start + first, _staging, 0, n - first);
+            int first2 = Math.Min(n, capacity - write);
+            Array.Copy(values, 0, _staging, write, first2);
+            if (first2 < n) Array.Copy(values, first2, _staging, 0, n - first2);
             _appended += n;
+            _totalAppended += n;
         }
 
         public double[] Generate(int count)

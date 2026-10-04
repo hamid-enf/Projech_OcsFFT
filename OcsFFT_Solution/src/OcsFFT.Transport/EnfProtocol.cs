@@ -435,6 +435,14 @@ namespace Enf.OcsFFT.Transport
         /// <summary>R282: the SUM32 transfer mode's per-window sums
         /// (i32, arrival order) — an energy feed, never a waveform.</summary>
         public readonly List<int> SumWindows = new List<int>();
+        /// <summary>R282g (his SUM bench verdict — «در حالت سام چیزی روی
+        /// چارت نشون نمیده»): per-channel attribution for the SUM windows.
+        /// The flat list interleaves two channels' windows with no record
+        /// of which belongs to whom — the device cannot build per-channel
+        /// frames from it. Both lists fill together; the flat one stays
+        /// for single-channel sessions and the self-test's law.</summary>
+        public readonly Dictionary<byte, List<int>> SumWindowsByChannel =
+            new Dictionary<byte, List<int>>();
 
         /// <summary>sid -> channel -> the decoded i16 samples, arrival order.
         /// Non-RAW formats are COUNTED (TotalSamples) but not decoded here —
@@ -464,6 +472,7 @@ namespace Enf.OcsFFT.Transport
             EndOfSession = null;
             FftResults.Clear();
             SumWindows.Clear();
+            SumWindowsByChannel.Clear();   // R282g: the per-channel sums reset with the run
             Garbage = 0;
             DseqGaps = 0;
             DataDatagrams = 0;
@@ -600,8 +609,16 @@ namespace Enf.OcsFFT.Transport
                         // lie, the R280 silent-drop class)
                         for (int i = 0; i < len; i += 4)
                         {
-                            SumWindows.Add((int)(dgram[off + i] | (dgram[off + i + 1] << 8)
-                                | (dgram[off + i + 2] << 16) | (dgram[off + i + 3] << 24)));
+                            int sumVal = (int)(dgram[off + i] | (dgram[off + i + 1] << 8)
+                                | (dgram[off + i + 2] << 16) | (dgram[off + i + 3] << 24));
+                            SumWindows.Add(sumVal);
+                            List<int> chSums;
+                            if (!SumWindowsByChannel.TryGetValue(ch, out chSums))
+                            {
+                                chSums = new List<int>();
+                                SumWindowsByChannel[ch] = chSums;
+                            }
+                            chSums.Add(sumVal);
                         }
                     }
                     else
