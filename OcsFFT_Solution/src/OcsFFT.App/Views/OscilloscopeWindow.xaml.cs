@@ -527,6 +527,29 @@ namespace Enf.OcsFFT.App.Views
         // per-tick live X window writes are suspended).
         private bool _viewLocked;
 
+        // R282f (his verdict: «فقط دکمه فیتش درست شده و بقیه شد دوباره دیتا
+        // رو کاملا خراب میکنه»): a ROLLING run's zoom/pan now FOLLOWS THE
+        // LIVE EDGE instead of freezing the view. _liveViewWidthSeconds is
+        // the follow window's width (NaN = the s/div knob owns it — the
+        // classic 10 x s/div); _liveViewOffsetSeconds is the window's right
+        // edge lag behind the newest sample (0 = pinned to live, > 0 =
+        // scrolling history at a fixed distance). A zoom (width change)
+        // re-pins the right edge to live; a pan (same width) adopts the
+        // offset. The FREEZE now belongs to the stopped/triggered runs
+        // only — where inspecting a frozen capture is the whole point.
+        private double _liveViewWidthSeconds = double.NaN;
+        private double _liveViewOffsetSeconds;
+        // R282f (his «زلزله مانند» — the whole chart racing back and forth
+        // on X while the signals themselves sit clean): the per-tick
+        // axis-vs-newest-sample lag, min/max over the census second. A
+        // healthy follow reads a tight band around 0; an oscillating or
+        // backward-jumping axis shows here as a wide or negative-spread
+        // band — the quake's own number, sampled every tick BEFORE the
+        // re-pin (what the previous frame + every other writer left).
+        private double _axisLagMinMs = double.MaxValue;
+        private double _axisLagMaxMs = double.MinValue;
+        private int _axisLagSamples;
+
         // R67: the rolling live window = 10 x s/div (the knob is LIVE now).
         private double _rollingWindowSeconds = 2e-3;
         // R255-b: the capture task's LIVE copy of the s/div knob (a WPF
@@ -649,29 +672,64 @@ namespace Enf.OcsFFT.App.Views
             // the captured buffer can be inspected; fit / LIVE resumes it.
             ScopeChart.UserViewChanged += delegate
             {
-                if (!_viewLocked)
+                if (_running && !_triggerMode && DisplayMode == 0)
                 {
+                    // R282f (his verdict — freeze-on-nav «دیتا رو کاملا
+                    // خراب میکرد», only Fit survived): a ROLLING run's
+                    // zoom/pan ADOPTS the user's window as the live-follow
+                    // parameters and KEEPS FOLLOWING. A width change (a
+                    // zoom, the ± buttons, the wheel) re-pins the right
+                    // edge to the live edge; the same width (a pan, the
+                    // jump buttons) adopts the offset behind the newest
+                    // sample — history scrolls by at a fixed distance.
+                    double a, b;
+                    double latestX = 0.0, spanSeconds;
+                    bool haveData = false;
+                    for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
+                    {
+                        if (_sources[ch] != null
+                            && ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
+                        {
+                            haveData = true;
+                            break;
+                        }
+                    }
+                    if (haveData && ScopeChart.TryGetVisibleXRange(out a, out b) && b > a)
+                    {
+                        double width = b - a;
+                        double prevWidth = double.IsNaN(_liveViewWidthSeconds)
+                            ? _rollingWindowSeconds : _liveViewWidthSeconds;
+                        _liveViewWidthSeconds = width;
+                        if (Math.Abs(width - prevWidth) > 1e-9)
+                        {
+                            _liveViewOffsetSeconds = 0;   // a zoom keeps the right edge on live
+                        }
+                        else
+                        {
+                            _liveViewOffsetSeconds = latestX
+                                + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0) - b;
+                            if (_liveViewOffsetSeconds < 0) _liveViewOffsetSeconds = 0;
+                        }
+                    }
+                }
+                else if (!_viewLocked)
+                {
+                    // stopped / triggered: the inspect freeze, exactly as
+                    // R66 designed it (a frozen capture to pan and zoom).
                     _viewLocked = true;
                     UpdateViewBadge();
-                    // R282e (his «هرچی بزنم خراب میشه»): the freeze is BY
-                    // DESIGN (inspect the captured buffer) — but from the
-                    // chair it READS as "the chart broke and shows
-                    // nothing": the live data keeps streaming past the
-                    // frozen window and the screen empties in seconds.
-                    // The state machine now SPEAKS in the console, so his
-                    // next log tells us exactly which state the view was
-                    // in when it looked dead.
-                    Log.Info("View: frozen (user zoom/pan) — the live window is PAUSED, data still streams underneath; press Fit or the LIVE badge to resume.");
+                    Log.Info("View: frozen (user zoom/pan) — the capture is held for inspection; press Fit or the LIVE badge to resume.");
                 }
             };
             ScopeChart.ViewFit += delegate
             {
                 _viewLocked = false;
+                // R282f: fit hands the width back to the s/div knob and the
+                // offset back to the live edge, then re-pins IMMEDIATELY —
+                // ZoomExtents' fit-ALL hairball never reaches the screen.
+                _liveViewWidthSeconds = double.NaN;
+                _liveViewOffsetSeconds = 0;
                 UpdateViewBadge();
-                // R282e: fit must recover a rolling run IMMEDIATELY — the
-                // next tick would re-pin the window anyway, but ZoomExtents
-                // just set X auto-range (fit-ALL: the whole scrollback as a
-                // hairball for one visible frame). Re-pin NOW.
                 ResumeLiveWindow();
                 Log.Info("View: live again (fit).");
             };
@@ -1093,6 +1151,8 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
+                _liveViewWidthSeconds = double.NaN;   // R282f: the knob owns the width again
+                _liveViewOffsetSeconds = 0;
                 ResumeLiveWindow();         // R282e: instant, not next-tick
                 Log.Info("View: live again (badge).");
             }
@@ -1113,8 +1173,12 @@ namespace Enf.OcsFFT.App.Views
                 if (_sources[ch] != null
                     && ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
                 {
-                    ScopeChart.SetXRange(latestX - _rollingWindowSeconds,
-                        latestX + 1.0 / _activeSampleRate);
+                    double followWidth = !double.IsNaN(_liveViewWidthSeconds)
+                        ? _liveViewWidthSeconds : _rollingWindowSeconds;   // R282f
+                    if (followWidth <= 0) followWidth = _rollingWindowSeconds;
+                    double right = latestX + 1.0 / _activeSampleRate
+                        - _liveViewOffsetSeconds;
+                    ScopeChart.SetXRange(right - followWidth, right);
                     break;
                 }
             }
@@ -1130,6 +1194,11 @@ namespace Enf.OcsFFT.App.Views
             UpdateTimebaseReadout();
             _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy (the slider is UI-thread-only; the INDEX is the thread-safe shape)
             _rollingWindowSeconds = 10.0 * TimebaseSeconds;
+            // R282f: the s/div knob owns the follow width again (a zoom's
+            // custom width dies with the turn) and the offset returns to
+            // the live edge.
+            _liveViewWidthSeconds = double.NaN;
+            _liveViewOffsetSeconds = 0;
             _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
             if (_viewLocked)
             {
@@ -2196,6 +2265,10 @@ namespace Enf.OcsFFT.App.Views
             // a phantom index).
             MathTickStop();
             if (_mathFormula != null) MathTickEnsure();   // R255-a: a config-restored formula is live from tick one
+            // R282f: a fresh run follows at the knob's width on the live
+            // edge — no survivor width/offset from the previous run.
+            _liveViewWidthSeconds = double.NaN;
+            _liveViewOffsetSeconds = 0;
 
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
@@ -5196,9 +5269,13 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            // R67: rolling Y-T = a LIVE window of 10 x s/div pinned to the
-            // newest sample (the knob works in real time now). A user zoom
-            // suspends it (the badge shows ZOOMED; the minimap still runs).
+            // R67/R282f: rolling Y-T = a LIVE window pinned to the newest
+            // sample — now at the FOLLOW width (the user's zoom, or the
+            // s/div knob's 10 x when untouched) and the FOLLOW offset (0 =
+            // right edge on live; > 0 = history scrolling at a fixed
+            // distance). The freeze-on-nav law is GONE for rolling runs
+            // (his verdict — everything but Fit «خراب میکرد»); only
+            // stopped/triggered runs freeze for inspection.
             if (DisplayMode == 0 && !_viewLocked)
             {
                 for (int ch = 0; ch < _sources.Length; ch++)
@@ -5207,8 +5284,27 @@ namespace Enf.OcsFFT.App.Views
                     double latestX, spanSeconds;
                     if (ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
                     {
-                        ScopeChart.SetXRange(latestX - _rollingWindowSeconds,
-                            latestX + 1.0 / _activeSampleRate);
+                        // R282f: the quake sampler — the axis's right edge
+                        // vs the newest sample, BEFORE this tick's re-pin.
+                        double qA, qB;
+                        if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
+                        {
+                            double lagMs = 1000.0 * (qB - latestX);
+                            if (lagMs < _axisLagMinMs) _axisLagMinMs = lagMs;
+                            if (lagMs > _axisLagMaxMs) _axisLagMaxMs = lagMs;
+                            _axisLagSamples++;
+                        }
+                        double followWidth = !double.IsNaN(_liveViewWidthSeconds)
+                            ? _liveViewWidthSeconds : _rollingWindowSeconds;
+                        if (followWidth <= 0) followWidth = _rollingWindowSeconds;
+                        double right = latestX + 1.0 / _activeSampleRate
+                            - _liveViewOffsetSeconds;
+                        if (_liveViewOffsetSeconds > 0
+                            && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
+                        {
+                            _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
+                        }
+                        ScopeChart.SetXRange(right - followWidth, right);
                         break;
                     }
                 }
@@ -6473,6 +6569,9 @@ namespace Enf.OcsFFT.App.Views
                     // the render-side spread, computed BEFORE the census
                     // string is built (it gates its own xdrift= field).
                     double drawnSpreadMs = DrawnWindowSpreadMs(out int drawnWindows);
+                    double drawnAxisMin = 0.0, drawnAxisMax = 0.0;
+                    double drawnAxisWidthSeconds = ScopeChart.TryGetVisibleXRange(
+                        out drawnAxisMin, out drawnAxisMax) ? (drawnAxisMax - drawnAxisMin) : 0.0;
                     // R251p: the stuck census — SILENT when healthy (the
                     // fair-share pass makes a stuck tick unreachable; a
                     // number > 0 here is the parachute saying it opened).
@@ -6549,6 +6648,19 @@ namespace Enf.OcsFFT.App.Views
                         + (drawnWindows >= 2
                             ? " xdrift=" + drawnSpreadMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                             : "")
+                        // R282f: the quake's own numbers (his «زلزله مانند»
+                        // — the whole chart racing on X): the per-tick
+                        // axis-right-edge minus newest-sample lag, min..max
+                        // over the second, plus the axis width. A healthy
+                        // follow reads xq=0..~1 tick wide; a wide band (or
+                        // a band far from 0) is the oscillation caught
+                        // red-handed — and xw= names which width it
+                        // happened at.
+                        + (_axisLagSamples > 0
+                            ? " xq=" + _axisLagMinMs.ToString("F0", CultureInfo.InvariantCulture)
+                              + ".." + _axisLagMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                              + " xw=" + (1000.0 * drawnAxisWidthSeconds).ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                            : "")
                         + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
                         + " buf=" + FormatRate(LiveBacklog())
                         + " drop=" + FormatRate(dropRate) + "S/s"
@@ -6579,6 +6691,9 @@ namespace Enf.OcsFFT.App.Views
                     _secTickMax = 0;   // the next second's maxima start clean
                     _secReadMax = 0;
                     _secStatMax = 0;
+                    _axisLagMinMs = double.MaxValue;   // R282f: the quake band resets with the second
+                    _axisLagMaxMs = double.MinValue;
+                    _axisLagSamples = 0;
                 }
             }
             return "gen0 " + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)

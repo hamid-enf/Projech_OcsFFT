@@ -7261,6 +7261,53 @@ def check_r282e_math_window_exact():
     return []
 
 
+
+def check_r282f_rolling_nav_follows():
+    """R282f (his verdict: only Fit survived — «فقط دکمه فیتش درست شده و
+    بقیه شد دوباره دیتا رو کاملا خراب میکنه»): a rolling run's zoom/pan
+    FOLLOWS the live edge (a width change re-pins the right edge to live;
+    a same-width pan adopts the offset behind the newest sample) — the
+    freeze-on-nav law is GONE for rolling runs and belongs to the
+    stopped/triggered captures only. Plus the quake instrument (his
+    «زلزله مانند»): the per-tick axis-vs-newest-sample lag band xq= and
+    the axis width xw= in the census — the oscillation's own numbers."""
+    problems = []
+
+    win = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+
+    # the follow state
+    if "private double _liveViewWidthSeconds = double.NaN;" not in win:
+        problems.append("the follow-width field is gone")
+    if "private double _liveViewOffsetSeconds;" not in win:
+        problems.append("the follow-offset field is gone")
+    # the adoption law (rolling) must outrank the freeze
+    if "if (_running && !_triggerMode && DisplayMode == 0)" not in win:
+        problems.append("the rolling adoption branch is gone (nav freezes again)")
+    if "a zoom keeps the right edge on live" not in win:
+        problems.append("the zoom-repins-to-live law is gone")
+    if "history scrolls by at a fixed distance" not in win:
+        problems.append("the pan-adopts-offset law is gone")
+    if "the capture is held for inspection" not in win:
+        problems.append("the stopped/triggered freeze branch is gone (it must survive THERE)")
+    # the tick re-pin rides the follow law
+    if "double followWidth = !double.IsNaN(_liveViewWidthSeconds)" not in win:
+        problems.append("the per-tick re-pin no longer rides the follow width")
+    # the resets: knob, run start, fit, badge
+    if win.count("_liveViewWidthSeconds = double.NaN;") < 3:
+        problems.append("a follow-width reset went missing (knob / run start / fit / badge)")
+    # the quake instrument
+    if "_axisLagMinMs" not in win or "_axisLagMaxMs" not in win:
+        problems.append("the quake band sampler is gone")
+    if '" xq="' not in win or '" xw="' not in win:
+        problems.append("the census no longer prints the xq=/xw= quake numbers")
+    if "the quake band resets with the second" not in win:
+        problems.append("the quake band's per-second reset is gone")
+
+    if problems:
+        return ["R282f the rolling-nav-follows round: " + p for p in problems]
+    return []
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11853,6 +11900,7 @@ CHECKS.extend([
     ("R282b the compiler-shape guards (CS1912 duplicate initializer member + CS0136 a local shadowing an enclosing local — both caught by his build, both validated both-ways)", check_r282b_compiler_shapes),
     ("R282c the bench-census round (the value-built SUM payload, the math lag decomposition, the render-side xdrift)", check_r282c_bench_census),
     ("R282e the exact-math-window round (the 4096-ghost class: e=f+4096-common, the poison-tail regression, the view-state trail)", check_r282e_math_window_exact),
+    ("R282f the rolling-nav-follows round (zoom/pan follow the live edge, the freeze moves to stopped/triggered only, the xq=/xw= quake instrument)", check_r282f_rolling_nav_follows),
 ])
 
 
