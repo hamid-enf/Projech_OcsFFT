@@ -486,18 +486,6 @@ namespace Enf.OcsFFT.Charting.Views
         /// tracks the anchor so the window logic and the mirror stay
         /// coherent. Gaps where math had no data are simply not drawn (an
         /// honest hole, never a compression).</summary>
-        /// <summary>R264 (the math trace that drew at the run's far end when
-        /// applied MID-run): the line's absolute stream position — the
-        /// sample count appended since the run started. The math channel's
-        /// pending queues are seeded with THIS when the formula is applied
-        /// while rolling, so the trace anchors at the LIVE edge instead of
-        /// the run's origin.</summary>
-        public long StreamPositionOf(int line)
-        {
-            CheckLine(line);
-            return _streamPosition[line];
-        }
-
         public void AppendStreamAnchored(int line, double[] samples,
             double sampleRateHz, long baseIndex)
         {

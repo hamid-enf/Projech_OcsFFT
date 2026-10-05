@@ -569,7 +569,7 @@
                             <ComboBoxItem Content="SFDR — spur-free range" />
                             <ComboBoxItem Content="IMD — twin-tone" />
                         </ComboBox>
-                        <Button x:Name="PresetRunButton" Content="Run" MinHeight="24" Padding="10,1"
+                        <Button Content="Run" MinHeight="24" Padding="10,1"
                                 Margin="8,0,0,0" Click="OnPresetRun"
                                 ToolTip="The one-keystroke spectral presets: IP3/SNR/the -3 dB width over the current spectrum (bin edits included). Honest refusals — no inventing tones." />
                     </StackPanel>
@@ -624,7 +624,7 @@
             <Grid Grid.Row="2" Grid.Column="2">
             <Grid.RowDefinitions>
                 <RowDefinition Height="3*" MinHeight="230" />
-                <RowDefinition x:Name="WaveformSplitRow" Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition x:Name="WaveformRow" Height="2*" MinHeight="150" />
             </Grid.RowDefinitions>
             <GroupBox x:Name="SpectrumGroup" Grid.Row="0" Header="SPECTRUM dB — orange: the spectrum">

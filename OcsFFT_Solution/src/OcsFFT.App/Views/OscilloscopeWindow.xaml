@@ -310,7 +310,7 @@
                         <StackPanel>
                             <WrapPanel Margin="20,4,0,0">
                                 <Button Content="Open .enfcap…" MinWidth="104" Click="OnOpenCapture" />
-                                <Button x:Name="ExportButton" Content="Export…" MinWidth="78" Margin="12,0,0,0" Click="OnExportData"
+                                <Button Content="Export…" MinWidth="78" Margin="12,0,0,0" Click="OnExportData"
                                         ToolTip="Export the current data (rolling buffers / last triggered window / opened capture) as CSV or JSON." />
                                 <Button x:Name="RefButton" Content="Ref…" MinWidth="60" Margin="6,0,0,0" Click="OnReferenceFile"
                                         ToolTip="Overlay a saved .enfcap as the gray dashed reference trace. Click again to remove it." />
@@ -669,9 +669,9 @@
                         <TextBox x:Name="MathFormulaBox" Text="CH1 + CH2" Margin="0,4,0,0"
                                  FontFamily="Consolas" />
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                            <Button x:Name="MathApplyButton" Content="{DynamicResource Str.MathApply}"
+                            <Button Content="{DynamicResource Str.MathApply}"
                                     MinWidth="76" MinHeight="30" Click="OnMathApply" />
-                            <Button x:Name="MathOffButton" Content="{DynamicResource Str.MathOff}"
+                            <Button Content="{DynamicResource Str.MathOff}"
                                     MinWidth="60" MinHeight="30" Margin="6,0,0,0" Click="OnMathOff" />
                         </StackPanel>
 
@@ -752,11 +752,11 @@
                                                             </ComboBox>
                             <TextBox x:Name="FilterParamBox" Width="96" Margin="6,0,0,0" Text="16"
                                      ToolTip="The preset's parameter: N samples (moving avg / envelope), fc in Hz (low/high-pass), or 'lo, hi' in Hz (band-pass)." />
-                            <Button x:Name="FilterPresetButton" Content="{DynamicResource Str.FilterPreset}"
+                            <Button Content="{DynamicResource Str.FilterPreset}"
                                     MinWidth="76" MinHeight="30" Margin="6,0,0,0" Click="OnFilterPreset"
                                     ToolTip="Compose the filter formula into the math box (the selected channel — edit the text for anything else) and apply it." />
                         </StackPanel>
-                        <TextBlock x:Name="MathHint" Text="{DynamicResource Str.MathHint}" FontSize="10.5"
+                        <TextBlock Text="{DynamicResource Str.MathHint}" FontSize="10.5"
                                    TextWrapping="Wrap" Margin="0,6,0,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <Separator Margin="0,8,0,6" />
@@ -872,7 +872,7 @@
                                        Foreground="{DynamicResource Brush.TextDim}"
                                        ToolTip="Square only: the fraction of the period at each transition that becomes a GAP — counted, never judged." />
                             <TextBox x:Name="MaskLibEdgeBox" Width="36" Text="10" />
-                            <Button x:Name="MaskLibButton" Content="Build" MinHeight="24" Padding="8,1"
+                            <Button Content="Build" MinHeight="24" Padding="8,1"
                                     Margin="8,0,0,0" Click="OnMaskLibBuild"
                                     ToolTip="Generate the mask segments from the reference shape and fill the editor below — plain text you can still hand-tune." />
                         </WrapPanel>
@@ -906,10 +906,10 @@
                                       ToolTip="Append the event to the in-app mask log (the feed below, exportable as CSV)." />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                            <Button x:Name="MaskSaveLogButton" Content="Save log CSV…" MinHeight="24" Padding="8,1"
+                            <Button Content="Save log CSV…" MinHeight="24" Padding="8,1"
                                     Margin="0,0,6,0" Click="OnMaskSaveLog"
                                     ToolTip="Export the mask event log as CSV (index, timestamp, fail counts, first failure, actions, saved file)." />
-                            <Button x:Name="MaskClearLogButton" Content="Clear" MinHeight="24" Padding="8,1"
+                            <Button Content="Clear" MinHeight="24" Padding="8,1"
                                     Click="OnMaskClearLog"
                                     ToolTip="Clear the in-app mask event log (an already-exported CSV is not touched)." />
                         </StackPanel>
@@ -1083,10 +1083,10 @@
                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                     <TextBlock Text="Search:" FontWeight="SemiBold" VerticalAlignment="Center"
                                ToolTip="The search tool: find and mark every occurrence of the CURRENT trigger family on the data shown in the chart (a triggered window, a loaded capture or the proof signal). The marks are where the trigger would fire - the same engine, the same factory path as the live acquisition." />
-                    <Button x:Name="SearchMarkButton" Content="Mark all" MinWidth="72" Margin="8,0,0,0"
+                    <Button Content="Mark all" MinWidth="72" Margin="8,0,0,0"
                             Click="OnSearchMarkAll"
                             ToolTip="Finds every fire of the current trigger family on the shown window and marks it (the triangle mark). Needs the YT display and a full-rate view (a triggered window, a loaded capture, the proof signal or a Go-to-sample window - the decimated full view of a big file is refused rather than searched at the wrong rate)." />
-                    <Button x:Name="SearchClearButton" Content="Clear marks" MinWidth="72" Margin="6,0,0,0"
+                    <Button Content="Clear marks" MinWidth="72" Margin="6,0,0,0"
                             Click="OnSearchClearMarks"
                             ToolTip="Removes the search marks (the A/B cursors, if on, are restored)." />
                     <CheckBox x:Name="ZoneQualifyCheck" Content="zone-qualify" Margin="14,0,0,0" VerticalAlignment="Center"
@@ -1263,7 +1263,7 @@
             <!-- R75: quick-measure chips (stage 7.1) — live Vpp + frequency
                  per channel, one glance from the waveform; click a chip to
                  open the full MEASURE tab. -->
-            <StackPanel x:Name="QuickMeasureStrip" Orientation="Horizontal" HorizontalAlignment="Left"
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left"
                         VerticalAlignment="Top" Margin="8,46,0,0">
                 <Border x:Name="QuickChip1" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
                         BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Cursor="Hand"

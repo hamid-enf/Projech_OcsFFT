@@ -64,7 +64,7 @@
                 CornerRadius="3" ClipToBounds="True">
             <Grid>
                 <Canvas x:Name="OverviewCanvas" Background="Transparent" />
-                <TextBlock x:Name="OverviewLabel" Text="CAPTURE OVERVIEW" FontSize="9"
+                <TextBlock Text="CAPTURE OVERVIEW" FontSize="9"
                            Margin="8,3,0,0" Foreground="#FF7A7A85"
                            IsHitTestVisible="False" />
             </Grid>

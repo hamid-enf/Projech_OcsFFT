@@ -196,7 +196,7 @@
                                                  ToolTip="The waterfall's HIGHEST displayed frequency (Hz, clamped to fs/2). Empty = the full band." />
                                         <Button Content="Set" MinWidth="44" Margin="6,0,0,0" Click="OnSpanSet"
                                                 ToolTip="Apply the frequency band — it HOLDS through every live refresh (Fit hands it back)." />
-                                        <Button x:Name="SpanFitButton" Content="Fit" MinWidth="44" Margin="6,0,0,0" Click="OnSpanFit"
+                                        <Button Content="Fit" MinWidth="44" Margin="6,0,0,0" Click="OnSpanFit"
                                                 ToolTip="Hand both axes back to the auto ranges (also clears a manual zoom)." />
                                     </StackPanel>
                                 </Grid>

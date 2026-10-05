@@ -4579,10 +4579,11 @@ def check_r223_arb_dual():
             problems.append("R223: the golden '%s' is missing" % golden)
 
     # the dual UI
+    # R282u: the PageChart wrappers' names were DEAD (the census) — the
+    # alive chart names carry the dual structure
     for name in ("EditChAButton", "EditChBButton", "TrackToggle",
                  "ChartA", "ChartB", "ChartSum", "ChartXy",
-                 "AvDivCombo", "AsDivCombo", "BvDivCombo", "BsDivCombo",
-                 "PageChartA", "PageChartB", "PageChartSum", "PageChartXy"):
+                 "AvDivCombo", "AsDivCombo", "BvDivCombo", "BsDivCombo"):
         if ('x:Name="%s"' % name) not in arb_xaml:
             problems.append("R223: the arb editor lacks %s" % name)
     for handler in ("OnCopyToB", "OnSwapChannels", "OnOpReverse", "OnOpRotate",
@@ -5223,8 +5224,7 @@ def check_r228_closure_and_pages():
         problems.append("the CHART area itself must scroll (ChartsScroll carries the four chart pages)")
     if xaml.count('Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"') != 4:
         problems.append("exactly FOUR chart pages, each exactly one viewport tall (one chart = the whole screen)")
-    for token in ('x:Name="PageChartA"', 'x:Name="PageChartB"', 'x:Name="PageChartSum"', 'x:Name="PageChartXy"',
-                  'ScrollChanged="OnChartsScrollChanged"',
+    for token in ('ScrollChanged="OnChartsScrollChanged"',
                   'x:Name="ChartA"', 'x:Name="ChartB"', 'x:Name="ChartSum"', 'x:Name="ChartXy"'):
         if token not in xaml:
             problems.append("the full-page chart XAML must carry " + token)
@@ -8571,6 +8571,41 @@ def check_r282t_reaction_round():
                              text=True, timeout=120)
         if run.returncode != 0:
             problems.append("mirror_r282t must run clean:\n" + run.stdout.strip())
+    return problems
+
+
+def check_r282u_dead_code_census():
+    """R282u (his order: \u00ab\u062a\u0645\u0631\u06a9\u0632 \u0631\u0648\u06cc
+    \u06a9\u062f\u0647\u0627\u06cc \u0645\u0631\u062f\u0647 \u06cc\u0627
+    \u06a9\u062f\u0647\u0627\u06cc\u06cc \u06a9\u0647 \u0627\u0639\u0645\u0627\u0644
+    \u0646\u0645\u06cc\u0634\u0646 \u06cc\u0627 \u062f\u0631 \u062c\u0627\u06cc
+    \u0645\u0646\u0627\u0633\u0628 \u0627\u0639\u0645\u0627\u0644 \u0646\u0645\u06cc\u0634\u0646
+    ... \u0645\u06cc\u062e\u0648\u0627\u0645 \u0627\u0632 \u0627\u06cc\u0646\u062c\u0627
+    \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647
+    \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc
+    \u0646\u06cc\u0633\u062a\u00bb): THE DEAD-CODE CENSUS - a PERMANENT
+    mechanical gate over the four domains he named (the Oscilloscope,
+    the FFT Analyzer, the STFT Spectrogram, the Waveform Editor) plus
+    their engine layer (SimpleLineChart, ScopeTapHub). The census
+    proves, from the bytes alone: methods nothing can ever call
+    (comments/strings stripped, XAML wiring counted), write-only
+    fields, never-armed bool gates (the R282t class), and named
+    controls the code-behind never touches. The round removed the
+    three dead methods (CreateBuffers, StreamPositionOf, the unwired
+    OnPulseCondChanged - whose LAW now rides the handler the pulse
+    combo is actually wired to, the never-applied find) and stripped
+    twenty dead x:Name attributes; every future landing in these files
+    that leaves dead code FAILS the build here, not a bench day."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282u.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282u.py is missing (the census gate)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=180)
+        if run.returncode != 0:
+            problems.append("mirror_r282u (the dead-code census) must run "
+                            "clean:\n" + run.stdout.strip())
     return problems
 
 
@@ -12459,7 +12494,7 @@ def check_r261_bench_followup():
     specx = read_text(spec_xaml).decode("utf-8-sig", errors="replace")
     pins("SpectrogramWindow.xaml", specx,
         ['x:Name="SpanFromBox"', 'x:Name="SpanToBox"', 'Click="OnSpanSet"',
-         'x:Name="SpanFitButton"', 'Click="OnSpanFit"',
+         'Click="OnSpanFit"',
          'x:Name="DepthCombo"', 'SelectionChanged="OnDepthChanged"'],
         "the STFT span boxes + Fit + depth selector")
     heat_code = read_text(heat_cs).decode("utf-8-sig", errors="replace")
@@ -12712,9 +12747,10 @@ def check_r264_realtime_round():
          "_mathFedTotal[ch] = _chanPulledTotal[ch];"],   # R269: the raw counter (sinc-proof)
         "the math mid-run anchor (the queues adopt the channels' live position)")
     chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    # R282u: StreamPositionOf retired by the dead-code census (R269's
+    # _chanPulledTotal raw counter superseded it as the math anchor)
     pins("SimpleLineChart.xaml.cs", chart_code,
-        ["public long StreamPositionOf(int line)",
-         "bool haveV = _cursorLineA != null && _cursorLineB != null;",
+        ["bool haveV = _cursorLineA != null && _cursorLineB != null;",
          "if (vertical == haveV && horizontal == haveH && (vertical || horizontal))",
          "if (_overviewVisible)"],
         "the stream-position reader + the idempotent cursors + the Loaded timer guard")
@@ -13180,6 +13216,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
     ("R282t the reaction round (the heal gate's own ordering bug fixed — the R282s contract now actually fires) + the loop-base law (his 2x composite discovery, named with numbers) + the codes' full-scale percentage", check_r282t_reaction_round),
     ("R282s the render contract (the vanishing-channel heal from the mirror + census heal=) + the AWG-live awareness (the editor's RUNNING verdict announced once on the scope)", check_r282s_render_contract),
     ("R282r the brand round (the ENF-signed icon v2 with richer detail + the one title scheme ENF OcsFFT \u2014 <Module> on every worked-in window)", check_r282r_brand_round),

@@ -7455,14 +7455,6 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static List<double>[] CreateBuffers()
-        {
-            return new[]
-            {
-                new List<double>(), new List<double>(), new List<double>(), new List<double>()
-            };
-        }
-
         private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null) return; // during InitializeComponent
@@ -9993,6 +9985,19 @@ namespace Enf.OcsFFT.App.Views
         private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
         {
             UpdateCouplingUnit();
+            // R282u (the dead-code census — his «کدهایی که اعمال نمیشن»):
+            // the pulse-condition row's OWN refresh law existed as a
+            // handler (OnPulseCondChanged) but NO combo was wired to it —
+            // switching the condition to a ranged one (under/between)
+            // never showed the ".." Max row until an unrelated refresh.
+            // The law now rides THIS handler (the one the combo is
+            // actually wired to); the orphan handler is gone. The null
+            // guard is the InitializeComponent convention (the parse-time
+            // SelectedIndex=0 fires before the Max row exists).
+            if (ReferenceEquals(sender, PulseCondCombo) && PulseMaxLabel != null)
+            {
+                UpdateTriggerControls();
+            }
             // R259: the run MODE itself changes the run's nature — that one
             // still restarts (Stop + press Run). Everything else on this
             // handler is the TRIGGER panel.
@@ -10075,12 +10080,6 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             ConfigChanged();
-        }
-
-        private void OnPulseCondChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (PulseTrigPanel == null) return;
-            UpdateTriggerControls();
         }
 
         /// <summary>Show/hide the per-type trigger controls (the R171

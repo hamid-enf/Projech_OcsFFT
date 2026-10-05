@@ -75,7 +75,7 @@
                 <WrapPanel Margin="0,8,0,0">
                     <TextBlock Text="f(t) =" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBox x:Name="ExpressionBox" MinWidth="380">sin(2*pi*1000*t) * exp(-3*t)</TextBox>
-                    <Button x:Name="GenerateButton" Content="Generate from expression" MinWidth="150"
+                    <Button Content="Generate from expression" MinWidth="150"
                             Margin="8,0,0,0" Click="OnGenerate" />
                     <Button Content="Import WAV… (to this channel)" MinWidth="170" Margin="16,0,0,0" Click="OnImportWav"
                             ToolTip="The import lands in the EDITED channel (A or B — check the segmented selector)." />
@@ -360,7 +360,7 @@
                     <StackPanel>
 
                         <!-- PAGE 1/4 · AO1 · A (the whole screen) -->
-                        <Grid x:Name="PageChartA" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                        <Grid Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
@@ -414,7 +414,7 @@
                         </Grid>
 
                         <!-- PAGE 2/4 · AO2 · B (the whole screen) -->
-                        <Grid x:Name="PageChartB" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                        <Grid Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
@@ -468,7 +468,7 @@
                         </Grid>
 
                         <!-- PAGE 3/4 · SUM (the whole screen) -->
-                        <Grid x:Name="PageChartSum" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                        <Grid Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
@@ -502,7 +502,7 @@
                         </Grid>
 
                         <!-- PAGE 4/4 · XY / Lissajous (the whole screen) -->
-                        <Grid x:Name="PageChartXy" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                        <Grid Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
