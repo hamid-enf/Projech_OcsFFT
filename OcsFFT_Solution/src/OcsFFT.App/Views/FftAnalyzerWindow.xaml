@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
-        Title="FFT Analyzer — spectrum · editor · measurements (5.2–5.5 · R33)"
+        Title="ENF OcsFFT — FFT Analyzer"
         Width="1280" Height="900" MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="True"

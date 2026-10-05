@@ -8408,6 +8408,41 @@ def check_r282q_acq_honesty():
     return problems
 
 
+def check_r282r_brand_round():
+    """R282r (his two branding orders): (1) the icon carries the ENF
+    signature and richer, project-related detail (his chosen option 2
+    of the second generation - the R282o wiring stays, the artwork is
+    new); (2) the app's names are ONE standard: every worked-in window
+    rides the title scheme ENF OcsFFT - <Module> (Console, Oscilloscope,
+    FFT Analyzer, STFT Spectrogram, Waveform Editor), and the internal
+    round-tags (R33/R223) left the titles - a title is product surface,
+    not an archaeology note."""
+    problems = []
+    titles = {
+        "MainWindow.xaml": 'Title="ENF OcsFFT \u2014 Console"',
+        "OscilloscopeWindow.xaml": 'Title="ENF OcsFFT \u2014 Oscilloscope"',
+        "FftAnalyzerWindow.xaml": 'Title="ENF OcsFFT \u2014 FFT Analyzer"',
+        "SpectrogramWindow.xaml": 'Title="ENF OcsFFT \u2014 STFT Spectrogram"',
+        "ArbWaveEditorWindow.xaml": 'Title="ENF OcsFFT \u2014 Waveform Editor"',
+    }
+    for name, want in titles.items():
+        rel = ("OcsFFT_Solution/src/OcsFFT.App/Views/" + name) \
+            if name != "MainWindow.xaml" \
+            else "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml"
+        text = read_text(os.path.join(ROOT, rel)).decode("utf-8-sig", errors="replace")
+        if want not in text:
+            problems.append("%s must carry %s" % (name, want))
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282r.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282r.py is missing (the round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282r must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -9666,7 +9701,7 @@ def check_r253a_twochannel():
             problems.append("the two-channel law: stale CH3/CH4 reference '%s' remains in the code-behind" % stale)
 
     win_xaml = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml",
-        ['Title="Oscilloscope — CH1..CH2"'],
+        ['Title="ENF OcsFFT — Oscilloscope"'],
         "the two-channel law: the window title names the two channels")
     for stale in ('Content="CH3"', 'Content="CH4"', 'Header="CH3"', 'Header="CH4"', 'QuickChip3', 'QuickChip4'):
         if stale in win_xaml:
@@ -9750,7 +9785,7 @@ def check_r253c_realdata():
             problems.append("the real-data law: '%s' remains in the scope's code-behind — no path may fabricate samples" % stale)
 
     win_xaml = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml",
-        ['Title="Oscilloscope — CH1..CH2"'],
+        ['Title="ENF OcsFFT — Oscilloscope"'],
         "the real-data law: the scope window")
     for stale in ('x:Name="Ch1Shape"', 'x:Name="Ch2Shape"', 'x:Name="Ch1Freq"',
                   'x:Name="Ch1Amp"', 'x:Name="Ch1Noise"', 'x:Name="Ch1Duty"', 'x:Name="Ch1Offset"'):
@@ -13014,6 +13049,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282r the brand round (the ENF-signed icon v2 with richer detail + the one title scheme ENF OcsFFT \u2014 <Module> on every worked-in window)", check_r282r_brand_round),
     ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),
     ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),
     ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),

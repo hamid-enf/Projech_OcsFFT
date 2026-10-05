@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
-        Title="Oscilloscope — CH1..CH2"
+        Title="ENF OcsFFT — Oscilloscope"
         Width="1240" Height="800" MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="True"
