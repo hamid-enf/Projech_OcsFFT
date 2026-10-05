@@ -16,6 +16,11 @@
     <AssemblyTitle>ENF OcsFFT — Serial Console &amp; Oscilloscope</AssemblyTitle>
     <Description>ENF OcsFFT application: a professional serial monitor, oscilloscope, FFT/IFFT analyzer, signal builder and logic analyzer for industrial work.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- R282o (his «آیکن نداره» verdict): the exe’s own icon — Explorer, taskbar, Alt-Tab.
+         Every Window in the tree carries the same icon via
+         Icon="/Resources/app.ico" (the Charting demo rides the
+         component URI). -->
+    <ApplicationIcon>Resources\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,6 +37,7 @@
          itself is UI-thread-bound and cannot move; the splash makes it
          read as "loading" instead of a dead window). See App.xaml.cs. -->
     <Resource Include="splash.png" />
+    <Resource Include="Resources\app.ico" />
   </ItemGroup>
 
 

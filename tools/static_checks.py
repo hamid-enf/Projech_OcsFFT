@@ -8171,6 +8171,64 @@ def check_r282n_editor_board_output():
     return problems
 
 
+def check_r282o_app_icons():
+    """R282o (his \u00ab\u0628\u0631\u0646\u0627\u0645\u0647 \u0622\u06cc\u06a9\u0648\u0646 \u0646\u062f\u0627\u0631\u0647 ... \u0647\u0631 \u067e\u0646\u062c\u0631\u06cc \u0647\u0645 \u06a9\u0647 \u0628\u0627\u0632 \u0645\u06cc\u0634\u0647 \u0622\u06cc\u06a9\u0648\u0646\u06cc \u0646\u062f\u0627\u0631\u0647\u00bb verdict): the
+    icon round. The exe carries its own icon (ApplicationIcon ->
+    Resources/app.ico: Explorer, taskbar, Alt-Tab - the default-icon
+    complaint dies at the root) and EVERY Window-rooted XAML in the tree
+    carries Icon="/Resources/app.ico" - except the one window that
+    lives in another assembly (the Charting demo), which rides the
+    component URI /OcsFFT.App;component/Resources/app.ico (a bare
+    /Resources URI there would look in the WRONG assembly). The .ico
+    itself is his chosen design (option 2 of 2) built as a real
+    multi-size directory: 16/24/32/48/64/128/256, 32-bit RGBA - the
+    mirror parses the ICONDIR and pins every entry."""
+    problems = []
+    ico = os.path.join(SOLUTION, "src", "OcsFFT.App", "Resources", "app.ico")
+    if not os.path.exists(ico):
+        problems.append("Resources/app.ico is missing (the round's whole point)")
+        return problems
+    csproj = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                    "OcsFFT.App.csproj")).decode("utf-8-sig", errors="replace")
+    csproj_fwd = csproj.replace("\\", "/")
+    if "<ApplicationIcon>Resources/app.ico</ApplicationIcon>" not in csproj_fwd:
+        problems.append("the csproj must carry <ApplicationIcon>Resources\\app.ico</ApplicationIcon>")
+    if '<Resource Include="Resources/app.ico" />' not in csproj_fwd:
+        problems.append("the .ico must ride the project as a <Resource> (pack-URI addressable)")
+
+    # every Window-rooted XAML carries the Icon (the demo's component URI included)
+    import glob as _glob
+    import re as _re
+    xamls = _glob.glob(os.path.join(SOLUTION, "src", "**", "*.xaml"), recursive=True)
+    windows = 0
+    missing = []
+    for f in xamls:
+        head = open(f, "rb").read(8000).decode("utf-8-sig", errors="replace")
+        m = _re.search(r"<(\w+)[ >\r\n]", head)
+        if not (m and m.group(1) == "Window"):
+            continue
+        windows += 1
+        if ('Icon="/Resources/app.ico"' not in head
+                and 'Icon="/OcsFFT.App;component/Resources/app.ico"' not in head):
+            missing.append(os.path.relpath(f, ROOT))
+    if windows != 39:
+        problems.append("the tree's Window count changed (39 expected, %d found) - "
+                        "the icon law must follow every new window" % windows)
+    if missing:
+        problems.append("windows still on the default icon: %s" % missing)
+
+    # the round's mirror must run clean (it parses the ICONDIR itself)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282o.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282o.py is missing (the round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282o must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -12777,6 +12835,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),
     ("R282n the editor's board output (the \u2192 DAC buttons on the scope's live board, EncodeCodes scaling, the background law) + the ghost loop (the true N-sample trace with a dimmed dashed continuation) + the honest header (authoring fs labeled, the PIN's own numbers)", check_r282n_editor_board_output),
 ])
 

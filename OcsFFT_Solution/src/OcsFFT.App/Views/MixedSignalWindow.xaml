@@ -9,7 +9,7 @@
      the 2-bit cycle counter — the analog sign flip and the digital
      edge land on the same sample.
      ===================================================================== -->
-<Window x:Class="Enf.OcsFFT.App.Views.MixedSignalWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.MixedSignalWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"

@@ -1,4 +1,4 @@
-﻿<Window x:Class="Enf.OcsFFT.App.Views.PowerAnalyzerWindow"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.PowerAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="AC Power Analyzer — single phase · P/Q/S/PF · harmonics · limits"

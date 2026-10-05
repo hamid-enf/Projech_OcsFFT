@@ -1,4 +1,4 @@
-﻿<Window x:Class="Enf.OcsFFT.App.Views.ArbWaveEditorWindow"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ArbWaveEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"

@@ -19,7 +19,7 @@
      The demo is the alternating-period trapezoid (48/64 samples) — the
      switching-regulator jitter the horizontal histogram exists to show.
      ===================================================================== -->
-<Window x:Class="Enf.OcsFFT.App.Views.MeasurementSuiteWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.MeasurementSuiteWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"

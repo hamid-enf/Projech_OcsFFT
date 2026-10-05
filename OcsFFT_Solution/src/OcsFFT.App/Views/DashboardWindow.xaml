@@ -9,7 +9,7 @@
      the chart's 7 lines in FIRST-SEEN order; the X axis is the sample
      index (one frame per x unit).
      ===================================================================== -->
-<Window x:Class="Enf.OcsFFT.App.Views.DashboardWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.DashboardWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"

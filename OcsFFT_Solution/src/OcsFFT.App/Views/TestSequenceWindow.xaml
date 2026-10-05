@@ -1,4 +1,4 @@
-﻿<Window x:Class="Enf.OcsFFT.App.Views.TestSequenceWindow"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.TestSequenceWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Test Sequences — YAML ATE"
