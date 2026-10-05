@@ -157,6 +157,19 @@ def main():
           "fell)",
           ok_c2)
 
+    # ---- E. R282y-a: the flat-zero fix (his rolling bench) ----
+    # the LIVE rolling trace was a flat line at zero while the overview
+    # (the mirror) and the frozen re-render (its own copy) stayed correct:
+    # the non-sinc redraw branch transformed the SCRATCH view buffer
+    # WITHOUT copying the raw tail into it first (new double[take] = all
+    # zeros; view[i] = (0 - position)/vdiv). The copy is the law.
+    ok_e1 = "Array.Copy(_redrawRaw[ch], view, n);" in scope
+    check("E1: the flat-zero class is dead — the non-sinc redraw COPIES "
+          "the raw tail into the view buffer before the transform (his "
+          "bench: the live trace was a line at zero while the overview "
+          "and the frozen re-render were correct)",
+          ok_e1)
+
     # ---- verdict ----
     # ---- D. the fix round: his compiler is the referee ----
     # (his build caught CS0117 twice: the R282y dead-code verdict on

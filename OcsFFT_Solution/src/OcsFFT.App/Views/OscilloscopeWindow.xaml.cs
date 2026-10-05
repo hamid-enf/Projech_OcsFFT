@@ -5553,6 +5553,15 @@ namespace Enf.OcsFFT.App.Views
                     {
                         view = _redrawView[ch];
                         viewCount = n;
+                        // R282y-a (his bench: «فقط یک خط ممتد روی محور صفر» —
+                        // the flat-zero root): the tail lives in _redrawRaw;
+                        // the view buffer is SCRATCH. Without this copy the
+                        // transform below reads the scratch's own zeros and
+                        // the live trace is a flat line at -position/vdiv
+                        // (zero on his default) — the overview (the mirror)
+                        // and the frozen re-render (its own copy) stayed
+                        // correct, which is exactly how the bench read it.
+                        Array.Copy(_redrawRaw[ch], view, n);
                     }
                     // the Transform law, count-aware (the shared Transform
                     // scratch is chunk-shaped; the redraw owns its pair)
