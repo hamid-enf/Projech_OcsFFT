@@ -8443,6 +8443,76 @@ def check_r282r_brand_round():
     return problems
 
 
+def check_r282s_render_contract():
+    """R282s (his display family): the RENDER CONTRACT. His bench: a
+    channel vanished from the chart while its Vpp/frequency meters
+    stayed live and the overview kept it (\u00ab\u0686\u0646\u0644 \u062f\u0648
+    \u0647\u0627\u06cc\u062f \u0634\u062f\u0647 ... \u062a\u0648\u06cc \u0627\u0648\u0648\u0631\u0648\u06cc\u0648
+    \u0647\u0645 \u0647\u0633\u062a\u0634\u0648\u0646\u00bb) - only stop/run brought it back;
+    momentary cutouts; the AWG change visible in the FFT long before
+    the trace. THE ROOT CLASS: the meters read the drain, the overview
+    reads the mirror, and the SERIES is the only surface that can go
+    sick alone. THE LAW: once a second every shown rolling channel is
+    checked against the run's live edge (no drawable window while data
+    advanced / edge >75% of the window behind the live edge / the span
+    fully outside the view) and a sick line is REBUILT from its own
+    mirror (RebuildStreamFromMirror - the ReanchorStream law with the
+    offset delta = 0); the census prints heal= (0 = healthy) so his
+    bench sees every recovery with its own number. THE AWG AWARENESS
+    (his \u00ab\u06cc\u0647 \u0647\u0634\u062f\u0627\u0631\u06cc \u062f\u0627\u062f\u0647 \u0628\u0634\u0647 ...
+    \u06a9\u0647 \u0627\u0644\u0627\u0646 \u0648\u0631\u0648\u062f\u06cc \u062c\u062f\u06cc\u062f \u0627\u0648\u0645\u062f\u0647\u00bb): the
+    editor publishes the board's OWN RUNNING verdict (channel, the
+    plan's f, exact-or-not) and the scope announces each report ONCE
+    on its hint line. The WALKING trace needs no fix - it is the DAC's
+    own integer truth (two independent timers, +-ppm; the PIN note and
+    the FFT-beside-scope chips carry the numbers)."""
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    hub = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Services",
+                                 "ScopeTapHub.cs")).decode("utf-8-sig", errors="replace")
+    editor = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+
+    for needle, why in (
+            ("public void RebuildStreamFromMirror(int line)", "the heal API"),
+            ("xs[j] = (g0 + j) * dx + _streamTOffset[line];", "the mirror grid, same offset"),
+            ("if (!_gridUniform[line] || _gridLinear[line] || _mirrorY[line] == null)",
+             "the honest no-coherent-grid guard")):
+        if needle not in chart:
+            problems.append("SimpleLineChart lost %s (%s)" % (needle, why))
+    for needle, why in (
+            ("int renderHeals = 0;", "the contract pass"),
+            ("liveEdgeX - chLatest > 0.75 * followWidth", "the walk-off signature"),
+            ("chLatest < drawnAxisMin", "the out-of-view signature"),
+            ("ScopeChart.RebuildStreamFromMirror(ch);", "the heal"),
+            ('" heal=" + renderHeals.ToString', "the census number"),
+            ("if (_chanPulledTotal[ch] <= _chanPulledBase[ch]) continue;", "no heal without data"),
+            ("awgSeq != _announcedAwgSeq", "each AWG report announced once")):
+        if needle not in scope:
+            problems.append("OscilloscopeWindow lost %s (%s)" % (needle, why))
+    for needle, why in (
+            ("public static void ReportAwgLive(int channel, double foutHz, bool exact)",
+             "the hub report"),
+            ("out long seq, double maxAgeSeconds)", "the seq + freshness read")):
+        if needle not in hub:
+            problems.append("ScopeTapHub lost %s (%s)" % (needle, why))
+    if "ScopeTapHub.ReportAwgLive(" not in editor:
+        problems.append("the editor must publish the AWG-live report on the RUNNING verdict")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282s.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282s.py is missing (the round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282s must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -13049,6 +13119,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282s the render contract (the vanishing-channel heal from the mirror + census heal=) + the AWG-live awareness (the editor's RUNNING verdict announced once on the scope)", check_r282s_render_contract),
     ("R282r the brand round (the ENF-signed icon v2 with richer detail + the one title scheme ENF OcsFFT \u2014 <Module> on every worked-in window)", check_r282r_brand_round),
     ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),
     ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),

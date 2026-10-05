@@ -547,6 +547,7 @@ namespace Enf.OcsFFT.App.Views
         private double _axisLagMinMs = double.MaxValue;
         private double _axisLagMaxMs = double.MinValue;
         private int _axisLagSamples;
+        private long _announcedAwgSeq;   // R282s: each AWG report is announced once
 
         // R67: the rolling live window = 10 x s/div (the knob is LIVE now).
         private double _rollingWindowSeconds = 2e-3;
@@ -7035,6 +7036,72 @@ namespace Enf.OcsFFT.App.Views
                     double drawnAxisMin = 0.0, drawnAxisMax = 0.0;
                     double drawnAxisWidthSeconds = ScopeChart.TryGetVisibleXRange(
                         out drawnAxisMin, out drawnAxisMax) ? (drawnAxisMax - drawnAxisMin) : 0.0;
+                    // R282s (THE RENDER CONTRACT — his vanishing channel:
+                    // «چنل دو هاید شده ولی دیتای وی‌پی‌پی و فرکانسش اوکیه
+                    // ... حتی توی اوورویو هم هست»): the SERIES is the only
+                    // surface that can go sick alone — the meters read the
+                    // drain, the overview reads the mirror, and his bench
+                    // had a channel vanish from the chart while everything
+                    // else stayed live (stop/run was the only cure). Once a
+                    // second, every shown rolling channel is checked
+                    // against the run's live edge: no drawable window while
+                    // its data advanced, a drawn edge >75% of the window
+                    // behind the live edge, or a window fully outside the
+                    // visible axis — the line is REBUILT from its own
+                    // mirror (the trace returns at its true grid) and the
+                    // census prints heal= so the bench sees every recovery.
+                    int renderHeals = 0;
+                    if (DisplayMode == 0 && !_viewLocked && !_triggerMode)
+                    {
+                        double liveEdgeX;
+                        bool haveLive = TryGetLiveEdgeX(out liveEdgeX);
+                        double followWidth = !double.IsNaN(_liveViewWidthSeconds)
+                            ? _liveViewWidthSeconds : _rollingWindowSeconds;
+                        for (int ch = 0; ch < _sources.Length; ch++)
+                        {
+                            if (_sources[ch] == null) continue;
+                            if (_chanVisible != null && ch < _chanVisible.Length
+                                && !_chanVisible[ch]) continue;
+                            if (_chanPulledTotal[ch] <= _chanPulledBase[ch]) continue;
+                            double chLatest, chSpan;
+                            bool drawnOk = ScopeChart.TryGetDrawnWindow(ch,
+                                out chLatest, out chSpan);
+                            bool sick = !drawnOk;
+                            if (drawnOk && haveLive && followWidth > 0
+                                && liveEdgeX - chLatest > 0.75 * followWidth)
+                            {
+                                sick = true;   // about to walk off the view's left
+                            }
+                            if (drawnOk && drawnAxisWidthSeconds > 0
+                                && chLatest < drawnAxisMin)
+                            {
+                                sick = true;   // the whole drawn span sits left of the view
+                            }
+                            if (sick)
+                            {
+                                ScopeChart.RebuildStreamFromMirror(ch);
+                                renderHeals++;
+                            }
+                        }
+                    }
+                    // R282s (his «یه هشداری داده بشه ... که الان ورودی
+                    // جدید اومده»): the AWG's RUNNING upload announces
+                    // itself here — the meters/FFT see the new tone the
+                    // moment it arrives; now the human is TOLD the pin
+                    // changed (and the old screen honestly holds the old
+                    // signal for one window-width: the trace follows from
+                    // the RIGHT edge, physics not lag).
+                    int awgCh; double awgHz; bool awgExact; long awgSeq;
+                    if (Enf.OcsFFT.App.Services.ScopeTapHub.TryGetAwgLive(
+                            out awgCh, out awgHz, out awgExact, out awgSeq, 4.0)
+                        && awgSeq != _announcedAwgSeq)
+                    {
+                        _announcedAwgSeq = awgSeq;
+                        ConfigHint.Text = "AWG live: DAC " + (awgCh == 0 ? "A (PA4)" : "B (PA5)")
+                            + " — f " + awgHz.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " Hz on the pin" + (awgExact ? " (EXACT)" : "")
+                            + " — the trace follows from the right edge.";
+                    }
                     // R251p: the stuck census — SILENT when healthy (the
                     // fair-share pass makes a stuck tick unreachable; a
                     // number > 0 here is the parachute saying it opened).
@@ -7134,6 +7201,7 @@ namespace Enf.OcsFFT.App.Views
                         + " lag=" + (_activeSampleRate > 0
                             ? (LiveBacklog() / _activeSampleRate).ToString("0.0", CultureInfo.InvariantCulture)
                             : "0.0") + "s"
+                        + " heal=" + renderHeals.ToString(CultureInfo.InvariantCulture)
                         + " drop=" + FormatRate(dropRate) + "S/s"
                         + " wire=" + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
                         + (censusBoard != null

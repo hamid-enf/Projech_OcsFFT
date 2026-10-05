@@ -1237,6 +1237,14 @@ namespace Enf.OcsFFT.App.Views
                     if (verdict.IndexOf("RUNNING", StringComparison.Ordinal) >= 0)
                     {
                         ch.PinNote = pinNote;
+                        // R282s (his «یه هشداری داده بشه ... که الان ورودی
+                        // جدید اومده»): the pin changed — the scope says so
+                        // on its hint line, once per upload (the FFT and the
+                        // meters see the new tone immediately; the human is
+                        // TOLD, and the rolling trace honestly follows from
+                        // the right edge).
+                        Enf.OcsFFT.App.Services.ScopeTapHub.ReportAwgLive(
+                            channelB ? 1 : 0, plan.Fout, plan.Path == "exact");
                     }
                     _dacUploadBusy = false;
                     SetDacButtonsEnabled(true);

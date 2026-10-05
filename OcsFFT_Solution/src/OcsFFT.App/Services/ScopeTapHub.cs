@@ -331,5 +331,52 @@ namespace Enf.OcsFFT.App.Services
             if (age < 0 || age > maxAgeSeconds) return 0;
             return _spectrumPeakHz;
         }
+
+        // ---- R282s (his «یه هشداری داده بشه ... که الان ورودی جدید
+        // اومده»): the AWG's RUNNING upload announces itself on the scope.
+        // The meters and the FFT see the new tone the moment it arrives;
+        // now the human is TOLD the pin changed (and the trace follows
+        // from the right edge by the rolling law — the old screen still
+        // holds the OLD signal for one window-width, physics not lag).
+
+        private static long _awgLiveSeq;      // Interlocked: the report's identity
+        private static long _awgLiveAt;
+        private static int _awgLiveChannel = -1;
+        private static double _awgLiveHz;
+        private static bool _awgLiveExact;
+
+        /// <summary>The waveform editor calls this when the board's own
+        /// echo says the new table is RUNNING (channel 0 = DAC A/PA4,
+        /// 1 = DAC B/PA5).</summary>
+        public static void ReportAwgLive(int channel, double foutHz, bool exact)
+        {
+            if (channel < 0 || channel > 1 || !(foutHz > 0)) return;
+            _awgLiveChannel = channel;
+            _awgLiveHz = foutHz;
+            _awgLiveExact = exact;
+            System.Threading.Interlocked.MemoryBarrier();
+            System.Threading.Interlocked.Exchange(ref _awgLiveAt,
+                System.Diagnostics.Stopwatch.GetTimestamp());
+            System.Threading.Interlocked.Increment(ref _awgLiveSeq);
+        }
+
+        /// <summary>The freshest AWG report (within maxAgeSeconds), with
+        /// its sequence number — the scope announces each report ONCE by
+        /// comparing the seq.</summary>
+        public static bool TryGetAwgLive(out int channel, out double foutHz,
+            out bool exact, out long seq, double maxAgeSeconds)
+        {
+            channel = -1; foutHz = 0.0; exact = false; seq = 0;
+            long at = System.Threading.Interlocked.Read(ref _awgLiveAt);
+            if (at == 0) return false;
+            double age = (System.Diagnostics.Stopwatch.GetTimestamp() - at)
+                / (double)System.Diagnostics.Stopwatch.Frequency;
+            if (age < 0 || age > maxAgeSeconds) return false;
+            channel = _awgLiveChannel;
+            foutHz = _awgLiveHz;
+            exact = _awgLiveExact;
+            seq = System.Threading.Interlocked.Read(ref _awgLiveSeq);
+            return true;
+        }
     }
 }

@@ -367,6 +367,44 @@ namespace Enf.OcsFFT.Charting.Views
             _gridX0[line] += delta;             // the mirror grid moves with the trace
         }
 
+        /// <summary>R282s (his vanishing-channel bench: «چنل دو هاید شده
+        /// ولی وی‌پی‌پی و فرکانسش اوکیه ... توی اوورویو هم هست» — only
+        /// stop/run brought it back): the RENDER CONTRACT's heal. A
+        /// streaming line's SERIES can go sick alone (a wipe without the
+        /// rebuild — ReanchorStream's gate; a state the mirror never
+        /// shared) while its meters read the drain and the overview reads
+        /// the mirror. The mirror ring is the truth (every append fed
+        /// it): the line is rebuilt from its own mirror at the SAME
+        /// offset — the trace returns at its true grid, the stream
+        /// counters are untouched, the next append continues the absolute
+        /// grid (the ReanchorStream law with the offset delta = 0).</summary>
+        public void RebuildStreamFromMirror(int line)
+        {
+            CheckLine(line);
+            if (!_streaming) return;
+            var series = EnsureStreamSeries(line);
+            series.Clear();
+            if (!_gridUniform[line] || _gridLinear[line] || _mirrorY[line] == null)
+            {
+                return;   // no coherent mirror grid: nothing to rebuild from
+                          // (the next append restarts the ring honestly)
+            }
+            double dx = _gridDx[line];
+            long g0 = _gridTotal[line] - _mirrorCount[line];
+            double[] ring = _mirrorY[line];
+            int head = _mirrorHead[line];
+            int count = _mirrorCount[line];
+            int cap = ring.Length;
+            var xs = new double[count];
+            var ys = new double[count];
+            for (int j = 0; j < count; j++)
+            {
+                xs[j] = (g0 + j) * dx + _streamTOffset[line];
+                ys[j] = ring[(head + j) % cap];
+            }
+            if (count > 0) series.Append(xs, ys);
+        }
+
         /// <summary>R267 (the before/after readability law): style one line
         /// — its colour, thickness and an optional dash pattern (WPF/SciChart
         /// POINTS, e.g. {4,3}; null = solid). The palette's fixed per-line
