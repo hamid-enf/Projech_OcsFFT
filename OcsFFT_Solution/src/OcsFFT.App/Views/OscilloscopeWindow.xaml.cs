@@ -5252,7 +5252,8 @@ namespace Enf.OcsFFT.App.Views
                     if (_drainRoundBudget[fairCh] < _drainRoundSliceLen) continue;
                     if (_drainRoundLockstep[fairCh]
                         && _chanPulledTotal[fairCh] - LockstepMinPulled()
-                            > _drainRoundSliceLen) continue;   // R251s: the ledger — too far ahead, let the others catch up
+                            > _drainRoundSliceLen
+                        && LockstepSiblingStarving(fairCh)) continue;   // R282w: the ledger — clamps only a REAL stall, never as a standing offset (see the helper)
                     var fairSource = _sources[fairCh] as IBufferedSampleSource;
                     if (fairSource == null
                         || fairSource.BufferedCount < _drainRoundSliceLen) continue;
@@ -5312,7 +5313,8 @@ namespace Enf.OcsFFT.App.Views
                         // hunt. No more theories without numbers.
                         if (_drainRoundLockstep[roundCh]
                             && _chanPulledTotal[roundCh] - LockstepMinPulled()
-                                > _drainRoundSliceLen) continue;   // R251s/R282b: the bench-proven ledger
+                                > _drainRoundSliceLen
+                            && LockstepSiblingStarving(roundCh)) continue;   // R282w: the stall-only ledger (see the helper)
                         var roundSource = _sources[roundCh] as IBufferedSampleSource;
                         if (roundSource == null
                             || roundSource.BufferedCount < _drainRoundSliceLen) continue;
@@ -5610,6 +5612,41 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             return any;
+        }
+
+        /// <summary>R282w (his competition bench: «چنل دو رو خاموش بکنم اون
+        /// وقت چنل یک کامل واضح میشه ... انگار یه رقابت بین این دو چنل
+        /// ایجاد میشه» + the +16 ms X-shift at 100 kS/s): the lockstep
+        /// ledger's ONE-SLICE tolerance (R282b) is 16.7 ms at his bench —
+        /// and the ledger held it as a STANDING offset: the moment one
+        /// channel's pulled total was born a slice ahead (registration
+        /// order, a first-tick imbalance), the ledger froze the other
+        /// behind it FOREVER — both channels advanced equally every tick,
+        /// the offset never healed, and the trace sat a fixed ~16 ms
+        /// behind its own live edge until stop/run or Auto-set rebuilt
+        /// the streams (his only cures — and turning the sibling OFF
+        /// deleted the ledger, which is why single-channel ran clean).
+        /// THE NEW LAW: the ledger may clamp a channel only while a
+        /// lockstep sibling is TRULY starving (its ring cannot supply one
+        /// slice) — the R282b stall protection, kept whole. While every
+        /// sibling's ring has data, the wire is delivering and each
+        /// channel pulls at its own live pace: a permanent sample-offset
+        /// can no longer be held, and each trace draws at its own true
+        /// time (the board's interleaved wire fills the rings together —
+        /// the honest display is together, not ledgered apart).</summary>
+        private bool LockstepSiblingStarving(int ch)
+        {
+            for (int i = 0; i < _drainRoundChannels.Count; i++)
+            {
+                int c = _drainRoundChannels[i];
+                if (c == ch || !_drainRoundLockstep[c]) continue;
+                var src = _sources[c] as IBufferedSampleSource;
+                if (src == null || src.BufferedCount < _drainRoundSliceLen)
+                {
+                    return true;   // a lockstep sibling has nothing to give — the stall case
+                }
+            }
+            return false;
         }
 
         private double MathPairLagMs()
@@ -9418,6 +9455,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnAutoSet(object sender, RoutedEventArgs e)
         {
             bool any = false;
+            bool scaleFallback = false;
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
@@ -9453,31 +9491,48 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (scanned < 2) continue;
 
-                double want = Math.Max((max - min) / 6.0, 1e-9);
-                int best = VdivValues.Length - 1;
-                for (int i = 0; i < VdivValues.Length; i++)
+                // R282w (his order: «اوتو ست فقط فعلا کنار هم قرارشون بده
+                // ... نمیخوام اسکیل تغییر کنه»): Auto-set is POSITION-FIRST.
+                // The V/div is touched ONLY when the positions alone cannot
+                // recover the trace (a span wider than 8 divisions at the
+                // current scale, or a midline beyond the ±5 div slider) —
+                // the R56 accessibility fallback, kept honest. In the normal
+                // case the scale is HIS, and Auto-set only re-centres the
+                // midline at the CURRENT V/div (the R268 divisions law).
+                int cur = (int)_vdiv[ch].Value;
+                if (cur < 0 || cur >= VdivValues.Length) cur = VdivValues.Length - 1;
+                double spanDiv = (max - min) / VdivValues[cur];
+                double midDiv = 0.5 * (max + min) / VdivValues[cur];
+                bool scaleMustChange = spanDiv > 8.0 || Math.Abs(midDiv) > 5.0;
+                if (scaleMustChange)
                 {
-                    if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
+                    scaleFallback = true;
+                    double want = Math.Max((max - min) / 6.0, 1e-9);
+                    int best = VdivValues.Length - 1;
+                    for (int i = 0; i < VdivValues.Length; i++)
+                    {
+                        if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
+                    }
+                    _vdiv[ch].Value = best;
+                    cur = best;
+                    midDiv = 0.5 * (max + min) / VdivValues[cur];
                 }
-                _vdiv[ch].Value = best;
-                // R268: the position slider speaks divisions now — the
-                // centre-in-graticule volts convert at the JUST-SET V/div
-                // (the slider clamps to ±5 div; a signal taller than the
-                // graticule centres as far as it can, the honest DSO law).
-                _position[ch].Value = Math.Max(-5.0, Math.Min(5.0, 0.5 * (max + min) / VdivValues[best]));
+                _position[ch].Value = Math.Max(-5.0, Math.Min(5.0, midDiv));
                 any = true;
             }
 
-            if (any && !_triggerMode && _running)
-            {
-                // Rolling: the FIFO holds OLD-scaled points — restart the
-                // trace so everything draws with the new scaling (the raw
-                // buffers are untouched; only the view resets).
-                ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity, RenderFifoCapacity());   // R66 scrollback (mirror) + R251f: the render series rides the law cap
-            }
+            // R282w: the stream restart is GONE. It existed for a V/div
+            // change (the FIFO held old-scaled points); with the
+            // position-first law the slider's own handler re-anchors each
+            // rolling line (ReanchorStream — the R267 law), and the rare
+            // scale fallback restarts through the V/div slider's own
+            // handler. Auto-set no longer buys its tidiness with a view
+            // reset — his «اتو ست زدم دوباره چنل یک افتاد عقب» linked the
+            // restart to the very offset it was curing.
             ConfigHint.Text = any
-                ? "Auto-set: V/div + position fitted to the live values"
-                  + (!_triggerMode && _running ? " (rolling trace restarted)" : "")
+                ? "Auto-set: positions re-centred at the current V/div (the scale is untouched)"
+                  + (scaleFallback ? " — one channel's span forced a V/div change (positions alone could not fit it)"
+                  : "")
                 : "Auto-set: no channel data yet — Run first.";
         }
 

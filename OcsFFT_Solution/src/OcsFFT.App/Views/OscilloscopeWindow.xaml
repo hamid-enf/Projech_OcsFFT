@@ -1160,7 +1160,11 @@
                     </ComboBox>
                     <Button Content="Analyze" MinWidth="80" Margin="8,0,0,0" Click="OnDeepMeasure" />
                 </StackPanel>
-                <ListView x:Name="DeepMeasureList" MaxHeight="140" Margin="0,6,0,0"
+                <!-- R282w (his order: «پیش فرضش میخوام بیشتر بشه مثلا 12 تا
+                     20 تا ردیف نشون بده مینیمومش اونقدر باشه»): the old
+                     140 px cap showed ~6 rows; the table now stands 12 rows
+                     tall and scrolls from 20. -->
+                <ListView x:Name="DeepMeasureList" MinHeight="280" MaxHeight="470" Margin="0,6,0,0"
                           FontFamily="Consolas" FontSize="11"
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListView.View>

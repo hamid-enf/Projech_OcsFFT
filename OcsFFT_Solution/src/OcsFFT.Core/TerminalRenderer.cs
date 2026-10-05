@@ -71,10 +71,6 @@ namespace Enf.OcsFFT.Core
         }
 
         /// <summary>True when the renderer sits at column 0 of a fresh line.</summary>
-        public bool AtLineStart
-        {
-            get { return _atLineStart; }
-        }
 
         public void Reset()
         {

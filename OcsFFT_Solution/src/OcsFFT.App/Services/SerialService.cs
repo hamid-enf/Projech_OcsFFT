@@ -175,11 +175,6 @@ namespace Enf.OcsFFT.App.Services
             get { return _buffer.DroppedBytes; }
         }
 
-        public int PendingRx
-        {
-            get { return _rx.Pending; }
-        }
-
         // ------------------------------------------------------------------
         // Connection lifecycle
         // ------------------------------------------------------------------

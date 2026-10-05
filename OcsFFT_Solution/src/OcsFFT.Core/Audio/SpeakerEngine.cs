@@ -161,7 +161,6 @@ namespace Enf.OcsFFT.Core.Audio
         public long Overruns { get { lock (_gate) { return _overruns; } } }
 
         /// <summary>The source stream's sample rate.</summary>
-        public double SourceRateHz { get { return _sourceRate; } }
 
         /// <summary>The live level multiplier (0..4). UI-thread property:
         /// applied at WRITE time, so a mid-stream change lands on the

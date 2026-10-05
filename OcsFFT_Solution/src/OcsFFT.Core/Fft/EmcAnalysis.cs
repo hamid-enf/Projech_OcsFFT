@@ -110,7 +110,6 @@ namespace Enf.OcsFFT.Core.Fft
         public double DischargeMs { get { return _dischargeMs; } }
 
         /// <summary>The average time constant in ms.</summary>
-        public double AvgMs { get { return _avgMs; } }
 
         /// <summary>Number of analyses folded into the current state.</summary>
         public int Frames { get; private set; }

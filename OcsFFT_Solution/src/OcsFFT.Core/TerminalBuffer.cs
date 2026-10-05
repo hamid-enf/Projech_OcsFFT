@@ -87,11 +87,6 @@ namespace Enf.OcsFFT.Core
             get { lock (_lock) { return _droppedBytes; } }
         }
 
-        public bool Modified
-        {
-            get { lock (_lock) { return _modified; } }
-        }
-
 
         /// <summary>Append a byte-carrying chunk (RX or TX). Returns the chunk.</summary>
         public TerminalChunk Append(Direction direction, byte[] data, int count)

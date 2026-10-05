@@ -76,10 +76,6 @@ namespace Enf.OcsFFT.Core.Fft
 
         /// <summary>R241: the newest frame's PHASE (rad; null when
         /// computePhase is off) — FFTA's STFT_GetSpectrum phase half.</summary>
-        public double[] LastPhase
-        {
-            get { return _computePhase ? _lastPhase : null; }
-        }
         /// <summary>Total samples consumed since construction/Reset.</summary>
         public long SamplesConsumed { get; private set; }
 

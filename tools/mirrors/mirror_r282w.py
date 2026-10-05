@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""mirror_r282w — THE THIRD CENSUS PASS (his order: repeat again, «با دقت
+بیشتر», until fully white) — the four classes neither earlier gate sees:
+
+  E  unused ENUM MEMBERS — a member whose identifier appears nowhere
+     outside its own enum block (corpus = product source + tests, XAML
+     counted, raw strings counted).
+  P  never-named PROPERTIES — a public/internal property whose name
+     appears nowhere else in the corpus (bindings live in XAML text and
+     are counted; a getter-only name match counts as alive).
+  X  ORPHAN XAML — a page/window whose x:Class type nobody constructs,
+     shows, or merges (the class name appears in no other file).
+  F  private write-only fields, REPO-WIDE — round one's F class proved
+     on four domains; now the whole compiled corpus.
+
+Plus the round's own four product laws (the frequency port, the
+stall-only ledger, position-first Auto-set, the 12..20-row table).
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SRC = os.path.join(ROOT, "OcsFFT_Solution", "src")
+TESTS = os.path.join(ROOT, "OcsFFT_Solution", "tests")
+
+CHECKS = []
+WHITELIST = {}     # (kind, name) -> reason
+
+
+def check(name, ok, detail=""):
+    CHECKS.append((bool(ok), name, detail))
+
+
+def strip_cs(text):
+    out = []
+    i, n = 0, len(text)
+    state = "code"
+    while i < n:
+        c = text[i]
+        if state == "code":
+            if c == "/" and i + 1 < n and text[i + 1] == "/":
+                state = "lc"; out.append("  "); i += 2; continue
+            if c == "/" and i + 1 < n and text[i + 1] == "*":
+                state = "bc"; out.append("  "); i += 2; continue
+            if c == "@" and i + 1 < n and text[i + 1] == '"':
+                state = "v"; out.append("  "); i += 2; continue
+            if c == "$" and i + 1 < n and text[i + 1] == '"':
+                state = "i"; out.append("  "); i += 2; continue
+            if c == '"':
+                state = "s"; out.append(" "); i += 1; continue
+            if c == "'":
+                state = "c"; out.append(" "); i += 1; continue
+            out.append(c); i += 1
+        elif state in ("s", "v"):
+            if c == "\\":
+                out.append("  "); i += 2; continue
+            if c == '"':
+                state = "code"; out.append(" "); i += 1; continue
+            out.append("\n" if c == "\n" else " "); i += 1
+        elif state == "i":
+            if c == "\\":
+                out.append("  "); i += 2; continue
+            if c == '"':
+                state = "code"; out.append(" "); i += 1; continue
+            if c == "{":
+                state = "code"; out.append("("); i += 1; continue
+            out.append(" "); i += 1
+        elif state == "c":
+            if c == "\\":
+                out.append("  "); i += 2; continue
+            if c == "'":
+                state = "code"; out.append(" "); i += 1; continue
+            out.append(" "); i += 1
+        elif state == "lc":
+            if c == "\n":
+                state = "code"; out.append("\n")
+            else:
+                out.append(" ")
+            i += 1
+        elif state == "bc":
+            if c == "*" and i + 1 < n and text[i + 1] == "/":
+                state = "code"; out.append("  "); i += 2; continue
+            out.append("\n" if c == "\n" else " "); i += 1
+    return "".join(out)
+
+
+CS_RAW, CS_STRIPPED, XAML_RAW = {}, {}, {}
+for base in (SRC, TESTS):
+    for _d, _f, files in os.walk(base):
+        for fn in files:
+            full = os.path.join(_d, fn)
+            if fn.endswith(".cs"):
+                b = open(full, "rb").read()
+                if b.startswith(b"\xef\xbb\xbf"):
+                    b = b[3:]
+                t = b.decode("utf-8", errors="replace")
+                CS_RAW[full] = t
+                CS_STRIPPED[full] = strip_cs(t)
+            elif fn.endswith(".xaml"):
+                b = open(full, "rb").read()
+                if b.startswith(b"\xef\xbb\xbf"):
+                    b = b[3:]
+                XAML_RAW[full] = b.decode("utf-8", errors="replace")
+
+ALL_CS = "\n".join(CS_STRIPPED.values())
+ALL_CS_RAW = "\n".join(CS_RAW.values())
+ALL_XAML = "\n".join(XAML_RAW.values())
+
+
+def occ(name, text):
+    return len(re.findall(r"\b%s\b" % re.escape(name), text))
+
+
+def census_enums():
+    findings = []
+    enum_re = re.compile(r"\benum\s+(\w+)\s*(?::[^{]+)?\{", re.S)
+    for p, text in CS_STRIPPED.items():
+        for m in enum_re.finditer(text):
+            depth = 1
+            i = m.end()
+            while i < len(text) and depth > 0:
+                if text[i] == "{":
+                    depth += 1
+                elif text[i] == "}":
+                    depth -= 1
+                i += 1
+            body = text[m.end():i - 1]
+            for line in body.split(","):
+                token = line.strip().split("\n")[-1].strip()
+                mm = re.match(r"([A-Za-z_]\w*)\s*(?:=|$)", token)
+                if not mm:
+                    continue
+                member = mm.group(1)
+                if member in ("None", "value__"):
+                    continue          # idiomatic / compiler-owned
+                # occurrences outside this enum's span, corpus-wide
+                before = text[:m.start()]
+                after = text[i:]
+                outside = occ(member, before) + occ(member, after)
+                others = sum(occ(member, t) for q, t in CS_STRIPPED.items() if q != p)
+                xaml = occ(member, ALL_XAML)
+                raw = len(re.findall(r'["\'(<]\s*%s\b' % re.escape(member), ALL_CS_RAW))
+                if outside == 0 and others == 0 and xaml == 0 and raw == 0:
+                    findings.append((os.path.relpath(p, ROOT), m.group(1), member))
+    return findings
+
+
+PROP_RE = re.compile(
+    r"^[ \t]*(?:(?:public|internal)\s+)+(?:static\s+|sealed\s+|new\s+|override\s+)*"
+    r"(?:[\w<>\[\],\.\?]+\s+)(\w+)\s*\{\s*get", re.M)
+
+
+def census_properties():
+    findings = []
+    for p, text in CS_STRIPPED.items():
+        for m in PROP_RE.finditer(text):
+            name = m.group(1)
+            if name in ("Count", "Length", "Name", "Value", "Item", "IsEnabled"):
+                continue          # framework/interface-implied shapes
+            outside = occ(name, text[:m.start()]) + occ(name, text[m.end():])
+            others = sum(occ(name, t) for q, t in CS_STRIPPED.items() if q != p)
+            xaml = occ(name, ALL_XAML)
+            raw = len(re.findall(r'["\'{(<]\s*%s\b' % re.escape(name), ALL_CS_RAW))
+            if outside == 0 and others == 0 and xaml == 0 and raw == 0:
+                findings.append((os.path.relpath(p, ROOT), name))
+    return findings
+
+
+def census_orphan_xaml():
+    findings = []
+    for p, x in XAML_RAW.items():
+        m = re.search(r'x:Class="([\w\.]+)"', x)
+        if not m:
+            continue          # merged dictionaries live by pack URI, not class
+        cls = m.group(1).split(".")[-1]
+        stem = p[:-5]          # strip .xaml
+        refs = 0
+        for q, t in CS_STRIPPED.items():
+            if q == stem + ".cs" or q == stem + ".xaml.cs":
+                continue
+            refs += occ(cls, t)
+        for q, t in XAML_RAW.items():
+            if q == p:
+                continue
+            refs += occ(cls, t)
+        raw = len(re.findall(r'["\'<]\s*%s\b' % re.escape(cls), ALL_CS_RAW))
+        if refs == 0 and raw == 0:
+            findings.append((os.path.relpath(p, ROOT), cls))
+    return findings
+
+
+FIELD_RE = re.compile(
+    r"^[ \t]*((?:(?:private|internal|protected)\s+)+(?:static\s+|readonly\s+|volatile\s+|const\s+)*)"
+    r"([\w<>\[\],\.\?]+)\s+(_\w+)\s*(?:=[^=]|\[|;)", re.M)
+
+
+def write_only(field, text):
+    for m in re.finditer(r"\b%s\b" % re.escape(field), text):
+        tail = text[m.end():m.end() + 3].lstrip()
+        if tail.startswith("=="):
+            return False
+        # R282w (the _seq lesson): ++/-- used AS AN EXPRESSION reads the
+        # old value (byte seq = _seq++ is alive) — only a bare statement
+        # _seq++; is a pure write. Count ++/-- as READS: conservative,
+        # false-negative safe, the eye-audit decides the rest.
+        if (tail.startswith("=") and not tail.startswith("==")) \
+                or re.match(r"^(\+=|-=|\*=|/=|%=|\?\?=|\|\|=|&=)", tail):
+            continue
+        if text[max(0, m.start() - 4):m.start()].endswith("out "):
+            continue
+        return False
+    return True
+
+
+def census_private_fields():
+    findings = []
+    for p, text in CS_STRIPPED.items():
+        for m in FIELD_RE.finditer(text):
+            name = m.group(3)
+            if "[]" in m.group(2):
+                continue          # array elements are armed per-index
+            total = occ(name, text)
+            if total <= 1:
+                findings.append((os.path.relpath(p, ROOT), name,
+                                 "declared and never touched again"))
+                continue
+            if write_only(name, text):
+                findings.append((os.path.relpath(p, ROOT), name,
+                                 "only ever WRITTEN — the value is never read"))
+    return findings
+
+
+def main():
+    dump = "--dump" in sys.argv
+    E = census_enums()
+    P = census_properties()
+    X = census_orphan_xaml()
+    F = census_private_fields()
+
+    if dump:
+        print("UNUSED enum members: %d" % len(E))
+        for rel, en, member in E:
+            print("  E %-56s %s.%s" % (rel, en, member))
+        print("NEVER-NAMED properties: %d" % len(P))
+        for rel, name in P:
+            print("  P %-56s %s" % (rel, name))
+        print("ORPHAN xaml: %d" % len(X))
+        for rel, cls in X:
+            print("  X %-56s %s" % (rel, cls))
+        print("PRIVATE write-only fields: %d" % len(F))
+        for rel, name, why in F:
+            print("  F %-56s %-28s %s" % (rel, name, why))
+        return
+
+    check("the engine ran over the whole compiled corpus "
+          "(the two orphan controls deleted this round: 286 cs + 53 xaml)",
+          len(CS_STRIPPED) >= 286 and len(XAML_RAW) >= 53)
+
+    def unresolved(items, kind, label):
+        for item in items:
+            name = item[1] if kind != "E" else (item[1] + "." + item[2])
+            key = (kind, name)
+            if key in WHITELIST:
+                continue
+            check("%s %s (%s) — %s" % (kind, name, item[0], label),
+                  False, "remove it or whitelist it with a reason")
+
+    unresolved(E, "E", "an enum member nothing names")
+    unresolved(P, "P", "a property nothing names")
+    unresolved(X, "X", "a XAML page nothing can show")
+    unresolved(F, "F", "a private field whose value is never read")
+
+    # ---- the round's four product laws ----
+    rm = CS_STRIPPED[os.path.join(SRC, "OcsFFT.Core", "Signals",
+                                  "RunningMeasurements.cs")]
+    scope = CS_STRIPPED[os.path.join(SRC, "OcsFFT.App", "Views",
+                                     "OscilloscopeWindow.xaml.cs")]
+    xaml = XAML_RAW[os.path.join(SRC, "OcsFFT.App", "Views",
+                                 "OscilloscopeWindow.xaml")]
+    check("B1: the live frequency rides the ANALYSIS TABLE'S edge law "
+          "(the mid-level edge, zero hysteresis — his f/2 bench: the "
+          "Schmitt band skipped composite mid-dips and locked every 2nd "
+          "crossing)",
+          "if (!_aboveMid && sample >= mid)" in rm
+          and "else if (_aboveMid && sample < mid)" in rm
+          and "_maxReversal" not in rm and "_aboveBand" not in rm)
+    check("B2: the lockstep ledger clamps only a REAL stall (a starving "
+          "sibling's empty ring) — never a standing one-slice offset (his "
+          "+16 ms bench, cured by turning the sibling off)",
+          "LockstepSiblingStarving(fairCh)" in scope
+          and "LockstepSiblingStarving(roundCh)" in scope
+          and "private bool LockstepSiblingStarving(int ch)" in scope)
+    scope_raw = CS_RAW[os.path.join(SRC, "OcsFFT.App", "Views",
+                                     "OscilloscopeWindow.xaml.cs")]
+    check("B3: Auto-set is POSITION-FIRST (the scale untouched unless "
+          "positions alone cannot fit the trace; no stream restart)",
+          "bool scaleMustChange = spanDiv > 8.0 || Math.Abs(midDiv) > 5.0;" in scope
+          and "scaleFallback = true" in scope
+          and "positions re-centred at the current V/div" in scope_raw
+          and "rolling trace restarted" not in scope_raw
+          and "Auto-set no longer buys its tidiness" in scope_raw)
+    check("B4: the DeepMeasure table shows 12 rows and scrolls from 20 "
+          "(was a 140 px ~6-row cap)",
+          'MinHeight="280" MaxHeight="470"' in xaml)
+
+    failed = sum(1 for ok, _, _ in CHECKS if not ok)
+    print()
+    for ok, name, detail in CHECKS:
+        print("%s  %s" % ("PASS" if ok else "FAIL", name))
+        if detail:
+            print("      %s" % detail)
+    print()
+    print("=" * 64)
+    print("RESULT: %d/%d%s" % (len(CHECKS) - failed, len(CHECKS),
+                               ("  (FAILURES)" if failed else "")))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

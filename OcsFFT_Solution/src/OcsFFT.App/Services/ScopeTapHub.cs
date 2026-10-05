@@ -56,17 +56,6 @@ namespace Enf.OcsFFT.App.Services
         }
 
         /// <summary>The oldest sample position still retained (the wrap frontier).</summary>
-        public long Oldest
-        {
-            get
-            {
-                lock (_gate)
-                {
-                    long held = _written < RingCapacity ? _written : RingCapacity;
-                    return _written - held;
-                }
-            }
-        }
 
         internal void Clear()
         {

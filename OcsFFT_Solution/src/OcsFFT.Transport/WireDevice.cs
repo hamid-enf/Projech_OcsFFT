@@ -53,7 +53,6 @@ namespace Enf.OcsFFT.Transport
 
         // ---- honesty accounting (read after Stop; lock-free reads of ints
         //      are fine — they are only mutated by the pump, read after join) ----
-        public int WireFramesDecoded { get { return _decoder.FramesDecoded; } }
         public int CorruptFrames { get { return _decoder.CorruptFrames; } }
         public long DroppedBytes { get { return _decoder.DroppedBytes; } }
         public int GapCount { get; private set; }

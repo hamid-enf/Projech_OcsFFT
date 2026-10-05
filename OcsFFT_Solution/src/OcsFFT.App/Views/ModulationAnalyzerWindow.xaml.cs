@@ -28,7 +28,6 @@ namespace Enf.OcsFFT.App.Views
         private int[] _labels;              // the labels of the LAST compute
         private ModulationResult _result;
         private int _order = 4;
-        private double _snrDb = 20.0;
 
         // the deterministic demo channel (the house LCG + Marsaglia
         // polar, both seeded — every Compute is bit-identical)
@@ -115,7 +114,6 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _order = order;
-            _snrDb = snr;
 
             double[] ptsI = ModulationMath.IdealI(order);
             double[] ptsQ = ModulationMath.IdealQ(order);

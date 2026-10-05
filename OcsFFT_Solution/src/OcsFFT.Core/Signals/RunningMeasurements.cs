@@ -142,12 +142,7 @@ namespace Enf.OcsFFT.Core.Signals
         private double _max;
         private double _sum;
         private double _sumSquares;
-        private bool _aboveBand;          // the Schmitt state (R248-3)
-        private double _previous;         // the reversal tracker's window
-        private double _previous2;
-        private bool _hasPrevious;
-        private bool _hasTwoPrevious;
-        private double _maxReversal;      // the largest up-down wobble — chatter, never an edge
+        private bool _aboveMid;           // R282w: the mid-edge state (was the Schmitt's band state)
         private readonly long[] _crossings = new long[CrossingRing];
         private int _crossingCount;       // crossings held in the ring (<= 64)
         private int _crossingHead;        // next write position
@@ -382,12 +377,7 @@ namespace Enf.OcsFFT.Core.Signals
             _max = 0;
             _sum = 0;
             _sumSquares = 0;
-            _aboveBand = false;
-            _previous = 0;
-            _previous2 = 0;
-            _hasPrevious = false;
-            _hasTwoPrevious = false;
-            _maxReversal = 0;
+            _aboveMid = false;
             _crossingCount = 0;
             _crossingHead = 0;
             _downCount = 0;
@@ -557,18 +547,16 @@ namespace Enf.OcsFFT.Core.Signals
             if (refVpp <= 0)
             {
                 // the reference is flat but the window is alive — a signal
-                // arrived after a DC era (the Schmitt never ran: it needs
+                // arrived after a DC era (the edge law never ran: it needs
                 // _refMax > _refMin)
                 RebuildEdgeReference(rmin, rmax);
                 return;
             }
 
-            // the AddSample band law, verbatim — the question is whether the
-            // window's signal can still drive BOTH Schmitt transitions
+            // R282w: the drives question follows the mid-edge law — can the
+            // window's own extremes still straddle the reference mid?
             double mid = 0.5 * (_refMin + _refMax);
-            double band = 0.05 * refVpp;
-            if (2.0 * _maxReversal > band) band = 2.0 * _maxReversal;
-            bool drives = rmax >= mid + band && rmin <= mid - band;
+            bool drives = rmax >= mid && rmin <= mid;
             bool paceStale = false;
             if (_crossingCount >= 2)
             {
@@ -593,8 +581,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             _refMin = rmin;
             _refMax = rmax;
-            _maxReversal = 0;   // the old signal's chatter floor must not gate the new one's band
-            _aboveBand = false;
+            _aboveMid = false;
             _crossingCount = 0;
             _crossingHead = 0;
             _downCount = 0;
@@ -761,46 +748,36 @@ namespace Enf.OcsFFT.Core.Signals
             // any decision below).
             double mid = 0.5 * (_refMin + _refMax);
 
-            // R248-3: the reversal tracker — the smaller of the in-step and
-            // the out-step around the previous sample. A noise wobble is
-            // two sizeable steps back to back; a square edge is one big
-            // step between quiet ones. The running max of the reversal is
-            // the chatter amplitude, edge-immune.
-            if (_hasPrevious)
-            {
-                if (_hasTwoPrevious)
-                {
-                    double stepIn = Math.Abs(sample - _previous);
-                    double stepOut = Math.Abs(_previous - _previous2);
-                    double reversal = stepIn < stepOut ? stepIn : stepOut;
-                    if (reversal > _maxReversal) _maxReversal = reversal;
-                }
-                _previous2 = _previous;
-                _hasTwoPrevious = true;
-            }
-            _previous = sample;
-            _hasPrevious = true;
-
-            // R248-3: the Schmitt law. The band is 5% of the running Vpp
-            // with the chatter floor 2 x the largest reversal — no wobble
-            // can bridge the hysteresis gap, so a counted crossing is a
-            // real excursion. Flat streams (no Vpp) never cross.
+            // R282w (his half-frequency bench: «چرا فرکانس چنل یک اسکوپ
+            // دقیقا نصف FFT نشونش میده ... وقتی توی میجرمنت آنالیز بزنم
+            // اونجا فرکانس خیلی دقیق در میاد از همون روش هم اونجا استفاده
+            // کن»): the crossing law is now the ANALYSIS TABLE'S OWN —
+            // DeepMeasure's EdgeTrigger rule, the mid-level edge with ZERO
+            // hysteresis: armed below mid, stamped at mid. The Schmitt band
+            // (5% Vpp + the chatter floor) skipped the shallow mid-dips of
+            // a composite waveform and locked the ring onto every SECOND
+            // true crossing — the reading sat at exactly f/2 (his 3529
+            // composite read 1754 on the scope while the FFT read the true
+            // tone). The median-of-intervals law already outvotes isolated
+            // noise crossings (the R248 metrology note), so the table's
+            // rule ports here whole: every mid up-crossing stamps, the
+            // median decides. The reversal tracker and the band are gone
+            // with the law that read them (the census would flag them
+            // otherwise — dead with their consumer, not left behind).
             if (_refMax > _refMin)
             {
-                double band = 0.05 * (_refMax - _refMin);
-                if (2.0 * _maxReversal > band) band = 2.0 * _maxReversal;
-                if (!_aboveBand && sample >= mid + band)
+                if (!_aboveMid && sample >= mid)
                 {
-                    _aboveBand = true;
+                    _aboveMid = true;
                     _samplesSinceUp = 0;   // R275: a fresh edge — the stale clock restarts
                     _crossings[_crossingHead] = _absIndex;   // the ABSOLUTE stream index (R256)
                     _crossingWindow[_crossingHead] = _windowSerial;   // R260: the window stamp
                     _crossingHead = (_crossingHead + 1) % CrossingRing;
                     if (_crossingCount < CrossingRing) _crossingCount++;
                 }
-                else if (_aboveBand && sample < mid - band)
+                else if (_aboveMid && sample < mid)
                 {
-                    _aboveBand = false;
+                    _aboveMid = false;
                     _downCrossings[_downHead] = _absIndex;   // R254-a: the duty law's other half
                     _downWindow[_downHead] = _windowSerial;   // R260: the window stamp
                     _downHead = (_downHead + 1) % CrossingRing;

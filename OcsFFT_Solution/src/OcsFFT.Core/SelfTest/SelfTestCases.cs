@@ -3113,6 +3113,28 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(sineStats.Duty - 0.5) <= 0.02, "sine duty = 0.5", sineStats.Duty.ToString(CultureInfo.InvariantCulture));
 
             // --------------------------------------------------------------
+            // R282w: the analysis-table edge law ported to the LIVE counter
+            // (his f/2 bench: the scope read exactly half the FFT's tone on
+            // a composite — the Schmitt band skipped the shallow mid-dips
+            // and locked the ring onto every SECOND crossing). The ported
+            // law is DeepMeasure's own: every mid up-crossing stamps, the
+            // median decides. The golden: sin(1000t)+0.2\u00b7sin(2000t)
+            // factorises as sin(a)\u00b7(1+0.4\u00b7cos a) and the bracket never
+            // vanishes, so the mid crossings sit EXACTLY at the dominant
+            // tone's own instants — the reading is the true 1 kHz, never
+            // half, never the beat.
+            // --------------------------------------------------------------
+            {
+                var comp = new SignalGenerator(100000,
+                    new[] { new Tone(1000, 1.0, 0), new Tone(2000, 0.2, 0) }, 0, 0, 1);
+                var compStats = new RunningMeasurements();
+                compStats.Add(comp.Generate(100000));
+                SelfTest.Check(Math.Abs(compStats.FrequencyHz(100000) - 1000.0) <= 2.0,
+                    "composite frequency = 1 kHz (the mid-edge law: the dominant tone, never half)",
+                    compStats.FrequencyHz(100000).ToString(CultureInfo.InvariantCulture));
+            }
+
+            // --------------------------------------------------------------
             // RunningMeasurements — square wave duty/frequency (PwmGenerator).
             // --------------------------------------------------------------
             var square = new PwmGenerator(100000, 1000, 0.25);

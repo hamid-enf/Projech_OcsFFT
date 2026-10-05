@@ -337,8 +337,9 @@ def main():
         return
 
     check("the engine ran over the whole compiled corpus "
-          "(the product source AND the test project)",
-          len(STRIPPED) >= 288 and len(XRAW) == 55)
+          "(the product source AND the test project; R282w deleted the two "
+          "orphan controls: 286 cs + 53 xaml)",
+          len(STRIPPED) >= 286 and len(XRAW) >= 53)
     for rel, name, line in t:
         key = ("T", name)
         if key in WHITELIST:

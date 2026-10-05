@@ -727,10 +727,6 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         /// <summary>True while in stream mode.</summary>
-        public bool IsStreaming
-        {
-            get { return _streaming; }
-        }
 
         /// <summary>Detach one line's data (that line goes blank; the others keep theirs).</summary>
         public void ClearLine(int line)

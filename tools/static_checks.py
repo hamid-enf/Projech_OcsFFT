@@ -6599,7 +6599,9 @@ def check_r241_fft_full_parity():
                   "public double[][] Phase;"):
         if token not in stft:
             problems.append("StftAnalyzer must carry '" + token + "'")
-    for token in ("bool computePhase, double[] customWindow)", "public double[] LastPhase"):
+    # R282w: LastPhase retired by the third census (a property nothing
+    # names — mirror_r282w gates the class now)
+    for token in ("bool computePhase, double[] customWindow)",):
         if token not in streamer:
             problems.append("StftStreamer must carry '" + token + "'")
 
@@ -6780,7 +6782,9 @@ def check_r282_transfer_family():
          "still closing the board",
          "_cursorUserPlaced",
          "double limit = userPlaced ? span : 0.9 * basis;",
-         "> _drainRoundSliceLen) continue;",
+         # R282w: the stall-only ledger — the clamp follows a starving-sibling check
+         "> _drainRoundSliceLen",
+         "&& LockstepSiblingStarving(roundCh)) continue;",
          "? (ushort)1 : SelectedTransferK();",
          "_censusDgramBase",
          "FormatRate((rxBytes - _censusByteBase) / seconds)"],
@@ -8641,6 +8645,35 @@ def check_r282v_second_census_pass():
     return problems
 
 
+def check_r282w_third_census_and_bench_laws():
+    """R282w (his repeat order + the bench family): (1) THE THIRD CENSUS
+    PASS with the four classes neither gate saw - unused ENUM MEMBERS,
+    never-named PROPERTIES, ORPHAN XAML pages, and private write-only
+    fields REPO-WIDE. The pass removed fourteen never-named properties,
+    the two orphan controls (KnobControl, OptionsDrawer - deleted), one
+    dead store, and certified the enum members WHITE; the engine learned
+    the _seq lesson (++/-- read as expressions). (2) HIS BENCH LAWS: the
+    live frequency counter now rides the ANALYSIS TABLE'S OWN edge law
+    (the mid-level edge, zero hysteresis - the Schmitt band skipped a
+    composite's shallow mid-dips and read exactly f/2); the lockstep
+    ledger clamps only a REAL stall (a starving sibling's empty ring) -
+    never the standing one-slice offset that stood CH1 16 ms behind
+    until stop/run; Auto-set is POSITION-FIRST (the scale untouched
+    unless positions alone cannot fit the trace, no stream restart);
+    the DeepMeasure table shows 12 rows and scrolls from 20."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282w.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282w.py is missing (the third census gate)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r282w (the third census + the bench laws) "
+                            "must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -10436,7 +10469,9 @@ def check_r268_pair_single_round():
          "ScopeChart.ClearAll();",
          "ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);",
          "_lastWindowSpanSeconds = maxWindowLength / Math.Max(1e-9, _activeSampleRate);",
-         "0.5 * (max + min) / VdivValues[best]",
+         # R282w: the position-first law centres at the CURRENT V/div
+         # (VdivValues[cur]); [best] only in the scale-fallback branch
+         "double midDiv = 0.5 * (max + min) / VdivValues[cur];",
          'config["ch1.ypos"]',
          'config["math.xpos"]',
          'config["math.pos"] = MathPositionOf();'],
@@ -11208,10 +11243,11 @@ def check_r276_wire_swap_round():
         "private void AdaptStaleReference()",
         "private void RebuildEdgeReference(double rmin, double rmax)",
         "private const long AdaptCadence = 1024;",
-        "bool drives = rmax >= mid + band && rmin <= mid - band;",
+        # R282w: the mid-edge port — the drives question is "straddles mid"
+        "bool drives = rmax >= mid && rmin <= mid;",
         "if (!drives || paceStale)",
         "if (rmax <= rmin) return;   // a flat window: silence belongs to the R275 guard, not to a rebuild",
-        "_maxReversal = 0;   // the old signal's chatter floor must not gate the new one's band",
+        # (the chatter floor line is gone with the Schmitt — R282w)
     ):
         if needle not in rm:
             problems.append("RunningMeasurements.cs lost '%s' (the R276 reference-adaptation law)" % needle)
@@ -11226,7 +11262,7 @@ def check_r276_wire_swap_round():
     # the rebuild must clear the rings (a signal that no longer exists) but NEVER the record window
     rb = rm[rm.find("private void RebuildEdgeReference"):]
     rb = rb[:rb.find("}")]
-    for must in ("_refMin = rmin;", "_crossingCount = 0;", "_downCount = 0;", "_aboveBand = false;"):
+    for must in ("_refMin = rmin;", "_crossingCount = 0;", "_downCount = 0;", "_aboveMid = false;"):
         if must not in rb:
             problems.append("RebuildEdgeReference lost '%s' (the new edge epoch's reset)" % must)
     if "_recWindow" in rb:
@@ -13248,6 +13284,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
     ("R282t the reaction round (the heal gate's own ordering bug fixed — the R282s contract now actually fires) + the loop-base law (his 2x composite discovery, named with numbers) + the codes' full-scale percentage", check_r282t_reaction_round),

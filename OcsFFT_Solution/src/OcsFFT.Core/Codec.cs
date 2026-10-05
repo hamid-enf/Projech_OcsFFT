@@ -320,9 +320,5 @@ namespace Enf.OcsFFT.Core
         /// Decode has been asked for; it exists so callers can note that a
         /// partial character may be pending (used by exports).
         /// </summary>
-        public int PendingBytes
-        {
-            get { return _pendingBytes; }
-        }
     }
 }

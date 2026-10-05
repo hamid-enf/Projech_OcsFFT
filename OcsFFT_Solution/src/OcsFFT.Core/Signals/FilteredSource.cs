@@ -59,7 +59,6 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>The configured cutoff in Hz.</summary>
-        public double CutoffHz { get { return _cutoffHz; } }
 
         /// <summary>True when the cutoff covers the full band (exact
         /// passthrough — no filtering).</summary>

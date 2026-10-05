@@ -202,11 +202,6 @@ namespace Enf.OcsFFT.Licensing
             get { lock (Gate) { return _devUnlockAll; } }
         }
 
-        public static bool IsInitialised
-        {
-            get { lock (Gate) { return _initialised; } }
-        }
-
         /// <summary>Current licence snapshot (never null after Initialize).</summary>
         public static LicenseInfo Current
         {

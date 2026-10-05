@@ -55,11 +55,6 @@ namespace Enf.OcsFFT.Core
             get { return _path; }
         }
 
-        public bool IsDirty
-        {
-            get { return _dirty; }
-        }
-
         public void MarkDirty()
         {
             _dirty = true;

@@ -70,11 +70,6 @@ namespace Enf.OcsFFT.App.Services
         /// <summary>Port name used in error messages.</summary>
         public string PortName { get; set; }
 
-        public RxAggregator Aggregator
-        {
-            get { return _aggregator; }
-        }
-
         public ITransport Transport
         {
             get { return _transport; }
