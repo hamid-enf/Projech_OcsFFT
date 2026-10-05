@@ -353,9 +353,14 @@ def law_e_pins():
           and "RARE GLITCH AT LEAST ONCE" in scopex)
     check("E10 the sinc knob says what it draws (plain language)",
           "the smooth CURVE DRAWN BETWEEN THE DOTS" in scopex)
-    check("E11 the video trigger is honest (real, needs composite video — his «الکیه برش داره» audit)",
-          "IT IS NOT A FAKE MODE" in scopex
-          and "cannot find TV sync in your waveform" in scopex)
+    # R282l evolution: his bench verdict ended it — the engine was real but
+    # needs composite video he never feeds it, and on his bench it only
+    # blocked runs («اجازه نمیده که برنامه ران بشه»). The family is GONE.
+    check("E11 the video trigger family is GONE (his R282l verdict — the combo item, the panel, the engine, the demo source)",
+          "VideoTrigPanel" not in scopex and '<ComboBoxItem Content="Video" />' not in scopex
+          and "VideoTrigger" not in scope and "VideoStdCombo" not in scope
+          and not os.path.exists(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals/VideoTrigger.cs"))
+          and not os.path.exists(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals/PalVideoSource.cs")))
 
     cases = src("OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs")
     check("E12 the console proof row is in (the swap, bit-identical, no-op)",

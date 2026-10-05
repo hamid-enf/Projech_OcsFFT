@@ -280,6 +280,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _segmented;
         private int _segmentCount = 8;
         private bool _singleShot;
+        private int _restartTicket;   // R282l: a queued teardown-waiting restart dies on any newer start
         private bool _singleRollingPending;   // R269: the one-window rolling single
         private int _decimFactor = 1;         // R270: the low-rate path's board-to-dial ratio
         private int _captureCount;
@@ -317,11 +318,6 @@ namespace Enf.OcsFFT.App.Views
         private double _cmbWindowSeconds = double.PositiveInfinity;
         private int _cmbEvents = 2;
         private double _holdoffSeconds;
-        // R182 (S7): the video trigger - PAL/NTSC line sync
-        private VideoStandard _videoStandard;
-        private VideoLineMode _videoMode;
-        private int _videoLine = 1;
-        private double _videoSlice = -0.18;
         private int _preSamples;
         private int _postSamples;
         private string _lastTriggerStatus = "";
@@ -664,7 +660,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     bool single = _singleShot;
                     Stop(null);
-                    StartTriggered(single);
+                    RestartAfterTeardown(single);   // R282l: the same zero-gap race as Single
                 }
             };
 
@@ -2276,15 +2272,64 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return;
             }
+            // R282l (his verdict — «وقتی دکمه سینگل رو میزنم در حالت تریگر
+            // اتفاقی نمیافته و هیچ دیتایی روی چارت و اوورویو نمیاد», STILL
+            // broken after the R282k display fix): the display race was
+            // real but it was the SMALLER half. The CAPTURE-side root:
+            // Single was the only zero-gap Stop→Start path in the app —
+            // Stop(null) kicks the device teardown OFF the UI thread (join
+            // the capture task, the wire STOP roundtrip — up to 2 x 500 ms
+            // on a busy wire, the 250 ms settle beat, the finals read,
+            // Close), and StartTriggered's TryBuildSources then waits only
+            // 1500 ms for it and FAST-FAILS ("The previous session is
+            // still closing the board — Run again in a moment", a dim
+            // ConfigHint line and nothing else: his «هیچ اتفاقی نمیافته»).
+            // A human Stop→Run works because seconds pass before Run; a
+            // Single press has ZERO seconds. The restart now waits for the
+            // board OFF the UI thread and starts the one-shot the moment
+            // the teardown completes (the hint says so while it waits).
             if (_running)
             {
                 Stop(null);
             }
-            StartTriggered(true);
+            RestartAfterTeardown(true);
+        }
+
+        /// <summary>R282l: start a triggered run WHEN THE BOARD IS FREE —
+        /// off the UI thread. A restart queued here dies if anything newer
+        /// starts (the ticket law: every StartRolling/StartTriggered bumps
+        /// _restartTicket, so a queued single never fires over a newer
+        /// run); the 10 s bound is wider than any healthy teardown, and a
+        /// pathologically stuck board still gets StartTriggered's own
+        /// honest one-session refusal at the end of it.</summary>
+        private void RestartAfterTeardown(bool single)
+        {
+            Task teardown = _deviceTeardown;
+            if (teardown == null || teardown.IsCompleted)
+            {
+                StartTriggered(single);
+                return;
+            }
+            int ticket = ++_restartTicket;
+            ConfigHint.Text = (single ? "Single" : "Re-arm")
+                + " — the previous session is still closing the board (one session at a time); "
+                + "the new run starts the moment it is free.";
+            Task.Run(delegate
+            {
+                try { teardown.Wait(10000); }
+                catch (Exception) { }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (ticket != _restartTicket) return;   // a newer start owns the scope
+                    if (_running) return;                    // someone started without us
+                    StartTriggered(single);
+                }));
+            });
         }
 
         private void StartRolling()
         {
+            _restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start
             string error;
             if (!TryBuildSources(out error, false))
             {
@@ -2544,17 +2589,6 @@ namespace Enf.OcsFFT.App.Views
             {
                 _holdoffSeconds = Parse(TrigHoldoffBox.Text, 0, ref error, "trigger holdoff");
             }
-            if (_trigType == 11)
-            {
-                // R182: the video trigger - PAL/NTSC line sync
-                _videoStandard = Math.Max(0, VideoStdCombo.SelectedIndex) == 1
-                    ? VideoStandard.NTSC : VideoStandard.PAL;
-                _videoMode = Math.Max(0, VideoModeCombo.SelectedIndex) == 1
-                    ? VideoLineMode.Line : VideoLineMode.AllLines;
-                _videoSlice = Parse(VideoSliceBox.Text, -0.18, ref error, "video slice level");
-                int maxLine = _videoStandard == VideoStandard.PAL ? 313 : 263;
-                _videoLine = ParseInt(VideoLineBox.Text, 1, 1, maxLine, ref error, "video line");
-            }
             if (error != null)
             {
                 return false;
@@ -2610,6 +2644,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartTriggered(bool single)
         {
+            _restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start
             string error;
             if (!TryBuildSources(out error, true))
             {
@@ -2797,8 +2832,8 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>R282a (the external audit's F-03 — the volt law, one
         /// resolver): EVERY volt level the trigger family reads from the
         /// boxes rides the SAME front-end inverse. The Window/Runt/Rise-Fall
-        /// bounds, the sequence A/B edge levels and the video slice used to
-        /// reach the comparators RAW while their boxes speak DISPLAYED
+        /// bounds and the sequence A/B edge levels used to reach the
+        /// comparators RAW (the video slice too, before its R282l removal) while their boxes speak DISPLAYED
         /// volts — with a 10X probe (or the R267 external divider) a Window
         /// level sat 2000x off the pin's scale and could never fire, and an
         /// offset could flip its sign. The comparators watch the raw wire
@@ -6058,13 +6093,6 @@ namespace Enf.OcsFFT.App.Views
             double holdoff = type == 0 || type == 2
                 ? 0
                 : Parse(TrigHoldoffBox.Text, 0, ref parseError, "trigger holdoff");
-            VideoStandard videoStd = Math.Max(0, VideoStdCombo.SelectedIndex) == 1
-                ? VideoStandard.NTSC : VideoStandard.PAL;
-            VideoLineMode videoMode = Math.Max(0, VideoModeCombo.SelectedIndex) == 1
-                ? VideoLineMode.Line : VideoLineMode.AllLines;
-            int videoMaxLine = videoStd == VideoStandard.PAL ? 313 : 263;
-            double videoSlice = Parse(VideoSliceBox.Text, -0.18, ref parseError, "video slice level");
-            int videoLine = ParseInt(VideoLineBox.Text, 1, 1, videoMaxLine, ref parseError, "video line");
             PulseCondition cond = PulseCondCombo.SelectedIndex == 1 ? PulseCondition.GreaterThan
                 : PulseCondCombo.SelectedIndex == 2 ? PulseCondition.InRange
                 : PulseCondCombo.SelectedIndex == 3 ? PulseCondition.OutOfRange
@@ -6132,9 +6160,6 @@ namespace Enf.OcsFFT.App.Views
                         int events = ParseInt(CmbEventsBox.Text, 2, 1, 1000000, ref parseError, "event count");
                         return new EventCountTrigger(arm, fire, events, fs, holdoff);
                     }
-                    case 11:
-                        return new VideoTrigger(videoStd, videoMode, videoLine,
-                            videoSlice, fs, holdoff);
                     default:
                         if (coupling == TriggerCoupling.DC)
                         {
@@ -9844,21 +9869,6 @@ namespace Enf.OcsFFT.App.Views
                 + " — the next capture fires on it (no restart needed).";
         }
 
-        /// <summary>R182b: the video On: mode drives the Line box —
-        /// All lines leaves it inert (grey), Line enables it. A dedicated
-        /// handler: OnAcquisitionConfigChanged never re-runs the trigger
-        /// panel's enable map, so the shipped wiring left the Line box
-        /// greyed forever (caught on ENF's machine — the round's one
-        /// honest UI bug).</summary>
-        private void OnVideoModeChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (VideoLineBox != null && VideoModeCombo != null)
-            {
-                VideoLineBox.IsEnabled = Math.Max(0, VideoModeCombo.SelectedIndex) == 1;
-            }
-            OnAcquisitionConfigChanged(sender, e);
-        }
-
         /// <summary>R180: the reject knob's unit label follows the coupling
         /// mode (V for noise reject, samples for HF reject, empty for
         /// DC/AC where the knob is inert).</summary>
@@ -9925,8 +9935,6 @@ namespace Enf.OcsFFT.App.Views
             ComboTrigPanel.Visibility = (type == 9 || type == 10) ? Visibility.Visible : Visibility.Collapsed;
             ComboWindowPanel.Visibility = type == 9 ? Visibility.Visible : Visibility.Collapsed;
             ComboEventsPanel.Visibility = type == 10 ? Visibility.Visible : Visibility.Collapsed;
-            VideoTrigPanel.Visibility = type == 11 ? Visibility.Visible : Visibility.Collapsed;
-            VideoLineBox.IsEnabled = Math.Max(0, VideoModeCombo.SelectedIndex) == 1;
             HoldoffTrigPanel.Visibility = (type != 0 && type != 2) ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -10106,11 +10114,6 @@ namespace Enf.OcsFFT.App.Views
                         EdgeRule(RawLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
                     return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
                 }
-                case 11:
-                    // the slice is volts on the SAME displayed scale (the
-                    // -0.18 V default sits inside the sync tip)
-                    return new VideoTrigger(_videoStandard, _videoMode, _videoLine,
-                        RawLevel(_videoSlice), sampleRateHz, _holdoffSeconds);
                 default:
                     return null;
             }

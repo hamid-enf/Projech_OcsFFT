@@ -363,7 +363,7 @@ def main():
           "private double RawLevel(double displayedVolts)" in win
           and "return RawLevel(_trigLevel);" in win)
     for tok in ("RawLevel(_trigLower)", "RawLevel(_trigUpper)",
-                "RawLevel(_cmbLevelA)", "RawLevel(_cmbLevelB)", "RawLevel(_videoSlice)"):
+                "RawLevel(_cmbLevelA)", "RawLevel(_cmbLevelB)"):
         check("A3b F-03 fixed: %s rides the front end" % tok, tok in win)
     # no unconverted level survives inside BuildAdvancedTrigger
     bat_start = win.find("private IStreamTrigger BuildAdvancedTrigger")
@@ -373,8 +373,7 @@ def main():
           "WindowTrigger(_trigLower" not in adv
           and "RuntRule(_trigLower" not in adv
           and "RiseFallTimeRule(_trigType == 7,\n                        _trigLower" not in adv
-          and "EdgeRule(_cmbLevelA" not in adv
-          and "_videoSlice, sampleRateHz" not in adv)
+          and "EdgeRule(_cmbLevelA" not in adv)
 
     # A4 — F-04 FALSE POSITIVE (verified, documented): the file path is
     #      ALREADY in one domain — the recorder appends AFTER the front end

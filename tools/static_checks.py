@@ -6999,15 +6999,14 @@ def check_r282a_audit_fixes():
         ["private double RawLevel(double displayedVolts)",
          "return RawLevel(_trigLevel);",
          "RawLevel(_trigLower)", "RawLevel(_trigUpper)",
-         "RawLevel(_cmbLevelA)", "RawLevel(_cmbLevelB)", "RawLevel(_videoSlice)"],
-        "F-03: the resolver + the five lost levels")
+         "RawLevel(_cmbLevelA)", "RawLevel(_cmbLevelB)"],
+        "F-03: the resolver + the lost levels (R282l: the video slice left with its family)")
     bat_start = win.find("private IStreamTrigger BuildAdvancedTrigger")
     bat_end = win.find("private void ConfigChanged()")
     if bat_start >= 0 and bat_end > bat_start:
         adv = win[bat_start:bat_end]
         for bad in ("WindowTrigger(_trigLower", "RuntRule(_trigLower",
-                    "EdgeRule(_cmbLevelA", "EdgeRule(_cmbLevelB",
-                    "_videoSlice, sampleRateHz"):
+                    "EdgeRule(_cmbLevelA", "EdgeRule(_cmbLevelB"):
             if bad in adv:
                 problems.append("F-03: an unconverted trigger level survives in "
                                 "BuildAdvancedTrigger ('%s')" % bad)
@@ -7793,9 +7792,21 @@ def check_r282k_six_item_round():
         if needle not in code:
             problems.append("the single's display path lost '%s'" % needle[:60])
 
-    # (4) the video honesty
-    if "IT IS NOT A FAKE MODE" not in xaml or "cannot find TV sync in your waveform" not in xaml:
-        problems.append("the video trigger lost its honest what-it-needs tooltip")
+    # (4) the video trigger is GONE (R282l: his bench verdict — «هیچ اکسال
+    # عمل خاصی نداره و اصلا اجازه نمیده که برنامه ران بشه»: the engine was
+    # real but needs composite video he never feeds it; on his bench it
+    # only ever blocked runs. The whole family left: the combo item, the
+    # panel, both builders, the Core engine + demo source, 14 console rows.)
+    for leftover in ("VideoTrigPanel", "VideoStdCombo", "VideoSliceBox",
+                     "VideoTrigger", "PalVideoSource", '<ComboBoxItem Content="Video" />'):
+        if leftover in xaml or leftover in code:
+            problems.append("the video trigger family left a leftover behind: '%s'" % leftover)
+    video_cs = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "VideoTrigger.cs")
+    if os.path.exists(video_cs):
+        problems.append("Core/Signals/VideoTrigger.cs still exists")
+    pal_cs = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "PalVideoSource.cs")
+    if os.path.exists(pal_cs):
+        problems.append("Core/Signals/PalVideoSource.cs still exists")
 
     # (5) the plain-language knobs
     for needle in ("WHAT TO USE WHEN", "for HUNTING GLITCHES", "for a STEADIER TRACE",
@@ -7817,6 +7828,92 @@ def check_r282k_six_item_round():
     # the console proof row (+1 -> the 2836/0 expectation)
     if "R282k the live window swap: beta=14 mid-stream is bit-identical" not in cases:
         problems.append("the console proof row for the live window swap is gone")
+    return problems
+
+
+def check_r282l_single_video_awg_phase():
+    """R282l: his two still-broken verdicts closed + the AWG phase opened.
+    (1) THE SINGLE'S CAPTURE-SIDE ROOT (his «وقتی دکمه سینگل رو میزنم در
+    حالت تریگر اتفاقی نمیافته و هیچ دیتای روی چارت و اوورویو نمیاد» -
+    the R282k display fix was necessary but the SMALLER half): Single is
+    the app's only zero-gap Stop->Start path. Stop(null) hands the device
+    teardown to a background task (join the capture task + the wire STOP
+    roundtrip - CommandTimeoutMs 500 x 2 - + the R256 250 ms settle beat
+    + the finals read + Close), and StartTriggered's TryBuildSources
+    waits only 1500 ms for it and FAST-FAILS ('The previous session is
+    still closing the board') - the single never starts, a dim hint line
+    is all that happens. A manual Stop->Run works because seconds pass
+    before Run. The restart now waits OFF the UI thread
+    (RestartAfterTeardown) with a ticket law (any newer start kills the
+    queued restart) and starts the moment the board is free; the rearm
+    timer's identical zero-gap race rides the same helper.
+    (2) THE VIDEO TRIGGER REMOVED (his bench verdict: «هیچ اکسال عمل خاصی
+    نداره و اصلا اجازه نمیده که برنامه ران بشه»): the engine was real
+    (a PAL/NTSC sync separator with goldens) but needs composite video he
+    never feeds; on his bench it only ever blocked runs. The whole family
+    left: the combo item, the panel + handlers + fields, both builders'
+    case 11, Core/Signals/VideoTrigger.cs + PalVideoSource.cs, both
+    console test classes (14 rows -> console 2822/0).
+    (3) THE AWG PHASE OPENED (his Phase-1 order): docs/AWG_AUDIT_R282l.md
+    - the full audit of the current waveform/DAC architecture with the
+    ten answers, the arithmetic walls (the 1 Msps DAC spec vs the 256
+    point floor -> 3.9 kHz Mode A ceiling; the timer grid fs^2/240e6; the
+    exactness of the current 20 kHz clock; the prompt's own 10 kHz
+    example falling below its own floor), the gap table over his 24
+    sections, and the Phase-3 preview awaiting his three decisions. NO
+    generator code changed in this round."""
+    problems = []
+    win_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    win_xaml = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml")
+    cases_cs = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    selftest_cs = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")
+
+    code = read_text(win_cs).decode("utf-8-sig", errors="replace")
+    xaml = read_text(win_xaml).decode("utf-8-sig", errors="replace")
+    cases = read_text(cases_cs).decode("utf-8-sig", errors="replace")
+    selftest = read_text(selftest_cs).decode("utf-8-sig", errors="replace")
+
+    # (1) the restart law
+    for needle in ("private void RestartAfterTeardown(bool single)",
+                   "private int _restartTicket;",
+                   "int ticket = ++_restartTicket;",
+                   "if (ticket != _restartTicket) return;",
+                   "if (_running) return;                    // someone started without us",
+                   "teardown.Wait(10000);",
+                   "the new run starts the moment it is free.",
+                   "RestartAfterTeardown(true);",
+                   "RestartAfterTeardown(single);   // R282l: the same zero-gap race as Single"):
+        if needle not in code:
+            problems.append("the restart law lost '%s'" % needle[:60])
+    if code.count("_restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start") != 2:
+        problems.append("both direct starts (StartTriggered + StartRolling) must bump the restart ticket")
+    if "            if (_running)\n            {\n                Stop(null);\n            }\n            StartTriggered(true);" in code:
+        problems.append("OnSingle still calls StartTriggered inline (the zero-gap race is back)")
+
+    # (2) the video removal
+    for tok in ("VideoTrigger", "VideoTrigPanel", "VideoStdCombo", "VideoSliceBox",
+                "VideoLineBox", "_videoSlice", "OnVideoModeChanged", "PalVideoSource"):
+        if tok in code or tok in xaml:
+            problems.append("the video family left '%s' behind" % tok)
+    if '<ComboBoxItem Content="Video" />' in xaml:
+        problems.append("the trigger combo still offers Video")
+    for gone in (os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "VideoTrigger.cs"),
+                 os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "PalVideoSource.cs")):
+        if os.path.exists(gone):
+            problems.append("a deleted video file is back: %s" % os.path.basename(gone))
+    if "VideoTriggerTests" in cases or "PalVideoSourceTests" in cases or "VideoTrigger" in selftest:
+        problems.append("the video console rows are still registered (the drop is 14 -> 2822/0)")
+
+    # (3) the audit doc
+    doc_path = os.path.join(ROOT, "docs", "AWG_AUDIT_R282l.md")
+    if not os.path.exists(doc_path):
+        problems.append("the AWG Phase-1 audit document is missing (docs/AWG_AUDIT_R282l.md)")
+    else:
+        doc = read_text(doc_path).decode("utf-8-sig", errors="replace")
+        for needle in ("Fout_max = 1MHz/N", "fs²/240e6", "NdtrMax = 65535",
+                       "DacClock.Solve", "ρ ≤ 1.05", "240e6/20000 = 12000"):
+            if needle not in doc:
+                problems.append("the audit doc lost its number '%s'" % needle)
     return problems
 
 
@@ -12423,7 +12520,8 @@ CHECKS.extend([
     ("R282i the CH2 hang (the linear crossing cursor + the always-worker law) + the marker ladder + the taskbar citizenship + the firewall gate + the STFT knob arming + the detrend number", check_r282i_ch2_and_citizens),
     ("CS0029 never ships (a string literal meeting a numeric local, either direction — his FftAnalyzerWindow 1129 class; the sandbox cannot compile, so the check must)", check_cs0029_string_numeric),
     ("R282j the phase-2 evaluation round (the mask-ride cadence keys on the effective block + the XFER mid-run announcement + the search's trigger-channel window and its honest zero-fire arithmetic)", check_r282j_open_list_round),
-    ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video honesty + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
+    ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
+    ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
 ])
 
 

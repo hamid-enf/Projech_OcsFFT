@@ -938,7 +938,6 @@
                         <ComboBoxItem Content="Fall time" />
                         <ComboBoxItem Content="A→B (time)" />
                         <ComboBoxItem Content="A→N×B (events)" />
-                        <ComboBoxItem Content="Video" />
                     </ComboBox>
                     <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="CH1" />
@@ -1062,26 +1061,7 @@
                     <TextBox x:Name="CmbEventsBox" Width="48" Text="2"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="× B" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
-                <StackPanel x:Name="VideoTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed"
-                    ToolTip="WHAT THIS IS FOR: composite video (the old PAL/NTSC TV signal on one wire). The trigger locks to the video's own sync pulses — All lines fires on every line, Line fires only on the chosen line number per field. IT IS NOT A FAKE MODE, but it does NOTHING unless the trigger channel carries a real composite-video signal: on a sine or a square it simply never fires (a video trigger cannot find TV sync in your waveform). If you never feed it composite video, leave the trigger on Edge.">
-                    <TextBlock Text="Standard:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="VideoStdCombo" MinWidth="70" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="PAL" />
-                        <ComboBoxItem Content="NTSC" />
-                    </ComboBox>
-                    <TextBlock Text="On:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                    <ComboBox x:Name="VideoModeCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnVideoModeChanged">
-                        <ComboBoxItem Content="All lines" />
-                        <ComboBoxItem Content="Line" />
-                    </ComboBox>
-                    <TextBox x:Name="VideoLineBox" Width="44" Margin="6,0,0,0" Text="1" TextChanged="OnAcquisitionConfigChanged"
-                             ToolTip="The line number (1..313 PAL / 1..263 NTSC), counted per field from the field-sync train." />
-                    <TextBlock Text="Slice:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                    <TextBox x:Name="VideoSliceBox" Width="56" Text="-0.18" TextChanged="OnAcquisitionConfigChanged"
-                             ToolTip="The sync slicing level in V - default -0.18 sits below the colour-burst bottom (-0.15) and safely inside the -0.3 sync tip." />
-                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </StackPanel>
-                <StackPanel x:Name="HoldoffTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                                <StackPanel x:Name="HoldoffTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="Holdoff:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="After a fire the trigger ignores events until this many seconds have passed (suppressed events are LOST, never queued). Applies to every unified-engine family; not available on the classic edge and window triggers." />
                     <TextBox x:Name="TrigHoldoffBox" Width="60" Text="0"  TextChanged="OnAcquisitionConfigChanged"/>
