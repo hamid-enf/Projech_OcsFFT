@@ -1211,5 +1211,43 @@ namespace Enf.OcsFFT.Transport
             if (transferMode == EnfProtocol.TmMinmax) return 2.0 * rateHz / decimK;
             return (double)rateHz / decimK;
         }
+
+        // ---- R282q (his 110/130 kHz bench): the firmware's rate ladder --
+        // The board's echo is the RESOLVED truth (enf_config.c: "the echo
+        // is the RESOLVED truth (actual rate from the timer ladder…)").
+        // ENF_ResolveRate: div = round(TIM/req); actual = round(TIM/div),
+        // backing off while the yield exceeds the mode cap. 240 MHz with
+        // 16-bit divisors makes most round rates EXACT (100k/120k/150k/
+        // 200k/250k) and the odd ones land one rung off — his bench paid
+        // for the host demanding echo == request: 110 kHz NEVER ran (the
+        // board echoes 109 991), 130 kHz NEVER ran (130 011). This twin
+        // computes the rung the board will name, so the acceptance can
+        // verify the echo against the LADDER instead of the request, and
+        // the panel can say requested -> actual with the honest delta.
+
+        /// <summary>Mode 0 (free-run) resolves against the 3.6 MHz cap
+        /// (the C mode_caps[0] — the R243 ruling: an exact 3.6 MS/s is
+        /// NOT representable from 240 MHz; the ladder truth is
+        /// 240/67 = 3 582 090 Hz and the echo always carries it).</summary>
+        public const uint AcqMode0CapHz = 3600000;
+
+        /// <summary>The host-side twin of ENF_ResolveRate — the rung the
+        /// board's echo will name for a request. Integer math throughout
+        /// (the C law is integer: (tim*2+x)/(2*x) rounding), so the twin
+        /// and the firmware cannot drift.</summary>
+        public static uint ResolveRateHz(uint requestedHz, uint capHz)
+        {
+            const ulong tim = 240000000ul;   // ENF_TIM_CLK (both pacing laws)
+            if (requestedHz < 1u) return 0u;
+            ulong div = (tim * 2ul + requestedHz) / (2ul * requestedHz);
+            if (div < 1ul) div = 1ul;
+            while (div < 0xFFFFFFFFul)
+            {
+                ulong actual = (tim * 2ul + div) / (2ul * div);
+                if (actual <= capHz) break;
+                div++;
+            }
+            return (uint)((tim * 2ul + div) / (2ul * div));
+        }
     }
 }

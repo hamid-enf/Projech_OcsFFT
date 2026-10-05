@@ -8308,6 +8308,106 @@ def check_r282p_dac_scale_laws():
     return problems
 
 
+def check_r282q_acq_honesty():
+    """R282q: the acquisition-honesty round (his bench's whole middle).
+    (1) THE LADDER ECHO (his 110/130 kHz verdict: \u00ab\u0631\u0648\u06cc
+    110 \u06a9\u06cc\u0644\u0648 \u0627\u0635\u0644\u0627 \u0631\u0627\u0646
+    \u0646\u0645\u06cc\u0634\u0647 ... echo mismatch value differ from the
+    request\u00bb): the firmware's echo is the RESOLVED truth
+    (ENF_ResolveRate - the request lands on the 240 MHz timer ladder,
+    the echo carries the ACTUAL), the host demanded echo == request, so
+    every off-ladder rate read as a stale answer and NEVER RAN. The
+    acceptance now verifies the echo against the ladder's own TWIN
+    (EnfStreamLimits.ResolveRateHz, integer for integer), the app's grid
+    reads the ECHO (a 109 991 Hz run is never measured on a 110 000 Hz
+    assumption), and the summary names requested -> actual with the
+    delta. The lying-echo row keeps the stale-answer trap armed.
+    (2) THE READOUTS: FormatFreqHz three decimals (his \u00ab\u062f\u0642\u062a
+    \u0633\u0647 \u0631\u0642\u0645\u00bb), the FFT's live tone publishes to
+    ScopeTapHub and rides the scope's quick chip + measurements row
+    BESIDE the edge-counter's number (his \u00ab\u06a9\u0646\u0627\u0631 \u062e\u0648\u062f\u0634
+    \u0628\u0630\u0627\u0631\u0647\u00bb), and the census prints lag= (the backlog
+    AS SECONDS - the one number his 65-second stall needed).
+    (3) THE LATENCY HUNT stays number-first (the R282b law): the drain's
+    structural budget (3x arrival by law, StreamDrain) is sound; the
+    lag= number on his bench decides the next hunt - no theories
+    without numbers."""
+    problems = []
+    proto = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "EnfProtocol.cs")).decode("utf-8-sig", errors="replace")
+    dev = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                 "EnfDevice.cs")).decode("utf-8-sig", errors="replace")
+    test = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                  "EnfDeviceSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    fft = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    hub = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Services",
+                                 "ScopeTapHub.cs")).decode("utf-8-sig", errors="replace")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+
+    # (1) the ladder + the acceptance
+    for needle, why in (
+            ("public static uint ResolveRateHz(uint requestedHz, uint capHz)",
+             "the ladder twin"),
+            ("public const uint AcqMode0CapHz = 3600000;", "the mode-0 cap"),
+            ("const ulong tim = 240000000ul;", "the 240 MHz law, integer for integer"),
+            ("(tim * 2ul + requestedHz) / (2ul * requestedHz)", "the C rounding law")):
+        if needle not in proto:
+            problems.append("EnfProtocol lost %s (%s)" % (needle, why))
+    for needle, why in (
+            ("uint resolvedRate = EnfStreamLimits.ResolveRateHz(config.RateHz,",
+             "the acceptance resolves the rung"),
+            ("(echoed.RateHz != config.RateHz && echoed.RateHz != resolvedRate)",
+             "the ladder-or-request acceptance"),
+            ("RequestedRateHz = config.RateHz;", "the request kept for the delta"),
+            ("echoed.RateHz, echoed.Transfer, DecimK", "the grid reads the ECHO"),
+            ('" (req "', "the summary names the request"),
+            ("the 240 MHz ladder names ", "the refusal names BOTH numbers")):
+        if needle not in dev:
+            problems.append("EnfDevice lost %s (%s)" % (needle, why))
+    for needle, why in (
+            ("public bool ResolveEchoRate;", "the fake's ladder"),
+            ("public uint RateEchoOverride;", "the fake's lying echo"),
+            ("110 kHz resolves on the ladder", "the run row"),
+            ("requested -> actual", "the summary row"),
+            ("neither request nor rung", "the refusal row")):
+        if needle not in test:
+            problems.append("EnfDeviceSelfTest lost %s (%s)" % (needle, why))
+
+    # (2) the readouts
+    for needle, why in (
+            ('ToString("0.000", CultureInfo.InvariantCulture) + "k"',
+             "three decimals above 1 kHz"),
+            ("ReportSpectrumPeak(_liveChannel, f0Live)", "the analyzer publishes")):
+        if needle not in fft:
+            problems.append("FftAnalyzerWindow lost %s (%s)" % (needle, why))
+    for needle, why in (
+            ("public static void ReportSpectrumPeak(int channel, double fundamentalHz)",
+             "the hub's report"),
+            ("public static double SpectrumPeakHz(int channel, double maxAgeSeconds)",
+             "the hub's fresh read")):
+        if needle not in hub:
+            problems.append("ScopeTapHub lost %s (%s)" % (needle, why))
+    for needle, why in (
+            ('"  ' + chr(92) + 'u00b7  FFT " + FormatFrequency(fftHz)', "the chip's FFT number"),
+            ('" ' + chr(92) + 'u00b7 FFT " + FormatFrequency(fftHz)', "the measurements row's FFT number"),
+            ('" lag=" + (_activeSampleRate > 0', "the census's lag-in-seconds")):
+        if needle not in scope:
+            problems.append("OscilloscopeWindow lost %s (%s)" % (needle, why))
+
+    # (3) the round's mirror must run clean
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282q.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282q.py is missing (the round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282q must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -12914,6 +13014,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),
     ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),
     ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),
     ("R282n the editor's board output (the \u2192 DAC buttons on the scope's live board, EncodeCodes scaling, the background law) + the ghost loop (the true N-sample trace with a dimmed dashed continuation) + the honest header (authoring fs labeled, the PIN's own numbers)", check_r282n_editor_board_output),

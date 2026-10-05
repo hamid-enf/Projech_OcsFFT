@@ -1925,6 +1925,21 @@ namespace Enf.OcsFFT.App.Views
             UpdateEditorPanels();
 
             _lastMeasure = m;
+            // R282q (his «فرکانسی که از طریق اسکوپ محاسبه میشه ... اگر اف
+            // اف تی فعال بود ... همون فرکانسی که اینجا نشون میده رو کنار
+            // خودش بذاره»): the analyzer publishes its tone verdict on
+            // every LIVE analysis — the scope's quick chip + measurements
+            // row carry it beside the edge-counter's own number (two
+            // engines, two numbers, side by side, never confused).
+            if (_lastSourceKind == "live")
+            {
+                double f0Live = m.InterpolatedFundamentalHz > 0
+                    ? m.InterpolatedFundamentalHz : m.FundamentalHz;
+                if (f0Live > 0)
+                {
+                    Enf.OcsFFT.App.Services.ScopeTapHub.ReportSpectrumPeak(_liveChannel, f0Live);
+                }
+            }
             UpdateEmcVerdict();
             if (SpectrumMaskCheck != null
                 && SpectrumMaskCheck.IsChecked == true)
@@ -4019,11 +4034,14 @@ namespace Enf.OcsFFT.App.Views
 
         private static string FormatFreqHz(double hz)
         {
+            // R282q (his «دقت دو رقم نشون میده، دقت سه رقم رو توش نمیبینم»):
+            // three decimals above 1 kHz (10.466k, not 10.47k) — the bin
+            // grid carries them, the readout must too.
             if (hz >= 1000.0)
             {
-                return (hz / 1000.0).ToString("0.0#", CultureInfo.InvariantCulture) + "k";
+                return (hz / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + "k";
             }
-            return hz.ToString("0.#", CultureInfo.InvariantCulture);
+            return hz.ToString("0.###", CultureInfo.InvariantCulture);
         }
 
         private void OnSpectrumCursorsToggled(object sender, RoutedEventArgs e)

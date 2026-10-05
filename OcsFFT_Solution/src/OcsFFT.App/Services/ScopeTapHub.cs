@@ -294,5 +294,42 @@ namespace Enf.OcsFFT.App.Services
             if (channel < 0 || channel >= _channels.Length) return;
             _channels[channel].CopyIn(chunk);
         }
+
+        // ---- R282q (his «اگر اف اف تی فعال بود ... همون فرکانسی که اینجا
+        // نشون میده رو کنار خودش بذاره»): the FFT's own tone verdict,
+        // published by the analyzer on every LIVE analysis. The scope's
+        // quick-measure chip + measurements row carry it BESIDE the
+        // edge-counter's own number — two engines, two numbers, never
+        // confused. A stale report (the FFT stopped, an offline file) ages
+        // out by its timestamp; only a LIVE run publishes.
+
+        private static long _spectrumPeakAt;
+        private static double _spectrumPeakHz;
+        private static int _spectrumPeakChannel = -1;
+
+        /// <summary>The analyzer publishes its tone frequency (the
+        /// lobe-fit/interpolated fundamental) for the tapped channel.</summary>
+        public static void ReportSpectrumPeak(int channel, double fundamentalHz)
+        {
+            if (channel < 0 || !(fundamentalHz > 0)) return;
+            _spectrumPeakChannel = channel;
+            _spectrumPeakHz = fundamentalHz;
+            System.Threading.Interlocked.MemoryBarrier();
+            System.Threading.Interlocked.Exchange(ref _spectrumPeakAt,
+                System.Diagnostics.Stopwatch.GetTimestamp());
+        }
+
+        /// <summary>The analyzer's last LIVE tone for this channel, or 0
+        /// when none is fresh (older than maxAgeSeconds — the FFT window
+        /// stopped, went offline, or is analysing another channel).</summary>
+        public static double SpectrumPeakHz(int channel, double maxAgeSeconds)
+        {
+            long at = System.Threading.Interlocked.Read(ref _spectrumPeakAt);
+            if (at == 0 || channel != _spectrumPeakChannel) return 0;
+            double age = (System.Diagnostics.Stopwatch.GetTimestamp() - at)
+                / (double)System.Diagnostics.Stopwatch.Frequency;
+            if (age < 0 || age > maxAgeSeconds) return 0;
+            return _spectrumPeakHz;
+        }
     }
 }

@@ -185,6 +185,53 @@ namespace Enf.OcsFFT.Transport
                     "close ALWAYS blind-stops (the closing law), even from Idle");
             }
 
+            // ---- R282q (his 110/130 kHz bench): the ladder echo --------------
+            // The firmware resolves the request onto the 240 MHz timer ladder
+            // and echoes the ACTUAL (enf_config.c: "the echo is the RESOLVED
+            // truth"). The old host law demanded echo == request, so every
+            // off-ladder rate read as a stale answer and NEVER RAN (his bench:
+            // 110 kHz and 130 kHz refused with the echo-mismatch text; the
+            // ladder-exact 100/120/150/200/250 kHz all ran). The acceptance
+            // now verifies the echo against the ladder's OWN twin, and every
+            // rate the app computes reads the ECHO, never the request.
+            var fakeLadder = new FakeEnfBoard { ResolveEchoRate = true };
+            using (EnfDevice device = new EnfDevice(fakeLadder, fakeLadder.Source, null))
+            {
+                device.Open();
+                var req110 = new AcquisitionRequest();
+                req110.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req110.SampleRateHz = 110000;
+                device.Configure(req110);
+                SelfTest.Check(device.State == DeviceState.Armed
+                    && device.EffectiveSampleRateHz == 109991.0
+                    && device.RequestedRateHz == 110000u,
+                    "R282q: 110 kHz resolves on the ladder (the board echoes 109991) and RUNS — the app's grid is the ECHO, never the request",
+                    "eff=" + device.EffectiveSampleRateHz.ToString(CultureInfo.InvariantCulture)
+                        + " req=" + device.RequestedRateHz.ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(device.EchoedAcqSummary != null
+                    && device.EchoedAcqSummary.Contains("109.991 kS/s")
+                    && device.EchoedAcqSummary.Contains("(req 110 kS/s, -9 Hz)"),
+                    "R282q: the applied-settings summary names requested -> actual with the honest delta",
+                    device.EchoedAcqSummary ?? "(null)");
+                // an echo that is NEITHER the request NOR the ladder's rung is
+                // still refused WITH BOTH NUMBERS — the stale-answer trap
+                // keeps its teeth under the new acceptance.
+                fakeLadder.RateEchoOverride = 123456;
+                bool ladderRefused = false;
+                string ladderRefusal = "";
+                try
+                {
+                    device.Configure(req110);
+                }
+                catch (Exception ex) { ladderRefused = true; ladderRefusal = ex.Message; }
+                SelfTest.Check(ladderRefused
+                    && ladderRefusal.Contains("the rate echoed 123456 Hz")
+                    && ladderRefusal.Contains("the 240 MHz ladder names 109991 Hz"),
+                    "R282q: a lying echo (neither request nor rung) is refused with BOTH numbers — the parity law stays armed",
+                    ladderRefusal);
+                device.Close();
+            }
+
             // ---- the unreachable board: Open throws, never hangs -------------
             var silent = new FakeEnfBoard { Silent = true };
             using (EnfDevice device = new EnfDevice(silent, silent.Source,
@@ -784,6 +831,8 @@ namespace Enf.OcsFFT.Transport
         private uint _dseq;
         public bool Silent;
         public bool CorruptEcho;
+        public bool ResolveEchoRate;      // R282q: the R243 ladder — echo the RESOLVED rate (enf_config.c's own law)
+        public uint RateEchoOverride;     // R282q: a lying/stale rate in the echo (the refusal row)
         // R282m: the AWG plane's test hooks - a faithful mini enf_dac.c
         public bool DacBadCmd;        // an OLD flash: 0x17/0x18 -> ST_BAD_CMD
         public bool DacLoseFirstData; // eat the first chunk's storage (echo honest)
@@ -874,6 +923,35 @@ namespace Enf.OcsFFT.Transport
                 case EnfProtocol.CmdSetAcqConfig:
                 {
                     byte[] echo = payload;
+                    if ((ResolveEchoRate || RateEchoOverride != 0) && echo.Length > 4)
+                    {
+                        // R282q: the firmware's law — the request resolves on
+                        // the 240 MHz ladder and the echo carries the ACTUAL
+                        // (110 kHz -> 109 991). The TLV is u32, the rewrite is
+                        // in place (same length); RateEchoOverride writes a lie.
+                        echo = (byte[])payload.Clone();
+                        int o = 0;
+                        while (o + 2 <= echo.Length)
+                        {
+                            byte tag = echo[o];
+                            int len = echo[o + 1];
+                            if (o + 2 + len > echo.Length) break;
+                            if (tag == EnfProtocol.TagRate && len == 4)
+                            {
+                                uint req = (uint)(echo[o + 2] | (echo[o + 3] << 8)
+                                    | (echo[o + 4] << 16) | (echo[o + 5] << 24));
+                                uint act = RateEchoOverride != 0
+                                    ? RateEchoOverride
+                                    : EnfStreamLimits.ResolveRateHz(req, EnfStreamLimits.AcqMode0CapHz);
+                                echo[o + 2] = (byte)(act & 0xFF);
+                                echo[o + 3] = (byte)((act >> 8) & 0xFF);
+                                echo[o + 4] = (byte)((act >> 16) & 0xFF);
+                                echo[o + 5] = (byte)((act >> 24) & 0xFF);
+                                break;
+                            }
+                            o += 2 + len;
+                        }
+                    }
                     if (CorruptEcho && echo.Length > 4)
                     {
                         echo = (byte[])echo.Clone();

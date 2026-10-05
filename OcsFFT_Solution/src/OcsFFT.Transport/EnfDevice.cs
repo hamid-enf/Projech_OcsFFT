@@ -581,18 +581,41 @@ namespace Enf.OcsFFT.Transport
             RequireOk(response, "SET_ACQ_CONFIG");
             EnfAcqConfig echoed;
             string echoError;
+            // R282q (his 110/130 kHz bench): the firmware's echo is the
+            // RESOLVED truth (ENF_ResolveRate — enf_config.c resolves the
+            // request onto the 240 MHz timer ladder and echoes the ACTUAL),
+            // so an off-ladder request echoes one rung off (110 kHz ->
+            // 109 991; 130 kHz -> 130 011) and the old echo == request law
+            // read the board's honesty as a stale answer and REFUSED TO
+            // RUN. The acceptance now verifies the rate against the
+            // LADDER'S OWN TWIN (resolve(request)) or the request itself
+            // (an older flash echoing verbatim) — a stale cached echo
+            // still fails (it carries the PREVIOUS config's values), and
+            // every rate below reads the ECHO, never the request.
+            uint resolvedRate = EnfStreamLimits.ResolveRateHz(config.RateHz,
+                EnfStreamLimits.AcqMode0CapHz);
             if (!EnfAcqConfig.TryVerifyConfigEcho(response.Body, out echoed, out echoError)
                 || echoed.ChannelsMask != config.ChannelsMask
-                || echoed.RateHz != config.RateHz
+                || (echoed.RateHz != config.RateHz && echoed.RateHz != resolvedRate)
                 || echoed.ResolutionBits != config.ResolutionBits
                 || echoed.Transfer != config.Transfer
                 // R282: K verifies with the aggregate modes (a RAW session
                 // sends no K TLV; the board's own default 1 is the truth)
                 || (config.Transfer != EnfProtocol.TmRaw && echoed.K != config.K))
             {
+                string why = echoError;
+                if (why == null && echoed != null
+                    && echoed.RateHz != config.RateHz && echoed.RateHz != resolvedRate)
+                {
+                    why = "the rate echoed " + echoed.RateHz.ToString(
+                              System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz; the 240 MHz ladder names " + resolvedRate.ToString(
+                              System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz for this request";
+                }
                 throw new InvalidOperationException(
                     "SET_ACQ_CONFIG echo mismatch (" +
-                    (echoError ?? "values differ from the request") +
+                    (why ?? "values differ from the request") +
                     ") — a stale cached answer is suspected; re-Configure.");
             }
             // R278: the sample time's echo is OPTIONAL — an old flash
@@ -623,13 +646,25 @@ namespace Enf.OcsFFT.Transport
             // effective rate the app receives
             TransferMode = echoed.Transfer;
             DecimK = (ushort)(echoed.Transfer == EnfProtocol.TmRaw ? 1 : echoed.K);
+            // R282q: the board's OWN word is the grid — the meters, the
+            // FFT axis and every frequency read from the ECHOED rate (an
+            // off-ladder run at 109 991 Hz must never be measured on a
+            // 110 000 Hz assumption: a 90 ppm lie on every tone).
+            RequestedRateHz = config.RateHz;
             EffectiveSampleRateHz = EnfStreamLimits.EffectiveSampleRateHz(
-                config.RateHz, echoed.Transfer, DecimK);
+                echoed.RateHz, echoed.Transfer, DecimK);
             // R281: the board's own echoed config — the applied-settings
             // proof (rate/bits/SMP/channels), surfaced on the panel
             EchoedAcqSummary =
                 (echoed.RateHz / 1000.0).ToString("0.###",
-                    System.Globalization.CultureInfo.InvariantCulture) + " kS/s · "
+                    System.Globalization.CultureInfo.InvariantCulture) + " kS/s"
+                + (echoed.RateHz != config.RateHz
+                    ? " (req " + (config.RateHz / 1000.0).ToString("0.###",
+                          System.Globalization.CultureInfo.InvariantCulture)
+                        + " kS/s, " + (echoed.RateHz > config.RateHz ? "+" : "")
+                        + ((long)echoed.RateHz - (long)config.RateHz).ToString(
+                              System.Globalization.CultureInfo.InvariantCulture) + " Hz)"
+                    : "") + " · "
                 + echoed.ResolutionBits.ToString(
                     System.Globalization.CultureInfo.InvariantCulture) + "-bit · "
                 + (echoed.SampleTimeX10 / 10.0).ToString("0.0",
@@ -863,6 +898,11 @@ namespace Enf.OcsFFT.Transport
         /// time axis all ride it).</summary>
         public double EffectiveSampleRateHz { get; private set; }
 
+        /// <summary>R282q: the REQUESTED rate (the ladder's twin in
+        /// EchoedAcqSummary names the delta when the resolved echo
+        /// differs — 110 kHz asks, 109.991 kHz runs).</summary>
+        public uint RequestedRateHz { get; private set; }
+
         public void Start()
         {
             lock (_gate)
@@ -942,6 +982,7 @@ namespace Enf.OcsFFT.Transport
                 TransferMode = EnfProtocol.TmRaw;
                 DecimK = 1;
                 EffectiveSampleRateHz = 0;
+                RequestedRateHz = 0;
             }
             try { _command.Close(); } catch (Exception) { }
         }

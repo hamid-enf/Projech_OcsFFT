@@ -7126,6 +7126,14 @@ namespace Enf.OcsFFT.App.Views
                             : "")
                         + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
                         + " buf=" + FormatRate(LiveBacklog())
+                        // R282q (his «چرا اینقدر طول برد تا اسکوپ واکنش نشون
+                        // بده»): the backlog AS SECONDS of signal — the one
+                        // number a lag episode needs. A healthy run reads
+                        // lag=0.0s..0.1s; the 65-second stall he watched
+                        // would have printed its whole story right here.
+                        + " lag=" + (_activeSampleRate > 0
+                            ? (LiveBacklog() / _activeSampleRate).ToString("0.0", CultureInfo.InvariantCulture)
+                            : "0.0") + "s"
                         + " drop=" + FormatRate(dropRate) + "S/s"
                         + " wire=" + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
                         + (censusBoard != null
@@ -7274,6 +7282,10 @@ namespace Enf.OcsFFT.App.Views
                 // measured"). Now the row names itself and dims; the
                 // numbers stay because the acquisition is real.
                 bool hidden = _chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch];
+                // R282q (his «اگر اف اف تی فعال بود ... همون فرکانسی که
+                // نشون میده رو کنار خودش بذاره»): the FFT's own tone
+                // beside the edge-counter's — two engines, two numbers.
+                double fftHz = Enf.OcsFFT.App.Services.ScopeTapHub.SpectrumPeakHz(ch, 3.0);
                 if (_quickChips != null)
                 {
                     _quickChips[ch].Visibility = Visibility.Visible;
@@ -7281,7 +7293,10 @@ namespace Enf.OcsFFT.App.Views
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
                         + "  Vpp " + FormatValue(m.Vpp)
-                        + "  \u00b7  " + FormatFrequency(m.FrequencyHz(_activeSampleRate));
+                        + "  \u00b7  " + FormatFrequency(m.FrequencyHz(_activeSampleRate))
+                        + (fftHz > 0
+                            ? "  \u00b7  FFT " + FormatFrequency(fftHz)
+                            : "");
                 }
                 for (int metric = 0; metric < MetricCount; metric++)
                 {
@@ -7294,7 +7309,10 @@ namespace Enf.OcsFFT.App.Views
                 _cells[3, ch].Text = FormatValue(m.Max);
                 _cells[4, ch].Text = FormatValue(m.Mean);
                 _cells[5, ch].Text = FormatValue(m.Rms);
-                _cells[6, ch].Text = FormatFrequency(m.FrequencyHz(_activeSampleRate));
+                _cells[6, ch].Text = FormatFrequency(m.FrequencyHz(_activeSampleRate))
+                    + (fftHz > 0
+                        ? " \u00b7 FFT " + FormatFrequency(fftHz)
+                        : "");
                 _cells[7, ch].Text = (m.Duty * 100).ToString("F1", CultureInfo.InvariantCulture) + " %";
             }
         }
