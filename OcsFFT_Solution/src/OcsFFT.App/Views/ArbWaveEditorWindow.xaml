@@ -262,7 +262,30 @@
                              every clamp COUNTED). -->
                         <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"
                                    Foreground="{DynamicResource Brush.TextDim}"
-                                   Text="Board DAC: 12-bit, codes 0..4095 = 0..Vref (the pin's own scaling — volts are encoded against Vref, every clip counted). The board's table: 16..4096 points per cycle." />
+                                   Text="Board DAC: 12-bit silicon, codes 0..4095 = 0..Vref (volts are encoded against Vref, every clip counted). The board's table: 16..4096 points per cycle." />
+                        <!-- R282p (his two scale orders): (1) the DC shift —
+                             the internal DAC swings 0..Vref ONLY, so a
+                             bipolar table clamps at 0 V (his «لباش بریده»
+                             was exactly that clamp). Default ON: the loop's
+                             midline moves to Vref/2 before encoding; the
+                             verdict names the offset; overflow still clips,
+                             still counted. (2) the EFFECTIVE bits — the
+                             silicon is 12; fewer bits quantize harder (LSB,
+                             SQNR) for noise-floor work; the frequency NEVER
+                             depends on the bits (the pacing timer makes it). -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <CheckBox x:Name="DcShiftBox" IsChecked="True" VerticalAlignment="Center"
+                                      Content="DC shift on send (midline → Vref/2)"
+                                      ToolTip="The internal DAC cannot go below 0 V — a bipolar table clamps at 0 V (the flattened bottoms he saw). ON (default): the loop is shifted so its midline sits at Vref/2 — a bipolar signal plays whole; the verdict names the applied offset; any remaining overflow still clips, still counted. OFF: negatives clamp at 0 V (counted) — for tables already inside 0..Vref, or an external DAC/offset stage." />
+                            <TextBlock Text="Effective bits:" VerticalAlignment="Center" Margin="14,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="DacBitsBox" MinWidth="72" SelectedIndex="0"
+                                      ToolTip="The pin's silicon is 12-bit (DHR12Rx). Fewer EFFECTIVE bits quantize harder — LSB = Vref/2^bits, SQNR ≈ 6.02·bits + 1.76 dB — the codes ride the 12-bit wire shifted left, so the full scale stays full. The FREQUENCY is untouched: the pacing timer makes it, never the bits.">
+                                <ComboBoxItem Content="12 (the pin's own)" />
+                                <ComboBoxItem Content="10" />
+                                <ComboBoxItem Content="8" />
+                            </ComboBox>
+                        </WrapPanel>
                         <WrapPanel Margin="0,6,0,0">
                             <Button x:Name="SendDacAButton" Content="→ DAC A (PA4)" MinWidth="108" Click="OnSendDacA"
                                     ToolTip="Plan (the seamless loop + the integer clock for f*) then UPLOAD channel A's table to the board's DAC channel 0 (PA4, paced by TIM7) over the R282m wire (SET_DAC + SET_DAC_DATA; every frame's echo verified). Needs the scope's live board run — the one-session law." />

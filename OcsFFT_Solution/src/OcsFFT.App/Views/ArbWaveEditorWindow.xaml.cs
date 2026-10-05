@@ -954,17 +954,14 @@ namespace Enf.OcsFFT.App.Views
                     + ": " + plan.Refusal + ".";
                 return;
             }
-            // 3) the 12-bit staircase truth — R282n: the PIN's own scaling
-            // (his resolution order: the DAC is 12-bit, codes 0..4095
-            // against Vref; every clamp is COUNTED, never silent)
-            int clipped;
-            ushort[] codes = DacClock.EncodeCodes(loop, vref, out clipped);
-            int codeMin = int.MaxValue, codeMax = int.MinValue;
-            for (int ci = 0; ci < codes.Length; ci++)
-            {
-                if (codes[ci] < codeMin) codeMin = codes[ci];
-                if (codes[ci] > codeMax) codeMax = codes[ci];
-            }
+            // 3) the 12-bit staircase truth — R282n's scaling, R282p's two
+            // knobs: the DC fit (the pin swings 0..Vref only) and the
+            // EFFECTIVE bits — ONE law for the preview and the send
+            // (EncodeForPin), so Compute shows EXACTLY what → DAC encodes.
+            double dcOffset;
+            int dacBits, clipped, codeMin, codeMax;
+            ushort[] codes = EncodeForPin(loop, vref,
+                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
             double zoh = DacClock.ZohGain(plan.Fout, plan.Fs);
             // 4) the program
             string seamNote = fr.Path == "approx"
@@ -997,9 +994,22 @@ namespace Enf.OcsFFT.App.Views
                         + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                         + "; cut or resample shorter before → DAC."
                     : "")
-                + " DAC: 12-bit right-aligned (DHR12Rx), codes " + codeMin.ToString(CultureInfo.InvariantCulture)
+                + (dcOffset != 0.0
+                    ? " DC shift " + dcOffset.ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                        + " V applied (midline → Vref/2 — the pin swings 0..Vref only; a bipolar table would clamp at 0 V)."
+                    : " NO DC shift — the table already centres inside 0..Vref.")
+                + " DAC: 12-bit right-aligned (DHR12Rx), " + dacBits.ToString(CultureInfo.InvariantCulture)
+                + " effective bits — codes " + codeMin.ToString(CultureInfo.InvariantCulture)
                 + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
-                + " = volts/Vref × 4096 (LSB " + EngineeringFormat.Format(vref / 4096.0, "V") + ")"
+                + " = volts/Vref × " + (1 << dacBits).ToString(CultureInfo.InvariantCulture)
+                + (dacBits < 12
+                    ? " << " + (12 - dacBits).ToString(CultureInfo.InvariantCulture)
+                        + " (the smaller scale rides the 12-bit wire at FULL scale)"
+                    : "")
+                + ", LSB " + EngineeringFormat.Format(vref / (1 << dacBits), "V")
+                + ", worst ±" + EngineeringFormat.Format(vref / (2 << dacBits), "V")
+                + ", SQNR ≈ " + (6.02 * dacBits + 1.76).ToString("0.0", CultureInfo.InvariantCulture) + " dB"
+                + " (the frequency never depends on the bits — the timer makes it)"
                 + (clipped > 0
                     ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples CLIPPED (the table leaves 0..Vref; the pin will saturate there)"
@@ -1060,6 +1070,56 @@ namespace Enf.OcsFFT.App.Views
             StopDacBButton.IsEnabled = enabled;
         }
 
+        /// <summary>R282p: the EFFECTIVE bits off the panel's combo
+        /// (12/10/8 — the pin's silicon is 12; fewer bits quantize
+        /// harder, the frequency never moves).</summary>
+        private int ReadDacBits()
+        {
+            int idx = DacBitsBox == null ? 0 : DacBitsBox.SelectedIndex;
+            if (idx == 1) return 10;
+            if (idx == 2) return 8;
+            return 12;
+        }
+
+        /// <summary>R282p (his two scale orders): the PIN's own encode —
+        /// ONE law for the Compute preview and the → DAC send. The DC fit
+        /// first (the pin swings 0..Vref only: the loop's midline moves to
+        /// Vref/2 when the box is checked — his bipolar cos table clamping
+        /// at 0 V was exactly the «لبِ بریده» he saw on the pin), then
+        /// EncodeCodes at the effective bits, then the code span. Every
+        /// clamp is COUNTED (the R282m law).</summary>
+        private ushort[] EncodeForPin(double[] loop, double vref,
+            out double dcOffset, out int bits, out int clipped,
+            out int codeMin, out int codeMax)
+        {
+            bits = ReadDacBits();
+            dcOffset = 0.0;
+            double[] encodeLoop = loop;
+            if (DcShiftBox == null || DcShiftBox.IsChecked == true)
+            {
+                double lo = double.MaxValue, hi = double.MinValue;
+                for (int i = 0; i < loop.Length; i++)
+                {
+                    if (loop[i] < lo) lo = loop[i];
+                    if (loop[i] > hi) hi = loop[i];
+                }
+                dcOffset = vref / 2.0 - (lo + hi) / 2.0;
+                if (dcOffset != 0.0)
+                {
+                    encodeLoop = new double[loop.Length];
+                    for (int i = 0; i < loop.Length; i++) encodeLoop[i] = loop[i] + dcOffset;
+                }
+            }
+            ushort[] codes = DacClock.EncodeCodes(encodeLoop, vref, bits, out clipped);
+            codeMin = int.MaxValue; codeMax = int.MinValue;
+            for (int ci = 0; ci < codes.Length; ci++)
+            {
+                if (codes[ci] < codeMin) codeMin = codes[ci];
+                if (codes[ci] > codeMax) codeMax = codes[ci];
+            }
+            return codes;
+        }
+
         private void SendToBoard(bool channelB)
         {
             if (_dacUploadBusy)
@@ -1117,14 +1177,10 @@ namespace Enf.OcsFFT.App.Views
                     + ", above the DAC's 1 Msps spec (the port guards it too); lower f* or use a shorter loop.";
                 return;
             }
-            int clipped;
-            ushort[] codes = DacClock.EncodeCodes(loop, vref, out clipped);
-            int codeMin = int.MaxValue, codeMax = int.MinValue;
-            for (int ci = 0; ci < codes.Length; ci++)
-            {
-                if (codes[ci] < codeMin) codeMin = codes[ci];
-                if (codes[ci] > codeMax) codeMax = codes[ci];
-            }
+            double dcOffset;
+            int dacBits, clipped, codeMin, codeMax;
+            ushort[] codes = EncodeForPin(loop, vref,
+                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
             if (board == null)
             {
@@ -1156,9 +1212,13 @@ namespace Enf.OcsFFT.App.Views
                         + " PSC=" + echo.Psc + " ARR=" + echo.Arr
                         + " stored " + echo.Received + "/" + echo.Points
                         + " · " + pinNote
+                        + " · DC " + dcOffset.ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                        + " V" + (dacBits < 12
+                            ? " · " + dacBits.ToString(CultureInfo.InvariantCulture) + "b"
+                            : "")
                         + " · codes " + codeMin.ToString(CultureInfo.InvariantCulture)
                         + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
-                        + " (12-bit, Vref " + vref.ToString("0.###", CultureInfo.InvariantCulture) + " V)"
+                        + " (12-bit wire, Vref " + vref.ToString("0.###", CultureInfo.InvariantCulture) + " V)"
                         + (clipped > 0
                             ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                                 + " samples CLIPPED (the pin saturates at 0/Vref — lower the scale/offset)"

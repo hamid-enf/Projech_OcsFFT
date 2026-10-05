@@ -1446,6 +1446,14 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(awgCodes[0] == 0 && awgCodes[1] == 2048 && awgCodes[2] == 4095
                 && awgCodes[3] == 0 && awgCodes[4] == 4095 && awgClipped == 3,
                 "AWG codes: round(v/Vref×4096) with the clamps COUNTED — mid-scale 1.65 V → 2048, full-scale 3.3 V → 4095 (clamped from 4096), −0.1 V → 0, +3.4 V → 4095: 3 clips, never silent");
+            int awgClipped8;
+            ushort[] awgCodes8 = DacClock.EncodeCodes(
+                new double[] { 0.0, 1.65, 3.3, -0.1, 3.4, 1.65, 1.65, 1.65,
+                               1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65 },
+                3.3, 8, out awgClipped8);
+            SelfTest.Check(awgCodes8[0] == 0 && awgCodes8[1] == 2048 && awgCodes8[2] == 4080
+                && awgCodes8[3] == 0 && awgCodes8[4] == 4080 && awgClipped8 == 3,
+                "AWG codes (R282p): the EFFECTIVE-bits law — 8-bit codes ride the 12-bit wire at FULL scale: 1.65 V → 128<<4 = 2048 (the same midpoint), 3.3 V → 255<<4 = 4080, 3 clips counted; the frequency never moves (the pacing timer makes it, not the bits)");
 
             // --- R231: POINT ON POINT — the wrap's truth (ENF: «چرا وقتی
             //     snap رو میزنم نقطه با نقطه برابر نیست؟»). The perfect

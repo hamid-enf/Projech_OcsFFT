@@ -179,13 +179,83 @@ def law_c_sources():
           and "public string PinNote;" in code)
     check("C6: the report names the REAL engines and the pin's scaling",
           "TIM7 paces DAC A/PA4, TIM2 paces DAC B/PA5" in code
-          and "DacClock.EncodeCodes(loop, vref, out clipped)" in code
+          and "DacClock.EncodeCodes(encodeLoop, vref, bits, out clipped)" in code
           and "TIM6: PSC=" not in code)
     check("C7: the old-flash verdict is told by name",
           "the flash predates R282m" in code)
     check("C8: the old R230/R231 display pins retired with the round",
           statics().count("12-bit right-aligned (DHR12Rx)") >= 1
           and "the trace LANDS on the start point" not in statics())
+
+
+def law_d_scale():
+    """R282p (his two scale orders): the DC fit — the internal DAC swings
+    0..Vref ONLY, so a bipolar table clamps at 0 V (his «لباش بریده») —
+    and the EFFECTIVE bits (12/10/8; the silicon is 12; the codes ride
+    the 12-bit wire shifted left so the full scale stays full; the
+    FREQUENCY never depends on the bits — the pacing timer makes it)."""
+    code = src("OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs")
+    xaml = src("OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml")
+
+    # D1 the DC fit law: midline -> Vref/2, one law, both call sites
+    check("D1: the DC fit rides the panel (default ON) and EncodeForPin "
+          "serves BOTH the preview and the send (2 calls)",
+          'IsChecked="True"' in xaml and "DcShiftBox" in xaml
+          and code.count("EncodeForPin(loop, vref,") == 2)
+
+    # D2 the shift arithmetic, re-derived. The exact-full-scale peak
+    # (v = Vref) counts its ONE clip by the encoder's own law
+    # (round(Vref/Vref x 4096) = 4096 -> clamped 4095) — honest, never
+    # silent; a table peaking below Vref/2 clips NOTHING.
+    def enc12(vs):
+        out, k = [], 0
+        for v in vs:
+            c = int(round(v / 3.3 * 4096))
+            if c < 0: c, k = 0, k + 1
+            elif c > 4095: c, k = 4095, k + 1
+            out.append(c)
+        return out, k
+    volts = [-1.65, 0.0, 1.65, 0.825, -0.825]
+    lo, hi = min(volts), max(volts)
+    off = 3.3 / 2.0 - (lo + hi) / 2.0
+    shifted = [v + off for v in volts]
+    sc, sk = enc12(shifted)
+    uc, uk = enc12(volts)
+    check("D2: a bipolar ±1.65 V table at Vref 3.3 shifts +1.65 V -> "
+          "0..3.3 V; codes 0..4095 with the exact-full-scale peak's clip "
+          "COUNTED (the encoder's law); unshifted it clips the TWO negative "
+          "samples at 0 V — his «لبِ بریده»",
+          abs(off - 1.65) < 1e-12
+          and abs(min(shifted)) < 1e-12 and abs(max(shifted) - 3.3) < 1e-9
+          and sc[0] == 0 and sc[2] == 4095 and sk == 1
+          and uk == 2 and uc[0] == 0 and uc[4] == 0)
+
+    # D3 the bits law: 8-bit golden (the console row's own numbers)
+    def encode_bits(volts_, vref_, bits_):
+        levels = 1 << bits_
+        out, clips = [], 0
+        for v in volts_:
+            c = int(round(v / vref_ * levels))
+            if c < 0: c, clips = 0, clips + 1
+            elif c > levels - 1: c, clips = levels - 1, clips + 1
+            out.append(c << (12 - bits_))
+        return out, clips
+    c8, k8 = encode_bits([0.0, 1.65, 3.3, -0.1, 3.4], 3.3, 8)
+    check("D3: the effective-bits encode — 8-bit: 1.65 V -> 128<<4 = 2048 "
+          "(the same midpoint as 12-bit), 3.3 V -> 255<<4 = 4080, 3 clips",
+          c8 == [0, 2048, 4080, 0, 4080] and k8 == 3)
+    c12, k12 = encode_bits([0.0, 1.65, 3.3, -0.1, 3.4], 3.3, 12)
+    check("D3b: 12-bit stays the R282m law byte-identically "
+          "(1.65 V -> 2048, 3.3 V -> 4095 clamped from 4096)",
+          c12 == [0, 2048, 4095, 0, 4095] and k12 == 3)
+
+    # D4 the report names both knobs with their numbers
+    check("D4: the report carries the shift line + LSB/SQNR + the "
+          "bits-never-move-the-frequency truth",
+          "DC shift " in code and "midline " + chr(8594) + " Vref/2" in code
+          and "SQNR " in code
+          and "the frequency never depends on the bits" in code
+          and "DacBitsBox" in xaml)
 
 
 def statics():
@@ -196,6 +266,7 @@ def main():
     law_a_plan()
     law_b_ghost()
     law_c_sources()
+    law_d_scale()
 
     print()
     for ok, name, detail in CHECKS:

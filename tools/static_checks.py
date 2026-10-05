@@ -8123,7 +8123,7 @@ def check_r282n_editor_board_output():
             ("ScopeTapHub.LiveBoard", "the one-session board handle"),
             ("board.SetDacWaveform(", "the R282m upload"),
             ("board.SetDacStop(", "the park"),
-            ("DacClock.EncodeCodes(loop, vref, out clipped)", "the pin's scaling"),
+            ("DacClock.EncodeCodes(encodeLoop, vref, bits, out clipped)", "the pin's scaling (R282p: the bits overload, one law for preview and send)"),
             ("CutToFirstReturn(table, 16, 4096, out fr)", "the board's table law cap"),
             ("System.Threading.ThreadPool.QueueUserWorkItem", "the background law"),
             ("the flash predates R282m", "the old-flash verdict"),
@@ -8226,6 +8226,85 @@ def check_r282o_app_icons():
                              text=True, timeout=120)
         if run.returncode != 0:
             problems.append("mirror_r282o must run clean:\n" + run.stdout.strip())
+    return problems
+
+
+def check_r282p_dac_scale_laws():
+    """R282p (his two scale orders on the editor's board output):
+    (1) THE DC SHIFT (his «لااقل اینجا یک گزینی بذاری ... سیگنال دی موقع
+    انتقال دی سی بشه و شیفت پیدا بکنه بالا»): the internal DAC swings
+    0..Vref ONLY - his bipolar tables clamped at 0 V and the flattened
+    bottoms he SAW on the pin were exactly that clamp. The panel's
+    checkbox (DEFAULT ON) moves the loop's midline to Vref/2 before
+    encoding - the verdict names the applied offset; overflow still
+    clips, still counted.
+    (2) THE EFFECTIVE BITS (his «تعیین رزولوشن دکمون از کجا داره انجام
+    میشه ... این آپشن هم باید داشته باشیم که کانفیگ دک چند بیتی باشه
+    و محاسباتش هم باید درست در نظر بگیری»): the silicon is 12-bit
+    (DHR12Rx) - the option quantizes to 8/10/12 EFFECTIVE bits
+    (code = round(v/Vref x 2^bits) clamped, then << (12-bits) so the
+    smaller scale still sweeps the pin's FULL 0..4095 range), the
+    report carries LSB / worst-step / SQNR = 6.02*bits + 1.76 dB, and
+    the FREQUENCY-never-depends-on-the-bits truth is STATED (the
+    pacing timer makes the frequency - his own echo N48/PSC32/ARR100
+    plays 1500.15 Hz whatever the bits are).
+    ONE LAW: EncodeForPin serves BOTH the Compute preview and the
+    -> DAC send (what you see is what the pin plays)."""
+    problems = []
+    dac_p = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "DacClock.cs")
+    dac = read_text(dac_p).decode("utf-8-sig", errors="replace")
+    tests_p = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                           "SelfTestCases.cs")
+    tests = read_text(tests_p).decode("utf-8-sig", errors="replace")
+    win_p = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                         "ArbWaveEditorWindow.xaml.cs")
+    xaml_p = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                          "ArbWaveEditorWindow.xaml")
+    code = read_text(win_p).decode("utf-8-sig", errors="replace")
+    xaml = read_text(xaml_p).decode("utf-8-sig", errors="replace")
+
+    # (1) the Core overload: the bits law, the 12-bit path untouched
+    for needle, why in (
+            ("EncodeCodes(double[] voltsTable, double vref, int bits,",
+             "the bits overload"),
+            ("int levels = 1 << bits;", "the 2^bits levels"),
+            ("(ushort)(((int)code) << shift);", "the full-scale left shift"),
+            ("the DAC's effective resolution runs 1..12 bits (the silicon is 12)",
+             "the honest bits range")):
+        if needle not in dac:
+            problems.append("DacClock lost %s (%s)" % (needle, why))
+    if "return EncodeCodes(voltsTable, vref, 12, out clippedCount);" not in dac:
+        problems.append("the 12-bit EncodeCodes must delegate to the overload "
+                        "(the R282m goldens ride it byte-identically)")
+
+    # (2) the console golden: the 8-bit numbers pinned
+    if ("awgCodes8[1] == 2048 && awgCodes8[2] == 4080" not in tests
+            or "128<<4 = 2048" not in tests):
+        problems.append("SelfTestCases.cs must carry the 8-bit golden row "
+                        "(1.65 V -> 128<<4 = 2048, 3.3 V -> 255<<4 = 4080, "
+                        "3 clips; +1 console row)")
+
+    # (3) the panel + the one-law
+    for needle, why in (
+            ('x:Name="DcShiftBox" IsChecked="True"', "the DC shift box, default ON (his order)"),
+            ('x:Name="DacBitsBox"', "the bits combo"),
+            ("DC shift on send (midline " + chr(8594) + " Vref/2)", "the shift's own label")):
+        if needle not in xaml:
+            problems.append("the editor XAML lost %s (%s)" % (needle, why))
+    if code.count("EncodeForPin(loop, vref,") != 2:
+        problems.append("EncodeForPin must serve BOTH the preview and the send (2 calls)")
+    for needle, why in (
+            ("dcOffset = vref / 2.0 - (lo + hi) / 2.0;", "the midline law"),
+            ("midline " + chr(8594) + " Vref/2", "the report's shift line"),
+            ("(6.02 * dacBits + 1.76)", "the SQNR number"),
+            ("the frequency never depends on the bits", "the frequency truth, stated"),
+            ("effective bits", "the bits label")):
+        if needle not in code:
+            problems.append("the editor lost %s (%s)" % (needle, why))
+
+    # (4) the verdict names both knobs
+    if '" · DC " + dcOffset' not in code:
+        problems.append("the send verdict must name the applied DC offset")
     return problems
 
 
@@ -12835,6 +12914,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),
     ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),
     ("R282n the editor's board output (the \u2192 DAC buttons on the scope's live board, EncodeCodes scaling, the background law) + the ghost loop (the true N-sample trace with a dimmed dashed continuation) + the honest header (authoring fs labeled, the PIN's own numbers)", check_r282n_editor_board_output),
 ])

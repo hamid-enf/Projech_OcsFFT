@@ -313,20 +313,44 @@ namespace Enf.OcsFFT.Core.Signals
         public static ushort[] EncodeCodes(double[] voltsTable, double vref,
             out int clippedCount)
         {
+            return EncodeCodes(voltsTable, vref, 12, out clippedCount);
+        }
+
+        /// <summary>R282p (his «کانفیگ دک چند بیتی باشه و محاسباتش هم باید
+        /// درست در نظر بگیری» order): the DAC's EFFECTIVE resolution. The
+        /// silicon is 12-bit (DHR12Rx) — fewer bits quantize harder:
+        /// code = round(v/Vref × 2^bits) clamped to 0..2^bits−1, then
+        /// shifted left so the smaller scale still sweeps the pin's FULL
+        /// 0..4095 range (an 8-bit table plays the same amplitudes, one
+        /// 16×-coarser step: LSB = Vref/2^bits, SQNR = 6.02·bits + 1.76 dB).
+        /// Every clamp is COUNTED (the R282m law). THE FREQUENCY NEVER
+        /// DEPENDS ON THE BITS — the pacing timer makes it (his
+        /// «این روی محاسبات فرکانسی هم تاثیر میذاره»: the bits set the
+        /// noise floor, never the tone — stated, not faked).</summary>
+        public static ushort[] EncodeCodes(double[] voltsTable, double vref, int bits,
+            out int clippedCount)
+        {
             if (voltsTable == null) throw new ArgumentNullException("voltsTable");
             if (voltsTable.Length < 16 || voltsTable.Length > NdtrMax)
             {
                 throw new ArgumentOutOfRangeException("voltsTable", "the table needs 16.." + NdtrMax + " samples");
             }
             if (!(vref > 0)) throw new ArgumentOutOfRangeException("vref");
+            if (bits < 1 || bits > 12)
+            {
+                throw new ArgumentOutOfRangeException("bits",
+                    "the DAC's effective resolution runs 1..12 bits (the silicon is 12).");
+            }
             clippedCount = 0;
+            int levels = 1 << bits;
+            int shift = 12 - bits;
             var codes = new ushort[voltsTable.Length];
             for (int i = 0; i < voltsTable.Length; i++)
             {
-                double code = Math.Round(voltsTable[i] / vref * 4096.0);
+                double code = Math.Round(voltsTable[i] / vref * levels);
                 if (code < 0) { code = 0; clippedCount++; }
-                else if (code > 4095) { code = 4095; clippedCount++; }
-                codes[i] = (ushort)code;
+                else if (code > levels - 1) { code = levels - 1; clippedCount++; }
+                codes[i] = (ushort)(((int)code) << shift);
             }
             return codes;
         }
