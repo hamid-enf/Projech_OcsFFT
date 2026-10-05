@@ -986,6 +986,12 @@ namespace Enf.OcsFFT.App.Views
                         + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture) + " Hz = "
                         + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture)
                         + " ppm; a different TIMxCLK or a different table length can close it — never bent data).")
+                + " Loop law: K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                + " whole cycle(s) per loop — f* is the LOOP's own repetition rate"
+                + (fr.Cycles > 1
+                    ? "; a component at the m-th multiple of the loop's base plays at m" + "\u00b7" + "f*"
+                        + " (span composites so the FIRST term is the base, or read its multiple here)"
+                    : " (the loop is one cycle of its content — a single tone plays at exactly f*)") + "."
                 + " DMA: circular, half-word, NDTR = " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                 + " → " + plan.DmaBytes.ToString("N0", CultureInfo.InvariantCulture)
                 + " bytes — the loop replays forever, zero CPU."
@@ -1001,6 +1007,8 @@ namespace Enf.OcsFFT.App.Views
                 + " DAC: 12-bit right-aligned (DHR12Rx), " + dacBits.ToString(CultureInfo.InvariantCulture)
                 + " effective bits — codes " + codeMin.ToString(CultureInfo.InvariantCulture)
                 + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
+                + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture)
+                + "% of the pin's full scale)"
                 + " = volts/Vref × " + (1 << dacBits).ToString(CultureInfo.InvariantCulture)
                 + (dacBits < 12
                     ? " << " + (12 - dacBits).ToString(CultureInfo.InvariantCulture)
@@ -1216,9 +1224,11 @@ namespace Enf.OcsFFT.App.Views
                         + " V" + (dacBits < 12
                             ? " · " + dacBits.ToString(CultureInfo.InvariantCulture) + "b"
                             : "")
+                        + " · K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture) + "/loop"
                         + " · codes " + codeMin.ToString(CultureInfo.InvariantCulture)
                         + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
-                        + " (12-bit wire, Vref " + vref.ToString("0.###", CultureInfo.InvariantCulture) + " V)"
+                        + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture)
+                        + "% FS, 12-bit wire, Vref " + vref.ToString("0.###", CultureInfo.InvariantCulture) + " V)"
                         + (clipped > 0
                             ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                                 + " samples CLIPPED (the pin saturates at 0/Vref — lower the scale/offset)"

@@ -548,6 +548,7 @@ namespace Enf.OcsFFT.App.Views
         private double _axisLagMaxMs = double.MinValue;
         private int _axisLagSamples;
         private long _announcedAwgSeq;   // R282s: each AWG report is announced once
+        private long[] _healPulledBase;  // R282t: the render contract's OWN pulled base (the census's base is reordered away)
 
         // R67: the rolling live window = 10 x s/div (the knob is LIVE now).
         private double _rollingWindowSeconds = 2e-3;
@@ -7062,7 +7063,25 @@ namespace Enf.OcsFFT.App.Views
                             if (_sources[ch] == null) continue;
                             if (_chanVisible != null && ch < _chanVisible.Length
                                 && !_chanVisible[ch]) continue;
-                            if (_chanPulledTotal[ch] <= _chanPulledBase[ch]) continue;
+                            // R282t (the R282s contract's own bug, found on
+                            // his bench): the census's pull= line updates
+                            // _chanPulledBase BEFORE this gate runs, so the
+                            // two numbers were always EQUAL here and the
+                            // gate skipped EVERY channel — the heal never
+                            // fired, his channels kept vanishing. The gate
+                            // now reads the CONTRACT'S OWN snapshot
+                            // (_healPulledBase, updated at the end of this
+                            // pass) — independent of the census's ordering.
+                            if (_healPulledBase == null
+                                || _healPulledBase.Length != _sources.Length)
+                            {
+                                _healPulledBase = new long[_sources.Length];
+                                for (int hh = 0; hh < _healPulledBase.Length; hh++)
+                                {
+                                    _healPulledBase[hh] = _chanPulledTotal[hh];
+                                }
+                            }
+                            if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;
                             double chLatest, chSpan;
                             bool drawnOk = ScopeChart.TryGetDrawnWindow(ch,
                                 out chLatest, out chSpan);
@@ -7082,6 +7101,10 @@ namespace Enf.OcsFFT.App.Views
                                 ScopeChart.RebuildStreamFromMirror(ch);
                                 renderHeals++;
                             }
+                        }
+                        for (int hh = 0; hh < _healPulledBase.Length; hh++)
+                        {
+                            _healPulledBase[hh] = _chanPulledTotal[hh];
                         }
                     }
                     // R282s (his «یه هشداری داده بشه ... که الان ورودی

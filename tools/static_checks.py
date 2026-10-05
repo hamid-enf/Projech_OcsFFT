@@ -8489,7 +8489,8 @@ def check_r282s_render_contract():
             ("chLatest < drawnAxisMin", "the out-of-view signature"),
             ("ScopeChart.RebuildStreamFromMirror(ch);", "the heal"),
             ('" heal=" + renderHeals.ToString', "the census number"),
-            ("if (_chanPulledTotal[ch] <= _chanPulledBase[ch]) continue;", "no heal without data"),
+            ("if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;",
+             "no heal without data (the contract's OWN base - R282t)"),
             ("awgSeq != _announcedAwgSeq", "each AWG report announced once")):
         if needle not in scope:
             problems.append("OscilloscopeWindow lost %s (%s)" % (needle, why))
@@ -8510,6 +8511,66 @@ def check_r282s_render_contract():
                              text=True, timeout=120)
         if run.returncode != 0:
             problems.append("mirror_r282s must run clean:\n" + run.stdout.strip())
+    return problems
+
+
+def check_r282t_reaction_round():
+    """R282t (his reaction bench): (1) THE HEAL GATE'S OWN BUG — the
+    census's pull= line updated _chanPulledBase BEFORE the R282s gate
+    read it, so the numbers were always equal at the gate, every
+    channel was skipped, and the render contract NEVER FIRED on his
+    bench (channels kept vanishing; auto-set the only cure). The gate
+    now reads the contract's OWN snapshot (_healPulledBase, updated at
+    the end of the pass). (2) THE LOOP-BASE LAW (his 2x discovery: a
+    composite spanned to 3529 read its first tone at 7059): the loop
+    carries K whole cycles of the content's base; f* is the LOOP's own
+    rate; a component at the m-th multiple plays at m*f* — the report
+    names it and the verdict carries K/loop. (3) THE FULL-SCALE
+    PERCENTAGE (his 2 V-of-3 question): the codes' span vs 0..4095,
+    stated on both surfaces — the pin plays the table's own volts.
+    The 20/26 Hz episode stays OPEN by his own law: the verdict now
+    carries the whole plan (N/PSC/ARR/K/base/fs/f) so the next bench
+    readout names the divergence in one line - no theories without
+    numbers."""
+    problems = []
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    editor = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+
+    # (1) the gate fix
+    for needle, why in (
+            ("private long[] _healPulledBase;", "the contract's own snapshot"),
+            ("if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;",
+             "the gate reads ITS OWN base (never the census's reordered one)"),
+            ("_healPulledBase[hh] = _chanPulledTotal[hh];",
+             "the snapshot updates at the END of the pass")):
+        if needle not in scope:
+            problems.append("OscilloscopeWindow lost %s (%s)" % (needle, why))
+    if "if (_chanPulledTotal[ch] <= _chanPulledBase[ch]) continue;" in scope:
+        problems.append("the dead gate is still present — the R282s bug class")
+
+    # (2) the loop-base law
+    for needle, why in (
+            ("f* is the LOOP's own repetition rate", "the law's own sentence"),
+            ("span composites so the FIRST term is the base", "his workaround, told"),
+            ('"/loop"', "the verdict's K/loop")):
+        if needle not in editor:
+            problems.append("ArbWaveEditorWindow lost %s (%s)" % (needle, why))
+
+    # (3) the full-scale percentage
+    if editor.count("(codeMax - codeMin) * 100.0 / 4095.0") != 2:
+        problems.append("the codes' full-scale percentage must ride BOTH "
+                        "the Compute report and the send verdict")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282t.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282t.py is missing (the round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282t must run clean:\n" + run.stdout.strip())
     return problems
 
 
@@ -13119,6 +13180,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282t the reaction round (the heal gate's own ordering bug fixed — the R282s contract now actually fires) + the loop-base law (his 2x composite discovery, named with numbers) + the codes' full-scale percentage", check_r282t_reaction_round),
     ("R282s the render contract (the vanishing-channel heal from the mirror + census heal=) + the AWG-live awareness (the editor's RUNNING verdict announced once on the scope)", check_r282s_render_contract),
     ("R282r the brand round (the ENF-signed icon v2 with richer detail + the one title scheme ENF OcsFFT \u2014 <Module> on every worked-in window)", check_r282r_brand_round),
     ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),

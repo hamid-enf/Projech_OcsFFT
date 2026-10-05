@@ -71,9 +71,10 @@ def law_b_contract():
           "(heal= — 0 is the health verdict)",
           "ScopeChart.RebuildStreamFromMirror(ch);" in scope
           and '" heal=" + renderHeals.ToString' in scope)
-    check("B4: hidden channels and stalled data never heal (no fake work)",
+    check("B4: hidden channels and stalled data never heal (no fake work; "
+          "the gate reads the contract's OWN base — R282t's ordering fix)",
           "&& !_chanVisible[ch]) continue;" in scope
-          and "if (_chanPulledTotal[ch] <= _chanPulledBase[ch]) continue;" in scope)
+          and "if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;" in scope)
 
 
 def law_c_awg_awareness():
