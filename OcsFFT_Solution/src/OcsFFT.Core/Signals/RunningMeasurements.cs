@@ -142,8 +142,26 @@ namespace Enf.OcsFFT.Core.Signals
         private double _max;
         private double _sum;
         private double _sumSquares;
-        private bool _upArmed;            // R282x: the asymmetric edge state (arm at mid, stamp at the band)
-        private bool _downArmed;
+        // R282z (his console caught the R282x port's one structural hole —
+        // the R241 gap golden read 12.5 Hz for a true 50): the UP detector
+        // rests ARMED. Every law before the asymmetric port armed
+        // IMPLICITLY (the old above-states started "not above" = the next
+        // rise stamps), so a run born on the LOW phase stamped its FIRST
+        // rise the moment the reference span opened — the whole first low
+        // phase has refMin == refMax, the edge guard is CLOSED there, and
+        // an EXPLICIT arm can never have fired; at the first high sample
+        // the arm test sees a HIGH sample and fails. The R282x port's
+        // explicit _upArmed therefore lost every run's first up-crossing:
+        // invisible in the long-stream goldens (the median outvotes one
+        // lost edge — the five R282x sims all passed) and fatal in the
+        // three-crossing gap golden (the within-window span never existed,
+        // the 4000-sample gap decided the median — 12.5 Hz). Armed-at-rest
+        // restores the implicit semantics exactly: a born-low run stamps
+        // its first rise, a born-high run stamps sample 0 as its born-high
+        // marker (the old laws' own behavior), everything after the first
+        // stamp is bit-identical to the R282x law.
+        private bool _upArmed = true;     // R282x: the asymmetric edge state (arm at mid, stamp at the band); R282z: rests ARMED
+        private bool _downArmed;          // never armed at rest — a down stamps only after an up stamp armed it (the old laws' own asymmetry)
         private readonly long[] _crossings = new long[CrossingRing];
         private int _crossingCount;       // crossings held in the ring (<= 64)
         private int _crossingHead;        // next write position
@@ -378,7 +396,7 @@ namespace Enf.OcsFFT.Core.Signals
             _max = 0;
             _sum = 0;
             _sumSquares = 0;
-            _upArmed = false;
+            _upArmed = true;    // R282z: armed-at-rest — the next rise stamps (the pre-R282x implicit law)
             _downArmed = false;
             _crossingCount = 0;
             _crossingHead = 0;
@@ -587,7 +605,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             _refMin = rmin;
             _refMax = rmax;
-            _upArmed = false;
+            _upArmed = true;    // R282z: "re-arm" = ready to stamp the next rise (the R276 rebuild's own word, the pre-R282x semantics)
             _downArmed = false;
             _crossingCount = 0;
             _crossingHead = 0;

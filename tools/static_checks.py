@@ -8728,6 +8728,29 @@ def check_r282y_round():
     return problems
 
 
+def check_r282z_round():
+    """R282z — THE FIRST-EDGE FIX ROUND. His console caught the R282x
+    port's one structural hole (the R241 gap golden read 12.5 Hz for a
+    true 50): every law before the asymmetric port armed IMPLICITLY, so a
+    run born on a LOW phase stamped its FIRST rise the moment the
+    reference span opened; the R282x port's EXPLICIT _upArmed could never
+    have fired (the whole first low phase has refMin == refMax — the edge
+    guard is closed there). THE LAW: the UP detector rests ARMED (the
+    field, Reset and the rebuild); everything after the first stamp is
+    bit-identical to the R282x law. The mirror RUNS the computed evidence
+    (the bit-exact noisy golden included)."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282z.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282z.py is missing (the first-edge fix round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282z must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11320,9 +11343,12 @@ def check_r276_wire_swap_round():
     # the rebuild must clear the rings (a signal that no longer exists) but NEVER the record window
     rb = rm[rm.find("private void RebuildEdgeReference"):]
     rb = rb[:rb.find("}")]
-    for must in ("_refMin = rmin;", "_crossingCount = 0;", "_downCount = 0;", "_upArmed = false;", "_downArmed = false;"):
+    # R282z evolved the up re-arm: the new edge epoch is READY TO STAMP
+    # the next rise (the pre-R282x implicit-arming semantics; the
+    # first-edge law - see mirror_r282z); the down arm still starts cold
+    for must in ("_refMin = rmin;", "_crossingCount = 0;", "_downCount = 0;", "_upArmed = true;", "_downArmed = false;"):
         if must not in rb:
-            problems.append("RebuildEdgeReference lost '%s' (the new edge epoch's reset)" % must)
+            problems.append("RebuildEdgeReference lost '%s' (the new edge epoch's reset; the up arm is the R282z re-arm)" % must)
     if "_recWindow" in rb:
         problems.append("RebuildEdgeReference must never touch the record window (the record law is R275's own)")
 
@@ -13344,6 +13370,7 @@ CHECKS.extend([
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
     ("R282x the fix round (the two live keys restored + the live justification law; the asymmetric edge law — both benches, one law)", check_r282x_fix_round),
     ("R282y the rolling/rescue/wall round (the triggered-learned rolling law — mirror-only feed + the per-tick rewrite; the Auto-set rescue law; the DAC ceiling lifted with the honest settle warning)", check_r282y_round),
+    ("R282z the first-edge fix (the UP detector rests armed — the R241 gap golden's 12.5 Hz root; bit-identical everywhere else, the computed evidence in the mirror)", check_r282z_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
