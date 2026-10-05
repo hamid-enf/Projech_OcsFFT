@@ -1,0 +1,230 @@
+/*
+ * enf_dac.c — R282m: the AWG command core (the portable half of his
+ * «هر دو دک» order).
+ *
+ * THE DIVISION OF LAW (the R280 FFT pattern): this file owns the PROTOCOL
+ * — the TLV parse, the table store, the completion law, the echo — and
+ * never touches a register. The port owns the hardware (its dac_apply /
+ * dac_stop hooks: the timer, the DMA, the DAC channel) and is called the
+ * moment the last chunk completes the table. A build without an engine
+ * (NULL hooks) answers ST_PARAM honestly — the command never pretends.
+ *
+ * THE CLOCK LAW (his calculation order): the host sends INTEGERS (N,
+ * PSC, ARR) solved by the C# Core planner; the device obeys them
+ * verbatim and echoes its own state. The exactness of the output
+ * frequency lives in those integers (f = K·TIMxCLK/((PSC+1)(ARR+1)·N)),
+ * never in bent samples — the R229 law, now on the wire.
+ *
+ * THE BUFFER LAW (his «طول آرایه‌ای که در سخت افزار تعریف میشه»): the
+ * table is EXACTLY ENF_DAC_MAX_POINTS (4096) u16 codes per channel —
+ * 8192 bytes each, 16 KiB total, static, no heap, no growth. A frame
+ * fills `received` codes at its own cursor; the completing frame hands
+ * the WHOLE table to the port (which copies it into its DMA buffer,
+ * cleans the D-cache over it, and arms NDTR = N — the port's law).
+ */
+
+#include "enf_internal.h"
+
+/* ---- the echo (the device's OWN state, CRC'd by the caller) ------------ */
+
+uint16_t ENF_DacEcho(const ENF_DacState *dac, uint8_t channel,
+                     uint8_t *out, uint16_t cap)
+{
+    const ENF_DacChannel *c;
+    uint16_t o = 0;
+    if (dac == NULL || out == NULL || channel >= ENF_DAC_CHANNELS) {
+        return 0;
+    }
+    c = &dac->ch[channel];
+    if (cap < 3u + 5u + 5u + 5u + 5u + 4u) {
+        return 0;                       /* the echo never truncates silently */
+    }
+    out[o++] = ENF_TAG_DAC_E_POINTS;
+    out[o++] = 2u;
+    out[o++] = (uint8_t)(c->points & 0xFFu);
+    out[o++] = (uint8_t)(c->points >> 8);
+    out[o++] = ENF_TAG_DAC_E_PSC;
+    out[o++] = 2u;
+    out[o++] = (uint8_t)(c->psc & 0xFFu);
+    out[o++] = (uint8_t)(c->psc >> 8);
+    out[o++] = ENF_TAG_DAC_E_ARR;
+    out[o++] = 2u;
+    out[o++] = (uint8_t)(c->arr & 0xFFu);
+    out[o++] = (uint8_t)(c->arr >> 8);
+    out[o++] = ENF_TAG_DAC_E_RECEIVED;
+    out[o++] = 2u;
+    out[o++] = (uint8_t)(c->received & 0xFFu);
+    out[o++] = (uint8_t)(c->received >> 8);
+    out[o++] = ENF_TAG_DAC_E_RUNNING;
+    out[o++] = 1u;
+    out[o++] = c->running ? 1u : 0u;
+    return o;
+}
+
+/* ---- the command -------------------------------------------------------- */
+
+uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
+{
+    ENF_TlvEntry e[8];
+    int n = ENF_TlvParse(payload, len, e, 8);
+    int i;
+    uint8_t have_channel = 0, channel = 0;
+    uint8_t have_enable = 0, enable = 1;
+    uint8_t have_points = 0, have_psc = 0, have_arr = 0;
+    uint16_t points = 0, psc = 0, arr = 0;
+    uint32_t target_mhz = 0;
+    ENF_DacChannel *c;
+
+    if (dev == NULL || dev->port == NULL) {
+        return ENF_ST_BAD_CMD;
+    }
+    if (n <= 0) {
+        return ENF_ST_BAD_LEN;          /* the parser's law: 0 = structural */
+    }
+    for (i = 0; i < n; i++) {
+        switch (e[i].tag) {
+        case ENF_TAG_DAC_CHANNEL:
+            if (e[i].len != 1u) return ENF_ST_PARAM;
+            if (e[i].val[0] >= ENF_DAC_CHANNELS) return ENF_ST_PARAM;
+            channel = e[i].val[0];
+            have_channel = 1;
+            break;
+        case ENF_TAG_DAC_ENABLE:
+            if (e[i].len != 1u) return ENF_ST_PARAM;
+            enable = e[i].val[0] ? 1u : 0u;
+            have_enable = 1;
+            break;
+        case ENF_TAG_DAC_POINTS: {
+            if (e[i].len != 2u) return ENF_ST_PARAM;
+            points = (uint16_t)(e[i].val[0] | ((uint16_t)e[i].val[1] << 8));
+            have_points = 1;
+            break;
+        }
+        case ENF_TAG_DAC_PSC: {
+            if (e[i].len != 2u) return ENF_ST_PARAM;
+            psc = (uint16_t)(e[i].val[0] | ((uint16_t)e[i].val[1] << 8));
+            have_psc = 1;
+            break;
+        }
+        case ENF_TAG_DAC_ARR: {
+            if (e[i].len != 2u) return ENF_ST_PARAM;
+            arr = (uint16_t)(e[i].val[0] | ((uint16_t)e[i].val[1] << 8));
+            have_arr = 1;
+            break;
+        }
+        case ENF_TAG_DAC_TARGET_MHZ: {
+            if (e[i].len != 4u) return ENF_ST_PARAM;
+            target_mhz = (uint32_t)e[i].val[0]
+                       | ((uint32_t)e[i].val[1] << 8)
+                       | ((uint32_t)e[i].val[2] << 16)
+                       | ((uint32_t)e[i].val[3] << 24);
+            break;
+        }
+        default:
+            break;                      /* the forward-compatible law */
+        }
+    }
+    if (!have_channel) {
+        return ENF_ST_PARAM;            /* every frame names its channel */
+    }
+    dev->dac.last_channel = channel;
+    c = &dev->dac.ch[channel];
+
+    /* ---- the STOP frame ------------------------------------------------ */
+    if (have_enable && enable == 0u && !have_points) {
+        if (c->running) {
+            if (dev->port->dac_stop == NULL) {
+                return ENF_ST_PARAM;    /* no engine on this build — honest */
+            }
+            if (dev->port->dac_stop(dev->port->ctx, channel) != 0) {
+                return ENF_ST_PARAM;
+            }
+            c->running = 0;
+        }
+        return ENF_ST_OK;
+    }
+
+    /* ---- the CONFIG frame: arm the receiver ---------------------------- */
+    if (have_points) {
+        if (!have_psc || !have_arr) {
+            return ENF_ST_PARAM;        /* the clock integers ride with N */
+        }
+        if (points < 16u || points > ENF_DAC_MAX_POINTS) {
+            return ENF_ST_PARAM;
+        }
+        if (c->running) {
+            /* a re-config while running: park the pin first (the new table
+             * is not complete — a half-old waveform must never play) */
+            if (dev->port->dac_stop != NULL) {
+                (void)dev->port->dac_stop(dev->port->ctx, channel);
+            }
+            c->running = 0;
+        }
+        c->points = points;
+        c->psc = psc;
+        c->arr = arr;
+        c->target_mhz = target_mhz;
+        c->received = 0;
+        c->configured = 1;
+        return ENF_ST_OK;
+    }
+
+    return ENF_ST_PARAM;                /* a frame that is neither stop nor config */
+}
+
+/* ---- the DATA plane (0x18): a BINARY frame ------------------------------
+ * [channel u8][pad u8 = 0][count u16 LE][count x u16 LE codes] — the TLV
+ * length byte cannot carry a table chunk (255 max), so the data rides its
+ * own frame shape. The device appends at ITS OWN cursor; the echo's
+ * received-count is the progress truth the host verifies per frame. */
+uint8_t ENF_DacDataCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
+{
+    uint8_t channel;
+    uint16_t count, k;
+    ENF_DacChannel *c;
+    if (dev == NULL || dev->port == NULL || payload == NULL) {
+        return ENF_ST_BAD_CMD;
+    }
+    if (len < 4u) {
+        return ENF_ST_BAD_LEN;
+    }
+    channel = payload[0];
+    if (channel >= ENF_DAC_CHANNELS || payload[1] != 0u) {
+        return ENF_ST_PARAM;
+    }
+    count = (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8));
+    if (count == 0u || (uint32_t)4u + (uint32_t)count * 2u != len) {
+        return ENF_ST_BAD_LEN;          /* the frame IS its count — no slack */
+    }
+    dev->dac.last_channel = channel;
+    c = &dev->dac.ch[channel];
+    if (!c->configured) {
+        return ENF_ST_ORDER;            /* a table without a plan */
+    }
+    if ((uint32_t)c->received + count > c->points) {
+        return ENF_ST_PARAM;            /* more codes than the plan holds */
+    }
+    for (k = 0; k < count; k++) {
+        uint16_t v = (uint16_t)(payload[4u + 2u * k]
+                     | ((uint16_t)payload[4u + 2u * k + 1u] << 8));
+        c->table[c->received + k] = v;
+    }
+    c->received = (uint16_t)(c->received + count);
+
+    if (c->received == c->points) {
+        /* the table is COMPLETE: the port applies it (its law: copy to
+         * the DMA buffer, clean the D-cache over it, NDTR = N, timer +
+         * DMA + DAC armed). A refusal leaves the channel stopped and the
+         * command answers ST_PARAM — never a silent no-start. */
+        if (dev->port->dac_apply == NULL) {
+            return ENF_ST_PARAM;
+        }
+        if (dev->port->dac_apply(dev->port->ctx, channel,
+                                 c->table, c->points, c->psc, c->arr) != 0) {
+            c->running = 0;
+            return ENF_ST_PARAM;
+        }
+        c->running = 1;
+    }
+    return ENF_ST_OK;
+}

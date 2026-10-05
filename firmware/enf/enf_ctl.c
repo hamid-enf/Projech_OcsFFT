@@ -439,6 +439,53 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         break;
     }
 
+    case ENF_CMD_SET_DAC: {
+        uint8_t dac_st;
+        uint16_t ck;
+        /* R282m: the AWG (his «هر دو دک» order). No streaming conflict
+         * check here — the port's dac_apply/dac_stop own the hardware
+         * guards (the TIM7/DMA1/DAC1 ownership vs TestTones is decided
+         * where the registers live). The echo carries the channel's OWN
+         * state (N/PSC/ARR/received/running) — the host verifies it per
+         * frame; the integers are the truth. */
+        dac_st = ENF_DacCommand(dev, payload, len);
+        if (dac_st != ENF_ST_OK) {
+            return dac_st;
+        }
+        dev->echo_len = ENF_DacEcho(&dev->dac, dev->dac.last_channel,
+                                    dev->echo, ENF_ECHO_BUF);
+        ck = ENF_Crc16(dev->echo, dev->echo_len);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_SET_DAC_DATA: {
+        uint8_t dac_st;
+        uint16_t ck;
+        /* the binary table plane (0x18): the same echo law, the same
+         * completion apply — only the frame shape differs (the TLV
+         * length byte cannot carry a chunk). */
+        dac_st = ENF_DacDataCommand(dev, payload, len);
+        if (dac_st != ENF_ST_OK) {
+            return dac_st;
+        }
+        dev->echo_len = ENF_DacEcho(&dev->dac, dev->dac.last_channel,
+                                    dev->echo, ENF_ECHO_BUF);
+        ck = ENF_Crc16(dev->echo, dev->echo_len);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
     default:
         st = ENF_ST_BAD_CMD;
         break;

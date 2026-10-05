@@ -232,5 +232,234 @@ namespace Enf.OcsFFT.Core.Signals
             if (x < 1e-12) return 1;
             return Math.Sin(x) / x;
         }
+
+        // ==================================================================
+        // R282m: THE AWG PLANNER (his Phase-3/4 order — «هر دو دک» + «خیلی
+        // روی محاسبات دقت به خرج بده»). The smart point selector, the
+        // phase-based shape generator and the DAC code encoder — the same
+        // numbers the firmware will obey, in Core, console-tested.
+        // ==================================================================
+
+        /// <summary>The analytic shapes the panel can send straight to the
+        /// pin. Generated PHASE-BASED (x[i] = f(2·pi·i/N), i = 0..N-1):
+        /// one period in N samples, NO duplicated endpoint — the wrap
+        /// x[N-1] -> x[0] supplies the closing step (the R229 law: the
+        /// samples are never bent, the exactness lives in the clock).</summary>
+        public enum WaveShapeKind
+        {
+            Sine = 0,
+            Square = 1,
+            Triangle = 2,
+            Sawtooth = 3
+        }
+
+        /// <summary>The shape's honest quality floor — the smallest N that
+        /// still draws the shape recognisably (his prompt's §7: a sine is
+        /// cheap, edges are placement-critical, arbitrary tables want all
+        /// the points they were authored with).</summary>
+        public static int QualityFloor(WaveShapeKind shape)
+        {
+            switch (shape)
+            {
+                case WaveShapeKind.Sine: return 64;
+                case WaveShapeKind.Square: return 128;
+                case WaveShapeKind.Triangle: return 128;
+                default: return 128;   // sawtooth: the wrap IS the shape
+            }
+        }
+
+        /// <summary>Generate one period of a shape as VOLTS (amplitude and
+        /// offset applied — the §18 law: shape, frequency, amplitude,
+        /// offset are independent knobs; the frequency lives in the clock,
+        /// never in the samples).</summary>
+        public static double[] GenerateShape(WaveShapeKind shape, int points,
+            double amplitudeVolts, double offsetVolts)
+        {
+            if (points < 16 || points > NdtrMax)
+            {
+                throw new ArgumentOutOfRangeException("points", "the table needs 16.." + NdtrMax + " points");
+            }
+            var table = new double[points];
+            for (int i = 0; i < points; i++)
+            {
+                double p = (double)i / points;   // phase 0..<1
+                double x;
+                switch (shape)
+                {
+                    case WaveShapeKind.Sine:
+                        x = Math.Sin(2.0 * Math.PI * p);
+                        break;
+                    case WaveShapeKind.Square:
+                        // 50% duty; the edge falls BETWEEN samples (i = n/2
+                        // is already low; the placement is sample-exact)
+                        x = p < 0.5 ? 1.0 : -1.0;
+                        break;
+                    case WaveShapeKind.Triangle:
+                        x = 4.0 * Math.Abs(p - 0.5) - 1.0;   // +1 at p=0, -1 at p=0.5, +1 at wrap
+                        break;
+                    default:   // Sawtooth
+                        x = 2.0 * p - 1.0;                    // -1 .. +1, the wrap IS the flyback
+                        break;
+                }
+                table[i] = offsetVolts + amplitudeVolts * x;
+            }
+            return table;
+        }
+
+        /// <summary>The DAC code encoder: volts -> the 12-bit right-aligned
+        /// code (DHR12R). code = round(v/Vref × 4096), clamped 0..4095 —
+        /// every clamp is COUNTED, never silent (his §20: clipping is
+        /// validation, not a surprise on the pin).</summary>
+        public static ushort[] EncodeCodes(double[] voltsTable, double vref,
+            out int clippedCount)
+        {
+            if (voltsTable == null) throw new ArgumentNullException("voltsTable");
+            if (voltsTable.Length < 16 || voltsTable.Length > NdtrMax)
+            {
+                throw new ArgumentOutOfRangeException("voltsTable", "the table needs 16.." + NdtrMax + " samples");
+            }
+            if (!(vref > 0)) throw new ArgumentOutOfRangeException("vref");
+            clippedCount = 0;
+            var codes = new ushort[voltsTable.Length];
+            for (int i = 0; i < voltsTable.Length; i++)
+            {
+                double code = Math.Round(voltsTable[i] / vref * 4096.0);
+                if (code < 0) { code = 0; clippedCount++; }
+                else if (code > 4095) { code = 4095; clippedCount++; }
+                codes[i] = (ushort)code;
+            }
+            return codes;
+        }
+
+        /// <summary>The smart point selector's verdict.</summary>
+        public sealed class PointSelection
+        {
+            public bool Ok;
+            public string Refusal;
+            public int Points;
+            public DacClockPlan Plan;
+            /// <summary>The frequency wall forced N below the shape's
+            /// quality floor — the plan is honest, the shape is coarser
+            /// than the shape deserves (the note says the numbers).</summary>
+            public bool BelowFloor;
+            public int QualityFloor;
+            public string Note;
+        }
+
+        /// <summary>THE SMART N SELECTOR (his §4/§5/§6): choose the points
+        /// per cycle for an ANALYTIC shape at a target frequency. The law:
+        /// (1) prefer an EXACT clock (error identically zero) — the 240 MHz
+        /// timer's divisor wealth makes one almost always exist;
+        /// (2) among equals prefer the SMALLEST N that still meets the
+        /// shape's quality floor (less memory, less DMA, faster retune);
+        /// (3) never exceed the DAC's 1 Msps spec when a within-spec
+        /// candidate exists; (4) when the frequency wall forces N below the
+        /// floor, take the LARGEST N available and SAY so. The capability
+        /// numbers (min/max points) are ARGUMENTS — never UI constants
+        /// (his §5: the backend owns its caps).</summary>
+        public static PointSelection SelectPoints(double timclkHz, double targetHz,
+            WaveShapeKind shape, int minPoints, int maxPoints)
+        {
+            var sel = new PointSelection();
+            sel.QualityFloor = QualityFloor(shape);
+            int floor = Math.Max(16, Math.Max(minPoints, sel.QualityFloor));
+            // the cap is the CAPABILITY ceiling (maxPoints, never below 16) —
+            // NOT clamped by minPoints (the R282m numeric sim caught the old
+            // Math.Min collapsing the whole quality window to 16 whenever
+            // minPoints >= 16: every sine then planned N=16 below its floor)
+            int cap = Math.Max(16, maxPoints);
+            if (minPoints > cap)
+            {
+                sel.Refusal = "the capability window is empty (min " + minPoints + ", max " + maxPoints + ")";
+                return sel;
+            }
+            if (targetHz <= 0 || timclkHz <= 0)
+            {
+                sel.Refusal = "the target and the clock must be positive";
+                return sel;
+            }
+
+            // pass 1: the quality window [floor..cap]; pass 2: below the
+            // floor only when the wall forces it (the frequency ceiling
+            // N <= spec/f squeezes high targets down).
+            for (int pass = 0; pass < 2; pass++)
+            {
+                int lo = pass == 0 ? floor : 16;
+                int hi = pass == 0 ? cap : Math.Min(cap, floor - 1);
+                if (hi < lo) continue;
+                DacClockPlan best = null;
+                int bestN = 0;
+                // pass 0 scans ASCENDING (among equals the SMALLEST N wins —
+                // memory, DMA, retune latency); pass 1 — the wall already
+                // forced us below the shape's floor, so quality is all that
+                // is left: scan DESCENDING so among equals the LARGEST N
+                // holds (the doc's own law; the numeric sim caught the old
+                // ascending scan handing a 20 kHz square N=16 when N=50
+                // was sitting right there, equally exact)
+                int from = pass == 0 ? lo : hi;
+                int to = pass == 0 ? hi : lo;
+                int step = pass == 0 ? 1 : -1;
+                for (int n = from; pass == 0 ? n <= to : n >= to; n += step)
+                {
+                    // the spec wall: fs = n·f must stay inside 1 Msps when
+                    // any within-spec candidate exists — skip the overspec
+                    // Ns entirely in the search (they are only a fallback)
+                    if (n * targetHz > SpecMaxFs) continue;
+                    DacClockPlan plan = Solve(timclkHz, targetHz, n, 1);
+                    if (plan.Path == "refused") continue;
+                    if (best == null) { best = plan; bestN = n; continue; }
+                    // the §6 priority: (1) least frequency error — an
+                    // EXACT plan beats any approx; among approx, the
+                    // smaller |error| wins; (2) on a tie the SMALLER N wins
+                    // (memory, DMA, retune latency) — the ascending scan
+                    // already holds the smaller N, so only a strictly
+                    // better plan replaces it.
+                    bool better = false;
+                    if (plan.Path == "exact" && best.Path != "exact") better = true;
+                    else if (plan.Path == "approx" && best.Path == "approx"
+                        && Math.Abs(plan.ErrorHz) < Math.Abs(best.ErrorHz) - 1e-12) better = true;
+                    if (better) { best = plan; bestN = n; }
+                }
+                if (best != null)
+                {
+                    sel.Ok = true;
+                    sel.Points = bestN;
+                    sel.Plan = best;
+                    sel.BelowFloor = bestN < sel.QualityFloor;
+                    if (sel.BelowFloor)
+                    {
+                        sel.Note = "N=" + bestN + " is below the " + shape + " quality floor ("
+                            + sel.QualityFloor + ") \u2014 the DAC's 1 Msps spec caps this frequency at N\u2264"
+                            + (int)(SpecMaxFs / targetHz) + "; the clock is still " + best.Path + ".";
+                    }
+                    else
+                    {
+                        sel.Note = best.Path == "exact"
+                            ? "exact clock: " + best.Fout.ToString("0.########", System.Globalization.CultureInfo.InvariantCulture)
+                                + " Hz (error identically zero; PSC=" + best.Psc + ", ARR=" + best.Arr + ")"
+                            : "best integer clock: error " + best.ErrorHz.ToString("+0.######;-0.######", System.Globalization.CultureInfo.InvariantCulture)
+                                + " Hz (" + best.ErrorPpm.ToString("+0.0;-0.0", System.Globalization.CultureInfo.InvariantCulture) + " ppm)";
+                    }
+                    return sel;
+                }
+            }
+
+            // nothing within the spec: the honest wall, with the numbers
+            double nSpec = SpecMaxFs / targetHz;
+            if (nSpec < 16)
+            {
+                sel.Refusal = "the target (" + targetHz.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                    + " Hz) needs N\u2264" + nSpec.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                    + " to stay inside the DAC's 1 Msps spec \u2014 below the 16-point engine floor. "
+                    + "This silicon tops out near 15.6 kHz in cycle-based mode (DDS or an external "
+                    + "reconstruction amplifier is the next door).";
+            }
+            else
+            {
+                sel.Refusal = "no factorable clock found for the target in N = 16.." + cap
+                    + " (the timer's integer divisors do not reach it) \u2014 try a nearby frequency.";
+            }
+            return sel;
+        }
     }
 }

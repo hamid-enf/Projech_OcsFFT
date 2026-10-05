@@ -563,6 +563,98 @@ namespace Enf.OcsFFT.Transport
 
                 device.Stop();
             }
+
+            // ---- R282m: the AWG upload — SetDacWaveform/SetDacStop against
+            //      the fake board (a faithful mini enf_dac.c: config arms,
+            //      chunks append at the board's own cursor, the completing
+            //      chunk applies, every frame's echo is verified).
+            var fakeAwg = new FakeEnfBoard();
+            using (EnfDevice device = new EnfDevice(fakeAwg, fakeAwg.Source, null))
+            {
+                device.Open();
+                var codes = new ushort[100];
+                for (int i = 0; i < codes.Length; i++) codes[i] = (ushort)(2048 + i);
+                EnfDacEcho finalEcho = device.SetDacWaveform(1, codes, 239, 999, 10.0);
+                SelfTest.Check(finalEcho.Points == 100 && finalEcho.Psc == 239
+                    && finalEcho.Arr == 999 && finalEcho.Received == 100
+                    && finalEcho.Running && fakeAwg.DacIsRunning(1),
+                    "R282m: a 100-point upload (one chunk) lands RUNNING — the final echo carries the board's own integers");
+                SelfTest.Check(fakeAwg.DacCode(1, 0) == 2048
+                    && fakeAwg.DacCode(1, 99) == 2147
+                    && fakeAwg.DacCode(1, 50) == 2098,
+                    "R282m: the table is stored VERBATIM (first 2048, [50] 2098, last 2147 — the ramp, word for word)");
+                SelfTest.Check(fakeAwg.CommandCount(EnfProtocol.CmdSetDac) == 1
+                    && fakeAwg.CommandCount(EnfProtocol.CmdSetDacData) == 1,
+                    "R282m: the 100-point upload rode exactly 2 frames (config + one chunk)");
+
+                var bigCodes = new ushort[1024];
+                for (int i = 0; i < bigCodes.Length; i++) bigCodes[i] = (ushort)(i * 4);
+                EnfDacEcho bigEcho = device.SetDacWaveform(0, bigCodes, 0, 3252, 997.0);
+                SelfTest.Check(bigEcho.Received == 1024 && bigEcho.Running
+                    && fakeAwg.DacCode(0, 1023) == 4092,
+                    "R282m: a 1024-point upload splits 510+510+4 (the CodesPerChunk law) and completes RUNNING");
+                SelfTest.Check(fakeAwg.CommandCount(EnfProtocol.CmdSetDacData) == 4,
+                    "R282m: the 1024-point upload rode 3 data frames (510+510+4)");
+
+                // the channel-independence law: ch0's upload left ch1 running
+                SelfTest.Check(fakeAwg.DacIsRunning(1) && fakeAwg.DacIsRunning(0),
+                    "R282m: both dock channels run SIDE BY SIDE (A and B, independent timers)");
+
+                device.SetDacStop(1);
+                SelfTest.Check(!fakeAwg.DacIsRunning(1) && fakeAwg.DacIsRunning(0),
+                    "R282m: stopping ch1 parks only ch1 (ch0 keeps playing)");
+
+                // the lost-storage law: a board that ACKs OK but does not
+                // store is a FIRMWARE BUG — refused with the numbers (the
+                // honest wall; a true response-loss resend rides the same
+                // seq and the board's (cmd,seq) cache, never double-storing)
+                var fakeLose = new FakeEnfBoard { DacLoseFirstData = true };
+                using (EnfDevice device2 = new EnfDevice(fakeLose, fakeLose.Source, null))
+                {
+                    device2.Open();
+                    var retryCodes = new ushort[600];
+                    for (int i = 0; i < retryCodes.Length; i++) retryCodes[i] = (ushort)i;
+                    bool lostRefused = false; string whyLost = null;
+                    try { device2.SetDacWaveform(0, retryCodes, 119, 124, 1250.0); }
+                    catch (InvalidOperationException ex)
+                    { lostRefused = true; whyLost = ex.Message; }
+                    SelfTest.Check(lostRefused && whyLost.Contains("progress")
+                        && !fakeLose.DacIsRunning(0),
+                        "R282m: an ACKed-but-not-stored chunk is refused with the numbers (510 sent, 0 stored)",
+                        whyLost);
+                }
+
+                // the progress lie: a board that double-stores is refused WITH
+                // THE NUMBERS, never silently accepted
+                var fakeDouble = new FakeEnfBoard { DacDoubleStore = true };
+                using (EnfDevice device3 = new EnfDevice(fakeDouble, fakeDouble.Source, null))
+                {
+                    device3.Open();
+                    var lieCodes = new ushort[100];
+                    bool progressRefused = false; string whyProgress = null;
+                    try { device3.SetDacWaveform(0, lieCodes, 239, 999, 10.0); }
+                    catch (InvalidOperationException ex)
+                    { progressRefused = true; whyProgress = ex.Message; }
+                    SelfTest.Check(progressRefused && whyProgress.Contains("progress")
+                        && !fakeDouble.DacIsRunning(0),
+                        "R282m: a progress lie (double-store) is refused with the numbers",
+                        whyProgress);
+                }
+
+                // the old-flash law: 0x17 answered ST_BAD_CMD — the honest
+                // "flash predates R282m" wall, never a silent no-op
+                var fakeOld = new FakeEnfBoard { DacBadCmd = true };
+                using (EnfDevice device4 = new EnfDevice(fakeOld, fakeOld.Source, null))
+                {
+                    device4.Open();
+                    bool oldRefused = false; string whyOld = null;
+                    try { device4.SetDacWaveform(0, codes, 239, 999, 10.0); }
+                    catch (InvalidOperationException ex) { oldRefused = true; whyOld = ex.Message; }
+                    SelfTest.Check(oldRefused,
+                        "R282m: an OLD flash (ST_BAD_CMD) is refused loudly — the panel says 'flash predates R282m'",
+                        whyOld);
+                }
+            }
         }
 
         // ------------------------------------------------------------------
@@ -692,6 +784,23 @@ namespace Enf.OcsFFT.Transport
         private uint _dseq;
         public bool Silent;
         public bool CorruptEcho;
+        // R282m: the AWG plane's test hooks - a faithful mini enf_dac.c
+        public bool DacBadCmd;        // an OLD flash: 0x17/0x18 -> ST_BAD_CMD
+        public bool DacLoseFirstData; // eat the first chunk's storage (echo honest)
+        public bool DacDoubleStore;   // store each chunk twice (progress lie)
+        private sealed class FakeDacChannel
+        {
+            public bool Configured;
+            public bool Running;
+            public int Points;
+            public int Psc;
+            public int Arr;
+            public int Received;
+            public ushort[] Table = new ushort[4096];
+        }
+        private readonly FakeDacChannel[] _dac =
+            new FakeDacChannel[] { new FakeDacChannel(), new FakeDacChannel() };
+        private int _dacDataFramesSeen;
         public readonly DirectDatagramSource Source = new DirectDatagramSource();
 
         public string Description { get { return "fake ENF board"; } }
@@ -812,8 +921,138 @@ namespace Enf.OcsFFT.Transport
                     Respond(cmd, seq, EnfProtocol.StOk,
                         EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000)));
                     break;
+                case EnfProtocol.CmdSetDac:
+                {
+                    if (DacBadCmd)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StBadCmd, new byte[0]);
+                        break;
+                    }
+                    // the TLV plane: CONFIG (points+psc+arr) or STOP (enable 0)
+                    int channel = -1, points = -1, psc = -1, arr = -1, enable = -1;
+                    List<KeyValuePair<byte, byte[]>> tlvs;
+                    if (!EnfProtocol.TryParseTlvs(payload, 0, payload.Length, out tlvs))
+                    {
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                        break;
+                    }
+                    for (int i = 0; i < tlvs.Count; i++)
+                    {
+                        if (tlvs[i].Key == EnfProtocol.TagDacChannel && tlvs[i].Value.Length == 1)
+                        { channel = tlvs[i].Value[0]; }
+                        else if (tlvs[i].Key == EnfProtocol.TagDacPoints && tlvs[i].Value.Length == 2)
+                        { points = tlvs[i].Value[0] | (tlvs[i].Value[1] << 8); }
+                        else if (tlvs[i].Key == EnfProtocol.TagDacPsc && tlvs[i].Value.Length == 2)
+                        { psc = tlvs[i].Value[0] | (tlvs[i].Value[1] << 8); }
+                        else if (tlvs[i].Key == EnfProtocol.TagDacArr && tlvs[i].Value.Length == 2)
+                        { arr = tlvs[i].Value[0] | (tlvs[i].Value[1] << 8); }
+                        else if (tlvs[i].Key == EnfProtocol.TagDacEnable && tlvs[i].Value.Length == 1)
+                        { enable = tlvs[i].Value[0]; }
+                    }
+                    if (channel < 0 || channel > 1)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                        break;
+                    }
+                    FakeDacChannel ch = _dac[channel];
+                    if (enable == 0 && points < 0)
+                    {
+                        ch.Running = false;     // the stop law (idempotent)
+                        Respond(cmd, seq, EnfProtocol.StOk, BuildDacEcho(ch));
+                        break;
+                    }
+                    if (points < 16 || points > 4096 || psc < 0 || arr < 0)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                        break;
+                    }
+                    ch.Configured = true;       // the config law: arm, cursor 0
+                    ch.Points = points;
+                    ch.Psc = psc;
+                    ch.Arr = arr;
+                    ch.Received = 0;
+                    ch.Running = false;
+                    Respond(cmd, seq, EnfProtocol.StOk, BuildDacEcho(ch));
+                    break;
+                }
+                case EnfProtocol.CmdSetDacData:
+                {
+                    // the BINARY plane: [ch u8][pad][count u16][codes]
+                    if (DacBadCmd)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StBadCmd, new byte[0]);
+                        break;
+                    }
+                    if (payload.Length < 4 || payload[1] != 0)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                        break;
+                    }
+                    int channel = payload[0];
+                    int count = payload[2] | (payload[3] << 8);
+                    if (channel < 0 || channel > 1
+                        || 4 + count * 2 != payload.Length || count < 1)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                        break;
+                    }
+                    FakeDacChannel ch = _dac[channel];
+                    if (!ch.Configured)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]);
+                        break;
+                    }
+                    if (ch.Received + count > ch.Points)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                        break;
+                    }
+                    _dacDataFramesSeen++;
+                    int store = count;
+                    if (DacLoseFirstData && _dacDataFramesSeen == 1) store = 0;
+                    if (DacDoubleStore) store = count * 2;   // the LIE: no clamp —
+                    // a lying device reports its true (wrong) cursor; the
+                    // host's strict progress law must catch the disagreement
+                    for (int i = 0; i < store; i++)
+                    {
+                        int idx = ch.Received + i;
+                        if (idx >= 0 && idx < ch.Table.Length)
+                        {
+                            ch.Table[idx] =
+                                (ushort)(payload[4 + 2 * i] | (payload[5 + 2 * i] << 8));
+                        }
+                    }
+                    ch.Received += store;
+                    if (ch.Received == ch.Points)
+                    {
+                        ch.Running = true;      // the completing chunk applies
+                    }
+                    Respond(cmd, seq, EnfProtocol.StOk, BuildDacEcho(ch));
+                    break;
+                }
             }
         }
+
+        /// <summary>The board's own DAC state as TLVs, ck-prefixed (the
+        /// device law - the same shape enf_dac.c's ENF_DacEcho builds).</summary>
+        private byte[] BuildDacEcho(FakeDacChannel ch)
+        {
+            byte[] tlvs = EnfTestBytes.Concat(
+                EnfProtocol.TlvU16(EnfProtocol.TagDacEchoPoints, (ushort)ch.Points),
+                EnfProtocol.TlvU16(EnfProtocol.TagDacEchoPsc, (ushort)ch.Psc),
+                EnfProtocol.TlvU16(EnfProtocol.TagDacEchoArr, (ushort)ch.Arr),
+                EnfProtocol.TlvU16(EnfProtocol.TagDacEchoReceived, (ushort)ch.Received),
+                EnfProtocol.TlvU8(EnfProtocol.TagDacEchoRunning, ch.Running ? (byte)1 : (byte)0));
+            ushort ck = EnfProtocol.Crc16(tlvs, 0, tlvs.Length);
+            return EnfTestBytes.Concat(
+                new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, tlvs);
+        }
+
+        /// <summary>Test-side: the stored table + the running flag.</summary>
+        public bool DacIsRunning(int channel) { return _dac[channel].Running; }
+        public int DacReceived(int channel) { return _dac[channel].Received; }
+        public ushort DacCode(int channel, int index)
+        { return _dac[channel].Table[index]; }
 
         private void Respond(byte cmd, byte seq, byte status, byte[] body)
         {

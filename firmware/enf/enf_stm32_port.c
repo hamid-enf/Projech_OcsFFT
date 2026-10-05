@@ -1017,6 +1017,25 @@ static DMA_HandleTypeDef hdma_dac1c1;
 static DMA_HandleTypeDef hdma_dac1c2;
 static TIM_HandleTypeDef  htim7;
 static uint8_t            dac_tones_on;
+
+/* ---- R282m: the AWG engine (his «فاز اصلی» order) -----------------------
+ * TWO independent channels, each with its OWN pacing timer:
+ *   ch 0 (PA4/DAC1_OUT1): DMA1_Stream2 (req 67), TIM7 TRGO (TSEL 6 — the
+ *                         proven TestTones path), CR = ENF_DAC_CR_CH
+ *   ch 1 (PA5/DAC1_OUT2): DMA1_Stream3 (req 68), TIM2 TRGO (TSEL 1 — TIM2
+ *                         is owned by nobody in this port; both TIM7 and
+ *                         TIM2 sit on APB1 whose timer clock is
+ *                         ENF_TIM_CLK, so the host's ONE planner math
+ *                         (240 MHz, PSC/ARR) is exact for BOTH).
+ * THE CLOCK LAW: the host sends the integers; fs = TIM_CLK/((PSC+1)(ARR+1))
+ * and Fout = fs/N — exact when the plan is exact (the R229 law on wire).
+ * THE BUFFER LAW (his order): awg_dma_buf is 2 x 4096 u16 = 16 KiB static,
+ * 32-byte aligned (one full cache line); the apply COPIES the completed
+ * table in, CLEANS the D-cache over exactly the used span (rounded up to
+ * a line), and hands NDTR = N to the stream — the numbers are all here. */
+static uint16_t awg_dma_buf[2][ENF_DAC_MAX_POINTS] __attribute__((aligned(32)));
+static uint8_t  awg_on[2];
+static TIM_HandleTypeDef htim2;
 /* P1e: WHY a start is not running (0 = running/never refused) — the periodic
  * diag reports it so "NOT STARTED" never hides a silent refusal again. */
 #define ENF_DAC_REFUSED_NONE 0u
@@ -1188,6 +1207,215 @@ void ENF_DAC_TestTones_Stop(void)
     dac_tones_on = 0;
 }
 
+/* ---- R282m: the port's AWG hooks (ENF_Port.dac_apply / dac_stop) -------- */
+
+/* the per-channel hardware map: stream, request, DHR register, trigger CR
+ * bits (TEN|DMAEN|TSEL), the pacing timer and its clock enable */
+static int port_dac_stop(void *ctx, uint8_t channel);
+
+static DMA_Stream_TypeDef *const awg_stream[2] = { DMA1_Stream2, DMA1_Stream3 };
+static uint32_t const awg_dmareq[2] = { DMA_REQUEST_DAC1_CH1, DMA_REQUEST_DAC1_CH2 };
+static volatile uint32_t *const awg_dhr[2] = { &DAC1->DHR12R1, &DAC1->DHR12R2 };
+/* ch0 = TIM7 TRGO (TSEL 6, the bench-proven bits); ch1 = TIM2 TRGO
+ * (TSEL 1, written in the TSEL1 field then shifted 16 into TSEL2 — the
+ * same twin trick TestTones used for the whole CR) */
+static uint32_t const awg_cr_bits[2] = {
+    ENF_DAC_CR_CH,
+    ((DAC_CR_TSEL1_0) | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16
+};
+static TIM_TypeDef *const awg_tim[2] = { TIM7, TIM2 };
+static TIM_HandleTypeDef *awg_htim[2];
+
+static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
+                          uint16_t points, uint16_t psc, uint16_t arr)
+{
+    DMA_HandleTypeDef *h;
+    TIM_HandleTypeDef *ht;
+    uint32_t span, fs_hz;
+    uint16_t k;
+
+    (void)ctx;
+    if (channel >= 2u || codes == NULL || points == 0u) {
+        return -1;
+    }
+    /* the host's plan is the law here — but the spec wall still applies
+     * on the device side too (a stale host must not wedge the pin):
+     * NDTR is 16-bit (65535) and the stream must not be asked to outrun
+     * the DAC's own 1 Msps spec wall (AN4566, buffer on). */
+    if (points > 4096u) {
+        return -1;
+    }
+    fs_hz = ENF_TIM_CLK / ((uint32_t)(psc + 1u) * (uint32_t)(arr + 1u));
+    if (fs_hz > 1000000u) {
+        printf("DBG awg: REFUSED ch%u - fs=%lu Hz over the 1 Msps DAC wall\n",
+               (unsigned)channel, (unsigned long)fs_hz);
+        return -1;
+    }
+
+    /* TestTones owns BOTH streams + TIM7 + both DAC channels: the host's
+     * newer command takes over (deterministic, visible in the DBG lines) */
+    if (dac_tones_on) {
+        ENF_DAC_TestTones_Stop();
+    }
+    /* a re-apply of a running AWG channel: park it first (clean restart) */
+    if (awg_on[channel]) {
+        (void)port_dac_stop(ctx, channel);
+    }
+
+    /* THE BUS CLOCKS FIRST, the guards after (the -p1b board lesson) */
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    __HAL_RCC_DMA1_CLK_ENABLE();
+    if (channel == 0u) {
+        __HAL_RCC_TIM7_CLK_ENABLE();
+    } else {
+        __HAL_RCC_TIM2_CLK_ENABLE();
+    }
+    RCC->APB1LENR |= RCC_APB1LENR_DAC12EN;
+    (void)RCC->APB1LENR;
+
+    /* guards: a stream/DAC-channel/timer owned by someone else (not us,
+     * not just-stopped TestTones) is an honest refusal, never a stomp */
+    if ((awg_stream[channel]->CR & DMA_SxCR_EN) != 0u) {
+        printf("DBG awg: REFUSED ch%u - the stream is owned\n", (unsigned)channel);
+        return -1;
+    }
+    if (channel == 0u) {
+        if ((DAC1->CR & (DAC_CR_TEN1 | DAC_CR_DMAEN1)) != 0u) {
+            printf("DBG awg: REFUSED ch0 - the DAC channel is owned (CR=%08lx)\n",
+                   (unsigned long)DAC1->CR);
+            return -1;
+        }
+        if ((TIM7->CR1 & TIM_CR1_CEN) != 0u) {
+            printf("DBG awg: REFUSED ch0 - TIM7 is owned\n");
+            return -1;
+        }
+    } else {
+        if ((DAC1->CR & ((DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16)) != 0u) {
+            printf("DBG awg: REFUSED ch1 - the DAC channel is owned (CR=%08lx)\n",
+                   (unsigned long)DAC1->CR);
+            return -1;
+        }
+        if ((TIM2->CR1 & TIM_CR1_CEN) != 0u) {
+            printf("DBG awg: REFUSED ch1 - TIM2 is owned\n");
+            return -1;
+        }
+    }
+
+    /* PA4 + PA5 -> analog (both pins, the TestTones law — the idle twin
+     * parks at whatever its DOR holds, no digital driver fights it) */
+    {
+        GPIO_InitTypeDef gpio;
+        gpio.Pin = GPIO_PIN_4 | GPIO_PIN_5;
+        gpio.Mode = GPIO_MODE_ANALOG;
+        gpio.Pull = GPIO_NOPULL;
+        HAL_GPIO_Init(GPIOA, &gpio);
+    }
+
+    /* copy the completed table into the DMA buffer, then CLEAN the
+     * D-cache over exactly the used span — the bytes the CPU just wrote
+     * must reach SRAM before the DMA reads them (his cache order). The
+     * buffer is 32-byte aligned; the span rounds UP to a full line (a
+     * clean never corrupts: it only writes back). */
+    for (k = 0; k < points; k++) {
+        awg_dma_buf[channel][k] = codes[k];
+    }
+    span = ((uint32_t)points * 2u + 31u) & ~31u;
+    if (span > (uint32_t)ENF_DAC_MAX_POINTS * 2u) {
+        span = (uint32_t)ENF_DAC_MAX_POINTS * 2u;
+    }
+    SCB_CleanDCache_by_Addr((uint32_t *)awg_dma_buf[channel], (int32_t)span);
+
+    /* the stream: our buffer -> DHR12Rx, circular halfwords, NDTR = N */
+    h = (channel == 0u) ? &hdma_dac1c1 : &hdma_dac1c2;
+    memset(h, 0, sizeof(*h));
+    h->Instance = awg_stream[channel];
+    h->Init.Request = awg_dmareq[channel];
+    h->Init.Direction = DMA_MEMORY_TO_PERIPH;
+    h->Init.PeriphInc = DMA_PINC_DISABLE;
+    h->Init.MemInc = DMA_MINC_ENABLE;
+    h->Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
+    h->Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
+    h->Init.Mode = DMA_CIRCULAR;
+    h->Init.Priority = DMA_PRIORITY_LOW;
+    h->Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(h) != HAL_OK) {
+        return -1;
+    }
+    if (HAL_DMA_Start(h, (uint32_t)(uintptr_t)awg_dma_buf[channel],
+                      (uint32_t)(uintptr_t)awg_dhr[channel], points) != HAL_OK) {
+        return -1;                          /* NDTR = points (16..4096) */
+    }
+
+    /* DAC: normal mode, buffer on (MCR 0 — both channels, the TestTones
+     * setting); the channel's TEN|DMAEN|TSEL join the CR with the OTHER
+     * channel's live bits preserved (read-modify-write) */
+    DAC1->MCR = 0;
+    DAC1->CR = (DAC1->CR & ~awg_cr_bits[channel]) | awg_cr_bits[channel];
+    DAC1->CR |= (channel == 0u) ? DAC_CR_EN1 : (DAC_CR_EN1 << 16);
+
+    /* the pacing timer: the HOST's PSC/ARR verbatim. PSC is shadowed —
+     * the UG event force-loads it and zeroes CNT (one premature TRGO
+     * merely pre-latches code[0], harmless). */
+    ht = (channel == 0u) ? &htim7 : &htim2;
+    awg_htim[channel] = ht;
+    memset(ht, 0, sizeof(*ht));
+    ht->Instance = awg_tim[channel];
+    ht->Init.Prescaler = psc;
+    ht->Init.CounterMode = TIM_COUNTERMODE_UP;
+    ht->Init.Period = arr;
+    ht->Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    ht->Init.RepetitionCounter = 0;
+    ht->Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    if (HAL_TIM_Base_Init(ht) != HAL_OK) {
+        return -1;
+    }
+    {
+        TIM_MasterConfigTypeDef mc;
+        mc.MasterOutputTrigger = TIM_TRGO_UPDATE;
+        mc.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+        if (HAL_TIMEx_MasterConfigSynchronization(ht, &mc) != HAL_OK) {
+            return -1;
+        }
+    }
+    awg_tim[channel]->EGR = TIM_EGR_UG;     /* force-load PSC, CNT = 0 */
+    if (HAL_TIM_Base_Start(ht) != HAL_OK) {
+        return -1;
+    }
+
+    awg_on[channel] = 1;
+    /* the self-report (his حساب‌ها — every number the engine runs on) */
+    printf("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz Fout=%lu Hz"
+           " (Fs/N) NDTR=%u DOR=%lu TIMx_CNT=%lu\n",
+           (unsigned)channel, (unsigned)points, (unsigned)psc, (unsigned)arr,
+           (unsigned long)fs_hz,
+           (unsigned long)(fs_hz / points),
+           (unsigned)__HAL_DMA_GET_COUNTER(h),
+           (unsigned long)((channel == 0u) ? DAC1->DOR1 : DAC1->DOR2),
+           (unsigned long)awg_tim[channel]->CNT);
+    return 0;
+}
+
+int port_dac_stop(void *ctx, uint8_t channel)
+{
+    (void)ctx;
+    if (channel >= 2u || !awg_on[channel]) {
+        return 0;                            /* idempotent */
+    }
+    (void)HAL_TIM_Base_Stop(awg_htim[channel]);   /* pacing off first */
+    (void)HAL_DMA_Abort((channel == 0u) ? &hdma_dac1c1 : &hdma_dac1c2);
+    /* clear ONLY this channel's TEN/DMAEN/TSEL/EN (the other channel's
+     * live bits ride along untouched — read-modify-write) */
+    if (channel == 0u) {
+        DAC1->CR &= ~(ENF_DAC_CR_CH | DAC_CR_EN1);
+    } else {
+        DAC1->CR &= ~(awg_cr_bits[1] | (DAC_CR_EN1 << 16));
+    }
+    awg_on[channel] = 0;
+    printf("DBG awg: ch%u STOP (CR=%08lx)\n",
+           (unsigned)channel, (unsigned long)DAC1->CR);
+    return 0;
+}
+
 /* ---- P1d (R247c): the once-per-second DAC diag ---------------------------
  *
  * The -p1b/-p1c board rounds taught us two visibility lessons: a REFUSED
@@ -1264,7 +1492,9 @@ static const ENF_Port stm32_port = {
     port_engine_stop,
     port_engine_status,
     port_engine_sample,
-    port_fft_poll          /* R280: the on-board FFTA engine */
+    port_fft_poll,         /* R280: the on-board FFTA engine */
+    port_dac_apply,        /* R282m: the AWG engine (the host's plan) */
+    port_dac_stop
 };
 
 const ENF_Port *ENF_STM32_Port(void)

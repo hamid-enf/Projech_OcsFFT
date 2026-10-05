@@ -281,6 +281,7 @@ namespace Enf.OcsFFT.App.Views
         private int _segmentCount = 8;
         private bool _singleShot;
         private int _restartTicket;   // R282l: a queued teardown-waiting restart dies on any newer start
+        private System.Windows.Threading.DispatcherTimer _singleArmTimer;   // R282m: the single's armed watchdog
         private bool _singleRollingPending;   // R269: the one-window rolling single
         private int _decimFactor = 1;         // R270: the low-rate path's board-to-dial ratio
         private int _captureCount;
@@ -2770,6 +2771,49 @@ namespace Enf.OcsFFT.App.Views
             }
             UpdateStatus();
             ReportWorkbenchBusy();
+            // R282m (his «هنوز مشکل دکمه سینگل ... اتفاقی نمیافته» — the LOUD
+            // SINGLE LAW): a one-shot that sits silent reads as broken. The
+            // armed state SAYS itself the moment the run is live (family,
+            // channel, level, edge), and a 5 s watchdog says so AGAIN with
+            // the same numbers if no capture has landed — the next bench
+            // report then names the failing stage by itself.
+            if (single)
+            {
+                ConfigHint.Text = "Single \u2014 ARMED: " + TriggerTypeName()
+                    + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                    + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                    + " raw (" + _trigLevel.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " V displayed), "
+                    + (_trigEdge == TriggerEdge.Falling ? "falling" : "rising")
+                    + " \u2014 waiting for the trigger\u2026";
+                EnsureSingleArmTimer();
+                _singleArmTimer.Stop();
+                _singleArmTimer.Start();
+            }
+        }
+
+        /// <summary>R282m: the single's armed watchdog — 5 s without a
+        /// capture speaks the armed state again (with the numbers), so
+        /// "waiting for a trigger" can never read as "the button is
+        /// dead". One-shot semantics: any capture or stop silences it.</summary>
+        private void EnsureSingleArmTimer()
+        {
+            if (_singleArmTimer != null) return;
+            _singleArmTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(5)
+            };
+            _singleArmTimer.Tick += delegate
+            {
+                if (_singleArmTimer != null) _singleArmTimer.Stop();
+                if (!_running || !_singleShot || _captureCount > 0) return;
+                ConfigHint.Text = "Single \u2014 still ARMED after 5 s: the trigger has not fired ("
+                    + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                    + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                    + " raw, " + (_trigEdge == TriggerEdge.Falling ? "falling" : "rising")
+                    + "). Check the level / edge / channel \u2014 or press Stop. "
+                    + "(The live trigger counts crossings stream-globally; if Run fires but Single never does, send one word: which.)";
+                UpdateStatus();
+            };
         }
 
         private long WindowSamples(double sampleRateHz)
@@ -2904,6 +2948,14 @@ namespace Enf.OcsFFT.App.Views
 
                 TriggeredCaptureResult captured = result;
                 int capturedGeneration = generation;
+                // R282m (the loop armor): an exception BELOW this line used
+                // to kill the capture task WITHOUT the tail \u2014 _running stayed
+                // true, the button said "Stop", nothing ever displayed again
+                // (exactly his «هیچ اتفاقی نمیافته» shape). The post-capture
+                // section is armored: an honest hint + break, the tail still
+                // runs, the run still ends clean.
+                try
+                {
                 ApplyChannelFrontEnd(result);   // R260 (BUG-020): coupling/probe/invert apply at capture time
                 PushCaptureHistory(result);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
@@ -2966,6 +3018,19 @@ namespace Enf.OcsFFT.App.Views
                     }));
                 }
 
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation == _triggerGeneration)
+                        {
+                            ConfigHint.Text = "Triggered run ended by a display-path fault: " + ex.Message
+                                + " \u2014 press Run again; if this repeats, send the message text.";
+                        }
+                    }));
+                    break;
+                }
                 if (_singleShot)
                 {
                     break;
@@ -3013,6 +3078,7 @@ namespace Enf.OcsFFT.App.Views
         private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning)
         {
             _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog — a real window arrived
+            if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the armed watchdog silences on the first capture
             // requireRunning=false is the R106 history-load path: the same
             // pipeline (transform, ranges, cursors, math, stats) over a
             // stored window while the scope is idle.
@@ -4931,6 +4997,7 @@ namespace Enf.OcsFFT.App.Views
         private void Stop(string reason)
         {
             _streamTimer.Stop();
+            if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the watchdog dies with the run
             if (_autoTimer != null) _autoTimer.Stop();   // R236: AUTO's watchdog dies with the run
             _stopTriggered = true;
             _triggerGeneration++; // invalidate any queued callbacks from the task

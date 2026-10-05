@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOLUTION = os.path.join(ROOT, "OcsFFT_Solution")
+FIRMWARE = os.path.join(ROOT, "firmware", "enf")
 
 # project dir name -> root namespace (assembly name == root namespace here)
 PROJECT_NS = {
@@ -7917,6 +7918,143 @@ def check_r282l_single_video_awg_phase():
     return problems
 
 
+def check_r282m_awg_main_phase():
+    """R282m: his two orders - the main AWG phase (both software and
+    hardware) + the single's third round (observability).
+    (1) THE AWG WIRE (his «فاز اصلی رو هم شروع کن»): the host owns the
+    integers (Core DacClock.SelectPoints: N, PSC, ARR - exact first,
+    least |ErrorHz|, smallest N above the floor, LARGEST N below it),
+    the device obeys + echoes its own state after EVERY frame. The wire:
+    SET_DAC 0x17 (TLV: channel/points/psc/arr/target-mHz or stop) and
+    SET_DAC_DATA 0x18 (BINARY [ch][pad][count u16][codes u16 LE] - the
+    TLV length byte tops at 255, a table chunk cannot ride a TLV), 510
+    codes per frame (4 + 2x510 = 1024, the payload ceiling exact). The
+    echo [ck u16][TLVs 0x31..0x35] carries the board's OWN integers and
+    the received cursor; EnfDevice verifies every frame (the strict
+    progress law: an ACKed-but-not-stored chunk is refused WITH THE
+    NUMBERS; a response-loss resend rides the same seq + the board's
+    (cmd,seq) cache, never double-storing).
+    (2) THE DEVICE ENGINE (his «دقت محاسبات» order): enf_dac.c owns the
+    protocol (arm/append/complete + echo), the port owns the hardware -
+    2 x 4096 u16 static table (16 KiB), the completed table copied into
+    a 32-B-aligned DMA buffer, the D-cache CLEANED over exactly the used
+    span rounded up to a line, NDTR = N, TIM7 (TSEL 6, the proven
+    TestTones path) for ch A and TIM2 (TSEL 1, owned by nobody else)
+    for ch B - both APB1 at 240 MHz so the host's ONE planner math is
+    exact for both; the 1 Msps DAC wall guarded in the PORT too; the
+    TestTones conflict resolved by takeover (the newer command wins,
+    DBG says so).
+    (3) THE SINGLE'S THIRD ROUND (his «هنوز مشکل دکمه سینگل»): the static
+    audit found every path healthy, so the fix is OBSERVABILITY - the
+    ARMED hint (family/CH/level raw+displayed/edge) the moment the
+    one-shot goes live, a 5 s watchdog that says it again with the same
+    numbers if no capture landed, and the capture loop's post-capture
+    section armored (an exception shows an honest hint + ends the run
+    clean instead of killing the task silently)."""
+    problems = []
+    proto_p = os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfProtocol.cs")
+    device_p = os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs")
+    dac_p = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "DacClock.cs")
+    win_p = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+
+    proto = read_text(proto_p).decode("utf-8-sig", errors="replace")
+    device = read_text(device_p).decode("utf-8-sig", errors="replace")
+    dac = read_text(dac_p).decode("utf-8-sig", errors="replace")
+    win = read_text(win_p).decode("utf-8-sig", errors="replace")
+    enf_h = read_text(os.path.join(FIRMWARE, "enf.h")).decode("utf-8-sig", errors="replace")
+    ctl = read_text(os.path.join(FIRMWARE, "enf_ctl.c")).decode("utf-8-sig", errors="replace")
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8-sig", errors="replace")
+    enf_dac_c = read_text(os.path.join(FIRMWARE, "enf_dac.c")).decode("utf-8-sig", errors="replace")
+
+    # (1) the wire
+    for needle, why in (
+            ("CmdSetDac = 0x17", "the SET_DAC command"),
+            ("CmdSetDacData = 0x18", "the binary data command"),
+            ("CodesPerChunk = 510", "the 510-code chunk ceiling"),
+            ("TagDacEchoPoints = 0x31", "the echo tags"),
+            ("TagDacEchoRunning = 0x35", "the echo tags"),
+            ("public byte[] BuildChunkPayload", "the chunk builder"),
+            ("public static byte[] BuildStopPayload", "the stop builder")):
+        if needle not in proto:
+            problems.append("EnfProtocol lost %s (%s)" % (needle, why))
+    if "payload[1] = 0;" not in proto or "payload[2] = (byte)(count & 0xFF)" not in proto:
+        problems.append("the chunk payload is not the binary [ch][pad][count][codes] shape")
+    for needle in ("public EnfDacEcho SetDacWaveform", "public void SetDacStop",
+                   "private EnfDacEcho VerifyDacEcho"):
+        if needle not in device:
+            problems.append("EnfDevice lost %s" % needle)
+    if "SET_DAC progress mismatch" not in device:
+        problems.append("the strict progress law left EnfDevice")
+    if "sent = echo.Received" in device:
+        problems.append("the dead convergence line is back (the strict law is the one law)")
+
+    # the planner's round-bug fixes stay fixed
+    if "int cap = Math.Max(16, maxPoints);" not in dac:
+        problems.append("the SelectPoints cap must be the capability ceiling (the cap bug)")
+    if "int step = pass == 0 ? 1 : -1;" not in dac:
+        problems.append("pass 1 must scan descending (the below-floor direction bug)")
+    for needle in ("WaveShapeKind", "QualityFloor", "GenerateShape", "EncodeCodes",
+                   "SelectPoints"):
+        if needle not in dac:
+            problems.append("DacClock lost %s" % needle)
+
+    # (2) the device engine
+    if not os.path.exists(os.path.join(FIRMWARE, "enf_dac.c")):
+        problems.append("enf_dac.c is missing")
+    for needle, why in (
+            ("ENF_CMD_SET_DAC       0x17", "the command define"),
+            ("ENF_CMD_SET_DAC_DATA  0x18", "the data command define"),
+            ("ENF_DAC_MAX_POINTS 4096u", "the table ceiling"),
+            ("ENF_DacState", "the state type")):
+        if needle not in enf_h:
+            problems.append("enf.h lost %s (%s)" % (needle, why))
+    if "dac_apply" not in enf_h or "dac_stop" not in enf_h:
+        problems.append("the port vtable lost the dac hooks")
+    if ctl.count("case ENF_CMD_SET_DAC") != 2:
+        problems.append("the dispatcher must carry both DAC cases")
+    for needle, why in (
+            ("awg_dma_buf[2][ENF_DAC_MAX_POINTS]", "the 2x4096 static table"),
+            ("SCB_CleanDCache_by_Addr", "the D-cache clean"),
+            ("((uint32_t)points * 2u + 31u) & ~31u", "the line-rounded span"),
+            ("fs_hz > 1000000u", "the port-side 1 Msps wall"),
+            ("TIM_EGR_UG", "the PSC force-load"),
+            ("ENF_DAC_TestTones_Stop()", "the TestTones takeover"),
+            ("port_dac_apply", "the port hook"),
+            ("port_dac_stop", "the port hook")):
+        if needle not in port:
+            problems.append("the port engine lost %s (%s)" % (needle, why))
+    if "TIM2" not in port:
+        problems.append("ch B's timer (TIM2) left the port")
+    for needle in ("ENF_DacCommand", "ENF_DacDataCommand", "ENF_DacEcho",
+                   "ENF_ST_ORDER", "c->received + k"):
+        if needle not in enf_dac_c:
+            problems.append("enf_dac.c lost %s" % needle)
+
+    # (3) the single's observability
+    for needle, why in (
+            ("_singleArmTimer", "the armed watchdog field"),
+            ("EnsureSingleArmTimer", "the lazy timer ctor"),
+            ("Single " + chr(92) + "u2014 ARMED:", "the armed hint"),
+            ("still ARMED after 5 s", "the watchdog's line"),
+            ("the loop armor", "the post-capture armor")):
+        if needle not in win:
+            problems.append("the single's %s (%s) left the window" % (needle, why))
+    if win.count("if (_singleArmTimer != null) _singleArmTimer.Stop();") != 3:
+        problems.append("the watchdog must silence thrice: its own tick, the first capture, the stop")
+
+    # the batteries pin it all
+    host_c = read_text(os.path.join(FIRMWARE, "tests", "test_host.c")).decode("utf-8-sig", errors="replace")
+    stub_c = read_text(os.path.join(FIRMWARE, "tests", "stubs", "test_port_stub.c")).decode("utf-8-sig", errors="replace")
+    if "the AWG command core" not in host_c:
+        problems.append("test_host.c lost the AWG command-core section")
+    if "the AWG engine" not in stub_c:
+        problems.append("test_port_stub.c lost the AWG engine section")
+    runsh = read_text(os.path.join(FIRMWARE, "tests", "run.sh")).decode("utf-8-sig", errors="replace")
+    if runsh.count("../enf_dac.c") != 4:
+        problems.append("run.sh must build enf_dac.c in all four C batteries")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -12522,6 +12660,7 @@ CHECKS.extend([
     ("R282j the phase-2 evaluation round (the mask-ride cadence keys on the effective block + the XFER mid-run announcement + the search's trigger-channel window and its honest zero-fire arithmetic)", check_r282j_open_list_round),
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
+    ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
 ])
 
 

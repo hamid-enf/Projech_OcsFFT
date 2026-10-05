@@ -25,9 +25,11 @@ stats). The sample source is the deterministic **P0 pattern** (fw version
 | `enf_pack.c` | window wire sizes + the P0 pattern source |
 | `enf_stream.c` | the six packers + datagram/chunk emitters + the data batch |
 | `enf_ctl.c` | the command parser (resync, bounded) + dispatcher (cache, gates) |
+| `enf_dac.c` | R282m: the AWG command core (SET_DAC arm/append/complete + the state echo) — portable, no registers |
+| `enf_fft.c` | the hardware-FFT config/results plane (R280) |
 | `enf_device.c` | `ENF_Init` / `ENF_Poll` |
 | `enf_stm32_port.c/.h` | **the only HAL/lwIP file** — UART1 DMA RX, send-only UDP, DWT µs clock |
-| `tests/test_host.c` + `tests/run.sh` | host C tests (112/112) vs `tests/enf_goldens.h` (twin-generated — never hand-edit) |
+| `tests/test_host.c` + `tests/run.sh` | host C tests (160/160) vs `tests/enf_goldens.h` (twin-generated — never hand-edit) |
 
 ## Integrating into the Cube project (ENF's machine — HAL files untouched)
 

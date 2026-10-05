@@ -1375,6 +1375,78 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(DacClock.ZohGain(48000.0, 48000.0)) <= 1e-12,
                 "H7 clock truth: the pin is a zero-order-hold staircase — the 1 kHz fundamental at fs = 48 kHz comes out ×0.999286 (−6.2 mdB) and nulls exactly at fs (the images live at n·fs ± f)");
 
+            // --- R282m: THE AWG PLANNER (his «فاز اصلی» order — both dock
+            //     channels, any wave, any frequency; the host owns the
+            //     integers, the device obeys). Every number below was
+            //     simulated first (the numeric sim is what caught the cap
+            //     bug and the below-floor direction bug — «بدون عدد، نه
+            //     نظریه»).
+            SelfTest.Check(DacClock.QualityFloor(DacClock.WaveShapeKind.Sine) == 64
+                && DacClock.QualityFloor(DacClock.WaveShapeKind.Square) == 128
+                && DacClock.QualityFloor(DacClock.WaveShapeKind.Triangle) == 128
+                && DacClock.QualityFloor(DacClock.WaveShapeKind.Sawtooth) == 128,
+                "AWG planner: the quality floors — a sine is cheap (64 points), the edges and the flyback are placement-critical (128)");
+            DacClock.PointSelection awgS10 = DacClock.SelectPoints(240000000.0, 10.0,
+                DacClock.WaveShapeKind.Sine, 16, 4096);
+            SelfTest.Check(awgS10.Ok && !awgS10.BelowFloor && awgS10.Points == 64
+                && awgS10.Plan.Path == "exact" && awgS10.Plan.Psc == 599 && awgS10.Plan.Arr == 624
+                && Math.Abs(awgS10.Plan.Fs - 640.0) <= 1e-9 && awgS10.Plan.ErrorHz == 0,
+                "AWG planner: 10 Hz sine = N 64, PSC 599, ARR 624 — fs = 240 MHz/375000 = 640 Hz, f = 640/64 = 10.000000 Hz EXACT (smallest N at the floor)");
+            DacClock.PointSelection awgS1250 = DacClock.SelectPoints(240000000.0, 1250.0,
+                DacClock.WaveShapeKind.Sine, 16, 4096);
+            SelfTest.Check(awgS1250.Ok && awgS1250.Points == 64
+                && awgS1250.Plan.Path == "exact" && awgS1250.Plan.Psc == 49 && awgS1250.Plan.Arr == 59
+                && Math.Abs(awgS1250.Plan.Fs - 80000.0) <= 1e-9
+                && Math.Abs(awgS1250.Plan.Fout - 1250.0) <= 1e-9,
+                "AWG planner: 1.25 kHz sine = N 64, PSC 49, ARR 59 — fs = 240 MHz/3000 = 80 kHz, f = 80000/64 = 1250 Hz EXACT (the C battery's own arithmetic)");
+            DacClock.PointSelection awgSq20k = DacClock.SelectPoints(240000000.0, 20000.0,
+                DacClock.WaveShapeKind.Square, 16, 4096);
+            SelfTest.Check(awgSq20k.Ok && awgSq20k.BelowFloor && awgSq20k.Points == 50
+                && awgSq20k.Plan.Path == "exact" && awgSq20k.Plan.Psc == 14 && awgSq20k.Plan.Arr == 15
+                && Math.Abs(awgSq20k.Plan.Fs - 1000000.0) <= 1e-9
+                && awgSq20k.Note.Contains("floor"),
+                "AWG planner: a 20 kHz square is forced below its 128 floor — the 1 Msps wall caps N at 50, and the LARGEST survivor wins (N=50, PSC 14, ARR 15, fs = 1 MHz at the wall, still exact)");
+            DacClock.PointSelection awgS997 = DacClock.SelectPoints(240000000.0, 997.0,
+                DacClock.WaveShapeKind.Sine, 16, 4096);
+            SelfTest.Check(awgS997.Ok && !awgS997.BelowFloor && awgS997.Points == 74
+                && awgS997.Plan.Path == "approx"
+                && Math.Abs(awgS997.Plan.Fout - 997.000689592) <= 1e-6
+                && Math.Abs(awgS997.Plan.ErrorHz - 0.000689592) <= 1e-9,
+                "AWG planner: 997 Hz (997 is prime to 240 MHz) has NO exact divider — the best plan is honest: N 74, PSC 0, ARR 3252, +0.69 mHz (+0.69 ppm), never bent samples");
+            DacClock.PointSelection awgS100k = DacClock.SelectPoints(240000000.0, 100000.0,
+                DacClock.WaveShapeKind.Sine, 16, 4096);
+            SelfTest.Check(!awgS100k.Ok && awgS100k.Refusal != null
+                && awgS100k.Refusal.Contains("1 Msps") && awgS100k.Refusal.Contains("15.6 kHz"),
+                "AWG planner: 100 kHz is refused WITH THE NUMBERS — staying inside the 1 Msps spec needs N≤10, below the 16-point engine floor (cycle-based silicon tops out near 15.6 kHz)");
+            DacClock.PointSelection awgEmpty = DacClock.SelectPoints(240000000.0, 1000.0,
+                DacClock.WaveShapeKind.Sine, 4096, 64);
+            SelfTest.Check(!awgEmpty.Ok && awgEmpty.Refusal != null
+                && awgEmpty.Refusal.Contains("empty"),
+                "AWG planner: an inverted capability window (min 4096, max 64) is refused, never silently swapped");
+            double[] awgSine = DacClock.GenerateShape(DacClock.WaveShapeKind.Sine, 16, 1.0, 0.0);
+            double[] awgSq = DacClock.GenerateShape(DacClock.WaveShapeKind.Square, 16, 1.0, 0.0);
+            double[] awgTri = DacClock.GenerateShape(DacClock.WaveShapeKind.Triangle, 16, 1.0, 0.0);
+            double[] awgSaw = DacClock.GenerateShape(DacClock.WaveShapeKind.Sawtooth, 16, 1.0, 0.0);
+            SelfTest.Check(Math.Abs(awgSine[0]) <= 1e-12 && Math.Abs(awgSine[4] - 1.0) <= 1e-12
+                && Math.Abs(awgSine[8]) <= 1e-12 && Math.Abs(awgSine[12] + 1.0) <= 1e-12,
+                "AWG shapes: the 16-point sine — 0, +1 (p=1/4), 0 (p=1/2), −1 (p=3/4), phase-based p=i/N");
+            SelfTest.Check(awgSq[0] == 1.0 && awgSq[7] == 1.0 && awgSq[8] == -1.0 && awgSq[15] == -1.0,
+                "AWG shapes: the square's edge falls BETWEEN samples — i=0..7 high, i=8..15 low (50% duty, sample-exact)");
+            SelfTest.Check(Math.Abs(awgTri[0] - 1.0) <= 1e-12 && Math.Abs(awgTri[4]) <= 1e-12
+                && Math.Abs(awgTri[8] + 1.0) <= 1e-12 && Math.Abs(awgTri[12]) <= 1e-12,
+                "AWG shapes: the triangle — +1 at p=0, 0 at p=1/4, −1 at p=1/2, 0 at p=3/4 (4|p−0.5|−1)");
+            SelfTest.Check(Math.Abs(awgSaw[0] + 1.0) <= 1e-12 && Math.Abs(awgSaw[8]) <= 1e-12
+                && Math.Abs(awgSaw[15] - 0.875) <= 1e-12 && awgSaw[0] != awgSaw[15],
+                "AWG shapes: the sawtooth — −1 at p=0, 0 at p=1/2, +0.875 at i=15; the wrap IS the flyback (no repeated endpoint, the R229 law)");
+            int awgClipped;
+            ushort[] awgCodes = DacClock.EncodeCodes(
+                new double[] { 0.0, 1.65, 3.3, -0.1, 3.4, 1.65, 1.65, 1.65,
+                               1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65 },
+                3.3, out awgClipped);
+            SelfTest.Check(awgCodes[0] == 0 && awgCodes[1] == 2048 && awgCodes[2] == 4095
+                && awgCodes[3] == 0 && awgCodes[4] == 4095 && awgClipped == 3,
+                "AWG codes: round(v/Vref×4096) with the clamps COUNTED — mid-scale 1.65 V → 2048, full-scale 3.3 V → 4095 (clamped from 4096), −0.1 V → 0, +3.4 V → 4095: 3 clips, never silent");
+
             // --- R231: POINT ON POINT — the wrap's truth (ENF: «چرا وقتی
             //     snap رو میزنم نقطه با نقطه برابر نیست؟»). The perfect
             //     loop ends ONE NATURAL STEP below its start: the wrap

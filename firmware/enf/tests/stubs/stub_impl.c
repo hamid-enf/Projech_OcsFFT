@@ -26,7 +26,8 @@ ADC_TypeDef        stub_adc1, stub_adc2, stub_adc3;
 int                stub_adc_res_corrupt = 0;   /* R265: the readback test hook */
 DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
                    stub_dma1_stream4, stub_dma1_stream5;
-TIM_TypeDef        stub_tim3, stub_tim5, stub_tim6, stub_tim7, stub_tim8;
+TIM_TypeDef        stub_tim2, stub_tim3, stub_tim5, stub_tim6, stub_tim7,
+                   stub_tim8;
 DAC_TypeDef        stub_dac1;
 uint16_t           stub_adc_ring[3][16384];
 uint32_t           stub_rcc_enables;
@@ -331,6 +332,19 @@ void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
     stub_invalidate_calls++;
     stub_invalidate_addr = addr;
     stub_invalidate_size = dsize;
+}
+
+/* R282m: the AWG table's clean (memory -> peripheral DMA: the CPU wrote
+ * the bytes, the clean makes SRAM hold them before NDTR starts walking) */
+int32_t   stub_clean_calls;
+uint32_t *stub_clean_addr;
+int32_t   stub_clean_size;
+
+void SCB_CleanDCache_by_Addr(uint32_t *addr, int32_t dsize)
+{
+    stub_clean_calls++;
+    stub_clean_addr = addr;
+    stub_clean_size = dsize;
 }
 
 /* ---- GPIO + tick: observe the PHY reset sequence -------------------------- */

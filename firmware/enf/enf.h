@@ -138,6 +138,34 @@ extern "C" {
 #define ENF_TAG_FFT_SIZE      0x26   /* u16: pow2 256..65536 */
 #define ENF_TAG_FFT_REMOVE_DC 0x27   /* u8:  0/1 */
 #define ENF_TAG_FFT_CHANNEL   0x28   /* u8:  0..2 (mask bit index) */
+
+/* ---- R282m: the AWG (his «هر دو دک» order) — SET_DAC 0x17 ------------
+ * The HOST plans the integers (the C# Core DacClock: N points, PSC, ARR
+ * — the exactness lives in the clock, never in bent samples); the device
+ * obeys, echoes its own state after EVERY frame, and applies the table
+ * the moment the last chunk lands. A frame is a CONFIG (points+psc+arr
+ * -> the receiver arms, received=0), a CHUNK (data -> appended at the
+ * device's own cursor; the completing chunk calls the port's apply), or
+ * a STOP (enable=0). Old flashes answer ST_BAD_CMD (honest refusal). */
+#define ENF_CMD_SET_DAC       0x17
+/* the DATA plane: the wire's TLV length is ONE byte (255 max), so the
+ * table rides a BINARY frame, not a TLV — [channel u8][pad u8 = 0]
+ * [count u16 LE][count x u16 LE codes], count 1..510 (the 1024-byte
+ * payload law). The echo is the same SET_DAC state law. */
+#define ENF_CMD_SET_DAC_DATA  0x18
+#define ENF_TAG_DAC_ENABLE    0x29   /* u8:  0 = stop the channel */
+#define ENF_TAG_DAC_CHANNEL   0x2A   /* u8:  0 = DAC1_OUT1 (PA4), 1 = OUT2 (PA5) */
+#define ENF_TAG_DAC_POINTS    0x2B   /* u16: points per cycle N (16..4096) */
+#define ENF_TAG_DAC_PSC       0x2C   /* u16: the host's timer prescaler */
+#define ENF_TAG_DAC_ARR       0x2D   /* u16: the host's timer period */
+#define ENF_TAG_DAC_TARGET_MHZ 0x2E  /* u32: requested f in mHz (informational) */
+#define ENF_TAG_DAC_DATA      0x2F   /* var: the chunk's u16 LE codes (even) */
+/* the echo tags (the device's OWN state) */
+#define ENF_TAG_DAC_E_POINTS   0x31  /* u16 */
+#define ENF_TAG_DAC_E_PSC      0x32  /* u16 */
+#define ENF_TAG_DAC_E_ARR      0x33  /* u16 */
+#define ENF_TAG_DAC_E_RECEIVED 0x34  /* u16: codes stored so far (progress) */
+#define ENF_TAG_DAC_E_RUNNING  0x35  /* u8 */
 #define ENF_TAG_STAT_PRODUCED 0x30
 #define ENF_TAG_STAT_SENT    0x31
 #define ENF_TAG_STAT_DROPPED 0x32
@@ -207,6 +235,14 @@ typedef struct ENF_Port {
      * it inside the streaming block. The engine reads dev->fft + the
      * device's own sample_fn — no extra port surface. */
     void     (*fft_poll)(void *ctx, ENF_Device *dev);
+    /* R282m: the AWG engine — the port programs its timer + DMA + the DAC
+     * channel from the COMPLETED table (the codes, the length and the
+     * host's clock integers). OPTIONAL (NULL = no engine on this build;
+     * SET_DAC then answers ST_PARAM honestly instead of pretending).
+     * Returns 0 ok, -1 refused (the port's own spec/conflict guards). */
+    int      (*dac_apply)(void *ctx, uint8_t channel, const uint16_t *codes,
+                          uint16_t points, uint16_t psc, uint16_t arr);
+    int      (*dac_stop)(void *ctx, uint8_t channel);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */
@@ -300,6 +336,25 @@ typedef struct {
     uint16_t bad_ver, bad_len, bad_crc;
 } ENF_CTLParser;
 
+/* ---- R282m: the DAC waveform state (SET_DAC) --------------------------- */
+#define ENF_DAC_CHANNELS   2
+#define ENF_DAC_MAX_POINTS 4096u   /* the wire's table ceiling (the C# planner's cap) */
+
+typedef struct {
+    uint8_t  configured;   /* a config frame armed the receiver */
+    uint8_t  running;      /* the port applied the table */
+    uint16_t points;       /* N, the table length */
+    uint16_t psc, arr;     /* the host's clock plan */
+    uint32_t target_mhz;   /* mHz, informational (the integers rule) */
+    uint16_t received;     /* codes stored so far (the progress truth) */
+    uint16_t table[ENF_DAC_MAX_POINTS];
+} ENF_DacChannel;
+
+typedef struct {
+    ENF_DacChannel ch[ENF_DAC_CHANNELS];
+    uint8_t last_channel;  /* the channel the last command addressed */
+} ENF_DacState;
+
 typedef struct enf_device {
     /* the port (handles in, calls out) */
     const ENF_Port *port;
@@ -315,6 +370,9 @@ typedef struct enf_device {
      * the analysis counter the results events carry */
     ENF_FftConfig fft;
     uint32_t      fft_seq;
+    /* R282m: the AWG state (SET_DAC; sticky like cfg — the table stays
+     * after a stop, a new config re-arms the receiver) */
+    ENF_DacState   dac;
 
     /* session */
     uint8_t    streaming;
@@ -388,6 +446,11 @@ typedef struct enf_device {
 #define ENF_FFT_MAX_N   (1u << ENF_FFT_MAX_LOG2)
 /* Apply the SET_FFT_CONFIG TLV payload (unknown tags skipped - the
  * forward-compatible law). Returns ENF_ST_OK or ENF_ST_PARAM/BAD_LEN. */
+uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
+uint8_t ENF_DacDataCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
+uint16_t ENF_DacEcho(const ENF_DacState *dac, uint8_t channel,
+                     uint8_t *out, uint16_t cap);
+
 uint8_t ENF_FftConfigApply(ENF_FftConfig *cfg, const uint8_t *payload,
                            uint16_t len);
 /* The canonical echo TLV span (no checksum prefix). Returns its length. */

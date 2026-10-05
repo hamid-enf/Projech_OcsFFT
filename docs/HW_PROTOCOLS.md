@@ -119,6 +119,8 @@ stays as the yardstick both for the boot check and the host battery.
 | 0x13 | **SET_TRIGGER** | trigger TLVs | echo | yes (executed from P3) |
 | 0x15 | **SET_NET** | `u32 dest_ip` `u16 dest_port` | echo — where UDP flows | yes |
 | 0x16 | **SET_FFT_CONFIG** (v1.2) | FFT TLVs (§2.6) | `u16 ck` + the effective FFT config echo — the same checksum-AND-values parity law as 0x10 | yes (legal WHILE STREAMING — the live-change law) |
+| 0x17 | **SET_DAC** (v1.3, R282m) | DAC TLVs (§2.7): a CONFIG (channel+points+psc+arr+target-mHz) arms the receiver, or a STOP (channel+enable 0) | `u16 ck` + the DAC state echo (§2.7) — the same parity law | yes (config re-arms; stop idempotent; legal WHILE STREAMING) |
+| 0x18 | **SET_DAC_DATA** (v1.3, R282m) | BINARY `[ch u8][pad u8=0][count u16 LE][count x u16 LE codes]` — the TLV length byte tops at 255, a table chunk cannot ride a TLV | `u16 ck` + the DAC state echo — the received cursor is the progress truth | no (each frame appends at the device's own cursor; count 1..510: 4 + 2x510 = 1024, the payload ceiling exact) |
 
 **STATUS byte** (first payload byte of every response): `0x00` OK ·
 `0x01` ERR_BAD_CMD · `0x02` ERR_BAD_LEN · `0x03` ERR_PARAM · `0x04`
@@ -393,6 +395,61 @@ a shape change (size/rate/window/dc) re-inits the engine's context.
 | 44 | size_log2 | u8 | |
 | 45 | flags | u8 | bit 0 = DC was removed |
 | 46 | rsv | u8 | 0 |
+
+### 2.7 THE DAC PLANE (v1.3 — R282m, the AWG upload)
+
+His «فاز اصلی» order: both dock channels (0 = DAC1_OUT1/PA4,
+1 = DAC1_OUT2/PA5), any wave, any frequency. **The host owns the
+integers** (the C# Core `DacClock` planner: N points, PSC, ARR — the
+exactness lives in the clock, never in bent samples, the R229 law on
+wire); **the device obeys and echoes its own state after EVERY frame.**
+
+**SET_DAC (0x17)** — the TLV plane:
+
+| Tag | Field | Type | Law |
+|---|---|---|---|
+| 0x29 | enable | u8 | 0 = the STOP frame (parks the pin; the table stays) |
+| 0x2A | channel | u8 | 0 = PA4, 1 = PA5 |
+| 0x2B | points | u16 | N, 16..4096 — the table length |
+| 0x2C | psc | u16 | the host's timer prescaler (both TIM7 and TIM2 sit on APB1 at 240 MHz — ONE planner math, exact for both channels) |
+| 0x2D | arr | u16 | the host's timer period |
+| 0x2E | target_mhz | u32 | mHz, informational (the integers rule) |
+
+A CONFIG frame (points+psc+arr present) ARMS the receiver: received = 0,
+running = 0; a running channel is parked first (a half-old waveform
+never plays). A STOP frame (enable 0, no points) parks the pin
+idempotently.
+
+**SET_DAC_DATA (0x18)** — the BINARY plane (the TLV length byte tops at
+255; a table chunk cannot ride a TLV): `[ch u8][pad u8 = 0][count u16
+LE][count x u16 LE codes]`, count 1..510 (4 + 2x510 = 1024 = the
+payload ceiling, exact). The device appends at ITS OWN cursor; the
+completing chunk hands the whole table to the port (its law: copy into
+the 32-B-aligned DMA buffer, CLEAN the D-cache over the used span
+rounded up to a line, NDTR = N, timer + DMA + DAC armed). Ch A rides
+TIM7 TRGO (TSEL 6, the proven TestTones path), ch B rides TIM2 TRGO
+(TSEL 1); a pacing over the 1 Msps DAC wall (AN4566) is refused by the
+PORT with the numbers; the TestTones conflict resolves by takeover (the
+newer command wins, the DBG line says so).
+
+**The echo (both commands)** = `[u16 ck LE][TLVs]`, ck = CRC-16 of the
+TLV span (the same checksum-AND-values parity as 0x10/0x16):
+
+| Tag | Field | Type | Law |
+|---|---|---|---|
+| 0x31 | points | u16 | the table length the device holds |
+| 0x32 | psc | u16 | as configured |
+| 0x33 | arr | u16 | as configured |
+| 0x34 | received | u16 | codes stored so far — the progress truth the host verifies per frame |
+| 0x35 | running | u8 | the completing chunk applied and the engine started |
+
+The host's law (EnfDevice.SetDacWaveform): every frame's echo is
+verified (points/psc/arr must match the plan; received must equal the
+cumulative codes sent — an ACKed-but-not-stored chunk is refused WITH
+THE NUMBERS; a true response-loss resend rides the same seq and the
+board's (cmd,seq) cache, never double-storing); the final echo must
+show received = N and running = 1. An old flash answers ERR_BAD_CMD
+(the panel reports "flash predates R282m").
 
 **The engine's own laws** (pinned by `firmware/enf/tests/test_ffta_parity.c`,
 27/27): one analysis per FULL NEW window of the configured channel (the

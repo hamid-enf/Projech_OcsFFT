@@ -501,6 +501,71 @@ namespace Enf.OcsFFT.Transport
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmAvg, 4) == 2500.0
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmRaw, 1) == 10000.0,
                 "R282: the ceiling buys WIRE values (3x1MS MINMAX/4 ships) and the effective rate is the honest grid");
+
+            // ---- R282m: the AWG upload wire (SET_DAC 0x17 / SET_DAC_DATA
+            //      0x18). The goldens were computed by the twin's law
+            //      (CRC-16/MODBUS over the frame after the sync — the same
+            //      generator as every golden above) and are pinned by
+            //      mirror_r282m.py + the C battery (test_host.c's AWG
+            //      section runs the same numbers on the device core).
+            var wave = new EnfDacWave
+            {
+                Channel = 1,
+                Points = 100,
+                Psc = 239,
+                Arr = 999,
+                TargetHz = 10.0
+            };
+            byte[] dacCfg = wave.BuildConfigPayload();
+            SelfTest.Check(Hex(dacCfg) == "2A01012B0264002C02EF002D02E7032E0410270000",
+                "R282m: the CONFIG payload (ch 1, N=100, PSC=239, ARR=999, 10 Hz) — 21 B of TLVs",
+                Hex(dacCfg));
+            byte[] dacChunk = wave.BuildChunkPayload(
+                new ushort[] { 100, 200, 300, 400, 500, 0, 0, 0, 0, 0,
+                               0, 0, 0, 0, 0, 0 }, 0, 5);
+            SelfTest.Check(Hex(dacChunk) == "010005006400C8002C019001F401",
+                "R282m: the CHUNK payload is BINARY (the TLV length byte tops at 255): [ch u8][pad 0][count u16 LE][codes u16 LE]",
+                Hex(dacChunk));
+            SelfTest.Check(dacChunk.Length == 14 && EnfDacWave.CodesPerChunk == 510
+                && 4 + EnfDacWave.CodesPerChunk * 2 == 1024,
+                "R282m: the chunk ceiling — 510 codes x 2 B + 4 header = 1024 B EXACTLY (the command payload law)");
+            byte[] dacStop = EnfDacWave.BuildStopPayload(0);
+            SelfTest.Check(Hex(dacStop) == "2A0100290100",
+                "R282m: the STOP payload (ch 0, enable 0) — 6 B", Hex(dacStop));
+            byte[] frameCfg = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2A, dacCfg);
+            SelfTest.Check(Hex(frameCfg) ==
+                "454E4601172A15002A01012B0264002C02EF002D02E7032E0410270000332C",
+                "R282m: the SET_DAC CONFIG frame byte-exact (CRC 0x2C33)", Hex(frameCfg));
+            byte[] frameChunk = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDacData, 0x2B, dacChunk);
+            SelfTest.Check(Hex(frameChunk) ==
+                "454E4601182B0E00010005006400C8002C019001F4016B08",
+                "R282m: the SET_DAC_DATA frame byte-exact (CRC 0x086B)", Hex(frameChunk));
+            byte[] frameStop = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2C, dacStop);
+            SelfTest.Check(Hex(frameStop) == "454E4601172C06002A0100290100DE1D",
+                "R282m: the SET_DAC STOP frame byte-exact (CRC 0x1DDE)", Hex(frameStop));
+
+            // the echo law: [ck u16][TLVs 0x31..0x35], ck = CRC over the span
+            EnfDacEcho dacEcho;
+            string dacEchoErr;
+            SelfTest.Check(EnfDacEcho.TryVerifyEcho(
+                Unhex("DDD2310264003202EF003302E70334020000350100"),
+                out dacEcho, out dacEchoErr)
+                && dacEcho.Points == 100 && dacEcho.Psc == 239 && dacEcho.Arr == 999
+                && dacEcho.Received == 0 && !dacEcho.Running,
+                "R282m: the armed echo verifies (ck 0xD2DD; N=100, received=0, NOT running)");
+            SelfTest.Check(EnfDacEcho.TryVerifyEcho(
+                Unhex("6DDA310264003202EF003302E70334026400350101"),
+                out dacEcho, out dacEchoErr)
+                && dacEcho.Received == 100 && dacEcho.Running,
+                "R282m: the completed echo verifies (ck 0xDA6D; received=100=N, RUNNING)");
+            SelfTest.Check(!EnfDacEcho.TryVerifyEcho(
+                Unhex("DDD2310264003202EF003302E70334020100350100"),
+                out dacEcho, out dacEchoErr) && dacEchoErr != null,
+                "R282m: a corrupted echo (received tampered, ck stale) is refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                wave.BuildChunkPayload(new ushort[16], 0, EnfDacWave.CodesPerChunk + 1);
+            }, "R282m: a chunk over the 510-code ceiling is refused at the builder");
         }
 
         // ---- helpers --------------------------------------------------------

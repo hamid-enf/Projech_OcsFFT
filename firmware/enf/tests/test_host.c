@@ -82,12 +82,43 @@ static uint64_t mock_now(void *ctx)
     return mock_now_us;
 }
 
+/* R282m: the fake AWG engine — records what the command core asked the
+ * port to do (the integers are the test's law) */
+static int mock_dac_apply_calls, mock_dac_stop_calls;
+static uint8_t mock_dac_ch;
+static uint16_t mock_dac_points, mock_dac_psc, mock_dac_arr;
+static uint16_t mock_dac_first, mock_dac_last;
+
+static int mock_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
+                          uint16_t points, uint16_t psc, uint16_t arr)
+{
+    (void)ctx;
+    mock_dac_apply_calls++;
+    mock_dac_ch = channel;
+    mock_dac_points = points;
+    mock_dac_psc = psc;
+    mock_dac_arr = arr;
+    mock_dac_first = codes[0];
+    mock_dac_last = codes[points - 1u];
+    return 0;
+}
+
+static int mock_dac_stop(void *ctx, uint8_t channel)
+{
+    (void)ctx;
+    (void)channel;
+    mock_dac_stop_calls++;
+    return 0;
+}
+
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
     NULL, NULL, NULL, NULL,       /* P1 engine (set per-test, §13d) */
-    NULL                          /* R280: no hardware FFT here — the
+    NULL,                         /* R280: no hardware FFT here — the
                                    * compute parity lives in its own
                                    * battery (test_ffta_parity.c) */
+    mock_dac_apply,               /* R282m: the fake AWG engine */
+    mock_dac_stop
 };
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -1538,6 +1569,196 @@ int main(void)
                   && dg_store[found][15] == 0x05);
             check("fft: the event rides the session dseq (ses_dseq +1)",
                   dev.ses_dseq == dseq_before + 1u);
+        }
+    }
+
+    /* == R282m: the AWG command core (SET_DAC 0x17 / SET_DAC_DATA 0x18) ==
+     *
+     * THE ARITHMETIC THIS SECTION PINS (his calculation order): the host
+     * plans N=64 points, PSC=23, ARR=124 on a 240 MHz timer clock —
+     *   fs   = 240 MHz / ((23+1)*(124+1)) = 240 000 000 / 3000 = 80 000 Hz
+     *   Fout = fs / N = 80 000 / 64 = 1 250 Hz EXACT (the R229 law on wire)
+     * The table: 64 codes, two chunks (30 + 34) — the device's own cursor
+     * is the progress truth the echo carries on EVERY frame. */
+    {
+        uint8_t cfg[24];
+        uint8_t data[4 + 2 * 40];
+        uint8_t echo_ref[ENF_ECHO_BUF];
+        uint16_t echo_ref_len, ck_ref;
+        uint16_t n2, i;
+
+        /* 1) the CONFIG frame arms ch 1: N=64 PSC=23 ARR=124, received=0 */
+        n2 = 0;
+        cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x01;   /* ch 1 (PA5) */
+        cfg[n2++] = 0x2B; cfg[n2++] = 0x02; cfg[n2++] = 0x40; cfg[n2++] = 0x00;
+        cfg[n2++] = 0x2C; cfg[n2++] = 0x02; cfg[n2++] = 0x17; cfg[n2++] = 0x00;
+        cfg[n2++] = 0x2D; cfg[n2++] = 0x02; cfg[n2++] = 0x7C; cfg[n2++] = 0x00;
+        cfg[n2++] = 0x2E; cfg[n2++] = 0x04; cfg[n2++] = 0xD0; cfg[n2++] = 0x12;
+        cfg[n2++] = 0x13; cfg[n2++] = 0x00;                     /* 1.25 kHz in mHz */
+        feed_cmd(ENF_CMD_SET_DAC, 40, cfg, n2);
+        check("awg: the config frame arms ch1 (N=64 PSC=23 ARR=124, rcvd=0)",
+              dg_store[dg_count - 1][15] == (ENF_CMD_SET_DAC | 0x80)
+              && dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.dac.ch[1].configured == 1u
+              && dev.dac.ch[1].points == 64u
+              && dev.dac.ch[1].psc == 23u && dev.dac.ch[1].arr == 124u
+              && dev.dac.ch[1].received == 0u
+              && dev.dac.ch[1].running == 0u
+              && mock_dac_apply_calls == 0);
+        echo_ref_len = ENF_DacEcho(&dev.dac, 1, echo_ref, sizeof(echo_ref));
+        ck_ref = ENF_Crc16(echo_ref, echo_ref_len);
+        check("awg: the echo is 19 B (5 TLVs) and rides the frame CRC'd",
+              echo_ref_len == 19u
+              && bytes_eq(dg_store[dg_count - 1] + 20, echo_ref, 19)
+              && (uint16_t)(dg_store[dg_count - 1][18]
+                  | ((uint16_t)dg_store[dg_count - 1][19] << 8)) == ck_ref);
+
+        /* 2) the frequency law, in integers: 240e6/3000/64 = 1250 exact */
+        check("awg: the clock arithmetic (240 MHz/3000 = 80 kHz; /64 = 1250 Hz)",
+              240000000u / 24u / 125u == 80000u
+              && 80000u % 64u == 0u          /* EXACT: no error term at all */
+              && 80000u / 64u == 1250u);
+
+        /* 3) chunk 1/2: 30 codes -> the cursor moves, not yet running */
+        data[0] = 1; data[1] = 0;
+        data[2] = 30; data[3] = 0;
+        for (i = 0; i < 30; i++) {
+            data[4 + 2 * i] = (uint8_t)((100 + i) & 0xFF);
+            data[5 + 2 * i] = (uint8_t)((100 + i) >> 8);
+        }
+        feed_cmd(ENF_CMD_SET_DAC_DATA, 41, data, 4 + 60);
+        check("awg: chunk 30/64 stores verbatim (cursor 30, not running)",
+              dg_store[dg_count - 1][15] == (ENF_CMD_SET_DAC_DATA | 0x80)
+              && dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.dac.ch[1].received == 30u
+              && dev.dac.ch[1].table[0] == 100u
+              && dev.dac.ch[1].table[29] == 129u
+              && dev.dac.ch[1].running == 0u);
+
+        /* 4) chunk 2/2: the completing 34 codes -> apply + running */
+        data[2] = 34; data[3] = 0;
+        for (i = 0; i < 34; i++) {
+            data[4 + 2 * i] = (uint8_t)((130 + i) & 0xFF);
+            data[5 + 2 * i] = (uint8_t)((130 + i) >> 8);
+        }
+        feed_cmd(ENF_CMD_SET_DAC_DATA, 42, data, 4 + 68);
+        check("awg: the completing chunk applies (running, integers verbatim)",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.dac.ch[1].received == 64u
+              && dev.dac.ch[1].running == 1u
+              && mock_dac_apply_calls == 1
+              && mock_dac_ch == 1u && mock_dac_points == 64u
+              && mock_dac_psc == 23u && mock_dac_arr == 124u
+              && mock_dac_first == 100u && mock_dac_last == 163u);
+        check("awg: the final echo says 64/64 RUNNING",
+              dev.dac.ch[1].received == 64u && dev.dac.ch[1].running == 1u
+              && dg_store[dg_count - 1][20 + 16] == 0x35
+              && dg_store[dg_count - 1][20 + 18] == 1u);
+
+        /* 5) the honest refusals */
+        {
+            /* data before config (ch 0 never armed) -> ORDER */
+            data[0] = 0; data[1] = 0; data[2] = 4; data[3] = 0;
+            feed_cmd(ENF_CMD_SET_DAC_DATA, 43, data, 4 + 8);
+            check("awg: data before config -> ERR_ORDER",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+            /* over-fill: 64/64 already -> PARAM */
+            data[0] = 1; data[2] = 4; data[3] = 0;
+            feed_cmd(ENF_CMD_SET_DAC_DATA, 44, data, 4 + 8);
+            check("awg: codes past the plan -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            /* count lies about the length -> BAD_LEN */
+            data[0] = 1; data[2] = 5; data[3] = 0;
+            feed_cmd(ENF_CMD_SET_DAC_DATA, 45, data, 4 + 8);
+            check("awg: count != len/2-2 -> ERR_BAD_LEN",
+                  dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+            /* points under the 16 floor -> PARAM */
+            cfg[0] = 0x2A; cfg[1] = 0x01; cfg[2] = 0x00;
+            cfg[3] = 0x2B; cfg[4] = 0x02; cfg[5] = 0x08; cfg[6] = 0x00;
+            cfg[7] = 0x2C; cfg[8] = 0x02; cfg[9] = 0x00; cfg[10] = 0x00;
+            cfg[11] = 0x2D; cfg[12] = 0x02; cfg[13] = 0x00; cfg[14] = 0x00;
+            feed_cmd(ENF_CMD_SET_DAC, 46, cfg, 15);
+            check("awg: N=8 (under the 16 floor) -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            /* channel 2 (no such DAC) -> PARAM */
+            cfg[0] = 0x2A; cfg[1] = 0x01; cfg[2] = 0x02;
+            cfg[3] = 0x2B; cfg[4] = 0x02; cfg[5] = 0x40; cfg[6] = 0x00;
+            cfg[7] = 0x2C; cfg[8] = 0x02; cfg[9] = 0x00; cfg[10] = 0x00;
+            cfg[11] = 0x2D; cfg[12] = 0x02; cfg[13] = 0x00; cfg[14] = 0x00;
+            feed_cmd(ENF_CMD_SET_DAC, 47, cfg, 15);
+            check("awg: channel 2 -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        }
+
+        /* 6) the STOP frame parks the pin (idempotent), a RE-CONFIG
+         * re-arms the receiver and parks a running channel first */
+        {
+            uint8_t stop[6];
+            stop[0] = 0x2A; stop[1] = 0x01; stop[2] = 0x01;   /* ch 1 */
+            stop[3] = 0x29; stop[4] = 0x01; stop[5] = 0x00;   /* enable = 0 */
+            feed_cmd(ENF_CMD_SET_DAC, 48, stop, 6);
+            check("awg: the stop frame parks ch1 (running=0, engine stopped)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.dac.ch[1].running == 0u
+                  && mock_dac_stop_calls == 1);
+            feed_cmd(ENF_CMD_SET_DAC, 49, stop, 6);
+            check("awg: a second stop is a legal no-op",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_dac_stop_calls == 1);
+            /* re-config while STOPPED re-arms (received=0, table intact) */
+            n2 = 0;
+            cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x01;
+            cfg[n2++] = 0x2B; cfg[n2++] = 0x02; cfg[n2++] = 0x40; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x2C; cfg[n2++] = 0x02; cfg[n2++] = 0x17; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x2D; cfg[n2++] = 0x02; cfg[n2++] = 0x7C; cfg[n2++] = 0x00;
+            feed_cmd(ENF_CMD_SET_DAC, 50, cfg, n2);
+            check("awg: a re-config re-arms ch1 (received=0, integers reset)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.dac.ch[1].received == 0u
+                  && dev.dac.ch[1].running == 0u
+                  && dev.dac.ch[1].table[0] == 100u);  /* table kept */
+        }
+
+        /* 7) the channel-independence law: arming ch0 leaves ch1 alone */
+        {
+            n2 = 0;
+            cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x00;   /* ch 0 */
+            cfg[n2++] = 0x2B; cfg[n2++] = 0x02; cfg[n2++] = 0x20; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x2C; cfg[n2++] = 0x02; cfg[n2++] = 0x00; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x2D; cfg[n2++] = 0x02; cfg[n2++] = 0x5B; cfg[n2++] = 0x04;
+            feed_cmd(ENF_CMD_SET_DAC, 51, cfg, n2);
+            check("awg: ch0 arms (N=32 PSC=0 ARR=1115) without touching ch1",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.dac.ch[0].points == 32u
+                  && dev.dac.ch[0].psc == 0u && dev.dac.ch[0].arr == 1115u
+                  && dev.dac.ch[1].received == 0u
+                  && dev.dac.ch[1].points == 64u);
+            /* ch0's own arithmetic: 240e6/1116 = 215053.76 Hz — the
+             * approx case (his ErrorHz law: the echo carries the
+             * integers, the HOST computes the error; the device obeys) */
+            check("awg: ch0's rate = 240 MHz/1116 = 215053.76 Hz (approx law)",
+                  240000000u / 1116u == 215053u
+                  && 240000000u % 1116u == 852u);   /* the ErrorHz term */
+        }
+
+        /* 8) legal WHILE STREAMING — the whole point is seeing the
+         * waveform on the scope while the scope runs */
+        {
+            n2 = doc_cfg_payload(payload);
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 52, payload, n2);
+            feed_cmd(ENF_CMD_START, 53, NULL, 0);
+            check("awg: the session arms (streaming=1)", dev.streaming == 1);
+            n2 = 0;
+            cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x01;
+            cfg[n2++] = 0x2B; cfg[n2++] = 0x02; cfg[n2++] = 0x40; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x2C; cfg[n2++] = 0x02; cfg[n2++] = 0x17; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x2D; cfg[n2++] = 0x02; cfg[n2++] = 0x7C; cfg[n2++] = 0x00;
+            feed_cmd(ENF_CMD_SET_DAC, 54, cfg, n2);
+            check("awg: SET_DAC is legal WHILE STREAMING (no ORDER)",
+                  dg_store[dg_count - 1][15] == (ENF_CMD_SET_DAC | 0x80)
+                  && dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.streaming == 1);
+            feed_cmd(ENF_CMD_STOP, 55, NULL, 0);
         }
     }
 

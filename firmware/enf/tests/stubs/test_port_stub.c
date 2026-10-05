@@ -76,6 +76,16 @@ static void reset_stubs(void)
      * persisted). */
     ENF_DAC_TestTones_Stop();
     ENF_PWM_Stop();
+    /* R282m: park any live AWG channel through the SAME vtable the
+     * command core uses (the port's statics survive the panel wipe) */
+    if (ENF_DeviceInstance.port != NULL &&
+        ENF_DeviceInstance.port->dac_stop != NULL) {
+        (void)ENF_DeviceInstance.port->dac_stop(
+            ENF_DeviceInstance.port->ctx, 0);
+        (void)ENF_DeviceInstance.port->dac_stop(
+            ENF_DeviceInstance.port->ctx, 1);
+    }
+    memset(&ENF_DeviceInstance.dac, 0, sizeof(ENF_DeviceInstance.dac));
     memset(&stub_coredebug, 0, sizeof(stub_coredebug));
     memset(&stub_dwt, 0, sizeof(stub_dwt));
     memset(&stub_netif, 0, sizeof(stub_netif));
@@ -160,7 +170,11 @@ static void reset_stubs(void)
     stub_dma1_stream3.NDTR = 0;
     stub_dma1_stream3.CR = 0;
     memset(&stub_tim7, 0, sizeof(stub_tim7));
+    memset(&stub_tim2, 0, sizeof(stub_tim2));   /* R282m: the AWG ch B timer */
     memset(&stub_dac1, 0, sizeof(stub_dac1));
+    stub_clean_calls = 0;                       /* R282m: the AWG clean panel */
+    stub_clean_addr = NULL;
+    stub_clean_size = 0;
     /* the measured board topology: c_k 480 (SYSCLK 480, D1CPRE /1),
      * bus HCLK 240 — the variable carries the BUS value */
     stub_rcc.D1CFGR = 0x0u;
@@ -675,6 +689,143 @@ int main(void)
               ENF_PWM_Setup(1000u, 30u) == 0 &&
               (stub_tim5.CR1 & TIM_CR1_CEN) != 0u);
         ENF_PWM_Stop();                             /* leave the panel clean */
+    }
+
+    /* == 10. the AWG engine (R282m — the host's plan on real registers) =====
+     *
+     * THE ARITHMETIC THIS SECTION PINS (his calculation order):
+     *   ch A: N=100, PSC=239, ARR=999 -> fs = 240 MHz/(240*1000) = 1000 Hz,
+     *         Fout = 1000/100 = 10 Hz EXACT
+     *   ch B: N=200, PSC=23,  ARR=124 -> fs = 240 MHz/3000 = 80 kHz,
+     *         Fout = 80000/200 = 400 Hz EXACT
+     * NDTR = N (the buffer law), the D-cache CLEAN covers exactly the used
+     * span rounded up to a 32-B line (200 -> 224, 400 -> 416). */
+    {
+        static uint16_t awg_codes[200];
+        uint16_t i;
+        int apply_rc;
+        /* the real main wires ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(),
+         * ...) — the stub build does not link enf_device.c, so the one
+         * field the vtable needs is set directly (the same hand the SET_DAC
+         * core would hold) */
+        ENF_DeviceInstance.port = ENF_STM32_Port();
+        uint32_t cr_a = (DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1)   /* TSEL 6 = TIM7 */
+                        | DAC_CR_TEN1 | DAC_CR_DMAEN1 | DAC_CR_EN1;
+        uint32_t cr_b = (((DAC_CR_TSEL1_0)                  /* TSEL 1 = TIM2 */
+                          | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16)
+                        | (DAC_CR_EN1 << 16);
+        for (i = 0; i < 200u; i++) {
+            awg_codes[i] = (uint16_t)(2048 + i);
+        }
+
+        /* 1) ch A applies: TIM7 paced, stream2 NDTR = 100, cache cleaned */
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 239u, 999u);
+        check("awg: ch A applies (TIM7 PSC 239 ARR 999, CEN + EGR.UG)",
+              apply_rc == 0 &&
+              stub_tim7.PSC == 239u && stub_tim7.ARR == 999u &&
+              (stub_tim7.CR1 & TIM_CR1_CEN) != 0u &&
+              stub_tim7.EGR == TIM_EGR_UG);
+        check("awg: ch A's stream = DAC1_CH1 circular, NDTR = 100 (the buffer law)",
+              stub_dma_req[2] == DMA_REQUEST_DAC1_CH1 &&
+              stub_dma_mode[2] == DMA_CIRCULAR &&
+              stub_dma_dir[2] == DMA_MEMORY_TO_PERIPH &&
+              stub_dma1_stream2.NDTR == 100u &&
+              stub_dma_dst[2] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R1);
+        check("awg: ch A's DAC CR = TEN|TSEL(TIM7)|DMAEN|EN",
+              stub_dac1.CR == cr_a && stub_dac1.MCR == 0u);
+        check("awg: the D-cache CLEAN covers the used span rounded to a line"
+              " (200 B -> 224)",
+              stub_clean_calls == 1 && stub_clean_addr != NULL &&
+              stub_clean_size == 224);
+        check("awg: ch A's clock arithmetic (240 MHz/240000 = 1000 Hz; /100 = 10 Hz)",
+              240000000u / 240u / 1000u == 1000u &&
+              1000u % 100u == 0u && 1000u / 100u == 10u);
+
+        /* 2) ch B applies ALONGSIDE: TIM2 paced, stream3 NDTR = 200, the
+         * DAC CR carries BOTH channels' bits (read-modify-write) */
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 1, awg_codes, 200u, 23u, 124u);
+        check("awg: ch B applies alongside (TIM2 PSC 23 ARR 124, NDTR = 200)",
+              apply_rc == 0 &&
+              stub_tim2.PSC == 23u && stub_tim2.ARR == 124u &&
+              (stub_tim2.CR1 & TIM_CR1_CEN) != 0u &&
+              stub_tim2.EGR == TIM_EGR_UG &&
+              stub_dma_req[3] == DMA_REQUEST_DAC1_CH2 &&
+              stub_dma1_stream3.NDTR == 200u &&
+              stub_dma_dst[3] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R2);
+        check("awg: the DAC CR carries BOTH channels (A kept, B joined)",
+              stub_dac1.CR == (cr_a | cr_b));
+        check("awg: ch B's clean covers 400 B -> 416 (the line law)",
+              stub_clean_calls == 2 && stub_clean_size == 416);
+        check("awg: ch B's clock arithmetic (240 MHz/3000 = 80 kHz; /200 = 400 Hz)",
+              240000000u / 24u / 125u == 80000u &&
+              80000u % 200u == 0u && 80000u / 200u == 400u);
+
+        /* 3) stop ch A: its bits leave, ch B's bits SURVIVE */
+        {
+            int aborts_before = stub_dma_aborts;
+            apply_rc = ENF_DeviceInstance.port->dac_stop(
+                ENF_DeviceInstance.port->ctx, 0);
+            check("awg: stop ch A parks TIM7, clears only A's CR bits",
+                  apply_rc == 0 &&
+                  (stub_tim7.CR1 & TIM_CR1_CEN) == 0u &&
+                  stub_dac1.CR == cr_b &&
+                  stub_dma_aborts == aborts_before + 1);
+            apply_rc = ENF_DeviceInstance.port->dac_stop(
+                ENF_DeviceInstance.port->ctx, 0);
+            check("awg: a second stop of ch A is a no-op",
+                  apply_rc == 0 && stub_dma_aborts == aborts_before + 1 &&
+                  stub_dac1.CR == cr_b);
+            apply_rc = ENF_DeviceInstance.port->dac_stop(
+                ENF_DeviceInstance.port->ctx, 1);
+            check("awg: stop ch B clears the last of the CR",
+                  apply_rc == 0 && stub_dac1.CR == 0u &&
+                  (stub_tim2.CR1 & TIM_CR1_CEN) == 0u);
+        }
+
+        /* 4) the 1 Msps spec wall (AN4566): 2 MHz pacing refused, 1 MHz
+         * accepted (PSC 0 ARR 239 -> fs = 1 MHz, N = 100 -> 10 kHz out) */
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 119u);
+        check("awg: 2 MHz pacing REFUSED (the 1 Msps DAC wall)",
+              apply_rc == -1 &&
+              stub_dma1_stream2.NDTR == 100u &&   /* the stale NDTR is left
+                                                   * UNTOUCHED — the refusal
+                                                   * never re-arms anything */
+              (stub_tim7.CR1 & TIM_CR1_CEN) == 0u);
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 239u);
+        check("awg: exactly 1 MHz pacing accepted (fs = 240 MHz/240)",
+              apply_rc == 0 && stub_tim7.ARR == 239u &&
+              stub_dma1_stream2.NDTR == 100u &&
+              240000000u / 240u == 1000000u);
+        (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
+
+        /* 5) the ownership guard: someone else's stream is an honest -1 */
+        stub_dma1_stream2.CR = DMA_SxCR_EN;      /* pretend an owner came */
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 239u, 999u);
+        check("awg: an owned stream is an honest -1 (no stomp)",
+              apply_rc == -1 && stub_tim7.ARR == 239u &&
+              stub_dac1.CR == 0u);
+        stub_dma1_stream2.CR = 0;
+
+        /* 6) the TestTones takeover: tones running, then the host's AWG
+         * command WINS (tones stopped, TIM7 reprogrammed to OUR plan) */
+        check("awg: takeover setup - the tones start", ENF_DAC_TestTones() == 0);
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 239u, 999u);
+        check("awg: the AWG takes over from the tones (TIM7 ARR 11999 -> 999)",
+              apply_rc == 0 && stub_tim7.ARR == 999u &&
+              stub_dma1_stream2.NDTR == 100u &&
+              stub_tim7.PSC == 239u);
+        /* and the reverse law: while the AWG owns the streams, the tones
+         * refuse honestly (they guard on the stream EN) */
+        check("awg: the tones REFUSE while the AWG owns the streams",
+              ENF_DAC_TestTones() == -1);
+        (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
+        (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 1);
     }
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);

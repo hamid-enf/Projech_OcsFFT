@@ -262,10 +262,14 @@ def law_c_awg_audit():
     check("C7 the audit names the three real doors past the wall (lower floor / DDS / unbuffered+opamp)",
           "Mode B/DDS" in doc and "آپ‌امپ خارجی" in doc and "floor را تا ~64" in doc)
 
-    # C8 the audit's inventory is true: the wire has NO DAC command today.
+    # C8 the audit's inventory was true in R282l: the wire had NO DAC
+    # command. R282m (his «فاز اصلی» order) BROUGHT it — SET_DAC 0x17 +
+    # SET_DAC_DATA 0x18 — so the "missing middle" is closed; the check now
+    # pins the ARRIVAL (the epoch law: a mirror's premise may be retired
+    # only by the round that fulfils it, and it must say so).
     proto = src("OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs")
-    check("C8 the wire carries no DAC command today (the R211 epoch is the missing middle)",
-          "DAC" not in proto.replace("DAVID", ""))
+    check("C8 the DAC command ARRIVED in R282m (0x17 SET_DAC + 0x18 SET_DAC_DATA — the R211 missing middle closed)",
+          "CmdSetDac = 0x17" in proto and "CmdSetDacData = 0x18" in proto)
 
 
 def main():

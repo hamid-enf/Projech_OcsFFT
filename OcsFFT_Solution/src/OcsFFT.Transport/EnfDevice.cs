@@ -710,6 +710,146 @@ namespace Enf.OcsFFT.Transport
         /// falls back to the software side's own checkbox state).</summary>
         public bool FftConfigEchoedRemoveDc { get; private set; }
 
+        // ------------------------------------------------------------------
+        // R282m: the AWG upload — the DAC waveform plane. The HOST owns the
+        // plan (Core's DacClock integers: N, PSC, ARR — the exactness lives
+        // in the clock, never in bent samples); the DEVICE obeys, echoes
+        // its own state after every frame, and applies the table the
+        // moment the last chunk lands. The echo's integers are the truth.
+        // ------------------------------------------------------------------
+
+        /// <summary>Upload one cycle of a waveform to a DAC channel
+        /// (0 = DAC1_OUT1/PA4, 1 = DAC1_OUT2/PA5) and START it. The plan
+        /// (psc/arr) comes from DacClock.Solve — the caller passes the
+        /// solved integers; this method never invents them. Every frame's
+        /// echo is verified (points/psc/arr/received); the final echo must
+        /// show the table complete and running. Returns the final echo
+        /// (the device's own state — the panel displays THESE
+        /// numbers).</summary>
+        public EnfDacEcho SetDacWaveform(int channel, ushort[] codes, int psc, int arr,
+            double targetHz)
+        {
+            if (channel < 0 || channel > 1)
+            {
+                throw new ArgumentOutOfRangeException("channel",
+                    "The board carries two DAC channels (0 = PA4, 1 = PA5).");
+            }
+            if (codes == null) throw new ArgumentNullException("codes");
+            if (codes.Length < 16 || codes.Length > 4096)
+            {
+                throw new ArgumentException(
+                    "The DAC table is 16..4096 codes per cycle — got " + codes.Length + ".");
+            }
+            if (psc < 0 || psc > 65535 || arr < 0 || arr > 65535)
+            {
+                throw new ArgumentException(
+                    "The timer integers are 16-bit (PSC=" + psc + ", ARR=" + arr + ").");
+            }
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException(
+                        "SetDacWaveform: open the device first.");
+                }
+            }
+
+            var wave = new EnfDacWave
+            {
+                Channel = channel,
+                Points = codes.Length,
+                Psc = psc,
+                Arr = arr,
+                TargetHz = targetHz
+            };
+
+            // 1) the config frame: arms the receiver (received = 0)
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetDac,
+                wave.BuildConfigPayload(), _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_DAC (config)");
+            EnfDacEcho echo = VerifyDacEcho(response, codes.Length, psc, arr, 0, false);
+
+            // 2) the chunks: 510 codes per frame (4 + 2x510 = 1024, the
+            // payload ceiling exact); the device appends at its own cursor
+            // and the echo must confirm the progress
+            int sent = 0;
+            while (sent < codes.Length)
+            {
+                int count = Math.Min(EnfDacWave.CodesPerChunk, codes.Length - sent);
+                response = SendCommand(EnfProtocol.CmdSetDacData,
+                    wave.BuildChunkPayload(codes, sent, count),
+                    _options.CommandTimeoutMs, 2);
+                RequireOk(response, "SET_DAC_DATA (chunk)");
+                sent += count;
+                // the STRICT progress law: a frame the board ACKed OK must
+                // have STORED (a response-loss resend rides the same seq and
+                // the board's (cmd,seq) cache answers without re-storing —
+                // enf_ctl.c's dispatch law; a received-count that disagrees
+                // is a firmware bug and is refused WITH THE NUMBERS, never
+                // silently accepted)
+                echo = VerifyDacEcho(response, codes.Length, psc, arr, sent,
+                    sent == codes.Length);
+            }
+            return echo;
+        }
+
+        /// <summary>Stop a DAC channel (the pin parks; the table stays).</summary>
+        public void SetDacStop(int channel)
+        {
+            if (channel < 0 || channel > 1)
+            {
+                throw new ArgumentOutOfRangeException("channel");
+            }
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException(
+                        "SetDacStop: open the device first.");
+                }
+            }
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetDac,
+                EnfDacWave.BuildStopPayload(channel), _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_DAC (stop)");
+        }
+
+        /// <summary>The per-frame echo law: the board's own integers must
+        /// match what we planned, and the received cursor must equal the
+        /// progress we made (the completing frame must also be
+        /// RUNNING).</summary>
+        private EnfDacEcho VerifyDacEcho(EnfCtlResponse response, int points, int psc,
+            int arr, int expectedReceived, bool expectRunning)
+        {
+            EnfDacEcho echo;
+            string echoError;
+            if (!EnfDacEcho.TryVerifyEcho(response.Body, out echo, out echoError))
+            {
+                throw new InvalidOperationException(
+                    "SET_DAC echo mismatch (" + echoError + ") — a stale cached answer is suspected.");
+            }
+            if (echo.Points != points || echo.Psc != psc || echo.Arr != arr)
+            {
+                throw new InvalidOperationException(
+                    "SET_DAC echo mismatch: the board holds N=" + echo.Points
+                    + " PSC=" + echo.Psc + " ARR=" + echo.Arr
+                    + " but the plan was N=" + points + " PSC=" + psc + " ARR=" + arr + ".");
+            }
+            if (echo.Received != expectedReceived)
+            {
+                throw new InvalidOperationException(
+                    "SET_DAC progress mismatch: the board stored " + echo.Received
+                    + " of " + points + " codes but " + expectedReceived
+                    + " were sent — a frame was lost or duplicated on the wire.");
+            }
+            if (expectRunning && !echo.Running)
+            {
+                throw new InvalidOperationException(
+                    "SET_DAC completed the table but the engine did not start"
+                    + " (the port refused the apply — check the rate spec).");
+            }
+            return echo;
+        }
+
         /// <summary>R282: the session's wire transfer mode (the board's
         /// own echo, not our request).</summary>
         public byte TransferMode { get; private set; }
@@ -861,6 +1001,8 @@ namespace Enf.OcsFFT.Transport
                 case EnfProtocol.CmdSetTrigger: return "SET_TRIGGER";
                 case EnfProtocol.CmdSetNet: return "SET_NET";
                 case EnfProtocol.CmdSetFftConfig: return "SET_FFT_CONFIG";
+                case EnfProtocol.CmdSetDac: return "SET_DAC";
+                case EnfProtocol.CmdSetDacData: return "SET_DAC_DATA";
                 default: return "cmd 0x" + cmd.ToString("X2",
                     System.Globalization.CultureInfo.InvariantCulture);
             }

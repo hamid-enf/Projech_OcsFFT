@@ -81,6 +81,13 @@ uint32_t HAL_GetTick(void);
 /* CMSIS cache maintenance (the R243h coherence law: invalidate before the
  * CPU reads anything a DMA wrote) */
 void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize);
+/* R282m: the AWG's TX-side cache law — the CPU writes the table, the
+ * CLEAN pushes the bytes to SRAM before the DMA reads them (the RX side
+ * invalidates; this side cleans — one buffer, two directions, two laws) */
+void SCB_CleanDCache_by_Addr(uint32_t *addr, int32_t dsize);
+extern int32_t   stub_clean_calls;
+extern uint32_t *stub_clean_addr;
+extern int32_t   stub_clean_size;
 
 /* CMSIS debug shapes (DWT cycle counter + CoreDebug enable) */
 typedef struct { volatile uint32_t DEMCR; } CoreDebug_Type;
@@ -231,7 +238,11 @@ HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma);
 
 typedef struct { volatile uint32_t CR1, CR2, SMCR, DIER, SR, EGR, CNT, PSC, ARR, RCR,
                              CCMR1, CCER, CCR1, BDTR; } TIM_TypeDef;
-extern TIM_TypeDef stub_tim3, stub_tim5, stub_tim6, stub_tim7, stub_tim8;
+extern TIM_TypeDef stub_tim2, stub_tim3, stub_tim5, stub_tim6, stub_tim7,
+                   stub_tim8;
+/* R282m: TIM2 paces the AWG's channel B (TIM7 = channel A, the proven
+ * TestTones path; both APB1, both ENF_TIM_CLK) */
+#define TIM2                 (&stub_tim2)
 #define TIM3                 (&stub_tim3)
 #define TIM5                 (&stub_tim5)
 #define TIM6                 (&stub_tim6)
@@ -265,6 +276,8 @@ typedef struct {
 #define TIM_CCER_CC1E               (0x1u << 0)   /* real: CCER bit 0 */
 #define TIM_BDTR_MOE               (0x1u << 15)   /* real: BDTR bit 15 (TIM5 has no BDTR — harmless) */
 #define TIM_CR1_CEN                (0x1u << 0)    /* real: CR1 bit 0 */
+#define TIM_EGR_UG                 (0x1u << 0)    /* real: EGR bit 0 (R282m:
+                                                   * force-load PSC + CNT=0) */
 HAL_StatusTypeDef HAL_TIM_PWM_Init(TIM_HandleTypeDef *htim);
 HAL_StatusTypeDef HAL_TIM_PWM_ConfigChannel(TIM_HandleTypeDef *htim,
                                             TIM_OC_InitTypeDef *sConfig,
@@ -285,6 +298,7 @@ extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 GPIOF | bit2 DMA1 | 
 #define __HAL_RCC_TIM8_CLK_ENABLE()    (stub_rcc_enables |= (1u << 5))
 #define __HAL_RCC_TIM3_CLK_ENABLE()    (stub_rcc_enables |= (1u << 6))
 #define __HAL_RCC_TIM5_CLK_ENABLE()    (stub_rcc_enables |= (1u << 7))
+#define __HAL_RCC_TIM2_CLK_ENABLE()    (stub_rcc_enables |= (1u << 9))  /* R282m: AWG ch B */
 
 /* ---- P1b: the DAC test tones (R247) ------------------------------------ */
 typedef struct {

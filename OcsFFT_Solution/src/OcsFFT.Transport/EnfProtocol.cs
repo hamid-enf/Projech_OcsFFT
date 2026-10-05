@@ -125,6 +125,36 @@ namespace Enf.OcsFFT.Transport
         public const byte TagFftSize = 0x26;
         public const byte TagFftRemoveDc = 0x27;
         public const byte TagFftChannel = 0x28;
+        /// <summary>R282m (the AWG main phase — his «هر دو دک» order): the
+        /// DAC waveform command. LAW: the HOST plans the integers (Core's
+        /// DacClock — N, PSC, ARR; the exactness lives in the clock, never
+        /// in bent samples), the DEVICE obeys and echoes its own state;
+        /// the echo's integers are the truth the panel displays. A frame
+        /// is a CONFIG (points+psc+arr present -> the receiver arms,
+        /// received=0), a CHUNK (data present -> appended at the device's
+        /// own received cursor; the LAST chunk completes the table and the
+        /// port applies it), or a STOP (enable=0). An old flash answers
+        /// ST_BAD_CMD (the honest refusal; the panel reports "flash
+        /// predates R282m").</summary>
+        public const byte CmdSetDac = 0x17;
+        /// <summary>The DAC DATA plane. The wire's TLV length is ONE byte
+        /// (255 max) — a table chunk cannot ride a TLV, so the codes get
+        /// their own BINARY frame: [channel u8][pad u8 = 0][count u16 LE]
+        /// [count x u16 LE codes]. The echo law is the same as
+        /// 0x17.</summary>
+        public const byte CmdSetDacData = 0x18;
+        public const byte TagDacEnable = 0x29;       // u8: 0 = stop the channel
+        public const byte TagDacChannel = 0x2A;      // u8: 0 = DAC1_OUT1 (PA4), 1 = DAC1_OUT2 (PA5)
+        public const byte TagDacPoints = 0x2B;       // u16: points per cycle N (16..4096)
+        public const byte TagDacPsc = 0x2C;          // u16: the host's timer prescaler
+        public const byte TagDacArr = 0x2D;          // u16: the host's timer period
+        public const byte TagDacTargetMhz = 0x2E;    // u32: requested f in mHz (informational)
+        // the echo tags (device -> host): the device's OWN state
+        public const byte TagDacEchoPoints = 0x31;   // u16
+        public const byte TagDacEchoPsc = 0x32;      // u16
+        public const byte TagDacEchoArr = 0x33;      // u16
+        public const byte TagDacEchoReceived = 0x34; // u16: codes stored so far (the progress truth)
+        public const byte TagDacEchoRunning = 0x35;  // u8: the port applied the table
         /// <summary>The 0xFC EVENT payload's event code for the FFT
         /// results (47 bytes, enf_fft.c ENF_FftResultsPacket).</summary>
         public const byte EvFftResults = 0x05;
@@ -908,6 +938,139 @@ namespace Enf.OcsFFT.Transport
                 return false;
             }
             parsed = cfg;
+            return true;
+        }
+    }
+
+    /// <summary>R282m: the AWG upload — the DAC waveform frames (config +
+    /// chunks + stop) and the echo verifier. The host owns the PLAN (N,
+    /// PSC, ARR from Core's DacClock), the device owns the OBEDIENCE and
+    /// the ECHO; the panel shows the numbers the echo carried.</summary>
+    public sealed class EnfDacWave
+    {
+        /// <summary>The largest chunk that fits one 1024-byte command
+        /// payload in the BINARY data frame: 4 header bytes + 510 codes
+        /// x 2 = 1024, exact.</summary>
+        public const int CodesPerChunk = 510;
+
+        public int Channel;
+        public int Points;
+        public int Psc;
+        public int Arr;
+        public double TargetHz;
+
+        public byte[] BuildConfigPayload()
+        {
+            return Concat(
+                EnfProtocol.TlvU8(EnfProtocol.TagDacChannel, (byte)Channel),
+                EnfProtocol.TlvU16(EnfProtocol.TagDacPoints, (ushort)Points),
+                EnfProtocol.TlvU16(EnfProtocol.TagDacPsc, (ushort)Psc),
+                EnfProtocol.TlvU16(EnfProtocol.TagDacArr, (ushort)Arr),
+                EnfProtocol.TlvU32(EnfProtocol.TagDacTargetMhz,
+                    (uint)Math.Round(TargetHz * 1000.0)));
+        }
+
+        public byte[] BuildChunkPayload(ushort[] codes, int offset, int count)
+        {
+            if (codes == null) throw new ArgumentNullException("codes");
+            if (offset < 0 || count < 1 || count > CodesPerChunk
+                || offset + count > codes.Length)
+            {
+                throw new ArgumentOutOfRangeException("count");
+            }
+            // BINARY frame (the TLV length byte cannot carry a chunk):
+            // [channel u8][pad u8 = 0][count u16 LE][codes]
+            var payload = new byte[4 + count * 2];
+            payload[0] = (byte)Channel;
+            payload[1] = 0;
+            payload[2] = (byte)(count & 0xFF);
+            payload[3] = (byte)(count >> 8);
+            for (int i = 0; i < count; i++)
+            {
+                payload[4 + 2 * i] = (byte)(codes[offset + i] & 0xFF);
+                payload[5 + 2 * i] = (byte)((codes[offset + i] >> 8) & 0xFF);
+            }
+            return payload;
+        }
+
+        public static byte[] BuildStopPayload(int channel)
+        {
+            return Concat(
+                EnfProtocol.TlvU8(EnfProtocol.TagDacChannel, (byte)channel),
+                EnfProtocol.TlvU8(EnfProtocol.TagDacEnable, 0));
+        }
+
+        private static byte[] Concat(params byte[][] tlvs)
+        {
+            int total = 0;
+            for (int i = 0; i < tlvs.Length; i++) total += tlvs[i].Length;
+            var payload = new byte[total];
+            int p = 0;
+            for (int i = 0; i < tlvs.Length; i++)
+            {
+                Buffer.BlockCopy(tlvs[i], 0, payload, p, tlvs[i].Length);
+                p += tlvs[i].Length;
+            }
+            return payload;
+        }
+    }
+
+    /// <summary>The board's DAC state as IT holds it (the SET_DAC echo:
+    /// [ck u16][TLVs] — the checksum-and-values parity law).</summary>
+    public sealed class EnfDacEcho
+    {
+        public int Points;
+        public int Psc;
+        public int Arr;
+        public int Received;
+        public bool Running;
+
+        public static bool TryVerifyEcho(byte[] body, out EnfDacEcho parsed,
+                                         out string error)
+        {
+            parsed = null;
+            error = null;
+            if (body == null || body.Length < 2)
+            {
+                error = "echo body too short";
+                return false;
+            }
+            ushort ck = (ushort)(body[0] | (body[1] << 8));
+            ushort want = EnfProtocol.Crc16(body, 2, body.Length - 2);
+            if (ck != want)
+            {
+                error = "checksum mismatch (echo corrupt or stale)";
+                return false;
+            }
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (!EnfProtocol.TryParseTlvs(body, 2, body.Length - 2, out tlvs))
+            {
+                error = "echo body is not a TLV span";
+                return false;
+            }
+            var echo = new EnfDacEcho();
+            bool any = false;
+            for (int i = 0; i < tlvs.Count; i++)
+            {
+                byte tag = tlvs[i].Key;
+                byte[] v = tlvs[i].Value;
+                if (tag == EnfProtocol.TagDacEchoPoints && v.Length == 2)
+                { echo.Points = v[0] | (v[1] << 8); any = true; }
+                else if (tag == EnfProtocol.TagDacEchoPsc && v.Length == 2)
+                { echo.Psc = v[0] | (v[1] << 8); any = true; }
+                else if (tag == EnfProtocol.TagDacEchoArr && v.Length == 2)
+                { echo.Arr = v[0] | (v[1] << 8); any = true; }
+                else if (tag == EnfProtocol.TagDacEchoReceived && v.Length == 2)
+                { echo.Received = v[0] | (v[1] << 8); any = true; }
+                else if (tag == EnfProtocol.TagDacEchoRunning && v.Length == 1)
+                { echo.Running = v[0] != 0; any = true; }
+            }
+            if (!any)
+            {
+                error = "echo carried no DAC TLV";
+                return false;
+            }
+            parsed = echo;
             return true;
         }
     }

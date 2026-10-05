@@ -222,7 +222,10 @@ static void mock_fft_poll(void *ctx, ENF_Device *d)
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
     NULL, NULL, NULL, NULL,
-    mock_fft_poll          /* R280: the on-board engine, for real */
+    mock_fft_poll,         /* R280: the on-board engine, for real */
+    NULL, NULL             /* R282m: no AWG engine on this mock (the SET_DAC
+                            * law then refuses honestly — its own battery
+                            * lives in test_host.c/test_port_stub.c) */
 };
 
 static ENF_Device dev;
