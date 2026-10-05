@@ -52,7 +52,6 @@ namespace Enf.OcsFFT.Core
         private long _byteBudget = 5L * 1024 * 1024;
         private long _droppedChunks;
         private long _droppedBytes;
-        private bool _modified;
 
         public long ByteBudget
         {
@@ -104,7 +103,6 @@ namespace Enf.OcsFFT.Core
             {
                 _chunks.Add(chunk);
                 _bytes += count;
-                _modified = true;
                 TrimLocked();
             }
             return chunk;
@@ -123,7 +121,6 @@ namespace Enf.OcsFFT.Core
             lock (_lock)
             {
                 _chunks.Add(chunk);
-                _modified = true;
             }
             return chunk;
         }

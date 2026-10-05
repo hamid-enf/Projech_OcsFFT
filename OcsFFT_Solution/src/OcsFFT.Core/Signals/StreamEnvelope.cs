@@ -37,7 +37,7 @@
 //      a trailing one-sample bucket rides a sub-sample +0.5 second
 //      point. No duplicate X can ever reach the series.
 //   2. The chart re-anchors EVERY call onto ITS OWN stream position
-//      (the anchoring law): the decimator's numbering only ORDERS the
+//      (AnchorXs below): the decimator's numbering only ORDERS the
 //      pairs within one chunk, so no counter divergence — real or
 //      hypothetical — can ever bend the time axis backward.
 //
@@ -65,7 +65,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Stride must be >= 2 (stride 1 is the caller's exact
         /// path — the envelope is only for the over-budget regime).
         /// streamStart sets the NUMBERING ORIGIN only: the chart anchors
-        /// every call onto its own stream position, so the
+        /// every call onto its own stream position (see AnchorXs), so the
         /// origin does not position the time axis — it numbers the
         /// decimator's output (diagnostics, tests, and the caller's
         /// per-chunk anchor base).</summary>
@@ -179,6 +179,24 @@ namespace Enf.OcsFFT.Core.Signals
             return written;
         }
 
+        /// <summary>R251e fix (the anti-backward law): re-base the pairs
+        /// onto the CHART'S OWN time grid — x = t0 + (idx - baseIndex)*dt,
+        /// in place. t0 is the chart's stream position for this line (the
+        /// SAME grid the exact path appends on), baseIndex the
+        /// decimator's number of this chunk's first sample (StreamIndex
+        /// captured before Append). Every call re-anchors, so the
+        /// decimator's numbering only ORDERS the pairs within the chunk:
+        /// no parallel-counter divergence — a display-mode restart, sinc,
+        /// an interleaved exact chunk — can ever land a pair behind the
+        /// series' last X.</summary>
+        public static void AnchorXs(double[] xs, long baseIndex, double t0, double dt)
+        {
+            if (xs == null) throw new ArgumentNullException("xs");
+            for (int i = 0; i < xs.Length; i++)
+            {
+                xs[i] = t0 + (xs[i] - baseIndex) * dt;
+            }
+        }
 
         /// <summary>Back to a fresh stream (the numbering returns to the
         /// origin).</summary>

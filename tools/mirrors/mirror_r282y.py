@@ -50,6 +50,7 @@ def main():
     scope = read(os.path.join(SRC, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"))
     editor = read(os.path.join(SRC, "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs"))
     dac = read(os.path.join(SRC, "OcsFFT.Core", "Signals", "DacClock.cs"))
+    dac_env = read(os.path.join(SRC, "OcsFFT.Core", "Signals", "StreamEnvelope.cs"))
 
     # ---- A. the triggered-learned rolling law ----
     check("A1: the chart's two new laws exist — FeedStreamMirror (the "
@@ -157,6 +158,29 @@ def main():
           ok_c2)
 
     # ---- verdict ----
+    # ---- D. the fix round: his compiler is the referee ----
+    # (his build caught CS0117 twice: the R282y dead-code verdict on
+    # AnchorXs was a PARTIAL GREP miss — the console self-test's own
+    # corpus calls it at two sites and the census engines (which include
+    # that corpus) had never flagged it. THE LESSON, now pinned: liveness
+    # is judged over the WHOLE repo, SelfTest included, never a subset)
+    selftest = read(os.path.join(SRC, "OcsFFT.Core", "SelfTest", "SelfTestCases.cs"))
+    ok_d1 = ("public static void AnchorXs(" in dac_env
+             and selftest.count("StreamEnvelope.AnchorXs(") == 2)
+    check("D1: StreamEnvelope.AnchorXs is ALIVE — his CS0117x2 closed: the "
+          "method is restored AND its two console self-test callers (the "
+          "anchor-law row + the R251f census loop) are the LIVE corpus a "
+          "partial grep missed",
+          ok_d1)
+
+    terminal = read(os.path.join(SRC, "OcsFFT.Core", "TerminalBuffer.cs"))
+    codec = read(os.path.join(SRC, "OcsFFT.Core", "Codec.cs"))
+    ok_d2 = ("_modified" not in terminal) and ("_pendingBytes" not in codec)
+    check("D2: his CS0414x2 closed — the write-only TerminalBuffer."
+          "_modified and StreamDecoder._pendingBytes are GONE (his standing "
+          "no-dead-code law; the compiler's own list, not a census)",
+          ok_d2)
+
     failed = [c for c in CHECKS if not c[0]]
     for ok, name, detail in CHECKS:
         print("[%s] %s%s" % ("PASS" if ok else "FAIL", name,

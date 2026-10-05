@@ -296,7 +296,6 @@ namespace Enf.OcsFFT.Core
     public sealed class StreamDecoder
     {
         private readonly Decoder _decoder;
-        private int _pendingBytes;
 
         public StreamDecoder(string encodingName)
         {
@@ -310,7 +309,6 @@ namespace Enf.OcsFFT.Core
             if (data == null || count <= 0) return string.Empty;
             char[] chars = new char[_decoder.GetCharCount(data, 0, count, false)];
             int produced = _decoder.GetChars(data, 0, count, chars, 0, false);
-            _pendingBytes = 0; // approximation: decoder holds partials internally
             return new string(chars, 0, produced);
         }
 
