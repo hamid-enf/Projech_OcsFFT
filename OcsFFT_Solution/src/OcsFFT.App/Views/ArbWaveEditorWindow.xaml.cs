@@ -56,6 +56,11 @@ namespace Enf.OcsFFT.App.Views
             // R226: the per-channel measurement cursors (A/B time, C/D voltage)
             public double CursorTimeA, CursorTimeB, CursorVoltC, CursorVoltD;
             public bool CursorsPlaced;
+            /// <summary>R282n: the channel's last DAC plan verdict (the PIN's
+            /// own numbers — PSC/ARR, fs, f, exact-or-ppm — set by Compute or
+            /// the → DAC upload; the readout carries it beside the authoring
+            /// numbers so the two can never be confused again).</summary>
+            public string PinNote;
         }
 
         private readonly PerformanceProfile _profile;
@@ -838,7 +843,8 @@ namespace Enf.OcsFFT.App.Views
                 + (fFolded > 0
                     ? ", folding the frequency to " + fFolded.ToString("0.###", CultureInfo.InvariantCulture) + " Hz"
                     : "")
-                + ". The chart draws the wrap — the trace LANDS on the start point.";
+                + ". The chart tells the loop with the GHOST: the dashed continuation"
+                + " one loop to the right IS this table's first samples replaying.";
             string story = "Cut channel " + (_editingB ? "B" : "A") + " at the FIRST RETURN: "
                 + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " points kept ("
                 + fr.Cycles + " whole cycles), "
@@ -948,9 +954,17 @@ namespace Enf.OcsFFT.App.Views
                     + ": " + plan.Refusal + ".";
                 return;
             }
-            // 3) the 12-bit staircase truth
-            double dcLsb, dcWorst;
-            DacClock.Quantize12(loop, out dcLsb, out dcWorst);
+            // 3) the 12-bit staircase truth — R282n: the PIN's own scaling
+            // (his resolution order: the DAC is 12-bit, codes 0..4095
+            // against Vref; every clamp is COUNTED, never silent)
+            int clipped;
+            ushort[] codes = DacClock.EncodeCodes(loop, vref, out clipped);
+            int codeMin = int.MaxValue, codeMax = int.MinValue;
+            for (int ci = 0; ci < codes.Length; ci++)
+            {
+                if (codes[ci] < codeMin) codeMin = codes[ci];
+                if (codes[ci] > codeMax) codeMax = codes[ci];
+            }
             double zoh = DacClock.ZohGain(plan.Fout, plan.Fs);
             // 4) the program
             string seamNote = fr.Path == "approx"
@@ -964,7 +978,8 @@ namespace Enf.OcsFFT.App.Views
                     ? " (the table's own length IS the loop)"
                     : ", " + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture) + " dropped")
                 + " — the samples are untouched." + seamNote
-                + " TIM6: PSC=" + plan.Psc + ", ARR=" + plan.Arr
+                + " Timer: PSC=" + plan.Psc + ", ARR=" + plan.Arr
+                + " (TIM7 paces DAC A/PA4, TIM2 paces DAC B/PA5 — both APB1 at TIMxCLK)"
                 + " → TRGO at fs = TIMxCLK/((PSC+1)(ARR+1)) = "
                 + plan.Fs.ToString("0.########", CultureInfo.InvariantCulture) + " Hz — the DAC's trigger."
                 + " Frequency: f = K·fs/S = " + plan.Fout.ToString("0.########", CultureInfo.InvariantCulture) + " Hz"
@@ -977,9 +992,18 @@ namespace Enf.OcsFFT.App.Views
                 + " DMA: circular, half-word, NDTR = " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                 + " → " + plan.DmaBytes.ToString("N0", CultureInfo.InvariantCulture)
                 + " bytes — the loop replays forever, zero CPU."
-                + " DAC: 12-bit right-aligned (DHR12R1), codes 0..4095 across the table's span — worst quantization ±"
-                + EngineeringFormat.Format(dcWorst, "V") + " (LSB " + EngineeringFormat.Format(dcLsb, "V")
-                + "; the pin's own step is Vref/4096 = " + EngineeringFormat.Format(vref / 4096.0, "V") + ")."
+                + (fr.CutLength > 4096
+                    ? " [!] the BOARD's table caps at 4096 points (the R282m wire) — this loop is "
+                        + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                        + "; cut or resample shorter before → DAC."
+                    : "")
+                + " DAC: 12-bit right-aligned (DHR12Rx), codes " + codeMin.ToString(CultureInfo.InvariantCulture)
+                + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
+                + " = volts/Vref × 4096 (LSB " + EngineeringFormat.Format(vref / 4096.0, "V") + ")"
+                + (clipped > 0
+                    ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples CLIPPED (the table leaves 0..Vref; the pin will saturate there)"
+                    : " — nothing clipped")
                 + " The pin: a zero-order-hold staircase — the fundamental comes out ×"
                 + zoh.ToString("0.######", CultureInfo.InvariantCulture)
                 + "; the images live at n·fs ± f (your reconstruction filter's job)."
@@ -988,6 +1012,208 @@ namespace Enf.OcsFFT.App.Views
                         + " is ABOVE the DAC's 1 Msps spec (the buffer settles a full-scale step in ~1.7 µs typ)"
                         + " — full-scale steps will not settle; lower fs or accept the slew."
                     : "");
+            // R282n: the plan verdict rides the channel's readout line (the
+            // PIN's own numbers, next to the labeled authoring numbers)
+            Active.PinNote = "PSC=" + plan.Psc + " ARR=" + plan.Arr
+                + " → fs " + EngineeringFormat.Format(plan.Fs, "Hz")
+                + ", f " + plan.Fout.ToString("0.########", CultureInfo.InvariantCulture) + " Hz "
+                + (plan.Path == "exact" ? "EXACT"
+                    : "(" + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture)
+                        + " Hz, " + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " ppm)");
+            RenderAll();
+        }
+
+        // ==================================================================
+        // R282n: THE BOARD OUTPUT — the → DAC buttons. The R282m wire
+        // (SET_DAC 0x17 + SET_DAC_DATA 0x18, EnfDevice.SetDacWaveform) is
+        // the road; this is the truck. THE LAWS:
+        //   * the board handle is the SCOPE'S live session (ScopeTapHub.
+        //     LiveBoard — the one-session law: the editor never opens its
+        //     own device; no live run, no upload, and the hint says so);
+        //   * the plan is the channel's own table: the first-return cut
+        //     (S points, K cycles) + the integer clock for f* — N is what
+        //     was AUTHORED, the timer does the frequency (never bent data);
+        //   * the board's table law: 16..4096 points (the R282m wire) —
+        //     anything longer is refused HERE with the numbers;
+        //   * the 1 Msps DAC spec wall: pre-refused here with the numbers
+        //     (the port guards it too — a stale host cannot wedge the pin);
+        //   * the scaling is the PIN's own: 12-bit codes 0..4095 against
+        //     Vref (EncodeCodes — every clamp COUNTED; a clipped table is
+        //     WARNED, never silently shipped);
+        //   * the verdict is the BOARD'S OWN ECHO (N/PSC/ARR/received/
+        //     running — the device's state, not our request).
+        // The upload blocks (wire roundtrips) — it runs on a background
+        // thread and the verdict marshals home.
+        // ==================================================================
+        private bool _dacUploadBusy;
+
+        private void OnSendDacA(object sender, RoutedEventArgs e) { SendToBoard(false); }
+        private void OnSendDacB(object sender, RoutedEventArgs e) { SendToBoard(true); }
+        private void OnStopDacA(object sender, RoutedEventArgs e) { StopBoardDac(false); }
+        private void OnStopDacB(object sender, RoutedEventArgs e) { StopBoardDac(true); }
+
+        private void SetDacButtonsEnabled(bool enabled)
+        {
+            SendDacAButton.IsEnabled = enabled;
+            SendDacBButton.IsEnabled = enabled;
+            StopDacAButton.IsEnabled = enabled;
+            StopDacBButton.IsEnabled = enabled;
+        }
+
+        private void SendToBoard(bool channelB)
+        {
+            if (_dacUploadBusy)
+            {
+                BoardOutText.Text = "Board: an upload is already in flight — waiting for its verdict.";
+                return;
+            }
+            string label = channelB ? "B" : "A";
+            ChannelState ch = channelB ? _chB : _chA;
+            double target, timclk, vref;
+            if (!double.TryParse(HwTargetBox.Text, System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out target) || target <= 0
+                || !double.TryParse(HwTimclkBox.Text, System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out timclk) || timclk <= 0
+                || !double.TryParse(HwVrefBox.Text, System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out vref) || vref <= 0)
+            {
+                BoardOutText.Text = "Board: f*, TIMxCLK and Vref must be positive numbers.";
+                return;
+            }
+            double[] table = Effective(ch);
+            if (table == null || table.Length < 16)
+            {
+                BoardOutText.Text = "Board: channel " + label + " needs a table (at least 16 samples).";
+                return;
+            }
+            // the seamless loop, capped at the BOARD'S table law (4096)
+            LoopSeam.FirstReturnReport fr;
+            double[] loop = LoopSeam.CutToFirstReturn(table, 16, 4096, out fr);
+            if (loop == null)
+            {
+                BoardOutText.Text = "Board: channel " + label + " REFUSED — the first return is not identifiable ("
+                    + (fr.Period > 0 ? "period " + fr.Period.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " samples, strength " + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture)
+                        : "fewer than ~2.5 cycles") + "); SNAP/crossfade the table first.";
+                return;
+            }
+            if (fr.CutLength > 4096)
+            {
+                BoardOutText.Text = "Board: channel " + label + " REFUSED — the loop is "
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                    + " points but the board's table is 16..4096 (the R282m wire); cut or resample shorter.";
+                return;
+            }
+            DacClock.DacClockPlan plan = DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles);
+            if (plan.Path == "refused")
+            {
+                BoardOutText.Text = "Board: channel " + label + " REFUSED — " + plan.Refusal;
+                return;
+            }
+            if (plan.RateAboveSpec)
+            {
+                BoardOutText.Text = "Board: channel " + label + " REFUSED — the plan needs fs = "
+                    + EngineeringFormat.Format(plan.Fs, "Hz")
+                    + ", above the DAC's 1 Msps spec (the port guards it too); lower f* or use a shorter loop.";
+                return;
+            }
+            int clipped;
+            ushort[] codes = DacClock.EncodeCodes(loop, vref, out clipped);
+            int codeMin = int.MaxValue, codeMax = int.MinValue;
+            for (int ci = 0; ci < codes.Length; ci++)
+            {
+                if (codes[ci] < codeMin) codeMin = codes[ci];
+                if (codes[ci] > codeMax) codeMax = codes[ci];
+            }
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (board == null)
+            {
+                BoardOutText.Text = "Board: NO live board — start a board run on the scope first"
+                    + " (the one-session law: the editor never opens its own device; the scope owns the board).";
+                return;
+            }
+            _dacUploadBusy = true;
+            SetDacButtonsEnabled(false);
+            BoardOutText.Text = "Board: uploading channel " + label + " — "
+                + codes.Length.ToString("N0", CultureInfo.InvariantCulture) + " codes ("
+                + (codes.Length + Enf.OcsFFT.Transport.EnfDacWave.CodesPerChunk - 1)
+                    / Enf.OcsFFT.Transport.EnfDacWave.CodesPerChunk + " frames)…";
+            string pinNote = "PSC=" + plan.Psc + " ARR=" + plan.Arr
+                + " → fs " + EngineeringFormat.Format(plan.Fs, "Hz")
+                + ", f " + plan.Fout.ToString("0.########", CultureInfo.InvariantCulture) + " Hz "
+                + (plan.Path == "exact" ? "EXACT"
+                    : "(" + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture)
+                        + " Hz, " + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " ppm)");
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string verdict;
+                try
+                {
+                    Enf.OcsFFT.Transport.EnfDacEcho echo = board.SetDacWaveform(
+                        channelB ? 1 : 0, codes, plan.Psc, plan.Arr, target);
+                    verdict = "Board: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
+                        + " RUNNING — the board's own echo: N=" + echo.Points
+                        + " PSC=" + echo.Psc + " ARR=" + echo.Arr
+                        + " stored " + echo.Received + "/" + echo.Points
+                        + " · " + pinNote
+                        + " · codes " + codeMin.ToString(CultureInfo.InvariantCulture)
+                        + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
+                        + " (12-bit, Vref " + vref.ToString("0.###", CultureInfo.InvariantCulture) + " V)"
+                        + (clipped > 0
+                            ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
+                                + " samples CLIPPED (the pin saturates at 0/Vref — lower the scale/offset)"
+                            : " — nothing clipped");
+                }
+                catch (Exception ex)
+                {
+                    verdict = "Board: DAC " + label + " REFUSED — " + ex.Message
+                        + (ex.Message.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
+                            ? " → the flash predates R282m (reflash the board)."
+                            : "");
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    BoardOutText.Text = verdict;
+                    if (verdict.IndexOf("RUNNING", StringComparison.Ordinal) >= 0)
+                    {
+                        ch.PinNote = pinNote;
+                    }
+                    _dacUploadBusy = false;
+                    SetDacButtonsEnabled(true);
+                    RenderAll();
+                }));
+            });
+        }
+
+        private void StopBoardDac(bool channelB)
+        {
+            string label = channelB ? "B" : "A";
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (board == null)
+            {
+                BoardOutText.Text = "Board: NO live board — start a board run on the scope first.";
+                return;
+            }
+            // the stop is a wire roundtrip too (timeouts live here) — never
+            // on the UI thread (the freeze law)
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string verdict;
+                try
+                {
+                    board.SetDacStop(channelB ? 1 : 0);
+                    verdict = "Board: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
+                        + " parked — the pin rests, the table stays on the board (Send arms it again).";
+                }
+                catch (Exception ex)
+                {
+                    verdict = "Board: stopping DAC " + label + " refused — " + ex.Message;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    BoardOutText.Text = verdict;
+                }));
+            });
         }
 
         // ==================================================================
@@ -1310,13 +1536,28 @@ namespace Enf.OcsFFT.App.Views
                 readout.Text = label + ": no table yet";
                 return;
             }
-            // R231: THE WRAP IS DRAWN — the loop's next sample IS the first
-            // one; one display point closes the trace ON its start (point on
-            // point). DISPLAY-ONLY: the authored table is never touched.
-            var drawn = new double[effective.Length + 1];
-            Array.Copy(effective, drawn, effective.Length);
-            drawn[effective.Length] = effective[0];
-            chart.SetLineData(0, drawn, ch.Fs, _profile.ScopeMaxPointsPerRender);
+            // R282n (his «اند همون اول نشون میده — کدومش درسته؟» verdict):
+            // the trace draws EXACTLY the table's N samples — the last one
+            // sits one natural step below the start (the wrap supplies that
+            // step; forcing it onto the start would play the start twice).
+            // The loop is told by the GHOST: the first G samples re-drawn,
+            // dimmed and dashed, one loop-length to the right — the viewer
+            // SEES the wrap continue without a fake 289th data point.
+            chart.SetLineData(0, effective, ch.Fs, _profile.ScopeMaxPointsPerRender);
+            int ghostLen = Math.Min(64, Math.Max(4, effective.Length / 8));
+            if (effective.Length >= 16)
+            {
+                var ghost = new double[ghostLen];
+                Array.Copy(effective, ghost, ghostLen);
+                chart.SetLineData(1, ghost, ch.Fs,
+                    effective.Length / ch.Fs, _profile.ScopeMaxPointsPerRender);
+                chart.SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.0, new double[] { 2, 3 });
+                chart.SetLineVisible(1, true);
+            }
+            else
+            {
+                chart.SetLineVisible(1, false);
+            }
             // re-apply the rungs (SetLineData re-ranges)
             if (vdivCombo.SelectedIndex > 0) ApplyVdiv(vdivCombo, chart);
             if (sdivCombo.SelectedIndex > 0) ApplySdiv(sdivCombo, chart, effective.Length / ch.Fs);
@@ -1366,10 +1607,18 @@ namespace Enf.OcsFFT.App.Views
             }
             double rms = Math.Sqrt(sumSquares / effective.Length);
             double peak = Math.Max(Math.Abs(min), Math.Abs(max));
+            // R282n (his «این فرکانس‌ها چرت هستن» verdict): the 48 kHz and
+            // its derived f are the AUTHORING grid (the expression's own
+            // time axis) — the PIN's frequency comes from the DAC plan
+            // (the pacing timer), and it rides this line as its own fact.
             readout.Text = label + ": " + effective.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " smp @ " + EngineeringFormat.Format(ch.Fs, "Hz")
+                + " smp · authoring fs " + EngineeringFormat.Format(ch.Fs, "Hz")
                 + " · loop " + EngineeringFormat.Format(effective.Length / ch.Fs, "s")
-                + " (f " + EngineeringFormat.Format(ch.Fs / effective.Length, "Hz") + ")"
+                + " (f " + EngineeringFormat.Format(ch.Fs / effective.Length, "Hz")
+                + " at the authoring fs)"
+                + (string.IsNullOrEmpty(ch.PinNote)
+                    ? " · PIN: not planned — Compute or → DAC"
+                    : " · PIN: " + ch.PinNote)
                 + " · " + EngineeringFormat.Format(max - min, "Vpp")
                 + " · peak " + EngineeringFormat.Format(peak, "V")
                 + " · RMS " + EngineeringFormat.Format(rms, "V")

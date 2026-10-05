@@ -241,7 +241,7 @@
                             <TextBlock Text="f* (Hz):" VerticalAlignment="Center" Margin="0,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="HwTargetBox" MinWidth="72" Text="1000"
-                                     ToolTip="The target output frequency. The solver finds the TIM6 PSC/ARR that hits it EXACTLY with the seamless loop (f = K·TIMxCLK/(S·(PSC+1)(ARR+1)) — all integers); when no integer divider exists the best one is reported with its honest ppm error." />
+                                     ToolTip="The target output frequency. The solver finds the timer PSC/ARR that hits it EXACTLY with the seamless loop (f = K·TIMxCLK/(S·(PSC+1)(ARR+1)) — all integers); when no integer divider exists the best one is reported with its honest ppm error." />
                             <TextBlock Text="TIMxCLK:" VerticalAlignment="Center" Margin="8,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="HwTimclkBox" MinWidth="88" Text="240000000"
@@ -251,8 +251,31 @@
                             <TextBox x:Name="HwVrefBox" MinWidth="44" Text="3.3"
                                      ToolTip="The DAC's reference (the pin's own step is Vref/4096)." />
                             <Button Content="Compute" MinWidth="64" Margin="4,0,0,0" Click="OnHardwarePlan"
-                                    ToolTip="THE H7 PROGRAM: cut the channel at its first return (the seamless loop), solve the integer clock law for the target, and report everything the firmware needs — TIM6 PSC/ARR (TRGO → the DAC trigger), the circular half-word DMA (NDTR = the loop's points), the 12-bit codes (DHR12R1), the exact-or-ppm frequency, the zero-order-hold staircase truth and the 1 Msps settling warning. What you see here is what the pin does." />
+                                    ToolTip="THE H7 PROGRAM: cut the channel at its first return (the seamless loop), solve the integer clock law for the target, and report everything the firmware needs — the pacing timer's PSC/ARR (TRGO → the DAC trigger), the circular half-word DMA (NDTR = the loop's points), the 12-bit codes (DHR12Rx), the exact-or-ppm frequency, the zero-order-hold staircase truth and the 1 Msps settling warning. What you see here is what the pin does." />
                         </WrapPanel>
+                        <!-- R282n: THE BOARD OUTPUT — the wire exists (SET_DAC 0x17 /
+                             SET_DAC_DATA 0x18, R282m); this is the button that rides it.
+                             The board handle is the SCOPE'S live session (ScopeTapHub.
+                             LiveBoard — the one-session law: the editor never opens its
+                             own device). The DAC scaling is the pin's own: 12-bit,
+                             codes 0..4095 against Vref (EncodeCodes — volts/Vref x 4096,
+                             every clamp COUNTED). -->
+                        <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Board DAC: 12-bit, codes 0..4095 = 0..Vref (the pin's own scaling — volts are encoded against Vref, every clip counted). The board's table: 16..4096 points per cycle." />
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button x:Name="SendDacAButton" Content="→ DAC A (PA4)" MinWidth="108" Click="OnSendDacA"
+                                    ToolTip="Plan (the seamless loop + the integer clock for f*) then UPLOAD channel A's table to the board's DAC channel 0 (PA4, paced by TIM7) over the R282m wire (SET_DAC + SET_DAC_DATA; every frame's echo verified). Needs the scope's live board run — the one-session law." />
+                            <Button x:Name="SendDacBButton" Content="→ DAC B (PA5)" MinWidth="108" Margin="4,0,0,0" Click="OnSendDacB"
+                                    ToolTip="Plan (the seamless loop + the integer clock for f*) then UPLOAD channel B's table to the board's DAC channel 1 (PA5, paced by TIM2) over the R282m wire. Both channels run side by side — independent timers." />
+                            <Button x:Name="StopDacAButton" Content="■ Stop A" MinWidth="66" Margin="10,0,0,0" Click="OnStopDacA"
+                                    ToolTip="Park DAC channel A (PA4): the pin parks, the table stays on the board — Send arms it again." />
+                            <Button x:Name="StopDacBButton" Content="■ Stop B" MinWidth="66" Margin="4,0,0,0" Click="OnStopDacB"
+                                    ToolTip="Park DAC channel B (PA5)." />
+                        </WrapPanel>
+                        <TextBlock x:Name="BoardOutText" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Margin="0,5,0,0" Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Board: no upload yet — Compute previews the program; → DAC A/B sends it (the scope's board run must be live)." />
                     </StackPanel>
                 </GroupBox>
                 </Grid>

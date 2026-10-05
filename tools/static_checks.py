@@ -5392,9 +5392,9 @@ def check_r230_h7_clock_truth():
             problems.append("the H7 program panel must carry " + token)
     for token in ("private void OnHardwarePlan", "DacClock.NdtrMax, out fr)",
                   "DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles)",
-                  "DacClock.Quantize12", "DacClock.ZohGain",
+                  "DacClock.EncodeCodes", "DacClock.ZohGain",
                   "the pin does EXACTLY this", "PSC=", "NDTR = ",
-                  "circular, half-word", "12-bit right-aligned (DHR12R1)",
+                  "circular, half-word", "12-bit right-aligned (DHR12Rx)",
                   "the error is identically zero: every term an integer",
                   "the best the integers allow", "zero-order-hold staircase",
                   "ABOVE the DAC's 1 Msps spec"):
@@ -5455,12 +5455,15 @@ def check_r231_point_on_point():
     tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
                                    "SelfTestCases.cs")).decode("utf-8-sig")
 
-    # (1) the wrap is drawn (display-only)
-    for token in ("var drawn = new double[effective.Length + 1];",
-                  "drawn[effective.Length] = effective[0];",
-                  "chart.SetLineData(0, drawn,"):
+    # (1) the wrap is told by the GHOST (R282n, his «اند همون اول نشون میده»
+    # verdict): the old display point that closed the trace ON the start
+    # read as the signal ENDING at its start — retired. The trace draws
+    # exactly N samples and a dimmed dashed continuation (line 1) tells
+    # the loop; the R282n check pins the ghost itself.
+    for token in ("chart.SetLineData(0, effective, ch.Fs",
+                  "chart.SetLineData(1, ghost, ch.Fs,"):
         if token not in arb_cs:
-            problems.append("the render must draw the wrap (display-only) — '" + token + "'")
+            problems.append("the render must draw the true N samples + the ghost — '" + token + "'")
 
     # (2) the seam readout's story
     for token in ("perfect loop (N=", "the end sits one natural step below the start"):
@@ -5472,7 +5475,7 @@ def check_r231_point_on_point():
                   "BY DESIGN: the wrap itself",
                   "value TWICE and stretch the loop to",
                   "folding the frequency to",
-                  "the trace LANDS on the start point"):
+                  "the dashed continuation"):
         if token not in arb_cs:
             problems.append("the SNAP hint must carry the point-on-point truth — '" + token + "'")
 
@@ -8069,6 +8072,102 @@ def check_r282m_awg_main_phase():
                                       "EnfDeviceSelfTest.cs")).decode("utf-8-sig", errors="replace")
     if "int src = i < count ? i : i - count;" not in dev_test:
         problems.append("the double-store replay bound left the fake board")
+    return problems
+
+
+def check_r282n_editor_board_output():
+    """R282n: his three editor verdicts.
+    (1) THE BOARD OUTPUT BUTTON (his \u00ab\u0686\u0647 \u062f\u06a9\u0645\u0647 \u0628\u0627\u06cc\u062f \u0628\u0632\u0646\u0645 \u06a9\u0647 \u0627\u06cc\u0646 \u0633\u06cc\u06af\u0646\u0627\u0644 \u0628\u0631\u0647 \u0628\u0631\u0627\u06cc \u0628\u0648\u0631\u062f\u00bb): the
+    editor's LOOP SEAM section carries the \u2192 DAC A (PA4) / \u2192 DAC B (PA5) /
+    stop buttons. The board handle is the SCOPE'S live session
+    (ScopeTapHub.LiveBoard - the one-session law: the editor never opens
+    its own device; no live run, no upload, the hint says so). The plan:
+    the channel's own first-return cut (S, K) + DacClock.Solve for f* -
+    N is what was AUTHORED, the timer does the frequency (never bent
+    data); the board's 16..4096 table law and the 1 Msps spec wall are
+    pre-refused HERE with the numbers; the scaling is the PIN's own
+    (EncodeCodes against Vref, every clamp counted); the verdict line is
+    the BOARD'S OWN ECHO (N/PSC/ARR/received/running). The upload blocks
+    (wire roundtrips) so it rides a background thread; the stop too.
+    (2) THE GHOST LOOP (his \u00ab\u0627\u0646\u062f \u0647\u0645\u0648\u0646 \u0627\u0648\u0644 \u0631\u0648 \u0646\u0634\u0648\u0646 \u0645\u06cc\u062f\u0647\u00bb): the chart draws
+    EXACTLY the table's N samples (the old R231 display point that
+    closed the trace ON the start is GONE - it read as the signal ending
+    at its start); the loop is told by the GHOST - the first G samples
+    re-drawn dimmed and dashed one loop-length to the right (line 1,
+    SetLineStroke dashed) so the viewer SEES the wrap continue.
+    (3) THE HONEST HEADER (his \u00ab\u0627\u06cc\u0646 \u0641\u0631\u06a9\u0627\u0646\u0633\u200c\u0647\u0627 \u0686\u0631\u062a \u0647\u0633\u062a\u0646\u00bb): the readout
+    labels the 48 kHz as the AUTHORING fs (the expression's grid) and
+    carries the PIN's own numbers beside it (PinNote: PSC/ARR \u2192 fs, f,
+    EXACT-or-ppm - set by Compute or the upload). The plan report uses
+    EncodeCodes (codes min..max, clips counted) - the pin's scaling, not
+    a span mapping - and names the real engines (TIM7 paces A/PA4, TIM2
+    paces B/PA5)."""
+    problems = []
+    win_p = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs")
+    xaml_p = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml")
+    code = read_text(win_p).decode("utf-8-sig", errors="replace")
+    xaml = read_text(xaml_p).decode("utf-8-sig", errors="replace")
+
+    # (1) the buttons + the wiring
+    for needle, why in ((
+            "SendDacAButton", "the A button"),
+            ("SendDacBButton", "the B button"),
+            ("StopDacAButton", "the stop A button"),
+            ("StopDacBButton", "the stop B button"),
+            ("BoardOutText", "the verdict line")):
+        if needle not in xaml:
+            problems.append("the editor XAML lost %s (%s)" % (needle, why))
+    for needle, why in ((
+            "private void SendToBoard(bool channelB)", "the send path"),
+            ("private void StopBoardDac(bool channelB)", "the stop path"),
+            ("ScopeTapHub.LiveBoard", "the one-session board handle"),
+            ("board.SetDacWaveform(", "the R282m upload"),
+            ("board.SetDacStop(", "the park"),
+            ("DacClock.EncodeCodes(loop, vref, out clipped)", "the pin's scaling"),
+            ("CutToFirstReturn(table, 16, 4096, out fr)", "the board's table law cap"),
+            ("System.Threading.ThreadPool.QueueUserWorkItem", "the background law"),
+            ("the flash predates R282m", "the old-flash verdict"),
+            ("_dacUploadBusy", "the re-entrancy gate")):
+        if needle not in code:
+            problems.append("the editor lost %s (%s)" % (needle, why))
+    if code.count("System.Threading.ThreadPool.QueueUserWorkItem") != 2:
+        problems.append("BOTH the upload and the stop must ride the background thread")
+
+    # (2) the ghost loop - and the wrap point is GONE
+    if "drawn[effective.Length] = effective[0]" in code or "effective.Length + 1]" in code:
+        problems.append("the old closing display point is back (the ghost replaces it)")
+    for needle, why in (
+            ("chart.SetLineData(0, effective, ch.Fs", "the true N-sample trace"),
+            ("chart.SetLineData(1, ghost, ch.Fs,", "the ghost series"),
+            ("chart.SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.0, new double[] { 2, 3 })", "the dashed dim ghost"),
+            ("chart.SetLineVisible(1, true)", "the ghost gate")):
+        if needle not in code:
+            problems.append("the ghost law lost %s (%s)" % (needle, why))
+
+    # (3) the honest header
+    for needle, why in (
+            ("authoring fs ", "the authoring label"),
+            ("PIN: not planned", "the no-plan honesty"),
+            ("ch.PinNote", "the pin's own line"),
+            ("public string PinNote;", "the channel field"),
+            ("TIM7 paces DAC A/PA4, TIM2 paces DAC B/PA5", "the real engines"),
+            ("codes \" + codeMin", "the code preview")):
+        if needle not in code:
+            problems.append("the honest header lost %s (%s)" % (needle, why))
+    if "TIM6: PSC=" in code:
+        problems.append("a stale TIM6 reference is back")
+
+    # (5) the round's mirror must run clean (the twin reproduces the plan
+    # arithmetic — his 288-point loop lands PSC=49/ARR=99/fs=48k EXACT —
+    # and pins the ghost law + the wire-vs-plan split)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282n.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282n.py is missing (the round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282n must run clean:\n" + run.stdout.strip())
     return problems
 
 
@@ -12678,6 +12777,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282n the editor's board output (the \u2192 DAC buttons on the scope's live board, EncodeCodes scaling, the background law) + the ghost loop (the true N-sample trace with a dimmed dashed continuation) + the honest header (authoring fs labeled, the PIN's own numbers)", check_r282n_editor_board_output),
 ])
 
 
