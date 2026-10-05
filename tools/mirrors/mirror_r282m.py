@@ -57,7 +57,13 @@ def crc16(data):
 def frame(cmd, seq, payload):
     head = bytes([0x45, 0x4E, 0x46, 0x01, cmd, seq,
                   len(payload) & 0xFF, len(payload) >> 8])
-    ck = crc16(head[3:])
+    # THE BENCH-FIXED LAW (his console, 2850/4): the CRC covers everything
+    # after the 3-byte sync INCLUDING the payload — the same law as the C
+    # ctl_frame (ENF_Crc16(out+3, 5+len)) and the C# BuildFrame. This
+    # mirror's first generator CRC'd head[3:] WITHOUT the payload and the
+    # bench caught the three wrong goldens — the twin-polices-its-author
+    # law, enforced by his compiler.
+    ck = crc16(head[3:] + payload)
     return head + payload + bytes([ck & 0xFF, ck >> 8])
 
 
@@ -83,22 +89,22 @@ def law_a_wire():
                  0x2D, 0x02, 0xE7, 0x03,
                  0x2E, 0x04, 0x10, 0x27, 0x00, 0x00])
     got = frame(0x17, 0x2A, cfg).hex().upper()
-    check("A1: the SET_DAC config frame (21 B payload, CRC 0x2C33)",
-          got == "454E4601172A15002A01012B0264002C02EF002D02E7032E0410270000332C",
+    check("A1: the SET_DAC config frame (21 B payload, CRC 0xB7E4)",
+          got == "454E4601172A15002A01012B0264002C02EF002D02E7032E0410270000E4B7",
           got)
 
     # A2 the BINARY data frame: ch 1, count 5, codes 100..500
     chunk = bytes([0x01, 0x00, 0x05, 0x00]) + b"".join(
         bytes([c & 0xFF, c >> 8]) for c in [100, 200, 300, 400, 500])
     got = frame(0x18, 0x2B, chunk).hex().upper()
-    check("A2: the SET_DAC_DATA frame is BINARY ([ch][pad][count u16][codes])",
-          got == "454E4601182B0E00010005006400C8002C019001F4016B08", got)
+    check("A2: the SET_DAC_DATA frame is BINARY ([ch][pad][count u16][codes]; CRC 0x1FF7)",
+          got == "454E4601182B0E00010005006400C8002C019001F401F71F", got)
 
     # A3 the STOP frame
     stop = bytes([0x2A, 0x01, 0x00, 0x29, 0x01, 0x00])
     got = frame(0x17, 0x2C, stop).hex().upper()
-    check("A3: the SET_DAC stop frame (CRC 0x1DDE)",
-          got == "454E4601172C06002A0100290100DE1D", got)
+    check("A3: the SET_DAC stop frame (CRC 0xEE14)",
+          got == "454E4601172C06002A010029010014EE", got)
 
     # A4 the echo law: ck over the TLV span, the two verdicts the C# pins
     e0 = dac_echo_body(100, 239, 999, 0, 0).hex().upper()
@@ -120,6 +126,15 @@ def law_a_wire():
     check("A7: the C battery pins the same law (64/23/124 -> 80 kHz -> 1250 Hz)",
           "240000000u / 24u / 125u == 80000u" in host
           and "80000u / 64u == 1250u" in host)
+
+    # A8 THE BENCH-FIXED GOLDEN (his console, 2850/4): this mirror's first
+    # generator CRC'd the frame WITHOUT the payload; his C# battery caught
+    # all three wrong goldens. The corrected values are pinned on BOTH
+    # sides - and the law itself is stated here so no twin regresses it.
+    proto_test = src("OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocolSelfTest.cs")
+    check("A8: the bench-corrected goldens are pinned in the C# battery (CRC 0xB7E4/0x1FF7/0xEE14)",
+          "0270000E4B7" in proto_test and "F401F71F" in proto_test
+          and "010014EE" in proto_test and "332C" not in proto_test)
 
 
 # ---------------------------------------------------------------------------

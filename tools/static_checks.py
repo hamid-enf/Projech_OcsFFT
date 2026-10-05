@@ -8052,6 +8052,23 @@ def check_r282m_awg_main_phase():
     runsh = read_text(os.path.join(FIRMWARE, "tests", "run.sh")).decode("utf-8-sig", errors="replace")
     if runsh.count("../enf_dac.c") != 4:
         problems.append("run.sh must build enf_dac.c in all four C batteries")
+
+    # the bench fixes (his console, 2850/4): (a) the frame goldens carry the
+    # CRC over the PAYLOAD too (the first hand had crc(head[3:]) without it
+    # - three wrong goldens); (b) the fake board's double-store lie replays
+    # the SAME chunk (the payload read stays inside the frame while the
+    # reported cursor runs past it - the crash was IndexOutOfRange at the
+    # store loop)
+    proto_test = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                        "EnfProtocolSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "0270000E4B7" not in proto_test or "F401F71F" not in proto_test:
+        problems.append("the bench-corrected frame goldens left the protocol battery")
+    if "332C" in proto_test:
+        problems.append("a stale pre-payload CRC golden is back")
+    dev_test = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                      "EnfDeviceSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "int src = i < count ? i : i - count;" not in dev_test:
+        problems.append("the double-store replay bound left the fake board")
     return problems
 
 

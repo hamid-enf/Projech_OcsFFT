@@ -1015,11 +1015,16 @@ namespace Enf.OcsFFT.Transport
                     // host's strict progress law must catch the disagreement
                     for (int i = 0; i < store; i++)
                     {
+                        // the bench-caught bound (2850/4): the double-store
+                        // lie replays the SAME chunk (i-count on the second
+                        // pass) — the payload read stays inside the frame
+                        // while the reported cursor runs past it
+                        int src = i < count ? i : i - count;
                         int idx = ch.Received + i;
                         if (idx >= 0 && idx < ch.Table.Length)
                         {
                             ch.Table[idx] =
-                                (ushort)(payload[4 + 2 * i] | (payload[5 + 2 * i] << 8));
+                                (ushort)(payload[4 + 2 * src] | (payload[5 + 2 * src] << 8));
                         }
                     }
                     ch.Received += store;

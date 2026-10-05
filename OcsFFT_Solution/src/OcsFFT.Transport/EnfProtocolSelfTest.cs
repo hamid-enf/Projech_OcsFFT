@@ -534,15 +534,15 @@ namespace Enf.OcsFFT.Transport
                 "R282m: the STOP payload (ch 0, enable 0) — 6 B", Hex(dacStop));
             byte[] frameCfg = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2A, dacCfg);
             SelfTest.Check(Hex(frameCfg) ==
-                "454E4601172A15002A01012B0264002C02EF002D02E7032E0410270000332C",
-                "R282m: the SET_DAC CONFIG frame byte-exact (CRC 0x2C33)", Hex(frameCfg));
+                "454E4601172A15002A01012B0264002C02EF002D02E7032E0410270000E4B7",
+                "R282m: the SET_DAC CONFIG frame byte-exact (CRC 0xB7E4 — covers the payload too, the bench-caught golden)", Hex(frameCfg));
             byte[] frameChunk = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDacData, 0x2B, dacChunk);
             SelfTest.Check(Hex(frameChunk) ==
-                "454E4601182B0E00010005006400C8002C019001F4016B08",
-                "R282m: the SET_DAC_DATA frame byte-exact (CRC 0x086B)", Hex(frameChunk));
+                "454E4601182B0E00010005006400C8002C019001F401F71F",
+                "R282m: the SET_DAC_DATA frame byte-exact (CRC 0x1FF7)", Hex(frameChunk));
             byte[] frameStop = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2C, dacStop);
-            SelfTest.Check(Hex(frameStop) == "454E4601172C06002A0100290100DE1D",
-                "R282m: the SET_DAC STOP frame byte-exact (CRC 0x1DDE)", Hex(frameStop));
+            SelfTest.Check(Hex(frameStop) == "454E4601172C06002A010029010014EE",
+                "R282m: the SET_DAC STOP frame byte-exact (CRC 0xEE14)", Hex(frameStop));
 
             // the echo law: [ck u16][TLVs 0x31..0x35], ck = CRC over the span
             EnfDacEcho dacEcho;
