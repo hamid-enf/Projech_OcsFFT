@@ -132,6 +132,13 @@
             </Trigger>
         </Style.Triggers>
     </Style>
+    <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="#FF5C2B2B" />
+        <Setter Property="BorderBrush" Value="#FF7A3A3A" />
+        <Setter Property="Foreground" Value="#FFF0C9C9" />
+    </Style>
+    <SolidColorBrush x:Key="Brush.Timestamp" Color="#FF6C7080" />
+
 
     <Style TargetType="TextBox">
         <Setter Property="Background" Value="{StaticResource Brush.Input.Background}" />

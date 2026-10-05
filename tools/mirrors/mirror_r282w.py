@@ -279,13 +279,18 @@ def main():
                                      "OscilloscopeWindow.xaml.cs")]
     xaml = XAML_RAW[os.path.join(SRC, "OcsFFT.App", "Views",
                                  "OscilloscopeWindow.xaml")]
-    check("B1: the live frequency rides the ANALYSIS TABLE'S edge law "
-          "(the mid-level edge, zero hysteresis — his f/2 bench: the "
-          "Schmitt band skipped composite mid-dips and locked every 2nd "
-          "crossing)",
-          "if (!_aboveMid && sample >= mid)" in rm
-          and "else if (_aboveMid && sample < mid)" in rm
-          and "_maxReversal" not in rm and "_aboveBand" not in rm)
+    # R282x evolved the port: the STAMP rails kept the Schmitt's noise
+    # immunity (the white-golden 50 Hz row), the ARM rails moved to mid
+    # (the composite fix) — the asymmetric law
+    check("B1: the live frequency rides the analysis table's OWN edge "
+          "family — R282x's asymmetric form (stamp at mid±band, arm at "
+          "mid: his f/2 bench fixed, the noisy golden's stamps "
+          "bit-identical to the old law)",
+          "if (sample < mid) _upArmed = true;" in rm
+          and "else if (sample >= mid + band)" in rm
+          and "else if (sample <= mid - band)" in rm
+          and "_maxReversal" not in rm and "_aboveBand" not in rm
+          and "_aboveMid" not in rm)
     check("B2: the lockstep ledger clamps only a REAL stall (a starving "
           "sibling's empty ring) — never a standing one-slice offset (his "
           "+16 ms bench, cured by turning the sibling off)",

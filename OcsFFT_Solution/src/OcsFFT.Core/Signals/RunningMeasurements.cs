@@ -142,7 +142,8 @@ namespace Enf.OcsFFT.Core.Signals
         private double _max;
         private double _sum;
         private double _sumSquares;
-        private bool _aboveMid;           // R282w: the mid-edge state (was the Schmitt's band state)
+        private bool _upArmed;            // R282x: the asymmetric edge state (arm at mid, stamp at the band)
+        private bool _downArmed;
         private readonly long[] _crossings = new long[CrossingRing];
         private int _crossingCount;       // crossings held in the ring (<= 64)
         private int _crossingHead;        // next write position
@@ -377,7 +378,8 @@ namespace Enf.OcsFFT.Core.Signals
             _max = 0;
             _sum = 0;
             _sumSquares = 0;
-            _aboveMid = false;
+            _upArmed = false;
+            _downArmed = false;
             _crossingCount = 0;
             _crossingHead = 0;
             _downCount = 0;
@@ -553,10 +555,14 @@ namespace Enf.OcsFFT.Core.Signals
                 return;
             }
 
-            // R282w: the drives question follows the mid-edge law — can the
-            // window's own extremes still straddle the reference mid?
+            // R282x: the drives question follows the asymmetric law — can
+            // the window's own extremes still reach BOTH stamp rails? (The
+            // arm rails sit at mid, so a composite's shallow dips never
+            // starve the detector — only a signal that can no longer reach
+            // a stamp rail rebuilds.)
             double mid = 0.5 * (_refMin + _refMax);
-            bool drives = rmax >= mid && rmin <= mid;
+            double band = 0.05 * refVpp;
+            bool drives = rmax >= mid + band && rmin <= mid - band;
             bool paceStale = false;
             if (_crossingCount >= 2)
             {
@@ -581,7 +587,8 @@ namespace Enf.OcsFFT.Core.Signals
         {
             _refMin = rmin;
             _refMax = rmax;
-            _aboveMid = false;
+            _upArmed = false;
+            _downArmed = false;
             _crossingCount = 0;
             _crossingHead = 0;
             _downCount = 0;
@@ -748,36 +755,43 @@ namespace Enf.OcsFFT.Core.Signals
             // any decision below).
             double mid = 0.5 * (_refMin + _refMax);
 
-            // R282w (his half-frequency bench: «چرا فرکانس چنل یک اسکوپ
-            // دقیقا نصف FFT نشونش میده ... وقتی توی میجرمنت آنالیز بزنم
-            // اونجا فرکانس خیلی دقیق در میاد از همون روش هم اونجا استفاده
-            // کن»): the crossing law is now the ANALYSIS TABLE'S OWN —
-            // DeepMeasure's EdgeTrigger rule, the mid-level edge with ZERO
-            // hysteresis: armed below mid, stamped at mid. The Schmitt band
-            // (5% Vpp + the chatter floor) skipped the shallow mid-dips of
-            // a composite waveform and locked the ring onto every SECOND
-            // true crossing — the reading sat at exactly f/2 (his 3529
-            // composite read 1754 on the scope while the FFT read the true
-            // tone). The median-of-intervals law already outvotes isolated
-            // noise crossings (the R248 metrology note), so the table's
-            // rule ports here whole: every mid up-crossing stamps, the
-            // median decides. The reversal tracker and the band are gone
-            // with the law that read them (the census would flag them
-            // otherwise — dead with their consumer, not left behind).
+            // R282x (BOTH benches, one law — the R282w port's own white-golden
+            // verdict): the edge detector is ASYMMETRIC. The STAMP rails
+            // keep the Schmitt's own noise immunity (mid ± 5% of the run's
+            // Vpp): white chatter and the falling-zone wobble can never
+            // reach them. The ARM rails moved to the MID ITSELF — the old
+            // full-Schmitt re-armed only below mid−band, so his composite's
+            // shallow mid-dips (below mid, above mid−band) never re-armed
+            // the detector and the ring locked onto every SECOND true
+            // crossing: exactly f/2 (his 3529-family bench). With the arm
+            // at mid, every dip re-arms and every true rise through
+            // mid+band stamps. For any signal that swings past both rails —
+            // clean tones, his noisy 50 Hz — the stamps are BIT-IDENTICAL
+            // to the old law (the arm threshold only matters for dips that
+            // stop inside the band: the composite class, which is the fix).
             if (_refMax > _refMin)
             {
-                if (!_aboveMid && sample >= mid)
+                double band = 0.05 * (_refMax - _refMin);
+                if (!_upArmed)
                 {
-                    _aboveMid = true;
+                    if (sample < mid) _upArmed = true;
+                }
+                else if (sample >= mid + band)
+                {
+                    _upArmed = false;
                     _samplesSinceUp = 0;   // R275: a fresh edge — the stale clock restarts
                     _crossings[_crossingHead] = _absIndex;   // the ABSOLUTE stream index (R256)
                     _crossingWindow[_crossingHead] = _windowSerial;   // R260: the window stamp
                     _crossingHead = (_crossingHead + 1) % CrossingRing;
                     if (_crossingCount < CrossingRing) _crossingCount++;
                 }
-                else if (_aboveMid && sample < mid)
+                if (!_downArmed)
                 {
-                    _aboveMid = false;
+                    if (sample > mid) _downArmed = true;
+                }
+                else if (sample <= mid - band)
+                {
+                    _downArmed = false;
                     _downCrossings[_downHead] = _absIndex;   // R254-a: the duty law's other half
                     _downWindow[_downHead] = _windowSerial;   // R260: the window stamp
                     _downHead = (_downHead + 1) % CrossingRing;

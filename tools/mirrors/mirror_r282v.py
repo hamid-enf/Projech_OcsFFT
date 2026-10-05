@@ -379,18 +379,25 @@ def main():
     themes = ""
     for t in ("Dark", "Light"):
         themes += XRAW[os.path.join(SRC, "OcsFFT.App", "Themes", t + ".xaml")]
-    check("A3: the SIX dead theme keys stay removed from BOTH themes "
-          "(Brush.Timestamp, ControlBase, DangerButton, PanelBorder, "
-          "Size.CornerRadius, TextDim)",
+    # R282x (his bench caught the second hole): DangerButton (a ternary in
+    # ConnectionBar) and Brush.Timestamp (TerminalView's ResolveBrush
+    # helper) were LIVE too — restored. FOUR keys stay removed.
+    check("A3: the FOUR dead theme keys stay removed from BOTH themes "
+          "(ControlBase, PanelBorder, Size.CornerRadius, TextDim)",
           all(('x:Key="%s"' % k) not in themes for k in
-              ("Brush.Timestamp", "ControlBase", "DangerButton",
-               "PanelBorder", "Size.CornerRadius", "TextDim")))
+              ("ControlBase", "PanelBorder", "Size.CornerRadius", "TextDim")))
     check("A4: the string-law keys are ALIVE in both themes (Brush.Tx/"
           "Info/Wire — TerminalView.BrushKeyFor returns them as strings; "
           "the first engine version killed them by counting only direct "
           "FindResource shapes)",
           all(('x:Key="%s"' % k) in themes for k in
               ("Brush.Tx", "Brush.Info", "Brush.Wire")))
+    check("A5: the R282x-restored keys are ALIVE in both themes "
+          "(DangerButton — ConnectionBar's ternary; Brush.Timestamp — "
+          "TerminalView's ResolveBrush helper; his serial window's own two "
+          "runtime errors named them)",
+          all(('x:Key="%s"' % k) in themes for k in
+              ("DangerButton", "Brush.Timestamp")))
 
     failed = sum(1 for ok, _, _ in CHECKS if not ok)
     print()

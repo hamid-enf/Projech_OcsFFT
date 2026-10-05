@@ -8674,6 +8674,32 @@ def check_r282w_third_census_and_bench_laws():
     return problems
 
 
+def check_r282x_fix_round():
+    """R282x (his bench caught TWO regressions): (1) the serial window's
+    \u00ab'DangerButton' resource not found\u00bb — the R282v census removed a
+    LIVE key (the reference sits in a TERNARY:
+    FindResource(connected ? "DangerButton" : "PrimaryButton") and a
+    helper: ResolveBrush("Brush.Timestamp")); both restored, and the
+    justification now runs live (a key with a quoted reference can never
+    be removed again). (2) the console's noisy-50 Hz golden read 250 kHz —
+    the R282w zero-hysteresis port threw away the Schmitt's noise
+    immunity. THE ASYMMETRIC LAW keeps both benches: stamp rails at
+    mid \u00b1 5% Vpp (noise immunity, bit-identical stamps for any signal
+    that swings past both rails — the noisy golden reproduces the old
+    law's own measurement), arm rails at the MID itself (the composite's
+    shallow mid-dips re-arm; the f/2 lock is impossible)."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282x.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282x.py is missing (the fix round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282x must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -11243,8 +11269,8 @@ def check_r276_wire_swap_round():
         "private void AdaptStaleReference()",
         "private void RebuildEdgeReference(double rmin, double rmax)",
         "private const long AdaptCadence = 1024;",
-        # R282w: the mid-edge port — the drives question is "straddles mid"
-        "bool drives = rmax >= mid && rmin <= mid;",
+        # R282x: the asymmetric law — the drives question is the STAMP rails
+        "bool drives = rmax >= mid + band && rmin <= mid - band;",
         "if (!drives || paceStale)",
         "if (rmax <= rmin) return;   // a flat window: silence belongs to the R275 guard, not to a rebuild",
         # (the chatter floor line is gone with the Schmitt — R282w)
@@ -11262,7 +11288,7 @@ def check_r276_wire_swap_round():
     # the rebuild must clear the rings (a signal that no longer exists) but NEVER the record window
     rb = rm[rm.find("private void RebuildEdgeReference"):]
     rb = rb[:rb.find("}")]
-    for must in ("_refMin = rmin;", "_crossingCount = 0;", "_downCount = 0;", "_aboveMid = false;"):
+    for must in ("_refMin = rmin;", "_crossingCount = 0;", "_downCount = 0;", "_upArmed = false;", "_downArmed = false;"):
         if must not in rb:
             problems.append("RebuildEdgeReference lost '%s' (the new edge epoch's reset)" % must)
     if "_recWindow" in rb:
@@ -13284,6 +13310,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282x the fix round (the two live keys restored + the live justification law; the asymmetric edge law — both benches, one law)", check_r282x_fix_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
