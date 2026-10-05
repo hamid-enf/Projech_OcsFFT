@@ -303,10 +303,10 @@ def main():
           "position-first law: a VISIBLE trace is NEVER touched — his DC "
           "keeps its true place; the invisible come back with the position "
           "alone, the V/div only when the span cannot fit; no stream restart)",
-          "if (onHigh >= -4.5 && onLow <= 4.5)" in scope
+          "bool visible = onHigh >= -4.5 && onLow <= 4.5;" in scope   # R282aa v3
           and "if (maxDiv - minDiv <= 8.0)" in scope
           and "scaleFallback = true" in scope
-          and "trace(s) brought back into view (visible traces untouched)" in scope_raw
+          and "rescued into view (useful traces untouched)" in scope_raw   # R282aa v3 hint
           and "rolling trace restarted" not in scope_raw
           and "Auto-set no longer buys its tidiness" in scope_raw)
     check("B4: the DeepMeasure table shows 12 rows and scrolls from 20 "

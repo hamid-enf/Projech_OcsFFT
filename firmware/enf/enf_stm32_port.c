@@ -1238,19 +1238,21 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     if (channel >= 2u || codes == NULL || points == 0u) {
         return -1;
     }
-    /* the host's plan is the law here — but the spec wall still applies
-     * on the device side too (a stale host must not wedge the pin):
-     * NDTR is 16-bit (65535) and the stream must not be asked to outrun
-     * the DAC's own 1 Msps spec wall (AN4566, buffer on). */
+    /* the host's plan is the law here. R282aa (his bench: the editor let
+     * him program > 20 kHz but the pin kept the OLD tone — «یه فرکانس به
+     * شدت پرت ... شدت ضعیف میشه»): the 1 Msps REFUSAL that lived here was
+     * the second wall, the port's own — the host lifted its editor wall
+     * (R282y) and every plan above fs = 1 MHz died HERE instead, silently
+     * keeping the previous program running. The 1 Msps number is the
+     * OUTPUT BUFFER's settle spec (AN4566: ~1.7 us for a full-scale step),
+     * NOT a pacing limit — the timer paces ANY expressible rate exactly
+     * and small steps settle faster; the physics is the HOST's verdict
+     * line's job to name, not the port's job to hide behind. The real
+     * hardware guards stay: NDTR is 16-bit and the table is 16..4096. */
     if (points > 4096u) {
         return -1;
     }
     fs_hz = ENF_TIM_CLK / ((uint32_t)(psc + 1u) * (uint32_t)(arr + 1u));
-    if (fs_hz > 1000000u) {
-        printf("DBG awg: REFUSED ch%u - fs=%lu Hz over the 1 Msps DAC wall\n",
-               (unsigned)channel, (unsigned long)fs_hz);
-        return -1;
-    }
 
     /* TestTones owns BOTH streams + TIM7 + both DAC channels: the host's
      * newer command takes over (deterministic, visible in the DBG lines) */
@@ -1385,13 +1387,16 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     awg_on[channel] = 1;
     /* the self-report (his حساب‌ها — every number the engine runs on) */
     printf("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz Fout=%lu Hz"
-           " (Fs/N) NDTR=%u DOR=%lu TIMx_CNT=%lu\n",
+           " (Fs/N) NDTR=%u DOR=%lu TIMx_CNT=%lu%s\n",
            (unsigned)channel, (unsigned)points, (unsigned)psc, (unsigned)arr,
            (unsigned long)fs_hz,
            (unsigned long)(fs_hz / points),
            (unsigned)__HAL_DMA_GET_COUNTER(h),
            (unsigned long)((channel == 0u) ? DAC1->DOR1 : DAC1->DOR2),
-           (unsigned long)awg_tim[channel]->CNT);
+           (unsigned long)awg_tim[channel]->CNT,
+           (fs_hz > 1000000u)
+               ? " [!] above the DAC's 1 Msps settle spec (AN4566) - the pacing is EXACT, the slew is the physics"
+               : "");
     return 0;
 }
 

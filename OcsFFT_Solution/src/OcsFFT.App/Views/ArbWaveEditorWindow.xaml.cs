@@ -1251,7 +1251,12 @@ namespace Enf.OcsFFT.App.Views
                     verdict = "Board: DAC " + label + " REFUSED — " + ex.Message
                         + (ex.Message.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
                             ? " → the flash predates R282m (reflash the board)."
-                            : "");
+                            : "")
+                        // R282aa: a refusal never stops the channel — the pin
+                        // keeps playing the PREVIOUS program, which is exactly
+                        // how a refused retune reads as «a wildly-off weak
+                        // signal» on the bench
+                        + " — the channel keeps its PREVIOUS program (a refusal never stops it).";
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {

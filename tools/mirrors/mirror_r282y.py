@@ -57,11 +57,15 @@ def main():
           "mirror-only feed) and SetStreamWindow (the per-tick rewrite)",
           "public void FeedStreamMirror(" in chart and "public void SetStreamWindow(" in chart)
 
-    m = re.search(r"public void FeedStreamMirror\(.*?\n        \}", chart, re.S)
-    ok_a2 = bool(m) and "MirrorAppend(" in m.group(0) and ".Append(" not in m.group(0)
+    # R282aa: the method is now TWO overloads (the received-count fallback
+    # delegates to the wire-anchored one) — the MIRROR-FEEDING body is the
+    # one that carries MirrorAppend
+    bodies = re.findall(r"public void FeedStreamMirror\(.*?\n        \}", chart, re.S)
+    feeding = [x for x in bodies if "MirrorAppend(" in x]
+    ok_a2 = len(feeding) >= 1 and all(".Append(" not in x for x in feeding)
     check("A2: FeedStreamMirror feeds ONLY the mirror — MirrorAppend, no "
-          "series.Append (the truth rings stay fed; the series is not "
-          "touched here)",
+          "series.Append in any overload (the truth rings stay fed; the "
+          "series is not touched here)",
           ok_a2)
 
     m = re.search(r"public void SetStreamWindow\(.*?\n        \}", chart, re.S)
@@ -116,21 +120,28 @@ def main():
     # ---- B. the Auto-set rescue law ----
     m = re.search(r"private void OnAutoSet\(.*?\n        \}", scope, re.S)
     body = m.group(0) if m else ""
-    ok_b1 = ("if (onHigh >= -4.5 && onLow <= 4.5)" in body
-             and body.find("if (onHigh >= -4.5 && onLow <= 4.5)") < body.find("_position[ch].Value =")
-             and "continue;   // visible (a half-division grace) — HIS trace, HIS settings" in body)
-    check("B1: a VISIBLE trace is NEVER touched — the visibility gate "
-          "(onHigh >= -4.5 && onLow <= 4.5) sits BEFORE any write and "
+    # R282aa evolved the gate to v3: a USEFUL trace (visible AND >= 0.5 div
+    # of span, or an honest DC) is the never-touched class; a visible but
+    # thin trace now RESCALES into readability
+    ok_b1 = ("bool visible = onHigh >= -4.5 && onLow <= 4.5;" in body
+             and "if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))" in body
+             and body.find("if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))") < body.find("_position[ch].Value =")
+             and "useful (or an honest DC) — HIS trace, HIS settings" in body)
+    check("B1: a USEFUL trace is NEVER touched (v3) — the gate (visible AND "
+          "a readable span, or an honest DC) sits BEFORE any write and "
           "continues (his DC channel keeps its true place)",
           ok_b1)
 
-    ok_b2 = (body.count("_vdiv[ch].Value =") == 1
-             and body.find("if (maxDiv - minDiv <= 8.0)") < body.find("_vdiv[ch].Value =")
-             and "every trace is already on screen — nothing touched" in body
-             and "trace(s) brought back into view (visible traces untouched)" in body)
-    check("B2: position-first rescue — the V/div write exists ONCE and only "
-          "inside the span-cannot-fit branch (the R56 fallback); the hint "
-          "names both outcomes honestly",
+    ok_b2 = (body.count("_vdiv[ch].Value = best;") == 2
+             and body.find("bool rescuedByPosition = false;")
+                 < body.rfind("_vdiv[ch].Value = best;")   # the rescue's verified-position gate precedes its scale write
+             and "every trace is already on screen and readable — nothing touched" in body
+             and "rescaled into readability" in body
+             and "rescued into view (useful traces untouched)" in body)
+    check("B2: position-first rescue with the v3 thin-rescale — the V/div "
+          "writes live only in the thin-readability and the "
+          "span-cannot-fit branches (the R56 fallback); the hint names "
+          "every outcome honestly",
           ok_b2)
 
     ok_b3 = ("Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0" in body)

@@ -325,8 +325,13 @@ def law_d_sources():
     check("D5: ch B rides TIM2 (TSEL 1) alongside ch A's TIM7 (TSEL 6)",
           "TIM2" in port and "DAC_CR_TSEL1_0) | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16" in port)
 
-    check("D6: the 1 Msps wall lives in the PORT too (stale hosts refused)",
-          "fs_hz > 1000000u" in port and "1 Msps DAC wall" in port)
+    # R282aa evolved D6: the port's wall is GONE (his bench — the editor
+    # lift left every >1 MHz plan dying HERE, silently keeping the old
+    # tone); the fs number survives only as the honest settle-spec marker
+    # on the START diag
+    check("D6: the port's 1 Msps REFUSAL is GONE (R282aa — the pacing is exact at any expressible rate; the START diag names the settle physics)",
+          "fs_hz > 1000000u) {\n        printf(\"DBG awg: REFUSED" not in port
+          and "above the DAC's 1 Msps settle spec (AN4566)" in port)
 
     check("D7: the strict progress law (an ACKed-but-not-stored chunk throws)",
           "SET_DAC progress mismatch" in dev
@@ -334,7 +339,7 @@ def law_d_sources():
 
     check("D8: the stub battery pins the AWG register dance",
           "awg: ch A applies" in stub and "awg: the tones REFUSE while the AWG owns" in stub
-          and "awg: 2 MHz pacing REFUSED" in stub)
+          and "awg: 2 MHz pacing ACCEPTED (the R282aa law" in stub)   # R282aa: the wall check evolved
 
     runsh = src("firmware/enf/tests/run.sh")
     check("D9: the run.sh builds carry enf_dac.c (both host batteries + both parity)",

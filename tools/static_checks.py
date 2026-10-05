@@ -8751,6 +8751,31 @@ def check_r282z_round():
     return problems
 
 
+def check_r282aa_round():
+    """R282aa — THE WIRE-CLOCK/WALL/AUTO-SET-V3 ROUND. His three benches:
+    (A) the rolling X-shift root — each line's own received-count grid
+    drifted between channels (drain imbalance, overflow drops; the drift
+    accumulated) — every chunk now feeds the mirror at its TRUE device
+    index (the wire clock; the R260 triggered law ported to rolling) and
+    every consumer lands on one device clock; (B) the SECOND DAC wall —
+    the port's own fs > 1 Msps refusal silently kept the OLD tone playing
+    after the R282y editor lift — the wall is gone, the START diag names
+    the settle physics, the stub test evolved and the firmware battery
+    runs it for real; (C) Auto-set v3 — the usefulness law (a readable
+    trace is never touched; a thin trace rescales into readability; the
+    invisible ride the rescue)."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282aa.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282aa.py is missing (the wire-clock/wall/autoset-v3 round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282aa must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -10552,7 +10577,9 @@ def check_r268_pair_single_round():
          # a VISIBLE trace is never touched; the midline centring lives in
          # the R56 scale-fallback branch only
          "0.5 * (min + max) / VdivValues[cur]",
-         "if (onHigh >= -4.5 && onLow <= 4.5)",
+         # R282aa v3: the visibility gate became the `visible` local (the
+         # usefulness law reads it twice)
+         "bool visible = onHigh >= -4.5 && onLow <= 4.5;",
          'config["ch1.ypos"]',
          'config["math.xpos"]',
          'config["math.pos"] = MathPositionOf();'],
@@ -13371,6 +13398,7 @@ CHECKS.extend([
     ("R282x the fix round (the two live keys restored + the live justification law; the asymmetric edge law — both benches, one law)", check_r282x_fix_round),
     ("R282y the rolling/rescue/wall round (the triggered-learned rolling law — mirror-only feed + the per-tick rewrite; the Auto-set rescue law; the DAC ceiling lifted with the honest settle warning)", check_r282y_round),
     ("R282z the first-edge fix (the UP detector rests armed — the R241 gap golden's 12.5 Hz root; bit-identical everywhere else, the computed evidence in the mirror)", check_r282z_round),
+    ("R282aa the wire-clock/wall/autoset-v3 round (the rolling X-shift root killed by the device's own clock; the port's 1 Msps wall lifted with the honest diag; Auto-set's usefulness law)", check_r282aa_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

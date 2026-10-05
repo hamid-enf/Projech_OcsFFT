@@ -784,16 +784,20 @@ int main(void)
                   (stub_tim2.CR1 & TIM_CR1_CEN) == 0u);
         }
 
-        /* 4) the 1 Msps spec wall (AN4566): 2 MHz pacing refused, 1 MHz
-         * accepted (PSC 0 ARR 239 -> fs = 1 MHz, N = 100 -> 10 kHz out) */
+        /* 4) R282aa (his bench: the editor's >20 kHz plans died here —
+         * the pin silently kept the OLD tone): the 1 Msps REFUSAL is
+         * GONE. The number is the output buffer's settle spec (AN4566),
+         * not a pacing limit — the timer paces ANY expressible rate
+         * exactly and the host's verdict names the physics. 2 MHz pacing
+         * is ACCEPTED now (PSC 0 ARR 119 -> fs = 2 MHz, N = 100 -> 20 kHz
+         * out); 1 MHz stays accepted. */
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 119u);
-        check("awg: 2 MHz pacing REFUSED (the 1 Msps DAC wall)",
-              apply_rc == -1 &&
-              stub_dma1_stream2.NDTR == 100u &&   /* the stale NDTR is left
-                                                   * UNTOUCHED — the refusal
-                                                   * never re-arms anything */
-              (stub_tim7.CR1 & TIM_CR1_CEN) == 0u);
+        check("awg: 2 MHz pacing ACCEPTED (the R282aa law — the settle physics is the host's verdict line, never a hidden refusal)",
+              apply_rc == 0 && stub_tim7.ARR == 119u &&
+              stub_dma1_stream2.NDTR == 100u &&
+              (stub_tim7.CR1 & TIM_CR1_CEN) != 0u);
+        (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 239u);
         check("awg: exactly 1 MHz pacing accepted (fs = 240 MHz/240)",

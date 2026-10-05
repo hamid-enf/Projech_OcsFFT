@@ -421,13 +421,35 @@ namespace Enf.OcsFFT.Charting.Views
         public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,
             double tSkewSeconds)
         {
+            FeedStreamMirror(line, samples, sampleRateHz, tSkewSeconds,
+                _streamPosition[line]);   // the received-count grid (the fallback)
+        }
+
+        /// <summary>R282aa (his competition bench: «در محور ایکس دچار شیفت
+        /// میشن ... چرا با هم در رقابتن» — live rolling only): the WIRE
+        /// CLOCK law. The received-count grid (each line's own append
+        /// count) DRIFTS between channels — a per-channel drain imbalance
+        /// or an overflow drop shifts that channel's whole grid vs its
+        /// sibling, and the drift ACCUMULATES over the run (his traces
+        /// walking apart). The device's own per-channel sample indices are
+        /// the truth (the R260 triggered law's clock, ported to rolling):
+        /// feed each chunk at its TRUE absolute position and every
+        /// consumer lands on ONE device clock — the mirror, the live
+        /// series, the overview, the cursors and the axis can never
+        /// disagree again. wireStartIndex is the chunk's first sample's
+        /// device index (the caller computes it from the source's public
+        /// counters); with no drops and no gaps it equals the received
+        /// count — bit-identical to the fallback grid.</summary>
+        public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,
+            double tSkewSeconds, long wireStartIndex)
+        {
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             _streamTOffset[line] = tSkewSeconds;
-            double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;
+            double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;
             MirrorAppend(line, samples, t0, 1.0 / sampleRateHz);
-            _streamPosition[line] += samples.Length;
+            _streamPosition[line] = wireStartIndex + samples.Length;
         }
 
         /// <summary>R282y: rewrite one streaming line's series from a WHOLE

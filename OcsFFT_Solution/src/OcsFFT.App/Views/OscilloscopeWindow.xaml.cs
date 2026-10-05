@@ -5690,6 +5690,37 @@ namespace Enf.OcsFFT.App.Views
         /// his census read xq=-16..-96ms: the axis frozen for up to six
         /// 16 ms quanta, then jumping — the «زلزله مانند» back-and-forth.
         /// One monotone clock for the axis re-pin AND the cursor ride.</summary>
+        /// <summary>R282aa (the wire-clock law): the chunk's first sample's
+        /// TRUE device index, from the source's public counters — the
+        /// device numbers its own samples (the wire's FirstSampleIndex),
+        /// so the sum is drop-immune and identical across channels that
+        /// the board streams in lockstep. DeviceStreamSource:
+        /// emitted + overflowed + gapped = the wire position; the chunk in
+        /// hand is the newest handed-out, so its start is that position
+        /// minus its length. PumpedSampleSource is the gapless twin (a
+        /// tap-fed pump — no wire gaps exist). Anything else falls back to
+        /// the received-count grid (the demo sources are lossless; their
+        /// received count IS the device clock).</summary>
+        private bool TryGetWireStart(int ch, int chunkLen, out long wireStart)
+        {
+            wireStart = 0;
+            DeviceStreamSource dss = _sources[ch] as DeviceStreamSource;
+            if (dss != null)
+            {
+                wireStart = dss.SamplesEmitted + dss.OverflowDroppedSamples
+                    + dss.GapSamples - chunkLen;
+                return true;
+            }
+            PumpedSampleSource pss = _sources[ch] as PumpedSampleSource;
+            if (pss != null)
+            {
+                wireStart = pss.SamplesEmitted + pss.OverflowDroppedSamples
+                    - chunkLen;
+                return true;
+            }
+            return false;
+        }
+
         private bool TryGetLiveEdgeX(out double latestX)
         {
             latestX = 0.0;
@@ -5990,8 +6021,22 @@ namespace Enf.OcsFFT.App.Views
                 // is retired; the sinc reconstruction and the render
                 // density ride the redraw (SetStreamWindow's per-bucket
                 // min/max pairs — the R71 canon at every rate).
-                ScopeChart.FeedStreamMirror(ch, view, rate,
-                    _chanSkew[ch] + XPosSeconds(ch));
+                // R282aa: the WIRE CLOCK — the chunk's true device position
+                // (the source's public counters), not the received count.
+                // The old grid drifted between channels on every drain
+                // imbalance or overflow drop (his traces walking apart on
+                // X, live rolling only); the device's own indices cannot.
+                long wireStart;
+                if (TryGetWireStart(ch, view.Length, out wireStart))
+                {
+                    ScopeChart.FeedStreamMirror(ch, view, rate,
+                        _chanSkew[ch] + XPosSeconds(ch), wireStart);
+                }
+                else
+                {
+                    ScopeChart.FeedStreamMirror(ch, view, rate,
+                        _chanSkew[ch] + XPosSeconds(ch));
+                }
             }
             else if (showCh && DisplayMode == 1)
             {
@@ -9485,6 +9530,7 @@ namespace Enf.OcsFFT.App.Views
             bool sawData = false;
             bool scaleFallback = false;
             int rescued = 0;
+            int rescaled = 0;
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
@@ -9539,10 +9585,43 @@ namespace Enf.OcsFFT.App.Views
                 double posDiv = _position[ch].Value;
                 double onLow = minDiv - posDiv;
                 double onHigh = maxDiv - posDiv;
-                if (onHigh >= -4.5 && onLow <= 4.5)
+                double spanDiv = maxDiv - minDiv;
+                bool visible = onHigh >= -4.5 && onLow <= 4.5;
+                // R282aa v3 (his bench: Auto-set «هیچ کاری انجام نمیده»
+                // after the never-touch law): a USEFUL trace is never
+                // touched — visible AND a readable span (>= 0.5 div), or
+                // an honest DC parked at its true place (span 0 — his
+                // R282y law). A VISIBLE-BUT-NEGLIGIBLE trace (< 0.5 div of
+                // span) is rescaled into readability at its own midline
+                // (a signal, not his DC — span 0 never enters that
+                // branch); an INVISIBLE trace rides the R282y rescue
+                // (verified position first, the scale only when nothing
+                // fits).
+                if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))
                 {
                     sawData = true;
-                    continue;   // visible (a half-division grace) — HIS trace, HIS settings
+                    continue;   // useful (or an honest DC) — HIS trace, HIS settings
+                }
+                if (visible)
+                {
+                    // thin but on screen: rescale for readability — the
+                    // want fits BOTH the span and the offset (the R282z
+                    // law), so the clamp below lands visible by
+                    // construction
+                    double want = Math.Max(Math.Max((max - min) / 6.0,
+                        Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0), 1e-9);
+                    int best = VdivValues.Length - 1;
+                    for (int i = 0; i < VdivValues.Length; i++)
+                    {
+                        if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
+                    }
+                    _vdiv[ch].Value = best;
+                    _position[ch].Value = Math.Max(-5.0, Math.Min(5.0,
+                        0.5 * (min + max) / VdivValues[best]));
+                    sawData = true;
+                    any = true;
+                    rescaled++;
+                    continue;
                 }
                 // the POSITION rescue first — but it must be VERIFIED:
                 // a midline beyond the ±5 div slider (his DC parked far off
@@ -9599,9 +9678,11 @@ namespace Enf.OcsFFT.App.Views
             ConfigHint.Text = !sawData
                 ? "Auto-set: no channel data yet — Run first."
                 : !any
-                    ? "Auto-set: every trace is already on screen — nothing touched."
-                    : "Auto-set: " + rescued.ToString(CultureInfo.InvariantCulture)
-                        + " trace(s) brought back into view (visible traces untouched)"
+                    ? "Auto-set: every trace is already on screen and readable — nothing touched."
+                    : "Auto-set: " + (rescued + rescaled).ToString(CultureInfo.InvariantCulture)
+                        + " trace(s) adjusted — " + rescaled.ToString(CultureInfo.InvariantCulture)
+                        + " rescaled into readability, " + rescued.ToString(CultureInfo.InvariantCulture)
+                        + " rescued into view (useful traces untouched)"
                       + (scaleFallback ? " — one span forced a V/div change" : "");
         }
 
