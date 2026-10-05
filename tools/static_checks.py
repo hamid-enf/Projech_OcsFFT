@@ -5885,9 +5885,11 @@ def check_r236_completion_round():
     for token in ("private int _sincFactor;", "private AcquisitionStats[] _acqStats;",
                   "private ScopeAcquisition.DeepRing[] _trendRing;", "private double[] _chanSkew;",
                   "private int _deepBufferCap = 1000000;", "private bool _autoMode;",
-                  "draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);",
-                  "drawRate = rate * _sincFactor;",
-                  "ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));",
+                  # R282y: the sinc law rides the per-tick REDRAW (one
+                  # tail) instead of the per-chunk append (retired)
+                  "view = SincReconstruct.Resample(raw,",
+                  "viewRate = baseRate * _sincFactor;",
+                  "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, tEnd,",
                   "_acqStats[ch].Add(tickVpp);", "_trendRing[ch].Add(tickVpp);",
                   "UpdateAnalysisOverlays();", "private void AutoSweep()",
                   "private void OnAutoSweepTimer(object sender, EventArgs e)",
@@ -5895,8 +5897,8 @@ def check_r236_completion_round():
         if token not in scope:
             problems.append("OscilloscopeWindow must carry '" + token + "'")
     tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
-    sinc_block = tick.split("if (_sincFactor > 1)")[1][:300]
-    if "rate * _sincFactor" not in sinc_block:
+    sinc_block = tick.split("if (_sincFactor > 1)")[1][:800]
+    if "baseRate * _sincFactor" not in sinc_block:
         problems.append("the sinc branch must scale the rate by the factor — the honest-span law")
     if "_measurements[ch].Add(chunk);" in tick and "_tickMeas[ch].Add(chunk);" not in tick:
         problems.append("the per-acquisition statistics must ride the tick (the _tickMeas scratch)")
@@ -8700,6 +8702,32 @@ def check_r282x_fix_round():
     return problems
 
 
+def check_r282y_round():
+    """R282y — THE ROLLING/RESCUE/WALL ROUND. His three benches, one round:
+    (A) the triggered-learned rolling law: the drain feeds only the mirror
+    (FeedStreamMirror) and every display tick REWRITES each visible
+    channel's series from the deep ring's tail (SetStreamWindow — the
+    triggered path's own one-bounded-snapshot discipline; the per-channel
+    append state machine that produced the drift/vanish/stale classes of
+    the whole R282 bench family is retired by construction; the math line
+    and the triggered mode untouched — his law); (B) the Auto-set rescue
+    law: a VISIBLE trace is never touched, the invisible come back
+    position-first, V/div only when the span cannot fit; (C) the DAC
+    ceiling lifted: the editor's fs > 1 Msps hard refusal is gone, the
+    verdict names the settle physics instead (his 1.0084 MHz program now
+    reaches the pin; the flag and the Compute [!] survive)."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282y.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282y.py is missing (the rolling/rescue/wall round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282y must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -9290,17 +9318,18 @@ def check_zero_alloc_drain():
                   # law itself is unchanged (reused _drainSlice buffers)
                   "GenerateInto(_drainSlice[roundCh],",
                   "StreamEnvelope",
-                  "AppendStreamEnvelope(",
                   "DisplayStride(",
-                  # R251e fix (the anti-backward law): the pairs re-anchor onto
-                  # the chart's OWN stream position every call
-                  "_env[ch].StreamIndex",
-                  "_env[ch].Append(view, chunk.Length",
-                  "new StreamEnvelope(stride, 0)",
+                  # R282y: the render-density law moved from the per-chunk
+                  # decimator (retired with the append state machine) into
+                  # the chart's per-tick SetStreamWindow rewrite; the math
+                  # line keeps the anchored envelope append
+                  "AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,",
+                  "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, tEnd,",
+                  "_deepBuffer[ch].CopyTail(_redrawRaw[ch])",
+                  "double[] raw = n == _redrawRaw[ch].Length",
                   # R251f: the budget-adaptive slice law (the envelope engages
                   # at EVERY rate, not just budget >= 4096) + the census
                   "int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull",
-                  "_drainSliceLen",
                   "RenderFifoCapacity()",
                   "MaxStreamPoints()",
                   "census t=",
@@ -9350,15 +9379,16 @@ def check_zero_alloc_drain():
     chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
                               "SimpleLineChart.xaml.cs")
     chart = read_text(chart_path).decode("utf-8-sig")
-    if "public void AppendStreamEnvelope(" not in chart:
-        problems.append("SimpleLineChart must carry AppendStreamEnvelope "
-                        "(the decimated live append; the raw chunk still "
-                        "feeds the mirror)")
-    # R251e fix (the anti-backward law): the pairs anchor onto the chart's
-    # OWN stream position every call — a parallel-counter divorce can never
-    # land a pair behind the series' last X
-    for token in ("long baseIndex",
-                  "StreamEnvelope.AnchorXs(pairXs, baseIndex",
+    if "public void SetStreamWindow(" not in chart:
+        problems.append("SimpleLineChart must carry SetStreamWindow "
+                        "(the R282y per-tick decimated rewrite — one "
+                        "min/max pair per bucket; the raw chunk still "
+                        "feeds the mirror via FeedStreamMirror)")
+    # R282y (the anti-backward law, evolved): the rewrite anchors onto the
+    # NEWEST SAMPLE's own grid by construction (tEnd - (count-1-i0)*dt) —
+    # no parallel counter exists at all, so a pair can never land behind
+    # the series' last X
+    for token in ("tEndSeconds - (count - 1 - i0) * dt",
                   # R251f: the render-depth law + the census instrument
                   "public void BeginStream(int fifoCapacity, int renderFifoCapacity)",
                   "public int MaxStreamPoints()"):
@@ -10495,9 +10525,11 @@ def check_r268_pair_single_round():
          "ScopeChart.ClearAll();",
          "ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);",
          "_lastWindowSpanSeconds = maxWindowLength / Math.Max(1e-9, _activeSampleRate);",
-         # R282w: the position-first law centres at the CURRENT V/div
-         # (VdivValues[cur]); [best] only in the scale-fallback branch
-         "double midDiv = 0.5 * (max + min) / VdivValues[cur];",
+         # R282y: the rescue law (the R282w position-first law evolved):
+         # a VISIBLE trace is never touched; the midline centring lives in
+         # the R56 scale-fallback branch only
+         "0.5 * (min + max) / VdivValues[cur]",
+         "if (onHigh >= -4.5 && onLow <= 4.5)",
          'config["ch1.ypos"]',
          'config["math.xpos"]',
          'config["math.pos"] = MathPositionOf();'],
@@ -13311,6 +13343,7 @@ CHECKS.extend([
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
     ("R282x the fix round (the two live keys restored + the live justification law; the asymmetric edge law — both benches, one law)", check_r282x_fix_round),
+    ("R282y the rolling/rescue/wall round (the triggered-learned rolling law — mirror-only feed + the per-tick rewrite; the Auto-set rescue law; the DAC ceiling lifted with the honest settle warning)", check_r282y_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

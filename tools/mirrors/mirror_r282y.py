@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""mirror_r282y — THE ROLLING/RESCUE/WALL ROUND. His three benches:
+
+  A. THE TRIGGERED-LEARNED ROLLING LAW (his order: «از حالت تریگر یاد بگیر و
+     حالت رولینگ رو درست کن — دست به حالت تریگر نزن»): the triggered mode
+     never drifts and reacts within one window BECAUSE it draws every
+     refresh from one bounded snapshot (SetLineData — no per-channel append
+     state). The rolling run now draws the SAME way: the drain feeds ONLY
+     the mirror (FeedStreamMirror), and every display tick REWRITES each
+     visible channel's series from the deep ring's tail (SetStreamWindow —
+     cleared, refilled, min/max pairs per bucket). The per-channel append
+     state machine (each line's own stream position and FIFO history — the
+     drift, the vanish and the stale-offset classes of the whole R282
+     bench family) is retired from the oscilloscope path BY CONSTRUCTION.
+     The math line keeps its anchored path; the triggered mode is
+     untouched.
+  B. THE AUTO-SET RESCUE LAW (his final order: a VISIBLE trace is NEVER
+     touched — his DC channel stays at its true place; Auto-set only
+     rescues the invisible, position-first, V/div only when the span
+     cannot fit).
+  C. THE DAC CEILING LIFTED (his bench: 20,833 Hz was the editor's own
+     wall at fs > 1 Msps; his 48-point 21 kHz program needs 1.0084 MHz —
+     the pacing is exact, the slew is the physics, and the verdict now
+     NAMES it instead of refusing).
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SRC = os.path.join(ROOT, "OcsFFT_Solution", "src")
+
+CHECKS = []
+
+
+def check(name, ok, detail=""):
+    CHECKS.append((bool(ok), name, detail))
+
+
+def read(path):
+    b = open(path, "rb").read()
+    if b.startswith(b"\xef\xbb\xbf"):
+        b = b[3:]
+    return b.decode("utf-8", errors="replace")
+
+
+def main():
+    chart = read(os.path.join(SRC, "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs"))
+    scope = read(os.path.join(SRC, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"))
+    editor = read(os.path.join(SRC, "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs"))
+    dac = read(os.path.join(SRC, "OcsFFT.Core", "Signals", "DacClock.cs"))
+
+    # ---- A. the triggered-learned rolling law ----
+    check("A1: the chart's two new laws exist — FeedStreamMirror (the "
+          "mirror-only feed) and SetStreamWindow (the per-tick rewrite)",
+          "public void FeedStreamMirror(" in chart and "public void SetStreamWindow(" in chart)
+
+    m = re.search(r"public void FeedStreamMirror\(.*?\n        \}", chart, re.S)
+    ok_a2 = bool(m) and "MirrorAppend(" in m.group(0) and ".Append(" not in m.group(0)
+    check("A2: FeedStreamMirror feeds ONLY the mirror — MirrorAppend, no "
+          "series.Append (the truth rings stay fed; the series is not "
+          "touched here)",
+          ok_a2)
+
+    m = re.search(r"public void SetStreamWindow\(.*?\n        \}", chart, re.S)
+    body = m.group(0) if m else ""
+    ok_a3 = ("series.Clear()" in body and ".Append(x, y)" in body
+             and "if (samples[i] < lo) lo = samples[i];" in body
+             and "if (samples[i] > hi) hi = samples[i];" in body
+             and "x[w] = xb; y[w] = lo; w++;" in body)
+    check("A3: SetStreamWindow = the triggered discipline — Clear + refill, "
+          "ONE min/max PAIR PER BUCKET (the R71 canon: nothing can hide "
+          "between two points)",
+          ok_a3)
+
+    m = re.search(r"public void SetStreamWindow\(.*?\n        \}", chart, re.S)
+    ok_a4 = bool(m) and re.search(r"x == null \|\| x\.Length != pts", m.group(0)) is not None
+    check("A4: the window scratch is EXACT-SIZED (the SciChart v8 law: "
+          "Append takes whole arrays — no count overload; steady-state "
+          "allocates nothing)",
+          ok_a4)
+
+    m = re.search(r"if \(showCh && DisplayMode == 0\)\s*\{\s*// R282y.*?else if \(showCh && DisplayMode == 1\)", scope, re.S)
+    ok_a5 = bool(m) and "ScopeChart.FeedStreamMirror(ch, view, rate," in m.group(0) \
+        and "ScopeChart.AppendStream(" not in m.group(0) \
+        and "AppendStreamEnvelopeAnchored" not in m.group(0) \
+        and "_envX" not in m.group(0) and "_envY" not in m.group(0) \
+        and "_env[ch]" not in m.group(0)
+    check("A5: the oscilloscope's DisplayMode==0 drain branch feeds ONLY the "
+          "mirror — the per-channel append state machine (AppendStream/"
+          "AppendStreamEnvelope/_env) is RETIRED from the rolling path",
+          ok_a5)
+
+    ok_a6 = ("if (DisplayMode == 0 && !_viewLocked)" in scope
+             and "_deepBuffer[ch].CopyTail(_redrawRaw[ch])" in scope
+             and "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, tEnd," in scope
+             and "ScopeChart.TryGetDrawnWindow(ch, out tEnd, out tSpan)" in scope)
+    check("A6: the per-tick REWRITE PASS — every visible channel's series "
+          "redrawn from the deep ring's tail, right edge on the channel's "
+          "own mirror latest (skew/XPos already in that grid)",
+          ok_a6)
+
+    ok_a7 = "_liveViewOffsetSeconds > 0" in scope and "take = want + offsetSamples" in scope
+    check("A7: the history offset rides the redraw (the scrolled-back view "
+          "sees its region too — take = want + offset)",
+          ok_a7)
+
+    ok_a8 = "ScopeChart.AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY," in scope
+    check("A8: the math line (5) keeps its own anchored path (its "
+          "AppendStreamEnvelopeAnchored caller survives — his «دست به "
+          "تریگر نزن» extends to the math channel)",
+          ok_a8)
+
+    # ---- B. the Auto-set rescue law ----
+    m = re.search(r"private void OnAutoSet\(.*?\n        \}", scope, re.S)
+    body = m.group(0) if m else ""
+    ok_b1 = ("if (onHigh >= -4.5 && onLow <= 4.5)" in body
+             and body.find("if (onHigh >= -4.5 && onLow <= 4.5)") < body.find("_position[ch].Value =")
+             and "continue;   // visible (a half-division grace) — HIS trace, HIS settings" in body)
+    check("B1: a VISIBLE trace is NEVER touched — the visibility gate "
+          "(onHigh >= -4.5 && onLow <= 4.5) sits BEFORE any write and "
+          "continues (his DC channel keeps its true place)",
+          ok_b1)
+
+    ok_b2 = (body.count("_vdiv[ch].Value =") == 1
+             and body.find("if (maxDiv - minDiv <= 8.0)") < body.find("_vdiv[ch].Value =")
+             and "every trace is already on screen — nothing touched" in body
+             and "trace(s) brought back into view (visible traces untouched)" in body)
+    check("B2: position-first rescue — the V/div write exists ONCE and only "
+          "inside the span-cannot-fit branch (the R56 fallback); the hint "
+          "names both outcomes honestly",
+          ok_b2)
+
+    ok_b3 = ("Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0" in body)
+    check("B3: the scale fallback fits BOTH the span AND the OFFSET (a DC "
+          "parked far off the graticule has a tiny span and a huge midline "
+          "— span/6 alone can never reach it; the python sim caught this "
+          "before shipping)",
+          ok_b3)
+
+    # ---- C. the DAC ceiling lifted ----
+    ok_c1 = ("REFUSED — the plan needs fs" not in editor
+             and "is above the DAC's 1 Msps settle spec: full-scale steps will not settle" in editor
+             and "(the pacing is EXACT — the slew is the physics, yours to judge)" in editor)
+    check("C1: the editor's fs > 1 Msps HARD REFUSAL is GONE — the plan "
+          "proceeds and the verdict carries the honest settle warning with "
+          "its own numbers (his 1.0084 MHz program now reaches the pin)",
+          ok_c1)
+
+    ok_c2 = ("plan.RateAboveSpec = bestFs > SpecMaxFs;" in dac
+             and "is ABOVE the DAC's 1 Msps spec (the buffer settles a full-scale step in ~1.7 \u00b5s typ)" in editor)
+    check("C2: the flag itself SURVIVES (DacClock still computes "
+          "RateAboveSpec; the Compute report's [!] warning keeps its "
+          "numbers — the honesty is the instrument's law, only the wall "
+          "fell)",
+          ok_c2)
+
+    # ---- verdict ----
+    failed = [c for c in CHECKS if not c[0]]
+    for ok, name, detail in CHECKS:
+        print("[%s] %s%s" % ("PASS" if ok else "FAIL", name,
+                             (" — " + detail) if (detail and not ok) else ""))
+    print()
+    if failed:
+        print("RESULT: %d of %d checks FAILED" % (len(failed), len(CHECKS)))
+        return 1
+    print("RESULT: all %d checks passed" % len(CHECKS))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

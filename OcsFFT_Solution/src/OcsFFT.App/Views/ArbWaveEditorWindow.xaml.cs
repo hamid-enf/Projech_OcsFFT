@@ -1178,13 +1178,20 @@ namespace Enf.OcsFFT.App.Views
                 BoardOutText.Text = "Board: channel " + label + " REFUSED — " + plan.Refusal;
                 return;
             }
-            if (plan.RateAboveSpec)
-            {
-                BoardOutText.Text = "Board: channel " + label + " REFUSED — the plan needs fs = "
-                    + EngineeringFormat.Format(plan.Fs, "Hz")
-                    + ", above the DAC's 1 Msps spec (the port guards it too); lower f* or use a shorter loop.";
-                return;
-            }
+            // R282y (his ceiling bench: «نهایتا سیگنالی که میتونیم درست
+            // کنیم 20800 هرتز ... مگه این دک ما تا یک مگا سمپل نباید
+            // بتونه خروج بده پس مشکلش کجاست»): the ceiling WAS this
+            // refusal — the port had no guard of its own (the firmware
+            // paces whatever PSC/ARR it is given), only this editor-side
+            // wall at fs > 1 Msps, and his 48-point loop put 21 kHz just
+            // past it (1.0084 MHz). The 1 Msps number is the OUTPUT
+            // BUFFER's SETTLE spec (AN4566: ~1.7 µs for a full-scale
+            // step), not a pacing limit — the timer is exact at any rate
+            // and small steps settle faster. The instrument's law (the
+            // R282q precedent: accept and NAME, never refuse and hide):
+            // the plan proceeds, and the verdict carries the honest slew
+            // warning with its own numbers. The Compute report keeps its
+            // [!] warning line verbatim.
             double dcOffset;
             int dacBits, clipped, codeMin, codeMax;
             ushort[] codes = EncodeForPin(loop, vref,
@@ -1232,7 +1239,12 @@ namespace Enf.OcsFFT.App.Views
                         + (clipped > 0
                             ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                                 + " samples CLIPPED (the pin saturates at 0/Vref — lower the scale/offset)"
-                            : " — nothing clipped");
+                            : " — nothing clipped")
+                        + (plan.RateAboveSpec
+                            ? " — [!] fs " + EngineeringFormat.Format(plan.Fs, "Hz")
+                                + " is above the DAC's 1 Msps settle spec: full-scale steps will not settle"
+                                + " (the pacing is EXACT — the slew is the physics, yours to judge)"
+                            : "");
                 }
                 catch (Exception ex)
                 {

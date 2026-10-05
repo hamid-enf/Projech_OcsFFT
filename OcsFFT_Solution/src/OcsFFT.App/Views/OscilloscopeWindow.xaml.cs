@@ -201,7 +201,6 @@ namespace Enf.OcsFFT.App.Views
         /// drain in smaller fixed slices; the pair count per call stays
         /// constant, the zero-alloc whole-array contract holds). -1 = the
         /// legacy/variable path (the envelope must not match).</summary>
-        private int _drainSliceLen = -1;
         /// <summary>R251e (the render-density law): the per-channel display
         /// decimators + their EXACT-LENGTH pair buffers. A gated FIXED
         /// slice (the budget-adaptive per-run constant) completes a
@@ -209,9 +208,6 @@ namespace Enf.OcsFFT.App.Views
         /// whole-appended (zero per-call allocation, verified API
         /// shapes); they are rebuilt only when the timebase or the rate
         /// moves the stride.</summary>
-        private StreamEnvelope[] _env;
-        private double[][] _envX;
-        private double[][] _envY;
         // R251e fix: NO parallel chart-stream counter exists — the chart's
         // own stream position is the single source of truth and the pairs
         // re-anchor onto it EVERY call (the parallel counter was the root
@@ -455,6 +451,8 @@ namespace Enf.OcsFFT.App.Views
         // and renegotiated at the next Run.
         private bool[] _chanVisible;
         private double[] _statsTail = new double[4096];
+        private double[][] _redrawRaw;    // R282y: the rolling redraw's per-channel tail (raw, exact-size)
+        private double[][] _redrawView;   // R282y: the transformed tail (reused — the zero-alloc law)
         private int _readoutTickMs;   // the live readout throttle (66 ms = ~15 Hz)
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
@@ -2418,10 +2416,6 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _fps.Reset();
-            if (_env != null)
-            {
-                for (int ch = 0; ch < _env.Length; ch++) _env[ch] = null;   // R251e: a new run restarts the decimators
-            }
             _displayStrideRate = -1;
             _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
             _censusDropBase = -1;
@@ -5070,8 +5064,7 @@ namespace Enf.OcsFFT.App.Views
                 if (source == null) continue;
 
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
-                _drainSliceLen = -1;   // R251f: the envelope gate resets per channel — only the slice branch arms it
-                bool processedAny = false;
+                    bool processedAny = false;
                 {
                     // R251c (the zero-alloc drain law): in the regime where
                     // the pull budget reaches a slice, the tick drains in
@@ -5130,7 +5123,6 @@ namespace Enf.OcsFFT.App.Views
                             Math.Max(64,
                                 (int)Math.Ceiling(_activeSampleRate * TickIntervalMs / 1000.0)));
                         if (sliceLen > _pointsPerTick) sliceLen = _pointsPerTick;
-                        _drainSliceLen = sliceLen;
                         if (_drainSlice == null || _drainSlice.Length != _sources.Length)
                         {
                             _drainSlice = new double[_sources.Length][];
@@ -5481,6 +5473,99 @@ namespace Enf.OcsFFT.App.Views
                         ScopeChart.ClearLine(5);
                         ConfigHint.Text = "MATH: " + mathEx.Message;
                     }
+                }
+            }
+
+            // R282y (THE TRIGGERED-LEARNED LAW — his bench verdict: «حالت
+            // تریگر واقعا خیلی خوبه ... از حالت تریگر یاد بگیر و حالت
+            // رولینگ رو درست کن ... امیدوارم که حالت تریگر رو هم خراب
+            // نکنیم»): the triggered path never drifts, never vanishes and
+            // reacts to a new input within one window BECAUSE it draws
+            // every refresh from one bounded snapshot (SetLineData — no
+            // per-channel append state). The rolling run now draws the
+            // SAME way: every tick, every visible channel's series is
+            // REWRITTEN from the deep ring's tail — the follow width (plus
+            // the history offset when the user scrolled), min/max-decimated
+            // to the render budget, right edge on the channel's own mirror
+            // latest (the skew/XPos already in that grid). Nothing can
+            // diverge, nothing can go stale, and a new input shows within
+            // one tick BY CONSTRUCTION. The math line (5) keeps its own
+            // anchored path; the triggered mode is untouched (his law).
+            if (DisplayMode == 0 && !_viewLocked)
+            {
+                double redrawWidth = !double.IsNaN(_liveViewWidthSeconds)
+                    ? _liveViewWidthSeconds : _rollingWindowSeconds;
+                if (redrawWidth <= 0) redrawWidth = _rollingWindowSeconds;
+                if (_redrawRaw == null || _redrawRaw.Length != _sources.Length)
+                {
+                    _redrawRaw = new double[_sources.Length][];
+                    _redrawView = new double[_sources.Length][];
+                }
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    if (_chanVisible != null && ch < _chanVisible.Length
+                        && !_chanVisible[ch]) continue;
+                    double baseRate = _activeSampleRate;
+                    if (_acquireMode == AcquireMode.PeakDetect
+                        || _acquireMode == AcquireMode.HighRes
+                        || _acquireMode == AcquireMode.Envelope)
+                    {
+                        baseRate *= 0.5;   // the reshaping modes halve the interval rate (the honest grid)
+                    }
+                    if (baseRate <= 0) continue;
+                    int want = (int)Math.Ceiling(redrawWidth * baseRate);
+                    if (want < 2) continue;
+                    int offsetSamples = _liveViewOffsetSeconds > 0
+                        ? (int)Math.Ceiling(_liveViewOffsetSeconds * baseRate) : 0;
+                    int take = want + offsetSamples;
+                    if (take > SimpleLineChart.StreamMirrorCapacity)
+                    {
+                        take = SimpleLineChart.StreamMirrorCapacity;
+                    }
+                    if (_redrawRaw[ch] == null || _redrawRaw[ch].Length != take)
+                    {
+                        _redrawRaw[ch] = new double[take];
+                        _redrawView[ch] = new double[take];
+                    }
+                    int n = _deepBuffer[ch].CopyTail(_redrawRaw[ch]);
+                    if (n < 2) continue;
+                    // the R236 sinc DISPLAY reconstruction rides the redraw
+                    // (the same display-only law — one tail instead of
+                    // per-chunk; the resample's arrays are the sinc path's
+                    // own, unchanged)
+                    double[] view;
+                    int viewCount;
+                    double viewRate = baseRate;
+                    if (_sincFactor > 1)
+                    {
+                        // steady-state (the ring full) n == the buffer
+                        // length and this allocates NOTHING (the zero-alloc
+                        // law; only the fill-in ticks pay one trim)
+                        double[] raw = n == _redrawRaw[ch].Length
+                            ? _redrawRaw[ch] : TrimTo(_redrawRaw[ch], n);
+                        view = SincReconstruct.Resample(raw,
+                            _sincFactor, ref _sincScratch[ch]);
+                        viewCount = view.Length;
+                        viewRate = baseRate * _sincFactor;
+                    }
+                    else
+                    {
+                        view = _redrawView[ch];
+                        viewCount = n;
+                    }
+                    // the Transform law, count-aware (the shared Transform
+                    // scratch is chunk-shaped; the redraw owns its pair)
+                    double vdiv = VdivOf(ch);
+                    double position = PositionOf(ch);
+                    for (int i = 0; i < viewCount; i++)
+                    {
+                        view[i] = (view[i] - position) / vdiv;
+                    }
+                    double tEnd, tSpan;
+                    if (!ScopeChart.TryGetDrawnWindow(ch, out tEnd, out tSpan)) continue;
+                    ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, tEnd,
+                        _profile.ScopeMaxPointsPerRender);
                 }
             }
 
@@ -5884,87 +5969,20 @@ namespace Enf.OcsFFT.App.Views
             double[] view = showCh ? Transform(ch, chunk) : null;
             if (showCh && DisplayMode == 0)
             {
-                // R236: the sin(x)/x DISPLAY reconstruction (display-only
-                // by law — the measurements, cursors and the recorder
-                // stay on the RAW samples) and the channel's deskew
-                // offset ride the same append.
-                double[] draw = view;
-                double drawRate = rate;
-                if (_sincFactor > 1)
-                {
-                    draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);
-                    drawRate = rate * _sincFactor;   // the SAME time span, denser points
-                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));
-                }
-                else if (chunk.Length == _drainSliceLen
-                         && _drainSliceLen > 0
-                         && (_acquireMode == AcquireMode.Sample
-                             || _acquireMode == AcquireMode.Average))
-                {
-                    // R251e (the render-density law): over the display
-                    // budget the chart gets ONE MIN/MAX PAIR PER BUCKET
-                    // (the R71 display canon, live) instead of every
-                    // sample — the renderer's per-frame walk stops
-                    // scaling with the rate and the timebase (the R251
-                    // round's 30-90 ms frames, the FPS see-saw, and input
-                    // starving BELOW render priority). The TRANSFORMED
-                    // view still feeds the mirror inside the same call
-                    // (identical to the exact path's mirror): cursors,
-                    // overview and scrollback stay exact. The reshaping
-                    // modes (peak/hi-res/envelope) keep the exact path —
-                    // their output length varies, and their rate is
-                    // already halved.
-                    int stride = DisplayStride(drawRate);
-                    if (stride > 1)
-                    {
-                        if (_env == null || _env.Length != _sources.Length)
-                        {
-                            _env = new StreamEnvelope[_sources.Length];
-                            _envX = new double[_sources.Length][];
-                            _envY = new double[_sources.Length][];
-                        }
-                        if (_env[ch] == null || _env[ch].Stride != stride)
-                        {
-                            int pairs = 2 * ((_drainSliceLen + stride - 1) / stride);
-                            // R251e fix: the seed is the numbering ORIGIN
-                            // only — the chart re-anchors every call onto
-                            // its own stream position, so no parallel
-                            // counter exists to diverge (the board round's
-                            // unsorted throw)
-                            _env[ch] = new StreamEnvelope(stride, 0);
-                            _envX[ch] = new double[pairs];
-                            _envY[ch] = new double[pairs];
-                        }
-                        double[] envX = _envX[ch];
-                        double[] envY = _envY[ch];
-                        // R251e fix: the anchor base, captured BEFORE the
-                        // Append (the chunk's first-sample number)
-                        long baseIndex = _env[ch].StreamIndex;
-                        // the TRANSFORMED view — exactly what the exact
-                        // path draws and mirrors (the raw chunk made the
-                        // envelope trace jump scale at a stride change)
-                        int values = _env[ch].Append(view, chunk.Length, envX, envY);
-                        if (values == envX.Length)
-                        {
-                            ScopeChart.AppendStreamEnvelope(ch, envX, envY, baseIndex,
-                                drawRate, _chanSkew[ch] + XPosSeconds(ch), view);
-                        }
-                        else
-                        {
-                            // a non-slice chunk slipped through (paranoia):
-                            // the exact path, never a stale-tailed append
-                            ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));
-                        }
-                    }
-                    else
-                    {
-                        ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));
-                    }
-                }
-                else
-                {
-                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch] + XPosSeconds(ch));
-                }
+                // R282y (THE TRIGGERED-LEARNED LAW — his order: «از حالت
+                // تریگر یاد بگیر و حالت رولینگ رو درست کن»): the drain
+                // feeds ONLY the mirror now (the truth rings: overview,
+                // cursors, scrollback, the live edge). The SERIES is
+                // rewritten each display tick from one shared tail of the
+                // deep ring — the triggered path's own discipline. The
+                // per-channel append state machine (each line's own stream
+                // position and FIFO history — the drift, the vanish and
+                // the stale-offset classes of the whole R282 bench family)
+                // is retired; the sinc reconstruction and the render
+                // density ride the redraw (SetStreamWindow's per-bucket
+                // min/max pairs — the R71 canon at every rate).
+                ScopeChart.FeedStreamMirror(ch, view, rate,
+                    _chanSkew[ch] + XPosSeconds(ch));
             }
             else if (showCh && DisplayMode == 1)
             {
@@ -9455,7 +9473,9 @@ namespace Enf.OcsFFT.App.Views
         private void OnAutoSet(object sender, RoutedEventArgs e)
         {
             bool any = false;
+            bool sawData = false;
             bool scaleFallback = false;
+            int rescued = 0;
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
@@ -9491,23 +9511,58 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (scanned < 2) continue;
 
-                // R282w (his order: «اوتو ست فقط فعلا کنار هم قرارشون بده
-                // ... نمیخوام اسکیل تغییر کنه»): Auto-set is POSITION-FIRST.
-                // The V/div is touched ONLY when the positions alone cannot
-                // recover the trace (a span wider than 8 divisions at the
-                // current scale, or a midline beyond the ±5 div slider) —
-                // the R56 accessibility fallback, kept honest. In the normal
-                // case the scale is HIS, and Auto-set only re-centres the
-                // midline at the CURRENT V/div (the R268 divisions law).
+                // R282y (his FINAL Auto-set order: «نمیخوام اسکیل بندی و
+                // پوزیشن ایکس و وای رو [تغییر بده] ... چنل دو من دی سی بود
+                // و روی محور مینیمم صفر باید قرار بگیره ولی اتو سد عملا
+                // اوردش وسط»): a VISIBLE trace is NEVER touched — not its
+                // V/div, not its position (his DC stays at its true place
+                // on the graticule). Auto-set only RESCUES the invisible:
+                // a trace fully off the graticule comes back with the
+                // POSITION alone when its span fits, and only a span that
+                // cannot fit at any position forces a V/div change (the
+                // R56 accessibility fallback). Every change lands on the
+                // panel's own sliders — nothing hidden, nothing out of
+                // sync (his «همه چیز واقعی و ریال تایم باشه»).
                 int cur = (int)_vdiv[ch].Value;
                 if (cur < 0 || cur >= VdivValues.Length) cur = VdivValues.Length - 1;
-                double spanDiv = (max - min) / VdivValues[cur];
-                double midDiv = 0.5 * (max + min) / VdivValues[cur];
-                bool scaleMustChange = spanDiv > 8.0 || Math.Abs(midDiv) > 5.0;
-                if (scaleMustChange)
+                double minDiv = min / VdivValues[cur];
+                double maxDiv = max / VdivValues[cur];
+                double posDiv = _position[ch].Value;
+                double onLow = minDiv - posDiv;
+                double onHigh = maxDiv - posDiv;
+                if (onHigh >= -4.5 && onLow <= 4.5)
                 {
-                    scaleFallback = true;
-                    double want = Math.Max((max - min) / 6.0, 1e-9);
+                    sawData = true;
+                    continue;   // visible (a half-division grace) — HIS trace, HIS settings
+                }
+                // the POSITION rescue first — but it must be VERIFIED:
+                // a midline beyond the ±5 div slider (his DC parked far off
+                // the graticule) clamps and can still leave the trace
+                // outside; only a rescue that LANDS VISIBLE wins, anything
+                // else falls through to the scale
+                bool rescuedByPosition = false;
+                if (maxDiv - minDiv <= 8.0)
+                {
+                    double newPos = Math.Max(-5.0, Math.Min(5.0,
+                        0.5 * (minDiv + maxDiv)));
+                    double newLow = minDiv - newPos;
+                    double newHigh = maxDiv - newPos;
+                    if (newHigh >= -4.5 && newLow <= 4.5)
+                    {
+                        _position[ch].Value = newPos;
+                        rescuedByPosition = true;
+                    }
+                }
+                if (!rescuedByPosition)
+                {
+                    // the position alone cannot bring it back (the span, or
+                    // the clamped midline) — the R56 scale fallback. The
+                    // needed V/div fits BOTH the span AND the OFFSET: a DC
+                    // parked far off the graticle (his far case) has a tiny
+                    // span and a huge midline — span/6 alone can never
+                    // reach it (the python sim caught this before shipping)
+                    double want = Math.Max(Math.Max((max - min) / 6.0,
+                        Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0), 1e-9);
                     int best = VdivValues.Length - 1;
                     for (int i = 0; i < VdivValues.Length; i++)
                     {
@@ -9515,10 +9570,13 @@ namespace Enf.OcsFFT.App.Views
                     }
                     _vdiv[ch].Value = best;
                     cur = best;
-                    midDiv = 0.5 * (max + min) / VdivValues[cur];
+                    _position[ch].Value = Math.Max(-5.0, Math.Min(5.0,
+                        0.5 * (min + max) / VdivValues[cur]));
+                    scaleFallback = true;
                 }
-                _position[ch].Value = Math.Max(-5.0, Math.Min(5.0, midDiv));
+                sawData = true;
                 any = true;
+                rescued++;
             }
 
             // R282w: the stream restart is GONE. It existed for a V/div
@@ -9529,11 +9587,13 @@ namespace Enf.OcsFFT.App.Views
             // handler. Auto-set no longer buys its tidiness with a view
             // reset — his «اتو ست زدم دوباره چنل یک افتاد عقب» linked the
             // restart to the very offset it was curing.
-            ConfigHint.Text = any
-                ? "Auto-set: positions re-centred at the current V/div (the scale is untouched)"
-                  + (scaleFallback ? " — one channel's span forced a V/div change (positions alone could not fit it)"
-                  : "")
-                : "Auto-set: no channel data yet — Run first.";
+            ConfigHint.Text = !sawData
+                ? "Auto-set: no channel data yet — Run first."
+                : !any
+                    ? "Auto-set: every trace is already on screen — nothing touched."
+                    : "Auto-set: " + rescued.ToString(CultureInfo.InvariantCulture)
+                        + " trace(s) brought back into view (visible traces untouched)"
+                      + (scaleFallback ? " — one span forced a V/div change" : "");
         }
 
         // ==================================================================

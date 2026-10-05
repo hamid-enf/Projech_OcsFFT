@@ -299,11 +299,14 @@ def main():
           and "private bool LockstepSiblingStarving(int ch)" in scope)
     scope_raw = CS_RAW[os.path.join(SRC, "OcsFFT.App", "Views",
                                      "OscilloscopeWindow.xaml.cs")]
-    check("B3: Auto-set is POSITION-FIRST (the scale untouched unless "
-          "positions alone cannot fit the trace; no stream restart)",
-          "bool scaleMustChange = spanDiv > 8.0 || Math.Abs(midDiv) > 5.0;" in scope
+    check("B3: Auto-set is the RESCUE law (R282y evolved the R282w "
+          "position-first law: a VISIBLE trace is NEVER touched — his DC "
+          "keeps its true place; the invisible come back with the position "
+          "alone, the V/div only when the span cannot fit; no stream restart)",
+          "if (onHigh >= -4.5 && onLow <= 4.5)" in scope
+          and "if (maxDiv - minDiv <= 8.0)" in scope
           and "scaleFallback = true" in scope
-          and "positions re-centred at the current V/div" in scope_raw
+          and "trace(s) brought back into view (visible traces untouched)" in scope_raw
           and "rolling trace restarted" not in scope_raw
           and "Auto-set no longer buys its tidiness" in scope_raw)
     check("B4: the DeepMeasure table shows 12 rows and scrolls from 20 "

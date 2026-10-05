@@ -293,9 +293,9 @@ def main():
     #      ONE SLICE in both passes. R282's exact law (zero tolerance)
     #      starved the siblings — CH2's frequency readout died the moment
     #      a stage ran thin. The bench outranks the theory.
-    check("S3a the ONE-SLICE ledger tolerance rides BOTH passes (the exact law starved CH2 — reverted)",
-          win.count("- LockstepMinPulled()\n                            > _drainRoundSliceLen) continue;") == 1
-          and win.count("- LockstepMinPulled()\n                                > _drainRoundSliceLen) continue;") == 1,
+    check("S3a the ONE-SLICE ledger tolerance rides BOTH passes (the exact law starved CH2 — reverted; R282w evolved the gate to STALL-ONLY: the clamp fires only when a sibling is really starving)",
+          win.count("- LockstepMinPulled()\n                            > _drainRoundSliceLen\n                        && LockstepSiblingStarving(fairCh)) continue;") == 1
+          and win.count("- LockstepMinPulled()\n                                > _drainRoundSliceLen\n                            && LockstepSiblingStarving(roundCh)) continue;") == 1,
           "both ledger gates")
     check("S3b the exact-law gate is gone (no zero-tolerance ledger survives)",
           "> 0) continue;" not in win)

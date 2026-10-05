@@ -55,6 +55,8 @@ namespace Enf.OcsFFT.Charting.Views
         // allocates; only a size CHANGE (the last timed tick, a finite
         // source's tail) pays one fresh array.
         private readonly double[][] _streamScratchX = new double[LineCount][];
+        private readonly double[][] _windowX = new double[LineCount][];   // R282y: the redraw-window scratch
+        private readonly double[][] _windowY = new double[LineCount][];
         private bool _streaming;
 
         /// <summary>
@@ -405,6 +407,84 @@ namespace Enf.OcsFFT.Charting.Views
             if (count > 0) series.Append(xs, ys);
         }
 
+        /// <summary>R282y (his order: «از حالت تریگر یاد بگیر و حالت
+        /// رولینگ رو درست کن» — the triggered path's own display
+        /// discipline, ported to the rolling run): feed the MIRROR ONLY
+        /// (the truth rings: the overview, the cursors, the scrollback,
+        /// the live-edge read) WITHOUT touching the series — the series is
+        /// REWRITTEN each display tick by SetStreamWindow from one shared
+        /// tail, exactly like the triggered path's per-window SetLineData.
+        /// The per-channel append state machine (each line's own stream
+        /// position and FIFO history — the drift, the vanish and the
+        /// stale-offset classes of the whole R282 bench family) is gone by
+        /// construction: there is no append state left to diverge.</summary>
+        public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,
+            double tSkewSeconds)
+        {
+            CheckLine(line);
+            if (samples == null || samples.Length == 0) return;
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            _streamTOffset[line] = tSkewSeconds;
+            double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;
+            MirrorAppend(line, samples, t0, 1.0 / sampleRateHz);
+            _streamPosition[line] += samples.Length;
+        }
+
+        /// <summary>R282y: rewrite one streaming line's series from a WHOLE
+        /// WINDOW that ends at the newest sample — the triggered law: a
+        /// fresh bounded window every tick, min/max-decimated to the render
+        /// budget (the R71 display canon: two points per bucket, nothing
+        /// can hide between them). count samples, newest LAST, sampled at
+        /// sampleRateHz; the window's right edge lands at tEndSeconds (the
+        /// caller's live edge — the mirror's own latest X, the skew/XPos
+        /// already in it). The series is cleared and refilled: no FIFO
+        /// history, no position counters, nothing to go stale.</summary>
+        public void SetStreamWindow(int line, double[] samples, int count,
+            double sampleRateHz, double tEndSeconds, int maxPoints)
+        {
+            _appendCount++;   // R254-a: the rewrite counts as an update too (the update:render census; the old envelope append carried this law before R282y retired it)
+            CheckLine(line);
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (count < 2 || count > samples.Length) return;
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            int budget = Math.Max(2, maxPoints);
+            int stride = Math.Max(1, (int)Math.Ceiling((double)count / budget));
+            int buckets = (count + stride - 1) / stride;
+            int pts = 2 * buckets;
+            double[] x = _windowX[line];
+            double[] y = _windowY[line];
+            // EXACT size (the SciChart v8 law: Append takes whole arrays —
+            // no count overload), rebuilt only when the pair count changes;
+            // steady-state (a full ring, a fixed follow width) the count is
+            // constant and this allocates NOTHING (the zero-alloc law)
+            if (x == null || x.Length != pts)
+            {
+                x = new double[pts];
+                y = new double[pts];
+                _windowX[line] = x;
+                _windowY[line] = y;
+            }
+            double dt = 1.0 / sampleRateHz;
+            int w = 0;
+            for (int b = 0; b < buckets; b++)
+            {
+                int i0 = b * stride;
+                int i1 = Math.Min(count, i0 + stride);
+                double lo = samples[i0], hi = samples[i0];
+                for (int i = i0 + 1; i < i1; i++)
+                {
+                    if (samples[i] < lo) lo = samples[i];
+                    if (samples[i] > hi) hi = samples[i];
+                }
+                double xb = tEndSeconds - (count - 1 - i0) * dt;
+                x[w] = xb; y[w] = lo; w++;
+                x[w] = xb; y[w] = hi; w++;
+            }
+            var series = EnsureStreamSeries(line);
+            series.Clear();
+            series.Append(x, y);   // w == pts by construction (2 points per bucket)
+        }
+
         /// <summary>R267 (the before/after readability law): style one line
         /// — its colour, thickness and an optional dash pattern (WPF/SciChart
         /// POINTS, e.g. {4,3}; null = solid). The palette's fixed per-line
@@ -579,66 +659,19 @@ namespace Enf.OcsFFT.Charting.Views
             };
         }
 
-        /// <summary>R251e (the render-density law): append a DECIMATED
-        /// view of the raw samples — one min/max pair per bucket (the R71
-        /// display canon, applied to the live path). pairXs/pairYs are the
-        /// caller's EXACT-LENGTH per-stride buffers (a fixed chunk size
-        /// completes a constant pair count per stride, so the arrays are
-        /// whole-appended — the zero-alloc law, verified API shapes only).
-        /// pairXs arrives as the decimator's sample numbers and is
-        /// re-anchored to the chart's OWN grid IN PLACE (AnchorXs:
-        /// x = t0 + (idx - baseIndex)/rate + deskew) — t0 is THIS line's
-        /// stream position, the same grid the exact path appends on, so
-        /// the pair can never land behind the series' last X. viewSamples
-        /// (the TRANSFORMED values, identical to what the exact path
-        /// draws) still feeds the mirror and advances the stream position:
-        /// the cursors, the overview and the scrollback stay exact.
-        /// The render series shrinks to the display budget, so the
-        /// chart's per-frame walk no longer scales with the sample rate
-        /// or the timebase — the R251 round's 30-90 ms frames (the FPS
-        /// see-saw, and input starving BELOW render priority) die at the
-        /// root.</summary>
-        public void AppendStreamEnvelope(int line, double[] pairXs, double[] pairYs,
-            long baseIndex, double sampleRateHz, double tSkewSeconds, double[] viewSamples)
-        {
-            _appendCount++;   // R254-a: the envelope path counts as an update too (the R253-c counter read 0 in envelope mode)
-            CheckLine(line);
-            if (pairXs == null || pairYs == null)
-            {
-                throw new ArgumentNullException("pairXs/pairYs");
-            }
-            if (pairXs.Length != pairYs.Length)
-            {
-                throw new ArgumentException("The pair arrays must have equal length.");
-            }
-            if (viewSamples == null || viewSamples.Length == 0)
-            {
-                throw new ArgumentNullException("viewSamples");
-            }
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
-
-            var series = EnsureStreamSeries(line);
-            // R251e fix (the anti-backward law): the pairs anchor onto the
-            // CHART'S OWN stream position — the same grid the exact path
-            // appends on — EVERY call. The decimator's numbers only order
-            // the pairs within the chunk, so no parallel-counter divorce
-            // (a display-mode restart, sinc, an interleaved exact chunk)
-            // can ever land a pair behind the series' last X — the R251
-            // board round's one SciChart "unsorted in the X-Direction"
-            // throw is impossible by construction now.
-            double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;
-            StreamEnvelope.AnchorXs(pairXs, baseIndex, t0, 1.0 / sampleRateHz);
-            series.Append(pairXs, pairYs);
-            MirrorAppend(line, viewSamples, t0, 1.0 / sampleRateHz);
-            _streamPosition[line] += viewSamples.Length;
-        }
+        /// <summary>R282y: the R251e envelope append is RETIRED — the
+        /// oscilloscope's rolling path feeds the mirror
+        /// (FeedStreamMirror) and rewrites its series per tick
+        /// (SetStreamWindow), so the contiguous-stream envelope append
+        /// has no caller left; the math line's GAPPED stream rides the
+        /// anchored variant below.</summary>
 
         /// <summary>R272 (his math-gap report: «تایم دیویژن رو باز می‌کنم،
         /// می‌ره ته ... شاید یک ثانیه عقب»): the ANCHORED envelope append —
-        /// the render-density pair law for a line with GAPS. The channels
-        /// ride AppendStreamEnvelope, which anchors the pairs onto the
-        /// LINE'S OWN running counter — legal only for contiguous streams.
-        /// The math line appends in bursts with holes (an operand with no
+        /// the render-density pair law for a line with GAPS. The channel
+        /// lines fed the retired contiguous-append path before R282y
+        /// (they feed the mirror and redraw per tick now); the math line
+        /// appends in bursts with holes (an operand with no
         /// slice this tick), so its pairs anchor onto the CALLER'S absolute
         /// sample index exactly like AppendStreamAnchored (the BUG-016
         /// lesson: a gapped stream must never ride its own counter). Before
@@ -2521,8 +2554,8 @@ namespace Enf.OcsFFT.Charting.Views
                 // cursor then reads the burst exactly and honestly misses
                 // ("—") the pre-hole span instead of misreading it. The
                 // channel lines never hit this (their appends are
-                // contiguous by construction — AppendStreamEnvelope's own
-                // counter anchors them); only the anchored math path can
+                // contiguous by construction — the channels' own
+                // mirror feed anchors them); only the anchored math path can
                 // gap. A sub-half-sample offset is a rounding hair, not a
                 // hole.
                 _gridX0[line] = x0;
