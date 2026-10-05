@@ -65,13 +65,6 @@ namespace Enf.OcsFFT.Core
             get { lock (_lock) { return _ceiling; } }
         }
 
-        public void SetCeiling(int ceilingBytes)
-        {
-            lock (_lock)
-            {
-                _ceiling = Math.Max(MinimumCeilingBytes, ceilingBytes);
-            }
-        }
 
         public long TotalReceived
         {

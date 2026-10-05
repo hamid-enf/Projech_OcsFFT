@@ -41,10 +41,6 @@ namespace Enf.OcsFFT.Core
             return Path.Combine(AppDataDir(), "config.json");
         }
 
-        public static string ConfigBackupFile()
-        {
-            return Path.Combine(AppDataDir(), "config.json.bak");
-        }
 
         /// <summary>R180: the cross-session dock layout (hostId -> the
         /// floating state + window bounds).</summary>
@@ -119,11 +115,6 @@ namespace Enf.OcsFFT.Core
             return null;
         }
 
-        /// <summary>Reset the memoised portable root (tests).</summary>
-        public static void ResetCacheForTests()
-        {
-            _portableRoot = null;
-        }
 
         public static string BaseDirectory()
         {

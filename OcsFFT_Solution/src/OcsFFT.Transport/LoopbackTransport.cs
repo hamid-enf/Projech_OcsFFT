@@ -138,14 +138,6 @@ namespace Enf.OcsFFT.Transport
             Close();
         }
 
-        /// <summary>Queue data directly on the RX side (test scripting).</summary>
-        public void InjectRx(byte[] data)
-        {
-            lock (_lock)
-            {
-                EnqueueLocked(data);
-            }
-        }
 
         private void EnqueueLocked(byte[] data)
         {

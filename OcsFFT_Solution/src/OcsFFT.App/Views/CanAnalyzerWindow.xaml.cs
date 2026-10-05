@@ -259,11 +259,6 @@ namespace Enf.OcsFFT.App.Views
                 PassBrush);
         }
 
-        private string MessageNameOf(uint id)
-        {
-            CanMessage message;
-            return _database.TryGetMessage(id, out message) ? message.Name : "";
-        }
 
         private void AddLogRow(int line, string idHex, string message,
             string summary, string verdict)

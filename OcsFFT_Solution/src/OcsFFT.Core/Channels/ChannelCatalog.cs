@@ -102,10 +102,6 @@ namespace Enf.OcsFFT.Core.Channels
             return index >= 0 && index < DigitalInputCount;
         }
 
-        public static bool IsValidDigitalOutput(int index)
-        {
-            return index >= 0 && index < DigitalOutputCount;
-        }
 
         /// <summary>One-line description of the whole channel model.</summary>
         public static string Describe()

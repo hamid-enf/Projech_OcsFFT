@@ -241,11 +241,6 @@ namespace Enf.OcsFFT.Core.Fft
             return (double[])_origRe.Clone();
         }
 
-        /// <summary>Copy of the original (analysis-time) one-sided spectrum, imaginary part.</summary>
-        public double[] CopyOriginalSpectrumIm()
-        {
-            return (double[])_origIm.Clone();
-        }
 
         /// <summary>
         /// IFFT round-trip of the edited spectrum: enforce real-output

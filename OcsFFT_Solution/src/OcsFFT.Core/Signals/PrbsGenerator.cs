@@ -90,20 +90,6 @@ namespace Enf.OcsFFT.Core.Signals
             SamplesEmitted = 0;
         }
 
-        /// <summary>The bit at `index` from the ORIGINAL seed (walks the
-        /// recurrence; used by tests on fresh generators).</summary>
-        public bool BitAt(long index)
-        {
-            if (index < 0) throw new ArgumentOutOfRangeException("index");
-            uint state = _seed;
-            for (long i = 0; i < index; i++)
-            {
-                uint lsb = state & 1;
-                state >>= 1;
-                if (lsb != 0) state ^= _mask;
-            }
-            return (state & 1) == 1;
-        }
 
         public void Reset()
         {

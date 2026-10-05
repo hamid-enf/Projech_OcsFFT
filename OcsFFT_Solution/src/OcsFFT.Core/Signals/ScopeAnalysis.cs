@@ -168,11 +168,5 @@ namespace Enf.OcsFFT.Core.Signals
             return sb.ToString();
         }
 
-        /// <summary>The bin edges for a readout (lo..hi).</summary>
-        public static string RangeText(double lo, double hi)
-        {
-            return lo.ToString("0.###", CultureInfo.InvariantCulture)
-                + ".." + hi.ToString("0.###", CultureInfo.InvariantCulture);
-        }
     }
 }

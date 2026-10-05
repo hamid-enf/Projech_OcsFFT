@@ -31,10 +31,9 @@
     <SolidColorBrush x:Key="Brush.Rx" Color="#FF0E8090" />
     <SolidColorBrush x:Key="Brush.Tx" Color="#FF9A6A00" />
     <SolidColorBrush x:Key="Brush.Info" Color="#FF5C626E" />
+    <SolidColorBrush x:Key="Brush.Wire" Color="#FF762E8F" />
     <SolidColorBrush x:Key="Brush.Error" Color="#FFB3261E" />
     <!-- R281: the ENF scope's wire traffic (his order: a unit of its own, distinct from Rx/Tx/Info/Error) -->
-    <SolidColorBrush x:Key="Brush.Wire" Color="#FF762E8F" />
-    <SolidColorBrush x:Key="Brush.Timestamp" Color="#FF8A90A0" />
     <SolidColorBrush x:Key="Brush.Success" Color="#FF1D7A4F" />
     <SolidColorBrush x:Key="Brush.Warning" Color="#FF9A6A00" />
 
@@ -50,16 +49,9 @@
     <SolidColorBrush x:Key="Brush.ScrollBar.Thumb" Color="#FFC4C8D0" />
     <SolidColorBrush x:Key="Brush.ScrollBar.ThumbHover" Color="#FFB0B5C0" />
 
-    <sys:Double x:Key="Size.CornerRadius">3</sys:Double>
-
     <!-- ================================================================
          Base control styles
          ================================================================ -->
-
-    <Style x:Key="ControlBase" TargetType="Control">
-        <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
-        <Setter Property="FontSize" Value="12" />
-    </Style>
 
     <!-- Keyed (referenced explicitly by every window root) because implicit
          Window styles do NOT apply to Window subclasses (x:Class windows).
@@ -78,10 +70,6 @@
 
     <Style TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
-    </Style>
-
-    <Style x:Key="TextDim" TargetType="TextBlock">
-        <Setter Property="Foreground" Value="{StaticResource Brush.TextDim}" />
     </Style>
 
     <Style TargetType="Label">
@@ -142,12 +130,6 @@
                 <Setter Property="Background" Value="{StaticResource Brush.AccentPressed}" />
             </Trigger>
         </Style.Triggers>
-    </Style>
-
-    <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Background" Value="#FFF6DEDC" />
-        <Setter Property="BorderBrush" Value="#FFD8A7A3" />
-        <Setter Property="Foreground" Value="#FF7A2E28" />
     </Style>
 
     <Style TargetType="TextBox">
@@ -681,15 +663,6 @@
     <!-- ================================================================
          Panels & misc
          ================================================================ -->
-
-    <Style x:Key="PanelBorder" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource Brush.Surface}" />
-        <Setter Property="BorderBrush" Value="{StaticResource Brush.Border}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Padding" Value="6" />
-        <Setter Property="Margin" Value="4" />
-    </Style>
 
     <Style x:Key="HeaderLabel" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource Brush.TextDim}" />

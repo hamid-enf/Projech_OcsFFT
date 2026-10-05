@@ -111,23 +111,8 @@ namespace Enf.OcsFFT.Core.Signals
             _cyclesPerSample[line] = frequencyHz / SampleRateHz;
         }
 
-        public bool IsLineEnabled(int line)
-        {
-            if (!ChannelCatalog.IsValidDigitalInput(line)) throw new ArgumentOutOfRangeException("line");
-            return _lineEnabled[line];
-        }
 
-        public double LineFrequencyHz(int line)
-        {
-            if (!ChannelCatalog.IsValidDigitalInput(line)) throw new ArgumentOutOfRangeException("line");
-            return _frequencyHz[line];
-        }
 
-        public double LineDuty(int line)
-        {
-            if (!ChannelCatalog.IsValidDigitalInput(line)) throw new ArgumentOutOfRangeException("line");
-            return _duty[line];
-        }
 
         /// <summary>Return to the initial state (pattern phase and random seed).</summary>
         public void Reset()

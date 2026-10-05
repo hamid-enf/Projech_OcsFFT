@@ -8609,6 +8609,38 @@ def check_r282u_dead_code_census():
     return problems
 
 
+def check_r282v_second_census_pass():
+    """R282v (his order to REPEAT the census \u00ab\u0628\u0627 \u062f\u0642\u062a
+    \u0628\u06cc\u0634\u062a\u0631\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc
+    \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627
+    \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb): the SECOND,
+    REPO-WIDE census pass with the three classes the first could not
+    see - TRANSITIVE dead methods (a method referenced only by other
+    dead methods; a masked fixpoint unravels the chains), dead CLASSES
+    (a type nobody names outside its own span, XAML counted), and
+    broken-or-dead RESOURCE KEYS ({DynamicResource K} with no x:Key="K"
+    anywhere, and x:Keys nobody uses - raw .cs strings counted). The
+    corpus is EVERYTHING the solution compiles: the product source AND
+    tests/OcsFFT.Core.Tests (a census that ignores tests lies - its
+    first run flagged ApplyProvider/AddRule until the tests joined).
+    The pass removed sixteen transitively-dead helpers (leftovers of
+    past rounds, three of them 'test helpers' whose tests no longer
+    exist) and eighteen dead theme resources (nine keys x both themes),
+    and certified the rest WHITE: zero dead classes, zero broken
+    resource references. Permanent gate: check #175."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282v.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282v.py is missing (the second census gate)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r282v (the repo-wide second census) must "
+                            "run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -13216,6 +13248,7 @@ CHECKS.extend([
     ("R282k the six-item closing round (the distance-aware marker lanes + the live STFT window swap + the single-eater close + the video removal per R282l + the plain-language acquisition knobs + the detrend tic jump)", check_r282k_six_item_round),
     ("R282l the single's capture-side root closed (the teardown-waiting restart + the ticket law) + the video trigger family removed (14 console rows) + the AWG Phase-1 audit with its arithmetic walls", check_r282l_single_video_awg_phase),
     ("R282m the AWG main phase (SET_DAC 0x17/0x18 wire + the host planner + the device engine with its cache/NDTR laws) + the single's observability round (ARMED hint + watchdog + loop armor)", check_r282m_awg_main_phase),
+    ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
     ("R282t the reaction round (the heal gate's own ordering bug fixed — the R282s contract now actually fires) + the loop-base law (his 2x composite discovery, named with numbers) + the codes' full-scale percentage", check_r282t_reaction_round),
     ("R282s the render contract (the vanishing-channel heal from the mirror + census heal=) + the AWG-live awareness (the editor's RUNNING verdict announced once on the scope)", check_r282s_render_contract),

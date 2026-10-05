@@ -1133,7 +1133,6 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>Test-side: the stored table + the running flag.</summary>
         public bool DacIsRunning(int channel) { return _dac[channel].Running; }
-        public int DacReceived(int channel) { return _dac[channel].Received; }
         public ushort DacCode(int channel, int index)
         { return _dac[channel].Table[index]; }
 

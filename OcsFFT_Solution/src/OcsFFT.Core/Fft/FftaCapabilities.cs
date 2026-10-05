@@ -115,10 +115,5 @@ namespace Enf.OcsFFT.Core.Fft
             }
         }
 
-        /// <summary>Summary line for About/diagnostics views.</summary>
-        public static string DescribeAll()
-        {
-            return "FFTA: " + All.Length + " surveyed capabilities (F32 windows · masks · bin edit · IFFT · peaks · harmonics · noise · RMS · STFT · averaging · Q15/Q31 · CMSIS-DSP · exporters)";
-        }
     }
 }

@@ -136,14 +136,6 @@ namespace Enf.OcsFFT.Core.Signals
             return chunk;
         }
 
-        /// <summary>Instantaneous frequency at a time inside the sweep (test helper).</summary>
-        public double FrequencyAt(double timeSec)
-        {
-            double frac = timeSec * SampleRateHz / _periodSamples;
-            return _mode == SweepMode.Linear
-                ? _startHz + (_endHz - _startHz) * frac
-                : _startHz * Math.Pow(_endHz / _startHz, frac);
-        }
 
         /// <summary>R220: the instantaneous amplitude at a time inside the
         /// sweep (test helper) — linear in volts; a NaN end = the constant.</summary>
