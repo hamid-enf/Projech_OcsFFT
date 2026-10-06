@@ -720,6 +720,15 @@ namespace Enf.OcsFFT.App.Views
             };
             _liveTimer.Tick += OnLiveTick;
             _liveTimer.Start();
+            // R282ak (his standing ask — the log names what the bench
+            // asked): the analyzer's live session announces itself — the
+            // block, the cadence and the tapped channel, so the scope's
+            // fft=1 segments and the tk= dips correlate on the record
+            // (this bench: fft=1 held the drain at pull 229k for 198 s).
+            Log.Info("FFT live start CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                + " block=" + EffectiveLiveBlock().ToString(CultureInfo.InvariantCulture)
+                + " intervalMs=" + LiveIntervalMs(EffectiveLiveBlock()).ToString(CultureInfo.InvariantCulture)
+                + " src=" + (header.Mode ?? "?") + "@" + FormatRate(header.SampleRateHz) + "S/s");
             HintText.Text = "Live · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(header.SampleRateHz)
                 + "S/s — analyzing the newest block as it arrives"
@@ -959,6 +968,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveTimer.Stop();
                 _liveTimer = null;
+                // R282ak: the session's own close-out (the frames that
+                // actually ran vs the ticks the busy worker coalesced)
+                Log.Info("FFT live stop frames=" + _liveFrameCount.ToString(CultureInfo.InvariantCulture)
+                    + " skipped=" + _liveSkippedTicks.ToString(CultureInfo.InvariantCulture));
             }
             if (_liveTap != null)
             {

@@ -208,6 +208,7 @@ namespace Enf.OcsFFT.App.Views
         private long _lastTickStart;               // R282af: the elapsed law's clock (0 = a fresh run)
         private double _tickElapsedMs;             // R282af: the CLAMPED elapsed this tick's budget and box rode
         private int _drainTickBudget;              // R282af: the elapsed-aware budget (>= the nominal _pointsPerTick)
+        private long _drainCapSum;                 // R282ak: the census's cap= (the slice-quantized budget the ticks granted this second)
         private double _drainMsSum;                // R282af: the drain phase's own census (dms= avg/max)
         private int _drainMsCount;
         private double _drainMsMax;
@@ -2598,6 +2599,7 @@ namespace Enf.OcsFFT.App.Views
             _drainMsCount = 0;
             _drainMsMax = 0;
             _tickElapsedMaxMs = 0;
+            _drainCapSum = 0;     // R282ak: the granted-ceiling census starts with the run
             _drainYieldCount = 0;   // R282ag: the yield + box-death census
             _boxSpentCount = 0;
             _livePullTimestamp = 0;   // R282ah: no pull yet — the window rides the edge
@@ -5211,10 +5213,31 @@ namespace Enf.OcsFFT.App.Views
             if (elapsedMs > 3.0 * TickIntervalMs) elapsedMs = 3.0 * TickIntervalMs;
             _tickElapsedMs = elapsedMs;
             if (elapsedMs > _tickElapsedMaxMs) _tickElapsedMaxMs = elapsedMs;
+            // R282ak THE DEBT-DEEPENED BUDGET — his FFT bench, the
+            // numbers: fft=1 for 198 s, pull mean 229k against the 250k
+            // arrival, lag 0.3 -> 18.3 s, and the second the tap closed
+            // the pull jumped to 340-390k and the lag drained at ~0.5 s/s.
+            // The wall was arithmetic: at 7 ticks/s the elapsed law grants
+            // 36,000/tick but the slice law pays floor(36000/4096)x4096 =
+            // 32,768, and 7x32,768 = 229,376/s. The box already deepened
+            // 0.5 -> 0.8 in debt (R251p) but the budget never did — the
+            // deeper box had nothing more to pull. ONE condition (the
+            // frozen backlog read, taken BEFORE any pull), TWO deepenings:
+            // the box AND the catch-up. The healthy law is bit-identical.
+            long backlogNow = LiveBacklog();
+            _lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, _pointsPerTick);
             _drainTickBudget = Math.Max(_pointsPerTick,
                 _activeSampleRate > 0
-                    ? StreamDrain.PointsPerTick(_activeSampleRate, elapsedMs)
+                    ? (_lastTimeBoxFraction > StreamDrain.BaseTimeBoxFraction
+                        ? StreamDrain.DebtPointsPerTick(_activeSampleRate, elapsedMs)
+                        : StreamDrain.PointsPerTick(_activeSampleRate, elapsedMs))
                     : _pointsPerTick);
+            // R282ak: the census's cap= — the ceiling THIS second's ticks
+            // grant, slice-quantized the way the drain pays it. pull= names
+            // the actual; cap= names the wall: cap < arrival is arithmetic,
+            // never luck.
+            _drainCapSum += (long)(_drainTickBudget / StreamDrain.SlicePointsPerPull)
+                * StreamDrain.SlicePointsPerPull;
             // R255-a (the math continuity law) / R255-b (BUG-016): the math
             // channel is fed by the SAME slice law everyone else rides (the
             // R251c legacy whole-chunk pulls are gone: math never abandons
@@ -5232,8 +5255,8 @@ namespace Enf.OcsFFT.App.Views
             // healthy; 0.8 only while a multi-tick DEBT stands — see
             // StreamDrain.TimeBoxFraction) + the round-robin registration
             // reset. The box is read from the deepest live ring BEFORE any
-            // pull this tick.
-            _lastTimeBoxFraction = StreamDrain.TimeBoxFraction(LiveBacklog(), _pointsPerTick);
+            // pull this tick (R282ak: the read hoisted above the budget —
+            // the same frozen condition deepens the box AND the catch-up).
             _drainRoundChannels.Clear();
             if (_drainRoundBudget == null || _drainRoundBudget.Length != _sources.Length)
             {
@@ -7957,6 +7980,13 @@ namespace Enf.OcsFFT.App.Views
                         + " smax=" + _secStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " " + pulls.ToString()
+                        // R282ak: the granted ceiling — the budget this
+                        // second's ticks carried, slice-quantized the way
+                        // the drain pays it. His FFT bench: pull=229k WITH
+                        // cap=229k against the 250k arrival — the deficit
+                        // named as arithmetic on the line.
+                        + " cap=" + ((int)((_drainCapSum / seconds) / 1000)).ToString(
+                            CultureInfo.InvariantCulture) + "kS/s"
                         + " " + meas.ToString()
                         // R251s: the ledger's own number — the run-cumulative
                         // lockstep spread (see LockstepSpread). The drift
@@ -8077,6 +8107,7 @@ namespace Enf.OcsFFT.App.Views
                     _drainMsCount = 0;
                     _drainMsMax = 0;
                     _tickElapsedMaxMs = 0;
+                    _drainCapSum = 0;   // R282ak: the granted-ceiling census resets with the second
                     _drainYieldCount = 0;   // R282ag: the yield + box-death census
                     _boxSpentCount = 0;
                     _axisLagMinMs = double.MaxValue;   // R282f: the quake band resets with the second

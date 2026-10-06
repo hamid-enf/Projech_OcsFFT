@@ -89,6 +89,47 @@ namespace Enf.OcsFFT.Core.Signals
             return budget;
         }
 
+        /// <summary>R282ak (the DEBT-DEEPENED BUDGET — his FFT bench: the
+        /// analyzer window's live tap held the drain at pull mean 229k
+        /// against the 250k arrival for 198 s and the lag climbed
+        /// 0.3 -> 18.3 s. The arithmetic is exact: at his 7 ticks/s the
+        /// elapsed law grants 3 x 48 ms = 36,000 samples per tick, but the
+        /// slice law pays only floor(36000/4096) x 4096 = 32,768 — and
+        /// 7 x 32,768 = 229,376/s, the measured 229k to the sample). R251p
+        /// already deepens the TIME BOX 0.5 -> 0.8 while the multi-tick
+        /// debt stands, but the BUDGET never deepened with it — the deeper
+        /// box had nothing more to pull. ONE condition, TWO deepenings:
+        /// the same debt that deepens the box now also doubles the
+        /// catch-up. A starved cadence repays its backlog instead of
+        /// subsidizing the lag forever; the healthy law is UNTOUCHED (the
+        /// R282af elapsed law, and the anti-oscillator guards all stand:
+        /// MaxPointsPerTick still caps the single tick, the box still
+        /// caps its time).</summary>
+        public const double DebtCatchUpTicks = 2.0 * CatchUpTicks;
+
+        /// <summary>R282ak: the per-tick pull budget while the multi-tick
+        /// debt stands — the SAME clamps as PointsPerTick, the DEEPENED
+        /// catch-up. Callers key it on the same TimeBoxFraction read that
+        /// deepens the box (one condition, one home).</summary>
+        public static int DebtPointsPerTick(double sampleRateHz, double tickIntervalMs)
+        {
+            if (!(sampleRateHz > 0))
+            {
+                throw new ArgumentOutOfRangeException("sampleRateHz",
+                    "Sample rate must be > 0.");
+            }
+            if (!(tickIntervalMs > 0))
+            {
+                throw new ArgumentOutOfRangeException("tickIntervalMs",
+                    "Tick interval must be > 0.");
+            }
+            double perTick = sampleRateHz * (tickIntervalMs / 1000.0) * DebtCatchUpTicks;
+            int budget = (int)Math.Ceiling(perTick);
+            if (budget < MinPointsPerTick) budget = MinPointsPerTick;
+            if (budget > MaxPointsPerTick) budget = MaxPointsPerTick;
+            return budget;
+        }
+
         /// <summary>The drain capacity this budget yields, in samples per
         /// second (budget / interval) — the number the law compares against
         /// the arrival rate.</summary>

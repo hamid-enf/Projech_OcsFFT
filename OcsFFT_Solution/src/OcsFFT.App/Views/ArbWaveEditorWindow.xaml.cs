@@ -53,6 +53,20 @@ namespace Enf.OcsFFT.App.Views
             public string ScaleText = "1";
             public string OffsetText = "0";
             public bool Invert;
+            // R282ak (his «مینیموم و ماکسیمومش ... دست من باشه» order): the
+            // OUTPUT RANGE mode — when RangeFit is on the channel's output
+            // is the affine fit of the table's own min/max onto
+            // (RangeMin..RangeMax); off (the default) the scale/offset law
+            // is the channel's law (auto — his «اگه تعیین نکرده بودم
+            // اتوماتیک خودش»).
+            public bool RangeFit;
+            public string RangeMinText = "-1";
+            public string RangeMaxText = "1";
+            /// <summary>R282ak: the source table's own min/max at the last
+            /// render — the range fit's span and the freehand pen's
+            /// inverse.</summary>
+            public double TableMin, TableMax;
+            public bool TableSpanKnown;
             // R226: the per-channel measurement cursors (A/B time, C/D voltage)
             public double CursorTimeA, CursorTimeB, CursorVoltC, CursorVoltD;
             public bool CursorsPlaced;
@@ -196,6 +210,10 @@ namespace Enf.OcsFFT.App.Views
             ScaleBox.Text = Active.ScaleText;
             OffsetBox.Text = Active.OffsetText;
             InvertToggle.IsChecked = Active.Invert;
+            RangeFitToggle.IsChecked = Active.RangeFit;
+            RangeMinBox.Text = Active.RangeMinText;
+            RangeMaxBox.Text = Active.RangeMaxText;
+            ApplyRangeFitMode();
             PaintSegment(EditChAButton, !_editingB);
             PaintSegment(EditChBButton, _editingB);
             if (_drawMode) ApplyDrawMode();   // the pencil follows the edited channel
@@ -332,6 +350,31 @@ namespace Enf.OcsFFT.App.Views
             Active.LengthText = table.Length.ToString(CultureInfo.InvariantCulture);
             LengthBox.Text = Active.LengthText;
             StashFields();
+            // R282ak (his standing ask — «هر پارامتری که شک داری توی لاگ
+            // بذارش که با حدس و گمان نری»): the editor's own audit line.
+            // This round's bench questions (the ±0.8 V preview, the
+            // 3012 Hz plan) were unanswerable from the log because NONE
+            // of the editor's numbers reached it. Now every build names
+            // its channel, fs, length, source, the table's own min/max
+            // and the active output law — the amplitude story starts on
+            // the line.
+            try
+            {
+                double bmin = double.PositiveInfinity, bmax = double.NegativeInfinity;
+                for (int i = 0; i < table.Length; i++)
+                {
+                    if (table[i] < bmin) bmin = table[i];
+                    if (table[i] > bmax) bmax = table[i];
+                }
+                Log.Info("ARB build ch=" + (_editingB ? "B" : "A")
+                    + " fs=" + fs.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " len=" + table.Length.ToString(CultureInfo.InvariantCulture)
+                    + " src=" + source
+                    + " table " + bmin.ToString("0.###", CultureInfo.InvariantCulture)
+                    + ".." + bmax.ToString("0.###", CultureInfo.InvariantCulture) + " V"
+                    + " · out: " + OutputLawNote(Active));
+            }
+            catch { }   // the audit line must never break a build
             if (TrackToggle.IsChecked == true && !_editingB)
             {
                 _chB.Table = (double[])table.Clone();
@@ -539,6 +582,23 @@ namespace Enf.OcsFFT.App.Views
                 Active.Table = ArbTableOps.NormalizeToPeak(Active.Table, peak);
                 Active.SourceNote = Active.SourceNote + " · normalized";
                 RenderAll();
+                // R282ak: the amplitude ops ride the audit line too (the
+                // ±0.8 V question resolves HERE next bench — the peak box
+                // and the resulting table span, on the record)
+                try
+                {
+                    double nmin = double.PositiveInfinity, nmax = double.NegativeInfinity;
+                    for (int i = 0; i < Active.Table.Length; i++)
+                    {
+                        if (Active.Table[i] < nmin) nmin = Active.Table[i];
+                        if (Active.Table[i] > nmax) nmax = Active.Table[i];
+                    }
+                    Log.Info("ARB normalize ch=" + (_editingB ? "B" : "A")
+                        + " peak=" + peak.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " -> table " + nmin.ToString("0.###", CultureInfo.InvariantCulture)
+                        + ".." + nmax.ToString("0.###", CultureInfo.InvariantCulture) + " V");
+                }
+                catch { }
             }
             catch (Exception ex)
             {
@@ -708,12 +768,32 @@ namespace Enf.OcsFFT.App.Views
 
             // WYSIWYG: the chart shows out = sign*scale*v + dc, so the pen
             // writes the INVERSE: v = (y - dc) / (sign*scale).
-            double scale, offset;
-            if (!TryParseDouble(Active.ScaleText, out scale)) scale = 1;
-            if (!TryParseDouble(Active.OffsetText, out offset)) offset = 0;
-            double sign = Active.Invert ? -1.0 : 1.0;
-            double divisor = sign * scale;
-            double value = divisor != 0 ? (e.Value - offset) / divisor : e.Value;
+            // R282ak: with the RANGE FIT owning the channel the chart shows
+            // out = a·v + b (a = (max-min)/(tmax-tmin) off the cached
+            // source span, b = min - a·tmin; the invert mirrors about the
+            // range's midpoint) — the pen writes THAT inverse.
+            double value;
+            double rmin, rmax;
+            if (Active.RangeFit
+                && TryParseDouble(Active.RangeMinText, out rmin)
+                && TryParseDouble(Active.RangeMaxText, out rmax)
+                && rmax > rmin
+                && Active.TableSpanKnown)
+            {
+                double a = (rmax - rmin) / (Active.TableMax - Active.TableMin);
+                double b = rmin - a * Active.TableMin;
+                double shown = Active.Invert ? (rmin + rmax - e.Value) : e.Value;
+                value = a != 0 ? (shown - b) / a : e.Value;
+            }
+            else
+            {
+                double scale, offset;
+                if (!TryParseDouble(Active.ScaleText, out scale)) scale = 1;
+                if (!TryParseDouble(Active.OffsetText, out offset)) offset = 0;
+                double sign = Active.Invert ? -1.0 : 1.0;
+                double divisor = sign * scale;
+                value = divisor != 0 ? (e.Value - offset) / divisor : e.Value;
+            }
 
             if (e.IsStrokeStart)
             {
@@ -752,7 +832,29 @@ namespace Enf.OcsFFT.App.Views
             Active.ScaleText = ScaleBox.Text;
             Active.OffsetText = OffsetBox.Text;
             Active.Invert = InvertToggle.IsChecked == true;
+            // R282ak: the range-mode stash + the mutual exclusion (ONE
+            // output law at a time — the Keysight amplitude/offset vs
+            // high/low precedent)
+            if (RangeFitToggle != null && RangeMinBox != null && RangeMaxBox != null)
+            {
+                Active.RangeFit = RangeFitToggle.IsChecked == true;
+                Active.RangeMinText = RangeMinBox.Text;
+                Active.RangeMaxText = RangeMaxBox.Text;
+                ApplyRangeFitMode();
+            }
             if (Active.Table != null && Active.Table.Length > 0) RenderAll();
+        }
+
+        /// <summary>R282ak: the output-law switch's own UI truth — while the
+        /// range fit owns the channel the scale/offset boxes stand down
+        /// (greyed, not cleared: their stash survives, one click brings
+        /// them back).</summary>
+        private void ApplyRangeFitMode()
+        {
+            if (ScaleBox == null || OffsetBox == null || RangeFitToggle == null) return;
+            bool fit = RangeFitToggle.IsChecked == true;
+            ScaleBox.IsEnabled = !fit;
+            OffsetBox.IsEnabled = !fit;
         }
 
         /// <summary>The channel's OUTPUT table: out = ±scale·v + dc (the
@@ -760,10 +862,49 @@ namespace Enf.OcsFFT.App.Views
         private double[] Effective(ChannelState ch)
         {
             if (ch.Table == null || ch.Table.Length == 0) return null;
+            // R282ak: the OUTPUT RANGE law — when the fit is on (and its
+            // boxes parse to a real min < max) the channel's output is the
+            // affine fit of the table's own span onto the requested range;
+            // anything unreadable falls back to the scale/offset law and
+            // the readout names it (a silent fallback is a lie).
+            if (ch.RangeFit)
+            {
+                double rmin, rmax;
+                if (TryParseDouble(ch.RangeMinText, out rmin)
+                    && TryParseDouble(ch.RangeMaxText, out rmax)
+                    && rmax > rmin)
+                {
+                    return ArbTableOps.ApplyRange(ch.Table, rmin, rmax, ch.Invert);
+                }
+            }
             double scale, offset;
             if (!TryParseDouble(ch.ScaleText, out scale)) scale = 1;
             if (!TryParseDouble(ch.OffsetText, out offset)) offset = 0;
             return ArbTableOps.ApplyChannel(ch.Table, scale, offset, ch.Invert);
+        }
+
+        /// <summary>R282ak: the channel's ACTIVE output law, as a sentence
+        /// for the readout and the ARB log lines — the fit when it owns the
+        /// channel, the scale/offset otherwise.</summary>
+        private string OutputLawNote(ChannelState ch)
+        {
+            if (ch.RangeFit)
+            {
+                double rmin, rmax;
+                if (TryParseDouble(ch.RangeMinText, out rmin)
+                    && TryParseDouble(ch.RangeMaxText, out rmax)
+                    && rmax > rmin)
+                {
+                    return "range " + rmin.ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                        + ".." + rmax.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " V";
+                }
+                return "range UNREADABLE (min<max required) — the scale law carries the output";
+            }
+            double scale, offset;
+            if (!TryParseDouble(ch.ScaleText, out scale)) scale = 1;
+            if (!TryParseDouble(ch.OffsetText, out offset)) offset = 0;
+            return "x" + scale.ToString("0.###", CultureInfo.InvariantCulture)
+                + " " + offset.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " V";
         }
 
         // ==================================================================
@@ -1052,6 +1193,28 @@ namespace Enf.OcsFFT.App.Views
                 + (plan.Path == "exact" ? "EXACT"
                     : "(" + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture)
                         + " Hz, " + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " ppm)");
+            // R282ak: the PLAN's audit line — every number the pin will
+            // obey, on the record BEFORE the send (the 3012 Hz mystery of
+            // this bench would have been one grep)
+            Log.Info("ARB compute ch=" + (_editingB ? "B" : "A")
+                + " f*=" + target.ToString("0.###", CultureInfo.InvariantCulture)
+                + " S=" + fr.CutLength.ToString(CultureInfo.InvariantCulture)
+                + " K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                + " PSC=" + plan.Psc.ToString(CultureInfo.InvariantCulture)
+                + " ARR=" + plan.Arr.ToString(CultureInfo.InvariantCulture)
+                + " fs=" + plan.Fs.ToString("0.########", CultureInfo.InvariantCulture)
+                + " f=" + plan.Fout.ToString("0.########", CultureInfo.InvariantCulture)
+                + (plan.Path == "exact" ? " EXACT"
+                    : " d=" + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture)
+                        + "Hz " + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + "ppm")
+                + " Vref=" + vref.ToString("0.###", CultureInfo.InvariantCulture)
+                + " bits=" + dacBits.ToString(CultureInfo.InvariantCulture)
+                + " codes=" + codeMin.ToString(CultureInfo.InvariantCulture)
+                + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
+                + " dc=" + dcOffset.ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                + " clipped=" + clipped.ToString(CultureInfo.InvariantCulture)
+                + " · out: " + OutputLawNote(Active)
+                + " · " + Active.PinVoltsNote);
             RenderAll();
         }
 
@@ -1122,6 +1285,20 @@ namespace Enf.OcsFFT.App.Views
         {
             double lo = codeMin / 4095.0 * vref;
             double hi = codeMax / 4095.0 * vref;
+            // R282ak (his 2.77 V question): the pin rides the DAC's OUTPUT
+            // BUFFER, whose linear span is ~0.2 V short of each rail
+            // (AN4566 typ) — his own bench proves it: the boot default
+            // sine (codes 298..3798 = 0.24..3.06 V) reads its full 2.77 Vpp
+            // while the FULL-SCALE square (0..4095) reads ~2.9 Vpp, not
+            // 3.3 — the buffer clips the tips. A plan whose pin span
+            // leaves the buffered window says so HERE, next to its own
+            // numbers (the encode law itself never changes).
+            double railLo = 0.2, railHi = vref - 0.2;
+            string rail = (lo < railLo || hi > railHi)
+                ? " [!] beyond the output buffer's ~" + railLo.ToString("0.0", CultureInfo.InvariantCulture)
+                    + ".." + railHi.ToString("0.0", CultureInfo.InvariantCulture)
+                    + " V linear span (~0.2 V/rail typ, AN4566) — the tips clip"
+                : "";
             return "pin " + lo.ToString("0.000", CultureInfo.InvariantCulture)
                 + ".." + hi.ToString("0.000", CultureInfo.InvariantCulture) + " V ("
                 + (hi - lo).ToString("0.000", CultureInfo.InvariantCulture) + " Vpp · mid "
@@ -1129,7 +1306,7 @@ namespace Enf.OcsFFT.App.Views
                 + " V · " + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0",
                     CultureInfo.InvariantCulture)
                 + "% of the " + vref.ToString("0.###", CultureInfo.InvariantCulture)
-                + " V ceiling)";
+                + " V ceiling)" + rail;
         }
 
         /// <summary>R282p (his two scale orders): the PIN's own encode —
@@ -1265,6 +1442,23 @@ namespace Enf.OcsFFT.App.Views
                 + (plan.Path == "exact" ? "EXACT"
                     : "(" + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture)
                         + " Hz, " + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " ppm)");
+            // R282ak: the SEND's audit line (the pin's whole program)
+            Log.Info("ARB send ch=" + label
+                + " N=" + codes.Length.ToString(CultureInfo.InvariantCulture)
+                + " PSC=" + plan.Psc.ToString(CultureInfo.InvariantCulture)
+                + " ARR=" + plan.Arr.ToString(CultureInfo.InvariantCulture)
+                + " fs=" + plan.Fs.ToString("0.########", CultureInfo.InvariantCulture)
+                + " f=" + plan.Fout.ToString("0.########", CultureInfo.InvariantCulture)
+                + (plan.Path == "exact" ? " EXACT"
+                    : " " + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + "ppm")
+                + " Vref=" + vref.ToString("0.###", CultureInfo.InvariantCulture)
+                + " bits=" + dacBits.ToString(CultureInfo.InvariantCulture)
+                + " codes=" + codeMin.ToString(CultureInfo.InvariantCulture)
+                + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
+                + " dc=" + dcOffset.ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                + " clipped=" + clipped.ToString(CultureInfo.InvariantCulture)
+                + " · out: " + OutputLawNote(ch)
+                + " · " + pinVolts);
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 string verdict;
@@ -1312,6 +1506,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    Log.Info("ARB dac ch=" + label + " " + verdict);
                     BoardOutText.Text = verdict;
                     if (verdict.IndexOf("RUNNING", StringComparison.Ordinal) >= 0)
                     {
@@ -1358,6 +1553,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    Log.Info("ARB dac ch=" + label + " " + verdict);
                     BoardOutText.Text = verdict;
                 }));
             });
@@ -1718,6 +1914,20 @@ namespace Enf.OcsFFT.App.Views
                 if (v > max) { max = v; maxAt = i; }
                 sumSquares += v * v;
             }
+            // R282ak: the SOURCE table's own span, cached for the range
+            // fit's pen inverse (the fit maps THIS span onto the range)
+            if (ch.Table != null && ch.Table.Length > 0)
+            {
+                double tmin = double.PositiveInfinity, tmax = double.NegativeInfinity;
+                for (int i = 0; i < ch.Table.Length; i++)
+                {
+                    if (ch.Table[i] < tmin) tmin = ch.Table[i];
+                    if (ch.Table[i] > tmax) tmax = ch.Table[i];
+                }
+                ch.TableMin = tmin;
+                ch.TableMax = tmax;
+                ch.TableSpanKnown = tmax > tmin;
+            }
             // R226: ONE deterministic annotation pipeline — clear, then add
             // exactly what is on (this also ends the old additive leak, where
             // repeated renders stacked duplicate peak markers while peaks stayed on)
@@ -1770,6 +1980,7 @@ namespace Enf.OcsFFT.App.Views
                     ? ""
                     : " · " + ch.PinVoltsNote)
                 + " · " + EngineeringFormat.Format(max - min, "Vpp")
+                + " · out: " + OutputLawNote(ch)
                 + " · peak " + EngineeringFormat.Format(peak, "V")
                 + " · RMS " + EngineeringFormat.Format(rms, "V")
                 + " · " + ArbTableOps.DbmInto(peak, 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"

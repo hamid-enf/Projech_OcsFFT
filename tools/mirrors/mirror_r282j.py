@@ -126,8 +126,11 @@ def law_a_cadence():
           all(a * 8 <= LOH_BYTES for a in arrays_small))
     # A6: the pin — both call sites key on the effective block
     code = src("OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs")
-    check("A6 both cadence call sites ride EffectiveLiveBlock()",
-          code.count("LiveIntervalMs(EffectiveLiveBlock())") == 2
+    # R282ak evolution: the THIRD call site is the live session's audit
+    # line (the Log.Info naming the block + cadence on the record) — it
+    # keys on the effective block too; the law holds at all three.
+    check("A6 all three cadence call sites ride EffectiveLiveBlock()",
+          code.count("LiveIntervalMs(EffectiveLiveBlock())") == 3
           and "private int EffectiveLiveBlock()" in code)
 
 

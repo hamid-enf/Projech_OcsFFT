@@ -7685,9 +7685,12 @@ def check_r282j_open_list_round():
     # (1) the cadence law
     if "private int EffectiveLiveBlock()" not in fft:
         problems.append("the live cadence's effective-block helper is gone")
-    if fft.count("LiveIntervalMs(EffectiveLiveBlock())") != 2:
-        problems.append("the live cadence must key on the EFFECTIVE block at BOTH call sites "
-                        "(the timer's birth and the per-tick re-arm) - found %d" % fft.count("LiveIntervalMs(EffectiveLiveBlock())"))
+    # R282ak evolution: the THIRD call site is the live session's audit
+    # line (the Log.Info that names the block + cadence on the record) —
+    # it keys on the effective block too, the law holds at all three
+    if fft.count("LiveIntervalMs(EffectiveLiveBlock())") != 3:
+        problems.append("the live cadence must key on the EFFECTIVE block at ALL THREE call sites "
+                        "(the timer's birth, the per-tick re-arm, the R282ak audit line) - found %d" % fft.count("LiveIntervalMs(EffectiveLiveBlock())"))
     if "LiveIntervalMs(SelectedBlock())" in fft:
         problems.append("a live cadence call site still keys on the combo's block (the mask's N is the analyzed block)")
 
@@ -9559,6 +9562,146 @@ def check_r282aj_round():
         if token not in scope:
             problems.append("the crash fence lost a pin (missing %r)" % token)
 
+    # R282ak additions ride the same scope/chart reads above.
+
+
+def check_r282ak_round():
+    """R282ak — THE DEBT-DEEPENED BUDGET + THE OUTPUT RANGE + THE ARB AUDIT
+    LINES. His 714-line bench (951 s wall, clean exit — the R282aj fence
+    held through the WHOLE ladder 500us..10s/div and back, zero native
+    deaths) convicted the FFT-window load: fft=1 for 198 s held the drain
+    at pull mean 229k against the 250k arrival and the lag climbed
+    0.3 -> 18.3 s (his \u00ab5 ta 30 sanie ta vorudi jadid ro tashkhis
+    bede\u00bb); the second the tap closed the pull jumped 340-390k and the
+    lag drained at ~0.5 s/s. THE ARITHMETIC (exact to the sample): at his
+    7 ticks/s the R282af elapsed law grants 3x48ms = 36,000 samples per
+    tick but the R251c slice law pays only floor(36000/4096)x4096 =
+    32,768 — 7x32,768 = 229,376/s. R251p already deepened the TIME BOX
+    0.5 -> 0.8 in debt but the BUDGET never deepened with it: the deeper
+    box had nothing more to pull. THE LAWS: (1) ONE condition (the frozen
+    pre-pull backlog read), TWO deepenings — the same debt that deepens
+    the box also doubles the catch-up (DebtCatchUpTicks = 2x
+    CatchUpTicks; the healthy path is bit-identical, MaxPointsPerTick
+    and the box still guard the single tick); (2) census cap= — the
+    slice-quantized budget the ticks granted, the wall pull= runs into;
+    (3) THE OUTPUT RANGE (his \u00abamine va maximum bayad daste man
+    bashe\u00bb order) — the Keysight high/low mode: the table's own min/max
+    land EXACTLY on the requested range (an affine map, no clamp; OFF =
+    auto, the scale/offset law); the pin note now also names the output
+    buffer's ~0.2 V/rail linear span (his 2.77 V default-sine question:
+    codes 298..3798 = 2.82 Vpp by design, the full-scale square reads
+    ~2.9 Vpp not 3.3 — the buffer clips the tips); (4) THE ARB AUDIT
+    LINES — build/normalize/compute/send/verdict/stop + the FFT live
+    session land in the log (this round's \u00b10.8 V preview and 3012 Hz
+    plan questions were unanswerable because NONE of the editor's
+    numbers reached the log — his standing \u00abhar parametri ke shak dari
+    tou log bzash\u00bb order)."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ak read failed: " + str(ex)]
+    try:
+        drain = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                       "StreamDrain.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ak drain read failed: " + str(ex)]
+    try:
+        ops = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                     "ArbTableOps.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ak ops read failed: " + str(ex)]
+    try:
+        editor = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                        "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ak editor read failed: " + str(ex)]
+    try:
+        xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ak xaml read failed: " + str(ex)]
+    try:
+        fftw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ak fft read failed: " + str(ex)]
+
+    # (1) the debt-deepened budget — StreamDrain's own law
+    for token in ("public const double DebtCatchUpTicks = 2.0 * CatchUpTicks;",
+                  "public static int DebtPointsPerTick(double sampleRateHz, double tickIntervalMs)",
+                  "double perTick = sampleRateHz * (tickIntervalMs / 1000.0) * DebtCatchUpTicks;"):
+        if token not in drain:
+            problems.append("the debt budget lost a pin (missing %r)" % token)
+    if drain.count("public static int DebtPointsPerTick(") != 1:
+        problems.append("DebtPointsPerTick must exist exactly once (a duplicated patch is a compile error)")
+    # the wiring: ONE frozen condition, TWO deepenings, the healthy path bit-identical
+    for token in ("long backlogNow = LiveBacklog();",
+                  "_lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, _pointsPerTick);",
+                  "? (_lastTimeBoxFraction > StreamDrain.BaseTimeBoxFraction",
+                  "? StreamDrain.DebtPointsPerTick(_activeSampleRate, elapsedMs)",
+                  ": StreamDrain.PointsPerTick(_activeSampleRate, elapsedMs))"):
+        if token not in scope:
+            problems.append("the debt wiring lost a pin (missing %r)" % token)
+    if "StreamDrain.TimeBoxFraction(LiveBacklog(), _pointsPerTick)" in scope:
+        problems.append("the box read must be the HOISTED frozen one (one condition feeds both deepenings — no second live read)")
+    # (2) the census cap=
+    for token in ("private long _drainCapSum;",
+                  "_drainCapSum += (long)(_drainTickBudget / StreamDrain.SlicePointsPerPull)",
+                  '+ " cap=" + ((int)((_drainCapSum / seconds) / 1000)).ToString('):
+        if token not in scope:
+            problems.append("the cap= census lost a pin (missing %r)" % token)
+    if scope.count("_drainCapSum = 0;") != 2:
+        problems.append("the cap= accumulator must reset at the run start AND the census second (found %d)"
+                        % scope.count("_drainCapSum = 0;"))
+
+    # (3) the output range law
+    for token in ("public static double[] ApplyRange(double[] table, double min, double max, bool invert)",
+                  "double a = (max - min) / (tmax - tmin);",
+                  "result[i] = invert ? (min + max - fit) : fit;"):
+        if token not in ops:
+            problems.append("ApplyRange lost a pin (missing %r)" % token)
+    for token in ("public bool RangeFit;",
+                  "return ArbTableOps.ApplyRange(ch.Table, rmin, rmax, ch.Invert);",
+                  "private void ApplyRangeFitMode()",
+                  "ScaleBox.IsEnabled = !fit;",
+                  'double shown = Active.Invert ? (rmin + rmax - e.Value) : e.Value;',
+                  '+ " · out: " + OutputLawNote(ch)',
+                  "private string OutputLawNote(ChannelState ch)"):
+        if token not in editor:
+            problems.append("the range mode lost a pin (missing %r)" % token)
+    for token in ('x:Name="RangeFitToggle"', 'x:Name="RangeMinBox"', 'x:Name="RangeMaxBox"'):
+        if token not in xaml:
+            problems.append("the range XAML lost a pin (missing %r)" % token)
+    # the mutual exclusion must grey the scale law, never clear it —
+    # scoped to the switch's OWN method (a .Text rewrite there would eat
+    # the stash; .Text resets elsewhere in the editor are other ops')
+    fitm = ""
+    if "private void ApplyRangeFitMode()" in editor:
+        fitm = editor.split("private void ApplyRangeFitMode()")[1].split("\n        private ")[0]
+    if ".Text = " in fitm:
+        problems.append("the range switch must STAND DOWN the scale boxes (IsEnabled), never rewrite their text")
+    # the buffered-rail truth rides the pin note
+    for token in ("double railLo = 0.2, railHi = vref - 0.2;",
+                  "beyond the output buffer" + chr(39) + "s ~"):
+        if token not in editor:
+            problems.append("the buffered-rail note lost a pin (missing %r)" % token)
+
+    # (4) the audit lines
+    for token in ('Log.Info("ARB build ch=" + (_editingB ? "B" : "A")',
+                  'Log.Info("ARB normalize ch=" + (_editingB ? "B" : "A")',
+                  'Log.Info("ARB compute ch=" + (_editingB ? "B" : "A")',
+                  'Log.Info("ARB send ch=" + label',
+                  'Log.Info("FFT live start CH"',
+                  'Log.Info("FFT live stop frames="'):
+        if token not in editor and token not in fftw:
+            problems.append("an audit line lost a pin (missing %r)" % token)
+    if editor.count('Log.Info("ARB dac ch=" + label + " " + verdict);') != 2:
+        problems.append("BOTH verdict marshals (the send's and the stop's) must log (found %d)"
+                        % editor.count('Log.Info("ARB dac ch=" + label + " " + verdict);'))
+    return problems
+
     # (5) the census — mir= beside vis=
     for token in ('+ " mir=" + RollingRetentionFillPercent().ToString(CultureInfo.InvariantCulture) + "%"',
                   '+ " vis=" + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"'):
@@ -10571,7 +10714,11 @@ def check_r251p_fairshare():
         problems.append("the fair share: TimeBoxFraction must NEVER throw mid-stream (degenerate inputs keep the base box)")
 
     win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-        ["StreamDrain.TimeBoxFraction(LiveBacklog(), _pointsPerTick)",
+        # R282ak evolution: the box read HOISTED above the budget — the same
+        # frozen pre-pull condition now deepens BOTH the box and the
+        # catch-up (one condition, one home)
+        ["long backlogNow = LiveBacklog();",
+         "_lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, _pointsPerTick);",
          "PASS 1 — the fair share",
          "PASS 2 — the continuation",
          "_drainRoundHadData",
@@ -14131,6 +14278,7 @@ CHECKS.extend([
     ("R282ah the time-driven window (the chopped live roll died — the window advances with the wall clock between the pulls, per render frame) + the pin-truth readout (the pin's own volts from the codes, the Vref ceiling named — his 3.3->2.0V / 2.1->3.1V bench explained BY the number) + the DAC verdict's ZOH/fs numbers (the >21kHz hunt's instruments)", check_r282ah_round),
     ("R282ai the pull-owned rewrite (his R282ah bench convicted the delivery: the per-frame full rewrite starved the data tick to 0.6/s — 74.9-95.4% staged undrained, lag 152.3s, 199.3s frozen; the window motion stays per frame, the series rewrite is the pull's, the span covers the whole reachable slide, the pin guard kills the no-op render storm) + the render-budget census (pin=/rwr=)", check_r282ai_round),
     ("R282aj the window-scaled retention + label-stability floor + crash-fence round (his R282ai bench healed the drain — pull 245-323kS/s vs 250k, lag 0.1s, pin=rnd, his \u00ab\u0633\u0631\u06cc\u0639 \u0648\u0627\u06a9\u0646\u0634\u00bb — then the process died natively at a timebase change past 50ms/div: zero managed trace; his orders — the retention must follow the window past 1s/div and the X-axis \u00ab\u0632\u0644\u0632\u0644\u0647\u00bb labels must be readable: the ladder grows 2/5/10 s rungs, RollingMirrorTarget/RollingRenderFifoTarget size the truth ring + render FIFO for the span (grow-in-place, R104c-armored retarget), the pin floor quantizes cadence pins to a division once W/10 outlasts three pulls, every rung change lands in the log, census mir=)", check_r282aj_round),
+    ("R282ak the debt-deepened budget + output-range + ARB-audit round (his 714-line bench: clean exit through the WHOLE ladder — the crash is dead — but fft=1 held the drain at pull 229k vs the 250k arrival for 198 s, lag 0.3->18.3 s, his \u00ab5-30 s tashkhis\u00bb; the arithmetic is exact: 7 ticks/s x floor(36000/4096)x4096 = 229,376/s — the box deepened in debt but the budget never did; ONE frozen condition now deepens BOTH, census cap= names the wall; his \u00abamine/maximum daste man\u00bb order gets the Keysight high/low range mode (affine, auto when off) and the pin note names the buffer's ~0.2 V/rail span (the 2.77 V default = 2.82 Vpp by design); the editor's build/normalize/compute/send/verdict/stop + the FFT live session land in the log)", check_r282ak_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

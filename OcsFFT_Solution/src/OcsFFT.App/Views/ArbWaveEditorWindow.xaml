@@ -210,6 +210,27 @@
                         <CheckBox x:Name="InvertToggle" Margin="0,6,0,0" Content="Invert (the wave flips, the offset survives)"
                                   Checked="OnChannelParameterChanged" Unchecked="OnChannelParameterChanged"
                                   ToolTip="out = -scale·v + dc — a real AFG's invert: the wave flips, the DC operating point stays." />
+                        <!-- R282ak (his «مینیموم و ماکسیمومش باید دست من باشه»
+                             order): the OUTPUT RANGE mode — the Keysight
+                             high/low precedent. ON: the table's own min/max
+                             land EXACTLY on the boxes below (the ×scale/+offset
+                             law stands down while it owns the channel); OFF
+                             (default): auto — the scale/offset law. -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <CheckBox x:Name="RangeFitToggle" VerticalAlignment="Center"
+                                      Content="Fit output range: min" Checked="OnChannelParameterChanged" Unchecked="OnChannelParameterChanged"
+                                      ToolTip="ON = the table's own minimum lands EXACTLY on the min box and its maximum on the max box (out = min + (v-tmin)·(max-min)/(tmax-tmin) — an affine map, no clamp; a range beyond the pin's 0..Vref still clips counted). The ×scale/+offset boxes stand down while this owns the channel. OFF (default) = the scale/offset law — auto." />
+                            <TextBox x:Name="RangeMinBox" MinWidth="52" Margin="4,0,0,0" Text="-1"
+                                     TextChanged="OnChannelParameterChanged"
+                                     ToolTip="The output range's low edge (V) — the table's own minimum lands exactly here when the fit is on." />
+                            <TextBlock Text="V .. max" VerticalAlignment="Center" Margin="4,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="RangeMaxBox" MinWidth="52" Text="1"
+                                     TextChanged="OnChannelParameterChanged"
+                                     ToolTip="The output range's high edge (V) — the table's own maximum lands exactly here when the fit is on." />
+                            <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                        </WrapPanel>
                     </StackPanel>
                 </GroupBox>
 

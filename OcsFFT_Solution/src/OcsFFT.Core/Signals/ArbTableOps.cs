@@ -124,6 +124,49 @@ namespace Enf.OcsFFT.Core.Signals
             return result;
         }
 
+        /// <summary>R282ak (his «دامنه دست خودم» order — «ماکسیمومش یک و
+        /// نیم ولت باشه ... بتونم تعیین کنم مینیموم و ماکسیمومش»): the
+        /// OUTPUT RANGE law — the channel's second output mode (the
+        /// Keysight high/low precedent: amplitude+offset OR high+low,
+        /// never both at once). out = min + (v - tmin)·(max - min)/(tmax -
+        /// tmin): the table's OWN minimum lands EXACTLY on the requested
+        /// min and its maximum on the requested max — an affine map, no
+        /// clamp, no bend (a range beyond the pin's 0..Vref still rides
+        /// the DC fit and clips COUNTED, the encode law unchanged). The
+        /// invert flips the wave about the range's own midpoint
+        /// (out' = min + max - out: the range survives, the wave turns
+        /// over). OFF (the default) the scale/offset law above is the
+        /// channel's law — auto, exactly his «اگه تعیین نکرده بودم
+        /// اتوماتیک خودش».</summary>
+        public static double[] ApplyRange(double[] table, double min, double max, bool invert)
+        {
+            RequireTable(table);
+            if (double.IsNaN(min) || double.IsInfinity(min)
+                || double.IsNaN(max) || double.IsInfinity(max))
+                throw new ArgumentOutOfRangeException("min/max",
+                    "The output range must be finite numbers.");
+            if (max <= min)
+                throw new ArgumentOutOfRangeException("max",
+                    "The output range's max must be greater than its min.");
+            double tmin = double.MaxValue, tmax = double.MinValue;
+            for (int i = 0; i < table.Length; i++)
+            {
+                if (table[i] < tmin) tmin = table[i];
+                if (table[i] > tmax) tmax = table[i];
+            }
+            if (!(tmax > tmin))
+                return (double[])table.Clone();   // a constant table has no span — the range law is the identity
+            double a = (max - min) / (tmax - tmin);
+            double b = min - a * tmin;
+            var result = new double[table.Length];
+            for (int i = 0; i < table.Length; i++)
+            {
+                double fit = a * table[i] + b;
+                result[i] = invert ? (min + max - fit) : fit;
+            }
+            return result;
+        }
+
         /// <summary>The honest LOOP SUM of two tables that play
         /// independently on one clock: the true sum's period is
         /// LCM(lenA, lenB) samples (two looping tables of different
