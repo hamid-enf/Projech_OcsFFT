@@ -54,7 +54,6 @@ namespace Enf.OcsFFT.Core
         public bool ShowTimestamp;
         public string Encoding = "utf-8";
         public int HexBytesPerLine = 16;
-        public bool TimestampLocal = true;
     }
 
     public sealed class TerminalRenderer

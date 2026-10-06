@@ -1065,8 +1065,14 @@ namespace Enf.OcsFFT.App.Views
         private void OnHardwarePlan(object sender, RoutedEventArgs e)
         {
             if (NoTable()) return;
-            double[] table = Active.Table;
-            if (table.Length < 16)
+            // R282al (his 1638-line bench caught it): the plan encodes the
+            // channel's OUTPUT table, the range fit included, exactly like
+            // the send — the compute line read codes 807..3289 / 2.000 Vpp
+            // over an active "range -1.5..+1.5 V" law while the pin played
+            // 186..3910 / 3.001 Vpp. The preview's own promise (Compute
+            // shows EXACTLY what the DAC encodes) now holds on both paths.
+            double[] table = Effective(Active);
+            if (table == null || table.Length < 16)
             {
                 HintText.Text = "H7 program: the table needs at least 16 samples.";
                 return;

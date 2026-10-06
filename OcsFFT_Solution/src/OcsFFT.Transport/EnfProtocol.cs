@@ -165,9 +165,6 @@ namespace Enf.OcsFFT.Transport
         /// reports died in the dark (the R278 audit's silent-drop).</summary>
         public const byte EvOverflow = 0x01;
 
-        /// <summary>The stream-plane sync "ENFS" (45 4E 46 53).</summary>
-        public static readonly byte[] StreamSync = { 0x45, 0x4E, 0x46, 0x53 };
-
         /// <summary>CRC-16/MODBUS (poly 0x8005 reflected, init 0xFFFF, no
         /// final xor). Check value: crc16("123456789") == 0x4B37.</summary>
         public static ushort Crc16(byte[] data, int offset, int count)

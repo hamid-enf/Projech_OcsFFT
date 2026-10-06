@@ -31,7 +31,6 @@ namespace Enf.OcsFFT.Core.Audio
     {
         private const int BufferCount = 4;
         private const int FramesPerBuffer = 480;        // 10 ms at 48 kS/s
-        private const int WaveMapper = -1;
         private const int CallbackFunction = 0x30000;
         private const int WomanDone = 0x3BD;            // WOM_DONE
         private const uint WhdrDone = 0x1;
