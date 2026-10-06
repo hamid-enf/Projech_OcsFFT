@@ -291,12 +291,16 @@ def main():
           and "else if (sample <= mid - band)" in rm
           and "_maxReversal" not in rm and "_aboveBand" not in rm
           and "_aboveMid" not in rm)
-    check("B2: the lockstep ledger clamps only a REAL stall (a starving "
-          "sibling's empty ring) — never a standing one-slice offset (his "
-          "+16 ms bench, cured by turning the sibling off)",
-          "LockstepSiblingStarving(fairCh)" in scope
-          and "LockstepSiblingStarving(roundCh)" in scope
-          and "private bool LockstepSiblingStarving(int ch)" in scope)
+    check("B2: the lockstep ledger's clamp evolved into the HEALING law "
+          "(R282af: the yield fires at ANY standing skew while a behind "
+          "sibling has a slice staged — his 60s bench held lock=4-8k for "
+          "20+s because the starving-only clamp never fired under deep "
+          "staging; a thin or empty sibling still releases the ahead "
+          "channel — this round's own stall protection, kept whole)",
+          "LockstepSiblingCanCatchUp(fairCh)" in scope
+          and "LockstepSiblingCanCatchUp(roundCh)" in scope
+          and "private bool LockstepSiblingCanCatchUp(int ch)" in scope
+          and "LockstepSiblingStarving" not in scope)
     scope_raw = CS_RAW[os.path.join(SRC, "OcsFFT.App", "Views",
                                      "OscilloscopeWindow.xaml.cs")]
     check("B3: Auto-set is the RESCUE law (R282y evolved the R282w "

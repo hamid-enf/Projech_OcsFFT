@@ -293,12 +293,13 @@ def main():
     #      ONE SLICE in both passes. R282's exact law (zero tolerance)
     #      starved the siblings — CH2's frequency readout died the moment
     #      a stage ran thin. The bench outranks the theory.
-    check("S3a the ONE-SLICE ledger tolerance rides BOTH passes (the exact law starved CH2 — reverted; R282w evolved the gate to STALL-ONLY: the clamp fires only when a sibling is really starving)",
-          win.count("- LockstepMinPulled()\n                            > _drainRoundSliceLen\n                        && LockstepSiblingStarving(fairCh)) continue;") == 1
-          and win.count("- LockstepMinPulled()\n                                > _drainRoundSliceLen\n                            && LockstepSiblingStarving(roundCh)) continue;") == 1,
+    check("S3a the healing ledger rides BOTH passes (R282af: zero tolerance GUARDED — the clamp fires at ANY standing skew while a behind sibling has a slice to catch up with; R282's bare zero tolerance starved CH2, R282w's stall-only clamp never fired under deep staging — lock=4-8k stood 20+s on his bench)",
+          win.count("- LockstepMinPulled() > 0\n                        && LockstepSiblingCanCatchUp(fairCh)) continue;") == 1
+          and win.count("- LockstepMinPulled() > 0\n                            && LockstepSiblingCanCatchUp(roundCh)) continue;") == 1,
           "both ledger gates")
-    check("S3b the exact-law gate is gone (no zero-tolerance ledger survives)",
-          "> 0) continue;" not in win)
+    check("S3b the UNGUARDED exact-law gate stays gone (zero tolerance survives ONLY behind the can-catch-up guard — R282's bare law starved CH2)",
+          "> 0) continue;" not in win
+          and "private bool LockstepSiblingCanCatchUp(int ch)" in win)
     check("S3c waiting-in-lockstep is NOT stuck (the census stays honest)",
           "waiting-in-lockstep" in win or "WAITING, not stuck" in win)
 

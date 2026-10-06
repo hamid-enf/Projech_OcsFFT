@@ -6790,9 +6790,9 @@ def check_r282_transfer_family():
          "still closing the board",
          "_cursorUserPlaced",
          "double limit = userPlaced ? span : 0.9 * basis;",
-         # R282w: the stall-only ledger — the clamp follows a starving-sibling check
-         "> _drainRoundSliceLen",
-         "&& LockstepSiblingStarving(roundCh)) continue;",
+         # R282af: the healing ledger — the clamp follows a can-catch-up check
+         "- LockstepMinPulled() > 0",
+         "&& LockstepSiblingCanCatchUp(roundCh)) continue;",
          "? (ushort)1 : SelectedTransferK();",
          "_censusDgramBase",
          "FormatRate((rxBytes - _censusByteBase) / seconds)"],
@@ -8971,6 +8971,72 @@ def check_r282ae_round():
     return problems
 
 
+def check_r282af_round():
+    """R282af — THE HEALING-LEDGER + ELAPSED-DRAIN ROUND. His 60 s bench
+    census: lag=0.4s->26.8s (buf->6.7M) with g95=100..650ms tick gaps and
+    box=0.8 chronic (the code's own "over capacity" verdict); lock=4-8kS
+    standing for 20+s with xdrift=16..32ms mirroring it (the visible
+    X-shift). ROOT 1 (the standing skew): R282w's stall-only clamp fires
+    only while a sibling is STARVING — under deep staging nobody ever is,
+    so the ahead channel never yields and the skew stands forever. ROOT 2
+    (the unbounded lag): the drain budget and the time box derive from the
+    NOMINAL 16ms interval, so a starved (coalesced, Background-priority)
+    tick can only ever repay ONE nominal interval's deficit — the backlog
+    grows at the arrival rate with no path back. THE LAWS: (1) the healing
+    ledger — zero tolerance GUARDED: the ahead channel yields at ANY
+    standing skew while a behind sibling has a slice staged (can-catch-up;
+    a thin or empty sibling releases it — R282b's stall and R282w's freeze
+    both preserved), and the behind channel's final pull is DEFICIT-SIZED
+    so the skew lands at 0 and stays there; (2) the elapsed law — the
+    budget and the box ride the ACTUAL elapsed since the last tick,
+    clamped to [1, 3] intervals (a starved tick repays its own deficit;
+    the R251g anti-oscillator law survives); (3) the census grows dms=
+    (the drain phase's own avg/max ms — the split between the drain's
+    cost and the render's) and etk= (the max elapsed the law rode)."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282af read failed: " + str(ex)]
+    # the healing ledger, both passes + the guard + the target
+    for token in ("&& LockstepSiblingCanCatchUp(fairCh)) continue;",
+                  "&& LockstepSiblingCanCatchUp(roundCh)) continue;",
+                  "private bool LockstepSiblingCanCatchUp(int ch)",
+                  "private long LockstepMaxPulled()",
+                  "_chanPulledTotal[fairCh] - LockstepMinPulled() > 0",
+                  "_chanPulledTotal[roundCh] - LockstepMinPulled() > 0"):
+        if token not in scope:
+            problems.append("the healing ledger lost a pin (missing %r)" % token)
+    if "LockstepSiblingStarving" in scope:
+        problems.append("the starving-only law must be gone entirely (it never fired under deep staging — his lock=4-8kS stood 20+s)")
+    # the deficit-sized catch-up
+    for token in ("long behindBy = LockstepMaxPulled() - _chanPulledTotal[roundCh];",
+                  "if (behindBy > 0 && behindBy < wantLen) wantLen = (int)behindBy;",
+                  "wantLen, out roundHole);"):
+        if token not in scope:
+            problems.append("the deficit-sized catch-up is gone (missing %r)" % token)
+    # the elapsed law
+    for token in ("double elapsedMs = _lastTickStart == 0 ? TickIntervalMs",
+                  "if (elapsedMs < TickIntervalMs) elapsedMs = TickIntervalMs;",
+                  "if (elapsedMs > 3.0 * TickIntervalMs) elapsedMs = 3.0 * TickIntervalMs;",
+                  "StreamDrain.PointsPerTick(_activeSampleRate, elapsedMs)",
+                  "_drainRoundBudget[ch] = _drainTickBudget;",
+                  "double boxMs = _lastTimeBoxFraction * _tickElapsedMs;",
+                  "_lastTickStart = 0;"):
+        if token not in scope:
+            problems.append("the elapsed law lost a pin (missing %r)" % token)
+    if "double boxMs = _lastTimeBoxFraction * TickIntervalMs;" in scope:
+        problems.append("the nominal-interval box is back (a starved tick could never repay its own deficit)")
+    # the census
+    for token in ('"ms dms="', '" etk="', "_drainMsSum += drainPhaseMs;"):
+        if token not in scope:
+            problems.append("the R282af census numbers are gone (missing %r)" % token)
+    if scope.count("_tickElapsedMaxMs = 0;") != 2:
+        problems.append("the etk= reset must live at BOTH the run start and the census second")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -9674,7 +9740,7 @@ def check_r251g_audit():
           "TakeOverviewEnvelopeMaxMs()", "TickIntervalMs",
           # R251p: the box is now DEMAND-AWARE (0.5 healthy / 0.8 debt —
           # StreamDrain.TimeBoxFraction); the anti-oscillator cap persists
-          "_lastTimeBoxFraction * TickIntervalMs", "_secTickMax", "gen1=",
+          "_lastTimeBoxFraction * _tickElapsedMs", "_secTickMax", "gen1=",
           "UpdateStatusInner", "GC.CollectionCount(1)"],
          "OscilloscopeWindow must carry the phase profiler + the time box")
     pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
@@ -13605,6 +13671,7 @@ CHECKS.extend([
     ("R282ab the mirror-walk round (the alternating X-lag root: the deep-ring tail warped the pre-hole region forward on every drop — the live series now comes straight out of the truth-ring mirror)", check_r282ab_round),
     ("R282ac the honest-hole round (the sewn staging feed + the R280 mirror wipe both died: the segment ledgers carry each chunk's true wire index, a hole opens a new epoch and the pre-hole history stays, RenderStreamWindow folds every epoch into one bucket grid with the honest NaN pair)", check_r282ac_round),
     ("R282ae the honest-detach round (the rolling history-detach state gets its own badge, the follow offset is capped to the retained span, a push-matched X view never re-adopts — the silent 16ms-per-Y-pan accumulator dies — and the sinc + hole-partial paths ride capacity-reused buffers)", check_r282ae_round),
+    ("R282af the healing-ledger + elapsed-drain round (the lockstep skew heals to 0 at any standing offset while the behind sibling can drain, the deficit-sized pull lands it even, and the drain budget/box ride the actual inter-tick elapsed — a starved tick repays its own deficit; dms=/etk= join the census)", check_r282af_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
