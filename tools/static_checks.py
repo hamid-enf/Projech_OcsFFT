@@ -14182,6 +14182,104 @@ def check_r281_round():
     return problems
 
 
+
+def check_r282al_round():
+    """R282al -- THE CLEANUP ROUND (his order: no new product surface).
+    The WHOLE-REPO dead-code census + the compute-line honesty fix his
+    1638-line bench caught. THE CENSUS (every method/field declaration
+    under the solution, each name counted across the whole repo --
+    cs/xaml/py/md/c/h/csproj): 3655 method declarations with ZERO
+    repo-wide singles; 3353 field declarations with 19 singles -- 12 of
+    them the interop structs' own members (WaveHdr / WaveOutCaps /
+    MEMORYSTATUSEX) which are ALIVE BY LAYOUT: removing one shrinks the
+    marshalled struct and corrupts the native call -- the exact
+    false-positive his order warned about; 3 kept as named public API
+    surface (the catalog's DigitalOutputMask symmetry with the LIVE
+    DigitalInputMask, the CISPR-16 Band A 45/500 ms pair beside the
+    live BandBcd defaults); 3 REMOVED: WaveMapper (dead since Phase
+    0/1 -- deviceId is a real parameter), TimestampLocal (a
+    RenderOptions knob never set nor read anywhere), StreamSync (the
+    R248 wire citizen superseded by the literal ENFS checks in Feed).
+    THE FIX (the bench's own numbers): OnHardwarePlan encoded the RAW
+    table while SendToBoard encoded the OUTPUT table -- with his range
+    -1.5..+1.5 V active the compute line read codes 807..3289 /
+    2.000 Vpp over the very law that was playing 186..3910 /
+    3.001 Vpp at the pin (his scope read 2.93 V); both paths now read
+    Effective -- the preview's own promise (Compute shows EXACTLY what
+    the DAC encodes) holds."""
+    problems = []
+    try:
+        editor = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                        "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282al editor read failed: " + str(ex)]
+    try:
+        waveout = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Audio",
+                                         "WaveOutSpeaker.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282al waveout read failed: " + str(ex)]
+    try:
+        perf = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                      "Performance.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282al perf read failed: " + str(ex)]
+
+    # (1) the compute/send table-source law -- ONE table for plan and send
+    if editor.count("double[] table = Effective(Active);") != 2:
+        problems.append("the H7 plan and the CSV export must both read the OUTPUT "
+                        "table (expected exactly 2 'double[] table = Effective(Active);')")
+    if "double[] table = Effective(ch);" not in editor:
+        problems.append("the send must read the OUTPUT table (Effective(ch))")
+    if "R282al (his 1638-line bench caught it)" not in editor:
+        problems.append("the compute fix's memorial comment must stay")
+    raw_plan = ('double[] table = Active.Table;\n            if (table.Length < 16)\n'
+                '            {\n                HintText.Text = "H7 program: the table '
+                'needs at least 16 samples."')
+    if raw_plan in editor:
+        problems.append("the H7 plan must NOT encode the raw authored table (the "
+                        "range fit would be invisible in the preview and its audit line)")
+
+    # (2) the three removals -- gone from every source file
+    removed = {"WaveMapper": 0, "TimestampLocal": 0, "StreamSync": 0}
+    for dirpath, _dirnames, filenames in os.walk(os.path.join(SOLUTION, "src")):
+        for fn in filenames:
+            if not fn.endswith(".cs"):
+                continue
+            body = read_text(os.path.join(dirpath, fn)).decode("utf-8-sig", errors="replace")
+            for name in removed:
+                if re.search(r"\b" + name + r"\b", body):
+                    removed[name] += 1
+    for name, hits in removed.items():
+        if hits:
+            problems.append(name + " was the round's removal -- it must stay gone "
+                            "(found in %d file(s))" % hits)
+
+    # (3) the false-positive trap, pinned so no future cleanup falls in:
+    #     interop members are alive BY LAYOUT, the R217 anchor by history
+    for token in ("public uint BytesRecorded;", "public uint Loops;",
+                  "private const uint WhdrPrepared = 0x2;"):
+        if token not in waveout:
+            problems.append("WaveOutSpeaker's interop/memorial members must stay "
+                            "(missing %r)" % token)
+    for token in ("public uint dwMemoryLoad;", "public ulong ullAvailPhys;",
+                  "public ulong ullAvailExtendedVirtual;"):
+        if token not in perf:
+            problems.append("MEMORYSTATUSEX members are alive BY LAYOUT -- removing one "
+                            "corrupts the marshal (missing %r)" % token)
+
+    # (4) the docs
+    try:
+        manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+        session = read_text(os.path.join(ROOT, "docs", "SESSION_LOG.md")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282al docs read failed: " + str(ex)]
+    if "R282al" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282al card")
+    if "3.626" not in session:
+        problems.append("SESSION_LOG must carry session 3.626")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -14279,6 +14377,7 @@ CHECKS.extend([
     ("R282ai the pull-owned rewrite (his R282ah bench convicted the delivery: the per-frame full rewrite starved the data tick to 0.6/s — 74.9-95.4% staged undrained, lag 152.3s, 199.3s frozen; the window motion stays per frame, the series rewrite is the pull's, the span covers the whole reachable slide, the pin guard kills the no-op render storm) + the render-budget census (pin=/rwr=)", check_r282ai_round),
     ("R282aj the window-scaled retention + label-stability floor + crash-fence round (his R282ai bench healed the drain — pull 245-323kS/s vs 250k, lag 0.1s, pin=rnd, his \u00ab\u0633\u0631\u06cc\u0639 \u0648\u0627\u06a9\u0646\u0634\u00bb — then the process died natively at a timebase change past 50ms/div: zero managed trace; his orders — the retention must follow the window past 1s/div and the X-axis \u00ab\u0632\u0644\u0632\u0644\u0647\u00bb labels must be readable: the ladder grows 2/5/10 s rungs, RollingMirrorTarget/RollingRenderFifoTarget size the truth ring + render FIFO for the span (grow-in-place, R104c-armored retarget), the pin floor quantizes cadence pins to a division once W/10 outlasts three pulls, every rung change lands in the log, census mir=)", check_r282aj_round),
     ("R282ak the debt-deepened budget + output-range + ARB-audit round (his 714-line bench: clean exit through the WHOLE ladder — the crash is dead — but fft=1 held the drain at pull 229k vs the 250k arrival for 198 s, lag 0.3->18.3 s, his \u00ab5-30 s tashkhis\u00bb; the arithmetic is exact: 7 ticks/s x floor(36000/4096)x4096 = 229,376/s — the box deepened in debt but the budget never did; ONE frozen condition now deepens BOTH, census cap= names the wall; his \u00abamine/maximum daste man\u00bb order gets the Keysight high/low range mode (affine, auto when off) and the pin note names the buffer's ~0.2 V/rail span (the 2.77 V default = 2.82 Vpp by design); the editor's build/normalize/compute/send/verdict/stop + the FFT live session land in the log)", check_r282ak_round),
+    ("R282al the cleanup round (the whole-repo dead-code census his order asked for: 3655 methods / 3353 fields, every name counted across every file kind -- ZERO dead methods; the 19 single-reference fields are 12 interop members ALIVE BY LAYOUT + 3 kept public API + 3 removed: WaveMapper, TimestampLocal, StreamSync; plus the compute-line fix his 1638-line bench caught: the H7 plan encoded the raw table while the pin played the range fit -- codes 807..3289 / 2.000 Vpp on the audit line, 186..3910 / 3.001 Vpp on the pin -- both paths now read Effective)", check_r282al_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
