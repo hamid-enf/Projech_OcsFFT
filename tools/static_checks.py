@@ -5904,8 +5904,13 @@ def check_r236_completion_round():
     # RESAMPLED points at dx/factor (the honest-span law, per epoch)
     if "double foldDx = sincFactor > 1 ? dx / sincFactor : dx;" not in chart:
         problems.append("the sinc branch must scale the fold grid by the factor — the honest-span law (inside the chart's render)")
-    if "_sincFactor);" not in tick:
-        problems.append("the tick must hand the sinc factor to the chart's render")
+    # R282ah evolution: the render moved into RenderRollingLiveView (the
+    # per-frame time-driven window) — the sinc handoff rides the shared
+    # method, called from BOTH the tick and the composition hook
+    rrlv = scope.split("private void RenderRollingLiveView()")[1].split("\n        private ")[0] \
+        if "private void RenderRollingLiveView()" in scope else ""
+    if "_sincFactor);" not in rrlv:
+        problems.append("the rolling render must hand the sinc factor to the chart's render (RenderRollingLiveView — the R282ah home)")
     if "_measurements[ch].Add(chunk);" in tick and "_tickMeas[ch].Add(chunk);" not in tick:
         problems.append("the per-acquisition statistics must ride the tick (the _tickMeas scratch)")
     if scope.count("_lastWindowAt = Environment.TickCount;") < 2:
@@ -8572,10 +8577,11 @@ def check_r282t_reaction_round():
         if needle not in editor:
             problems.append("ArbWaveEditorWindow lost %s (%s)" % (needle, why))
 
-    # (3) the full-scale percentage
-    if editor.count("(codeMax - codeMin) * 100.0 / 4095.0") != 2:
-        problems.append("the codes' full-scale percentage must ride BOTH "
-                        "the Compute report and the send verdict")
+    # (3) the full-scale percentage (R282ah evolution: THREE surfaces now —
+    # the Compute report, the send verdict, and the pin-volts note)
+    if editor.count("(codeMax - codeMin) * 100.0 / 4095.0") != 3:
+        problems.append("the codes' full-scale percentage must ride the "
+                        "Compute report, the send verdict AND the pin-volts note")
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282t.py")
     if not os.path.exists(mirror):
@@ -8937,8 +8943,10 @@ def check_r282ae_round():
     i_right = scope.find("double right = latestX + 1.0 / _activeSampleRate", i_cap)
     if not (0 <= i_cap < i_right):
         problems.append("the tick must compute right AFTER the cap (the old order pinned the axis on the pre-cap offset)")
-    if "UpdateViewBadge();\n                    // R282ae: right is computed AFTER" not in scope:
-        problems.append("the tick's badge refresh between cap and right is gone")
+    # (R282ah evolution: the badge refresh moved into RenderRollingLiveView
+    # — the per-frame rolling render — one nesting level shallower)
+    if "UpdateViewBadge();\n                // R282ae: right is computed AFTER" not in scope:
+        problems.append("the rolling render's badge refresh between cap and right is gone (R282ah: RenderRollingLiveView's own body)")
     # the stale-pan law (both sides)
     if "else if (ScopeChart.XViewMatchesPush())" not in scope:
         problems.append("the stale-pan immunity is gone from the adopter (a Y pan accumulates the X-shift again)")
@@ -9216,6 +9224,103 @@ CHECKS = [
 # ---------------------------------------------------------------------------
 # 94. Hardware golden sync: the twin IS the authority (R243)
 # ---------------------------------------------------------------------------
+def check_r282ah_round():
+    """R282ah — THE TIME-DRIVEN WINDOW + THE PIN-TRUTH READOUT + THE DAC
+    BENCH NUMBERS. His 100 s log: R282ag delivered (713 census seconds,
+    lock!=0 in only 5, every one named by lead= and healed the next
+    second; boxs=0; ep=1/1) — «تقریبا 99 درصد بهتر شد». The three
+    leftovers, each now with its law:
+    (1) THE CHOPPED LIVE ROLL («سیگنال بریده بریده میشه ... زمانی که
+    سینگلش کنم یا استاپش بکنم به هم پیوسته»): the window repositioned
+    only on the data ticks (g50=18/g95=49-594 ms, irregular) and at
+    2 ms/div each tick replaced 80-300% of the screen — disconnected
+    snapshots to the eye, while Single/Stop froze one coherent window.
+    THE LAW: the window's right edge is a pure function of the WALL
+    CLOCK between pulls — right = xNewest − max(0, T_tick − sincePull) —
+    repositioned EVERY RENDER FRAME (RenderRollingLiveView, called from
+    BOTH the tick and the composition hook): continuous through the
+    pull, never ahead of the data (the late-tick clamp), the axis-lag
+    band collapses from the 16-144 ms quake to 0..T_tick.
+    (2) THE PIN-TRUTH READOUT (his Vref bench: Vref 3.3 → the scope
+    read 2.00 Vpp; Vref 2.1 → 3.14 Vpp = 2.00 × 3.3/2.1 EXACTLY — the
+    encode law was right but SILENT): the readout and the verdicts now
+    carry the PIN'S OWN VOLTS from the codes (BuildPinVoltsNote) — the
+    number the scope's Vpp must match — with the Vref ceiling named.
+    (3) THE >21 kHz NUMBERS: the verdict carries the ZOH gain (the
+    staircase's own cost, ×0.9993 at N=48 — NOT the attenuator) beside
+    the fs/settle-spec numbers; the pacing is exact (the firmware obeys
+    PSC/ARR verbatim) so his f-sweep bench names the analog wall."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ah read failed: " + str(ex)]
+    try:
+        editor = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                        "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ah editor read failed: " + str(ex)]
+
+    # (1) the time-driven window — the wiring
+    for token in ("private long _livePullTimestamp;",
+                  "private double _livePullIntervalSeconds;",
+                  "_livePullTimestamp = 0;   // R282ah: no pull yet",
+                  "private void RenderRollingLiveView()",
+                  "double lookahead = _livePullIntervalSeconds > 0",
+                  "double subTickLag = lookahead - sincePull;",
+                  "if (subTickLag < 0) subTickLag = 0;",
+                  "double liveOffset = _liveViewOffsetSeconds + subTickLag;",
+                  "liveOffset, _profile.ScopeMaxPointsPerRender,",
+                  "if (_running) RenderRollingLiveView();",
+                  "_livePullTimestamp = pullNow;",
+                  "double right = latestX + 1.0 / _activeSampleRate",
+                  "- liveOffset;",
+                  "ScopeChart.SetXRange(right - followWidth, right);"):
+        if token not in scope:
+            problems.append("the time-driven window lost a pin (missing %r)" % token)
+    # the MEASURED lookahead: the interval block in the tick (clamped to the
+    # elapsed law's own [1,3]x bounds — a spike cannot poison it)
+    if "double pullInterval = (pullNow - _livePullTimestamp)" not in scope \
+            or "if (pullInterval > 3.0 * TickIntervalMs / 1000.0) pullInterval = 3.0 * TickIntervalMs / 1000.0;" not in scope:
+        problems.append("the lookahead must be the MEASURED pull interval, clamped to [1,3]x nominal (his g50=18ms against the 16ms nominal)")
+    # the anchor lives in the tick; the render does NOT (it moved out)
+    tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
+    if "_livePullTimestamp = pullNow;" not in tick \
+            or "long pullNow = System.Diagnostics.Stopwatch.GetTimestamp();" not in tick:
+        problems.append("the tick must anchor the wall clock at each pull (the sub-tick law's anchor + the measured interval)")
+    if "ScopeChart.RenderStreamWindow" in tick:
+        problems.append("the tick must not render directly anymore — the rewrite lives in RenderRollingLiveView (the per-frame law; the tick anchors + calls)")
+    if "RenderRollingLiveView();" not in tick:
+        problems.append("the tick must still call RenderRollingLiveView once (the fresh-data guarantee even when composition is quiet)")
+    if scope.count("RenderRollingLiveView();") < 2:
+        problems.append("RenderRollingLiveView must be called from BOTH the tick and the composition hook")
+    # the never-ahead law is structural: the clamp precedes the offset fold
+    if not (scope.index("if (subTickLag < 0) subTickLag = 0;")
+            < scope.index("double liveOffset = _liveViewOffsetSeconds + subTickLag;")):
+        problems.append("the late-tick clamp must precede the offset fold (never ahead of the data)")
+
+    # (2)+(3) the editor — the pin-truth readout + the verdict numbers
+    for token in ("public string PinVoltsNote;",
+                  "private static string BuildPinVoltsNote(int codeMin, int codeMax, double vref)",
+                  "double lo = codeMin / 4095.0 * vref;",
+                  "double hi = codeMax / 4095.0 * vref;",
+                  " V ceiling)\"",
+                  "Active.PinVoltsNote = BuildPinVoltsNote(codeMin, codeMax, vref);",
+                  "string pinVolts = BuildPinVoltsNote(codeMin, codeMax, vref);",
+                  "ch.PinVoltsNote = pinVolts;",
+                  '+ " · " + pinVolts',
+                  '+ " · ZOH ×" + zohGain.ToString("0.####"',
+                  "double zohGain = DacClock.ZohGain(plan.Fout, plan.Fs);",
+                  '(string.IsNullOrEmpty(ch.PinVoltsNote)',
+                  '+ " " + BuildPinVoltsNote(codeMin, codeMax, vref) + ".";'):
+        if token not in editor:
+            problems.append("the pin-truth readout lost a pin (missing %r)" % token)
+    # the volts come from the CODES (the pin's truth) — the law is pinned by
+    # the lo/hi pins above (codeMin/4095*vref), never re-derived from the
+    # authored volts
+    return problems
+
 def check_hw_golden_sync():
     problems = []
     twin = os.path.join(ROOT, "tools", "mirrors", "mirror_hw_proto.py")
@@ -13752,6 +13857,7 @@ CHECKS.extend([
     ("R282ae the honest-detach round (the rolling history-detach state gets its own badge, the follow offset is capped to the retained span, a push-matched X view never re-adopts — the silent 16ms-per-Y-pan accumulator dies — and the sinc + hole-partial paths ride capacity-reused buffers)", check_r282ae_round),
     ("R282af the healing-ledger + elapsed-drain round (the lockstep skew heals to 0 at any standing offset while the behind sibling can drain, the deficit-sized pull lands it even, and the drain budget/box ride the actual inter-tick elapsed — a starved tick repays its own deficit; dms=/etk= join the census)", check_r282af_round),
     ("R282ag the rotation-snapshot + full-diagnostic census round (the order-masking hole died — each pass freezes its lockstep baseline and sizes every pull as an allowance against it, the box never cuts inside a lockstep group, and the census carries every number the next hunt needs: lead=/tk=/yld=/boxs=/xe=/ep=/sinc=/fft=)", check_r282ag_round),
+    ("R282ah the time-driven window (the chopped live roll died — the window advances with the wall clock between the pulls, per render frame) + the pin-truth readout (the pin's own volts from the codes, the Vref ceiling named — his 3.3->2.0V / 2.1->3.1V bench explained BY the number) + the DAC verdict's ZOH/fs numbers (the >21kHz hunt's instruments)", check_r282ah_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

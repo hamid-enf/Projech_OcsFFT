@@ -205,6 +205,8 @@ namespace Enf.OcsFFT.App.Views
         private double _tickElapsedMaxMs;          // R282af: the census's etk= (the max elapsed this second)
         private int _drainYieldCount;               // R282ag: the census's yld= (the snapshot law's honest yields)
         private int _boxSpentCount;                 // R282ag: the census's boxs= (the box deaths this second)
+        private long _livePullTimestamp;            // R282ah: the last pull's wall clock (the sub-tick anchor)
+        private double _livePullIntervalSeconds;    // R282ah: the MEASURED pull interval (the lookahead — g50=18ms, not the nominal 16)
         /// <summary>R251f: the CURRENT run's fixed slice length (the tick
         /// budget adapted: min(4096, budget)) — the envelope's constant-
         /// chunk gate matches THIS, not a hard-coded 4096 (the low rates
@@ -2546,6 +2548,8 @@ namespace Enf.OcsFFT.App.Views
             _tickElapsedMaxMs = 0;
             _drainYieldCount = 0;   // R282ag: the yield + box-death census
             _boxSpentCount = 0;
+            _livePullTimestamp = 0;   // R282ah: no pull yet — the window rides the edge
+            _livePullIntervalSeconds = 0;
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
             _running = true;
@@ -5691,108 +5695,45 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            // R282y (THE TRIGGERED-LEARNED LAW — his bench verdict: «حالت
-            // تریگر واقعا خیلی خوبه ... از حالت تریگر یاد بگیر و حالت
-            // رولینگ رو درست کن ... امیدوارم که حالت تریگر رو هم خراب
-            // نکنیم»): the triggered path never drifts, never vanishes and
-            // reacts to a new input within one window BECAUSE it draws
-            // every refresh from one bounded snapshot (SetLineData — no
-            // per-channel append state). The rolling run now draws the
-            // SAME way: every tick, every visible channel's series is
-            // REWRITTEN from the mirror ring's window (R282ab: the truth
-            // ring — hole-honest, true xs) — the follow width (plus
-            // the history offset when the user scrolled), min/max-decimated
-            // to the render budget, right edge on the channel's own mirror
-            // latest (the skew/XPos already in that grid). Nothing can
-            // diverge, nothing can go stale, and a new input shows within
-            // one tick BY CONSTRUCTION. The math line (5) keeps its own
-            // anchored path; the triggered mode is untouched (his law).
-            if (DisplayMode == 0 && !_viewLocked)
+            // R282y -> R282ah (THE TRIGGERED-LEARNED LAW, now per-frame):
+            // the triggered path never drifts, never vanishes and reacts
+            // to a new input within one window BECAUSE it draws every
+            // refresh from one bounded snapshot (SetLineData — no
+            // per-channel append state). The rolling run draws the SAME
+            // way — every visible channel's series REWRITTEN from the
+            // mirror ring's window (R282ab: the truth ring, hole-honest,
+            // true xs; R282ac: one call into the chart, epochs included)
+            // — but since R282ah the rewrite runs EVERY RENDER FRAME
+            // with the sub-tick lag (RenderRollingLiveView), not once
+            // per data tick: the window advances with the wall clock
+            // between the pulls and stays continuous through them (his
+            // «بریده بریده» verdict — the per-tick 80-300% replacements
+            // at a g50=18/g95=49-594 ms cadence read as chopped, while
+            // Single/Stop's one coherent window read as continuous). The
+            // math line (5) keeps its own anchored path; the triggered
+            // mode is untouched (his law).
+            //
+            // R282ah: THIS tick owns only the pull's ANCHOR — the wall
+            // clock the frame hook interpolates the window from — plus
+            // the one render call that guarantees the fresh data shows
+            // even if composition is momentarily quiet.
+            long pullNow = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_livePullTimestamp != 0)
             {
-                double redrawWidth = !double.IsNaN(_liveViewWidthSeconds)
-                    ? _liveViewWidthSeconds : _rollingWindowSeconds;
-                if (redrawWidth <= 0) redrawWidth = _rollingWindowSeconds;
-                for (int ch = 0; ch < _sources.Length; ch++)
-                {
-                    if (_sources[ch] == null) continue;
-                    if (_chanVisible != null && ch < _chanVisible.Length
-                        && !_chanVisible[ch]) continue;
-                    // R282ac: the render is ONE CALL into the chart now —
-                    // the chart walks its OWN truth ring (the mirror it
-                    // owns) with the EPOCHS INCLUDED: a wire hole opens a
-                    // new epoch, the pre-hole history STAYS, and every
-                    // epoch that intersects the window folds into ONE
-                    // min/max bucket grid — the hole reads as an honest
-                    // ABSENT pair (a NaN break in the line), never the
-                    // sewn phase jump the staging's sample-counting clock
-                    // used to feed, never the R280 channel-wipe that
-                    // blinked the trace off and refilled it from the
-                    // right. The sinc law (display-only) rides INSIDE,
-                    // per epoch — it can never ring across a hole. The
-                    // whole scope-side walk/scratch class died with the
-                    // move — the window buffer, the sinc resample, the
-                    // bucket math, the rate/edge plumbing (the chart's
-                    // own mirror is the one source of every number).
-                    ScopeChart.RenderStreamWindow(ch, redrawWidth,
-                        _liveViewOffsetSeconds, _profile.ScopeMaxPointsPerRender,
-                        _sincFactor);
-                }
+                // R282ah: the MEASURED pull interval is the lookahead — his
+                // g50=18 ms against the 16 ms nominal would leave a 2 ms
+                // freeze+jump every tick; the measured interval makes the
+                // steady state continuous (clamped to the elapsed law's own
+                // [1,3] x nominal bounds — a spike cannot poison it)
+                double pullInterval = (pullNow - _livePullTimestamp)
+                    / (double)System.Diagnostics.Stopwatch.Frequency;
+                if (pullInterval < TickIntervalMs / 1000.0) pullInterval = TickIntervalMs / 1000.0;
+                if (pullInterval > 3.0 * TickIntervalMs / 1000.0) pullInterval = 3.0 * TickIntervalMs / 1000.0;
+                _livePullIntervalSeconds = pullInterval;
             }
+            _livePullTimestamp = pullNow;
+            RenderRollingLiveView();
 
-            // R67/R282f: rolling Y-T = a LIVE window pinned to the newest
-            // sample — now at the FOLLOW width (the user's zoom, or the
-            // s/div knob's 10 x when untouched) and the FOLLOW offset (0 =
-            // right edge on live; > 0 = history scrolling at a fixed
-            // distance). The freeze-on-nav law is GONE for rolling runs
-            // (his verdict — everything but Fit «خراب میکرد»); only
-            // stopped/triggered runs freeze for inspection.
-            if (DisplayMode == 0 && !_viewLocked)
-            {
-                double latestX;
-                if (TryGetLiveEdgeX(out latestX))
-                {
-                    // R282f: the quake sampler — the axis's right edge
-                    // vs the newest sample, BEFORE this tick's re-pin.
-                    double qA, qB;
-                    if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
-                    {
-                        double lagMs = 1000.0 * (qB - latestX);
-                        if (lagMs < _axisLagMinMs) _axisLagMinMs = lagMs;
-                        if (lagMs > _axisLagMaxMs) _axisLagMaxMs = lagMs;
-                        _axisLagSamples++;
-                    }
-                    // R282g: the NEWEST drawn sample across ALL channels —
-                    // the rotation can no longer stall the axis (his xq=
-                    // read -16..-96ms: six 16 ms quanta of freeze, then a
-                    // jump — the quake). The clock advances every tick.
-                    double followWidth = !double.IsNaN(_liveViewWidthSeconds)
-                        ? _liveViewWidthSeconds : _rollingWindowSeconds;
-                    if (followWidth <= 0) followWidth = _rollingWindowSeconds;
-                    if (_liveViewOffsetSeconds > 0
-                        && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
-                    {
-                        _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
-                    }
-                    // R282ae (the offset cap, self-healing): the retained
-                    // span moves with the rate (a reshape halves the rate
-                    // and doubles the span in seconds) — the cap rides
-                    // every tick, so the window always intersects what the
-                    // mirror still holds, and the badge follows the state
-                    // (the tick is the one place that sees every change).
-                    double historyCap = LiveHistorySpanSeconds();
-                    if (_liveViewOffsetSeconds > historyCap)
-                    {
-                        _liveViewOffsetSeconds = historyCap;
-                    }
-                    UpdateViewBadge();
-                    // R282ae: right is computed AFTER the cleanup and the
-                    // cap — the old order pinned the axis on the pre-cleanup
-                    // offset for one tick
-                    double right = latestX + 1.0 / _activeSampleRate
-                        - _liveViewOffsetSeconds;
-                    ScopeChart.SetXRange(right - followWidth, right);
-                }
-            }
 
             // R269: the pending one-window single — the moment the first
             // channel's raw pull covers a full window, the run stops on
@@ -6409,9 +6350,109 @@ namespace Enf.OcsFFT.App.Views
             return chunk;
         }
 
+        /// <summary>R282ah (the time-driven window — his «سیگنال بریده
+        /// بریده میشه ... زمانی که سینگلش کنم یا استاپش بکنم به هم
+        /// پیوسته»): the live rolling window repositioned EVERY RENDER
+        /// FRAME, not only on the data ticks. THE DISEASE (his 100 s
+        /// bench, by the numbers): the ticks arrive at g50=18/g95=49-594
+        /// ms — irregular — and at 2 ms/div the window is 20 ms, so each
+        /// tick replaced 80-300% of the screen at an unpredictable
+        /// cadence: the eye read disconnected snapshots («بریده بریده»),
+        /// while Single/Stop froze ONE coherent window (continuous). THE
+        /// LAW: between pulls the window's right edge is a pure function
+        /// of the WALL CLOCK — right = xNewest − max(0, L − sincePull),
+        /// L = the MEASURED pull interval (clamped [1,3]x the nominal —
+        /// his g50=18 ms against the 16 ms nominal would leave a 2 ms
+        /// freeze+jump every tick): just after a pull it sits L behind
+        /// the edge, then advances smoothly to the edge as the next pull
+        /// approaches, and the next pull's new data lands exactly where
+        /// the window already is (continuous through the pull — proven
+        /// in mirror_r282ah). Never ahead of the data (a late tick
+        /// clamps the lag at 0 — the window rides the edge and waits,
+        /// honest). The honest price: the window shows data up to L
+        /// older than the newest pull (bounded 48 ms — inside his
+        /// accepted ~100 ms structural budget). The quake sampler,
+        /// the offset cleanup/cap and the badge ride the same law, per
+        /// frame. Stopped/triggered paths untouched (his law: the
+        /// trigger is perfect).</summary>
+        private void RenderRollingLiveView()
+        {
+            if (!_running || DisplayMode != 0 || _viewLocked) return;
+            if (_sources == null) return;
+            // the SUB-TICK LAG: one nominal tick just after the pull, 0 at
+            // the next pull — the wall clock fills the space between the
+            // data ticks (the anchor is the tick's own, recorded at each
+            // drain; 0 = no anchor yet = ride the edge)
+            double sincePull = _livePullTimestamp == 0 ? 1e9
+                : (System.Diagnostics.Stopwatch.GetTimestamp() - _livePullTimestamp)
+                    / (double)System.Diagnostics.Stopwatch.Frequency;
+            double lookahead = _livePullIntervalSeconds > 0
+                ? _livePullIntervalSeconds : TickIntervalMs / 1000.0;
+            double subTickLag = lookahead - sincePull;
+            if (subTickLag < 0) subTickLag = 0;   // a late tick: never ahead of the data
+            double liveOffset = _liveViewOffsetSeconds + subTickLag;
+            // R282y/R282ab/R282ac: every visible channel's series REWRITTEN
+            // from the mirror ring's window (the truth ring — hole-honest,
+            // true xs; one call into the chart, epochs included) — at the
+            // follow width, the history offset and the sub-tick lag
+            double redrawWidth = !double.IsNaN(_liveViewWidthSeconds)
+                ? _liveViewWidthSeconds : _rollingWindowSeconds;
+            if (redrawWidth <= 0) redrawWidth = _rollingWindowSeconds;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                if (_chanVisible != null && ch < _chanVisible.Length
+                    && !_chanVisible[ch]) continue;
+                ScopeChart.RenderStreamWindow(ch, redrawWidth,
+                    liveOffset, _profile.ScopeMaxPointsPerRender,
+                    _sincFactor);
+            }
+            // R67/R282f: the axis pins to the SAME right edge — the quake
+            // sampler reads it before the re-pin, per frame now
+            double latestX;
+            if (TryGetLiveEdgeX(out latestX))
+            {
+                double qA, qB;
+                if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
+                {
+                    double lagMs = 1000.0 * (qB - latestX);
+                    if (lagMs < _axisLagMinMs) _axisLagMinMs = lagMs;
+                    if (lagMs > _axisLagMaxMs) _axisLagMaxMs = lagMs;
+                    _axisLagSamples++;
+                }
+                double followWidth = redrawWidth;
+                if (_liveViewOffsetSeconds > 0
+                    && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
+                {
+                    _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
+                    liveOffset = subTickLag;
+                }
+                // R282ae (the offset cap, self-healing): the retained span
+                // moves with the rate — the cap rides every frame now, so
+                // the window always intersects what the mirror still holds
+                double historyCap = LiveHistorySpanSeconds();
+                if (_liveViewOffsetSeconds > historyCap)
+                {
+                    _liveViewOffsetSeconds = historyCap;
+                    liveOffset = _liveViewOffsetSeconds + subTickLag;
+                }
+                UpdateViewBadge();
+                // R282ae: right is computed AFTER the cleanup and the cap —
+                // the axis never pins on a pre-cleanup offset
+                double right = latestX + 1.0 / _activeSampleRate
+                    - liveOffset;
+                ScopeChart.SetXRange(right - followWidth, right);
+            }
+        }
+
         private void OnCompositionFrame(object sender, EventArgs e)
         {
             _fps.Frame();
+            // R282ah (the time-driven window): every render frame, the
+            // rolling live view repositions — the sub-tick lag advances
+            // the window with the wall clock between the data ticks (the
+            // tick only anchors the clock at each pull)
+            if (_running) RenderRollingLiveView();
         }
 
         // ==================================================================

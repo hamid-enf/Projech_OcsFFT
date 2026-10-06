@@ -134,14 +134,18 @@ check("B2: the cap self-heals across rate changes — rate 100k→200k halves "
       ok_b2,
       "span 1.31072s -> 0.65536s, offset 1.0s -> %.5fs" % offset_healed)
 
+# (R282ah evolution: the clamp moved from the tick into RenderRollingLiveView
+# — the per-frame rolling render — one nesting level shallower, and the
+# liveOffset recompute rides inside; the LAW is unchanged)
 ok_b3 = ("private double LiveHistorySpanSeconds()" in scope
          and "double historyCap = LiveHistorySpanSeconds();" in scope
          and "if (_liveViewOffsetSeconds > historySpan)" in scope
          and "if (_liveViewOffsetSeconds > historyCap)" in scope
-         and "if (_liveViewOffsetSeconds > historyCap)\n                    {\n                        _liveViewOffsetSeconds = historyCap;\n                    }\n                    UpdateViewBadge();" in scope)
+         and "if (_liveViewOffsetSeconds > historyCap)\n                {\n                    _liveViewOffsetSeconds = historyCap;\n                    liveOffset = _liveViewOffsetSeconds + subTickLag;\n                }\n                UpdateViewBadge();" in scope)
 check("B3: both cap ends pinned — LiveHistorySpanSeconds, the adopter's "
-      "clamp, the tick's self-healing clamp, and the badge refresh that "
-      "follows it",
+      "clamp, the rolling render's self-healing clamp (R282ah: per frame "
+      "now, with the sub-tick liveOffset recompute inside), and the badge "
+      "refresh that follows it",
       ok_b3)
 
 i_cap = scope.find("double historyCap = LiveHistorySpanSeconds();")

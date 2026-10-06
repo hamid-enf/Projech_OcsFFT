@@ -61,6 +61,14 @@ namespace Enf.OcsFFT.App.Views
             /// the → DAC upload; the readout carries it beside the authoring
             /// numbers so the two can never be confused again).</summary>
             public string PinNote;
+            /// <summary>R282ah: the channel's PIN VOLTS — the actual
+            /// min..max the pin will play (from the codes), the Vpp and
+            /// the midline, beside the Vref ceiling. His Vref bench
+            /// («وی رف رو سه و سه بذارم ... پیک تو پیک دو ولته») proved
+            /// the encode law right but SILENT: the readout spoke in
+            /// authoring volts and %FS, never in the pin's own volts —
+            /// the number the scope's Vpp must match.</summary>
+            public string PinVoltsNote;
         }
 
         private readonly PerformanceProfile _profile;
@@ -1029,9 +1037,15 @@ namespace Enf.OcsFFT.App.Views
                     ? " [!] fs = " + EngineeringFormat.Format(plan.Fs, "Hz")
                         + " is ABOVE the DAC's 1 Msps spec (the buffer settles a full-scale step in ~1.7 µs typ)"
                         + " — full-scale steps will not settle; lower fs or accept the slew."
-                    : "");
+                    : "")
+                // R282ah: the PIN'S OWN VOLTS — the number the scope's Vpp
+                // must match (his Vref bench: the law was right, the
+                // sentence was missing)
+                + " " + BuildPinVoltsNote(codeMin, codeMax, vref) + ".";
             // R282n: the plan verdict rides the channel's readout line (the
-            // PIN's own numbers, next to the labeled authoring numbers)
+            // PIN's own numbers, next to the labeled authoring numbers);
+            // R282ah: the pin volts ride with it
+            Active.PinVoltsNote = BuildPinVoltsNote(codeMin, codeMax, vref);
             Active.PinNote = "PSC=" + plan.Psc + " ARR=" + plan.Arr
                 + " → fs " + EngineeringFormat.Format(plan.Fs, "Hz")
                 + ", f " + plan.Fout.ToString("0.########", CultureInfo.InvariantCulture) + " Hz "
@@ -1087,6 +1101,35 @@ namespace Enf.OcsFFT.App.Views
             if (idx == 1) return 10;
             if (idx == 2) return 8;
             return 12;
+        }
+
+        /// <summary>R282ah (his Vref bench — «وی رف رو سه و سه بذارم و
+        /// حسابش بکنم ولتاجی که ایدیسی میخونه پیک تو پیک دو ولته من یه
+        /// رفع آوردم روی دو و یک دهم که اون طرف پیک تو پیک توی اسکوپ
+        /// شد سه و یک دهم ولت»): the PIN'S OWN VOLTS, from the codes the
+        /// pin will actually play — the number the scope's Vpp must
+        /// match. His two cases, by exactly this arithmetic: a 2.00 Vpp
+        /// authored table at Vref=3.3 encodes to codes 806..3282 → the
+        /// pin plays 0.649..2.645 V (his log's own meas= 1.99 V, mean
+        /// 1.645 = the Vref/2 midline); the SAME table told Vref=2.1
+        /// encodes to 97..4003 → 0.078..3.219 V (3.14 Vpp — his reading).
+        /// THE LAW WAS ALWAYS code = volts/Vref × 2^bits (Vref is the
+        /// DIVISOR of the volt→code map and the pin's CEILING — a bigger
+        /// Vref entry makes the codes SMALLER); what was missing is the
+        /// sentence that says it in pin volts, where the scope can
+        /// judge it.</summary>
+        private static string BuildPinVoltsNote(int codeMin, int codeMax, double vref)
+        {
+            double lo = codeMin / 4095.0 * vref;
+            double hi = codeMax / 4095.0 * vref;
+            return "pin " + lo.ToString("0.000", CultureInfo.InvariantCulture)
+                + ".." + hi.ToString("0.000", CultureInfo.InvariantCulture) + " V ("
+                + (hi - lo).ToString("0.000", CultureInfo.InvariantCulture) + " Vpp · mid "
+                + ((lo + hi) / 2.0).ToString("0.000", CultureInfo.InvariantCulture)
+                + " V · " + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0",
+                    CultureInfo.InvariantCulture)
+                + "% of the " + vref.ToString("0.###", CultureInfo.InvariantCulture)
+                + " V ceiling)";
         }
 
         /// <summary>R282p (his two scale orders): the PIN's own encode —
@@ -1196,6 +1239,13 @@ namespace Enf.OcsFFT.App.Views
             int dacBits, clipped, codeMin, codeMax;
             ushort[] codes = EncodeForPin(loop, vref,
                 out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
+            // R282ah: the pin's own volts + the ZOH number ride the verdict
+            // (his >21 kHz attenuation bench needs BOTH on the line: the
+            // pin volts are what the scope must read, the ZOH is what the
+            // staircase itself costs — the rest is the analog chain)
+            string pinVolts = BuildPinVoltsNote(codeMin, codeMax, vref);
+            double zohGain = DacClock.ZohGain(plan.Fout, plan.Fs);
+            ch.PinVoltsNote = pinVolts;
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
             if (board == null)
             {
@@ -1236,6 +1286,8 @@ namespace Enf.OcsFFT.App.Views
                         + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
                         + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture)
                         + "% FS, 12-bit wire, Vref " + vref.ToString("0.###", CultureInfo.InvariantCulture) + " V)"
+                        + " · " + pinVolts
+                        + " · ZOH ×" + zohGain.ToString("0.####", CultureInfo.InvariantCulture)
                         + (clipped > 0
                             ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                                 + " samples CLIPPED (the pin saturates at 0/Vref — lower the scale/offset)"
@@ -1714,6 +1766,9 @@ namespace Enf.OcsFFT.App.Views
                 + (string.IsNullOrEmpty(ch.PinNote)
                     ? " · PIN: not planned — Compute or → DAC"
                     : " · PIN: " + ch.PinNote)
+                + (string.IsNullOrEmpty(ch.PinVoltsNote)
+                    ? ""
+                    : " · " + ch.PinVoltsNote)
                 + " · " + EngineeringFormat.Format(max - min, "Vpp")
                 + " · peak " + EngineeringFormat.Format(peak, "V")
                 + " · RMS " + EngineeringFormat.Format(rms, "V")

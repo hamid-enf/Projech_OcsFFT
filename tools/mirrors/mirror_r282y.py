@@ -106,17 +106,25 @@ def main():
     # pre-hole region forward on every drop (his alternating X-lag)
     # R282ac evolution: the rewrite is ONE CALL into the chart's own
     # epoch render (the walk + decimation moved inside the chart)
-    ok_a6 = ("if (DisplayMode == 0 && !_viewLocked)" in scope
+    # (R282ah evolution: the rewrite pass moved out of the tick into
+    # RenderRollingLiveView — the per-FRAME render, gated by the same
+    # rolling-live condition, called from BOTH the tick and the composition
+    # hook; the offset arg is now liveOffset = the history offset + the
+    # sub-tick lag, the time-driven window law)
+    ok_a6 = ("if (!_running || DisplayMode != 0 || _viewLocked) return;" in scope
+             and "private void RenderRollingLiveView()" in scope
              and "ScopeChart.RenderStreamWindow(ch, redrawWidth," in scope
-             and "_liveViewOffsetSeconds, _profile.ScopeMaxPointsPerRender," in scope
-             and "_sincFactor);" in scope)
-    check("A6: the per-tick REWRITE PASS — every visible channel's series "
-          "redrawn STRAIGHT OUT OF THE MIRROR (the truth ring: hole-honest, "
-          "true xs; the window's own right edge and grid rate come from the "
-          "walk itself)",
+             and "liveOffset, _profile.ScopeMaxPointsPerRender," in scope
+             and "_sincFactor);" in scope
+             and "if (_running) RenderRollingLiveView();" in scope
+             and "RenderRollingLiveView();\n" in scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0])
+    check("A6: the REWRITE PASS, per FRAME since R282ah — every visible "
+          "channel's series redrawn STRAIGHT OUT OF THE MIRROR (the truth "
+          "ring: hole-honest, true xs) from RenderRollingLiveView, called "
+          "by BOTH the tick and the composition hook (the sub-tick law)",
           ok_a6)
 
-    ok_a7 = ("_liveViewOffsetSeconds, _profile.ScopeMaxPointsPerRender," in scope
+    ok_a7 = ("liveOffset, _profile.ScopeMaxPointsPerRender," in scope
              and "endOffsetSeconds" in chart)
     check("A7: the history offset rides the WALK (the mirror window's right "
           "edge = newest − endOffset; the scrolled-back region is the ring's "

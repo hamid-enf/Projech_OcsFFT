@@ -143,11 +143,15 @@ def law_c_full_scale():
 
     # C2: both surfaces carry it
     code = src("OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs")
-    check("C2: the report AND the send verdict state the codes' span as a "
-          "percentage of the pin's full scale",
-          code.count("(codeMax - codeMin) * 100.0 / 4095.0") == 2
+    # (R282ah evolution: the percentage rides THREE surfaces now — the
+    # Compute report, the send verdict, and the pin-volts note that states
+    # it in the pin's own volts beside the Vref ceiling)
+    check("C2: the report, the send verdict AND the pin-volts note state "
+          "the codes' span as a percentage of the pin's full scale",
+          code.count("(codeMax - codeMin) * 100.0 / 4095.0") == 3
           and "% FS, 12-bit wire" in code
-          and "% of the pin's full scale" in code)
+          and "% of the pin's full scale" in code
+          and " V ceiling)" in code)
 
 
 def main():

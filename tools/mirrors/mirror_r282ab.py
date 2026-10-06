@@ -60,8 +60,10 @@ def main():
           "call; the linear/legacy mirror never renders)",
           ok_a1)
 
+    # (R282ah evolution: the offset arg is now liveOffset — the history
+    # offset PLUS the sub-tick lag, the time-driven window law)
     ok_a2 = ("ScopeChart.RenderStreamWindow(ch, redrawWidth," in scope
-             and "_liveViewOffsetSeconds, _profile.ScopeMaxPointsPerRender," in scope
+             and "liveOffset, _profile.ScopeMaxPointsPerRender," in scope
              and "_sincFactor);" in scope
              and "CopyMirrorWindow" not in scope
              and "SetStreamWindow" not in scope)
@@ -71,10 +73,14 @@ def main():
           "with both retired methods)",
           ok_a2)
 
+    # (R282ah evolution: the redraw region is RenderRollingLiveView's own
+    # body now — the split anchor moved with the law)
+    _rrlv = scope.split("private void RenderRollingLiveView()")[1].split("\n        private ")[0] if "private void RenderRollingLiveView()" in scope else ""
     ok_a3 = ("Array.Copy(_redrawRaw" not in scope
              and "_redrawView" not in scope
-             and "VdivOf(ch);" not in scope.split("if (DisplayMode == 0 && !_viewLocked)")[1].split("// R67/R282f")[0]
-             and "_deepBuffer[ch].AddRange(chunk);" in scope)
+             and "VdivOf(ch);" not in _rrlv
+             and "_deepBuffer[ch].AddRange(chunk);" in scope
+             and _rrlv != "")
     check("A3: the scratch-transform class is GONE (no copy, no view "
           "buffer, no local transform in the redraw) while the deep ring "
           "still feeds the measurements (its AddRange rides the drain, "
