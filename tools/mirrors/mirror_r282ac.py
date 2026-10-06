@@ -597,7 +597,7 @@ def main():
     # ---- D. the scope wiring ----
     ok_d1 = ("wireStart = dss.EmitWireIndex - chunkLen;" in scope
              and "wireStart = pss.EmitWireIndex - chunkLen;" in scope
-             and "private static int DrainSlice(ISampleSource source, double[] slice," in scope
+             and "private static int DrainSlice(IBufferedSampleSource source, double[] slice," in scope
              and "dss.GenerateIntoSegments(slice, sliceLen, out wireStart);" in scope
              and "pss.GenerateIntoSegments(slice, sliceLen, out wireStart);" in scope
              and "ScopeChart.RenderStreamWindow(ch, redrawWidth," in scope)

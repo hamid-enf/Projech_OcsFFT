@@ -8878,7 +8878,7 @@ def check_r282ac_round():
         problems.append("the retired CopyMirrorWindow/SetStreamWindow must stay retired (the epoch render owns the window)")
     for token in ("wireStart = dss.EmitWireIndex - chunkLen;",
                   "wireStart = pss.EmitWireIndex - chunkLen;",
-                  "private static int DrainSlice(ISampleSource source, double[] slice,",
+                  "private static int DrainSlice(IBufferedSampleSource source, double[] slice,",
                   "ScopeChart.RenderStreamWindow(ch, redrawWidth,"):
         if token not in scope:
             problems.append("OscilloscopeWindow must ride the ledgers + the one render call (missing '%s')" % token)

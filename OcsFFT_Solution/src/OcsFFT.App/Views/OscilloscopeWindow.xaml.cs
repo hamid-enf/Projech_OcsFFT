@@ -5664,8 +5664,14 @@ namespace Enf.OcsFFT.App.Views
         /// the plain momentary-dry. Sources without a ledger (the
         /// synthetic/demo family) keep the R251c GenerateInto path — their
         /// streams are lossless by construction and the received-count
-        /// grid IS their truth.</summary>
-        private static int DrainSlice(ISampleSource source, double[] slice,
+        /// grid IS their truth. The parameter is the drain's OWN contract
+        /// — IBufferedSampleSource, the type every source the slice
+        /// gate lets through already carries (both device kinds implement
+        /// it); a source that only generates (the broad ISampleSource
+        /// family) is skipped at the gate and can never reach this pull
+        /// (the CS1503 the first build paid for typing the parameter
+        /// wide).</summary>
+        private static int DrainSlice(IBufferedSampleSource source, double[] slice,
             int sliceLen, out bool holeCapped)
         {
             holeCapped = false;
@@ -5685,8 +5691,9 @@ namespace Enf.OcsFFT.App.Views
                 holeCapped = got > 0 && got < sliceLen && pss.BufferedCount > 0;
                 return got;
             }
-            IBufferedSampleSource fallback = source as IBufferedSampleSource;
-            return fallback != null ? fallback.GenerateInto(slice, sliceLen) : 0;
+            // the plain buffered family (the demo sources — no
+            // ledger to consult): the R251c law, straight through
+            return source.GenerateInto(slice, sliceLen);
         }
 
         /// <summary>R282aa/R282ac (the wire-clock law): the chunk's first

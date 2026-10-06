@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.618 — 2026-10-06 — R282ad: the build-fix round — his compiler caught R282ac's one real miss (2 × CS1503), the class of error this sandbox cannot see (no dotnet here — the statics pin laws as TEXT, not types).
+
+HIS CONSOLE (the first build of b8c5a61): Error CS1503 × 2 — OscilloscopeWindow.xaml.cs lines 5252 and 5329, "cannot convert from 'IBufferedSampleSource' to 'ISampleSource'" — plus the standing CS0414 (LicenseManager._initialised, the known canary, untouched). Both error lines are the SAME call: the drain's two passes (fair-share + round-robin) feeding their IBufferedSampleSource local into DrainSlice.
+
+THE ROOT: DrainSlice was BORN in R282ac (the R251c inline GenerateInto pulls wrapped into the segment-pulling helper) with its parameter typed ISampleSource — the broad generate contract — while the only two callers hold the slice gate's own IBufferedSampleSource local (null-gated, BufferedCount-gated). The two interfaces are SIBLINGS by design (SignalGenerator.cs — ISampleSource: SampleRateHz/SamplesEmitted/Generate/Reset; IBufferedSampleSource: GenerateInto/BufferedCount, independent since R251c), so no implicit conversion exists and the build paid CS1503 twice. A full type audit of the whole R282ac diff (every new API against every caller — Core, Charting, App: the ledgers, the epoch table, RenderStreamWindow's five arguments, SincReconstruct's reachability from Charting, the deleted scratch fields' references) found NO other mismatch — his error list was complete, and this was the only one.
+
+THE LAW: the parameter is the drain's OWN contract — IBufferedSampleSource. Both device kinds implement it; every source the slice gate lets through already carries it; a generate-only source is skipped at the gate and can never reach the pull (the doc now names this law — the CS1061-note precedent: "the CS1503 the first build paid for typing the parameter wide"). The self-cast ternary (fallback != null ? fallback.GenerateInto(...) : 0) died with the widening — dead code under the typed parameter; the demo family keeps the plain R251c GenerateInto path, straight through.
+
+THE NEEDLES: static #182 and mirror_r282ac D1 evolved with the signature; the call-site census needles (DrainSlice(roundSource, / DrainSlice(fairSource, ) are untouched — the calls did not move.
+
+Battery: static **182/182** · full mirror sweep **60/60** (the pre-r282ac set; today's bare run = 61 green = those 60 + mirror_r282ac) · mirror_r282ac **15/15** · hw_proto selftest **153/153** · struct_scan **285** · wrap_audit **0** · console expected **2860/0** (a display-path signature fix only — no console row moved, Core untouched this round).
+
+Next: his rebuild (0 errors expected — CS0414 stays, it is the standing canary), then the R282ac card row 1 bench unchanged: the long two-channel rolling run where a wire gap must show the honest short (the NaN pair) with the pre-gap history intact, and the census line at any residual blink (wire=/lag=/fmax=) decides the next hunt.
+
 ## Session 3.617 — 2026-10-06 — R282ac: the honest-hole round — the remaining 20% of his R282ab verdict («مثل این مونه که سیگنال قطع و وصل بشه … چشمک میزنه، بعضی اوقات بیشتر چنل یک»), the rolling data-flow map, the scope dead-code audit, and the Auto-set/data-loss answers.
 
 HIS VERDICT ON R282AB (the acceptance document): ~80% better, the CH1/CH2 alternating lag GONE, the trace found its steady state — but the remaining ~20% reads as BLINK/cut-reconnect (worse on the 10 kHz CH1), a probe unplug showed the hole honestly BUT also produced a shift, and enabling FFT brought the shift sooner (a load correlation). This round hunted the blink with the repo as the only witness.
