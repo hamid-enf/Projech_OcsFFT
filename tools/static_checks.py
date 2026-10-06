@@ -9402,7 +9402,9 @@ def check_r282ai_round():
                   "? 0.25 / _activeSampleRate : 0.0;",
                   "bool pinNeeded = (!(Math.Abs(right - _lastPinnedRight) < pinEps)",
                   "|| !(Math.Abs(followWidth - _lastPinnedWidth) < pinEps))",
-                  "&& (spanRefresh || sincePinMs >= 15.625",
+                  # R282aj evolution: the bare sincePinMs disjunct became
+                  # cadencePin (the label-stability floor wraps it — check #188)
+                  "&& (spanRefresh || cadencePin",
                   "|| Math.Abs(right - _lastFrameRight) > followWidth * 0.25);",
                   "_lastFrameRight = right;",
                   "private double _lastFrameRight = double.NaN;",
@@ -9450,6 +9452,143 @@ def check_r282ai_round():
                   "152.3 s"):
         if token not in rrlv and token not in scope:
             problems.append("the docstring must carry the R282ai law (missing %r)" % token)
+    return problems
+
+def check_r282aj_round():
+    """R282aj — THE WINDOW-SCALED RETENTION + THE LABEL-STABILITY FLOOR +
+    THE CRASH FENCE. His R282ai bench (the 37-line log, the run that
+    died): the drain finally matched the arrival (pull 245-323kS/s vs
+    250k, buf 20-30k, lag 0.1s flat, tk 9-14, pin 35-40 = rnd, dmax
+    ~11ms, zero storms — his own verdict \u00ab\u0627\u06cc\u0646 \u062f\u0641\u0639\u0647 \u0628\u0647 \u062a\u063a\u06cc\u06cc\u0631\u0627\u062a \u0648\u0631\u0648\u062f\u06cc \u0633\u0631\u06cc\u0639 \u0648\u0627\u06a9\u0646\u0634 \u0646\u0634\u0648\u0646 \u0645\u06cc\u062f\u0647\u00bb)
+    — and then the process DIED: natively, zero managed trace (the
+    logger writes File.AppendAllText flush-per-line, so anything
+    catchable would be on disk; the log ends mid-run at t=20s — no
+    exception, no finals, no clean exit), right after a timebase change
+    past 50 ms/div. His orders rode the crash report: the retention must
+    follow the window (\u00ab\u067e\u0647\u0646\u0627\u06cc \u0628\u0627\u0641\u0631 \u0627\u06cc\u06a9\u0633 \u0631\u0648 \u0628\u06cc\u0634\u062a\u0631 \u0646\u0645\u06cc \u06a9\u0646\u0647 ... \u0628\u06cc\u0634\u062a\u0631 \u0627\u0632 \u06cc\u06a9 \u062b\u0627\u0646\u06cc\u0647 ... \u067e\u0647\u0646\u0627\u06cc \u0628\u0627\u0641\u0631 \u0627\u06cc\u06a9\u0633 \u0647\u0645 \u0645\u06cc\u0634\u0647 \u0628\u06cc\u0634\u062a\u0631 \u06a9\u0646\u00bb — at
+    his 25 kS/s bench a 10 s window asked 264k of mirror; the old caps
+    held 131072 samples = 5.2 s and a ~25k-point render FIFO = 1 s: the
+    left half of the screen stayed empty, and 95% of every 502k-point
+    span append was silently discarded by SciChart's FIFO) and the
+    X-axis \u00ab\u0632\u0644\u0632\u0644\u0647\u00bb (the labels rolled 35-40x/s). THE LAWS: (1) the
+    ladder's long rungs 2/5/10 s-per-div; (2) THE WINDOW-SCALED
+    RETENTION — RollingMirrorTarget (rate x span x 1.05, clamped
+    [131072, 4M]) and RollingRenderFifoTarget (2 x min(span samples,
+    span budget), floored at the pixel law, capped 2M) size the truth
+    ring and the render FIFO at every run start, mid-run knob turn and
+    zoom-out; the ring grows IN PLACE (GrowStreamMirrorCapacity copies
+    the history forward — nothing dropped, the R282g law), the FIFO
+    retargets PER LINE at the next rewrite (the R104c armor: the bulk
+    mid-stream swap once threw); (3) THE LABEL-STABILITY FLOOR — when
+    one division (W/10) outlasts three pull intervals the inter-pull
+    cadence pins wait for a whole division (labels step ~10/W per
+    second); pulls (spanRefresh) still pin immediately, and below the
+    threshold the R282ai per-frame law is untouched; (4) THE CRASH
+    FENCE — every rung change lands in the log. Census: mir= the
+    retention fill beside vis=."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282aj read failed: " + str(ex)]
+    try:
+        chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                       "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282aj chart read failed: " + str(ex)]
+    try:
+        xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282aj xaml read failed: " + str(ex)]
+
+    # (1) the long rungs + the slider's own range
+    if "            2.0, 5.0, 10.0" not in scope:
+        problems.append("the ladder lost its long rungs (missing '2.0, 5.0, 10.0')")
+    if 'Maximum="21"' not in xaml:
+        problems.append('the s/div slider must reach index 21 (Maximum="21")')
+
+    # (2) the window-scaled retention — the helpers, the chart's grow/retarget, the wiring
+    for token in ("private int RollingMirrorTarget()",
+                  "private int RollingRenderFifoTarget()",
+                  "private void EnsureRollingRetention()",
+                  "private int RollingRetentionFillPercent()",
+                  "ScopeChart.GrowStreamMirrorCapacity(RollingMirrorTarget());",
+                  "ScopeChart.RetargetRenderFifo(RollingRenderFifoTarget());",
+                  "public const int MirrorMaxCapacity = 4 * 1024 * 1024;",
+                  "public const int RenderFifoMaxCapacity = 2 * 1024 * 1024;",
+                  "public void GrowStreamMirrorCapacity(int newCapacity)",
+                  "public void RetargetRenderFifo(int newCapacity)",
+                  "public long StreamMirrorHeld(int line)",
+                  "_mirrorY[line] = new double[_mirrorCapTarget[line] > 0",
+                  "private readonly bool[] _renderFifoRetarget = new bool[LineCount];",
+                  "if (series == null || _renderFifoRetarget[line])",
+                  "_gridFifoCap[i] = Math.Max(fifoCapacity,"):
+        if token not in scope and token not in chart:
+            problems.append("the window-scaled retention lost a pin (missing %r)" % token)
+    n_begin = scope.count(
+        "ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());")
+    if n_begin != 2:
+        problems.append("both BeginStream sites must ride the window-scaled "
+                        "targets (found %d)" % n_begin)
+    n_ret = scope.count("EnsureRollingRetention();")
+    if n_ret < 4:
+        problems.append("EnsureRollingRetention must ride the run start, the "
+                        "mid-run knob, the zoom-out adoption and the mode "
+                        "switch (found %d call sites)" % n_ret)
+
+    # (3) the label-stability floor — the cadence term evolved, the escapes unchanged
+    rrlv = ""
+    if "private void RenderRollingLiveView(bool seriesRewrite)" in scope:
+        rrlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1] \
+            .split("\n        private ")[0]
+    for token in ("double pinFloorMotion = followWidth / 10.0;",
+                  "bool floorActive = pinFloorMotion >= 3.0 * Math.Max(0.048, lookahead);",
+                  "bool cadencePin = sincePinMs >= 15.625",
+                  "&& (!floorActive || Math.Abs(right - _lastPinnedRight) >= pinFloorMotion);",
+                  "&& (spanRefresh || cadencePin",
+                  "|| Math.Abs(right - _lastFrameRight) > followWidth * 0.25);"):
+        if token not in rrlv:
+            problems.append("the label-stability floor lost a pin (missing %r)" % token)
+
+    # (4) the crash fence — the knob's rung changes land in the log
+    for token in ("private int _sdivLogIndex = -1;",
+                  "_sdivLogIndex = _sdivIndex;",
+                  'Log.Info("Timebase knob -> "'):
+        if token not in scope:
+            problems.append("the crash fence lost a pin (missing %r)" % token)
+
+    # (5) the census — mir= beside vis=
+    for token in ('+ " mir=" + RollingRetentionFillPercent().ToString(CultureInfo.InvariantCulture) + "%"',
+                  '+ " vis=" + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"'):
+        if token not in scope:
+            problems.append("the retention census lost a pin (missing %r)" % token)
+    i_vis = scope.find('+ " vis="')
+    i_mir = scope.find('+ " mir="')
+    if not (0 <= i_vis < i_mir):
+        problems.append("the census order must read vis= mir= (the load and "
+                        "its retention in one breath)")
+
+    # (6) the docstring layer — the laws named with his bench's own numbers
+    for token in ("R282aj (his \u00ab\u067e\u0647\u0646\u0627\u06cc \u0628\u0627\u0641\u0631 \u0627\u06cc\u06a9\u0633",
+                  "R282aj (his \u00ab\u0632\u0644\u0632\u0644\u0647\u00bb bench"):
+        if token not in scope and token not in chart:
+            problems.append("the R282aj docstring layer lost a pin (missing %r)" % token)
+
+    # (7) the docs — the card + the session
+    try:
+        manual = read_text(os.path.join(ROOT, "docs/MANUAL_TESTS.md")).decode("utf-8-sig")
+        session = read_text(os.path.join(ROOT, "docs/SESSION_LOG.md")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282aj docs read failed: " + str(ex)]
+    for token in ("R282aj",
+                  "\u067e\u0647\u0646\u0627\u06cc \u0628\u0627\u0641\u0631 \u0627\u06cc\u06a9\u0633",
+                  "mir="):
+        if token not in manual:
+            problems.append("MANUAL_TESTS must carry the R282aj card (missing %r)" % token)
+    if "## Session 3.624" not in session or "R282aj" not in session:
+        problems.append("SESSION_LOG must carry session 3.624 (R282aj)")
     return problems
 
 def check_hw_golden_sync():
@@ -13991,6 +14130,7 @@ CHECKS.extend([
     ("R282ag the rotation-snapshot + full-diagnostic census round (the order-masking hole died — each pass freezes its lockstep baseline and sizes every pull as an allowance against it, the box never cuts inside a lockstep group, and the census carries every number the next hunt needs: lead=/tk=/yld=/boxs=/xe=/ep=/sinc=/fft=)", check_r282ag_round),
     ("R282ah the time-driven window (the chopped live roll died — the window advances with the wall clock between the pulls, per render frame) + the pin-truth readout (the pin's own volts from the codes, the Vref ceiling named — his 3.3->2.0V / 2.1->3.1V bench explained BY the number) + the DAC verdict's ZOH/fs numbers (the >21kHz hunt's instruments)", check_r282ah_round),
     ("R282ai the pull-owned rewrite (his R282ah bench convicted the delivery: the per-frame full rewrite starved the data tick to 0.6/s — 74.9-95.4% staged undrained, lag 152.3s, 199.3s frozen; the window motion stays per frame, the series rewrite is the pull's, the span covers the whole reachable slide, the pin guard kills the no-op render storm) + the render-budget census (pin=/rwr=)", check_r282ai_round),
+    ("R282aj the window-scaled retention + label-stability floor + crash-fence round (his R282ai bench healed the drain — pull 245-323kS/s vs 250k, lag 0.1s, pin=rnd, his \u00ab\u0633\u0631\u06cc\u0639 \u0648\u0627\u06a9\u0646\u0634\u00bb — then the process died natively at a timebase change past 50ms/div: zero managed trace; his orders — the retention must follow the window past 1s/div and the X-axis \u00ab\u0632\u0644\u0632\u0644\u0647\u00bb labels must be readable: the ladder grows 2/5/10 s rungs, RollingMirrorTarget/RollingRenderFifoTarget size the truth ring + render FIFO for the span (grow-in-place, R104c-armored retarget), the pin floor quantizes cadence pins to a division once W/10 outlasts three pulls, every rung change lands in the log, census mir=)", check_r282aj_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

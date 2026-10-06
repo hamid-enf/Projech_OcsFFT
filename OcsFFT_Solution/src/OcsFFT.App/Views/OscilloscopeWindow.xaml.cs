@@ -85,7 +85,16 @@ namespace Enf.OcsFFT.App.Views
         private static readonly double[] SdivLadderValues =
         {
             1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
-            1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0
+            1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0,
+            // R282aj (his «بیشتر از یک ثانیه در نظر بگی پهنای بافر ایکس
+            // هم میشه بیشتر کن» order): the LONG RUNGS — a strip-chart
+            // window of 20/50/100 s, with the retention scaled to FILL it
+            // (RollingMirrorTarget/RollingRenderFifoTarget below — the old
+            // one-size caps left the left half of a 10 s window empty at
+            // his 25 kS/s bench: the render FIFO ~8x plot = 25 k points =
+            // 1 s, the mirror 131072 = 5.2 s). The ladder's own law (the
+            // 1-2-5 decades, window = 10 x rung) is untouched.
+            2.0, 5.0, 10.0
         };
 
         /// <summary>The current timebase in seconds (slider index -> ladder rung).</summary>
@@ -217,6 +226,7 @@ namespace Enf.OcsFFT.App.Views
         private long _lastPinTimestamp;             // R282ai: the pin cadence clock (the display's own ceiling — 64 fps)
         private int _viewPinCount;                  // R282ai census: pin= — the per-frame viewport pins
         private int _seriesRewriteCount;            // R282ai census: rwr= — the pull-owned series rewrites
+        private int _sdivLogIndex = -1;             // R282aj: the crash fence — the knob's rung changes land in the log (a native death leaves no managed trace; the last rung names the act)
         /// <summary>R251f: the CURRENT run's fixed slice length (the tick
         /// budget adapted: min(4096, budget)) — the envelope's constant-
         /// chunk gate matches THIS, not a hard-coded 4096 (the low rates
@@ -724,6 +734,10 @@ namespace Enf.OcsFFT.App.Views
                         double prevWidth = double.IsNaN(_liveViewWidthSeconds)
                             ? _rollingWindowSeconds : _liveViewWidthSeconds;
                         _liveViewWidthSeconds = width;
+                        // R282aj: a zoom OUT past the window grows the
+                        // retention with it (the same law the knob rides —
+                        // the follow width IS the retention's width)
+                        EnsureRollingRetention();
                         if (Math.Abs(width - prevWidth) > 1e-9)
                         {
                             _liveViewOffsetSeconds = 0;   // a zoom keeps the right edge on live
@@ -1321,6 +1335,26 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ConfigHint.Text = "Timebase " + KnobFormat.Engineering(TimebaseSeconds, "s")
                         + "/div \u2014 live.";
+                    // R282aj: the mid-run knob grows the retention IN PLACE —
+                    // the mirror copies its history forward (nothing dropped,
+                    // the R282g law), the render FIFO retargets per line at
+                    // the NEXT rewrite (the R104c-armored swap), and the span
+                    // gate (spanFresh) refreshes the span for the new width.
+                    EnsureRollingRetention();
+                    if (_sdivIndex != _sdivLogIndex)
+                    {
+                        _sdivLogIndex = _sdivIndex;
+                        // R282aj (the crash fence — his «یهو پرید رفت» after a
+                        // timebase change: the process died natively, ZERO
+                        // managed trace, so the knob's every rung change now
+                        // lands in the log — the next death names its last
+                        // act; the logger already writes flush-per-line)
+                        Log.Info("Timebase knob -> "
+                            + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
+                            + KnobFormat.Engineering(_rollingWindowSeconds, "s")
+                            + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
+                            + " · render fifo=" + FormatRate(RollingRenderFifoTarget()) + "pts)");
+                    }
                     // R275: the measurement record's window IS the visible
                     // window — a live s/div change moves both together (the
                     // record restarts and rebuilds within one window, what a
@@ -2507,7 +2541,15 @@ namespace Enf.OcsFFT.App.Views
             // own self-test: rate * interval * CatchUpTicks, clamped.
             _pointsPerTick = StreamDrain.PointsPerTick(SelectedSampleRate(),
                 TickIntervalMs);   // R251g: the demand law — the budget derives from the ACTUAL interval
-            ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity, RenderFifoCapacity());   // R66 scrollback (mirror) + R251f: the render series rides the law cap
+            // R282aj: THE WINDOW-SCALED RETENTION (his «پهنای بافر ایکس رو
+            // بیشتر نمی کنه» order): the mirror ring and the render
+            // FIFO start at the window's own span, not the one-size
+            // 131072 / 8x-plot defaults — a 10 s window at 25 kS/s needs
+            // 264k of mirror; the old caps showed the newest sliver only.
+            // The growth is IN PLACE (GrowStreamMirrorCapacity copies the
+            // history forward — nothing is dropped, the R282g law).
+            EnsureRollingRetention();
+            ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());   // R66 scrollback (mirror) + R251f/R282aj: both capacities ride the window's own law
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
             ApplyGraticule();
@@ -2568,6 +2610,7 @@ namespace Enf.OcsFFT.App.Views
             _lastPinnedWidth = double.NaN;
             _lastFrameRight = double.NaN;
             _lastPinTimestamp = 0;
+            _sdivLogIndex = _sdivIndex;   // R282aj: the run adopts the rung (the first mid-run change logs)
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
             _running = true;
@@ -6542,9 +6585,27 @@ namespace Enf.OcsFFT.App.Views
                 double sincePinMs = _lastPinTimestamp == 0 ? 1e9
                     : 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - _lastPinTimestamp)
                         / System.Diagnostics.Stopwatch.Frequency;
+                // R282aj (his «زلزله» bench — at 50 ms/div the axis mutated
+                // 35-40 times/s, the bottom labels rolled too fast to
+                // read): THE LABEL-STABILITY FLOOR. When one DIVISION of
+                // motion (W/10) outlasts three pull intervals, the
+                // inter-pull cadence pins can wait for a whole division —
+                // the labels step at ~10/W per second instead of the frame
+                // rate, and the pulls themselves (the spanRefresh escape,
+                // below) still pin immediately, so the newest data never
+                // hides longer than one pull gap (the R282ah honest price,
+                // unchanged). BELOW the threshold the floor is inert —
+                // every frame pins, exactly the R282ai law (his praised
+                // smooth roll at the fast rungs; a fast window's racing
+                // labels are the physics of real-time — the lever is the
+                // knob, now good to 10 s/div).
+                double pinFloorMotion = followWidth / 10.0;
+                bool floorActive = pinFloorMotion >= 3.0 * Math.Max(0.048, lookahead);
+                bool cadencePin = sincePinMs >= 15.625
+                    && (!floorActive || Math.Abs(right - _lastPinnedRight) >= pinFloorMotion);
                 bool pinNeeded = (!(Math.Abs(right - _lastPinnedRight) < pinEps)
                     || !(Math.Abs(followWidth - _lastPinnedWidth) < pinEps))
-                    && (spanRefresh || sincePinMs >= 15.625
+                    && (spanRefresh || cadencePin
                         || Math.Abs(right - _lastFrameRight) > followWidth * 0.25);
                 _lastFrameRight = right;
                 if (pinNeeded)
@@ -6556,6 +6617,97 @@ namespace Enf.OcsFFT.App.Views
                     _viewPinCount++;
                 }
             }
+        }
+
+        /// <summary>R282aj (his «پهنای بافر ایکس رو بیشتر نمی کنه مثلا
+        /// بیشتر از یک ثانیه ... پهنای بافر ایکس هم میشه بیشتر کن»
+        /// order): the MIRROR target for the current follow width — the
+        /// render reads the SPAN out of the truth ring, so the ring must
+        /// HOLD the span: rate x (width + the slide reach + one sample) x
+        /// 1.05, clamped [the R66 floor 131072, the 4M memory ceiling].
+        /// At his 25 kS/s bench a 10 s window asks 264k — the old 131072
+        /// ring left the left half of the screen empty; at 2 MS/s the
+        /// ceiling bites and mir= names the honest shortfall.</summary>
+        private int RollingMirrorTarget()
+        {
+            if (_activeSampleRate <= 0) return SimpleLineChart.StreamMirrorCapacity;
+            double width = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
+                ? _liveViewWidthSeconds : _rollingWindowSeconds;
+            if (width <= 0) width = _rollingWindowSeconds;
+            if (width <= 0) return SimpleLineChart.StreamMirrorCapacity;
+            double spanSeconds = width + 3.0 * TickIntervalMs / 1000.0 + 1.0 / _activeSampleRate;
+            long target = (long)Math.Ceiling(_activeSampleRate * spanSeconds * 1.05) + 64;
+            if (target < SimpleLineChart.StreamMirrorCapacity) target = SimpleLineChart.StreamMirrorCapacity;
+            if (target > SimpleLineChart.MirrorMaxCapacity) target = SimpleLineChart.MirrorMaxCapacity;
+            return (int)target;
+        }
+
+        /// <summary>R282aj: the RENDER FIFO target — the span rewrite
+        /// appends 2 points per bucket and the FIFO must hold them ALL
+        /// (SciChart's FIFO silently discards the OLDEST on overflow: at
+        /// his 1 s/div bench the rewrite appended 502k points into a ~25k
+        /// FIFO — 95% of every append discarded, and the window showed
+        /// the newest sliver only). Target = 2 x min(span samples, the
+        /// span budget), floored at the R251f pixel law (8x the plot),
+        /// capped at 2M points (32 MB per line).</summary>
+        private int RollingRenderFifoTarget()
+        {
+            // R282aj: the R251f pixel law is the FLOOR and stays ITS OWN
+            // method, called here (one law, one home — the dead-code census
+            // convicted the copy: 4x the plot, clamped [8192, 131072]);
+            // the span's own ask rides above it.
+            long fifo = RenderFifoCapacity();
+            if (_activeSampleRate > 0)
+            {
+                double width = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
+                    ? _liveViewWidthSeconds : _rollingWindowSeconds;
+                if (width > 0)
+                {
+                    double spanSeconds = width + 3.0 * TickIntervalMs / 1000.0 + 1.0 / _activeSampleRate;
+                    long spanSamples = (long)Math.Ceiling(_activeSampleRate * spanSeconds);
+                    long spanBudget = (long)Math.Ceiling(
+                        _profile.ScopeMaxPointsPerRender * spanSeconds / width);
+                    long pts = 2 * Math.Min(spanSamples, spanBudget);
+                    if (pts > fifo) fifo = pts;
+                }
+            }
+            if (fifo < 8192) fifo = 8192;
+            if (fifo > SimpleLineChart.RenderFifoMaxCapacity) fifo = SimpleLineChart.RenderFifoMaxCapacity;
+            return (int)fifo;
+        }
+
+        /// <summary>R282aj: grow the retention for the CURRENT follow
+        /// width — the mirror ring in place (history preserved) and the
+        /// render FIFO's seed (the per-line swap lands at the next
+        /// rewrite, the R104c armor). A no-op when the targets already
+        /// hold.</summary>
+        private void EnsureRollingRetention()
+        {
+            ScopeChart.GrowStreamMirrorCapacity(RollingMirrorTarget());
+            ScopeChart.RetargetRenderFifo(RollingRenderFifoTarget());
+        }
+
+        /// <summary>R282aj: the retention's own census number — the fill
+        /// of the current window the mirror actually holds (the worst
+        /// visible channel), 100 when it covers, the honest shortfall
+        /// percent when the memory ceiling bites (his standing ask:
+        /// every doubtful number on the line).</summary>
+        private int RollingRetentionFillPercent()
+        {
+            double width = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
+                ? _liveViewWidthSeconds : _rollingWindowSeconds;
+            if (_activeSampleRate <= 0 || width <= 0) return 100;
+            long windowSamples = (long)Math.Ceiling(_activeSampleRate * width);
+            long heldMin = long.MaxValue;
+            for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
+                long held = ScopeChart.StreamMirrorHeld(ch);
+                if (held < heldMin) heldMin = held;
+            }
+            if (heldMin == long.MaxValue || heldMin >= windowSamples) return 100;
+            return (int)Math.Max(0, heldMin * 100 / Math.Max(1L, windowSamples));
         }
 
         private void OnCompositionFrame(object sender, EventArgs e)
@@ -7901,6 +8053,10 @@ namespace Enf.OcsFFT.App.Views
                             : "")
                         + " ser=" + FormatRate(ScopeChart.MaxStreamPoints()) + "/ch"
                         + " vis=" + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"
+                        // R282aj: the retention's own number — the fill of
+                        // the window the mirror holds (the census names the
+                        // shortfall when the memory ceiling bites)
+                        + " mir=" + RollingRetentionFillPercent().ToString(CultureInfo.InvariantCulture) + "%"
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen1=" + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s";
@@ -8190,7 +8346,9 @@ namespace Enf.OcsFFT.App.Views
             if (mode == 0 && _running && !_triggerMode)
             {
                 // Returning to Y-T mid-run: restart the rolling trace cleanly.
-                ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity, RenderFifoCapacity());   // R66 scrollback (mirror) + R251f: the render series rides the law cap
+                // R282aj: the same window-scaled retention as a fresh run.
+                EnsureRollingRetention();
+                ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());   // R66 scrollback (mirror) + R251f/R282aj: both capacities ride the window's own law
                 ApplyGraticule();
             }
         }

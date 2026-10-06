@@ -316,7 +316,9 @@ namespace Enf.OcsFFT.Charting.Views
                 _gridUniform[i] = false;   // grid starts at the first AppendStream
                 _gridLinear[i] = false;
                 _gridTotal[i] = 0;
-                _gridFifoCap[i] = fifoCapacity;
+                _gridFifoCap[i] = Math.Max(fifoCapacity,
+                    _mirrorY[i] != null ? _mirrorY[i].Length : 0);   // R282aj: the horizon is the ring's OWN truth (a grown ring keeps its depth across runs)
+                _renderFifoRetarget[i] = false;   // R282aj: BeginStream's fresh series IS the retarget
                 _mirrorCount[i] = 0;
                 _mirrorHead[i] = 0;
                 _mirrorStart[i] = 0;
@@ -790,8 +792,14 @@ namespace Enf.OcsFFT.Charting.Views
         private XyDataSeries<double, double> EnsureStreamSeries(int line)
         {
             var series = _lines[line].DataSeries as XyDataSeries<double, double>;
-            if (series == null)
+            if (series == null || _renderFifoRetarget[line])
             {
+                // R282aj: a retarget swaps THIS line's series at the
+                // rewrite's own moment (the R104c armor — the bulk
+                // mid-stream swap once threw) — the rewrite that called us
+                // repopulates the fresh series from the mirror, so no
+                // scrollback is lost.
+                _renderFifoRetarget[line] = false;
                 // R104c (catch #12): a PER-LINE FIFO. The old fallback called
                 // BeginStream, which swapped EVERY line's series mid-stream —
                 // the channels lost their FIFOs and scrollback, and SciChart's
@@ -804,7 +812,8 @@ namespace Enf.OcsFFT.Charting.Views
                 series = new XyDataSeries<double, double> { FifoCapacity = _renderFifoSeed };
                 ApplyStreamDistributionLaw(series);
                 _lines[line].DataSeries = series;
-                _gridFifoCap[line] = StreamMirrorCapacity;
+                _gridFifoCap[line] = _mirrorY[line] != null
+                    ? _mirrorY[line].Length : StreamMirrorCapacity;   // R282aj: the horizon is the ring's own truth
             }
             return series;
         }
@@ -928,6 +937,63 @@ namespace Enf.OcsFFT.Charting.Views
                 if (s != null && s.Count > max) max = s.Count;
             }
             return max;
+        }
+
+        /// <summary>R282aj (his «پهنای بافر ایکس رو بیشتر نمی کنه ... بیشتر
+        /// از یک ثانیه ... پهنای بافر ایکس هم میشه بیشتر کن»
+        /// order): grow the truth ring IN PLACE — the held history
+        /// copies forward into the bigger ring oldest-first from slot 0,
+        /// so the (g - start) mapping every consumer reads is PRESERVED
+        /// (render, cursor, overview all keep their xs); the epochs and
+        /// the grid counters are global-index bookkeeping and move
+        /// nothing. Nothing is dropped (the R282g law). A no-op when a
+        /// line's ring already holds the ask; lines with no ring yet only
+        /// remember the target (their first append allocates it — an
+        /// unused line never pays).</summary>
+        public void GrowStreamMirrorCapacity(int newCapacity)
+        {
+            if (newCapacity < MirrorCapacity) newCapacity = MirrorCapacity;
+            if (newCapacity > MirrorMaxCapacity) newCapacity = MirrorMaxCapacity;
+            for (int line = 0; line < LineCount; line++)
+            {
+                _mirrorCapTarget[line] = newCapacity;
+                double[] old = _mirrorY[line];
+                if (old == null || old.Length >= newCapacity) continue;
+                long held = _mirrorCount[line];
+                long head = _mirrorHead[line];
+                double[] grown = new double[newCapacity];
+                for (int k = 0; k < held; k++)
+                {
+                    grown[k] = old[(int)((head + k) % old.Length)];
+                }
+                _mirrorY[line] = grown;
+                _mirrorHead[line] = 0;   // the oldest sample now sits at slot 0 — the (g - start) reads land on the copy
+                _gridFifoCap[line] = newCapacity;   // the visible horizon IS the retention
+            }
+        }
+
+        /// <summary>R282aj: retarget the render FIFO's capacity — growth
+        /// only (a smaller window keeps the deeper FIFO; the next run
+        /// re-seeds). The swap itself is PER LINE, at the next rewrite
+        /// (EnsureStreamSeries' retarget branch — the R104c lesson: a
+        /// bulk mid-stream series swap once threw SciChart's one-shot
+        /// «first Apply» error; the rewrite's own moment is the safe
+        /// one).</summary>
+        public void RetargetRenderFifo(int newCapacity)
+        {
+            if (newCapacity < 8192) newCapacity = 8192;
+            if (newCapacity > RenderFifoMaxCapacity) newCapacity = RenderFifoMaxCapacity;
+            if (newCapacity <= _renderFifoSeed) return;
+            _renderFifoSeed = newCapacity;
+            for (int line = 0; line < LineCount; line++) _renderFifoRetarget[line] = true;
+        }
+
+        /// <summary>R282aj: the truth ring's held count (the census's
+        /// mir= reads the worst visible channel's fill).</summary>
+        public long StreamMirrorHeld(int line)
+        {
+            CheckLine(line);
+            return _mirrorY[line] == null ? 0 : _mirrorCount[line];
         }
 
         /// <summary>Leave stream mode (lines keep their last data until replaced/cleared).</summary>
@@ -1880,6 +1946,14 @@ namespace Enf.OcsFFT.Charting.Views
 
         /// <summary>Samples retained per line in stream mode (the scrollback depth).</summary>
         public const int StreamMirrorCapacity = 131072;
+        /// <summary>R282aj: the mirror's memory ceiling — 4M samples =
+        /// 32 MB per line; beyond it the window under-fills HONESTLY (the
+        /// census's mir= names the shortfall).</summary>
+        public const int MirrorMaxCapacity = 4 * 1024 * 1024;
+        /// <summary>R282aj: the render FIFO's ceiling — 2M points = 32 MB
+        /// per line (the span rewrite appends 2 per bucket; the budget law
+        /// keeps the ask at or below it at every profile).</summary>
+        public const int RenderFifoMaxCapacity = 2 * 1024 * 1024;
 
         /// <summary>The user moved the view (zoom/pan) — live windows freeze their writes.</summary>
         public event EventHandler UserViewChanged;
@@ -2685,6 +2759,8 @@ namespace Enf.OcsFFT.Charting.Views
         private long _dataSerial;
         private readonly int[] _gridFifoCap = new int[LineCount];        // stream: visible = newest min(total, cap)
         private int _renderFifoSeed = 100000;   // R251f: the render series' capacity seed (the law cap after BeginStream)
+        private readonly int[] _mirrorCapTarget = new int[LineCount];   // R282aj: the ring's own capacity ask (0 = the MirrorCapacity default)
+        private readonly bool[] _renderFifoRetarget = new bool[LineCount];   // R282aj: the per-line swap flag (the R104c armor — never a bulk mid-stream swap)
         private readonly double[][] _mirrorY = new double[LineCount][];
         private readonly int[] _mirrorHead = new int[LineCount];
         private readonly int[] _mirrorCount = new int[LineCount];
@@ -2827,7 +2903,8 @@ namespace Enf.OcsFFT.Charting.Views
                 _mirrorCount[line] = 0;
                 _mirrorHead[line] = 0;
                 _mirrorStart[line] = 0;
-                _mirrorY[line] = new double[MirrorCapacity];
+                _mirrorY[line] = new double[_mirrorCapTarget[line] > 0
+                    ? _mirrorCapTarget[line] : MirrorCapacity];   // R282aj: the window-scaled ask (allocated at the ring's first restart)
                 List<MirrorEpoch> fresh = Epochs(line);
                 fresh.Clear();
                 fresh.Add(new MirrorEpoch { Start = 0, X0 = x0, Dx = dx });

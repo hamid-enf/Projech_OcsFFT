@@ -64,7 +64,7 @@
                                        FontFamily="Consolas" HorizontalAlignment="Right"
                                        Foreground="{DynamicResource Brush.Text}" />
                         </Grid>
-                        <Slider x:Name="SdivSlider" Minimum="0" Maximum="18" Value="7"
+                        <Slider x:Name="SdivSlider" Minimum="0" Maximum="21" Value="7"
                                 IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
                                 Margin="0,6,0,0" />
                         <!-- R267 (his layout verdict: «مثلا سمت چپش فقط یک

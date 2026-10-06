@@ -451,7 +451,9 @@ ok_m7 = ("RenderRollingLiveView(true);" in tick
          and "_seriesRewriteCount++;" in rrlv
          and "double pinEps = _activeSampleRate > 0" in rrlv
          and "? 0.25 / _activeSampleRate : 0.0;" in rrlv
-         and "&& (spanRefresh || sincePinMs >= 15.625" in rrlv
+         # R282aj evolution: the bare sincePinMs disjunct became cadencePin
+         # (the label-stability floor wraps it — mirror_r282aj owns the floor)
+         and "&& (spanRefresh || cadencePin" in rrlv
          and "|| Math.Abs(right - _lastFrameRight) > followWidth * 0.25);" in rrlv
          and "_lastFrameRight = right;" in rrlv
          and "private double _lastFrameRight = double.NaN;" in scope
