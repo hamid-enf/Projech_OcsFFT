@@ -2981,6 +2981,17 @@ namespace Enf.OcsFFT.Charting.Views
         /// and the visible span in seconds (stream = the FIFO span,
         /// static = the whole trace). Used by the rolling cursor slide.
         /// </summary>
+        /// <summary>R282ag (the census's ep=): the line's live epoch
+        /// count — the wire-hole history the mirror carries (the census
+        /// prints it per channel every second; a jump names the moment a
+        /// hole opened).</summary>
+        public int StreamEpochCount(int line)
+        {
+            CheckLine(line);
+            List<MirrorEpoch> epochs = _mirrorEpochs[line];
+            return epochs != null ? epochs.Count : 0;
+        }
+
         public bool TryGetDrawnWindow(int line, out double latestX, out double visibleSpanSeconds)
         {
             latestX = 0.0;

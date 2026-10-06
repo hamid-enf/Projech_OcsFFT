@@ -59,27 +59,38 @@ def can_catch_up(ch, pulled, buffered):
     return False
 
 
-def round_pass(pulled, buffered, old_law):
-    """One rotation of the round-robin: each lockstep channel's turn —
-    the gate, then the pull (deficit-sized under the new law)."""
+def round_pass(pulled, buffered, old_law, order=None):
+    """One rotation of the round-robin, serving `order` (default: the
+    dict's). old_law=True is R282w (starving-only); False is the R282ag
+    rotation-SNAPSHOT law (the R282af per-turn deficit law died with its
+    order-masking hole — see mirror_r282ag for that proof)."""
     events = []
-    for ch in pulled:
-        skew = pulled[ch] - min(pulled.values())
+    if order is None:
+        order = list(pulled.keys())
+    rot_min = min(pulled.values())   # the R282ag snapshot: frozen BEFORE the rotation
+    for ch in order:
         if old_law:
             # R282w: the clamp fires only while a sibling is STARVING
+            skew = pulled[ch] - min(pulled.values())
             starving = any(buffered[c] < SLICE for c in pulled if c != ch)
             gate = skew > SLICE and starving
+            want = SLICE
         else:
-            # R282af: the healing gate — any standing skew, guarded
-            gate = skew > 0 and can_catch_up(ch, pulled, buffered)
-        if gate:
+            # R282ag: the allowance against the FROZEN baseline —
+            # order-immune (the live min masked the R282af law); the
+            # guard is the pure DATA check (the behind semantics live
+            # in the frozen skew — a live-pulled guard re-masks)
+            skew = pulled[ch] - rot_min
+            want = SLICE
+            if skew > 0 and any(c != ch and buffered[c] >= SLICE
+                                for c in buffered):
+                want = max(0, SLICE - skew)
+        if want <= 0 and not old_law:
             events.append((ch, "yield"))
             continue
-        want = SLICE
-        if not old_law:
-            behind = max(pulled.values()) - pulled[ch]
-            if 0 < behind < want:
-                want = behind          # the deficit-sized catch-up
+        if old_law and gate:
+            events.append((ch, "yield"))
+            continue
         take = min(want, buffered[ch])
         if take <= 0:
             events.append((ch, "dry"))
@@ -161,14 +172,17 @@ check("A5: the box-death skew heals in ONE pass — A (ahead 4000) yields, "
       pulled["A"] == pulled["B"],
       "A=%d B=%d" % (pulled["A"], pulled["B"]))
 
-ok_a6 = ("&& LockstepSiblingCanCatchUp(fairCh)) continue;" in scope
-         and "&& LockstepSiblingCanCatchUp(roundCh)) continue;" in scope
-         and "private bool LockstepSiblingCanCatchUp(int ch)" in scope
-         and "private long LockstepMaxPulled()" in scope
-         and "long behindBy = LockstepMaxPulled() - _chanPulledTotal[roundCh];" in scope
-         and "if (behindBy > 0 && behindBy < wantLen) wantLen = (int)behindBy;" in scope
+ok_a6 = ("private bool LockstepSiblingCanCatchUp(int ch)" in scope
+         and "long fairLockMin = LockstepMinPulled();" in scope
+         and "long rotLockMin = LockstepMinPulled();" in scope
+         and "long fairSkew = _chanPulledTotal[fairCh] - fairLockMin;" in scope
+         and "long skew = _chanPulledTotal[roundCh] - rotLockMin;" in scope
+         and "wantLen -= (int)Math.Min(skew," in scope
+         and "fairWant -= (int)Math.Min(fairSkew," in scope
          and "wantLen, out roundHole);" in scope
-         and "LockstepSiblingStarving" not in scope)
+         and "LockstepSiblingStarving" not in scope
+         and "LockstepMaxPulled" not in scope
+         and "long behindBy =" not in scope)
 check("A6: the wiring pinned — the healing gate on BOTH passes, the "
       "can-catch-up guard, the max-pulled target, the deficit-sized pull, "
       "and the starving-only law gone entirely",

@@ -6790,9 +6790,9 @@ def check_r282_transfer_family():
          "still closing the board",
          "_cursorUserPlaced",
          "double limit = userPlaced ? span : 0.9 * basis;",
-         # R282af: the healing ledger — the clamp follows a can-catch-up check
-         "- LockstepMinPulled() > 0",
-         "&& LockstepSiblingCanCatchUp(roundCh)) continue;",
+         # R282ag: the rotation-snapshot law — the allowance against the frozen baseline
+         "long skew = _chanPulledTotal[roundCh] - rotLockMin;",
+         "wantLen -= (int)Math.Min(skew,",
          "? (ushort)1 : SelectedTransferK();",
          "_censusDgramBase",
          "FormatRate((rxBytes - _censusByteBase) / seconds)"],
@@ -9000,22 +9000,30 @@ def check_r282af_round():
     except Exception as ex:
         return ["R282af read failed: " + str(ex)]
     # the healing ledger, both passes + the guard + the target
-    for token in ("&& LockstepSiblingCanCatchUp(fairCh)) continue;",
-                  "&& LockstepSiblingCanCatchUp(roundCh)) continue;",
+    # (R282ag evolved: the guard no longer leads to an immediate continue —
+    # it gates the ALLOWANCE subtraction; and it reads only DATA, the
+    # behind semantics live in the frozen skew, so no live-pulled pin)
+    for token in ("&& LockstepSiblingCanCatchUp(fairCh))",
+                  "&& LockstepSiblingCanCatchUp(roundCh))",
                   "private bool LockstepSiblingCanCatchUp(int ch)",
-                  "private long LockstepMaxPulled()",
-                  "_chanPulledTotal[fairCh] - LockstepMinPulled() > 0",
-                  "_chanPulledTotal[roundCh] - LockstepMinPulled() > 0"):
+                  "long fairSkew = _chanPulledTotal[fairCh] - fairLockMin;",
+                  "long skew = _chanPulledTotal[roundCh] - rotLockMin;"):
         if token not in scope:
-            problems.append("the healing ledger lost a pin (missing %r)" % token)
+            problems.append("the snapshot law lost a pin (missing %r)" % token)
     if "LockstepSiblingStarving" in scope:
         problems.append("the starving-only law must be gone entirely (it never fired under deep staging — his lock=4-8kS stood 20+s)")
-    # the deficit-sized catch-up
-    for token in ("long behindBy = LockstepMaxPulled() - _chanPulledTotal[roundCh];",
-                  "if (behindBy > 0 && behindBy < wantLen) wantLen = (int)behindBy;",
+    if "_chanPulledTotal[c] >= _chanPulledTotal[ch]" in scope:
+        problems.append("the R282ag guard is DATA-only — the behind semantics live in the frozen skew (a live-pulled comparison in the guard re-masks the law: the behind sibling's own catch-up pull evens the totals and the ahead channel's yield never fires — his t=98-103 six-second lock=4.0kS)")
+    if "LockstepMaxPulled" in scope:
+        problems.append("LockstepMaxPulled is dead under the snapshot law (the deficit target died with the masking hole)")
+    if ("_chanPulledTotal[roundCh] - LockstepMinPulled() > 0" in scope
+            or "_chanPulledTotal[fairCh] - LockstepMinPulled() > 0" in scope):
+        problems.append("the live-min gate is back — the order-masking hole (his 6-second standing lock=4.0kS) reads the skew at the channel's own turn")
+    for token in ("wantLen -= (int)Math.Min(skew,",
+                  "fairWant -= (int)Math.Min(fairSkew,",
                   "wantLen, out roundHole);"):
         if token not in scope:
-            problems.append("the deficit-sized catch-up is gone (missing %r)" % token)
+            problems.append("the allowance law lost a pin (missing %r)" % token)
     # the elapsed law
     for token in ("double elapsedMs = _lastTickStart == 0 ? TickIntervalMs",
                   "if (elapsedMs < TickIntervalMs) elapsedMs = TickIntervalMs;",
@@ -9034,6 +9042,72 @@ def check_r282af_round():
             problems.append("the R282af census numbers are gone (missing %r)" % token)
     if scope.count("_tickElapsedMaxMs = 0;") != 2:
         problems.append("the etk= reset must live at BOTH the run start and the census second")
+    return problems
+
+
+def check_r282ag_round():
+    """R282ag — THE ROTATION-SNAPSHOT + FULL-DIAGNOSTIC CENSUS ROUND. His
+    100 s bench: R282af worked (pull >= arrival, lag bounded, his ~100 ms
+    reaction felt and confirmed by lag=0.1-0.2s at his input changes) —
+    but lock=4.0kS STOOD SIX SECONDS (t=98-103, equal pull rates): the
+    deficit law's ORDER-MASKING HOLE (the behind channel served first
+    evens the totals, the ahead channel's full slice re-creates the skew,
+    and the gate read at each channel's own turn sees 0). THE LAWS: (1)
+    the rotation SNAPSHOT — each pass freezes its lockstep baseline
+    BEFORE any pull and every lockstep channel's pull is ALLOWANCE-SIZED
+    (slice - skew vs the frozen baseline, floored at 0; the can-catch-up
+    guard stands): order-immune, heals in one rotation, sub-slice skews
+    shrink smoothly; (2) the lockstep GROUP law — the box may never cut
+    BETWEEN lockstep siblings that both hold data (the bounded overrun
+    that births no skew; box deaths counted); (3) THE FULL-DIAGNOSTIC
+    CENSUS (his standing ask: every parameter the next hunt needs, on
+    the line, every second — no guessing): lead= (who leads and by how
+    much), tk= (the ACTUAL tick count), yld= (the honest yields), boxs=
+    (the box deaths), xe= (each channel's drawn edge behind the live
+    edge, ms), ep= (each channel's mirror epoch count — the hole
+    history), sinc= (the factor), fft= (the live tap)."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+        chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                       "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ag read failed: " + str(ex)]
+    # the snapshot law, both passes
+    for token in ("long fairLockMin = LockstepMinPulled();",
+                  "long rotLockMin = LockstepMinPulled();",
+                  "long fairSkew = _chanPulledTotal[fairCh] - fairLockMin;",
+                  "long skew = _chanPulledTotal[roundCh] - rotLockMin;",
+                  "wantLen -= (int)Math.Min(skew,",
+                  "fairWant -= (int)Math.Min(fairSkew,",
+                  "fairWant, out fairHole);",
+                  "wantLen, out roundHole);"):
+        if token not in scope:
+            problems.append("the rotation-snapshot law lost a pin (missing %r)" % token)
+    if "_drainYieldCount" not in scope or scope.count("_drainYieldCount++;") != 2:
+        problems.append("the honest yield must count in BOTH passes (census yld=)")
+    # the group law
+    for token in ("private bool LockstepGroupPending(int ch)",
+                  "&& LockstepGroupPending(roundCh)",
+                  "_boxSpentCount++;"):
+        if token not in scope:
+            problems.append("the lockstep group law lost a pin (missing %r)" % token)
+    # the census bracket
+    for token in ('" lead=" + LockstepLeader()',
+                  'private string LockstepLeader()',
+                  '" tk=" + _drainMsCount',
+                  '" yld=" + _drainYieldCount',
+                  '" boxs=" + _boxSpentCount',
+                  'private string BuildCensusXe()',
+                  'private string BuildCensusEpochs()',
+                  '" sinc=" + _sincFactor',
+                  '" fft=" + (ScopeTapHub.HasSubscribers',
+                  'public int StreamEpochCount(int line)'):
+        if token not in scope and token not in chart:
+            problems.append("the full-diagnostic census lost a pin (missing %r)" % token)
+    if scope.count("_drainYieldCount = 0;") != 2 or scope.count("_boxSpentCount = 0;") != 2:
+        problems.append("the yld=/boxs= resets must live at BOTH the run start and the census second")
     return problems
 
 
@@ -10224,8 +10298,13 @@ def check_r251s_lockstepledger():
          "_drainRoundLockstep",
          "private long LockstepMinPulled()",
          "private long LockstepSpread()",
-         "&& _chanPulledTotal[fairCh] - LockstepMinPulled()",
-         "&& _chanPulledTotal[roundCh] - LockstepMinPulled()",
+         # (R282ag evolved: the gate still keys on the least-drained
+         # channel, but the baseline is FROZEN at pass start — the live
+         # read was the order-masking hole his 100 s bench exposed)
+         "long fairLockMin = LockstepMinPulled();",
+         "long rotLockMin = LockstepMinPulled();",
+         "long fairSkew = _chanPulledTotal[fairCh] - fairLockMin;",
+         "long skew = _chanPulledTotal[roundCh] - rotLockMin;",
          'int fairIdx = (_drainRoundHead + fr) % roundCount;',
          'if (!boxSpent) _drainRoundHead = (_drainRoundHead + 1) % roundCount;',
          '+ " lock=" + FormatRate(LockstepSpread()) + "S"'],
@@ -13672,6 +13751,7 @@ CHECKS.extend([
     ("R282ac the honest-hole round (the sewn staging feed + the R280 mirror wipe both died: the segment ledgers carry each chunk's true wire index, a hole opens a new epoch and the pre-hole history stays, RenderStreamWindow folds every epoch into one bucket grid with the honest NaN pair)", check_r282ac_round),
     ("R282ae the honest-detach round (the rolling history-detach state gets its own badge, the follow offset is capped to the retained span, a push-matched X view never re-adopts — the silent 16ms-per-Y-pan accumulator dies — and the sinc + hole-partial paths ride capacity-reused buffers)", check_r282ae_round),
     ("R282af the healing-ledger + elapsed-drain round (the lockstep skew heals to 0 at any standing offset while the behind sibling can drain, the deficit-sized pull lands it even, and the drain budget/box ride the actual inter-tick elapsed — a starved tick repays its own deficit; dms=/etk= join the census)", check_r282af_round),
+    ("R282ag the rotation-snapshot + full-diagnostic census round (the order-masking hole died — each pass freezes its lockstep baseline and sizes every pull as an allowance against it, the box never cuts inside a lockstep group, and the census carries every number the next hunt needs: lead=/tk=/yld=/boxs=/xe=/ep=/sinc=/fft=)", check_r282ag_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

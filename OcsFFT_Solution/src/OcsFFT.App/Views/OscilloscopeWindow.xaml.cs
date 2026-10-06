@@ -203,6 +203,8 @@ namespace Enf.OcsFFT.App.Views
         private int _drainMsCount;
         private double _drainMsMax;
         private double _tickElapsedMaxMs;          // R282af: the census's etk= (the max elapsed this second)
+        private int _drainYieldCount;               // R282ag: the census's yld= (the snapshot law's honest yields)
+        private int _boxSpentCount;                 // R282ag: the census's boxs= (the box deaths this second)
         /// <summary>R251f: the CURRENT run's fixed slice length (the tick
         /// budget adapted: min(4096, budget)) — the envelope's constant-
         /// chunk gate matches THIS, not a hard-coded 4096 (the low rates
@@ -2542,6 +2544,8 @@ namespace Enf.OcsFFT.App.Views
             _drainMsCount = 0;
             _drainMsMax = 0;
             _tickElapsedMaxMs = 0;
+            _drainYieldCount = 0;   // R282ag: the yield + box-death census
+            _boxSpentCount = 0;
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
             _running = true;
@@ -5354,23 +5358,43 @@ namespace Enf.OcsFFT.App.Views
                 // stall pattern does to the pull order.
                 int roundCount = _drainRoundChannels.Count;
                 if (_drainRoundHead >= roundCount) _drainRoundHead = 0;
+                // R282ag (the rotation SNAPSHOT): the pass's lockstep
+                // baseline, frozen BEFORE any pull this pass — the live
+                // min is order-blind (the R282af deficit law read the
+                // skew at each channel's OWN turn, so the behind
+                // channel's catch-up pull masked the gate for the ahead
+                // channel served after it: his bench held lock=4.0kS for
+                // SIX seconds with both channels pulling equal rates).
+                long fairLockMin = LockstepMinPulled();
                 for (int fr = 0; fr < roundCount; fr++)
                 {
                     int fairIdx = (_drainRoundHead + fr) % roundCount;
                     int fairCh = _drainRoundChannels[fairIdx];
                     if (_drainRoundBudget[fairCh] < _drainRoundSliceLen) continue;
-                    if (_drainRoundLockstep[fairCh]
-                        && _chanPulledTotal[fairCh] - LockstepMinPulled() > 0
-                        && LockstepSiblingCanCatchUp(fairCh)) continue;   // R282af: the healing ledger (see the helper)
+                    int fairWant = _drainRoundSliceLen;
+                    if (_drainRoundLockstep[fairCh])
+                    {
+                        long fairSkew = _chanPulledTotal[fairCh] - fairLockMin;
+                        if (fairSkew > 0 && LockstepSiblingCanCatchUp(fairCh))
+                        {
+                            fairWant -= (int)Math.Min(fairSkew,
+                                (long)_drainRoundSliceLen);
+                            if (fairWant <= 0)
+                            {
+                                _drainYieldCount++;   // the honest yield (census yld=)
+                                continue;
+                            }
+                        }
+                    }
                     var fairSource = _sources[fairCh] as IBufferedSampleSource;
                     if (fairSource == null
-                        || fairSource.BufferedCount < _drainRoundSliceLen) continue;
+                        || fairSource.BufferedCount < fairWant) continue;
                     // R251c fix (unchanged law): only a CERTAIN full slice
                     // is pulled — the BufferedCount gate leaves the
                     // sub-slice tail in the ring, untouched.
                     bool fairHole;
                     int fairGot = DrainSlice(fairSource, _drainSlice[fairCh],
-                        _drainRoundSliceLen, out fairHole);
+                        fairWant, out fairHole);
                     if (fairGot <= 0) break;   // paranoia — impossible under the gate
                     // R282ac: a short return with data still buffered is a
                     // WIRE HOLE's honest partial (the segment ended; the
@@ -5416,57 +5440,72 @@ namespace Enf.OcsFFT.App.Views
                 while (roundProgress && !boxSpent)
                 {
                     roundProgress = false;
+                    // R282ag: THIS rotation's frozen baseline (see the
+                    // fair pass) — every lockstep channel's allowance is
+                    // measured against the same pre-rotation min, so the
+                    // serving order can no longer mask the skew.
+                    long rotLockMin = LockstepMinPulled();
                     for (int rr = 0; rr < roundCount; rr++)
                     {
                         int r = (_drainRoundHead + rr) % roundCount;
                         int roundCh = _drainRoundChannels[r];
                         if (_drainRoundBudget[roundCh] < _drainRoundSliceLen) continue;
-                        // R251s/R282b/R282w/R282af — the ledger's four
-                        // eras, and the bench verdict that closed each:
-                        // R282 tried ZERO tolerance bare and his bench paid
-                        // (a sibling's thin stage froze EVERY channel —
-                        // CH2's frequency starved); R282b bought back the
-                        // ONE-SLICE tolerance (a bounded, visible drift);
-                        // R282w clamped only a REAL stall (a starving
-                        // sibling's empty ring) — and his 60 s bench paid
-                        // for THAT: with the staging DEEP (buf=6.7 M) no
-                        // sibling is ever starving, the clamp never fired,
-                        // and lock=4-8 kS stood for 20+ s with xdrift=
-                        // 16..32 ms mirroring it — the standing X-shift,
-                        // red-handed. THE HEALING LAW: zero tolerance
-                        // GUARDED — the ahead channel yields at ANY
-                        // standing skew while a behind sibling HAS a slice
-                        // staged (it can take the slot); a thin or empty
-                        // sibling releases the ahead channel (the R282b
-                        // stall and the R282w freeze both preserved), and
-                        // the behind channel's final pull is DEFICIT-SIZED
-                        // below so the skew lands at 0 and STAYS there
-                        // (equal slices keep it there; lock= watches it).
-                        if (_drainRoundLockstep[roundCh]
-                            && _chanPulledTotal[roundCh] - LockstepMinPulled() > 0
-                            && LockstepSiblingCanCatchUp(roundCh)) continue;   // R282af: the healing ledger (see the helper)
-                        // R282af (the deficit-sized catch-up): the
-                        // behind lockstep channel's pull is sized to the
-                        // REMAINING skew when it is under one slice — the
-                        // pull lands the channel exactly even, so the
-                        // steady state is lock=0, not lock<=one-slice
-                        // (4 000 samples = 16 ms at his 250 kS/s bench:
-                        // eight divisions at 2 ms/div — the "bounded,
-                        // visible drift" R282b traded away is no longer
-                        // acceptable with the guard in place).
+                        // R282ag (the rotation-snapshot law — the
+                        // R282af deficit law's order-masking hole, caught
+                        // red-handed by his 100 s bench: lock=4.0kS STOOD
+                        // for six seconds with equal pull rates because
+                        // the behind channel served first evened the
+                        // totals and the ahead channel's full slice
+                        // re-created the skew every rotation — the gate,
+                        // read at each channel's own turn, saw 0). THE
+                        // LAW: this channel's pull is ALLOWANCE-SIZED
+                        // against the rotation's frozen baseline —
+                        // wantLen = slice - skew, floored at 0 — so every
+                        // lockstep channel converges on rotLockMin +
+                        // allowance regardless of serving order: a
+                        // >=slice skew yields entirely (the behind
+                        // sibling takes the slot), a sub-slice skew
+                        // shrinks smoothly, and the end-of-rotation
+                        // invariant is everyone <= rotLockMin + one
+                        // slice, healing to 0 the next rotation. The
+                        // can-catch-up guard stands: a sibling with no
+                        // staged slice releases the ahead channel (the
+                        // R282b stall and the R282w freeze, preserved).
                         int wantLen = _drainRoundSliceLen;
                         if (_drainRoundLockstep[roundCh])
                         {
-                            long behindBy = LockstepMaxPulled() - _chanPulledTotal[roundCh];
-                            if (behindBy > 0 && behindBy < wantLen) wantLen = (int)behindBy;
+                            long skew = _chanPulledTotal[roundCh] - rotLockMin;
+                            if (skew > 0 && LockstepSiblingCanCatchUp(roundCh))
+                            {
+                                wantLen -= (int)Math.Min(skew,
+                                    (long)_drainRoundSliceLen);
+                                if (wantLen <= 0)
+                                {
+                                    _drainYieldCount++;   // the honest yield (census yld=)
+                                    continue;
+                                }
+                            }
                         }
                         var roundSource = _sources[roundCh] as IBufferedSampleSource;
                         if (roundSource == null
                             || roundSource.BufferedCount < wantLen) continue;
+                        // R282ag (the lockstep GROUP law): the box may
+                        // cut BETWEEN lockstep groups, never INSIDE one —
+                        // a box death between two siblings that both hold
+                        // data is what birthed the one-slice skew in the
+                        // first place (his t=56/86/90/98 events, every one
+                        // at a g95 spike). Completing the sibling's pull
+                        // is a bounded overrun (one slice per sibling per
+                        // tick); the anti-oscillator law stands for
+                        // everything else.
                         if (1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
-                                / System.Diagnostics.Stopwatch.Frequency >= boxMs)
+                                / System.Diagnostics.Stopwatch.Frequency >= boxMs
+                            && !(_drainRoundLockstep[roundCh]
+                                && LockstepGroupPending(roundCh)
+                                && roundSource.BufferedCount >= wantLen))
                         {
                             _drainRoundHead = r;   // R251q: the DENIED channel leads the next tick
+                            _boxSpentCount++;     // R282ag: the census's boxs= (the box death, counted)
                             boxSpent = true;       // the box is spent — the rest waits for the next tick
                             roundProgress = false;
                             break;
@@ -5973,48 +6012,115 @@ namespace Enf.OcsFFT.App.Views
         /// can no longer be held, and each trace draws at its own true
         /// time (the board's interleaved wire fills the rings together —
         /// the honest display is together, not ledgered apart).</summary>
-        /// <summary>R282af (the healing ledger's guard): is there a
-        /// lockstep sibling BEHIND ch that can take the slot this tick —
-        /// strictly less pulled AND a full slice staged? The three eras this
-        /// guard reconciles: R282's bare zero tolerance starved every
-        /// channel behind a sibling whose stage ran THIN (the yield had no
-        /// condition); R282w's stall-only clamp (yield while a sibling is
-        /// STARVING) never fired under deep staging — his 60 s bench held
-        /// lock=4-8 kS standing for 20+ s because with 6.7 M samples staged
-        /// nobody is ever starving; the healing law yields at ANY standing
-        /// skew but ONLY while the behind sibling has a slice to catch up
-        /// with (the slot is never wasted, the ahead channel is never
-        /// stalled on a sibling that cannot drain — a thin or empty ring
-        /// releases it immediately).</summary>
+        /// <summary>R282ag (the allowance's data guard): does ANY lockstep
+        /// sibling of ch hold a full slice staged right now? The BEHIND
+        /// semantics live entirely in the rotation's frozen skew (the
+        /// baseline is snapshotted before any pull) — this method answers
+        /// only the DATA question. The eras this guard reconciles: R282's
+        /// bare zero tolerance starved every channel behind a sibling whose
+        /// stage ran THIN; R282w's stall-only clamp never fired under deep
+        /// staging (his 60 s bench held lock=4-8 kS for 20+ s); R282af's
+        /// guard read the LIVE pulled totals, so the behind sibling's own
+        /// catch-up pull within the rotation masked the ahead channel's
+        /// yield (his 100 s bench: lock=4.0kS for six seconds at equal
+        /// pull rates — the masking moved into the guard). The frozen skew
+        /// cannot be masked: it was decided before the rotation began.</summary>
         private bool LockstepSiblingCanCatchUp(int ch)
         {
             for (int i = 0; i < _drainRoundChannels.Count; i++)
             {
                 int c = _drainRoundChannels[i];
                 if (c == ch || !_drainRoundLockstep[c]) continue;
-                if (_chanPulledTotal[c] >= _chanPulledTotal[ch]) continue;   // only a BEHIND sibling heals
                 var src = _sources[c] as IBufferedSampleSource;
                 if (src != null && src.BufferedCount >= _drainRoundSliceLen)
                 {
-                    return true;   // it has a slice to take — the slot is not wasted
+                    return true;   // a sibling has a slice to take — the slot is not wasted
                 }
             }
             return false;
         }
 
-        /// <summary>R282af (the deficit-sized catch-up's target): the most
-        /// pulled total among the registered lockstep channels — the even
-        /// line the behind channels size their final pull to.</summary>
-        private long LockstepMaxPulled()
+        /// <summary>R282ag (the lockstep GROUP law): has a lockstep
+        /// sibling of ch already pulled THIS TICK? The box-death exemption
+        /// — a rotation that has started serving a lockstep group completes
+        /// it (the skew is never born), at a bounded overrun of one slice
+        /// per sibling.</summary>
+        private bool LockstepGroupPending(int ch)
         {
-            long max = long.MinValue;
+            for (int r = 0; r < _drainRoundChannels.Count; r++)
+            {
+                int c = _drainRoundChannels[r];
+                if (c == ch || !_drainRoundLockstep[c]) continue;
+                if (_drainRoundProgress[c]) return true;   // it pulled this tick
+            }
+            return false;
+        }
+
+        /// <summary>R282ag (the census's lead=): the lockstep leader's own
+        /// number — WHO leads and by how much (lock= names the spread;
+        /// his six-second events needed the channel too). Empty when the
+        /// lockstep family is even.</summary>
+        private string LockstepLeader()
+        {
+            int leadCh = -1;
+            long lead = long.MinValue;
             for (int r = 0; r < _drainRoundChannels.Count; r++)
             {
                 int ch = _drainRoundChannels[r];
                 if (!_drainRoundLockstep[ch]) continue;
-                if (_chanPulledTotal[ch] > max) max = _chanPulledTotal[ch];
+                if (_chanPulledTotal[ch] > lead)
+                {
+                    lead = _chanPulledTotal[ch];
+                    leadCh = ch;
+                }
             }
-            return max == long.MinValue ? 0 : max;
+            if (leadCh < 0) return "";
+            long spread = lead - LockstepMinPulled();
+            if (spread <= 0) return "";
+            return leadCh.ToString(CultureInfo.InvariantCulture)
+                + "+" + FormatRate(spread);
+        }
+
+        /// <summary>R282ag (the census's xe=): each channel's drawn edge
+        /// behind the run's live edge, in ms, at census time — the
+        /// per-channel X-lag (xq= rides the run's newest edge; this names
+        /// the channel that sits behind it: his «بیشتر چنل یک» verdict
+        /// gets its own number).</summary>
+        private string BuildCensusXe()
+        {
+            double liveX;
+            if (!TryGetLiveEdgeX(out liveX)) return "";
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(" xe=");
+            for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                double latest, spanSeconds;
+                if (ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds))
+                {
+                    if (sb.Length > " xe=".Length) sb.Append('/');
+                    sb.Append((1000.0 * (liveX - latest)).ToString("F0",
+                        CultureInfo.InvariantCulture));
+                }
+            }
+            return sb.Length > " xe=".Length ? sb.Append("ms").ToString() : "";
+        }
+
+        /// <summary>R282ag (the census's ep=): each channel's mirror EPOCH
+        /// count — the wire-hole history the mirror carries (1 = no hole
+        /// since the run started; a jump names the second a hole opened —
+        /// the blink-class events check here first).</summary>
+        private string BuildCensusEpochs()
+        {
+            if (_sources == null) return "";
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(" ep=");
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                if (sb.Length > " ep=".Length) sb.Append('/');
+                sb.Append(ScopeChart.StreamEpochCount(ch).ToString(
+                    CultureInfo.InvariantCulture));
+            }
+            return sb.Length > " ep=".Length ? sb.ToString() : "";
         }
 
         private double MathPairLagMs()
@@ -7537,6 +7643,9 @@ namespace Enf.OcsFFT.App.Views
                         // ENF photographed IS this number growing; the law
                         // keeps it at 0 or one slice forever.
                         + " lock=" + FormatRate(LockstepSpread()) + "S"
+                        + (LockstepSpread() > 0
+                            ? " lead=" + LockstepLeader()
+                            : "")
                         // R272b (his thrice-reported math gap, hand-measured
                         // at 100-200 ms @10 kS/s): the lag and the pairing
                         // imbalance as LIVE numbers — math= is the trace's
@@ -7582,6 +7691,28 @@ namespace Enf.OcsFFT.App.Views
                             ? (LiveBacklog() / _activeSampleRate).ToString("0.0", CultureInfo.InvariantCulture)
                             : "0.0") + "s"
                         + " heal=" + renderHeals.ToString(CultureInfo.InvariantCulture)
+                        // R282ag (his standing ask — «هر پارامتری که شک
+                        // داری توی لاگ بذارش که با حدس و گمان نری»): the
+                        // full-diagnostic bracket. tk= the ACTUAL tick
+                        // count this second (the timer says 16 ms; tk=
+                        // names the real rate the UI thread gave); yld=
+                        // the snapshot law's honest yields; boxs= the box
+                        // deaths; xe= each channel's drawn edge behind the
+                        // run's live edge IN ms (the "CH1 falls behind"
+                        // number, per channel, at census time); ep= each
+                        // channel's mirror EPOCH count (the hole history —
+                        // an unexplained blink checks here first); sinc=
+                        // the sinc factor; fft= the live tap (the FFT load
+                        // correlation he reported). Every number the next
+                        // hunt needs, on the line, every second.
+                        + " tk=" + _drainMsCount.ToString(CultureInfo.InvariantCulture)
+                        + " yld=" + _drainYieldCount.ToString(CultureInfo.InvariantCulture)
+                        + " boxs=" + _boxSpentCount.ToString(CultureInfo.InvariantCulture)
+                        + BuildCensusXe()
+                        + BuildCensusEpochs()
+                        + " sinc=" + _sincFactor.ToString(CultureInfo.InvariantCulture)
+                        + " fft=" + (ScopeTapHub.HasSubscribers
+                            ? "1" : "0")
                         + " drop=" + FormatRate(dropRate) + "S/s"
                         + " wire=" + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
                         + (censusBoard != null
@@ -7622,6 +7753,8 @@ namespace Enf.OcsFFT.App.Views
                     _drainMsCount = 0;
                     _drainMsMax = 0;
                     _tickElapsedMaxMs = 0;
+                    _drainYieldCount = 0;   // R282ag: the yield + box-death census
+                    _boxSpentCount = 0;
                     _axisLagMinMs = double.MaxValue;   // R282f: the quake band resets with the second
                     _axisLagMaxMs = double.MinValue;
                     _axisLagSamples = 0;
