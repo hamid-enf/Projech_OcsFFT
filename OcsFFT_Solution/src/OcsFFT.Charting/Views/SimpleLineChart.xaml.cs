@@ -452,6 +452,69 @@ namespace Enf.OcsFFT.Charting.Views
             _streamPosition[line] = wireStartIndex + samples.Length;
         }
 
+        /// <summary>R282ab (his standing bench: «گاهی چنل یک عقب میافته و
+        /// گاهی چنل دو» — the alternating X-lag between channels in live
+        /// rolling): copy the line's window STRAIGHT OUT OF THE MIRROR
+        /// RING — the truth ring. The deep ring cannot represent a time
+        /// hole (it appends chunks physically back to back), so drawing
+        /// its tail against the wire-true edge WARPED the pre-hole region
+        /// FORWARD by the hole's size on every wire gap or pump drop —
+        /// whichever channel dropped last looked ahead, its sibling
+        /// behind, alternating. The mirror instead RESTARTS at a hole
+        /// (the R280 honest-miss law) and keeps every sample on its own
+        /// TRUE x grid — walking it can never misplace a sample. The
+        /// window is [right - windowSeconds, right] with right = the
+        /// newest held sample's true x minus endOffsetSeconds (the
+        /// history scroll); the copy is newest-LAST, full resolution, and
+        /// the outs carry the window's own true right edge and the grid
+        /// rate so the caller's decimation/densification lands on the
+        /// same true grid. Returns the copied count (0 = nothing in the
+        /// window).</summary>
+        public int CopyMirrorWindow(int line, double windowSeconds,
+            double endOffsetSeconds, double[] dest,
+            out double xEndSeconds, out double rateHz)
+        {
+            xEndSeconds = 0.0;
+            rateHz = 0.0;
+            CheckLine(line);
+            if (dest == null) throw new ArgumentNullException("dest");
+            if (!_gridUniform[line] || _gridLinear[line]) return 0;
+            long total = _gridTotal[line];
+            if (total < 2) return 0;
+            double dx = _gridDx[line];
+            if (dx <= 0) return 0;
+            long count = _mirrorCount[line];
+            if (count < 2) return 0;
+            double x0 = _gridX0[line];
+            double xNewest = x0 + (total - 1) * dx;
+            double right = xNewest - Math.Max(0.0, endOffsetSeconds);
+            double left = right - Math.Max(0.0, windowSeconds);
+            // the run-local index range that falls inside the window,
+            // clamped to the HELD span (the ring's own eviction)
+            // the +-1e-9 epsilons absorb the FP noise of x0/dx products
+            // (a hair over an integer boundary would otherwise drop a
+            // sample from the window's edge)
+            long iHi = (long)Math.Floor((right - x0) / dx + 1e-9);
+            if (iHi > total - 1) iHi = total - 1;
+            long iLo = (long)Math.Ceiling((left - x0) / dx - 1e-9);
+            if (iLo < _mirrorStart[line]) iLo = _mirrorStart[line];
+            if (iHi < iLo + 1) return 0;   // the window sits past the ring — honest miss
+            int m = (int)(iHi - iLo + 1);
+            if (m > dest.Length) m = dest.Length;
+            long from = iHi - m + 1;
+            double[] ring = _mirrorY[line];
+            long head = _mirrorHead[line];
+            long start = _mirrorStart[line];
+            for (int i = 0; i < m; i++)
+            {
+                long g = from + i;
+                dest[i] = ring[(int)((head + (g - start)) % ring.Length)];
+            }
+            xEndSeconds = x0 + iHi * dx;
+            rateHz = 1.0 / dx;
+            return m;
+        }
+
         /// <summary>R282y: rewrite one streaming line's series from a WHOLE
         /// WINDOW that ends at the newest sample — the triggered law: a
         /// fresh bounded window every tick, min/max-decimated to the render

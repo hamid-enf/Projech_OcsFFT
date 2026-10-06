@@ -5885,11 +5885,12 @@ def check_r236_completion_round():
     for token in ("private int _sincFactor;", "private AcquisitionStats[] _acqStats;",
                   "private ScopeAcquisition.DeepRing[] _trendRing;", "private double[] _chanSkew;",
                   "private int _deepBufferCap = 1000000;", "private bool _autoMode;",
-                  # R282y: the sinc law rides the per-tick REDRAW (one
-                  # tail) instead of the per-chunk append (retired)
+                  # R282y/R282ab: the sinc law rides the per-tick MIRROR
+                  # WALK (the truth ring) instead of the per-chunk append
+                  # (retired); the walk's own outs carry the edge and rate
                   "view = SincReconstruct.Resample(raw,",
-                  "viewRate = baseRate * _sincFactor;",
-                  "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, tEnd,",
+                  "viewRate = rateHz * _sincFactor;",
+                  "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd,",
                   "_acqStats[ch].Add(tickVpp);", "_trendRing[ch].Add(tickVpp);",
                   "UpdateAnalysisOverlays();", "private void AutoSweep()",
                   "private void OnAutoSweepTimer(object sender, EventArgs e)",
@@ -5898,7 +5899,7 @@ def check_r236_completion_round():
             problems.append("OscilloscopeWindow must carry '" + token + "'")
     tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
     sinc_block = tick.split("if (_sincFactor > 1)")[1][:800]
-    if "baseRate * _sincFactor" not in sinc_block:
+    if "rateHz * _sincFactor" not in sinc_block:
         problems.append("the sinc branch must scale the rate by the factor — the honest-span law")
     if "_measurements[ch].Add(chunk);" in tick and "_tickMeas[ch].Add(chunk);" not in tick:
         problems.append("the per-acquisition statistics must ride the tick (the _tickMeas scratch)")
@@ -8776,6 +8777,30 @@ def check_r282aa_round():
     return problems
 
 
+def check_r282ab_round():
+    """R282ab — THE MIRROR-WALK ROUND. His one standing bench (the round's
+    only focus): the alternating X-lag between channels in live rolling.
+    The live series was drawn from the deep ring's tail — a ring that
+    cannot represent time holes — against the wire-true edge, so every
+    wire gap or pump drop warped that channel's pre-hole region FORWARD
+    by the hole's size (whichever channel dropped last looked ahead; the
+    sibling read as behind; the verdict alternated with the drop
+    pattern). THE LAW: the live series comes STRAIGHT OUT OF THE MIRROR
+    — CopyMirrorWindow walks the truth ring over the window (hole-honest,
+    true xs, the history offset included) and the redraw's whole local
+    transform/scratch class died with the deep-ring path."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282ab.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282ab.py is missing (the mirror-walk round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282ab must run clean:\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -9372,9 +9397,9 @@ def check_zero_alloc_drain():
                   # the chart's per-tick SetStreamWindow rewrite; the math
                   # line keeps the anchored envelope append
                   "AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,",
-                  "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, tEnd,",
-                  "_deepBuffer[ch].CopyTail(_redrawRaw[ch])",
-                  "double[] raw = n == _redrawRaw[ch].Length",
+                  "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd,",
+                  "ScopeChart.CopyMirrorWindow(ch, redrawWidth,",
+                  "double[] raw = m == _redrawRaw[ch].Length",
                   # R251f: the budget-adaptive slice law (the envelope engages
                   # at EVERY rate, not just budget >= 4096) + the census
                   "int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull",
@@ -13399,6 +13424,7 @@ CHECKS.extend([
     ("R282y the rolling/rescue/wall round (the triggered-learned rolling law — mirror-only feed + the per-tick rewrite; the Auto-set rescue law; the DAC ceiling lifted with the honest settle warning)", check_r282y_round),
     ("R282z the first-edge fix (the UP detector rests armed — the R241 gap golden's 12.5 Hz root; bit-identical everywhere else, the computed evidence in the mirror)", check_r282z_round),
     ("R282aa the wire-clock/wall/autoset-v3 round (the rolling X-shift root killed by the device's own clock; the port's 1 Msps wall lifted with the honest diag; Auto-set's usefulness law)", check_r282aa_round),
+    ("R282ab the mirror-walk round (the alternating X-lag root: the deep-ring tail warped the pre-hole region forward on every drop — the live series now comes straight out of the truth-ring mirror)", check_r282ab_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

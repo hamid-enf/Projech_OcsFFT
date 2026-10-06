@@ -97,18 +97,24 @@ def main():
           "AppendStreamEnvelope/_env) is RETIRED from the rolling path",
           ok_a5)
 
+    # R282ab evolved A6: the redraw rides the MIRROR WALK (the truth ring)
+    # — the deep-ring tail could not represent time holes and warped the
+    # pre-hole region forward on every drop (his alternating X-lag)
     ok_a6 = ("if (DisplayMode == 0 && !_viewLocked)" in scope
-             and "_deepBuffer[ch].CopyTail(_redrawRaw[ch])" in scope
-             and "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, tEnd," in scope
-             and "ScopeChart.TryGetDrawnWindow(ch, out tEnd, out tSpan)" in scope)
+             and "ScopeChart.CopyMirrorWindow(ch, redrawWidth," in scope
+             and "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd," in scope
+             and "out xEnd, out rateHz" in scope)
     check("A6: the per-tick REWRITE PASS — every visible channel's series "
-          "redrawn from the deep ring's tail, right edge on the channel's "
-          "own mirror latest (skew/XPos already in that grid)",
+          "redrawn STRAIGHT OUT OF THE MIRROR (the truth ring: hole-honest, "
+          "true xs; the window's own right edge and grid rate come from the "
+          "walk itself)",
           ok_a6)
 
-    ok_a7 = "_liveViewOffsetSeconds > 0" in scope and "take = want + offsetSamples" in scope
-    check("A7: the history offset rides the redraw (the scrolled-back view "
-          "sees its region too — take = want + offset)",
+    ok_a7 = ("_liveViewOffsetSeconds, _redrawRaw[ch]," in scope
+             and "endOffsetSeconds" in chart)
+    check("A7: the history offset rides the WALK (the mirror window's right "
+          "edge = newest − endOffset; the scrolled-back region is the ring's "
+          "own true window — never a longer uniform tail)",
           ok_a7)
 
     ok_a8 = "ScopeChart.AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY," in scope
@@ -174,11 +180,16 @@ def main():
     # the non-sinc redraw branch transformed the SCRATCH view buffer
     # WITHOUT copying the raw tail into it first (new double[take] = all
     # zeros; view[i] = (0 - position)/vdiv). The copy is the law.
-    ok_e1 = "Array.Copy(_redrawRaw[ch], view, n);" in scope
-    check("E1: the flat-zero class is dead — the non-sinc redraw COPIES "
-          "the raw tail into the view buffer before the transform (his "
-          "bench: the live trace was a line at zero while the overview "
-          "and the frozen re-render were correct)",
+    # R282ab evolved E1: the R282y-a flat-zero class died WITH the whole
+    # scratch-transform path — the mirror walk returns the TRANSFORMED
+    # truth directly; no scratch-for-data substitution site exists anymore
+    ok_e1 = ("CopyMirrorWindow" in scope and "CopyMirrorWindow" in chart
+             and "Array.Copy(_redrawRaw" not in scope
+             and "_redrawView" not in scope)
+    check("E1: the flat-zero class is dead BY CONSTRUCTION — the redraw "
+          "copies the window straight out of the mirror (already "
+          "transformed; the scratch-view buffer and its copy are gone "
+          "with the whole class)",
           ok_e1)
 
     # ---- verdict ----

@@ -451,8 +451,7 @@ namespace Enf.OcsFFT.App.Views
         // and renegotiated at the next Run.
         private bool[] _chanVisible;
         private double[] _statsTail = new double[4096];
-        private double[][] _redrawRaw;    // R282y: the rolling redraw's per-channel tail (raw, exact-size)
-        private double[][] _redrawView;   // R282y: the transformed tail (reused — the zero-alloc law)
+        private double[][] _redrawRaw;    // R282y/R282ab: the rolling redraw's per-channel mirror-window scratch (full-capacity, stable)
         private int _readoutTickMs;   // the live readout throttle (66 ms = ~15 Hz)
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
@@ -5484,7 +5483,8 @@ namespace Enf.OcsFFT.App.Views
             // every refresh from one bounded snapshot (SetLineData — no
             // per-channel append state). The rolling run now draws the
             // SAME way: every tick, every visible channel's series is
-            // REWRITTEN from the deep ring's tail — the follow width (plus
+            // REWRITTEN from the mirror ring's window (R282ab: the truth
+            // ring — hole-honest, true xs) — the follow width (plus
             // the history offset when the user scrolled), min/max-decimated
             // to the render budget, right edge on the channel's own mirror
             // latest (the skew/XPos already in that grid). Nothing can
@@ -5499,81 +5499,71 @@ namespace Enf.OcsFFT.App.Views
                 if (_redrawRaw == null || _redrawRaw.Length != _sources.Length)
                 {
                     _redrawRaw = new double[_sources.Length][];
-                    _redrawView = new double[_sources.Length][];
                 }
                 for (int ch = 0; ch < _sources.Length; ch++)
                 {
                     if (_sources[ch] == null) continue;
                     if (_chanVisible != null && ch < _chanVisible.Length
                         && !_chanVisible[ch]) continue;
-                    double baseRate = _activeSampleRate;
-                    if (_acquireMode == AcquireMode.PeakDetect
-                        || _acquireMode == AcquireMode.HighRes
-                        || _acquireMode == AcquireMode.Envelope)
-                    {
-                        baseRate *= 0.5;   // the reshaping modes halve the interval rate (the honest grid)
-                    }
-                    if (baseRate <= 0) continue;
-                    int want = (int)Math.Ceiling(redrawWidth * baseRate);
-                    if (want < 2) continue;
-                    int offsetSamples = _liveViewOffsetSeconds > 0
-                        ? (int)Math.Ceiling(_liveViewOffsetSeconds * baseRate) : 0;
-                    int take = want + offsetSamples;
-                    if (take > SimpleLineChart.StreamMirrorCapacity)
-                    {
-                        take = SimpleLineChart.StreamMirrorCapacity;
-                    }
+                    // R282ab (his standing bench, the ONLY focus of this
+                    // round: «گاهی چنل یک عقب میافته و گاهی چنل دو» — the
+                    // alternating X-lag between channels in live rolling):
+                    // the window now comes STRAIGHT OUT OF THE MIRROR —
+                    // the truth ring. The deep ring cannot represent a
+                    // time hole (it appends chunks physically back to
+                    // back), so drawing its tail against the wire-true
+                    // edge WARPED the pre-hole region FORWARD by the
+                    // hole's size on every wire gap or pump drop —
+                    // whichever channel dropped last looked AHEAD of its
+                    // sibling, the sibling read as behind, and the verdict
+                    // alternated with the drop pattern. The mirror
+                    // instead RESTARTS at a hole (the R280 honest-miss
+                    // law) and keeps every sample on its own TRUE x grid
+                    // — a walk over it can never misplace a sample. The
+                    // values are already TRANSFORMED (the drain feeds the
+                    // mirror post-Transform — the same numbers the
+                    // overview and the cursors read), so the whole local
+                    // transform/scratch class is gone, and the walk's own
+                    // outs carry the window's true right edge and the
+                    // grid's honest rate (the reshaping modes' halved
+                    // rate included — no more guessing from _activeSampleRate).
+                    int take = SimpleLineChart.StreamMirrorCapacity;
                     if (_redrawRaw[ch] == null || _redrawRaw[ch].Length != take)
                     {
                         _redrawRaw[ch] = new double[take];
-                        _redrawView[ch] = new double[take];
                     }
-                    int n = _deepBuffer[ch].CopyTail(_redrawRaw[ch]);
-                    if (n < 2) continue;
-                    // the R236 sinc DISPLAY reconstruction rides the redraw
-                    // (the same display-only law — one tail instead of
-                    // per-chunk; the resample's arrays are the sinc path's
-                    // own, unchanged)
+                    double xEnd, rateHz;
+                    int m = ScopeChart.CopyMirrorWindow(ch, redrawWidth,
+                        _liveViewOffsetSeconds, _redrawRaw[ch],
+                        out xEnd, out rateHz);
+                    if (m < 2) continue;
+                    // the R236 sinc DISPLAY reconstruction rides the walk
+                    // (display-only, unchanged; the resample of TRANSFORMED
+                    // values equals the transform of the resampled RAW —
+                    // the affine law; the resample's arrays are the sinc
+                    // path's own)
                     double[] view;
                     int viewCount;
-                    double viewRate = baseRate;
+                    double viewRate = rateHz;
                     if (_sincFactor > 1)
                     {
-                        // steady-state (the ring full) n == the buffer
-                        // length and this allocates NOTHING (the zero-alloc
-                        // law; only the fill-in ticks pay one trim)
-                        double[] raw = n == _redrawRaw[ch].Length
-                            ? _redrawRaw[ch] : TrimTo(_redrawRaw[ch], n);
+                        // steady-state (the window at full capacity) m ==
+                        // the buffer length and this allocates NOTHING
+                        // (the zero-alloc law; only the fill-in ticks pay
+                        // one trim)
+                        double[] raw = m == _redrawRaw[ch].Length
+                            ? _redrawRaw[ch] : TrimTo(_redrawRaw[ch], m);
                         view = SincReconstruct.Resample(raw,
                             _sincFactor, ref _sincScratch[ch]);
                         viewCount = view.Length;
-                        viewRate = baseRate * _sincFactor;
+                        viewRate = rateHz * _sincFactor;
                     }
                     else
                     {
-                        view = _redrawView[ch];
-                        viewCount = n;
-                        // R282y-a (his bench: «فقط یک خط ممتد روی محور صفر» —
-                        // the flat-zero root): the tail lives in _redrawRaw;
-                        // the view buffer is SCRATCH. Without this copy the
-                        // transform below reads the scratch's own zeros and
-                        // the live trace is a flat line at -position/vdiv
-                        // (zero on his default) — the overview (the mirror)
-                        // and the frozen re-render (its own copy) stayed
-                        // correct, which is exactly how the bench read it.
-                        Array.Copy(_redrawRaw[ch], view, n);
+                        view = _redrawRaw[ch];
+                        viewCount = m;
                     }
-                    // the Transform law, count-aware (the shared Transform
-                    // scratch is chunk-shaped; the redraw owns its pair)
-                    double vdiv = VdivOf(ch);
-                    double position = PositionOf(ch);
-                    for (int i = 0; i < viewCount; i++)
-                    {
-                        view[i] = (view[i] - position) / vdiv;
-                    }
-                    double tEnd, tSpan;
-                    if (!ScopeChart.TryGetDrawnWindow(ch, out tEnd, out tSpan)) continue;
-                    ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, tEnd,
+                    ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd,
                         _profile.ScopeMaxPointsPerRender);
                 }
             }
