@@ -207,6 +207,16 @@ namespace Enf.OcsFFT.App.Views
         private int _boxSpentCount;                 // R282ag: the census's boxs= (the box deaths this second)
         private long _livePullTimestamp;            // R282ah: the last pull's wall clock (the sub-tick anchor)
         private double _livePullIntervalSeconds;    // R282ah: the MEASURED pull interval (the lookahead — g50=18ms, not the nominal 16)
+        private double _pullSpanWidthSeconds = double.NaN;   // R282ai: the width the rendered span covers (the fast-path state gate)
+        private double _pullSpanOffsetSeconds = double.NaN;  // R282ai: the history offset of that span
+        private int _pullSpanSincFactor = -1;       // R282ai: the sinc factor of that span
+        private double _pullSpanRate = double.NaN;  // R282ai: the sample rate of that span
+        private double _lastPinnedRight = double.NaN;   // R282ai: the pin guard — a no-op re-pin must not invalidate (a storm's fuel)
+        private double _lastPinnedWidth = double.NaN;   // R282ai: the guard's width half (a zoom re-pins even at the same right)
+        private double _lastFrameRight = double.NaN;    // R282ai: the PREVIOUS PASS's right — the jump escape reads the per-pass delta (a storm's accumulated slide is not a jump)
+        private long _lastPinTimestamp;             // R282ai: the pin cadence clock (the display's own ceiling — 64 fps)
+        private int _viewPinCount;                  // R282ai census: pin= — the per-frame viewport pins
+        private int _seriesRewriteCount;            // R282ai census: rwr= — the pull-owned series rewrites
         /// <summary>R251f: the CURRENT run's fixed slice length (the tick
         /// budget adapted: min(4096, budget)) — the envelope's constant-
         /// chunk gate matches THIS, not a hard-coded 4096 (the low rates
@@ -2550,6 +2560,14 @@ namespace Enf.OcsFFT.App.Views
             _boxSpentCount = 0;
             _livePullTimestamp = 0;   // R282ah: no pull yet — the window rides the edge
             _livePullIntervalSeconds = 0;
+            _pullSpanWidthSeconds = double.NaN;   // R282ai: no span yet — the first frame renders one
+            _pullSpanOffsetSeconds = double.NaN;
+            _pullSpanSincFactor = -1;
+            _pullSpanRate = double.NaN;
+            _lastPinnedRight = double.NaN;   // R282ai: the pin guard starts honest — the first pin always lands
+            _lastPinnedWidth = double.NaN;
+            _lastFrameRight = double.NaN;
+            _lastPinTimestamp = 0;
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
             _running = true;
@@ -5713,10 +5731,15 @@ namespace Enf.OcsFFT.App.Views
             // math line (5) keeps its own anchored path; the triggered
             // mode is untouched (his law).
             //
-            // R282ah: THIS tick owns only the pull's ANCHOR — the wall
-            // clock the frame hook interpolates the window from — plus
-            // the one render call that guarantees the fresh data shows
-            // even if composition is momentarily quiet.
+            // R282ah→R282ai: THIS tick owns the pull's ANCHOR (the wall
+            // clock the frame hook interpolates the window from) AND THE
+            // SPAN REWRITE — the one series render per pull that carries
+            // the fresh data and guarantees it shows even when
+            // composition is momentarily quiet. The frame hook owns ONLY
+            // the viewport pin between the pulls: the R282ah bench paid a
+            // full series rewrite on EVERY composition pass for the same
+            // window law and starved this very tick to 0.6/s (the drain
+            // collapsed to ~3% of the arrival, lag= 152.3 s).
             long pullNow = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_livePullTimestamp != 0)
             {
@@ -5732,7 +5755,7 @@ namespace Enf.OcsFFT.App.Views
                 _livePullIntervalSeconds = pullInterval;
             }
             _livePullTimestamp = pullNow;
-            RenderRollingLiveView();
+            RenderRollingLiveView(true);   // R282ai: the tick's call REWRITES (new data landed)
 
 
             // R269: the pending one-window single — the moment the first
@@ -6373,9 +6396,39 @@ namespace Enf.OcsFFT.App.Views
         /// older than the newest pull (bounded 48 ms — inside his
         /// accepted ~100 ms structural budget). The quake sampler,
         /// the offset cleanup/cap and the badge ride the same law, per
-        /// frame. Stopped/triggered paths untouched (his law: the
+        /// frame.
+        /// R282ai (THE PULL-OWNED REWRITE — his R282ah bench log convicted
+        /// the DELIVERY, not the law: renders 14.1→37.0/s and appends
+        /// 27.6→90.8/s put the draw pipeline at ~49% of the UI thread,
+        /// and the Background-priority data tick — the ONLY puller —
+        /// collapsed 13.7→0.6/s; the [1,3]x elapsed cap then bounded the
+        /// drain at ~2x48 ms of signal per second against the 500 kS/s
+        /// arrival: 74.9-95.4% of every run staged undrained, lag=
+        /// climbed to 152.3 s, 199.3 s of UI-freeze warnings — the roll
+        /// itself was smooth, a minute behind the wire). THE SPLIT: the
+        /// window's MOTION (this law, unchanged — right is the same
+        /// function of the wall clock) stays per frame; the SERIES
+        /// REWRITE becomes PULL-OWNED — the frame rewrites nothing, it
+        /// only pins the viewport inside the span the last pull
+        /// rendered. THE SPAN: the follow window PLUS the whole
+        /// reachable slide (the lookahead's own clamp max — a CONSTANT
+        /// width per window/rate, so the chart's scratch and the bucket
+        /// count allocate once, never per pull), ending at the pulled
+        /// edge minus the history offset; every frame's reachable right
+        /// edge [xNewest+1/fs−L, xNewest+1/fs] sits inside it by
+        /// construction (proven in mirror_r282ai). A state change
+        /// (history scroll, zoom, sinc, rate) refreshes the span for ONE
+        /// frame, then the fast path resumes. THE PIN GUARD: a re-pin
+        /// that moves the axis less than a quarter sample (the
+        /// back-to-back passes of a render storm, or the ride-at-the-
+        /// edge of a late tick) never touches the axis, and the pin
+        /// cadence is bounded at the display's own ceiling (64 fps — a
+        /// pull or a zoom lands immediately) — the law can never again
+        /// pay for a render it did not need. The census carries the
+        /// split's own numbers (pin= the viewport pins, rwr= the
+        /// rewrites). Stopped/triggered paths untouched (his law: the
         /// trigger is perfect).</summary>
-        private void RenderRollingLiveView()
+        private void RenderRollingLiveView(bool seriesRewrite)
         {
             if (!_running || DisplayMode != 0 || _viewLocked) return;
             if (_sources == null) return;
@@ -6391,21 +6444,50 @@ namespace Enf.OcsFFT.App.Views
             double subTickLag = lookahead - sincePull;
             if (subTickLag < 0) subTickLag = 0;   // a late tick: never ahead of the data
             double liveOffset = _liveViewOffsetSeconds + subTickLag;
-            // R282y/R282ab/R282ac: every visible channel's series REWRITTEN
-            // from the mirror ring's window (the truth ring — hole-honest,
-            // true xs; one call into the chart, epochs included) — at the
-            // follow width, the history offset and the sub-tick lag
+            // R282y/R282ab/R282ac/R282ai: every visible channel's series
+            // rewritten STRAIGHT OUT OF THE MIRROR RING (the truth ring —
+            // hole-honest, true xs; one call into the chart, epochs
+            // included) — but ONLY when its content can change: on the
+            // pull (seriesRewrite — new data landed) or a state change
+            // (the fast-path gate below). The rewrite covers THE SPAN —
+            // the follow window PLUS the whole reachable slide (the
+            // lookahead's own clamp max, so the span width — and with it
+            // the chart's scratch and the bucket count — is CONSTANT per
+            // window/rate: no per-pull reallocation), ending at the
+            // pulled edge minus the history offset. Between pulls the
+            // reachable right edge is [xNewest+1/fs−L, xNewest+1/fs] —
+            // every frame's viewport sits inside the span by construction
+            // (the axis' one-sample tail past the last point is the law's
+            // own geometry, sub-pixel at any rate).
             double redrawWidth = !double.IsNaN(_liveViewWidthSeconds)
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (redrawWidth <= 0) redrawWidth = _rollingWindowSeconds;
-            for (int ch = 0; ch < _sources.Length; ch++)
+            double slideMax = 3.0 * TickIntervalMs / 1000.0;
+            double spanWidth = redrawWidth + slideMax
+                + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0);
+            int spanBudget = (int)Math.Ceiling(
+                _profile.ScopeMaxPointsPerRender * spanWidth / redrawWidth);
+            bool spanFresh = (_liveViewOffsetSeconds == _pullSpanOffsetSeconds
+                && redrawWidth == _pullSpanWidthSeconds
+                && _sincFactor == _pullSpanSincFactor
+                && _activeSampleRate == _pullSpanRate);
+            bool spanRefresh = seriesRewrite || !spanFresh;   // this frame rewrites the series
+            if (spanRefresh)
             {
-                if (_sources[ch] == null) continue;
-                if (_chanVisible != null && ch < _chanVisible.Length
-                    && !_chanVisible[ch]) continue;
-                ScopeChart.RenderStreamWindow(ch, redrawWidth,
-                    liveOffset, _profile.ScopeMaxPointsPerRender,
-                    _sincFactor);
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    if (_chanVisible != null && ch < _chanVisible.Length
+                        && !_chanVisible[ch]) continue;
+                    ScopeChart.RenderStreamWindow(ch, spanWidth,
+                        _liveViewOffsetSeconds, spanBudget,
+                        _sincFactor);
+                    _seriesRewriteCount++;
+                }
+                _pullSpanWidthSeconds = redrawWidth;
+                _pullSpanOffsetSeconds = _liveViewOffsetSeconds;
+                _pullSpanSincFactor = _sincFactor;
+                _pullSpanRate = _activeSampleRate;
             }
             // R67/R282f: the axis pins to the SAME right edge — the quake
             // sampler reads it before the re-pin, per frame now
@@ -6441,7 +6523,38 @@ namespace Enf.OcsFFT.App.Views
                 // the axis never pins on a pre-cleanup offset
                 double right = latestX + 1.0 / _activeSampleRate
                     - liveOffset;
-                ScopeChart.SetXRange(right - followWidth, right);
+                // R282ai: THE PIN GUARD — a re-pin that moves the axis less
+                // than a quarter sample does not touch it: every no-op pin
+                // would schedule a render, and a render-scheduled pass
+                // re-fires this hook — the self-sustaining storm that ate
+                // his UI thread in the R282ah bench (rnd up to 831 inside
+                // one starved counter window). The cadence half bounds the
+                // pin rate at the display's own ceiling (64 fps). A healthy
+                // 60 fps roll moves a whole frame interval per pin
+                // (thousands of samples) and never meets either guard. The
+                // jump escape reads the PER-PASS delta (a scroll or a
+                // cleanup lands as one discontinuity — a storm's
+                // ACCUMULATED slide is continuous motion, never a jump, so
+                // the escape cannot be storm-abused); a pull or a span
+                // refresh lands immediately (spanRefresh).
+                double pinEps = _activeSampleRate > 0
+                    ? 0.25 / _activeSampleRate : 0.0;
+                double sincePinMs = _lastPinTimestamp == 0 ? 1e9
+                    : 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - _lastPinTimestamp)
+                        / System.Diagnostics.Stopwatch.Frequency;
+                bool pinNeeded = (!(Math.Abs(right - _lastPinnedRight) < pinEps)
+                    || !(Math.Abs(followWidth - _lastPinnedWidth) < pinEps))
+                    && (spanRefresh || sincePinMs >= 15.625
+                        || Math.Abs(right - _lastFrameRight) > followWidth * 0.25);
+                _lastFrameRight = right;
+                if (pinNeeded)
+                {
+                    ScopeChart.SetXRange(right - followWidth, right);
+                    _lastPinnedRight = right;
+                    _lastPinnedWidth = followWidth;
+                    _lastPinTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                    _viewPinCount++;
+                }
             }
         }
 
@@ -6451,8 +6564,12 @@ namespace Enf.OcsFFT.App.Views
             // R282ah (the time-driven window): every render frame, the
             // rolling live view repositions — the sub-tick lag advances
             // the window with the wall clock between the data ticks (the
-            // tick only anchors the clock at each pull)
-            if (_running) RenderRollingLiveView();
+            // tick only anchors the clock at each pull). R282ai: the
+            // frame's call owns ONLY the viewport pin (seriesRewrite =
+            // false — the series belongs to the pull; the R282ah bench's
+            // per-frame full rewrite put the draw pipeline at ~49% of
+            // this thread and starved the data tick to 0.6/s)
+            if (_running) RenderRollingLiveView(false);
         }
 
         // ==================================================================
@@ -7667,6 +7784,16 @@ namespace Enf.OcsFFT.App.Views
                         + "ms gN=" + _fps.BigGapCount.ToString(CultureInfo.InvariantCulture)
                         + " upd=" + ScopeChart.TakeAppendCount().ToString(CultureInfo.InvariantCulture)
                         + " rnd=" + ScopeChart.TakeRenderCount().ToString(CultureInfo.InvariantCulture)
+                        // R282ai (the render-budget split — the R282ah
+                        // bench's own ask, by the numbers): pin= the
+                        // per-frame VIEWPORT PINS (the composition path's
+                        // whole job now — a healthy roll reads ≈ the fps,
+                        // never the storm), rwr= the pull-owned SERIES
+                        // REWRITES (healthy ≈ ticks x visible channels +
+                        // state refreshes; the disease ran the rewrite
+                        // path at the full frame rate)
+                        + " pin=" + _viewPinCount.ToString(CultureInfo.InvariantCulture)
+                        + " rwr=" + _seriesRewriteCount.ToString(CultureInfo.InvariantCulture)
                         + " dmax=" + ScopeChart.TakeDrawMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
                         + "ms tmax=" + _secTickMax.ToString("F1", CultureInfo.InvariantCulture)
@@ -7799,6 +7926,8 @@ namespace Enf.OcsFFT.App.Views
                     _axisLagMinMs = double.MaxValue;   // R282f: the quake band resets with the second
                     _axisLagMaxMs = double.MinValue;
                     _axisLagSamples = 0;
+                    _viewPinCount = 0;   // R282ai: the render-budget census resets with the second
+                    _seriesRewriteCount = 0;
                 }
             }
             return "gen0 " + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)

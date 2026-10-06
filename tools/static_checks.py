@@ -5888,7 +5888,8 @@ def check_r236_completion_round():
                   # R282y/R282ab/R282ac: the sinc law rides the chart's
                   # per-tick epoch render (display-only, per epoch — it can
                   # never ring across a hole); the scope passes the factor
-                  "ScopeChart.RenderStreamWindow(ch, redrawWidth,",
+                  # R282ai evolution: the one render call renders THE SPAN
+                  "ScopeChart.RenderStreamWindow(ch, spanWidth,",
                   "_profile.ScopeMaxPointsPerRender,",
                   "_sincFactor);",
                   "_acqStats[ch].Add(tickVpp);", "_trendRing[ch].Add(tickVpp);",
@@ -5907,8 +5908,8 @@ def check_r236_completion_round():
     # R282ah evolution: the render moved into RenderRollingLiveView (the
     # per-frame time-driven window) — the sinc handoff rides the shared
     # method, called from BOTH the tick and the composition hook
-    rrlv = scope.split("private void RenderRollingLiveView()")[1].split("\n        private ")[0] \
-        if "private void RenderRollingLiveView()" in scope else ""
+    rrlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private ")[0] \
+        if "private void RenderRollingLiveView(bool seriesRewrite)" in scope else ""
     if "_sincFactor);" not in rrlv:
         problems.append("the rolling render must hand the sinc factor to the chart's render (RenderRollingLiveView — the R282ah home)")
     if "_measurements[ch].Add(chunk);" in tick and "_tickMeas[ch].Add(chunk);" not in tick:
@@ -8885,7 +8886,8 @@ def check_r282ac_round():
     for token in ("wireStart = dss.EmitWireIndex - chunkLen;",
                   "wireStart = pss.EmitWireIndex - chunkLen;",
                   "private static int DrainSlice(IBufferedSampleSource source, double[] slice,",
-                  "ScopeChart.RenderStreamWindow(ch, redrawWidth,"):
+                  # R282ai evolution: the one render call renders THE SPAN
+                  "ScopeChart.RenderStreamWindow(ch, spanWidth,"):
         if token not in scope:
             problems.append("OscilloscopeWindow must ride the ledgers + the one render call (missing '%s')" % token)
     if ("dss.SamplesEmitted + dss.OverflowDroppedSamples" in scope
@@ -9266,13 +9268,15 @@ def check_r282ah_round():
     for token in ("private long _livePullTimestamp;",
                   "private double _livePullIntervalSeconds;",
                   "_livePullTimestamp = 0;   // R282ah: no pull yet",
-                  "private void RenderRollingLiveView()",
+                  # R282ai evolution: the frame passes false and owns ONLY
+                  # the viewport pin; the series call renders THE SPAN
+                  "private void RenderRollingLiveView(bool seriesRewrite)",
                   "double lookahead = _livePullIntervalSeconds > 0",
                   "double subTickLag = lookahead - sincePull;",
                   "if (subTickLag < 0) subTickLag = 0;",
                   "double liveOffset = _liveViewOffsetSeconds + subTickLag;",
-                  "liveOffset, _profile.ScopeMaxPointsPerRender,",
-                  "if (_running) RenderRollingLiveView();",
+                  "_liveViewOffsetSeconds, spanBudget,",
+                  "if (_running) RenderRollingLiveView(false);",
                   "_livePullTimestamp = pullNow;",
                   "double right = latestX + 1.0 / _activeSampleRate",
                   "- liveOffset;",
@@ -9290,11 +9294,13 @@ def check_r282ah_round():
             or "long pullNow = System.Diagnostics.Stopwatch.GetTimestamp();" not in tick:
         problems.append("the tick must anchor the wall clock at each pull (the sub-tick law's anchor + the measured interval)")
     if "ScopeChart.RenderStreamWindow" in tick:
-        problems.append("the tick must not render directly anymore — the rewrite lives in RenderRollingLiveView (the per-frame law; the tick anchors + calls)")
-    if "RenderRollingLiveView();" not in tick:
-        problems.append("the tick must still call RenderRollingLiveView once (the fresh-data guarantee even when composition is quiet)")
-    if scope.count("RenderRollingLiveView();") < 2:
-        problems.append("RenderRollingLiveView must be called from BOTH the tick and the composition hook")
+        problems.append("the tick must not render directly anymore — the rewrite lives in RenderRollingLiveView (the pull-owned law; the tick anchors + calls)")
+    if "RenderRollingLiveView(true);" not in tick:
+        problems.append("the tick must still call RenderRollingLiveView(true) once — the REWRITE call (the fresh-data guarantee even when composition is quiet)")
+    if "if (_running) RenderRollingLiveView(false);" not in scope:
+        problems.append("the composition hook must call RenderRollingLiveView(false) — the frame owns ONLY the viewport pin (R282ai)")
+    if scope.count("RenderRollingLiveView();") != 0:
+        problems.append("the parameterless RenderRollingLiveView() is retired — every caller names its side (true = the pull's rewrite, false = the frame's pin)")
     # the never-ahead law is structural: the clamp precedes the offset fold
     if not (scope.index("if (subTickLag < 0) subTickLag = 0;")
             < scope.index("double liveOffset = _liveViewOffsetSeconds + subTickLag;")):
@@ -9319,6 +9325,131 @@ def check_r282ah_round():
     # the volts come from the CODES (the pin's truth) — the law is pinned by
     # the lo/hi pins above (codeMin/4095*vref), never re-derived from the
     # authored volts
+    return problems
+
+def check_r282ai_round():
+    """R282ai — THE PULL-OWNED REWRITE. His R282ah bench log (579 lines, 10
+    runs, 657 census-seconds wall) convicted the DELIVERY, not the window
+    law: the per-frame full series rewrite (RenderStreamWindow's
+    Clear+Append + the unconditional SetXRange on EVERY composition pass)
+    drove renders 14.1->37.0/s and appends 27.6->90.8/s — the draw
+    pipeline alone at ~49% of the UI thread — and the Background-priority
+    data tick (the ONLY puller) collapsed 13.7->0.6/s. The [1,3]x elapsed
+    cap then bounded the drain at ~2x48 ms of signal per second against
+    the 500 kS/s arrival: 74.9-95.4% of every run staged undrained, lag=
+    climbed to 152.3 s, 199.3 s of UI-freeze warnings. THE SPLIT: the
+    window's MOTION stays per frame (the R282ah law unchanged); the
+    SERIES REWRITE is pull-owned — the frame only pins the viewport
+    inside THE SPAN (window + the whole reachable slide, quantized to
+    the lookahead's own clamp max so the width — and the chart's scratch
+    — is constant per window/rate); THE PIN GUARD (a quarter-sample
+    epsilon + the 64 fps display ceiling, with the pull/refresh/zoom
+    escapes) makes the law incapable of sustaining its own render
+    storm. Census: pin= the viewport pins, rwr= the rewrites."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ai read failed: " + str(ex)]
+
+    # (1) the span state + the pin guard's own fields
+    for token in ("private double _pullSpanWidthSeconds = double.NaN;",
+                  "private double _pullSpanOffsetSeconds = double.NaN;",
+                  "private int _pullSpanSincFactor = -1;",
+                  "private double _pullSpanRate = double.NaN;",
+                  "private double _lastPinnedRight = double.NaN;",
+                  "private double _lastPinnedWidth = double.NaN;",
+                  "private long _lastPinTimestamp;",
+                  "private int _viewPinCount;",
+                  "private int _seriesRewriteCount;"):
+        if token not in scope:
+            problems.append("the pull-owned rewrite lost a field (missing %r)" % token)
+
+    rrlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1] \
+        .split("\n        private ")[0] if "private void RenderRollingLiveView(bool seriesRewrite)" in scope else ""
+    if rrlv == "":
+        return ["RenderRollingLiveView(bool seriesRewrite) not found"]
+
+    # (2) THE SPAN — the pull-owned rewrite's shape: the window PLUS the
+    # whole reachable slide, quantized to the lookahead's own clamp max
+    # (constant width per window/rate — no per-pull reallocation), ending
+    # at the pulled edge minus the history offset, at the span-scaled budget
+    for token in ("double slideMax = 3.0 * TickIntervalMs / 1000.0;",
+                  "double spanWidth = redrawWidth + slideMax",
+                  "int spanBudget = (int)Math.Ceiling(",
+                  "_profile.ScopeMaxPointsPerRender * spanWidth / redrawWidth);",
+                  "bool spanFresh = (_liveViewOffsetSeconds == _pullSpanOffsetSeconds",
+                  "&& redrawWidth == _pullSpanWidthSeconds",
+                  "&& _sincFactor == _pullSpanSincFactor",
+                  "&& _activeSampleRate == _pullSpanRate);",
+                  "bool spanRefresh = seriesRewrite || !spanFresh;",
+                  "ScopeChart.RenderStreamWindow(ch, spanWidth,",
+                  "_liveViewOffsetSeconds, spanBudget,",
+                  "_sincFactor);",
+                  "_seriesRewriteCount++;"):
+        if token not in rrlv:
+            problems.append("the span law lost a pin (missing %r)" % token)
+    # the coverage invariant's static form: the slide half is the lookahead's
+    # own clamp max (the math proof lives in mirror_r282ai)
+    if "double slideMax = 3.0 * TickIntervalMs / 1000.0;" in rrlv \
+            and "double spanWidth = redrawWidth + slideMax" not in rrlv:
+        problems.append("spanWidth must be redrawWidth + slideMax (+ the one-sample tail) — the coverage law's own shape")
+
+    # (3) THE PIN GUARD — the no-op epsilon, the cadence ceiling, the
+    # per-pass jump escape (a discontinuity, never the accumulated slide)
+    for token in ("double pinEps = _activeSampleRate > 0",
+                  "? 0.25 / _activeSampleRate : 0.0;",
+                  "bool pinNeeded = (!(Math.Abs(right - _lastPinnedRight) < pinEps)",
+                  "|| !(Math.Abs(followWidth - _lastPinnedWidth) < pinEps))",
+                  "&& (spanRefresh || sincePinMs >= 15.625",
+                  "|| Math.Abs(right - _lastFrameRight) > followWidth * 0.25);",
+                  "_lastFrameRight = right;",
+                  "private double _lastFrameRight = double.NaN;",
+                  "_lastFrameRight = double.NaN;",
+                  "_viewPinCount++;"):
+        if token not in rrlv and token not in scope:
+            problems.append("the pin guard lost a pin (missing %r)" % token)
+
+    # (4) the call split — the tick REWRITES, the frame only PINS, and the
+    # parameterless call is retired (every caller names its side)
+    tick = scope.split("private void OnStreamTick(")[1].split("\n        private ")[0]
+    if "RenderRollingLiveView(true);" not in tick:
+        problems.append("the tick must call RenderRollingLiveView(true) — the pull owns the rewrite")
+    if "if (_running) RenderRollingLiveView(false);" not in scope:
+        problems.append("the composition hook must call RenderRollingLiveView(false) — the frame owns ONLY the viewport pin")
+    if scope.count("RenderRollingLiveView();") != 0:
+        problems.append("the parameterless RenderRollingLiveView() must stay retired")
+
+    # (5) the run resets — a fresh run renders a fresh span and pins honestly
+    for token in ("_pullSpanWidthSeconds = double.NaN;   // R282ai: no span yet — the first frame renders one",
+                  "_lastPinnedRight = double.NaN;   // R282ai: the pin guard starts honest — the first pin always lands",
+                  "_lastPinTimestamp = 0;"):
+        if token not in scope:
+            problems.append("the run reset lost a pin (missing %r)" % token)
+
+    # (6) the census split — pin=/rwr= beside upd=/rnd=, reset with the second
+    for token in ('+ " pin=" + _viewPinCount.ToString(CultureInfo.InvariantCulture)',
+                  '+ " rwr=" + _seriesRewriteCount.ToString(CultureInfo.InvariantCulture)',
+                  "_viewPinCount = 0;   // R282ai: the render-budget census resets with the second",
+                  "_seriesRewriteCount = 0;"):
+        if token not in scope:
+            problems.append("the render-budget census lost a pin (missing %r)" % token)
+    i_rnd = scope.find('+ " rnd="')
+    i_pin = scope.find('+ " pin="')
+    i_rwr = scope.find('+ " rwr="')
+    i_dmax = scope.find('+ " dmax="')
+    if not (0 <= i_rnd < i_pin < i_rwr < i_dmax):
+        problems.append("the census order must read rnd= pin= rwr= dmax= (the render-budget story in one place)")
+
+    # (7) the docstring layer — the law named with his bench's own numbers
+    for token in ("R282ai (THE PULL-OWNED REWRITE",
+                  "THE SPAN:",
+                  "THE PIN GUARD:",
+                  "74.9-95.4%",
+                  "152.3 s"):
+        if token not in rrlv and token not in scope:
+            problems.append("the docstring must carry the R282ai law (missing %r)" % token)
     return problems
 
 def check_hw_golden_sync():
@@ -9817,7 +9948,8 @@ def check_zero_alloc_drain():
                   # the redraw is the chart's one render call
                   "DrainSlice(fairSource, _drainSlice[fairCh],",
                   "wireStart = pss.EmitWireIndex - chunkLen;",
-                  "ScopeChart.RenderStreamWindow(ch, redrawWidth,",
+                  # R282ai evolution: the one render call renders THE SPAN
+                  "ScopeChart.RenderStreamWindow(ch, spanWidth,",
                   # R251f: the budget-adaptive slice law (the envelope engages
                   # at EVERY rate, not just budget >= 4096) + the census
                   "int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull",
@@ -13858,6 +13990,7 @@ CHECKS.extend([
     ("R282af the healing-ledger + elapsed-drain round (the lockstep skew heals to 0 at any standing offset while the behind sibling can drain, the deficit-sized pull lands it even, and the drain budget/box ride the actual inter-tick elapsed — a starved tick repays its own deficit; dms=/etk= join the census)", check_r282af_round),
     ("R282ag the rotation-snapshot + full-diagnostic census round (the order-masking hole died — each pass freezes its lockstep baseline and sizes every pull as an allowance against it, the box never cuts inside a lockstep group, and the census carries every number the next hunt needs: lead=/tk=/yld=/boxs=/xe=/ep=/sinc=/fft=)", check_r282ag_round),
     ("R282ah the time-driven window (the chopped live roll died — the window advances with the wall clock between the pulls, per render frame) + the pin-truth readout (the pin's own volts from the codes, the Vref ceiling named — his 3.3->2.0V / 2.1->3.1V bench explained BY the number) + the DAC verdict's ZOH/fs numbers (the >21kHz hunt's instruments)", check_r282ah_round),
+    ("R282ai the pull-owned rewrite (his R282ah bench convicted the delivery: the per-frame full rewrite starved the data tick to 0.6/s — 74.9-95.4% staged undrained, lag 152.3s, 199.3s frozen; the window motion stays per frame, the series rewrite is the pull's, the span covers the whole reachable slide, the pin guard kills the no-op render storm) + the render-budget census (pin=/rwr=)", check_r282ai_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

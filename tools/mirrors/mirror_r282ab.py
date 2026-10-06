@@ -62,8 +62,10 @@ def main():
 
     # (R282ah evolution: the offset arg is now liveOffset — the history
     # offset PLUS the sub-tick lag, the time-driven window law)
-    ok_a2 = ("ScopeChart.RenderStreamWindow(ch, redrawWidth," in scope
-             and "liveOffset, _profile.ScopeMaxPointsPerRender," in scope
+    # (R282ai evolution: the call renders THE SPAN — window + the whole
+    # reachable slide, at the static history offset, pull-owned)
+    ok_a2 = ("ScopeChart.RenderStreamWindow(ch, spanWidth," in scope
+             and "_liveViewOffsetSeconds, spanBudget," in scope
              and "_sincFactor);" in scope
              and "CopyMirrorWindow" not in scope
              and "SetStreamWindow" not in scope)
@@ -75,7 +77,7 @@ def main():
 
     # (R282ah evolution: the redraw region is RenderRollingLiveView's own
     # body now — the split anchor moved with the law)
-    _rrlv = scope.split("private void RenderRollingLiveView()")[1].split("\n        private ")[0] if "private void RenderRollingLiveView()" in scope else ""
+    _rrlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private ")[0] if "private void RenderRollingLiveView(bool seriesRewrite)" in scope else ""
     ok_a3 = ("Array.Copy(_redrawRaw" not in scope
              and "_redrawView" not in scope
              and "VdivOf(ch);" not in _rrlv

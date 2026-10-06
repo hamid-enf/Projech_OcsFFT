@@ -600,7 +600,8 @@ def main():
              and "private static int DrainSlice(IBufferedSampleSource source, double[] slice," in scope
              and "dss.GenerateIntoSegments(slice, sliceLen, out wireStart);" in scope
              and "pss.GenerateIntoSegments(slice, sliceLen, out wireStart);" in scope
-             and "ScopeChart.RenderStreamWindow(ch, redrawWidth," in scope)
+             # (R282ai evolution: the one render call renders the span)
+             and "ScopeChart.RenderStreamWindow(ch, spanWidth," in scope)
     check("D1: the scope rides the ledgers — TryGetWireStart reads the "
           "exact per-chunk wire index (both source kinds), the drain "
           "pulls segments (the hole's partial continues the round, one "

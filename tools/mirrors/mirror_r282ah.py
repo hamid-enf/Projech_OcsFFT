@@ -277,22 +277,27 @@ check("J5: the honest price, computed — the new window sits 0..L behind "
       "price +%.1f ms, worst backward %.2e, residual %.1f ms" % (
           1000 * price, back, 1000 * abs(conservation)))
 
-ok_j6 = ("private void RenderRollingLiveView()" in scope
+# (R282ai evolution: the window LAW is unchanged — right is the same
+# function of the wall clock; the DELIVERY split evolved: the method takes
+# seriesRewrite, the frame passes false and owns only the viewport pin,
+# the series call renders THE SPAN — mirror_r282ai carries the split's own
+# proofs)
+ok_j6 = ("private void RenderRollingLiveView(bool seriesRewrite)" in scope
          and "if (!_running || DisplayMode != 0 || _viewLocked) return;" in scope
          and "double lookahead = _livePullIntervalSeconds > 0" in scope
          and "double subTickLag = lookahead - sincePull;" in scope
          and "if (subTickLag < 0) subTickLag = 0;" in scope
          and "double liveOffset = _liveViewOffsetSeconds + subTickLag;" in scope
-         and "liveOffset, _profile.ScopeMaxPointsPerRender," in scope
-         and "if (_running) RenderRollingLiveView();" in scope
+         and "_liveViewOffsetSeconds, spanBudget," in scope
+         and "if (_running) RenderRollingLiveView(false);" in scope
          and "private long _livePullTimestamp;" in scope
          and "private double _livePullIntervalSeconds;" in scope
          and "_livePullTimestamp = pullNow;" in scope
          and "ScopeChart.SetXRange(right - followWidth, right);" in scope)
 check("J6: the wiring pinned — the per-frame method with the MEASURED "
-      "lookahead and the never-ahead clamp, the composition hook's call, "
-      "the tick's anchor + interval measurement, and the axis on the SAME "
-      "right edge", ok_j6)
+      "lookahead and the never-ahead clamp, the composition hook's call "
+      "(R282ai: the pin-only false), the tick's anchor + interval "
+      "measurement, and the axis on the SAME right edge", ok_j6)
 
 # -------------------------------------------------------------------------
 # K. the pin-truth arithmetic (his two measured cases, computed exactly)
