@@ -34,20 +34,65 @@ namespace Enf.OcsFFT.Core.Signals
             if (src == null) throw new ArgumentNullException("src");
             if (factor < 1) throw new ArgumentOutOfRangeException("factor", "The sinc factor must be >= 1 (got " + factor + ").");
             if (factor == 1 || src.Length < 2) return src;
-            int n = src.Length;
-            int dense = (n - 1) * factor + 1;
+            int dense = (src.Length - 1) * factor + 1;
             if (scratch == null || scratch.Length != dense)
             {
                 scratch = new double[dense];
             }
-            for (int i = 0; i < dense; i++)
+            ResampleKernel(src, src.Length, factor, scratch, dense);
+            return scratch;
+        }
+
+        /// <summary>R282ae (the capacity law): resample src[0..count) with
+        /// the SAME kernel, into a REUSED scratch — capacity-checked, grown
+        /// with headroom, never shrunk — and report the dense length
+        /// (denseCount). The streaming render's epoch intersection drifts
+        /// a sample or two each tick, and the exact-length contract
+        /// reallocated the run buffer AND the dense scratch on EVERY tick;
+        /// at a wide window that is LOH-class bytes per channel per tick —
+        /// the R251c GC-freeze cycle back through the sinc path. The
+        /// values are bit-identical to the two-argument form.</summary>
+        public static double[] Resample(double[] src, int count, int factor,
+            ref double[] scratch, out int denseCount)
+        {
+            if (src == null) throw new ArgumentNullException("src");
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            if (count > src.Length)
+            {
+                throw new ArgumentException("count exceeds the source length.", "count");
+            }
+            if (factor < 1) throw new ArgumentOutOfRangeException("factor", "The sinc factor must be >= 1 (got " + factor + ").");
+            if (factor == 1 || count < 2)
+            {
+                denseCount = count;
+                return src;
+            }
+            denseCount = (count - 1) * factor + 1;
+            if (scratch == null || scratch.Length < denseCount)
+            {
+                // headroom: the intersection grows a sample at a time — an
+                // exact size would reallocate again next tick
+                scratch = new double[denseCount + (denseCount >> 2) + 4];
+            }
+            ResampleKernel(src, count, factor, scratch, denseCount);
+            return scratch;
+        }
+
+        /// <summary>The shared densify kernel — one law, two sizing
+        /// contracts (the exact-size two-argument form above and the
+        /// capacity three-argument form; the values are identical by
+        /// construction).</summary>
+        private static void ResampleKernel(double[] src, int count, int factor,
+            double[] dense, int denseCount)
+        {
+            for (int i = 0; i < denseCount; i++)
             {
                 double t = (double)i / factor;
                 int k0 = (int)Math.Floor(t);
                 double acc = 0.0;
                 for (int k = k0 - Taps + 1; k <= k0 + Taps; k++)
                 {
-                    int kk = k < 0 ? 0 : (k >= n ? n - 1 : k);   // edge clamp
+                    int kk = k < 0 ? 0 : (k >= count ? count - 1 : k);   // edge clamp
                     double s = t - k;
                     if (s == 0.0)
                     {
@@ -59,9 +104,8 @@ namespace Enf.OcsFFT.Core.Signals
                         + 0.08 * Math.Cos(2.0 * Math.PI * s / Taps);
                     acc += src[kk] * sinc * win;
                 }
-                scratch[i] = acc;
+                dense[i] = acc;
             }
-            return scratch;
         }
     }
 

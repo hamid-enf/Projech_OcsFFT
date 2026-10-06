@@ -8888,6 +8888,89 @@ def check_r282ac_round():
     return problems
 
 
+def check_r282ae_round():
+    """R282ae — THE HONEST-DETACH ROUND. His bench: the rolling X-shift
+    STILL bites and the s/div knob cures it (the cure is the fingerprint:
+    the knob is the one handler that resets the follow offset), and the
+    display answers input changes late or not at all. ROOT 1 (the lie): a
+    rolling run scrolled into history (follow offset > 0 — the R282f
+    history scroll) showed the badge "● LIVE": the detached state was
+    INVISIBLE, every trace sat the offset behind the live edge, a changed
+    input showed only after the offset elapsed, and past the mirror's
+    retained span the render's honest-miss law froze the last frame while
+    the window-blind axis kept advancing — a garbage view only the s/div
+    knob could cure. ROOT 2 (the silent accumulator): the adopter
+    re-derived the offset from the LAST PUSHED right edge — any
+    view-change event with X untouched (a Y pan, a resize) quietly ADDED
+    the un-pushed data advance (a whole tick's worth — 16 ms at his bench)
+    to the standing offset: the creeping X-shift no gesture explained.
+    THE LAWS: the badge's third state names the detach and its click is
+    the escape; the offset is CAPPED to the retained span (self-healing
+    every tick — the window always intersects what the mirror holds); a
+    push-matched X view never re-adopts (XViewMatchesPush); the sinc path
+    and the hole-partial trim ride capacity-reused buffers (the
+    zero-alloc law — LOH-class bytes per tick per gap before)."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+        chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                       "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+        core = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                      "ScopeAnalysis.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ae read failed: " + str(ex)]
+    # the badge's third state
+    for token in ("else if (historyDetach)",
+                  "\u27f2 HISTORY \u2212",
+                  "bool historyDetach = _running && !_triggerMode && DisplayMode == 0"):
+        if token not in scope:
+            problems.append("the honest badge lost its detach state (missing %r)" % token)
+    # the offset cap, both ends (the adopter + the self-healing tick)
+    for token in ("private double LiveHistorySpanSeconds()",
+                  "double historyCap = LiveHistorySpanSeconds();",
+                  "if (_liveViewOffsetSeconds > historySpan)"):
+        if token not in scope:
+            problems.append("the offset cap is gone (missing %r)" % token)
+    # the tick order law: cleanup -> cap -> badge -> right -> SetXRange
+    i_cap = scope.find("double historyCap = LiveHistorySpanSeconds();")
+    i_right = scope.find("double right = latestX + 1.0 / _activeSampleRate", i_cap)
+    if not (0 <= i_cap < i_right):
+        problems.append("the tick must compute right AFTER the cap (the old order pinned the axis on the pre-cap offset)")
+    if "UpdateViewBadge();\n                    // R282ae: right is computed AFTER" not in scope:
+        problems.append("the tick's badge refresh between cap and right is gone")
+    # the stale-pan law (both sides)
+    if "else if (ScopeChart.XViewMatchesPush())" not in scope:
+        problems.append("the stale-pan immunity is gone from the adopter (a Y pan accumulates the X-shift again)")
+    if "public bool XViewMatchesPush()" not in chart:
+        problems.append("the chart lost XViewMatchesPush (the echo-discipline query)")
+    # the adopter's live edge = the NEWEST across channels (the first-channel break died)
+    if "if (!haveData || latest > latestX) latestX = latest;" not in scope:
+        problems.append("the adopter's live edge must be the NEWEST across channels")
+    # the hole-partial scratch
+    for token in ("private double[] PartialSlice(int ch, int count)",
+                  "PartialSlice(fairCh, fairGot)",
+                  "PartialSlice(roundCh, got)",
+                  "private double[][] _drainPartial;"):
+        if token not in scope:
+            problems.append("the hole-partial scratch is gone (missing %r)" % token)
+    if "TrimTo(_drainSlice" in scope:
+        problems.append("the drain passes must not TrimTo the reused slice (the per-hole LOH allocation is back)")
+    # the sinc capacity law (Core additive + the chart's ride)
+    for token in ("public static double[] Resample(double[] src, int count, int factor,",
+                  "private static void ResampleKernel(",
+                  "scratch.Length < denseCount",
+                  "denseCount + (denseCount >> 2) + 4"):
+        if token not in core:
+            problems.append("the sinc capacity law is gone from Core (missing %r)" % token)
+    for token in ("SincReconstruct.Resample(run, n, sincFactor,",
+                  "run.Length < n",
+                  "out resCount"):
+        if token not in chart:
+            problems.append("the chart's sinc path lost the capacity law (missing %r)" % token)
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -13521,6 +13604,7 @@ CHECKS.extend([
     ("R282aa the wire-clock/wall/autoset-v3 round (the rolling X-shift root killed by the device's own clock; the port's 1 Msps wall lifted with the honest diag; Auto-set's usefulness law)", check_r282aa_round),
     ("R282ab the mirror-walk round (the alternating X-lag root: the deep-ring tail warped the pre-hole region forward on every drop — the live series now comes straight out of the truth-ring mirror)", check_r282ab_round),
     ("R282ac the honest-hole round (the sewn staging feed + the R280 mirror wipe both died: the segment ledgers carry each chunk's true wire index, a hole opens a new epoch and the pre-hole history stays, RenderStreamWindow folds every epoch into one bucket grid with the honest NaN pair)", check_r282ac_round),
+    ("R282ae the honest-detach round (the rolling history-detach state gets its own badge, the follow offset is capped to the retained span, a push-matched X view never re-adopts — the silent 16ms-per-Y-pan accumulator dies — and the sinc + hole-partial paths ride capacity-reused buffers)", check_r282ae_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

@@ -195,6 +195,7 @@ namespace Enf.OcsFFT.App.Views
         /// the LOH only reclaims in Gen2 — the periodic GC freezes that
         /// made the render FPS see-saw.</summary>
         private double[][] _drainSlice;
+        private double[][] _drainPartial;   // R282ae: the hole-partial's reused slice copy (a dropping wire must not buy a fresh LOH array per gap)
         /// <summary>R251f: the CURRENT run's fixed slice length (the tick
         /// budget adapted: min(4096, budget)) — the envelope's constant-
         /// chunk gate matches THIS, not a hard-coded 4096 (the low rates
@@ -679,14 +680,21 @@ namespace Enf.OcsFFT.App.Views
                     // sample — history scrolls by at a fixed distance.
                     double a, b;
                     double latestX = 0.0, spanSeconds;
+                    double historySpan = 0.0;
                     bool haveData = false;
                     for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
                     {
+                        // R282ae: the run's own clock — the NEWEST live edge
+                        // across channels (the old first-channel break rode
+                        // one channel's turn) and the widest retained span
+                        // (the offset cap's ceiling)
+                        double latest;
                         if (_sources[ch] != null
-                            && ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
+                            && ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds))
                         {
+                            if (!haveData || latest > latestX) latestX = latest;
+                            if (spanSeconds > historySpan) historySpan = spanSeconds;
                             haveData = true;
-                            break;
                         }
                     }
                     if (haveData && ScopeChart.TryGetVisibleXRange(out a, out b) && b > a)
@@ -699,12 +707,37 @@ namespace Enf.OcsFFT.App.Views
                         {
                             _liveViewOffsetSeconds = 0;   // a zoom keeps the right edge on live
                         }
+                        else if (ScopeChart.XViewMatchesPush())
+                        {
+                            // R282ae (the stale-pan law): the X view sits
+                            // where the tick's own push left it — this event
+                            // never touched X (a Y pan, a resize). The old
+                            // law re-derived the offset from the PUSHED
+                            // right edge against the NOW-live edge and
+                            // quietly ADDED the un-pushed data advance (a
+                            // whole tick's worth — 16 ms at his bench) to
+                            // the standing offset on every such event: the
+                            // creeping X-shift no gesture explained. The
+                            // offset stands; only a REAL X move adopts.
+                        }
                         else
                         {
                             _liveViewOffsetSeconds = latestX
                                 + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0) - b;
                             if (_liveViewOffsetSeconds < 0) _liveViewOffsetSeconds = 0;
+                            // R282ae (the offset cap): the history scroll
+                            // can never walk past what the mirror still
+                            // holds — past it the render's window finds
+                            // NOTHING (the honest-miss law freezes the last
+                            // frame) while the window-blind axis keeps
+                            // advancing: a garbage view only the s/div knob
+                            // cured.
+                            if (_liveViewOffsetSeconds > historySpan)
+                            {
+                                _liveViewOffsetSeconds = historySpan;
+                            }
                         }
+                        UpdateViewBadge();   // R282ae: the detach state is a badge state
                     }
                 }
                 else if (!_viewLocked)
@@ -1094,6 +1127,34 @@ namespace Enf.OcsFFT.App.Views
             return result;
         }
 
+        /// <summary>R282ae (the hole-partial scratch): the R282ac segment
+        /// pull's short return pays ONE trimmed copy per hole — on a
+        /// dropping wire that is a slice-sized (158 KB at the drain-law
+        /// budget — LOH) allocation per gap, per channel, back on the GC
+        /// freeze cycle the R251c zero-alloc law exists to prevent. The
+        /// copy rides one reused per-channel buffer instead,
+        /// capacity-checked against the live slice law (the slice length
+        /// adapts to the rate; the buffer follows it).</summary>
+        private double[] PartialSlice(int ch, int count)
+        {
+            if (_drainPartial == null || _drainPartial.Length != _sources.Length)
+            {
+                double[][] grown = new double[_sources.Length][];
+                if (_drainPartial != null)
+                {
+                    Array.Copy(_drainPartial, grown,
+                        Math.Min(_drainPartial.Length, grown.Length));
+                }
+                _drainPartial = grown;
+            }
+            if (_drainPartial[ch] == null || _drainPartial[ch].Length < count)
+            {
+                _drainPartial[ch] = new double[Math.Max(count, _drainRoundSliceLen)];
+            }
+            Array.Copy(_drainSlice[ch], _drainPartial[ch], count);
+            return _drainPartial[ch];
+        }
+
         private bool AutoScaleY
         {
             get { return AutoScaleCheck.IsChecked == true; }
@@ -1119,12 +1180,36 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateViewBadge()
         {
             if (ViewModeBadge == null) return;   // during InitializeComponent
+            // R282ae (the honest badge): a rolling run that scrolled into
+            // history is NOT live — every trace sits the offset behind the
+            // live edge (his «سیگنال ها در محور X شیفت پیدا می کنن») and a
+            // changed input shows only after the offset elapses («خیلی دیر
+            // متوجه می شه»). The old badge called that state "● LIVE" — a
+            // lie that read as the rolling mode itself being broken (the
+            // s/div knob was the only cure because it is the one handler
+            // that resets the offset). The badge names the state now; its
+            // click is the escape (OnResumeLive).
+            bool historyDetach = _running && !_triggerMode && DisplayMode == 0
+                && !_viewLocked
+                && _liveViewOffsetSeconds > (_activeSampleRate > 0
+                    ? 1.0 / _activeSampleRate : 0.0);
             if (_viewLocked)
             {
                 ViewModeBadge.Content = "⤢ ZOOMED — resume live";
                 ViewModeBadge.Foreground = TryFindResource("Brush.Warning") as System.Windows.Media.Brush
                     ?? System.Windows.Media.Brushes.Orange;
                 ViewModeBadge.ToolTip = "The view is frozen on the captured buffer — pan/zoom freely. Click to resume the live window.";
+            }
+            else if (historyDetach)
+            {
+                ViewModeBadge.Content = "⟲ HISTORY −"
+                    + _liveViewOffsetSeconds.ToString("0.###", CultureInfo.InvariantCulture)
+                    + "s — resume live";
+                ViewModeBadge.Foreground = TryFindResource("Brush.Warning") as System.Windows.Media.Brush
+                    ?? System.Windows.Media.Brushes.Orange;
+                ViewModeBadge.ToolTip = "The rolling view is "
+                    + _liveViewOffsetSeconds.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " s behind the live edge (history scroll): the traces are time-shifted and a changed input shows only after that delay. Click to resume live.";
             }
             else
             {
@@ -5263,7 +5348,7 @@ namespace Enf.OcsFFT.App.Views
                     double[] fairAcquired = ProcessAcquiredChunk(fairCh,
                         fairGot == _drainRoundSliceLen
                             ? _drainSlice[fairCh]
-                            : TrimTo(_drainSlice[fairCh], fairGot));
+                            : PartialSlice(fairCh, fairGot));
                     if (fairAcquired.Length > 0) _drainRoundProgress[fairCh] = true;
                     _drainRoundBudget[fairCh] -= fairGot;
                     _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
@@ -5344,7 +5429,7 @@ namespace Enf.OcsFFT.App.Views
                         double[] roundAcquired = ProcessAcquiredChunk(roundCh,
                             got == _drainRoundSliceLen
                                 ? _drainSlice[roundCh]
-                                : TrimTo(_drainSlice[roundCh], got));
+                                : PartialSlice(roundCh, got));
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
                         _drainRoundBudget[roundCh] -= got;
                         _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
@@ -5571,13 +5656,28 @@ namespace Enf.OcsFFT.App.Views
                     double followWidth = !double.IsNaN(_liveViewWidthSeconds)
                         ? _liveViewWidthSeconds : _rollingWindowSeconds;
                     if (followWidth <= 0) followWidth = _rollingWindowSeconds;
-                    double right = latestX + 1.0 / _activeSampleRate
-                        - _liveViewOffsetSeconds;
                     if (_liveViewOffsetSeconds > 0
                         && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
                     {
                         _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
                     }
+                    // R282ae (the offset cap, self-healing): the retained
+                    // span moves with the rate (a reshape halves the rate
+                    // and doubles the span in seconds) — the cap rides
+                    // every tick, so the window always intersects what the
+                    // mirror still holds, and the badge follows the state
+                    // (the tick is the one place that sees every change).
+                    double historyCap = LiveHistorySpanSeconds();
+                    if (_liveViewOffsetSeconds > historyCap)
+                    {
+                        _liveViewOffsetSeconds = historyCap;
+                    }
+                    UpdateViewBadge();
+                    // R282ae: right is computed AFTER the cleanup and the
+                    // cap — the old order pinned the axis on the pre-cleanup
+                    // offset for one tick
+                    double right = latestX + 1.0 / _activeSampleRate
+                        - _liveViewOffsetSeconds;
                     ScopeChart.SetXRange(right - followWidth, right);
                 }
             }
@@ -5755,6 +5855,29 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             return any;
+        }
+
+        /// <summary>R282ae (the offset cap): the widest span any channel's
+        /// mirror still holds — the rolling history scroll's hard ceiling.
+        /// A window past it sees nothing (the render's honest-miss law
+        /// would freeze the last drawn frame while the window-blind axis
+        /// keeps advancing — a garbage view only the s/div knob cured, his
+        /// bench's cure-by-s/div fingerprint); the cap keeps every
+        /// reachable offset intersecting live data.</summary>
+        private double LiveHistorySpanSeconds()
+        {
+            double span = 0.0;
+            for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
+            {
+                double latest, spanSeconds;
+                if (_sources[ch] != null
+                    && ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds)
+                    && spanSeconds > span)
+                {
+                    span = spanSeconds;
+                }
+            }
+            return span;
         }
 
         /// <summary>R282w (his competition bench: «چنل دو رو خاموش بکنم اون

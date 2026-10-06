@@ -581,10 +581,16 @@ namespace Enf.OcsFFT.Charting.Views
                     // display-only, PER EPOCH: the resample can never ring
                     // across a hole (the run is one contiguous wire segment)
                     int n = (int)(iHi - iLo + 1);
+                    // R282ae (the capacity law): the window's intersection
+                    // with the epoch drifts a sample or two per tick — the
+                    // exact-length contract reallocated the run buffer (and
+                    // the resampler's scratch below) EVERY tick. Capacity-
+                    // check with headroom instead; steady state allocates
+                    // NOTHING.
                     double[] run = _epochRun[line];
-                    if (run == null || run.Length != n)
+                    if (run == null || run.Length < n)
                     {
-                        run = new double[n];
+                        run = new double[n + (n >> 2) + 4];
                         _epochRun[line] = run;
                     }
                     for (int i = 0; i < n; i++)
@@ -592,10 +598,11 @@ namespace Enf.OcsFFT.Charting.Views
                         long g = iLo + i;
                         run[i] = ring[(int)((ringHead + (g - ringStart)) % ringCap)];
                     }
-                    double[] res = SincReconstruct.Resample(run, sincFactor,
-                        ref _epochSinc[line]);
+                    int resCount;
+                    double[] res = SincReconstruct.Resample(run, n, sincFactor,
+                        ref _epochSinc[line], out resCount);
                     double rx0 = ep.X0 + (iLo - ep.Start) * ep.Dx;
-                    for (int i = 0; i < res.Length; i++)
+                    for (int i = 0; i < resCount; i++)
                     {
                         double xv = rx0 + i * foldDx;
                         if (xv < left || xv > right) continue;
@@ -2159,6 +2166,22 @@ namespace Enf.OcsFFT.Charting.Views
             if (_navX.Span <= 0) return false;
             double tol = _navX.Span * 0.1;
             return Math.Abs(a - _navX.Base) <= tol && Math.Abs(b - _navX.RegionMax) <= tol;
+        }
+
+        /// <summary>R282ae (the stale-pan law): does the X view sit where
+        /// the last programmatic push left it? A view-change event with
+        /// the X range UNTOUCHED (a Y pan, a resize) is not an X
+        /// navigation — the rolling adopter must not re-derive its history
+        /// offset from a range the stream tick itself set against an older
+        /// live edge: each such event silently ADDED the un-pushed data
+        /// advance (a whole tick's worth — 16 ms at his bench) to the
+        /// standing offset, the creeping X-shift no gesture explained.
+        /// Only a REAL X move adopts.</summary>
+        public bool XViewMatchesPush()
+        {
+            double a, b;
+            return TryGetVisibleXRange(out a, out b)
+                && IsEchoOfPush(a, b);
         }
 
         // ------------------------------------------------------------------
