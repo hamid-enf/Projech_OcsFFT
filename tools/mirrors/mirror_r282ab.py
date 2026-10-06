@@ -49,21 +49,26 @@ def main():
     scope = read(os.path.join(SRC, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"))
 
     # ---- A. the walk exists and the redraw rides it ----
-    ok_a1 = ("public int CopyMirrorWindow(int line, double windowSeconds," in chart
-             and "out double xEndSeconds, out double rateHz)" in chart
-             and "_gridLinear[line]) return 0;" in chart)
-    check("A1: the chart's CopyMirrorWindow — the truth-ring walk (window + "
-          "history offset + the true right edge and the grid rate as outs; "
-          "the linear/legacy mirror never walks)",
+    # R282ac evolution: the walk became the chart's OWN epoch render —
+    # CopyMirrorWindow/SetStreamWindow retired, RenderStreamWindow owns
+    # the whole window (epochs included, the sinc inside, per epoch)
+    ok_a1 = ("public void RenderStreamWindow(int line, double windowSeconds," in chart
+             and "double endOffsetSeconds, int budget, int sincFactor)" in chart
+             and "_gridLinear[line]) return;" in chart)
+    check("A1: the chart's RenderStreamWindow — the truth-ring render "
+          "(window + history offset + budget + the sinc factor in ONE "
+          "call; the linear/legacy mirror never renders)",
           ok_a1)
 
-    ok_a2 = ("ScopeChart.CopyMirrorWindow(ch, redrawWidth," in scope
-             and "_liveViewOffsetSeconds, _redrawRaw[ch]," in scope
-             and "out xEnd, out rateHz" in scope
-             and "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd," in scope)
-    check("A2: the redraw draws the mirror's window — every visible "
-          "channel, every tick (the walk's own edge/rate feed the "
-          "decimation; nothing is derived from _activeSampleRate anymore)",
+    ok_a2 = ("ScopeChart.RenderStreamWindow(ch, redrawWidth," in scope
+             and "_liveViewOffsetSeconds, _profile.ScopeMaxPointsPerRender," in scope
+             and "_sincFactor);" in scope
+             and "CopyMirrorWindow" not in scope
+             and "SetStreamWindow" not in scope)
+    check("A2: the redraw is ONE CALL into the chart — every visible "
+          "channel, every tick (the chart's own mirror is the one source "
+          "of every number; the scope-side walk/scratch class is gone "
+          "with both retired methods)",
           ok_a2)
 
     ok_a3 = ("Array.Copy(_redrawRaw" not in scope
@@ -95,10 +100,11 @@ def main():
     # ring slot 0 holds device sample 0; its drawn position = gap+1 (the
     # (n-1) inclusive-edge indexing aside, the WARP is the gap itself)
     warp_err_samples = (old_x(0) / dx) - 0.0
-    # THE NEW LAW (the mirror walk): the hole RESTARTED the mirror at the
-    # post-gap burst's own x0 — the walk returns only the post-gap run,
-    # every sample at its own true x; the pre-gap region is honestly
-    # absent (never misread).
+    # THE NEW LAW (R282ac, the epoch render): the hole opens a NEW EPOCH
+    # at the post-gap burst's own x0 — the render folds BOTH epochs into
+    # one bucket grid, every sample at its own true x; the pre-gap
+    # history stays on screen and the hole itself reads as an honest
+    # absent pair (never misread, never wiped).
     new_start_x = (pre + gap) * dx
     def new_x(j):                   # j = the post-gap run's index
         return new_start_x + j * dx
@@ -139,15 +145,21 @@ def main():
     # ---- C. the pins that cannot regress ----
     ok_c1 = ("public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,\n"
              "            double tSkewSeconds, long wireStartIndex)" in chart
-             and "public void SetStreamWindow(" in chart)
-    check("C1: the R282aa wire-clock feed and the R282y rewrite stand "
-          "unchanged (the walk is the SOURCE of the redraw's samples; "
-          "everything downstream is the proven law)",
+             and "public void RenderStreamWindow(" in chart)
+    check("C1: the R282aa wire-clock feed stands unchanged and the render "
+          "carries the window law (the feed is the SOURCE of the mirror's "
+          "samples; everything downstream is the proven law)",
           ok_c1)
 
-    ok_c2 = ("the mirror RESTARTS at a hole" in chart or "RESTARTS at a hole" in chart)
-    check("C2: the R280 hole-restart law stays the mirror's own (the walk's "
-          "honesty rests on it)",
+    # R282ac evolution: the restart-WIPE died — a hole opens a NEW EPOCH and
+    # the pre-hole history stays (his «چشمک» — the channel that blinked off)
+    ok_c2 = ("epochs.Add(new MirrorEpoch" in chart
+             and "opens a NEW EPOCH" in chart
+             and "_mirrorCount[line] = 0;\n                _mirrorHead[line] = 0;\n                _mirrorStart[line] = 0;\n            }\n            else\n            {" not in chart)
+    check("C2: the hole law — a NEW EPOCH at the burst's own true x0 (the "
+          "R280 wipe is retired: the pre-hole history stays; the hole "
+          "reads as an honest absent pair, never a sewn jump, never a "
+          "wiped channel)",
           ok_c2)
 
     # ---- verdict ----

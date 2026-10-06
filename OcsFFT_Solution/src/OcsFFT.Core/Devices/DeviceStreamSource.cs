@@ -27,6 +27,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Devices
@@ -59,6 +60,25 @@ namespace Enf.OcsFFT.Core.Devices
         private long _duplicatesSkipped;
         private double _sampleRateHz;
         private bool _disposed;
+
+        // R282ac (the segment ledger — his «چشمک» bench, the remaining 20%):
+        // the wire holes the tap COUNTS must also be VISIBLE to the
+        // consumer. The received-count grid sewed them shut — a lost
+        // datagram (or a tap overflow) landed the post-gap chunk
+        // contiguously behind the pre-gap tail, so the mirror fed a SEWN
+        // stream and the trace showed a phase jump instead of an honest
+        // gap. The ledger records, per hole, the local append index where
+        // the post-hole segment starts and its TRUE device index; the
+        // segment pull stops there, and EmitWireIndex carries the exact
+        // wire position of the next sample to emit — the mirror feed lands
+        // every chunk at its own true x. The sewn Generate/GenerateInto
+        // contracts are UNCHANGED (the R115/R251c laws and their console
+        // battery); the ledger only ADDS the truth alongside.
+        private readonly Queue<long> _segLocal = new Queue<long>();
+        private readonly Queue<long> _segWire = new Queue<long>();
+        private long _wireCursorLocal;   // the local index the wire accounting has reached
+        private long _emitWire;          // the device index of the sample at the read pointer
+        private bool _emitWireArmed;
 
         /// <summary>Bridge one channel of a running device. The sample-rate
         /// hint is what Generate consumers see until real frames arrive.</summary>
@@ -165,6 +185,14 @@ namespace Enf.OcsFFT.Core.Devices
                     {
                         _gapCount++;
                         _gapSamples += first - _nextIndex;
+                        // R282ac: the hole's boundary rides the ledger when
+                        // the ring still holds un-emitted samples (an empty
+                        // ring re-arms the emit base instead — below)
+                        if (_appended > _drained)
+                        {
+                            _segLocal.Enqueue(_appended);
+                            _segWire.Enqueue(first);
+                        }
                     }
                     else if (first < _nextIndex)
                     {
@@ -185,12 +213,32 @@ namespace Enf.OcsFFT.Core.Devices
                     _overflowDropped += start;
                     n = capacity;
                 }
+                if (start > 0 && _appended > _drained)
+                {
+                    // R282ac: the absurd frame's dropped head is a hole at the
+                    // front of the kept tail — a boundary, not a rebase (the
+                    // ring still holds older samples behind it)
+                    _segLocal.Enqueue(_appended);
+                    _segWire.Enqueue(first + start);
+                }
                 long buffered = _appended - _drained;
                 if (buffered + n > capacity)
                 {
                     long drop = buffered + n - capacity;
                     _drained += drop;
                     _overflowDropped += drop;
+                    AdvanceWire(_drained);   // R282ac: the oldest left the ring — the ledger crosses with it
+                }
+                // R282ac: an append into an EMPTY un-emitted span re-arms the
+                // emit base at the batch's own true device index — a hole that
+                // fell below the read pointer needs no boundary (the pre-hole
+                // samples are already consumed; the next emit must start at
+                // the post-hole truth, never at a sewn continuation)
+                if (_appended == _drained)
+                {
+                    _emitWireArmed = true;
+                    _emitWire = first + start;
+                    _wireCursorLocal = _drained;
                 }
                 for (int i = 0; i < n; i++)
                 {
@@ -216,6 +264,7 @@ namespace Enf.OcsFFT.Core.Devices
                     result[i] = _ring[(int)(_drained++ % capacity)];
                 }
                 _emitted += n;
+                AdvanceWire(_drained);   // R282ac: the sewn path crosses holes silently — the ledger stays exact
                 return result;
             }
         }
@@ -244,8 +293,85 @@ namespace Enf.OcsFFT.Core.Devices
                     buffer[i] = _ring[(int)(_drained++ % capacity)];
                 }
                 _emitted += n;
+                AdvanceWire(_drained);   // R282ac: same law as Generate
                 return n;
             }
+        }
+
+        /// <summary>R282ac (the segment ledger): the TRUE device index of the
+        /// next sample the emit side will hand out — holes included. The
+        /// rolling mirror feed reads it after each chunk and lands the chunk
+        /// at its own true x (TryGetWireStart's law); the sewn counters
+        /// (emitted + overflowed + gapped) could only ever reconstruct a
+        /// POSITION, never the chunk's own start when a hole sat inside what
+        /// the consumer held. Unarmed (nothing consumed yet) it reads 0.</summary>
+        public long EmitWireIndex
+        {
+            get { lock (_gate) { return _emitWireArmed ? _emitWire : 0; } }
+        }
+
+        /// <summary>R282ac: drain up to maxCount samples into the caller's
+        /// buffer WITHOUT ever crossing a wire hole — the return is one
+        /// contiguous WIRE segment, and wireStartIndex is its first sample's
+        /// true device index. A short return with data still buffered means
+        /// the segment ended at a hole (the next call starts the post-hole
+        /// segment at its own true index); a short return with nothing
+        /// buffered is the tap's momentary-dry, exactly like GenerateInto.
+        /// The samples themselves are the same stream GenerateInto hands
+        /// out — only the CHUNK BOUNDARIES tell the truth now.</summary>
+        public int GenerateIntoSegments(double[] buffer, int maxCount,
+            out long wireStartIndex)
+        {
+            wireStartIndex = 0;
+            if (buffer == null) throw new ArgumentNullException("buffer");
+            if (maxCount < 0) throw new ArgumentOutOfRangeException("maxCount");
+            if (maxCount > buffer.Length)
+            {
+                throw new ArgumentException(
+                    "maxCount exceeds the buffer length.", "maxCount");
+            }
+            lock (_gate)
+            {
+                long buffered = _appended - _drained;
+                if (buffered <= 0 || !_emitWireArmed) return 0;
+                long cap = buffered;
+                if (_segLocal.Count > 0)
+                {
+                    long b = _segLocal.Peek();
+                    if (b > _drained && b - _drained < cap) cap = b - _drained;
+                }
+                int n = (int)Math.Min((long)maxCount, cap);
+                if (n <= 0) return 0;
+                wireStartIndex = _emitWire;
+                int capacity = _ring.Length;
+                for (int i = 0; i < n; i++)
+                {
+                    buffer[i] = _ring[(int)(_drained++ % capacity)];
+                }
+                _emitted += n;
+                AdvanceWire(_drained);
+                return n;
+            }
+        }
+
+        /// <summary>R282ac: advance the wire accounting to a local index —
+        /// called by every path that moves the read pointer (emits, the
+        /// overflow drops, Reset). Boundaries at or below the target pop and
+        /// JUMP the wire index across their hole; between boundaries the wire
+        /// advances one per sample. Caller holds _gate.</summary>
+        private void AdvanceWire(long toLocal)
+        {
+            if (!_emitWireArmed) return;
+            while (_segLocal.Count > 0 && _segLocal.Peek() <= toLocal)
+            {
+                long bLocal = _segLocal.Dequeue();
+                long bWire = _segWire.Dequeue();
+                _emitWire += bLocal - _wireCursorLocal;   // the pre-boundary span
+                _emitWire = bWire;                        // the hole jumps here
+                _wireCursorLocal = bLocal;
+            }
+            _emitWire += toLocal - _wireCursorLocal;
+            _wireCursorLocal = toLocal;
         }
 
         /// <summary>Documented stream semantics: discards whatever arrived
@@ -259,6 +385,12 @@ namespace Enf.OcsFFT.Core.Devices
             {
                 _drained = _appended;
                 _emitted = 0;
+                // R282ac: the pending ledger dies with the pending data — the
+                // honesty counters above still stand (a reset never launders
+                // losses); the next append re-arms the base at its own truth.
+                _segLocal.Clear();
+                _segWire.Clear();
+                _emitWireArmed = false;
             }
         }
 

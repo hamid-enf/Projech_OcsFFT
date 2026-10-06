@@ -53,9 +53,11 @@ def main():
     dac_env = read(os.path.join(SRC, "OcsFFT.Core", "Signals", "StreamEnvelope.cs"))
 
     # ---- A. the triggered-learned rolling law ----
+    # R282ac evolution: SetStreamWindow retired into RenderStreamWindow
+    # (the epoch render owns the whole window, inside the chart)
     check("A1: the chart's two new laws exist — FeedStreamMirror (the "
-          "mirror-only feed) and SetStreamWindow (the per-tick rewrite)",
-          "public void FeedStreamMirror(" in chart and "public void SetStreamWindow(" in chart)
+          "mirror-only feed) and RenderStreamWindow (the per-tick render)",
+          "public void FeedStreamMirror(" in chart and "public void RenderStreamWindow(" in chart)
 
     # R282aa: the method is now TWO overloads (the received-count fallback
     # delegates to the wire-anchored one) — the MIRROR-FEEDING body is the
@@ -68,22 +70,24 @@ def main():
           "series is not touched here)",
           ok_a2)
 
-    m = re.search(r"public void SetStreamWindow\(.*?\n        \}", chart, re.S)
+    m = re.search(r"public void RenderStreamWindow\(.*?\n        \}", chart, re.S)
     body = m.group(0) if m else ""
     ok_a3 = ("series.Clear()" in body and ".Append(x, y)" in body
-             and "if (samples[i] < lo) lo = samples[i];" in body
-             and "if (samples[i] > hi) hi = samples[i];" in body
-             and "x[w] = xb; y[w] = lo; w++;" in body)
-    check("A3: SetStreamWindow = the triggered discipline — Clear + refill, "
-          "ONE min/max PAIR PER BUCKET (the R71 canon: nothing can hide "
-          "between two points)",
+             and "if (!bHas[b]) { bHas[b] = true; bMin[b] = v; bMax[b] = v; }" in body
+             and "y[w] = bHas[b] ? bMin[b] : double.NaN;" in body
+             and "y[w] = bHas[b] ? bMax[b] : double.NaN;" in body)
+    check("A3: RenderStreamWindow = the triggered discipline — Clear + "
+          "refill, ONE min/max PAIR PER BUCKET on the window's own grid "
+          "(the R71 canon: nothing can hide between two points); an "
+          "ABSENT bucket is an honest NaN pair (the hole reads as a hole)",
           ok_a3)
 
-    m = re.search(r"public void SetStreamWindow\(.*?\n        \}", chart, re.S)
+    m = re.search(r"public void RenderStreamWindow\(.*?\n        \}", chart, re.S)
     ok_a4 = bool(m) and re.search(r"x == null \|\| x\.Length != pts", m.group(0)) is not None
     check("A4: the window scratch is EXACT-SIZED (the SciChart v8 law: "
           "Append takes whole arrays — no count overload; steady-state "
-          "allocates nothing)",
+          "allocates nothing — the pair count is fixed by the WINDOW, "
+          "holes included)",
           ok_a4)
 
     m = re.search(r"if \(showCh && DisplayMode == 0\)\s*\{\s*// R282y.*?else if \(showCh && DisplayMode == 1\)", scope, re.S)
@@ -100,17 +104,19 @@ def main():
     # R282ab evolved A6: the redraw rides the MIRROR WALK (the truth ring)
     # — the deep-ring tail could not represent time holes and warped the
     # pre-hole region forward on every drop (his alternating X-lag)
+    # R282ac evolution: the rewrite is ONE CALL into the chart's own
+    # epoch render (the walk + decimation moved inside the chart)
     ok_a6 = ("if (DisplayMode == 0 && !_viewLocked)" in scope
-             and "ScopeChart.CopyMirrorWindow(ch, redrawWidth," in scope
-             and "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd," in scope
-             and "out xEnd, out rateHz" in scope)
+             and "ScopeChart.RenderStreamWindow(ch, redrawWidth," in scope
+             and "_liveViewOffsetSeconds, _profile.ScopeMaxPointsPerRender," in scope
+             and "_sincFactor);" in scope)
     check("A6: the per-tick REWRITE PASS — every visible channel's series "
           "redrawn STRAIGHT OUT OF THE MIRROR (the truth ring: hole-honest, "
           "true xs; the window's own right edge and grid rate come from the "
           "walk itself)",
           ok_a6)
 
-    ok_a7 = ("_liveViewOffsetSeconds, _redrawRaw[ch]," in scope
+    ok_a7 = ("_liveViewOffsetSeconds, _profile.ScopeMaxPointsPerRender," in scope
              and "endOffsetSeconds" in chart)
     check("A7: the history offset rides the WALK (the mirror window's right "
           "edge = newest − endOffset; the scrolled-back region is the ring's "
@@ -183,13 +189,16 @@ def main():
     # R282ab evolved E1: the R282y-a flat-zero class died WITH the whole
     # scratch-transform path — the mirror walk returns the TRANSFORMED
     # truth directly; no scratch-for-data substitution site exists anymore
-    ok_e1 = ("CopyMirrorWindow" in scope and "CopyMirrorWindow" in chart
-             and "Array.Copy(_redrawRaw" not in scope
-             and "_redrawView" not in scope)
-    check("E1: the flat-zero class is dead BY CONSTRUCTION — the redraw "
-          "copies the window straight out of the mirror (already "
-          "transformed; the scratch-view buffer and its copy are gone "
-          "with the whole class)",
+    # R282ac evolution: the render lives INSIDE the chart now — the scope
+    # holds no window buffer at all (_redrawRaw died with the walk)
+    ok_e1 = ("RenderStreamWindow" in scope and "public void RenderStreamWindow(" in chart
+             and "_redrawRaw" not in scope
+             and "_redrawView" not in scope
+             and "_sincScratch" not in scope)
+    check("E1: the flat-zero class is dead BY CONSTRUCTION — the render "
+          "runs inside the chart over its own transformed mirror (the "
+          "scope's whole window-scratch class is gone: _redrawRaw, "
+          "_redrawView, _sincScratch)",
           ok_e1)
 
     # ---- verdict ----

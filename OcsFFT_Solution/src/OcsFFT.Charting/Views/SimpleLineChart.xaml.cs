@@ -320,6 +320,7 @@ namespace Enf.OcsFFT.Charting.Views
                 _mirrorCount[i] = 0;
                 _mirrorHead[i] = 0;
                 _mirrorStart[i] = 0;
+                if (_mirrorEpochs[i] != null) _mirrorEpochs[i].Clear();   // R282ac: fresh epoch table
             }
             _streaming = true;
             UpdateNavRegion();
@@ -351,21 +352,36 @@ namespace Enf.OcsFFT.Charting.Views
             series.Clear();
             if (_gridUniform[line] && !_gridLinear[line] && _mirrorY[line] != null)
             {
-                double dx = _gridDx[line];
-                long g0 = _gridTotal[line] - _mirrorCount[line];
+                // R282ac: the rebuild walks the EPOCHS — the global-index
+                // grid (g0 + j) * dx died with the wire clock: a hole means
+                // the true x of g is its own epoch's, never g * dx
+                List<MirrorEpoch> epochs = Epochs(line);
                 double[] ring = _mirrorY[line];
-                int head = _mirrorHead[line];
-                int count = _mirrorCount[line];
+                long head = _mirrorHead[line];
+                long start = _mirrorStart[line];
                 int cap = ring.Length;
-                var xs = new double[count];
-                var ys = new double[count];
-                for (int j = 0; j < count; j++)
+                for (int ei = 0; ei < epochs.Count; ei++)
                 {
-                    xs[j] = (g0 + j) * dx + tOffsetSeconds;
-                    ys[j] = ring[(head + j) % cap];
+                    long eLo = Math.Max(epochs[ei].Start, start);
+                    long eHi = Math.Min(EpochEnd(line, ei) - 1,
+                        _gridTotal[line] - 1);
+                    if (eHi < eLo) continue;
+                    int n = (int)(eHi - eLo + 1);
+                    var xs = new double[n];
+                    var ys = new double[n];
+                    for (int j = 0; j < n; j++)
+                    {
+                        long g = eLo + j;
+                        xs[j] = MirrorX(line, g) + delta;   // the old grid, moved by the delta
+                        ys[j] = ring[(int)((head + (g - start)) % cap)];
+                    }
+                    series.Append(xs, ys);
                 }
-                if (count > 0) series.Append(xs, ys);
             }
+            // R282ac: EVERY epoch's grid moves with the trace — the whole
+            // history re-anchors, holes included
+            List<MirrorEpoch> move = Epochs(line);
+            for (int ei = 0; ei < move.Count; ei++) move[ei].X0 += delta;
             _gridX0[line] += delta;             // the mirror grid moves with the trace
         }
 
@@ -391,20 +407,30 @@ namespace Enf.OcsFFT.Charting.Views
                 return;   // no coherent mirror grid: nothing to rebuild from
                           // (the next append restarts the ring honestly)
             }
-            double dx = _gridDx[line];
-            long g0 = _gridTotal[line] - _mirrorCount[line];
+            // R282ac: the heal walks the EPOCHS at their own true xs (the
+            // offset is already inside each epoch's grid — the skew law)
+            List<MirrorEpoch> epochs = Epochs(line);
             double[] ring = _mirrorY[line];
-            int head = _mirrorHead[line];
-            int count = _mirrorCount[line];
+            long head = _mirrorHead[line];
+            long start = _mirrorStart[line];
             int cap = ring.Length;
-            var xs = new double[count];
-            var ys = new double[count];
-            for (int j = 0; j < count; j++)
+            for (int ei = 0; ei < epochs.Count; ei++)
             {
-                xs[j] = (g0 + j) * dx + _streamTOffset[line];
-                ys[j] = ring[(head + j) % cap];
+                long eLo = Math.Max(epochs[ei].Start, start);
+                long eHi = Math.Min(EpochEnd(line, ei) - 1,
+                    _gridTotal[line] - 1);
+                if (eHi < eLo) continue;
+                int n = (int)(eHi - eLo + 1);
+                var xs = new double[n];
+                var ys = new double[n];
+                for (int j = 0; j < n; j++)
+                {
+                    long g = eLo + j;
+                    xs[j] = MirrorX(line, g);
+                    ys[j] = ring[(int)((head + (g - start)) % cap)];
+                }
+                series.Append(xs, ys);
             }
-            if (count > 0) series.Append(xs, ys);
         }
 
         /// <summary>R282y (his order: «از حالت تریگر یاد بگیر و حالت
@@ -412,7 +438,7 @@ namespace Enf.OcsFFT.Charting.Views
         /// discipline, ported to the rolling run): feed the MIRROR ONLY
         /// (the truth rings: the overview, the cursors, the scrollback,
         /// the live-edge read) WITHOUT touching the series — the series is
-        /// REWRITTEN each display tick by SetStreamWindow from one shared
+        /// REWRITTEN each display tick by RenderStreamWindow from one shared
         /// tail, exactly like the triggered path's per-window SetLineData.
         /// The per-channel append state machine (each line's own stream
         /// position and FIFO history — the drift, the vanish and the
@@ -452,96 +478,62 @@ namespace Enf.OcsFFT.Charting.Views
             _streamPosition[line] = wireStartIndex + samples.Length;
         }
 
-        /// <summary>R282ab (his standing bench: «گاهی چنل یک عقب میافته و
-        /// گاهی چنل دو» — the alternating X-lag between channels in live
-        /// rolling): copy the line's window STRAIGHT OUT OF THE MIRROR
-        /// RING — the truth ring. The deep ring cannot represent a time
-        /// hole (it appends chunks physically back to back), so drawing
-        /// its tail against the wire-true edge WARPED the pre-hole region
-        /// FORWARD by the hole's size on every wire gap or pump drop —
-        /// whichever channel dropped last looked ahead, its sibling
-        /// behind, alternating. The mirror instead RESTARTS at a hole
-        /// (the R280 honest-miss law) and keeps every sample on its own
-        /// TRUE x grid — walking it can never misplace a sample. The
-        /// window is [right - windowSeconds, right] with right = the
-        /// newest held sample's true x minus endOffsetSeconds (the
-        /// history scroll); the copy is newest-LAST, full resolution, and
-        /// the outs carry the window's own true right edge and the grid
-        /// rate so the caller's decimation/densification lands on the
-        /// same true grid. Returns the copied count (0 = nothing in the
-        /// window).</summary>
-        public int CopyMirrorWindow(int line, double windowSeconds,
-            double endOffsetSeconds, double[] dest,
-            out double xEndSeconds, out double rateHz)
+        /// <summary>R282ac (his standing bench, the remaining 20%:
+        /// «مثل این مونه که سیگنال قطع و وصل بشه ... چشمک میزنه»): render
+        /// one streaming line's window STRAIGHT OUT OF THE MIRROR, EPOCHS
+        /// INCLUDED — in ONE call, inside the chart that owns the truth
+        /// ring. The R282ab walk placed every sample at its own true x but
+        /// drew the newest run only, and the feed under it still sewed
+        /// wire holes shut (the staging counted samples, not wire
+        /// positions — a lost datagram landed the post-gap chunk
+        /// CONTIGUOUSLY behind the pre-gap tail: the phase jump he watched
+        /// on the 10 kHz channel, invisible to every counter). This round
+        /// closed both halves: the feed carries each chunk's TRUE wire
+        /// index (the segment ledgers), a hole opens a NEW EPOCH (the
+        /// pre-hole history STAYS — no more channel that blinks off and
+        /// refills from the right), and this render folds EVERY epoch that
+        /// intersects the window into ONE bucket grid: the hole reads as
+        /// an honest ABSENT pair (a NaN break in the line), never a sewn
+        /// jump. The buckets are min/max pairs on the window's own grid
+        /// (the R71 canon — nothing can hide between them), the stride
+        /// comes from the WINDOW (stable across ticks — the pair count
+        /// never moves with the data: the zero-alloc law holds with holes
+        /// in view), and the sinc reconstruction (display-only) runs PER
+        /// EPOCH — it can never ring across a hole. With no hole in the
+        /// window the placement is bit-identical to the retired
+        /// SetStreamWindow law (the regression the mirror pins).</summary>
+        public void RenderStreamWindow(int line, double windowSeconds,
+            double endOffsetSeconds, int budget, int sincFactor)
         {
-            xEndSeconds = 0.0;
-            rateHz = 0.0;
+            _appendCount++;   // R254-a: the rewrite counts as an update (the update:render census)
             CheckLine(line);
-            if (dest == null) throw new ArgumentNullException("dest");
-            if (!_gridUniform[line] || _gridLinear[line]) return 0;
+            if (!_gridUniform[line] || _gridLinear[line]) return;
             long total = _gridTotal[line];
-            if (total < 2) return 0;
-            double dx = _gridDx[line];
-            if (dx <= 0) return 0;
-            long count = _mirrorCount[line];
-            if (count < 2) return 0;
-            double x0 = _gridX0[line];
-            double xNewest = x0 + (total - 1) * dx;
+            if (total < 2) return;
+            long held = _mirrorCount[line];
+            if (held < 2) return;
+            List<MirrorEpoch> epochs = _mirrorEpochs[line];
+            if (epochs == null || epochs.Count == 0) return;
+            MirrorEpoch newest = epochs[epochs.Count - 1];
+            double dx = newest.Dx;
+            if (dx <= 0) return;
+            double xNewest = newest.X0 + (total - 1 - newest.Start) * dx;
             double right = xNewest - Math.Max(0.0, endOffsetSeconds);
             double left = right - Math.Max(0.0, windowSeconds);
-            // the run-local index range that falls inside the window,
-            // clamped to the HELD span (the ring's own eviction)
-            // the +-1e-9 epsilons absorb the FP noise of x0/dx products
-            // (a hair over an integer boundary would otherwise drop a
-            // sample from the window's edge)
-            long iHi = (long)Math.Floor((right - x0) / dx + 1e-9);
-            if (iHi > total - 1) iHi = total - 1;
-            long iLo = (long)Math.Ceiling((left - x0) / dx - 1e-9);
-            if (iLo < _mirrorStart[line]) iLo = _mirrorStart[line];
-            if (iHi < iLo + 1) return 0;   // the window sits past the ring — honest miss
-            int m = (int)(iHi - iLo + 1);
-            if (m > dest.Length) m = dest.Length;
-            long from = iHi - m + 1;
-            double[] ring = _mirrorY[line];
-            long head = _mirrorHead[line];
-            long start = _mirrorStart[line];
-            for (int i = 0; i < m; i++)
-            {
-                long g = from + i;
-                dest[i] = ring[(int)((head + (g - start)) % ring.Length)];
-            }
-            xEndSeconds = x0 + iHi * dx;
-            rateHz = 1.0 / dx;
-            return m;
-        }
-
-        /// <summary>R282y: rewrite one streaming line's series from a WHOLE
-        /// WINDOW that ends at the newest sample — the triggered law: a
-        /// fresh bounded window every tick, min/max-decimated to the render
-        /// budget (the R71 display canon: two points per bucket, nothing
-        /// can hide between them). count samples, newest LAST, sampled at
-        /// sampleRateHz; the window's right edge lands at tEndSeconds (the
-        /// caller's live edge — the mirror's own latest X, the skew/XPos
-        /// already in it). The series is cleared and refilled: no FIFO
-        /// history, no position counters, nothing to go stale.</summary>
-        public void SetStreamWindow(int line, double[] samples, int count,
-            double sampleRateHz, double tEndSeconds, int maxPoints)
-        {
-            _appendCount++;   // R254-a: the rewrite counts as an update too (the update:render census; the old envelope append carried this law before R282y retired it)
-            CheckLine(line);
-            if (samples == null) throw new ArgumentNullException("samples");
-            if (count < 2 || count > samples.Length) return;
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
-            int budget = Math.Max(2, maxPoints);
-            int stride = Math.Max(1, (int)Math.Ceiling((double)count / budget));
-            int buckets = (count + stride - 1) / stride;
+            if (!(right > left)) return;   // no window (or an FP hair) — nothing to draw
+            // the fold grid: the sinc path folds the RESAMPLED points
+            // (dx/factor) — the bucket count is the same either way
+            double foldDx = sincFactor > 1 ? dx / sincFactor : dx;
+            double windowSamples = (right - left) / foldDx + 1.0;
+            if (windowSamples < 2.0) return;
+            int budgetPts = Math.Max(2, budget);
+            int stride = (int)Math.Ceiling(windowSamples / budgetPts);
+            if (stride < 1) stride = 1;
+            int buckets = (int)Math.Ceiling(windowSamples / stride);
+            if (buckets < 2) buckets = 2;
             int pts = 2 * buckets;
             double[] x = _windowX[line];
             double[] y = _windowY[line];
-            // EXACT size (the SciChart v8 law: Append takes whole arrays —
-            // no count overload), rebuilt only when the pair count changes;
-            // steady-state (a full ring, a fixed follow width) the count is
-            // constant and this allocates NOTHING (the zero-alloc law)
             if (x == null || x.Length != pts)
             {
                 x = new double[pts];
@@ -549,25 +541,118 @@ namespace Enf.OcsFFT.Charting.Views
                 _windowX[line] = x;
                 _windowY[line] = y;
             }
-            double dt = 1.0 / sampleRateHz;
+            double[] bMin = _bucketMin[line];
+            double[] bMax = _bucketMax[line];
+            bool[] bHas = _bucketHas[line];
+            if (bMin == null || bMin.Length != buckets)
+            {
+                bMin = new double[buckets];
+                bMax = new double[buckets];
+                bHas = new bool[buckets];
+                _bucketMin[line] = bMin;
+                _bucketMax[line] = bMax;
+                _bucketHas[line] = bHas;
+            }
+            for (int b = 0; b < buckets; b++) bHas[b] = false;
+            double bucketSpan = stride * foldDx;
+            double[] ring = _mirrorY[line];
+            long ringStart = _mirrorStart[line];
+            long ringHead = _mirrorHead[line];
+            int ringCap = ring.Length;
+            bool any = false;
+            // walk the epochs newest-first; every epoch that intersects the
+            // window folds into the SAME bucket grid at its own true xs
+            for (int ei = epochs.Count - 1; ei >= 0; ei--)
+            {
+                MirrorEpoch ep = epochs[ei];
+                if (ep.Dx <= 0) continue;
+                long eLast = EpochEnd(line, ei) - 1;
+                if (eLast < ep.Start || eLast < ringStart) continue;   // dead or fully evicted
+                // the epoch's index range inside the window (the +-1e-9
+                // epsilon law — an FP hair never drops an edge sample)
+                long iHi = ep.Start + (long)Math.Floor((right - ep.X0) / ep.Dx + 1e-9);
+                if (iHi > eLast) iHi = eLast;
+                long iLo = ep.Start + (long)Math.Ceiling((left - ep.X0) / ep.Dx - 1e-9);
+                long floorIdx = ep.Start < ringStart ? ringStart : ep.Start;
+                if (iLo < floorIdx) iLo = floorIdx;
+                if (iHi < iLo) continue;   // the window misses this epoch
+                if (sincFactor > 1)
+                {
+                    // display-only, PER EPOCH: the resample can never ring
+                    // across a hole (the run is one contiguous wire segment)
+                    int n = (int)(iHi - iLo + 1);
+                    double[] run = _epochRun[line];
+                    if (run == null || run.Length != n)
+                    {
+                        run = new double[n];
+                        _epochRun[line] = run;
+                    }
+                    for (int i = 0; i < n; i++)
+                    {
+                        long g = iLo + i;
+                        run[i] = ring[(int)((ringHead + (g - ringStart)) % ringCap)];
+                    }
+                    double[] res = SincReconstruct.Resample(run, sincFactor,
+                        ref _epochSinc[line]);
+                    double rx0 = ep.X0 + (iLo - ep.Start) * ep.Dx;
+                    for (int i = 0; i < res.Length; i++)
+                    {
+                        double xv = rx0 + i * foldDx;
+                        if (xv < left || xv > right) continue;
+                        // the epsilon law (the R282ab lesson, live again):
+                        // a sample exactly ON a bucket boundary can come
+                        // out 0.99999.. after the division — the truncating
+                        // cast would fold it into the PREVIOUS bucket
+                        int b = (int)((xv - left) / bucketSpan + 1e-9);
+                        if (b < 0) b = 0;
+                        if (b >= buckets) b = buckets - 1;
+                        double v = res[i];
+                        if (!bHas[b]) { bHas[b] = true; bMin[b] = v; bMax[b] = v; }
+                        else
+                        {
+                            if (v < bMin[b]) bMin[b] = v;
+                            if (v > bMax[b]) bMax[b] = v;
+                        }
+                        any = true;
+                    }
+                }
+                else
+                {
+                    for (long g = iLo; g <= iHi; g++)
+                    {
+                        double xv = ep.X0 + (g - ep.Start) * ep.Dx;
+                        double v = ring[(int)((ringHead + (g - ringStart)) % ringCap)];
+                        int b = (int)((xv - left) / bucketSpan + 1e-9);   // the epsilon law (above)
+                        if (b < 0) b = 0;
+                        if (b >= buckets) b = buckets - 1;
+                        if (!bHas[b]) { bHas[b] = true; bMin[b] = v; bMax[b] = v; }
+                        else
+                        {
+                            if (v < bMin[b]) bMin[b] = v;
+                            if (v > bMax[b]) bMax[b] = v;
+                        }
+                        any = true;
+                    }
+                }
+                // older epochs are strictly older — once one sits wholly
+                // left of the window, the rest cannot intersect it
+                if (ep.X0 + (eLast - ep.Start) * ep.Dx <= left) break;
+            }
+            if (!any) return;   // nothing in the window — the last drawn frame stands (the m<2 law)
             int w = 0;
             for (int b = 0; b < buckets; b++)
             {
-                int i0 = b * stride;
-                int i1 = Math.Min(count, i0 + stride);
-                double lo = samples[i0], hi = samples[i0];
-                for (int i = i0 + 1; i < i1; i++)
-                {
-                    if (samples[i] < lo) lo = samples[i];
-                    if (samples[i] > hi) hi = samples[i];
-                }
-                double xb = tEndSeconds - (count - 1 - i0) * dt;
-                x[w] = xb; y[w] = lo; w++;
-                x[w] = xb; y[w] = hi; w++;
+                double xb = left + b * bucketSpan;
+                x[w] = xb;
+                y[w] = bHas[b] ? bMin[b] : double.NaN;   // the absent bucket — the honest hole
+                w++;
+                x[w] = xb;
+                y[w] = bHas[b] ? bMax[b] : double.NaN;
+                w++;
             }
             var series = EnsureStreamSeries(line);
             series.Clear();
-            series.Append(x, y);   // w == pts by construction (2 points per bucket)
+            series.Append(x, y);   // w == pts by construction (2 points per bucket, NaN pairs included)
         }
 
         /// <summary>R267 (the before/after readability law): style one line
@@ -747,7 +832,7 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>R282y: the R251e envelope append is RETIRED — the
         /// oscilloscope's rolling path feeds the mirror
         /// (FeedStreamMirror) and rewrites its series per tick
-        /// (SetStreamWindow), so the contiguous-stream envelope append
+        /// (RenderStreamWindow), so the contiguous-stream envelope append
         /// has no caller left; the math line's GAPPED stream rides the
         /// anchored variant below.</summary>
 
@@ -2325,7 +2410,7 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     double v;
                     if (!TryGetSample(line, g, out v)) continue;
-                    double x = _gridX0[line] + g * dx;
+                    double x = MirrorX(line, g);   // R282ac: the sample's own epoch
                     int col = (int)Math.Floor((x - _navX.Base) / _navX.Span * columns);
                     if (col < 0) col = 0;
                     if (col >= columns) col = columns - 1;
@@ -2583,6 +2668,101 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly long[] _mirrorStart = new long[LineCount];      // global index of head slot
         private readonly double[] _streamTOffset = new double[LineCount];   // R267: the line's live time offset (skew + the X-position knob)
 
+        // R282ac (his «چشمک» bench — the remaining 20%): the EPOCH TABLE.
+        // Every sample the ring holds sits at its own TRUE x (the R282ab
+        // law), but a wire hole breaks the uniform grid in two — and the
+        // R280 law answered a hole by RESTARTING the ring: honest for the
+        // post-hole samples, yet it THREW AWAY up to a full mirror of
+        // already-received history (his channel blinked off, then refilled
+        // from the right — «مثل این مونه که سیگنال قطع وصل بشه»). The
+        // table keeps EVERY epoch: a hole opens a new one at the burst's
+        // own true x0, and the x of global append-index g is its own
+        // epoch's x0 + (g − epochStart)·dx. A sample can never be
+        // misplaced, the pre-hole history is never discarded again, and
+        // the render folds every epoch that intersects the window — the
+        // hole reads as an honest ABSENT bucket pair, never a sewn phase
+        // jump, never a wiped channel.
+        private sealed class MirrorEpoch
+        {
+            public long Start;     // the append index of the epoch's first sample
+            public double X0;      // its true x (the skew/XPos baked in, as ever)
+            public double Dx;      // its sample spacing
+        }
+
+        private const int MirrorEpochCap = 64;   // the table's bound — eviction below
+        private readonly List<MirrorEpoch>[] _mirrorEpochs = new List<MirrorEpoch>[LineCount];
+        private readonly double[][] _bucketMin = new double[LineCount][];
+        private readonly double[][] _bucketMax = new double[LineCount][];
+        private readonly bool[][] _bucketHas = new bool[LineCount][];
+        private readonly double[][] _epochRun = new double[LineCount][];     // the sinc path's per-epoch run scratch
+        private readonly double[][] _epochSinc = new double[LineCount][];    // the sinc resampler's own scratch
+
+        private List<MirrorEpoch> Epochs(int line)
+        {
+            List<MirrorEpoch> list = _mirrorEpochs[line];
+            if (list == null)
+            {
+                list = new List<MirrorEpoch>();
+                _mirrorEpochs[line] = list;
+            }
+            return list;
+        }
+
+        /// <summary>The append index one past the epoch's last sample (the
+        /// next epoch's start, or the global total for the newest).</summary>
+        private long EpochEnd(int line, int epochIndex)
+        {
+            List<MirrorEpoch> epochs = _mirrorEpochs[line];
+            return epochIndex + 1 < epochs.Count
+                ? epochs[epochIndex + 1].Start
+                : _gridTotal[line];
+        }
+
+        /// <summary>The TRUE x of one global append index — its own
+        /// epoch's grid (newest-first search; the tables are tiny and the
+        /// common case hits the first probe).</summary>
+        private double MirrorX(int line, long g)
+        {
+            List<MirrorEpoch> epochs = _mirrorEpochs[line];
+            if (epochs != null)
+            {
+                for (int i = epochs.Count - 1; i >= 0; i--)
+                {
+                    if (g >= epochs[i].Start)
+                    {
+                        return epochs[i].X0 + (g - epochs[i].Start) * epochs[i].Dx;
+                    }
+                }
+            }
+            return _gridX0[line] + g * _gridDx[line];   // no table (should not happen) — the legacy grid
+        }
+
+        /// <summary>Retire epochs the ring has evicted, and hold the table
+        /// at its cap: the OLDEST epoch is force-evicted first (bounded
+        /// memory, oldest history out — the ring's own law; a pathological
+        /// wire that holes every chunk cannot grow the table without
+        /// bound).</summary>
+        private void PruneEpochs(int line)
+        {
+            List<MirrorEpoch> epochs = _mirrorEpochs[line];
+            if (epochs == null) return;
+            while (epochs.Count > 1 && epochs[1].Start <= _mirrorStart[line])
+            {
+                epochs.RemoveAt(0);   // the ring's wrap evicted it entirely
+            }
+            while (epochs.Count > MirrorEpochCap)
+            {
+                long oldestEnd = epochs[1].Start;
+                if (oldestEnd > _mirrorStart[line])
+                {
+                    long drop = oldestEnd - _mirrorStart[line];
+                    _mirrorCount[line] -= (int)drop;
+                    _mirrorStart[line] = oldestEnd;
+                }
+                epochs.RemoveAt(0);
+            }
+        }
+
         private void InvalidateMirror(int line)
         {
             _gridUniform[line] = false;
@@ -2591,6 +2771,7 @@ namespace Enf.OcsFFT.Charting.Views
             _mirrorCount[line] = 0;
             _mirrorHead[line] = 0;
             _mirrorStart[line] = 0;
+            if (_mirrorEpochs[line] != null) _mirrorEpochs[line].Clear();   // R282ac
         }
 
         private void MirrorStatic(int line, double[] ys, double x0, double dx)
@@ -2606,6 +2787,7 @@ namespace Enf.OcsFFT.Charting.Views
             _mirrorStart[line] = 0;
             _mirrorCount[line] = ys.Length;
             _mirrorHead[line] = 0;
+            Epochs(line).Clear();   // R282ac: the static mirror is linear — no epochs
         }
 
         private void MirrorAppend(int line, double[] ys, double x0, double dx)
@@ -2623,32 +2805,57 @@ namespace Enf.OcsFFT.Charting.Views
                 _mirrorHead[line] = 0;
                 _mirrorStart[line] = 0;
                 _mirrorY[line] = new double[MirrorCapacity];
+                List<MirrorEpoch> fresh = Epochs(line);
+                fresh.Clear();
+                fresh.Add(new MirrorEpoch { Start = 0, X0 = x0, Dx = dx });
             }
-            else if (dx > 0 && Math.Abs(x0 - (_gridX0[line]
-                    + _gridTotal[line] * _gridDx[line])) > dx * 0.5)
+            else
             {
-                // R280 (his rolling signal-math report: «در حالت single
-                // خوبه ولی ریل‌تایم نه»): the ANCHORED append (the math
-                // line's R272 path) can arrive with a HOLE — its burst
-                // starts past the mirror's tail (an operand produced no
-                // slice for a span). The ring is contiguous-only: laid
-                // contiguously, the burst reads back at WRONG x positions
-                // under the cursor (the math trace's readout diverged from
-                // the single mode's exact static mirror). The honest law:
-                // a hole RESTARTS the ring at the burst's own x0 — the
-                // cursor then reads the burst exactly and honestly misses
-                // ("—") the pre-hole span instead of misreading it. The
-                // channel lines never hit this (their appends are
-                // contiguous by construction — the channels' own
-                // mirror feed anchors them); only the anchored math path can
-                // gap. A sub-half-sample offset is a rounding hair, not a
-                // hole.
-                _gridX0[line] = x0;
-                _gridDx[line] = dx;
-                _gridTotal[line] = 0;
-                _mirrorCount[line] = 0;
-                _mirrorHead[line] = 0;
-                _mirrorStart[line] = 0;
+                List<MirrorEpoch> epochs = Epochs(line);
+                if (epochs.Count == 0)
+                {
+                    // a stream grid predating the table (a mid-run upgrade
+                    // path): adopt the grid as one epoch, whole
+                    epochs.Add(new MirrorEpoch
+                    {
+                        Start = 0,
+                        X0 = _gridX0[line],
+                        Dx = _gridDx[line]
+                    });
+                }
+                MirrorEpoch last = epochs[epochs.Count - 1];
+                // the predicted next x of the NEWEST epoch (the global
+                // total minus the epoch's own start — the R282ab walk's law,
+                // per-epoch now)
+                double predictedNext = last.X0
+                    + (_gridTotal[line] - last.Start) * last.Dx;
+                double tol = Math.Max(Math.Abs(last.Dx), Math.Abs(dx)) * 0.5;
+                if (dx > 0 && (Math.Abs(x0 - predictedNext) > tol
+                        || dx != last.Dx))
+                {
+                    // R280 → R282ac (his «چشمک» bench): a hole — or a rate
+                    // change — opens a NEW EPOCH at the burst's own true
+                    // x0, and the pre-hole history STAYS. The R280 law
+                    // restarted the ring here: honest for the post-hole
+                    // samples (never sewn, never misread under the cursor —
+                    // that law stands), but it THREW AWAY the whole mirror
+                    // of already-received history, so the channel blinked
+                    // off and refilled from the right on every wire gap —
+                    // his «مثل این مونه که سیگنال قطع وصل بشه». The epoch
+                    // keeps both halves honest: the cursor reads the burst
+                    // exactly AND the pre-hole span at its own true xs; the
+                    // render shows the hole as an absent pair. A
+                    // sub-half-sample offset is a rounding hair, not a hole.
+                    epochs.Add(new MirrorEpoch
+                    {
+                        Start = _gridTotal[line],
+                        X0 = x0,
+                        Dx = dx
+                    });
+                    _gridX0[line] = x0;   // the newest epoch owns the compat fields
+                    _gridDx[line] = dx;
+                    PruneEpochs(line);
+                }
             }
             _gridDx[line] = dx;
             double[] ring = _mirrorY[line];
@@ -2667,6 +2874,7 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
             _gridTotal[line] += ys.Length;
+            PruneEpochs(line);   // R282ac: retire what the ring's wrap evicted
         }
 
         private bool TryGetSample(int line, long globalIndex, out double value)
@@ -2706,26 +2914,43 @@ namespace Enf.OcsFFT.Charting.Views
             long visibleLo = _gridFifoCap[line] > 0
                 ? total - Math.Min(total, _gridFifoCap[line])
                 : 0;
-            double pos = (t - _gridX0[line]) / dx;
-            if (pos < visibleLo || pos > total - 1) return false;
+            if (visibleLo < _mirrorStart[line]) visibleLo = _mirrorStart[line];
 
-            double clamped = pos;
-            if (clamped < visibleLo) clamped = visibleLo;
-            if (clamped > total - 1) clamped = total - 1;
-            long i0 = (long)Math.Floor(clamped);
-            long i1 = Math.Min(i0 + 1, total - 1);
-            double frac = clamped - i0;
-
-            double y0, y1;
-            if (!TryGetSample(line, i0, out y0)) return false;
-            if (i1 == i0 || frac <= 0)
+            // R282ac: t names its OWN epoch (newest-first). Inside one: the
+            // exact interpolation, its tail clamped (a seam is never
+            // interpolated across — a hole is not a signal). Past an
+            // epoch's end: the honest miss ("—") — the hole reads as a
+            // hole, under the cursor too.
+            List<MirrorEpoch> epochs = _mirrorEpochs[line];
+            if (epochs == null || epochs.Count == 0) return false;
+            for (int ei = epochs.Count - 1; ei >= 0; ei--)
             {
-                value = y0;
+                MirrorEpoch ep = epochs[ei];
+                if (ep.Dx <= 0) continue;
+                long eLast = Math.Min(EpochEnd(line, ei) - 1, total - 1);
+                if (eLast < Math.Max(ep.Start, visibleLo)) continue;
+                if (t < ep.X0) continue;   // older — try the older epoch
+                double xLast = ep.X0 + (eLast - ep.Start) * ep.Dx;
+                if (t > xLast) return false;   // past this epoch's end: a hole (or past live) — honest miss
+                double pos = ep.Start + (t - ep.X0) / ep.Dx;
+                if (pos < visibleLo || pos > total - 1) return false;
+                long i0 = (long)Math.Floor(pos);
+                if (i0 < visibleLo) i0 = visibleLo;
+                long i1 = Math.Min(i0 + 1, eLast);   // never past the epoch's tail
+                double frac = pos - i0;
+
+                double y0, y1;
+                if (!TryGetSample(line, i0, out y0)) return false;
+                if (i1 == i0 || frac <= 0)
+                {
+                    value = y0;
+                    return true;
+                }
+                if (!TryGetSample(line, i1, out y1)) return false;
+                value = y0 * (1.0 - frac) + y1 * frac;
                 return true;
             }
-            if (!TryGetSample(line, i1, out y1)) return false;
-            value = y0 * (1.0 - frac) + y1 * frac;
-            return true;
+            return false;   // older than every epoch's start — honest miss
         }
 
         /// <summary>
@@ -2744,7 +2969,7 @@ namespace Enf.OcsFFT.Charting.Views
             long visible = _gridFifoCap[line] > 0 ? Math.Min(total, _gridFifoCap[line]) : total;
             double dx = _gridDx[line];
             if (dx <= 0) return false;
-            latestX = _gridX0[line] + (total - 1) * dx;
+            latestX = MirrorX(line, total - 1);   // R282ac: the newest sample's own epoch
             visibleSpanSeconds = (visible - 1) * dx;
             return visibleSpanSeconds > 0;
         }

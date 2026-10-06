@@ -68,13 +68,16 @@ def main():
           "fallback overload rides the old grid for the demo sources)",
           ok_a1)
 
+    # R282ac evolution: the wire-start law reads the SEGMENT LEDGERS now —
+    # the counter sums were the SEWN grid (a wire gap below the staging
+    # moved the whole post-gap grid back by the gap; the mirror sewed the
+    # hole shut — his «چشمک»). EmitWireIndex is exact per chunk.
     ok_a2 = ("private bool TryGetWireStart(int ch, int chunkLen, out long wireStart)" in scope
-             and "dss.SamplesEmitted + dss.OverflowDroppedSamples" in scope
-             and "+ dss.GapSamples - chunkLen" in scope
-             and "pss.SamplesEmitted + pss.OverflowDroppedSamples" in scope)
-    check("A2: the scope's wire-start law — DeviceStreamSource's public "
-          "counters (emitted + overflowed + gapped, the drop-immune wire "
-          "position) and the PumpedSampleSource gapless twin",
+             and "wireStart = dss.EmitWireIndex - chunkLen;" in scope
+             and "wireStart = pss.EmitWireIndex - chunkLen;" in scope)
+    check("A2: the scope's wire-start law — each source's OWN segment "
+          "ledger (EmitWireIndex, the exact per-chunk wire index; the "
+          "R282ac honest-hole law)",
           ok_a2)
 
     ok_a3 = ("if (TryGetWireStart(ch, view.Length, out wireStart))" in scope \

@@ -379,7 +379,6 @@ namespace Enf.OcsFFT.App.Views
         // acquisition statistics (+trend/histogram), Ref A, deskew, the
         // memory depth, the A-B zoom window and AUTO trigger.
         private int _sincFactor;                        // 0 off, else 2/4/8 (DISPLAY-ONLY law)
-        private double[][] _sincScratch;                // per-channel, reused (zero per-tick alloc)
         private AcquisitionStats[] _acqStats;           // Vpp over acquisitions (Welford)
         private RunningMeasurements[] _tickMeas;        // this acquisition's own numbers
         private ScopeAcquisition.DeepRing[] _trendRing; // the last 512 acquisitions' Vpp
@@ -451,7 +450,6 @@ namespace Enf.OcsFFT.App.Views
         // and renegotiated at the next Run.
         private bool[] _chanVisible;
         private double[] _statsTail = new double[4096];
-        private double[][] _redrawRaw;    // R282y/R282ab: the rolling redraw's per-channel mirror-window scratch (full-capacity, stable)
         private int _readoutTickMs;   // the live readout throttle (66 ms = ~15 Hz)
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
@@ -818,7 +816,6 @@ namespace Enf.OcsFFT.App.Views
             _acqStats = new AcquisitionStats[ChannelCatalog.AnalogInputCount];
             _tickMeas = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
             _trendRing = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
-            _sincScratch = new double[ChannelCatalog.AnalogInputCount][];
             _chanSkew = new double[ChannelCatalog.AnalogInputCount];
             for (int ch = 0; ch < _acqStats.Length; ch++) _acqStats[ch] = new AcquisitionStats();
             _transformScratch = new double[ChannelCatalog.AnalogInputCount][];
@@ -5251,14 +5248,25 @@ namespace Enf.OcsFFT.App.Views
                     // R251c fix (unchanged law): only a CERTAIN full slice
                     // is pulled — the BufferedCount gate leaves the
                     // sub-slice tail in the ring, untouched.
-                    int fairGot = fairSource.GenerateInto(_drainSlice[fairCh],
-                        _drainRoundSliceLen);
-                    if (fairGot != _drainRoundSliceLen) break;   // paranoia — impossible under the gate
+                    bool fairHole;
+                    int fairGot = DrainSlice(fairSource, _drainSlice[fairCh],
+                        _drainRoundSliceLen, out fairHole);
+                    if (fairGot <= 0) break;   // paranoia — impossible under the gate
+                    // R282ac: a short return with data still buffered is a
+                    // WIRE HOLE's honest partial (the segment ended; the
+                    // next pull starts the post-hole segment at its own
+                    // truth) — the round CONTINUES, the channel counts its
+                    // progress, and the partial pays one trim (the sinc
+                    // fill-in precedent; holes are rare, the steady slice
+                    // stays zero-alloc)
+                    if (fairGot != _drainRoundSliceLen && !fairHole) break;
                     double[] fairAcquired = ProcessAcquiredChunk(fairCh,
-                        _drainSlice[fairCh]);
+                        fairGot == _drainRoundSliceLen
+                            ? _drainSlice[fairCh]
+                            : TrimTo(_drainSlice[fairCh], fairGot));
                     if (fairAcquired.Length > 0) _drainRoundProgress[fairCh] = true;
-                    _drainRoundBudget[fairCh] -= _drainRoundSliceLen;
-                    _chanPulledTotal[fairCh] += _drainRoundSliceLen;   // R251p: the per-channel census meter
+                    _drainRoundBudget[fairCh] -= fairGot;
+                    _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
                 }
                 // PASS 2 — the continuation: box-gated, until the budget,
                 // the data, or the box ends. R251q (the rotating head): the
@@ -5317,18 +5325,29 @@ namespace Enf.OcsFFT.App.Views
                             roundProgress = false;
                             break;
                         }
-                        int got = roundSource.GenerateInto(_drainSlice[roundCh],
-                            _drainRoundSliceLen);
-                        if (got != _drainRoundSliceLen)
+                        bool roundHole;
+                        int got = DrainSlice(roundSource, _drainSlice[roundCh],
+                            _drainRoundSliceLen, out roundHole);
+                        if (got <= 0)
                         {
                             _drainRoundHead = r;   // paranoia — same courtesy
                             break;
                         }
+                        // R282ac: the hole's honest partial continues the
+                        // rotation (one segment per pull; the ledger's
+                        // mirror feed lands each segment at its own true x)
+                        if (got != _drainRoundSliceLen && !roundHole)
+                        {
+                            _drainRoundHead = r;
+                            break;
+                        }
                         double[] roundAcquired = ProcessAcquiredChunk(roundCh,
-                            _drainSlice[roundCh]);
+                            got == _drainRoundSliceLen
+                                ? _drainSlice[roundCh]
+                                : TrimTo(_drainSlice[roundCh], got));
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
-                        _drainRoundBudget[roundCh] -= _drainRoundSliceLen;
-                        _chanPulledTotal[roundCh] += _drainRoundSliceLen;   // R251p: the per-channel census meter
+                        _drainRoundBudget[roundCh] -= got;
+                        _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
                         roundProgress = true;
                     }
                 }
@@ -5496,75 +5515,30 @@ namespace Enf.OcsFFT.App.Views
                 double redrawWidth = !double.IsNaN(_liveViewWidthSeconds)
                     ? _liveViewWidthSeconds : _rollingWindowSeconds;
                 if (redrawWidth <= 0) redrawWidth = _rollingWindowSeconds;
-                if (_redrawRaw == null || _redrawRaw.Length != _sources.Length)
-                {
-                    _redrawRaw = new double[_sources.Length][];
-                }
                 for (int ch = 0; ch < _sources.Length; ch++)
                 {
                     if (_sources[ch] == null) continue;
                     if (_chanVisible != null && ch < _chanVisible.Length
                         && !_chanVisible[ch]) continue;
-                    // R282ab (his standing bench, the ONLY focus of this
-                    // round: «گاهی چنل یک عقب میافته و گاهی چنل دو» — the
-                    // alternating X-lag between channels in live rolling):
-                    // the window now comes STRAIGHT OUT OF THE MIRROR —
-                    // the truth ring. The deep ring cannot represent a
-                    // time hole (it appends chunks physically back to
-                    // back), so drawing its tail against the wire-true
-                    // edge WARPED the pre-hole region FORWARD by the
-                    // hole's size on every wire gap or pump drop —
-                    // whichever channel dropped last looked AHEAD of its
-                    // sibling, the sibling read as behind, and the verdict
-                    // alternated with the drop pattern. The mirror
-                    // instead RESTARTS at a hole (the R280 honest-miss
-                    // law) and keeps every sample on its own TRUE x grid
-                    // — a walk over it can never misplace a sample. The
-                    // values are already TRANSFORMED (the drain feeds the
-                    // mirror post-Transform — the same numbers the
-                    // overview and the cursors read), so the whole local
-                    // transform/scratch class is gone, and the walk's own
-                    // outs carry the window's true right edge and the
-                    // grid's honest rate (the reshaping modes' halved
-                    // rate included — no more guessing from _activeSampleRate).
-                    int take = SimpleLineChart.StreamMirrorCapacity;
-                    if (_redrawRaw[ch] == null || _redrawRaw[ch].Length != take)
-                    {
-                        _redrawRaw[ch] = new double[take];
-                    }
-                    double xEnd, rateHz;
-                    int m = ScopeChart.CopyMirrorWindow(ch, redrawWidth,
-                        _liveViewOffsetSeconds, _redrawRaw[ch],
-                        out xEnd, out rateHz);
-                    if (m < 2) continue;
-                    // the R236 sinc DISPLAY reconstruction rides the walk
-                    // (display-only, unchanged; the resample of TRANSFORMED
-                    // values equals the transform of the resampled RAW —
-                    // the affine law; the resample's arrays are the sinc
-                    // path's own)
-                    double[] view;
-                    int viewCount;
-                    double viewRate = rateHz;
-                    if (_sincFactor > 1)
-                    {
-                        // steady-state (the window at full capacity) m ==
-                        // the buffer length and this allocates NOTHING
-                        // (the zero-alloc law; only the fill-in ticks pay
-                        // one trim)
-                        double[] raw = m == _redrawRaw[ch].Length
-                            ? _redrawRaw[ch] : TrimTo(_redrawRaw[ch], m);
-                        view = SincReconstruct.Resample(raw,
-                            _sincFactor, ref _sincScratch[ch]);
-                        viewCount = view.Length;
-                        viewRate = rateHz * _sincFactor;
-                    }
-                    else
-                    {
-                        view = _redrawRaw[ch];
-                        viewCount = m;
-                    }
-                    ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd,
-                        _profile.ScopeMaxPointsPerRender);
+                    // R282ac: the render is ONE CALL into the chart now —
+                    // the chart walks its OWN truth ring (the mirror it
+                    // owns) with the EPOCHS INCLUDED: a wire hole opens a
+                    // new epoch, the pre-hole history STAYS, and every
+                    // epoch that intersects the window folds into ONE
+                    // min/max bucket grid — the hole reads as an honest
+                    // ABSENT pair (a NaN break in the line), never the
+                    // sewn phase jump the staging's sample-counting clock
+                    // used to feed, never the R280 channel-wipe that
+                    // blinked the trace off and refilled it from the
+                    // right. The sinc law (display-only) rides INSIDE,
+                    // per epoch — it can never ring across a hole. The
+                    // whole scope-side walk/scratch class died with the
+                    // move — the window buffer, the sinc resample, the
+                    // bucket math, the rate/edge plumbing (the chart's
+                    // own mirror is the one source of every number).
+                    ScopeChart.RenderStreamWindow(ch, redrawWidth,
+                        _liveViewOffsetSeconds, _profile.ScopeMaxPointsPerRender,
+                        _sincFactor);
                 }
             }
 
@@ -5680,32 +5654,79 @@ namespace Enf.OcsFFT.App.Views
         /// his census read xq=-16..-96ms: the axis frozen for up to six
         /// 16 ms quanta, then jumping — the «زلزله مانند» back-and-forth.
         /// One monotone clock for the axis re-pin AND the cursor ride.</summary>
-        /// <summary>R282aa (the wire-clock law): the chunk's first sample's
-        /// TRUE device index, from the source's public counters — the
-        /// device numbers its own samples (the wire's FirstSampleIndex),
-        /// so the sum is drop-immune and identical across channels that
-        /// the board streams in lockstep. DeviceStreamSource:
-        /// emitted + overflowed + gapped = the wire position; the chunk in
-        /// hand is the newest handed-out, so its start is that position
-        /// minus its length. PumpedSampleSource is the gapless twin (a
-        /// tap-fed pump — no wire gaps exist). Anything else falls back to
-        /// the received-count grid (the demo sources are lossless; their
+        /// <summary>R282ac (the segment pull): drain one slice through the
+        /// source's SEGMENT ledger when it has one — the pull never crosses
+        /// a wire hole, so the chunk the mirror feed lands is contiguous in
+        /// BOTH ring and wire (the ledger names its true start). A short
+        /// return with data still buffered means the segment ended at a
+        /// hole (holeCapped — the drain treats it as completed work and
+        /// continues its round); a short return with nothing buffered is
+        /// the plain momentary-dry. Sources without a ledger (the
+        /// synthetic/demo family) keep the R251c GenerateInto path — their
+        /// streams are lossless by construction and the received-count
+        /// grid IS their truth.</summary>
+        private static int DrainSlice(ISampleSource source, double[] slice,
+            int sliceLen, out bool holeCapped)
+        {
+            holeCapped = false;
+            DeviceStreamSource dss = source as DeviceStreamSource;
+            if (dss != null)
+            {
+                long wireStart;
+                int got = dss.GenerateIntoSegments(slice, sliceLen, out wireStart);
+                holeCapped = got > 0 && got < sliceLen && dss.BufferedCount > 0;
+                return got;
+            }
+            PumpedSampleSource pss = source as PumpedSampleSource;
+            if (pss != null)
+            {
+                long wireStart;
+                int got = pss.GenerateIntoSegments(slice, sliceLen, out wireStart);
+                holeCapped = got > 0 && got < sliceLen && pss.BufferedCount > 0;
+                return got;
+            }
+            IBufferedSampleSource fallback = source as IBufferedSampleSource;
+            return fallback != null ? fallback.GenerateInto(slice, sliceLen) : 0;
+        }
+
+        /// <summary>R282aa/R282ac (the wire-clock law): the chunk's first
+        /// sample's TRUE device index, from the source's OWN SEGMENT
+        /// LEDGER — the device numbers its own samples (the wire's
+        /// FirstSampleIndex), so the index is drop-immune and identical
+        /// across channels that the board streams in lockstep. The chunk
+        /// is the newest handed-out, so its start is the ledger's emit
+        /// position minus its length; the drain's segment pulls guarantee
+        /// the chunk itself never spans a hole (R282ac — the counter-sum
+        /// rebuild was the SEWN grid: every wire gap below the staging
+        /// moved the whole post-gap stream back by the gap, and the
+        /// mirror sewed the hole shut). Anything else falls back to the
+        /// received-count grid (the demo sources are lossless; their
         /// received count IS the device clock).</summary>
         private bool TryGetWireStart(int ch, int chunkLen, out long wireStart)
         {
             wireStart = 0;
+            // R282ac (the segment ledger): the chunk's first sample's TRUE
+            // device index, read from the source's own ledger AFTER the
+            // chunk was handed out (EmitWireIndex has advanced past it, so
+            // the subtraction is exact — and the chunk itself can never
+            // span a hole: the drain pulls segments). The counter sums
+            // below were the SEWN grid — the tap's gaps and overflows died
+            // under the staging, a lost datagram landed the post-gap chunk
+            // contiguously behind the pre-gap tail, and the mirror fed a
+            // sewn stream: the phase jump he watched on the 10 kHz channel
+            // («مثل این مونه که سیگنال قطع و وصل بشه»), invisible to every
+            // counter. The ledger names the hole; the mirror opens an
+            // epoch on it; the render shows it as an honest absent pair.
             DeviceStreamSource dss = _sources[ch] as DeviceStreamSource;
             if (dss != null)
             {
-                wireStart = dss.SamplesEmitted + dss.OverflowDroppedSamples
-                    + dss.GapSamples - chunkLen;
+                wireStart = dss.EmitWireIndex - chunkLen;
                 return true;
             }
             PumpedSampleSource pss = _sources[ch] as PumpedSampleSource;
             if (pss != null)
             {
-                wireStart = pss.SamplesEmitted + pss.OverflowDroppedSamples
-                    - chunkLen;
+                wireStart = pss.EmitWireIndex - chunkLen;
                 return true;
             }
             return false;
@@ -6009,7 +6030,7 @@ namespace Enf.OcsFFT.App.Views
                 // position and FIFO history — the drift, the vanish and
                 // the stale-offset classes of the whole R282 bench family)
                 // is retired; the sinc reconstruction and the render
-                // density ride the redraw (SetStreamWindow's per-bucket
+                // density ride the redraw (RenderStreamWindow's per-bucket
                 // min/max pairs — the R71 canon at every rate).
                 // R282aa: the WIRE CLOCK — the chunk's true device position
                 // (the source's public counters), not the received count.

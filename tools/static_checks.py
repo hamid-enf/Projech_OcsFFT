@@ -5885,12 +5885,12 @@ def check_r236_completion_round():
     for token in ("private int _sincFactor;", "private AcquisitionStats[] _acqStats;",
                   "private ScopeAcquisition.DeepRing[] _trendRing;", "private double[] _chanSkew;",
                   "private int _deepBufferCap = 1000000;", "private bool _autoMode;",
-                  # R282y/R282ab: the sinc law rides the per-tick MIRROR
-                  # WALK (the truth ring) instead of the per-chunk append
-                  # (retired); the walk's own outs carry the edge and rate
-                  "view = SincReconstruct.Resample(raw,",
-                  "viewRate = rateHz * _sincFactor;",
-                  "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd,",
+                  # R282y/R282ab/R282ac: the sinc law rides the chart's
+                  # per-tick epoch render (display-only, per epoch — it can
+                  # never ring across a hole); the scope passes the factor
+                  "ScopeChart.RenderStreamWindow(ch, redrawWidth,",
+                  "_profile.ScopeMaxPointsPerRender,",
+                  "_sincFactor);",
                   "_acqStats[ch].Add(tickVpp);", "_trendRing[ch].Add(tickVpp);",
                   "UpdateAnalysisOverlays();", "private void AutoSweep()",
                   "private void OnAutoSweepTimer(object sender, EventArgs e)",
@@ -5898,9 +5898,14 @@ def check_r236_completion_round():
         if token not in scope:
             problems.append("OscilloscopeWindow must carry '" + token + "'")
     tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
-    sinc_block = tick.split("if (_sincFactor > 1)")[1][:800]
-    if "rateHz * _sincFactor" not in sinc_block:
-        problems.append("the sinc branch must scale the rate by the factor — the honest-span law")
+    # R282ac evolution: the sinc branch lives in the chart's epoch render
+    # now (display-only, per epoch — it can never ring across a hole); the
+    # scope hands the factor to RenderStreamWindow and the chart folds the
+    # RESAMPLED points at dx/factor (the honest-span law, per epoch)
+    if "double foldDx = sincFactor > 1 ? dx / sincFactor : dx;" not in chart:
+        problems.append("the sinc branch must scale the fold grid by the factor — the honest-span law (inside the chart's render)")
+    if "_sincFactor);" not in tick:
+        problems.append("the tick must hand the sinc factor to the chart's render")
     if "_measurements[ch].Add(chunk);" in tick and "_tickMeas[ch].Add(chunk);" not in tick:
         problems.append("the per-acquisition statistics must ride the tick (the _tickMeas scratch)")
     if scope.count("_lastWindowAt = Environment.TickCount;") < 2:
@@ -8485,7 +8490,9 @@ def check_r282s_render_contract():
 
     for needle, why in (
             ("public void RebuildStreamFromMirror(int line)", "the heal API"),
-            ("xs[j] = (g0 + j) * dx + _streamTOffset[line];", "the mirror grid, same offset"),
+            # R282ac evolution: the heal walks the EPOCHS at their own true
+            # xs (the offset is already inside each epoch's grid — the skew law)
+            ("xs[j] = MirrorX(line, g);", "the epoch-aware mirror grid, same offset"),
             ("if (!_gridUniform[line] || _gridLinear[line] || _mirrorY[line] == null)",
              "the honest no-coherent-grid guard")):
         if needle not in chart:
@@ -8786,9 +8793,10 @@ def check_r282ab_round():
     by the hole's size (whichever channel dropped last looked ahead; the
     sibling read as behind; the verdict alternated with the drop
     pattern). THE LAW: the live series comes STRAIGHT OUT OF THE MIRROR
-    — CopyMirrorWindow walks the truth ring over the window (hole-honest,
-    true xs, the history offset included) and the redraw's whole local
-    transform/scratch class died with the deep-ring path."""
+    (R282ac evolution: RenderStreamWindow renders the truth ring's epochs
+    inside the chart — hole-honest, true xs, the history offset included)
+    and the redraw's whole local transform/scratch class died with the
+    deep-ring path."""
     problems = []
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282ab.py")
     if not os.path.exists(mirror):
@@ -8798,6 +8806,85 @@ def check_r282ab_round():
                              text=True, timeout=120)
         if run.returncode != 0:
             problems.append("mirror_r282ab must run clean:\n" + run.stdout.strip())
+    return problems
+
+
+def check_r282ac_round():
+    """R282ac — THE HONEST-HOLE ROUND. His bench verdict on R282ab: 80%
+    better, the alternating X-lag gone, but «مثل این مونه که سیگنال قطع
+    و وصل بشه ... چشمک میزنه» — the trace still blinks (more on the
+    10 kHz CH1). TWO roots closed: (1) the SEWN FEED — the staging sat
+    between the tap's holes and the UI and hid them (its counters counted
+    samples, so a wire gap landed the post-gap chunk contiguously behind
+    the pre-gap tail: a phase jump on the trace, the whole post-gap grid
+    gap/rate early); (2) the WIPE — the R280 law restarted the mirror on
+    every hole, throwing away up to a full mirror of already-received
+    history (the channel blinked off and refilled from the right). THE
+    LAWS: the segment ledger (tap + staging carry each chunk's TRUE wire
+    index; the segment pull never crosses a hole; the sewn
+    Generate/GenerateInto contracts stand for the corpus), the epoch
+    table (a hole opens a new epoch at its own true x0, the pre-hole
+    history stays, oldest-first eviction at the cap), and
+    RenderStreamWindow (one call in the chart: every epoch that
+    intersects the window folds into one min/max bucket grid, the hole
+    reads as an honest absent NaN pair, the sinc runs per epoch, the
+    stride comes from the window so the pair count never moves)."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282ac.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282ac.py is missing (the honest-hole round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282ac must run clean:\n" + run.stdout.strip())
+    tap_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Devices",
+                            "DeviceStreamSource.cs")
+    pump_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Devices",
+                             "StreamPump.cs")
+    chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                              "SimpleLineChart.xaml.cs")
+    scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                              "OscilloscopeWindow.xaml.cs")
+    try:
+        tap = read_text(tap_path).decode("utf-8-sig")
+        pump = read_text(pump_path).decode("utf-8-sig")
+        chart = read_text(chart_path).decode("utf-8-sig")
+        scope = read_text(scope_path).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ac read failed: " + str(ex)]
+    for token in ("public int GenerateIntoSegments(double[] buffer, int maxCount,",
+                  "public long EmitWireIndex",
+                  "_segWire.Enqueue(first);",
+                  "private void AdvanceWire(long toLocal)"):
+        if token not in tap:
+            problems.append("DeviceStreamSource must carry the segment ledger (missing '%s')" % token)
+    for token in ("GenerateIntoSegments(_pumpSlice,",
+                  "public int GenerateIntoSegments(double[] buffer, int maxCount,",
+                  "public long EmitWireIndex",
+                  "_segLocal.Enqueue(_appended);",
+                  # the console battery's contracts stand
+                  "public int GenerateInto(double[] buffer, int maxCount)"):
+        if token not in pump:
+            problems.append("PumpedSampleSource must carry the staging ledger with the sewn contracts intact (missing '%s')" % token)
+    for token in ("private sealed class MirrorEpoch",
+                  "epochs.Add(new MirrorEpoch",
+                  "public void RenderStreamWindow(",
+                  "y[w] = bHas[b] ? bMin[b] : double.NaN;",
+                  "int b = (int)((xv - left) / bucketSpan + 1e-9);"):
+        if token not in chart:
+            problems.append("SimpleLineChart must carry the epoch table + the epoch render (missing '%s')" % token)
+    if "public int CopyMirrorWindow(" in chart or "public void SetStreamWindow(" in chart:
+        problems.append("the retired CopyMirrorWindow/SetStreamWindow must stay retired (the epoch render owns the window)")
+    for token in ("wireStart = dss.EmitWireIndex - chunkLen;",
+                  "wireStart = pss.EmitWireIndex - chunkLen;",
+                  "private static int DrainSlice(ISampleSource source, double[] slice,",
+                  "ScopeChart.RenderStreamWindow(ch, redrawWidth,"):
+        if token not in scope:
+            problems.append("OscilloscopeWindow must ride the ledgers + the one render call (missing '%s')" % token)
+    if ("dss.SamplesEmitted + dss.OverflowDroppedSamples" in scope
+            or "pss.SamplesEmitted + pss.OverflowDroppedSamples" in scope):
+        problems.append("the sewn counter-sums must stay out of the wire clock (the received-count grid is dead)")
     return problems
 
 
@@ -9389,7 +9476,7 @@ def check_zero_alloc_drain():
                   # R251p: the slice pulls moved into the round-robin's
                   # passes (fair share + continuation) — the zero-alloc
                   # law itself is unchanged (reused _drainSlice buffers)
-                  "GenerateInto(_drainSlice[roundCh],",
+                  "DrainSlice(roundSource, _drainSlice[roundCh],",
                   "StreamEnvelope",
                   "DisplayStride(",
                   # R282y: the render-density law moved from the per-chunk
@@ -9397,9 +9484,12 @@ def check_zero_alloc_drain():
                   # the chart's per-tick SetStreamWindow rewrite; the math
                   # line keeps the anchored envelope append
                   "AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,",
-                  "ScopeChart.SetStreamWindow(ch, view, viewCount, viewRate, xEnd,",
-                  "ScopeChart.CopyMirrorWindow(ch, redrawWidth,",
-                  "double[] raw = m == _redrawRaw[ch].Length",
+                  # R282ac: the drain pulls SEGMENTS (a hole's partial is
+                  # completed work), the wire clock reads the ledgers, and
+                  # the redraw is the chart's one render call
+                  "DrainSlice(fairSource, _drainSlice[fairCh],",
+                  "wireStart = pss.EmitWireIndex - chunkLen;",
+                  "ScopeChart.RenderStreamWindow(ch, redrawWidth,",
                   # R251f: the budget-adaptive slice law (the envelope engages
                   # at EVERY rate, not just budget >= 4096) + the census
                   "int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull",
@@ -9452,16 +9542,17 @@ def check_zero_alloc_drain():
     chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
                               "SimpleLineChart.xaml.cs")
     chart = read_text(chart_path).decode("utf-8-sig")
-    if "public void SetStreamWindow(" not in chart:
-        problems.append("SimpleLineChart must carry SetStreamWindow "
-                        "(the R282y per-tick decimated rewrite — one "
-                        "min/max pair per bucket; the raw chunk still "
+    if "public void RenderStreamWindow(" not in chart:
+        problems.append("SimpleLineChart must carry RenderStreamWindow "
+                        "(the R282ac per-tick epoch render — one min/max "
+                        "pair per bucket over the mirror's own epochs, the "
+                        "honest NaN pair for a hole; the raw chunk still "
                         "feeds the mirror via FeedStreamMirror)")
     # R282y (the anti-backward law, evolved): the rewrite anchors onto the
     # NEWEST SAMPLE's own grid by construction (tEnd - (count-1-i0)*dt) —
     # no parallel counter exists at all, so a pair can never land behind
     # the series' last X
-    for token in ("tEndSeconds - (count - 1 - i0) * dt",
+    for token in ("double xb = left + b * bucketSpan;",
                   # R251f: the render-depth law + the census instrument
                   "public void BeginStream(int fifoCapacity, int renderFifoCapacity)",
                   "public int MaxStreamPoints()"):
@@ -13079,9 +13170,13 @@ def check_r280_round():
 
     # (2) the mirror
     chart = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    # R282ac evolution: the restart-WIPE died — a hole opens a NEW EPOCH
+    # at the burst's own x0 (the pre-hole history stays; the anchored math
+    # bursts still read at their own true x — never sewn, never wiped)
     pins("SimpleLineChart.xaml.cs", chart,
-        ["a hole RESTARTS the ring at the burst's own x0"],
-        "the hole-aware mirror (the anchored math bursts read at their own x)")
+        ["epochs.Add(new MirrorEpoch",
+         "opens a NEW EPOCH"],
+        "the epoch-aware mirror (the anchored math bursts read at their own x)")
 
     # (3) the event family + the audit doc
     proto = read_text(os.path.join(transport, "EnfProtocol.cs")).decode("utf-8-sig", errors="replace")
@@ -13425,6 +13520,7 @@ CHECKS.extend([
     ("R282z the first-edge fix (the UP detector rests armed — the R241 gap golden's 12.5 Hz root; bit-identical everywhere else, the computed evidence in the mirror)", check_r282z_round),
     ("R282aa the wire-clock/wall/autoset-v3 round (the rolling X-shift root killed by the device's own clock; the port's 1 Msps wall lifted with the honest diag; Auto-set's usefulness law)", check_r282aa_round),
     ("R282ab the mirror-walk round (the alternating X-lag root: the deep-ring tail warped the pre-hole region forward on every drop — the live series now comes straight out of the truth-ring mirror)", check_r282ab_round),
+    ("R282ac the honest-hole round (the sewn staging feed + the R280 mirror wipe both died: the segment ledgers carry each chunk's true wire index, a hole opens a new epoch and the pre-hole history stays, RenderStreamWindow folds every epoch into one bucket grid with the honest NaN pair)", check_r282ac_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

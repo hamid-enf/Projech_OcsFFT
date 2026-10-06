@@ -47,9 +47,12 @@ def law_a_heal_api():
     chart = src("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
     check("A1: the heal API exists — RebuildStreamFromMirror(line)",
           "public void RebuildStreamFromMirror(int line)" in chart)
+    # R282ac evolution: the rebuild walks the EPOCHS at their own true xs
+    # (the offset is already inside each epoch's grid — the skew law)
     check("A2: it rebuilds from the MIRROR ring at the SAME offset "
-          "(the ReanchorStream law, delta = 0 — the counters untouched)",
-          "xs[j] = (g0 + j) * dx + _streamTOffset[line];" in chart
+          "(the ReanchorStream law, delta = 0 — the counters untouched; "
+          "epoch-aware)",
+          "xs[j] = MirrorX(line, g);" in chart
           and "_streamPosition[line] +=" in chart)
     check("A3: a non-coherent mirror grid is named honestly (no fake "
           "rebuild) — the guard",
