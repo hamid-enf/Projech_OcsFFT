@@ -275,15 +275,90 @@ namespace Enf.OcsFFT.Core.Fft
             return Apply(kind, samples, null);
         }
 
+        // ==============================================================
+        // R282aq (the analyzer GC-diet — THE KERNEL CACHE): Apply used to
+        // recompute Value per sample on EVERY call — a live frame paid the
+        // full cos series (or, under Kaiser, a Bessel I0 series PER
+        // SAMPLE) 4x a second for a kernel that never changes between
+        // frames. The cache keeps the last few kernels keyed by their
+        // EXACT identity (kind, length, and the EFFECTIVE parametric
+        // values — null wp means 8.6 / 0.5, ParametricValue's own
+        // defaults, so a null-wp frame and an explicit 8.6/0.5 frame share
+        // one kernel honestly). Bit-identical by construction: the cache
+        // builds every kernel with Value itself; a cache miss and a hit
+        // produce the same bits. Lock-guarded (the worker threads), MRU
+        // to front, capacity 6 (one per live block size in flight); the
+        // returned arrays are READ-ONLY by law — Apply only multiplies.
+        // ==============================================================
+        private sealed class CachedWindowKernel
+        {
+            public WindowKind Kind;
+            public int Length;
+            public double KaiserBeta;      // the EFFECTIVE beta (null wp = 8.6)
+            public double GaussianSigma;   // the EFFECTIVE sigma (null wp = 0.5)
+            public double[] Kernel;
+        }
+
+        private const int KernelCacheCapacity = 6;
+        private static readonly object KernelCacheGate = new object();
+        private static readonly CachedWindowKernel[] KernelCache =
+            new CachedWindowKernel[KernelCacheCapacity];
+
+        private static double[] CachedKernel(WindowKind kind, int length, WindowParams wp)
+        {
+            double beta = 0.0, sigma = 0.0;
+            if (kind == WindowKind.Kaiser) beta = wp != null ? wp.KaiserBeta : 8.6;
+            else if (kind == WindowKind.Gaussian) sigma = wp != null ? wp.GaussianSigma : 0.5;
+            lock (KernelCacheGate)
+            {
+                for (int i = 0; i < KernelCache.Length; i++)
+                {
+                    CachedWindowKernel e = KernelCache[i];
+                    if (e != null && e.Kind == kind && e.Length == length
+                        && e.KaiserBeta == beta && e.GaussianSigma == sigma)
+                    {
+                        if (i > 0)
+                        {
+                            Array.Copy(KernelCache, 0, KernelCache, 1, i);
+                            KernelCache[0] = e;   // MRU to front
+                        }
+                        return e.Kernel;
+                    }
+                }
+            }
+            var kernel = new double[length];
+            for (int i = 0; i < length; i++)
+            {
+                kernel[i] = Value(kind, i, length, wp);
+            }
+            var entry = new CachedWindowKernel
+            {
+                Kind = kind,
+                Length = length,
+                KaiserBeta = beta,
+                GaussianSigma = sigma,
+                Kernel = kernel
+            };
+            lock (KernelCacheGate)
+            {
+                Array.Copy(KernelCache, 0, KernelCache, 1, KernelCacheCapacity - 1);
+                KernelCache[0] = entry;
+            }
+            return kernel;
+        }
+
         /// <summary>R240: apply ANY window (the parametric kinds take their
         /// parameters; null = defaults).</summary>
         public static double[] Apply(WindowKind kind, double[] samples, WindowParams wp)
         {
             if (samples == null) throw new ArgumentNullException("samples");
+            // R282aq: the kernel comes from the cache — one multiply per
+            // sample, no per-sample special functions on the live path.
+            double[] kernel = CachedKernel(kind, samples.Length, wp);
             double[] output = new double[samples.Length];
             for (int n = 0; n < samples.Length; n++)
             {
-                output[n] = samples[n] * Value(kind, n, samples.Length, wp);
+                output[n] = samples[n] * kernel[n];
             }
             return output;
         }

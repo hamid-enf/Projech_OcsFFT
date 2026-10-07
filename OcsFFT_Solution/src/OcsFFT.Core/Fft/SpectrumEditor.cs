@@ -69,6 +69,20 @@ namespace Enf.OcsFFT.Core.Fft
 
         /// <summary>Create from a forward transform (pass SpectrumResult.Re/.Im — only bins 0..N/2 are used).</summary>
         public SpectrumEditor(double[] spectrumRe, double[] spectrumIm, int fftSize, double sampleRateHz)
+            : this(spectrumRe, spectrumIm, fftSize, sampleRateHz, false)
+        {
+        }
+
+        /// <summary>R282aq (the analyzer GC-diet — the borrow ctor): the
+        /// live path opens a fresh editor over a frame whose transform
+        /// arrays nobody else will ever write, so the originals may be
+        /// BORROWED by reference instead of copied — two N/2+1 arrays per
+        /// frame stay out of the GC's way. The originals are READ-ONLY by
+        /// the editor's own law (only the working _re/_im are ever
+        /// written; every read is bounded by Half), and the working copies
+        /// stay exactly Half+1 long whatever the originals carry. The
+        /// copying ctor remains the default for every other caller.</summary>
+        public SpectrumEditor(double[] spectrumRe, double[] spectrumIm, int fftSize, double sampleRateHz, bool borrowSpectrum)
         {
             if (spectrumRe == null) throw new ArgumentNullException("spectrumRe");
             if (spectrumIm == null) throw new ArgumentNullException("spectrumIm");
@@ -85,12 +99,28 @@ namespace Enf.OcsFFT.Core.Fft
             SampleRateHz = sampleRateHz;
             BinWidthHz = sampleRateHz / fftSize;
 
-            _origRe = new double[half + 1];
-            _origIm = new double[half + 1];
-            Array.Copy(spectrumRe, _origRe, half + 1);
-            Array.Copy(spectrumIm, _origIm, half + 1);
-            _re = (double[])_origRe.Clone();
-            _im = (double[])_origIm.Clone();
+            if (borrowSpectrum)
+            {
+                // R282aq: the frame's own transform arrays, by reference —
+                // read-only from here on (the editor writes only _re/_im).
+                _origRe = spectrumRe;
+                _origIm = spectrumIm;
+            }
+            else
+            {
+                _origRe = new double[half + 1];
+                _origIm = new double[half + 1];
+                Array.Copy(spectrumRe, _origRe, half + 1);
+                Array.Copy(spectrumIm, _origIm, half + 1);
+            }
+            // R282aq: the working copies are EXACTLY Half+1 long whatever
+            // the originals carry (a borrowed original is the full N — the
+            // old Clone would have sized the working arrays N with a dead
+            // conjugate tail).
+            _re = new double[half + 1];
+            _im = new double[half + 1];
+            Array.Copy(_origRe, _re, half + 1);
+            Array.Copy(_origIm, _im, half + 1);
         }
 
         /// <summary>FFT size N (power of two).</summary>

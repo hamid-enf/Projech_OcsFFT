@@ -411,8 +411,15 @@ namespace Enf.OcsFFT.Core.Fft
             }
 
             // Window + FFT (the parametric windows take their parameters).
-            double[] windowed = WindowFunctions.Apply(window, block, windowParams);
-            double[] re = (double[])windowed.Clone();
+            // R282aq (the analyzer GC-diet — the dead clone): the windowed
+            // frame was cloned into re and then never read again — one
+            // full N-array allocation + copy per analysis, pure waste (at
+            // a 131072 block that is 1 MB of LOH garbage per live frame;
+            // his FFT tax: median pull 621k/ch with the pane open vs 994k
+            // closed, the gen2 storms the R258/R282j comments themselves
+            // diagnosed). re IS the windowed frame now; the transform
+            // consumes it in place.
+            double[] re = WindowFunctions.Apply(window, block, windowParams);
             double[] im = new double[n];
             FftEngine.Forward(re, im);
 

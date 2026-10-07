@@ -1201,7 +1201,11 @@ namespace Enf.OcsFFT.App.Views
                 double rawVpp = rawMax - rawMin;
                 // Stage 5.2: every analysis opens a fresh editor over the same
                 // forward transform (editing the previous analysis is discarded).
-                SpectrumEditor editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs);
+                // R282aq (the analyzer GC-diet): the editor BORROWS the
+                // frame's transform arrays as its originals — two N/2+1
+                // copies per live frame stay out of the GC's way (the
+                // originals are read-only by the editor's own law).
+                SpectrumEditor editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs, true);
                 double[] originalDb = (double[])result.Db.Clone();
                 // R260 (the real-time mask): the SAME gain array the editor
                 // applied rides THIS frame too — applied on the worker,
@@ -1256,11 +1260,22 @@ namespace Enf.OcsFFT.App.Views
                 // spectrum, so the worker measures once and the UI thread
                 // only PUSHES. The editor's frame/spectrum copies became
                 // LAZY — an edit path pays for them exactly when it edits.
-                SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
-                    liveMaskApplied ? editor.CopySpectrumRe() : result.Re,
-                    liveMaskApplied ? editor.CopySpectrumIm() : result.Im,
-                    liveMaskApplied ? maskedFrame : samples,
-                    fs, window, 8, windowParams, interpolation, true);
+                // R282aq (the analyzer GC-diet — the duplicate measurement
+                // died): the R258 law's own comment promised "the worker
+                // measures once" — but the UNMASKED path still re-measured
+                // the SAME re/im through MeasureFromSpectrum: a full second
+                // metric pass (the F/A/D sqrt/log loop over every bin, the
+                // coherent gain, the peaks, the harmonics, the SNR power
+                // ratio) plus 3 x N/2+1 fresh arrays per live frame, for a
+                // result IDENTICAL to the one Analyze already returned
+                // (same inputs, deterministic engine). The unmasked frame
+                // IS the fresh analysis — m aliases result; the masked
+                // path still measures the EDITED spectrum as before.
+                SpectrumResult m = liveMaskApplied
+                    ? SpectrumAnalyzer.MeasureFromSpectrum(
+                        editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedFrame,
+                        fs, window, 8, windowParams, interpolation, true)
+                    : result;
 
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
