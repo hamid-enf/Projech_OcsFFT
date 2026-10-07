@@ -5571,9 +5571,33 @@ namespace Enf.OcsFFT.App.Views
                     // progress, and the partial pays one trim (the sinc
                     // fill-in precedent; holes are rare, the steady slice
                     // stays zero-alloc)
-                    if (fairGot != _drainRoundSliceLen && !fairHole) break;
+                    //
+                    // R282ap (the stuck-heal — his death run's t=252): this
+                    // guard compared the pull against the FULL slice while
+                    // the R282ag skew-shrink had already shrunk the WANT
+                    // (his 63.6s-lag bench: skew 3.7k on a 4096 slice ->
+                    // want 396) — every CLEAN pull of a shrunk want read as
+                    // a suspicious partial and broke the rotation BEFORE
+                    // the bookkeeping, and the bookkeeping was the one thing
+                    // that heals the skew: the stuck state fed itself (55
+                    // straight censuses at pull 26k/ch = 2.6% of wire,
+                    // +0.95 s/s into the 2 GiB rung, with no user action
+                    // anywhere near it). The comparison names the WANT now
+                    // — a shrunk want's full pull is CLEAN — and if the
+                    // impossible ever does fire, the break first counts and
+                    // processes what left the ring (R282an's finding: the
+                    // old break let pulled samples die uncounted).
+                    if (fairGot != fairWant && !fairHole)
+                    {
+                        double[] fairGuard = ProcessAcquiredChunk(fairCh,
+                            PartialSlice(fairCh, fairGot));
+                        if (fairGuard.Length > 0) _drainRoundProgress[fairCh] = true;
+                        _drainRoundBudget[fairCh] -= fairGot;
+                        _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
+                        break;
+                    }
                     double[] fairAcquired = ProcessAcquiredChunk(fairCh,
-                        fairGot == _drainRoundSliceLen
+                        fairGot == fairWant
                             ? _drainSlice[fairCh]
                             : PartialSlice(fairCh, fairGot));
                     if (fairAcquired.Length > 0) _drainRoundProgress[fairCh] = true;
@@ -5689,13 +5713,24 @@ namespace Enf.OcsFFT.App.Views
                         // R282ac: the hole's honest partial continues the
                         // rotation (one segment per pull; the ledger's
                         // mirror feed lands each segment at its own true x)
-                        if (got != _drainRoundSliceLen && !roundHole)
+                        // R282ap (the stuck-heal's twin): the guard names
+                        // the WANT, not the full slice — the skew-shrink's
+                        // clean pull is not a partial; and the impossible,
+                        // should it ever fire, is processed and counted
+                        // BEFORE it breaks (the denied channel still leads
+                        // the next tick).
+                        if (got != wantLen && !roundHole)
                         {
+                            double[] roundGuard = ProcessAcquiredChunk(roundCh,
+                                PartialSlice(roundCh, got));
+                            if (roundGuard.Length > 0) _drainRoundProgress[roundCh] = true;
+                            _drainRoundBudget[roundCh] -= got;
+                            _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
                             _drainRoundHead = r;
                             break;
                         }
                         double[] roundAcquired = ProcessAcquiredChunk(roundCh,
-                            got == _drainRoundSliceLen
+                            got == wantLen
                                 ? _drainSlice[roundCh]
                                 : PartialSlice(roundCh, got));
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
@@ -5739,10 +5774,43 @@ namespace Enf.OcsFFT.App.Views
                         || (_drainRoundLockstep[stuckCh]
                             && _chanPulledTotal[stuckCh] > LockstepMinPulled()))
                     {
+                        // R282ap (the heal names itself — his death run
+                        // carried stuck=1 for 55 straight censuses and the
+                        // record outside the census never said a word): the
+                        // END of a stuck episode is an event, logged with
+                        // its length, so the bench correlates the heal with
+                        // the census's stuck=/pull= without guessing.
+                        if (_drainStuckTicks[stuckCh] > 0)
+                        {
+                            Log.Info("Drain stuck healed — CH" + (stuckCh + 1).ToString(CultureInfo.InvariantCulture)
+                                + " held data but pulled nothing for "
+                                + _drainStuckTicks[stuckCh].ToString(CultureInfo.InvariantCulture)
+                                + " tick(s); the round moves again.");
+                        }
                         _drainStuckTicks[stuckCh] = 0;
                     }
                     else
                     {
+                        // R282ap (the episode's start names itself, once per
+                        // episode — his R282ag standing order: every
+                        // doubtful parameter goes in the log): a channel
+                        // holding data that pulled nothing is the drain's
+                        // own fault until proven otherwise; the start line
+                        // carries the numbers the census only summarizes.
+                        if (_drainStuckTicks[stuckCh] == 0)
+                        {
+                            IBufferedSampleSource stuckSource =
+                                _sources[stuckCh] as IBufferedSampleSource;
+                            Log.Info("Drain stuck episode — CH" + (stuckCh + 1).ToString(CultureInfo.InvariantCulture)
+                                + " holds "
+                                + (stuckSource != null
+                                    ? stuckSource.BufferedCount.ToString("N0", CultureInfo.InvariantCulture)
+                                    : "?")
+                                + " buffered but pulled nothing (pulled="
+                                + _chanPulledTotal[stuckCh].ToString("N0", CultureInfo.InvariantCulture)
+                                + ", lockstep min="
+                                + LockstepMinPulled().ToString("N0", CultureInfo.InvariantCulture) + ").");
+                        }
                         _drainStuckTicks[stuckCh]++;
                     }
                     if (_drainRoundProgress[stuckCh])
