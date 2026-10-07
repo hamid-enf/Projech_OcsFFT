@@ -14280,6 +14280,81 @@ def check_r282al_round():
     return problems
 
 
+
+def check_r282am_round():
+    """R282am -- THE >1 MS/s ANSWER ROUND (his refusal bench: 2ch x 1.1 MS/s
+    refused, 8-bit blamed, nothing in the log). THE ANSWER, from his own
+    two benches: the refusal is the R251r SENDER CEILING -- the board's
+    wire budget is 2.0M values/s (its own finals dropped 2.9M then 6.9M
+    samples at 3 x 1 MS/s; 2 x 1 MS/s shipped), and his ask was
+    2ch x 1.1M = 2.2M. Every >1 MS/s run of the PREVIOUS bench was
+    SINGLE-channel (1.905M total, allowed); he had never asked for
+    2ch above 1M before -- nothing regressed. The bits never entered
+    the equation: at his 10-bit/1.5 c the coupling ceiling is
+    36MHz/7 = 5.14 MS/s (8-bit: 6 MHz) -- far above 1.1M; the 8-bit
+    attempt refused at the SAME wire gate. THE LAWS THIS ROUND: (1)
+    EVERY run refusal lands in the log by name (his standing order --
+    the gate paths returned before the exception handler that logs, so
+    his bench left no trace); (2) the census carries the run's own
+    acquisition law (adc=<bits>b/<smp>c/<xfer>) -- his bench could not
+    be answered 'what resolution was I running' from the log; (3) the
+    sender-ceiling refusal's suggestion is channel-count aware (his
+    case IS the 2-channel one: 'Drop to 1 channel', the XFER MINMAX
+    x4 lifter named with it)."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282am read failed: " + str(ex)]
+
+    # (1) the refusal audit lines -- both start paths, by name
+    for token in ('Log.Warn("Run refused (rolling): "',
+                  'Log.Warn("Run refused (triggered): "'):
+        if token not in scope:
+            problems.append("the refusal audit line is missing (%r)" % token)
+
+    # (2) the census's acquisition-law token
+    if scope.count("private string _runAcqCensusToken") != 1:
+        problems.append("_runAcqCensusToken must be declared exactly once")
+    if scope.count('_runAcqCensusToken = "";') != 3:
+        problems.append("the token must clear at the declaration, the builder's top, "
+                        "and the replay path (found %d)" % scope.count('_runAcqCensusToken = "";'))
+    if scope.count('_runAcqCensusToken = " adc="') != 1:
+        problems.append("the token's builder must exist exactly once")
+    for token in ('+ AdcResolutionBits().ToString(CultureInfo.InvariantCulture) + "b/"',
+                  '+ (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"',
+                  'Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)'):
+        if token not in scope:
+            problems.append("the census token lost a pin (missing %r)" % token)
+    # the append rides AFTER the mode tag, and the pinned mode literals stay verbatim
+    mode_at = scope.find('" mode=roll")')
+    token_at = scope.find("+ _runAcqCensusToken")
+    if mode_at < 0 or token_at < 0 or token_at < mode_at:
+        problems.append("the census token must append after the mode tag")
+    for literal in ('" mode=trg"', '" mode=roll"'):
+        if literal not in scope:
+            problems.append("the census mode literal must stay verbatim (missing %r)" % literal)
+
+    # (3) the channel-count-aware suggestion (his case IS the 2-channel one)
+    if "Drop to 1 channel or a lower rate rung" not in scope:
+        problems.append("the sender-ceiling suggestion must name the 1-channel out for a 2-channel ask")
+    if "Drop to 2 channels" in scope:
+        problems.append("the old 'Drop to 2 channels' suggestion is wrong at his 2-channel case — it must be gone")
+
+    # (4) the docs
+    try:
+        manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+        session = read_text(os.path.join(ROOT, "docs", "SESSION_LOG.md")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282am docs read failed: " + str(ex)]
+    if "R282am" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282am card")
+    if "3.627" not in session:
+        problems.append("SESSION_LOG must carry session 3.627")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -14378,6 +14453,7 @@ CHECKS.extend([
     ("R282aj the window-scaled retention + label-stability floor + crash-fence round (his R282ai bench healed the drain — pull 245-323kS/s vs 250k, lag 0.1s, pin=rnd, his \u00ab\u0633\u0631\u06cc\u0639 \u0648\u0627\u06a9\u0646\u0634\u00bb — then the process died natively at a timebase change past 50ms/div: zero managed trace; his orders — the retention must follow the window past 1s/div and the X-axis \u00ab\u0632\u0644\u0632\u0644\u0647\u00bb labels must be readable: the ladder grows 2/5/10 s rungs, RollingMirrorTarget/RollingRenderFifoTarget size the truth ring + render FIFO for the span (grow-in-place, R104c-armored retarget), the pin floor quantizes cadence pins to a division once W/10 outlasts three pulls, every rung change lands in the log, census mir=)", check_r282aj_round),
     ("R282ak the debt-deepened budget + output-range + ARB-audit round (his 714-line bench: clean exit through the WHOLE ladder — the crash is dead — but fft=1 held the drain at pull 229k vs the 250k arrival for 198 s, lag 0.3->18.3 s, his \u00ab5-30 s tashkhis\u00bb; the arithmetic is exact: 7 ticks/s x floor(36000/4096)x4096 = 229,376/s — the box deepened in debt but the budget never did; ONE frozen condition now deepens BOTH, census cap= names the wall; his \u00abamine/maximum daste man\u00bb order gets the Keysight high/low range mode (affine, auto when off) and the pin note names the buffer's ~0.2 V/rail span (the 2.77 V default = 2.82 Vpp by design); the editor's build/normalize/compute/send/verdict/stop + the FFT live session land in the log)", check_r282ak_round),
     ("R282al the cleanup round (the whole-repo dead-code census his order asked for: 3655 methods / 3353 fields, every name counted across every file kind -- ZERO dead methods; the 19 single-reference fields are 12 interop members ALIVE BY LAYOUT + 3 kept public API + 3 removed: WaveMapper, TimestampLocal, StreamSync; plus the compute-line fix his 1638-line bench caught: the H7 plan encoded the raw table while the pin played the range fit -- codes 807..3289 / 2.000 Vpp on the audit line, 186..3910 / 3.001 Vpp on the pin -- both paths now read Effective)", check_r282al_round),
+    ("R282am the >1 MS/s answer round (his refusal bench convicted the LOG, not the gate: 2ch x 1.1 MS/s = 2.2M wire values/s above the board\u2019s proven 2.0M sender budget — the R251r law; every >1 MS/s run of his previous bench was single-channel, so nothing regressed, and the bits never entered it: 10-bit/1.5 c tops at 5.14 MS/s; now every run refusal lands in the log by name, the census carries adc=<bits>b/<smp>c/<xfer>, and the refusal\u2019s suggestion is channel-count aware)", check_r282am_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
