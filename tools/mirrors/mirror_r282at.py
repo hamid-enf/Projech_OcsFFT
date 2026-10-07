@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
 """mirror_r282at — part A (the seams round): the twin of the agents'
-landed laws. M1 the duty metric on the real bench, M2 the volatile/
-frozen law, M3 the measurements gate twin, M4 the meter/recorder locks,
-M5 the single's signal seam, M6 the registry, M7 the docs. 7/7 = green."""
+landed laws. M1 the duty metric on the round's own 579-line bench
+(preserved at docs/logs/ — his 29e05e8 replaced the live log with the
+verdict bench, the convention executed again), M2 the volatile/frozen
+law, M3 the measurements gate twin, M4 the meter/recorder locks, M5 the
+single's signal seam, M6 the registry, M7 the docs + the preservation
+chain, M8 THE VERDICT on the seams build (his 491-line card bench:
+duty= live in every census line, every wall metric moved the right
+way). 8/8 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -22,7 +27,11 @@ def check_m1():
     """The corrected duty metric, measured on the bench's own census."""
     import statistics as st
     from collections import defaultdict
-    log = read("ocsfft-2026-10-06.log")
+    # R282at (the convention, again): the live log is the VERDICT bench
+    # now (his 29e05e8) — M1's evidence is the round's own 579-line bench,
+    # preserved verbatim (the same law r282ar taught for r282ao/r282ap)
+    log = read(os.path.join("docs", "logs",
+                            "bench-2026-10-06-r282at-579lines.log"))
     rows = []
     for line in log.splitlines():
         cfg = re.search(r"census .*?cfg=(\S+)", line)
@@ -288,16 +297,95 @@ def check_m7():
             return check("M7", False, "%s must not read the LIVE evidence anymore" % mirror)
         if pres_tok not in body:
             return check("M7", False, "%s must read the preserved copy" % mirror)
-    check("M7", True, "the card, session 3.635, the design doc named, the reports "
-          "preserved, and the preservation chain executed (the 317-line bench and "
-          "the 431-line reports kept, both stale readers repointed)")
+    # THE CHAIN GROWS (his 29e05e8 verdict bench replaced the live log):
+    # the round's own 579-line bench is preserved and M1 reads IT
+    bench579 = read(os.path.join("docs", "logs",
+                                 "bench-2026-10-06-r282at-579lines.log"))
+    if bench579.count("\n") != 579:
+        return check("M7", False, "the preserved 579-line R282at bench is missing/changed")
+    own = read(os.path.join("tools", "mirrors", "mirror_r282at.py"))
+    m1_body = own.split("def check_m1")[1].split("def check_m2")[0]
+    if "ocsfft-2026-10-06.log" in m1_body:
+        return check("M7", False, "mirror_r282at's M1 must not read the LIVE log (it is the verdict bench now)")
+    if "bench-2026-10-06-r282at-579lines.log" not in own:
+        return check("M7", False, "mirror_r282at's M1 must read the preserved 579-line bench")
+    if "def check_m8" not in own:
+        return check("M7", False, "the verdict check M8 is missing")
+    session = read(os.path.join("docs", "SESSION_LOG.md"))
+    if "3.636" not in session:
+        return check("M7", False, "session 3.636 (the bench verdict) is missing")
+    check("M7", True, "the card, session 3.635 + 3.636, the design doc named, the reports "
+          "preserved, and the preservation chain executed twice over (the 317-line bench, "
+          "the 431-line reports, and the round's own 579-line bench kept; three stale "
+          "readers repointed; the verdict bench live in M8)")
+
+# ---------------------------------------------------------------------
+def check_m8():
+    """THE VERDICT on the seams build — his 491-line card bench (the live
+    log; his own commit 29e05e8): duty= live in EVERY census line, and
+    every wall metric moved the right way vs the 579-line pre-patch
+    bench (fps med 19->29 at 1M, duty med 0.59->0.44, max duty
+    2.78->1.12, lag 74.8s->41.4s, drop 101.7k->35 S/s, 100k fps med
+    35->52). The locks are bit-identical single-threaded; the honest
+    candidates for the gain are the frozen-array reads on the census
+    path and run-to-run variance — the mirror pins the NUMBERS, not a
+    cause."""
+    import statistics as st
+    from collections import defaultdict
+    log = read("ocsfft-2026-10-06.log")
+    rows = []
+    for line in log.splitlines():
+        if "census build" not in line:
+            continue
+        if "duty=" not in line:
+            return check("M8", False, "a census line without duty= — the round's own field")
+        d = {"line": line}
+        for k in ("etk", "duty", "fps", "drop"):
+            m = re.search(r"[ ]" + k + r"=([\d.]+)([kM]?)", line)
+            d[k] = float(m.group(1)) * {"k": 1e3, "M": 1e6, "": 1}[m.group(2)] if m else None
+        rows.append(d)
+    if len(rows) < 250:
+        return check("M8", False, "the verdict bench must carry its census lines (found %d)" % len(rows))
+    for d in rows:
+        if d["etk"] != 48.0:
+            return check("M8", False, "etk= must read the clamp's 48 in the verdict too")
+    by = defaultdict(list)
+    for d in rows:
+        cfg = d["line"].split("cfg=")[1].split(" ")[0]
+        by[cfg].append(d)
+    def med(cfgs, key):
+        vals = [d[key] for c, ds in by.items() if c.startswith(cfgs) for d in ds if d[key] is not None]
+        return st.median(vals) if vals else None
+    m100 = med("2ch/100k/", "duty")
+    m1000 = med("2ch/1000k/", "duty")
+    f1000 = med("2ch/1000k/", "fps")
+    all_duty = [d["duty"] for d in rows if d["duty"] is not None]
+    all_drop = [d["drop"] for d in rows if d["drop"] is not None]
+    if not (0.05 <= m100 <= 0.15):
+        return check("M8", False, "the 100k duty median must hold the card band 0.06-0.15 (got %.2f)" % m100)
+    if not (0.35 <= m1000 <= 0.55):
+        return check("M8", False, "the 1M duty median must sit in 0.35-0.55 (got %.2f)" % m1000)
+    if not (f1000 > 25.0):
+        return check("M8", False, "the 1M fps median must beat the old bench's 19 by a real margin (got %.0f)" % f1000)
+    if max(all_duty) > 1.2:
+        return check("M8", False, "the max duty must stay under the old bench's 2.78 by an order (got %.2f)" % max(all_duty))
+    if max(all_drop) > 100.0:
+        return check("M8", False, "the overflow drop must read ~0 against the old bench's 101.7k S/s (got %.0f)" % max(all_drop))
+    n_lines = len(log.rstrip("\r\n").splitlines())
+    if not (480 <= n_lines <= 500):
+        return check("M8", False, "the verdict bench is his 491-line log (got %d)" % n_lines)
+    check("M8", True, "%d census lines, duty= in every one, etk=48 in every one; duty med 100k %.2f / 1M %.2f, "
+          "1M fps med %.0f (old 19), max duty %.2f (old 2.78), drop max %.0f S/s (old 101.7k) — "
+          "«در کل بهتر شده» with the numbers to prove it" % (
+              len(rows), m100, m1000, f1000, max(all_duty), max(all_drop)))
+
 
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 7/7 PASS")
+    print("R282at MIRROR: 8/8 PASS")
