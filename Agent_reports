@@ -1,0 +1,431 @@
+DEBUG REPORT — agent-465a7a05 — 2026-10-07
+Branch tip: f93e451 (arena/465a7a05-projech-ocsfft). Repo: /home/user/Projech_OcsFFT. All line numbers below are this branch's. Battery: struct_scan 285 files ALL BALANCED; wrap_audit 0 overflowing rows; static_checks 192/196 PASS — 4 FAIL (R274/R277/R278/R279), see Verified-clean note; git status --porcelain empty.
+
+Executive summary
+The R282as plan's data half cannot leave the UI thread as written: ProcessAcquiredChunk performs mandatory WPF Slider reads (Transform → VdivOf/PositionOf, and XPosSeconds at the FeedStreamMirror call) — from any non-dispatcher thread those throw InvalidOperationException on the first chunk of the first channel (F-01). Second, the mirror the plan wants fed by the worker already has UI-side writers the plan's seam list does not name: ReanchorStream (X-pos knob), RebuildStreamFromMirror (the R282s heal) and GrowStreamMirrorCapacity (mid-run s/div knob) mutate the same epoch table/ring the worker's MirrorAppend will write — the grow interleaving writes samples into an orphaned ring and then advances the shared counters, so the newest ~4096 samples read as stale/0.0, and the X-shift interleaving leaves the newest epoch unshifted → the trace splits on X (the exact R282ac/R282s family he keeps benching) (F-02). Third, nothing in the lifecycle joins a drain worker: Stop/TryBuildSources/StopRunDevice close the border and StartTriggered starts a second consumer of the same _chanCfg/_measurements objects while the worker may still be inside its in-flight chunk — two threads in ScopeChannel.Process (F-03); the recorder (DeepRecorder.Append vs Close, plus the failure branch's ConfigHint.Text from the worker) is the sharpest sub-case (F-04).
+
+Findings
+F-01 — The drain worker cannot run ProcessAcquiredChunk: WPF Slider reads are on the mandatory path
+Severity: P1 (the round's data half fails outright; no crash of the process, but no drain either)
+Where: OscilloscopeWindow.xaml.cs:1149,1161-1162 —
+csharp
+
+private double[] Transform(int ch, double[] raw) { ...
+    double vdiv = VdivOf(ch);
+    double position = PositionOf(ch);
+:992 int index = (int)Math.Round(_vdiv[ch].Value); · :1000 return _position[ch].Value * VdivOf(ch); · :1017 return _xpos[ch].Value * TimebaseSeconds; — called from the data half at :6536 double[] view = showCh ? Transform(ch, chunk) : null; and :6559 ScopeChart.FeedStreamMirror(ch, view, rate, _chanSkew[ch] + XPosSeconds(ch), wireStart);.
+Mechanism: thread A = the planned drain worker; thread B = the UI dispatcher that owns every Slider. WPF Slider.Value reads GetValue(ValueProperty) on a DispatcherObject; DependencyObject.GetValue calls VerifyAccess() and throws InvalidOperationException: The calling thread cannot access this object because a different thread owns it when the caller is not the owning thread. Today this code runs inside OnStreamTick (:5272, a DispatcherPriority.Background DispatcherTimer, :914) so the reads are legal. Moving the data half moves the first _vdiv[ch].Value read onto the worker → the first emitted chunk throws before any data reaches the mirror/measurements.
+Evidence: the reads are unconditional per visible channel per chunk: 2 channels × ≤4096-sample slices (SlicePointsPerPull = 4096, StreamDrain.cs) at 250 Hz → the first tick of any run with a visible channel hits Transform. The plan (brief §4) only names ConfigHint.Text as the affinity item; it does not mention the sliders.
+Suggested fix (prose): snapshot the vertical/horizontal laws on the UI thread — (vdiv value, position divisions, xpos divisions, TimebaseSeconds, _chanSkew) per channel, into doubles updated at run start and in every knob handler — and have the worker read only that snapshot (a versioned struct or per-channel fields with a plain int seqlock). If the math evaluation also moves, MathVdivOf/MathPositionOf/MathXPosSeconds (:1053/1059/1071) need the same treatment. Never touch a Slider from the worker.
+Confidence: certain (WPF law; pending an implementer snapshot the plan does not mention).
+F-02 — The mirror has new UI-side writers; two interleavings with the worker's MirrorAppend produce persistent wrong output
+Severity: P1 (wrong trace on screen, in the classes the owner benches as «شیفت روی X» / «چشمک»)
+Where: worker side SimpleLineChart.xaml.cs:2892 MirrorAppend — :2946 epochs.Add(new MirrorEpoch { Start = _gridTotal[line], X0 = x0, Dx = dx });, :2951 _gridX0[line] = x0;, :2956-2977 the ring write loop + _gridTotal[line] += ys.Length;; UI side :343 ReanchorStream with :386-387 for (int ei = 0; ei < move.Count; ei++) move[ei].X0 += delta; _gridX0[line] += delta; (callers OscilloscopeWindow.xaml.cs:1045 (X-pos knob, mid-run) and :8040 (the R282s heal)); :953 GrowStreamMirrorCapacity with :963-972 (double[] old = _mirrorY[line]; … _mirrorY[line] = grown; _mirrorHead[line] = 0;), caller OscilloscopeWindow.xaml.cs:6857 (mid-run s/div); readers :507 RenderStreamWindow (:556-560 locals ring, ringStart, ringHead, ringCap), TryGetSample/MirrorX, the census Take* at OscilloscopeWindow.xaml.cs:8109-8121, cursors :3004/3072.
+Mechanism (a) — grow vs in-flight append: worker is inside MirrorAppend's write loop holding its local double[] ring = _mirrorY[line]; (:2956). UI (s/div knob → EnsureRollingRetention :6855 → GrowStreamMirrorCapacity) copies only _mirrorCount samples into grown[k] = old[(head+k)%old.Length], installs grown, zeroes _mirrorHead. The worker keeps writing the orphaned array and increments _mirrorCount/_mirrorHead/_mirrorStart/_gridTotal. The new ring is short by those samples but the counters claim them → readers map the newest indices to uninitialized slots (0.0 V) / old copies → a flat-zero notch on the newest trace.
+Mechanism (b) — epoch shift vs epoch append: UI ReanchorStream computes delta = tOffset − _streamTOffset and shifts every epoch by delta; the worker appends a fresh epoch (X0 = x0, unshifted) after the UI read move.Count → the newest epoch draws at the old offset while the rest draw shifted → a persistent split of exactly |Δ| seconds (knob range ±5 div; at 1 ms/div · 1 MS/s, 1 div = 1000 samples).
+Mechanism (c) — reader tear (P3, name it so it is not over-engineered): RenderStreamWindow reads ring/ringStart/ringHead as separate locals while the worker wraps the ring → at most a one-render wrong sample; no OOB is possible (% ring.Length, epoch indices bounded by EpochEnd/_gridTotal).
+Evidence: one chunk ≤ SlicePointsPerPull = 4096 doubles = 32 KB; at 1 MS/s that is 4 ms of trace; the grow path is reached only on mid-run s/div steps (the R282aj law), the shift path on any mid-run X-pos step or heal (:8040).
+Suggested fix (prose): either one leaf chart gate covering mirror mutation (MirrorAppend, ReanchorStream, RebuildStreamFromMirror, GrowStreamMirrorCapacity, InvalidateMirror/ClearAll/BeginStream) and the mirror readers — never held while calling the pump or tap-hub gates, so lock order is trivial — or a hand-off: the worker appends into a worker-private bounded queue and the UI drains it at the top of the render tick so all mirror mutation stays UI-side (Core staging laws untouched). The render scratch (_windowX/_windowY/_bucket*) can stay UI-only.
+Confidence: likely (both two-writer mechanisms are certain in code; the visible frequency depends on the implementer's gate).
+F-03 — No drain-worker join in the lifecycle: the trigger/rolling border closes on a live worker
+Severity: P1 (wrong numbers from two threads; a crash variant the worker's eventual code will decide)
+Where: OscilloscopeWindow.xaml.cs:5237 Stop — _running = false, StopRunDevice() (:5254-5255); StopRunDevice :4921 → DetachPump :4882 (joins the pump ≤2 s only); TryBuildSources :4416-4421 (StopRunDevice(); then device open) reached from StartTriggered :2851-2856; the two other consumers of the same channel objects: trigger task ApplyChannelFrontEnd → :3772 _chanCfg[ch].Process(window) (called at :3186 inside CollectTriggeredWindows, on the Task.Run at :2992; AUTO's own at :2353), vs the worker's :6475 chunk = _chanCfg[ch].Process(chunk);; _measurements: :2879 _measurements[ch].Reset() (a new triggered run) vs :6579 _measurements[ch].Add(chunk).
+Mechanism: Stop sets _running=false but only the worker's own loop-head check observes it; a chunk already in flight continues through ProcessAcquiredChunk. Run-in-trigger re-enters TryBuildSources (which nulls _sources entries :4521 and re-stages them :4860) and starts the trigger task; that task's first crossing calls _chanCfg[ch].Process (ScopeChannel.cs:83-90 states: _hpfY/_hpfPrevX/_lpfY). Threads A (drain worker) and B (trigger task) then read-modify-write the same IIR state per sample → both channels' filtered output is garbage from the first overlapping sample; meanwhile B's _measurements[ch].Reset() is undone by A's stale Add → the "new experiment" meters describe the previous run. Crash variant: A reading _sources[ch] between :4521 and :4860 sees null → NRE on a raw worker thread (unhandled on a non-UI Thread terminates the process under net472) unless the worker's loop is armored and source-null-tolerant.
+Evidence: a worker's in-flight chunk is ≤4096 samples ≈ 1.6 ms of processing at the bench's ~2.5 k samples/ms — but the window from Stop to the trigger task's first capture is also ms-scale (the R282an fence lines fire at second zero), so the overlap is a user-speed Stop→Run, not a lottery.
+Suggested fix (prose): a bounded, non-freezing join: Stop sets _running=false (already first) and bumps a generation ticket; StopRunDevice joins the worker with a timeout (e.g. ~200 ms) before DetachPump/source nulling; on timeout, detach anyway but mark the worker orphaned so it refuses to touch _sources/_chanCfg/_measurements after the ticket bump; StartRolling/StartTriggered refuse to start a new worker while the old handle is alive. The R282an second-zero fence must come from the worker's first iteration so it cannot lie.
+Confidence: likely.
+F-04 — DeepRecorder is not thread-safe, and its failure branch writes a TextBlock from the worker
+Severity: P2 (recording corruption/exception on a user Stop while recording; escalates to process death if the worker's catch escapes)
+Where: Core/Capture/DeepRecorder.cs:86-113 Append — no lock, if (_closed || _stream == null) throw new ObjectDisposedException("DeepRecorder");, then per-sample _stream.Write(_sampleBytes, 0, 8);; :120-139 Close — header rewrite then _stream.Dispose(); _stream = null;. Window: :6505-6515 _recorder.Append(chunk) / catch { FinalizeRecording(); ConfigHint.Text = … }; :7782-7796 FinalizeRecording (_recorder.SamplesWritten read, _recorder.Close(), RecordButton.Content = "Record…", ConfigHint.Text = …).
+Mechanism: thread A (worker) is in Append's 4096-iteration write loop; thread B (UI Stop→FinalizeRecording, or the Record button :7743) runs Close() → _stream.Dispose() → A's next _stream.Write throws ObjectDisposedException; A's catch then calls FinalizeRecording() (a second Close() is idempotent, but RecordButton.Content/ConfigHint.Text are DependencyObjects) → InvalidOperationException from the worker. SamplesWritten (:52) is also read on B while A increments it.
+Evidence: 8 bytes/sample; one 4096-sample chunk = 32 KB (FileStream buffer 64 KB); 1 MS/s ≈ 244 chunks/s ≈ 7.8 MB/s; Close()'s header rewrite+flush is ms-scale, so a Stop-while-recording overlap is likely, not rare.
+Suggested fix (prose): give DeepRecorder its own lock around Append/Close/SamplesWritten (or transfer Close ownership to the writer), and replace the worker's ConfigHint.Text write with a Dispatcher.BeginInvoke (or a UI-thread flag consumed by the status path).
+Confidence: certain for the missing synchronization; likely for the exact exception path.
+F-05 — H2: the census can print a wrong line; per-tick state must be worker-private
+Severity: P3 (single-line misprints, not wrong traces)
+Where/Mechanism: (a) OscilloscopeWindow.xaml.cs:7907-7910 reads _chanPulledTotal[ch] twice (rate = (total − base)/seconds; then base = total;) while the worker adds → the stored base exceeds the value used → the next second's pull= is understated by the delta (≤ one slice = 4096 samples = 0.41 % of a 1 MS/s second). (b) the per-second resets (_drainMsSum/Count/Max, _secTickMax, _drainYieldCount, _boxSpentCount, _drainStuckTicks, heal=) in UpdateStatusInner (:8078-8130) race the worker's adds (:5485-5486, :5588-5602) → one tick's max/contribution lands in the wrong second; _drainMsSum/_drainMsCount read as a pair can be off by one tick (≈0.4 % of the printed average). (c) _fps.AddPoints (:6586, worker) vs _fps.Frame() (:6886, UI) with a lock-free FpsMeter (FpsMeter.cs:19) → FPS off by up to one frame. Caveat, same class: DeepRing readers (:1858-1863, :1901-1908, :10451) snapshot _head/_count separately from a worker AddRange (:6581) → the read window can shift by ≤4096 samples for one read, but indices stay mask-bounded (no OOB).
+Suggested fix (prose): keep _drainRound*, _drainSlice, _drainPartial worker-private; publish everything the census reads through one small snapshot struct under one gate, taken once per census build; snapshot the two _chanPulledTotal reads into a local.
+Confidence: certain (code-level); severity deliberately low.
+F-06 — H7 fresh eyes: R282aq borrow ctor and kernel cache checked, R282ap guard solid
+Severity: P3 (no defect found; recorded so the next agent doesn't re-hunt)
+Where/Evidence: borrow ctor — SpectrumEditor.cs:85, working arrays Half+1, Reset() :246-251 clones _origRe/_origIm; a repo-wide grep for external writes (\.Re = , \.Im = , result.Re[) outside SelfTest = 0 hits, so no code mutates the borrowed originals after the borrow; after Reset() _re becomes N-long but every consumer binds k <= Half (WaveformFrom :330-347) → no OOB. _editor is reassigned per frame (FftAnalyzerWindow.xaml.cs:1289), no stale-editor path found. Kernel cache (WindowFunctions.cs:279-360): key complete — beta only for Kaiser, sigma only for Gaussian, both read by the same Value builder; Clamp() (:74-79) maps NaN→0/0.01 so a NaN key cannot come from the UI (BuildWindowParams, FftAnalyzerWindow.xaml.cs:1398-1421); MRU move, hit, and insert all under one lock; two concurrent misses can build and insert duplicate but bit-identical kernels (≤1 wasted slot, no wrong kernel, no torn state). R282ap: the guard if (fairGot != fairWant && !fairHole) (OscilloscopeWindow.xaml.cs:5588) cannot see fairWant == 0 (the continue at ~:5560 fires first) nor fairGot == 0 (earlier break at ~:5570), so PartialSlice(ch, 0) is unreachable from that site — I could not construct a failing interleaving.
+Confidence: certain (code reading).
+Verified clean (so the next agent doesn't re-hunt)
+ScopeTapHub: CopyIn/ReadNew/Written/_lastChunkLength are lock (_gate)/Volatile (ScopeTapHub.cs:48-92), HasSubscribers is a volatile read (:181-184) → the worker's tap feed is safe as-is.
+PumpedSampleSource/DeviceStreamSource gate themselves, and GenerateIntoSegments(dest, …) copies into the caller's _drainSlice (OscilloscopeWindow.xaml.cs:5417-5422) → no source-owned buffer escapes to the worker; TryGetWireStart (:6095) reads only the public EmitWireIndex (worst case one chunk stale).
+AppendXyBuffer/AppendPersistCarry (:8570/:8607) touch only arrays and DeepRing — no WPF object; their constraint is single-writer ownership, not dispatcher affinity (the phosphor SetData is in the render path at :8646+).
+The recorder decoy: Core/Capture/CaptureRecorder.cs is the static Signal-Lab helper (ChunkSize 65536), not the scope's recorder.
+Battery: struct_scan 285/285 balanced, wrap_audit 0 overflowing rows. static_checks: 4 of 196 FAILED — R274, R277, R278, R279 (doc/audit rounds), none named for the drain/pump/mirror surface; the brief expects 0 — flagging for the owner (I used both permitted battery runs to capture this).
+Disagreements with the round's plan
+Seam #4 is understated. The plan names ConfigHint.Text in the recorder catch; the blocking affinity items are the Slider reads on the mandatory per-chunk path (F-01: Transform/XPosSeconds) plus the same catch's FinalizeRecording (RecordButton.Content, ConfigHint.Text, F-04). Without a snapshot the data half does not move at all.
+Seam #1 must include the UI-side writers. ReanchorStream (knob :1045), RebuildStreamFromMirror (heal :8040), GrowStreamMirrorCapacity (knob :6857), BeginStream/ClearAll (start/mode switch :2597/:8472/:11419) all mutate the same mirror/epoch fields the worker will write; a feed-side-only swap protocol leaves the grow and the X-shift races in place (F-02).
+Seam #5's question has an answer: yes, other threads already read those objects. _chanCfg is read by the trigger task (:3186→:3772, AUTO :2353) and _measurements by StartTriggered (:2879). Today the two regimes are serialized only by the trigger-task join inside the background TeardownDevice; a drain worker is not joined anywhere (F-03). The join must live in StopRunDevice before DetachPump, not in TeardownDevice.
+H5's "moving the recorder is a win" is true only with a lock/ownership change — DeepRecorder is not thread-safe today (F-04).
+Weakening the worker is not acceptable as the fix for F-01 (it would violate the R282as goal): the snapshot must be produced UI-side and consumed worker-side; the census readouts then read the same snapshot (F-05) so pull=/dmax=/heal= keep their per-second meaning and the R282an fence lines still fire at second zero.
+
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+DEBUG REPORT — parallel debugger B (drain/affinity) — 2026-10-07
+Repo hamid-enf/Projech_OcsFFT, branch arena/01a0aa09-projech-ocsfft, tip f93e451 (read-only; git status --porcelain verified EMPTY at the end). Battery context: at this tip the 4 reds of static_checks.py are numpy-absence artifacts of mirror_r274 / mirror_r277_audit / mirror_r278 (R279 inherits r278) — with numpy installed all four print green, so the suite is effectively 196/196; struct_scan 285 files ALL BALANCED; wrap_audit 29 xaml, 0 overflowing rows. That is an environment fact, not a finding, and is not counted below.
+
+Executive summary (one paragraph, the three most dangerous findings)
+The round's own change is the sharpest hazard: the drain phase contains four WPF DependencyObject reads (_vdiv[ch].Value, _position[ch].Value, _xpos[ch].Value, SdivSlider.Value), not just the ConfigHint.Text write the plan already knows — the moment ProcessAcquiredChunk moves to a plain thread, Transform/XPosSeconds throw InvalidOperationException from Dispatcher.VerifyAccess on the first live chunk (P0 for the split; the plan's seam-4 inventory is incomplete). Second, and independent of the split, the R270 low-rate path is mathematically not what it claims: AverageDecimate early-returns the raw chunk whenever chunk.Length < factor, and the drain's slice is 64 samples in the whole decimation band, so for every dial below 57.8 Hz no decimation happens at all while the app publishes _activeSampleRate = 3700/D as the truth — at the dial's floor a 50 Hz ENF tone reads 0.0135 Hz (×3700), and in the 57.8–115.6 Hz band the delivered rate is a flat 57.8 Hz against a claim of up to 112.1 Hz (×1.94) while up to 48.4 % of the pulled raw samples are silently discarded. Third, the acquire-mode law rate *= 0.5 is right for HighRes only: PeakDetect/Envelope preserve the sample count (2*pairs, pairs = len/2), so the mirror (and the math trace, line 5847) draws both modes on a 2× stretched time base, and HighRes' TryGetWireStart(..., view.Length) under-advances the wire index by half a chunk, which opens a new mirror epoch (a hole) on every pull.
+
+Findings
+F-01 — The R270 low-rate path: for D > 64 the decimator is bypassed and the published effective rate is up to ×3700 wrong; otherwise it silently discards the tail
+Severity: P1 (wrong numbers on screen; the 33–64 band also silently loses up to 48.4 % of the pulled raw samples — the recorder and the tap never see them)
+Where: OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:4815 (the guard), :4824 (the tail), :6472 (the call), :5411 (the slice), :6542 (the published rate):
+csharp
+
+private static double[] AverageDecimate(double[] chunk, int factor)
+{
+    if (factor <= 1 || chunk == null || chunk.Length < factor)
+    {
+        return chunk;                      // <- D > len: RAW PASSTHROUGH
+    }
+    int outLen = chunk.Length / factor;    // <- len mod D raw samples are dropped, never averaged
+csharp
+
+int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull, Math.Max(64,
+    (int)Math.Ceiling(_activeSampleRate * TickIntervalMs / 1000.0)));   // :5411
+...
+double rate = _activeSampleRate;                                        // :6481 (PeakDetect halves it)
+ScopeChart.FeedStreamMirror(ch, view, rate, _chanSkew[ch] + XPosSeconds(ch), wireStart);  // :6560
+Mechanism (input → wrong output): the board runs at its 3.7 kS/s floor (fs = 3700.0, line 4468) and the app decimates by D = ceil(3700/fs_dial); _activeSampleRate = 3700/D (4804) is then used as the output rate. But the drain's slice length is computed from that same decimated rate (5411) and has a floor of 64, while StreamDrain.MinPointsPerTick = 1000 never lowers it (if (sliceLen > _pointsPerTick), 5413). For every D ≥ 2, _activeSampleRate ≤ 1850 and the term is ≤ 62 at any tick ≤ 33 ms, so sliceLen ≡ 64 inside the whole decimation band. Then: (a) D > 64 (dial < 57.82 Hz) → chunk.Length (64) < factor → the guard returns the raw samples, and the mirror/FrequencyHz stamp them at _activeSampleRate = 3700/D; (b) 33 ≤ D ≤ 64 → outLen = floor(64/D) = 1, i.e. one output sample per 64 raw samples, but emitted/Added as if it were one per D. Downstream: ScopeChart.FeedStreamMirror places sample i at wireStart/rate + i/rate (SimpleLineChart.xaml.cs:471–480), the SCPI on-screen readout calls m.FrequencyHz(_owner._activeSampleRate) (5149, 8387, 8403), and the .enfcap header rate rides the same number — so the axis, the cursors, the frequency readouts and the saved file all inherit the wrong divisor. The acquire-mode reshape sits after this, so the error composes with F-03.
+
+Evidence (computed from the exact lines above; the delivered rate is 3700*floor(64/D)/64 for D ≤ 64 and 3700 raw for D > 64):
+
+dial	D	published rate	actual output rate	axis stretch	50 Hz tone reads
+1 Hz	3700	1.00 Hz	3700 Hz (raw)	×3700	0.0135 Hz
+57 Hz	65	56.92 Hz	3700 Hz (raw)	×65.0	0.77 Hz
+58 Hz	64	57.81 Hz	57.81 Hz	×1.00 (truthful)	50.0 Hz
+100 Hz	37	100.0 Hz	57.81 Hz	×1.73	28.9 Hz
+115 Hz	33	112.12 Hz	57.81 Hz	×1.94	25.8 Hz
+740 Hz	5	740.0 Hz	693.75 Hz	×1.067	46.9 Hz
+Truthful only when D divides 64 (D ∈ {1,2,4,8,16,32,64} → dials 3700/1850/925/462.5/231.25/115.6/57.8 Hz). One dial click from 58 → 57 Hz flips the time base from exact to ×65. Discard in the 33–64 band: 64 − D*floor(64/D) raw samples per pull = 27/64 = 42.2 % at dial 100, 31/64 = 48.4 % at dial 115. The 2026-10-06 bench contains no decimation line (no low-rate run was ever exercised), so no field capture exists — the mechanism is fully static and exact.
+
+Suggested fix (prose): make the decimation stateful and lossless per channel: keep a carry (≤ D−1 raw samples) plus a running sum so consecutive pulls concatenate into whole D-groups, never take the “shorter than D → return raw” branch (accumulate instead), and size the drain pull from the raw arrival rate or clamp it to ≥ D so each pull carries at least one whole group. Only then does _activeSampleRate = boardEffGrid/D describe the stream exactly, and the recorder/tap/measurements all see one honest grid. Because R282as moves this call to the drain thread, the carry must live as per-channel single-writer state on the drain (or inside ScopeChannel), never shared with the UI.
+
+Confidence: certain (guard + arithmetic are exact; the only uncertainty is which dial rungs the owner uses, not whether the wrong output occurs there).
+
+F-02 — Seam 4 is under-counted: the drain phase reads FOUR WPF DependencyObjects, not one ConfigHint.Text
+Severity: P0 for the round's change (unhandled InvalidOperationException on the new drain thread → the process dies at the first chunk; if swallowed, the live view freezes)
+Where: OscilloscopeWindow.xaml.cs:996,1006,1019 read by Transform/XPosSeconds, both called from the drain's ProcessAcquiredChunk at :6536 and :6560/:6565:
+csharp
+
+int index = (int)Math.Round(_vdiv[ch].Value);            // :996  VdivOf
+return _position[ch].Value * VdivOf(ch);                 // :1006 PositionOf
+return _xpos[ch].Value * TimebaseSeconds;                // :1019 XPosSeconds -> SdivSlider.Value (:103)
+...
+double[] view = showCh ? Transform(ch, chunk) : null;    // :6536   (drain phase today)
+ScopeChart.FeedStreamMirror(ch, view, rate, _chanSkew[ch] + XPosSeconds(ch), wireStart);  // :6560
+Mechanism: _vdiv/_position/_xpos/SdivSlider are Sliders created on the UI thread. DependencyObject.GetValue calls Dispatcher.VerifyAccess; from any other thread it throws InvalidOperationException (“The calling thread cannot access this object because a different thread owns it”). After the split, thread = the new drain thread, X = ProcessAcquiredChunk(ch, slice) → Transform(ch, chunk) → _vdiv[ch].Value → throw. Nothing in the drain path marshals or catches this (the only catch there is the recorder's, at :6518, which does not wrap Transform). The repo itself is the authority for this claim: the R255-b comment at :112–113 (“the only thread-safe shape a WPF slider's value can take across threads: an int rung”) and RefreshTriggerWindow's volatile _sdivIndex (:3076) exist precisely because the slider cannot be read off-thread.
+Evidence: 4 DP reads on the drain path (_vdiv, _position, _xpos, SdivSlider via TimebaseSeconds), executed once per channel per tick (≈ 60–250 Hz per channel) — the throw fires on the first chunk, not rarely. ConfigHint.Text (:6518) is the 5th and only the one the plan lists; MathTickAdd (:10953) is pure array work and safe.
+Suggested fix (prose): before moving the data half, snapshot the per-channel resolved doubles (vdiv, position in volts, xpos in seconds) on the UI thread once per render tick into a plain double[3*n] that the drain reads (publish by reference swap, the R255-b pattern generalized); have Transform/the mirror-offset helper read that snapshot instead of the sliders. Marshal ConfigHint.Text and any future sink with Dispatcher.BeginInvoke.
+Confidence: certain (WPF semantics + the in-repo precedent; the only precondition is the split itself, which is the round).
+F-03 — The acquire-mode rate law is wrong for PeakDetect/Envelope (drawn time 2×), and HighRes' wire index opens a hole every pull
+Severity: P1 (wrong numbers on screen: axis/cursors 2× in PeakDetect/Envelope; a per-chunk epoch hole in HighRes) — also touches the math trace
+Where: OscilloscopeWindow.xaml.cs:6482–6501 (rolling drain), ScopeAcquisition.cs:52–68 (PeakDetect), SimpleLineChart.xaml.cs:471–480 (FeedStreamMirror), TryGetWireStart :6102, math rate :5847:
+csharp
+
+if (_acquireMode == AcquireMode.PeakDetect) { chunk = ScopeAcquisition.PeakDetect(chunk); rate *= 0.5; }  // :6482-6485
+else if (_acquireMode == AcquireMode.HighRes) { chunk = ScopeAcquisition.HighRes(chunk); rate *= 0.5; }  // :6487-6490
+double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;   // SimpleLineChart:473
+csharp
+
+int pairs = chunk.Length / 2;
+var result = new double[2 * pairs];        // PeakDetect: 400 in = 400 out (HighRes: new double[pairs])
+Mechanism: PeakDetect/Envelope emit two points per pair → output length = input length (minus an odd tail), and TryGetWireStart(ch, view.Length) therefore advances the wire index by the true raw count — but rate is halved, so dt = 1/rate = 2/R: each output sample is drawn 2/R seconds after the previous one while the underlying raw sample spacing is 1/R (each pair spans two raw samples, i.e. 2/R — correct only when the pair is drawn at the full rate across its two slots). With R = 250 kS/s each 64-sample pull truly covers 256 µs but is drawn across 512 µs; uniformly, so the 50 Hz tone on screen becomes 25 Hz, the s/div axis and the Δt cursors read 2×, while the crossing-based FrequencyHz readout (array-index based, _activeSampleRate) still reads ~50 Hz — display and readout disagree by exactly 2. HighRes halves the length, so its count/rate halves cancel — except view.Length (= pairs) also feeds TryGetWireStart, which under-reports the chunk start by half a chunk: x0 then runs 64/R ahead of the predicted next per pull (vs tol = dx*0.5 = 1/R), so MirrorAppend (SimpleLineChart:2937–2946) opens a new epoch on every pull (~60/s against MirrorEpochCap = 64), and the math rate law at :5847–5850 mislabels the PeakDetect/Envelope operand count the same way.
+Evidence: output length 2*floor(len/2) vs HighRes floor(len/2) in ScopeAcquisition.cs:59–60,78–79; the mirror's t0 = wireStart/rate and dt = 1/rate; per-pull epoch condition |x0 − predictedNext| = 64/R vs tol = max(dx)*0.5 = 1/R → 64× the tolerance. The code comment at :5845 (“the reshaping modes … halve the interval rate — the math result holds HALF the samples”) is the wrong premise: only HighRes holds half.
+Suggested fix (prose): derive the chart/math rate per mode from the mode's own output-per-raw ratio (PeakDetect/Envelope: count preserved → keep R, each min/max pair drawn across its two sample slots; HighRes: count halves → R/2), and pass that same effective rate into the measurement/readout path (currently FrequencyHz(_activeSampleRate) is fed the un-halved rate for the halved HighRes stream — a separate 2× on the readout). For HighRes also fix the wire-index advance: the true raw count consumed per pull must be subtracted in TryGetWireStart, not view.Length.
+Confidence: likely (the arithmetic is exact and the modes are UI-reachable; the on-screen 2×/holes want one bench minute in PeakDetect/HighRes to confirm the render side).
+F-04 — Seam 5's single-writer list is incomplete: _xyRings/_persistRings, _transformScratch and _measurements[ch] are read by the UI while the drain writes them
+Severity: P1/P2 (DisplayMode 1/2 wrong or duplicated trace content; mask-vs-drain scratch mixing; torn readouts)
+Where: ScopeAcquisition.cs:234–253 (AddRange mutates _head/_count in two separate statements) vs :315–324 (RemoveHead only does _count -= count) — drain writers at OscilloscopeWindow.xaml.cs:8573 (_xyRings[ch].AddRange) and :8610 (_persistRings[ch].AddRange), UI readers at :8649 (XyFrame.BuildFromRing), :8689–8690 (CopyHead + RemoveHead); Transform's scratch at :1155/:1159 written by the drain :6536 and by the mask action :10090; _measurements[ch].Add(chunk) :6579 vs the UI's m.FrequencyHz/_owner._activeSampleRate (:5149, :8387, :8403).
+Mechanism: named interleaving: the drain's AddRange has copied its chunk into _buffer but has not yet stored _head/_count; the UI's RemoveHead(W) reads the pre-AddRange _count and writes _count − W; the drain then writes _count = old + len, losing the UI's decrement → _count is one chunk too large → CopyHead's start = (_head − _count + cap) % cap points into slots the ring already overwrote → the phosphor window (and the XY pair, whose two rings can also disagree by one chunk → x/y from different logical instants) contains stale/duplicated samples; RenderPersistenceRolling's while (minCarry >= _displayWindowSamples) consumes what the lost update keeps invisible. No exception (all indexing is modulo capacity), so it presents as a smeared/duplicated trace, not a crash. _measurements[ch] is the same class: Add mutates _crossings/_crossingHead/_samplesSinceUp while the status path/SCPI FrequencyHz allocates long[intervals] and scans them — torn values, wrong numbers.
+Evidence: the two AddRange sites run inside ProcessAcquiredChunk (the function the round moves); RenderXy/RenderPersistenceRolling run in the render half of the same tick (modes 1/2) — thousands of window-paints per second (the persist loop) against ~60–250 chunks/s. DeepRing carries no gate, and it is not in the plan's seam-5 list (which names _avgers/_envelopes/_chanCfg/_tickMeas/_deepBuffer/_drainRound* only).
+Suggested fix (prose): add these to the split's inventory and gate them: either a per-ring small lock taken by both the drain append and the UI consumers, or (cheaper, no contention on the hot path) a drain-owned FIFO plus a UI-owned consumption index with a published count (volatile) so the UI never touches _head; give _transformScratch one instance per thread, and let the mask action reuse the drain's snapshot rather than writing the live scratch. Keep the ordering ring-gate → nothing nested with the pump _gate or the tap hub _gate. For the readouts, publish an immutable per-tick measurement snapshot instead of reading the live ring.
+Confidence: certain for the objects/threads involved; likely for the exact visible artifact (interleaving-dependent).
+F-05 — Kernel-cache key: complete, but NaN cannot ever hit and will flood the 6-slot cache
+Severity: P3 (hygiene; unreachable through today's callers)
+Where: OcsFFT.Core/Fft/WindowFunctions.cs:302–348:
+csharp
+
+if (e != null && e.Kind == kind && e.Length == length
+    && e.KaiserBeta == beta && e.GaussianSigma == sigma)   // NaN == NaN is false -> never a hit
+Mechanism: Value(kind, i, len, wp) consults wp only for Kaiser/Gaussian (:197–202), and the key carries both effective values, so the key is complete for all eight kinds. If an unclamped wp (KaiserBeta = NaN) ever reaches Apply, the comparison never matches → every call builds a fresh length-point kernel and inserts an entry with NaN (evicting one of the 6 real entries per call); at 131072 samples that is 131072 ParametricValue evaluations per frame. Today Clamp() sanitizes NaN (:85) and all three callers clamp (FftAnalyzerWindow:1419, SpectrogramWindow:1181, SelfTestCases), so it is not reachable — but Apply/CachedKernel do not clamp themselves.
+Evidence: two concurrent misses build twice and insert two duplicate entries under KernelCacheGate — wasted work only, no corruption (the MRU copy is correct, no duplicate object left behind).
+Suggested fix (prose): have CachedKernel normalize the incoming wp (a local clamp for Kaiser/Gaussian) before keying, so the invariant does not depend on every caller.
+Confidence: certain (static), impact P3 because no current caller can pass NaN.
+Verified clean (so the next agent doesn't re-hunt)
+Zero-alloc drain is intact at the reshape seams: PeakDetect/HighRes/Envelope all allocate fresh outputs (ScopeAcquisition.cs:60,79,...), ScopeChannel.Process is stateful but in-place on the caller's array, and AverageDecimate allocates its own result — the only aliased return is Averager's _accumulator (documented, read-only consumers). The drain slice _drainSlice[ch] is never retained by a consumer.
+Pumped source lifecycle: PumpedSampleSource.Dispose sets _disposed = true under _gate (StreamPump.cs:464) and GenerateIntoSegments returns 0 when disposed/buffered-empty — the R282ac drain cannot resurrect a dead ring. StreamPump.Dispose (:559–570) joins 2 s but does not dispose _stages[]; the staging arrays live until the device source is disposed (device teardown on Task.Run at :4928) — a bounded deferral, not a leak per run (worth a line in the plan, not a finding).
+ScopeTapHub stays thread-safe (private gate around CopyIn/ReadNew/SnapshotLatest; refcounted Subscribe).
+Log is lock-guarded (Core/Logging.cs:24); DeepRecorder.Append/Close are single-writer today and remain so on the drain thread.
+FpsMeter (Charting/FpsMeter.cs:133 vs :106–119) is plain-field; cross-thread misuse yields wrong FPS/pps numbers only — no crash, consistent with the plan's seam 2 reading.
+R282aq borrow ctor: SpectrumEditor's _origRe/_origIm are read/cloned only (:142,249–250,271,288,307); no path mutates result.Re/Im after the borrow; _re/_im = Half+1; the analyzer only reads result.Re/Im. Clean.
+R282ap want-named guards: the got != want && !hole comparison names the shrunk want (R282ag/StreamDrain interplay), the fairWant <= 0 continue path counts a yield and cannot pull with a zero length, PartialSlice(ch, 0) is unreachable (the guard is entered only after fairGot > 0). No rotation-breaking interleaving found.
+Disagreements with the round's plan
+Seam 4 must be re-scoped before implementation. It reads as “one ConfigHint.Text plus look around”; in fact the drain phase performs four DP reads (F-02). Without a UI-thread snapshot of Vdiv/Position/XPos/Sdiv, moving ProcessAcquiredChunk is not shippable at all — every other decision in the round is secondary to this one.
+Seam 5 and the “which become Interlocked” framing (H2) miss the objects that actually corrupt state. _measurements[ch] is not a counter to make atomic — its crossing ring is a small state machine the UI reads under no lock; it needs a snapshot, not Interlocked. Likewise _xyRings/_persistRings/_transformScratch (F-04) are not in the list at all, and RenderPersistenceRolling is the heaviest UI reader of drain-written state.
+The drain-budget narrative (his 2.5k samples/ms ceiling, 85–107 ms drain phase) silently assumes one output sample per raw sample. In the low-rate band the true cost relation is different (F-01): if the decimator is fixed to carry state, the drain must pull ≥ D raw samples per emitted group, i.e. the pull budget must be computed from the board rate, not from _activeSampleRate — otherwise the fixed decimator will simply be fed slices too short to emit anything and the trace will stall instead of lying.
+The acquire-mode rate law is outside the round but inside ProcessAcquiredChunk (F-03). Whoever rewrites that function for the split will copy rate *= 0.5 line-for-line; it should be replaced in the same edit with the per-mode output-ratio law, and the TryGetWireStart(..., view.Length) call should be given the raw count, or the fix will be re-hunted next round.
+
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+------------------
+
+DEBUG REPORT — AGENT 1/3 — 2026-10-07
+Target: f93e451 (R282as prep) — OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs, OcsFFT.Charting/Views/SimpleLineChart.xaml.cs, OcsFFT.Core/Devices/StreamPump.cs, OcsFFT.Core/Capture/DeepRecorder.cs, OcsFFT.Core/Fft/*
+
+Executive summary
+Three findings dominate. (1) LiveBacklog() — called on the very first line of the drain phase — enumerates two plain List<T> that the UI thread mutates with Add/Clear at every Run and every Stop; a concurrent List<T> mutation throws InvalidOperationException inside the enumerator, and with no try/catch in OnStreamTick an unhandled exception on a background thread terminates the process under .NET Framework 4.7.2 (F-01). (2) The chart mirror has no gate at all, and the three mutations that matter are not the obvious append: BeginStream zeroes _mirrorCount/_mirrorHead/_mirrorStart, GrowStreamMirrorCapacity swaps the _mirrorY[line] array reference (reachable from every navigation gesture via EnsureRollingRetention), and PruneEpochs does epochs.RemoveAt(0) on a List<MirrorEpoch> that RenderStreamWindow's already-computed loop index still points into — the preserved r282ao bench held ep=32/32 for 50 consecutive seconds, so that RemoveAt(0) fires on every append for the rest of any degraded run (F-02, F-03). (3) The drain's WPF-affinity surface is wider than the brief's single ConfigHint.Text: the recorder-failure branch calls FinalizeRecording() (→ RecordButton.Content), the rolling-Single auto-stop calls Stop() (→ RunButton.Content + UpdateStatus()), and Transform() reads live Slider.Value DependencyObjects per chunk — all of them inside code whose exception handler is itself on the wrong thread (F-05, F-06).
+
+One arithmetic correction the round should own before acceptance: the brief's "2.5 M/s ceiling, 22 % headroom" is not reproducible from this branch's own bench log. Splitting ocsfft-2026-10-06.log by the census's own fft= field gives a drain pipeline of 3.89 k samples/ms median with the pane closed and 3.12 k samples/ms with it open (2ch/1 M), and dms > box × etk in 195/195 of the fft=1 lines — i.e. the R251g time box is not what bounds the drain, so box=0.8 cannot be read as "80 % busy" and the box-derived ceiling is the wrong acceptance baseline (F-09). The good news in the same numbers: one drain thread does fit 2ch/1 M at 51–64 % duty, so the round's single-thread scope is sound — the instrument just has to be duty, not box.
+
+Findings
+F-01 LiveBacklog() enumerates the run's List<T>s — concurrent Add/Clear ⇒ unhandled InvalidOperationException ⇒ process death
+Severity: P0
+Where:
+OscFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:5307 (drain phase, first statement after the elapsed law):
+csharp
+
+long backlogNow = LiveBacklog();
+…OscilloscopeWindow.xaml.cs:7810-7824:
+csharp
+
+private long LiveBacklog()
+{
+    long backlog = 0;
+    foreach (DeviceStreamSource tap in _runDeviceTaps) { … }
+    foreach (PumpedSampleSource stage in _runPumpStages) { … }
+    return backlog;
+}
+the mutators, both on the UI thread: …:4861 _runPumpStages.Add(stage); (inside AttachPump, called from StartRolling:2494) and …:4907 _runPumpStages.Clear(); (inside DetachPump, called from StopRunDevice:4932, which Stop:5254, TryBuildSources:4420 and OnWindowClosed:11446 all reach). …:4772 _runDeviceTaps.Add(tap), …:4947 _runDeviceTaps.Clear().
+Mechanism: After the split, thread D (the drain) and thread U (the WPF dispatcher).
+D enters LiveBacklog() and List<PumpedSampleSource>.Enumerator captures _version = v.
+U presses Stop (or Run, via TryBuildSources → StopRunDevice) → DetachPump() → _runPumpStages.Clear() → _version = v+1, then .Add(stage) → v+2.
+D's MoveNext() executes if (_version != list._version) throw new InvalidOperationException("Collection was modified…").
+Nothing catches it: OnStreamTick has no try/catch (:5272 is a bare if (!_running || _triggerMode) return;) and the whole tick body is the delegate registered at :919 _streamTimer.Tick += OnStreamTick;. On .NET Framework 4.x an unhandled exception on any thread, foreground or background, calls Environment.FailFast and kills the process — the R282an bench's own FatalExecutionEngineError / "clean exit" log lines show the app does not survive native-level faults.
+Evidence: Two lists, four mutation sites, one read site per tick. Trigger is every Run and every Stop press (not a rare knob drag). Census-side symptom before the crash: tk= falls to 0 and buf= freezes — and if the round catches and swallows the exception instead, the drain thread is dead and the R282g "staging grows, never drops" law turns the run into the r282ao 2 GiB OutOfMemoryException death (the standing order forbids fixing it by dropping data).
+Suggested fix: The drain must not enumerate UI-owned collections. Publish the backlog as a scalar the UI writes before handing the run to the drain (e.g. the same per-tick snapshot struct the counters need), or copy the two lists under one short gate at run start into an immutable array the drain owns. Do not simply wrap LiveBacklog() in a lock the UI also takes — see F-09 on lock granularity.
+Confidence: certain
+F-02 The mirror ring's array reference and its three counters are swapped/zeroed under the drain's ring write
+Severity: P1
+Where:
+the drain's writer, OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:2955-2968 (MirrorAppend):
+csharp
+
+double[] ring = _mirrorY[line];
+for (int i = 0; i < ys.Length; i++) {
+    if (_mirrorCount[line] == ring.Length) { ring[_mirrorHead[line]] = ys[i]; _mirrorHead[line] = …; _mirrorStart[line]++; }
+    else { ring[(_mirrorHead[line] + _mirrorCount[line]) % ring.Length] = ys[i]; _mirrorCount[line]++; }
+}
+…SimpleLineChart.xaml.cs:953-976 (GrowStreamMirrorCapacity):
+csharp
+
+double[] old = _mirrorY[line];
+long held = _mirrorCount[line];  long head = _mirrorHead[line];
+double[] grown = new double[newCapacity];
+for (int k = 0; k < held; k++) grown[k] = old[(int)((head + k) % old.Length)];
+_mirrorY[line] = grown;   _mirrorHead[line] = 0;
+…:302-330 (BeginStream): _gridUniform[i] = false; _gridTotal[i] = 0; _gridFifoCap[i] = …; _mirrorCount[i] = 0; _mirrorHead[i] = 0; _mirrorStart[i] = 0;
+the UI call sites: …OscilloscopeWindow.xaml.cs:752 and :1355 (EnsureRollingRetention()) inside the ScopeChart.UserViewChanged handler and the timebase-knob handler; :2598 (BeginStream) inside StartRolling.
+Mechanism: thread D inside MirrorAppend, thread U inside GrowStreamMirrorCapacity.
+Swap case: D caches ring = _mirrorY[line] (the 131 072-element array) and computes its write slot. U allocates grown, copies, then publishes _mirrorY[line] = grown; _mirrorHead[line] = 0. D resumes and writes its4096-sample slice into the abandoned old array while incrementing _mirrorCount[line] on the live bookkeeping. The slice is gone: _gridTotal says it exists, the ring never received it, and — because MirrorAppend's epoch decision (predictedNext vs x0, :2920-2936) already passed on the pre-swap state — no epoch is opened. The render folds a continuous bucket grid across the gap: exactly the sewn stream the R282ac law exists to forbid (SimpleLineChart.xaml.cs:2925-2960), i.e. the «قطع و وصل» class the owner reported from R282ac.
+Zero case: U's BeginStream sets _mirrorCount[line] = 0 while D has already written 2000 of its 4096 samples. D's next write lands at slot 2000 and pushes _mirrorCount to 2096; the new run's window now indexes global indices [0, 2096) whose first 2000 slots still hold the previous run's samples. The stale ghost is drawn, and TryGetDrawnValueAt (:3026+, the cursor) reads it as live data.
+Evidence: GrowStreamMirrorCapacity is reached from ScopeChart.UserViewChanged, which fires on every zoom/pan/±/jump/overview-drag (SimpleLineChart.xaml.cs:2073, 2084, 2095, 2111, 2157, 2210, 2659, 2682) — navigation is a first-class interaction under the owner's standing order, not a rare event. The slice is 4096 samples = 32 KB per lost pull; at the R282ar bench's 62.5 Hz target cadence a lost slice is 64 ms of trace.
+Suggested fix: One gate per line covering write, grow, begin, clear, reanchor and the render's fold — never a whole-iteration gate. Better: make the ring reference itself published (the grow builds the new array and swaps it under the gate, and MirrorAppend re-reads _mirrorY[line] under the same gate) so the array identity and the three counters can never disagree.
+Confidence: certain
+F-03 PruneEpochs's RemoveAt(0) races the render's stale epoch index ⇒ ArgumentOutOfRangeException on the UI thread
+Severity: P0
+Where:
+OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:2844-2850 (PruneEpochs, called from MirrorAppend:2966 and :2941, i.e. on the drain thread after the split):
+csharp
+
+while (epochs.Count > 1 && epochs[1].Start <= _mirrorStart[line])
+{ epochs.RemoveAt(0);   // the ring's wrap evicted it entirely
+}
+the reader, …:567-571 (RenderStreamWindow, on the UI thread via RenderRollingLiveView):
+csharp
+
+for (int ei = epochs.Count - 1; ei >= 0; ei--)   // ei computed ONCE, from the OLD Count
+{ MirrorEpoch ep = epochs[ei];                   // <-- out of range after a RemoveAt(0)
+  long eLast = EpochEnd(line, ei) - 1; … }
+and the same shape in the cursor reader TryGetDrawnValueAt at …:3026-3028.
+Mechanism: with N epochs live, U enters RenderStreamWindow, evaluates ei = N-1 into a local. D's next MirrorAppend → PruneEpochs sees epochs[1].Start <= _mirrorStart[line] and removes index 0 — List<T>.RemoveAt shifts the backing array and decrements _size to N-1. U executes epochs[ei] with ei = N-1 ⇒ ArgumentOutOfRangeException. It is raised inside CompositionTarget.Rendering (OnCompositionFrame → RenderRollingLiveView(false), OscilloscopeWindow.xaml.cs:6884-6894) or inside DispatcherTimer (_streamTimer / _statusTimer) ⇒ unhandled ⇒ WPF rethrows on the dispatcher ⇒ process termination. A silent variant is far more frequent than the throw: when RemoveAt(0) lands between two reads of epochs.Count inside EpochEnd (:2811-2817, which re-reads _mirrorEpochs[line] and epochs.Count), the fold walks a stale epoch's Start/Dx and paints a misplaced bucket — a wrong-numbers trace with no exception at all.
+Evidence: the epoch table is not a corner case in this repo's own benches. docs/logs/bench-2026-10-06-r282ao-443lines.log: ep=1/1 for 314 lines, then ep=4/5 at t=252 → 11/11 → 17/18 → 24/24 → 31/31 → ep=32/32 for 50 consecutive censuses through t=311, with wire=266g cumulative from t=252. docs/logs/bench-2026-10-06-r282an-618lines.log shows the same shape (ep=32/32 for 22 lines). At 32 epochs inside a 131 072-sample ring, each epoch holds ~4 k samples, so PruneEpochs's first loop removes on every append for the remainder of the run.
+Honest hit-rate: RemoveAt(0) is a ~10 ns operation at ~62.5 drains/s against a render that walks 32 epochs at ~60 fps ⇒ the throw is a low-frequency crash (order1e-2 over a 5-minute bench); the misplaced-fold variant orders of magnitude more often. I mark P0 on the crash class with a complete mechanism, not on frequency.
+Suggested fix: The epoch table must be read under the same gate as the append, or published as an immutable snapshot array (the drain allocates a fresh MirrorEpoch[] and Volatile.Writes it; the render grabs one reference per fold and never re-reads Count mid-walk). An immutable snapshot also removes the EpochEnd re-read hazard for free.
+Confidence: likely (mechanism certain; the throw needs the race to land — the torn-fold variant is the common case)
+F-04 The timebase knob nulls RunningMeasurements' record shape under the drain's Add ⇒ NullReferenceException on the drain thread
+Severity: P1 (consequence is P0-grade: a hit kills the drain thread → staging growth → the r282ao OOM; likelihood is one knob-drag event at a time)
+Where:
+…OscilloscopeWindow.xaml.cs:1374-1385 — the knob handler, and the comment that states the premise this round removes:
+csharp
+
+// Thread-safe by    // construction: the drain (OnStreamTick, a
+// DispatcherTimer) and this handler both ride the UI
+// thread — the record is never touched from two threads.
+if (_activeSampleRate > 0 && _measurements != null) {
+    long w = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
+    for (int ch = 0; ch < _measurements.Length; ch++) { _measurements[ch].SetRecordWindow(w); }
+}
+OcsFFT_Solution/src/OcsFFT.Core/Signals/RunningMeasurements.cs:449-470 (SetRecordWindow): _recWindow = w; _recOpenBuf = null; _segMin = null; … and ClearWindowedRecord().
+the drain's writer: …OscilloscopeWindow.xaml.cs:6579 _measurements[ch].Add(chunk); inside ProcessAcquiredChunk, once per slice.
+Mechanism: thread D is inside Add's record path, holding a reference to _recOpenBuf / _segMin / _segSumSq / _segEnd captured a few samples earlier; thread U's s/div drag handler runs SetRecordWindow, which nulls those four fields and re-allocates a different shape. D's next dereference is a NullReferenceException on the drain thread. This handler is the R278/R282aj mid-run timebase change — a first-class, deliberately supported interaction (the comment at :1344 documents it as the live law), and a drag emits a SelectionChanged per slider step.
+Evidence: one null-assignment window of ~5 field writes inside a loop over 4 channels; the R282ar bench drove317 censuses with the knob in play (xw=20ms/50ms rows, Timebase knob -> … log lines present in the preserved benches).
+Suggested fix: The round needs one explicit rule for "UI mutates a state the drain also writes": either the drain publishes the measurement objects it owns and the UI never re-shapes them mid-run (defer SetRecordWindow to the next run start), or every such object carries its own tiny gate. The cleanest is the former — it costs the R275 record nothing (the rebuild already happens on the next window), and it removes ~8 further handler/drain pairs from the hunt list at once (see the Disagreements section).
+Confidence: likely
+F-05 The recorder-failure branch's handler is itself on the wrong thread — a recorder fault kills the drain
+Severity: P0
+Where: …OscilloscopeWindow.xaml.cs:6505-6516:
+csharp
+
+if (_recorder != null && ch == _recChannel) {
+    try { _recorder.Append(chunk); }
+    catch (Exception recEx) {
+        FinalizeRecording();                      // ceiling/disk full: keep what we have
+        ConfigHint.Text = "Recording stopped: " + recEx.Message;
+    }
+}
+and …:7782-7797 (FinalizeRecording) → RecordButton.Content = "Record…"; (:7796), ConfigHint.Text = … (:7800), UpdateStatus() (:7805).
+Mechanism: thread D (drain) catches the I/O fault. FinalizeRecording() executes RecordButton.Content = … on a Button (a DependencyObject) → WPF's DependencyObject.SetValue → VerifyAccess() → InvalidOperationException("The calling thread cannot access this object because a different thread owns it."). That throw happens inside the catch block, so it replaces the original exception and escapes ProcessAcquiredChunk → escapes the tick body → unhandled on a background thread ⇒ process termination. If the round wraps the drain body in a try/catch instead, the drain thread silently stops and the R282g staging law grows the ring to the 2 GiB single-array ceiling — the exact r282ao death. The recorder's own documented trigger is not exotic: DeepRecorder.Append throws InvalidOperationException at the .enfcap ceiling (DeepRecorder.cs:92-99) and IOException on a full disk (:110).
+Evidence: 1 fault path; the trigger is a recording that reaches CaptureFile.MaxSamples — at1 MS/s on one channel that is a long run, at10 MS/s a short one. RecordButton/ConfigHint/StatusText are all named TextBlock/Button in the XAML (generated fields).
+Suggested fix: The drain thread must never call FinalizeRecording(). It should marshal one notification (a Dispatcher.BeginInvoke carrying the message) and let the UI do the close; and DeepRecorder itself needs the Append/Close pair serialised — see F-07.
+Confidence: certain
+F-06 The rolling-Single auto-stop runs Stop() from the drain, and Stop() is entirely UI-affine
+Severity: P0
+Where: …OscilloscopeWindow.xaml.cs:5977-5983:
+csharp
+
+if (_singleRollingPending && _chanPulledTotal != null && _chanPulledTotal.Length > 0
+    && _chanPulledTotal[0] >= _displayWindowSamples) {
+    _singleRollingPending = false;
+    Stop("Single (rolling): one window captured — Run resumes the stream.");
+    return;
+}
+Stop at :5237 does _streamTimer.Stop(), RunButton.Content = "Run" (:5256), ScopeChart.EndStream(), ConfigHint.Text = … (:5261), FinalizeRecording() (:5265), UpdateStatus() (:5266).
+Mechanism: OnSingle (:2402-2421) sets _singleRollingPending = true and calls StartRolling() when the scope is stopped in rolling mode — so the auto-stop is a normal, supported path. The moment the block is split, if the post-drain tail travels with the drain thread, the first one-window Single raises InvalidOperationException on RunButton.Content and then on StatusText.Text, unhandled ⇒ process death. Even ignoring the throws, Stop() must also own the drain-thread join (F-08), so calling it from the thread it is joining is a self-join deadlock by construction (Thread.Join on the current thread throws ThreadStateException/blocks forever depending on the overload).
+Evidence: 1 reachable path, no user error needed; Single is one of the two primary run buttons.
+Suggested fix: The Single predicate reads _chanPulledTotal[0] vs _displayWindowSamples — both are plain fields, so the drain can publish the predicate (a single volatile bool _singleWindowCaptured) and the UI tick performs Stop(). That keeps Stop() on the dispatcher and gives the join a natural home.
+Confidence: certain
+F-07 DeepRecorder is not thread-safe, and Close() from Stop() will race the drain's Append()
+Severity: P1
+Where: OcsFFT_Solution/src/OcsFFT.Core/Capture/DeepRecorder.cs:86-113 (Append, writes through the shared _sampleBytes and mutates _samplesWritten/_hash) and :120-137 (Close, seeks to 0, rewrites the header from _samplesWritten/_hash, then _closed = true; _stream.Dispose(); _stream = null;). Callers after the split: …OscilloscopeWindow.xaml.cs:6509 (drain) and :5265 (Stop → FinalizeRecording → _recorder.Close() at :7789, UI).
+Mechanism: thread D inside Append's per-sample loop; thread U in Close. U rewrites the reserved header slot with the count/checksum it can see, then disposes the FileStream. D's next _stream.Write(_sampleBytes, 0, 8) (a) lands after the header rewrite ⇒ the file's sample_count/checksum disagree with the payload ⇒ CaptureFile.Load rejects it — which is the class's own documented honesty rule ("an interrupted recording fails Load with a checksum mismatch"); or (b) throws ObjectDisposedException, which lands in F-05's cross-thread handler. Both threads also mutate _sampleBytes and _hash non-atomically, so even without the close the checksum is garbage if two recorders ever share an instance.
+Evidence: 8 bytes of shared scratch + one long + one ulong per instance; at 1 MS/s on CH1 a full run is 8 MB of payload, and the header slot is a fixed 1024 bytes (ReservedHeaderBytes) written in place — so the window is "any sample in flight", which at the target62.5 Hz cadence is up to 4096 samples wide.
+Suggested fix: Either keep Append on the drain and marshal the Close through the same per-instance gate (the join in F-08 gives that for free), or give DeepRecorder its own lock around Append/Close/Cancel/Dispose. The gate is 3 lines and also protects the _recorder field itself, which the drain reads at :6505 while the UI nulls it at :7795.
+Confidence: certain
+F-08 The lifecycle has no join, and the two existing "joins" both block the UI
+Severity: P1
+Where:
+OnWindowClosed, …OscilloscopeWindow.xaml.cs:11446-11466 — it calls FinalizeRecording() and StopRunDevice() and never mentions a drain thread; _streamTimer.Stop() is at :11462, after both.
+StreamPump.Dispose, OcsFFT_Solution/src/OcsFFT.Core/Devices/StreamPump.cs:559-571 — the existing precedent the round will copy: thread.Join(2000) on the UI thread, reached from DetachPump (OscilloscopeWindow.xaml.cs:4894) which StopRunDevice (:4932) calls, which Stop (:5254) calls.
+StartRolling → AttachPump (:2494) → pump.Dispose()/pump.Start() (:4849, :4868).
+Mechanism / numbers: (a) Stop mid-drain: Stop sets _running = false and immediately calls DetachPump, whose Join(2000) waits for the pump, not the drain. The drain is still inside ProcessAcquiredChunk → ScopeChart.FeedStreamMirror → MirrorAppend, so BeginStream's counter reset (F-02) and EndStream() interleave with it. (b) Run re-pressed before the drain exits: TryBuildSources (AttachPump/DetachPump, _sources[ch] = null at :4521) runs against a live drain thread; the old drain's _sources[ch] reads then address the new run's sources. (c) Window close: nothing joins the drain; if it is a foreground thread the process hangs on exit, if background the drain is killed mid-Append (F-07) or mid-MirrorAppend. (d) the join cost itself: copying the pump's shape puts a bounded but real Join on the UI thread at every Stop. The drain's own iteration is 84 ms median / 87 ms max (dms= in ocsfft-2026-10-06.log, 2ch/1M), so a correct bound is ≥ 150 ms; a 2000 ms bound that ever actually waits2 s is a two-second UI freeze at Stop.
+Evidence: dms median 84 ms, p90 ≈ 88 ms at 2ch/1M; tk median 6 ⇒ up to 6 consecutive drain iterations may be in flight behind the flag when Stop is pressed.
+Suggested fix: A stop must (1) clear the run generation, (2) signal the drain, (3) wait bounded for one iteration to finish — the generation + a volatile bool _drainIdle published at the end of each iteration gives a correct, cheap wait with a hard cap — and (4) never Join from the UI thread beyond that cap; a lost wait must leave the drain able to retire itself (background thread + generation check on every shared write). OnWindowClosed must do steps 1-3 before FinalizeRecording().
+Confidence: certain
+F-09 The acceptance instrument does not measure what the round needs to prove
+Severity: P2
+Where: the census writer, …OscilloscopeWindow.xaml.cs:8084-8258; specifically box= (:8194), dms= (:8091), etk= (:8195), tk= (:8204), and the box itself at :5629 double boxMs = _lastTimeBoxFraction * _tickElapsedMs;.
+Mechanism / numbers: derived from ocsfft-2026-10-06.log (202 census lines, 2ch/1M):
+etk=48ms on every line ⇒ TickIntervalMs = 16 ms (the R282af clamp is 3 × TickIntervalMs, :5292), so the timer targets 62.5 Hz and today's tk=6…9 is work-limited starvation, not the cadence.
+dms > box × etk in 195/195 fft=1 lines and 89/89 fft=0 lines of the live bench (196/202 overall). At box=0.5, etk=48 the box is 24.0 ms; the measured drain phase is 52.8–88 ms. At box=0.8 the box is 38.4 ms, the phase is 63.8–88 ms. The R251g/R251p time box does not bound the drain phase.
+Pipeline throughput, split by the census's own fft= field: fft=0 median 3.89 k samples/ms (p10 2.95, p90 4.32, n=89); fft=1 median 3.12 k samples/ms (p10 2.63, p90 3.59, n=106). Drain duty tk × dms: median 508 ms/s (fft=0), 355 ms/s (fft=1), max 862 ms/s.
+Therefore: 2ch × 1 M = 2.0 M samples/s arrival needs 514 ms/s of pipeline (51 % duty) pane-closed and 641 ms/s (64 %) pane-open at the medians. One drain thread fits both. The brief's "2.5 k samples/ms alone, ~half with the pane" and its derived "2.5 M/s ceiling / 22 % headroom" are not what this branch's own bench measures.
+Caveat I will not paper over: the fft=1 rows also have a lower achieved pull (the debt builds), so the 3.89 → 3.12 drop conflates "the pane costs20 %" with "the drain fell behind". It bounds the pane's cost at ≤ 20 %, it does not prove it.
+Suggested fix: Two things, both cheap. (1) tk= is the round's acceptance number and it already exists — it should read ≈ 60 at 16 ms; if it reads < 30, the drain thread is itself work-limited and the round has moved the wall, not removed it. (2) Add one field — drain busy-fraction per second (tk × mean-drain-ms, or a direct stopwatch around the iteration) — because box= is provably not the duty and will mislead every future bench. dms= already carries the numerator.
+Confidence: certain (for the measurements and the dms > boxMs count; the pane-cost attribution is explicitly hedged above)
+F-10 WindowFunctions.EnbwBins allocates one double[] per sample, on every live frame
+Severity: P2
+Where: OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs:242-252:
+csharp
+
+for (int i = 0; i < blockLength; i++) { double w = Value(kind, i, blockLength, wp); sum += w; sumSq += w*w; }
+and :257-267:
+csharp
+
+public static double Value(WindowKind kind, int index, int blockLength) {
+    double[] c = Coefficients(kind);          // <-- new[] { … } on EVERY call
+    double x = 2.0 * Math.PI * index / blockLength; …
+}
+called unconditionally once per analysis from SpectrumAnalyzer.cs:562: result.EnbwBins = WindowFunctions.EnbwBins(window, n, windowParams);
+Mechanism: the R282aq kernel cache (WindowFunctions.cs:300-345) fixed Apply — the one path that took a whole kernel. EnbwBins was not on that path: it still evaluates Value per sample, and Value re-allocates the coefficient array per sample. At WindowKind.Hann (new[] { 0.5, -0.5 }, 2 doubles) a double[2] on x64 is 24 B header + 16 B payload = 40 B; BlackmanHarris (4) = 56 B; FlatTop (5) = 64 B.
+N = 131 072 (the largest block): 131 072 × 40 B = 5 242 880 B = 5.24 MB of Gen0 garbage per frame for Hann, 7.34 MB for BH, 8.39 MB for FlatTop — plus 131 072 Math.Cos evaluations.
+N = 4096: 4096 × 40 B = 163 840 B = 160 KB per frame.
+The R258 cadence law (LiveIntervalMs, FftAnalyzerWindow.xaml.cs:743-748: 250 ms ≤ 32 k, 500 ms ≤ 64 k, else 1000 ms) makes the rate constant: N=131 072 @ 1/s and N=32 768 @ 4/s both yield 5.24 MB/s of Gen0.
+For scale: the whole R282aq diet it replaced is 5.0 N doubles = 5.24 MB of LOH per frame at 131 072 (the round's own census text). EnbwBins alone re-introduces the same byte count — on the Gen0 side, which is why the gen0 census reads 8–11/s while gen2 reads 0–2/s and the round concluded GC was dead.
+Suggested fix: EnbwBins is N·Σw² / (Σw)² — it can read the same cached kernel Apply already builds (cache the running sums per (kind, length, wp) alongside the array, or fold both sums into the cache entry at build time). One extra pass over a double[], zero allocations, bit-identical. Coefficients() should also stop allocating on every call (return cached static arrays); it is on MeasureCore's WindowMatched path (SpectrumAnalyzer.cs:584) and on every EnbwBins sample.
+Confidence: certain
+F-11 originalDb is cloned every frame and only ever read when the editor is modified
+Severity: P3
+Where: FftAnalyzerWindow.xaml.cs:1209 double[] originalDb = (double[])result.Db.Clone(); on the worker; read only at :1532 (_editor.IsModified && …), :1738, :1916 — every one gated on _editor.IsModified.
+Mechanism: MeasureCore (SpectrumAnalyzer.cs:518-534) allocates Db = new double[half+1] fresh per analysis and never writes it again, so the clone is provably redundant; aliasing result.Db gives identical behaviour because the length guard _originalDb.Length == m.Db.Length is satisfied either way (unmasked path: m == result; masked path: m is a different object but _originalDb is only read when IsModified, and the masked editor's _editedFrame path already reads its own arrays).
+Evidence: N/2+1 doubles = 512 KB at N=131 072 (LOH), 16 KB at N=4096. At the1 s cadence of the top block that is 512 KB/s of LOH removed for free — roughly 10 % of the 5.24 MB/frame the round already killed.
+Suggested fix: Assign result.Db by reference; if the ownership story is uncomfortable, make it lazy exactly the way _editedRe/_originalFrame already are (the R258 lazy law, :1292-1294).
+Confidence: likely (the alias is safe only because MeasureCore never mutates Db — which I verified at :518-545, but a future writer there would silently corrupt _originalDb; a one-line comment is the right price)
+F-12 SpectrumEditor.Reset() breaks the _re/_im length invariant on a borrowed editor
+Severity: P3
+Where: SpectrumEditor.cs:245-250:
+csharp
+
+public void Reset() { PushUndo(); _re = (double[])_origRe.Clone(); _im = (double[])_origIm.Clone(); }
+vs the R282aq borrow ctor …:104-123, where _origRe = spectrumRe is the full N array (MeasureCore sets Re = re, SpectrumAnalyzer.cs:524, and re is WindowFunctions.Apply's full-length output) while _re is sized half + 1 (:120).
+Mechanism: after one Reset() the working arrays become N long instead of Half+1. The class's own contract is one-sided — IsModified (:142), ApplyMaskCore (:192), Diff (:308), WaveformFrom (:333-338) all iterate 0..Half and are unaffected, which is why I rate this P3 rather than higher. I checked the two consumers that take the whole array: SpectrumPresets.ResolveBins (:253-278) and SpectrumAnalyzer.MeasureFromSpectrum (:467-479) both accept N (IsPowerOfTwo(N) ⇒ n = N, bins = N/2+1) and produce the same answer. So today it is benign — but the R282aq borrow ctor's comment ("the working copies are EXACTLY Half+1 long whatever the originals carry", :116-119) is now false after the first Reset, and any future k < _re.Length consumer silently changes meaning.
+Evidence: 1 shape divergence, 0 wrong outputs found, 0 exceptions found.
+Suggested fix: Have Reset() copy Half+1 elements into fresh Half+1 arrays (same as the ctor), rather than Clone()ing whatever the originals happen to be. It also stops allocating a dead conjugate tail on every Reset.
+Confidence: certain
+F-13 SelectBlock hands the worker the live ring's front buffer, and only the _analyzing flag prevents a torn spectrum
+Severity: P3
+Where: FftAnalyzerWindow.xaml.cs:1377-1384:
+csharp
+
+private double[] SelectBlock(double[] available) {
+    int wanted = SelectedBlock();
+    if (FftEngine.IsPowerOfTwo(available.Length) && available.Length <= wanted) return available;   // <-- aliases _liveBlock ```
+with `PullLiveSnapshot` (`:908-970`) double-buffering `_liveBlock`/`_liveRead` (`:962-966`) and `OnLiveTick` gating on `_analyzing` (`:779-783`). The R264 fix comment at `:1069-1074` says the reused buffer "was aliased into the async worker … while the next tick overwrote it — torn spectra" and applied a fresh array to the **masked** ride only; the unmasked branch (`:1085 samples = SelectBlock(_liveBlock);`) still aliases.
+Mechanism: the array the worker analyses becomes PullLiveSnapshot's back buffer on the next swap, so a second snapshot would SnapshotLatest straight into the buffer the worker is reading. Today the only thing preventing it is OnLiveTick's if (_analyzing) { _liveSkippedTicks++; return; }. I traced the one other caller — the mask-campaign loop at :2524, which does call PullLiveSnapshot() once more while _analyzing is true — and it survives only because the following RunAnalysis() early-returns at :1095 and the loop breaks on _lastMaskResult == null before a second snapshot is taken. One refactor away from a torn spectrum.
+Evidence: the guard is a single boolean read at :779; the aliased buffer is up to 131 072 doubles (1 MB) and the worker's Analyze on it takes the whole frame interval.
+Suggested fix: Make SelectBlock copy on the live path the way the masked ride already does — the R264 comment's own reasoning applies verbatim and the cost is one array per frame at the existing cadence (which the R258 cadence law already budgets for).
+Confidence: likely
+F-14 GrowStreamMirrorCapacity's copy-forward loop costs 8–40 ms of UI thread at the top retention rung
+Severity: P2
+Where: SimpleLineChart.xaml.cs:963-971:
+csharp
+
+for (int k = 0; k < held; k++) { grown[k] = old[(int)((head + k) % old.Length)]; }
+(% on a long per element — a 64-bit idiv), reached from OscilloscopeWindow.xaml.cs:752 (UserViewChanged), :1355 (timebase knob) and :2597 (run start). MirrorMaxCapacity = 4 * 1024 * 1024 (:1952), and RollingMirrorTarget (:6802-6814) clamps the ask to it.
+Mechanism: at the4 194 304-element ceiling the loop is 4.2 M iterations of {bounds-check,64-bit add, 64-bit div, bounds-check, store}. At ~2 ns per iteration that is ~8 ms; at ~10 ns (an idiv at ~20–40 cycles on the older cores this app targets) it is ~40 ms. On the UI thread, from a navigation gesture — against the owner's standing order «rolling never freezes on window navigation». At the default 131 072 rung the same loop is 0.26–1.3 ms and invisible, which is why the bench has never seen it: the live log shows mir=100% and ser=136–196 k/ch, i.e. the 131 072 rung. The 4 M rung only appears at long windows (the R282aj law: a 10 s window at 2 MS/s asks21 M, clamped to 4 M).
+Evidence: 4.2 M × 8 B = 33.5 MB of new array per grow; the modulo is per element, not a Array.Copy (the staging ring's own growth at StreamPump.cs:AppendCore uses Array.Copy and is the cheap pattern to copy).
+Suggested fix: When head == 0 (the common case after a previous grow, and always at run start) the copy is Array.Copy(old, grown, (int)held) — no modulo, ~1 ms at 4 M. For the wrapped case, two Array.Copy calls (the ring seam pattern already used in PumpedSampleSource.AppendCore and DeepRing.AddRange). Separately: whatever gate the round introduces must not be held across this loop, or the freeze moves from the navigation gesture to every render behind it.
+Confidence: certain
+F-15 The drain reads live WPF DependencyObjects per chunk
+Severity: P3
+Where: Transform → …OscilloscopeWindow.xaml.cs:996 int index = (int)Math.Round(_vdiv[ch].Value); and :1008 return _position[ch].Value * VdivOf(ch);; XPosSeconds → :1021 _xpos[ch].Value * TimebaseSeconds; and ProcessAcquiredChunk's three DisplayMode reads at :6537, :6568, :6575 (DisplayCombo.SelectedIndex).
+Mechanism: these reads do not go through VerifyAccess, so they will not throw — but they are unsynchronised with the UI thread's writes. PositionOf calls VdivOf(ch) a second time, so a V/div drag landing between the two reads makes the subtraction offset and the divisor disagree for one slice: the trace's DC baseline jumps by (vdiv_new − vdiv_old)-scaled position for exactly the slices processed in that window (32 KB of trace). The DisplayMode triple-read is worse in kind: a display-mode change mid-slice routes a chunk to the mirror when it should have gone to the X-Y ring, and that chunk is then simply absent from the other path.
+Evidence: 4 Slider.Value reads + up to 3 SelectedIndex reads per slice; at 62.5 Hz × 2 ch that is ~780 unsynchronised DependencyObject reads per second.
+Suggested fix: The drain should read these once per iteration into locals (or the UI should publish a small immutable "acquisition view" struct the drain snapshots). This also removes the DisplayMode triple-read for free.
+Confidence: likely
+Verified clean (checked, so the next agent doesn't re-hunt it)
+ScopeTapHub (App/Services/ScopeTapHub.cs) — CopyIn (:80), ReadNew (:100), SnapshotLatest (:118) all take the per-channel _gate; the header is an immutable object swapped with Volatile.Write (:246); _subscribers / _liveBoard / _spectrumPeakAt are Volatile/Interlocked. No hole for the drain thread.
+PumpedSampleSource / DeviceStreamSource — every public accessor and mutator takes _gate; StreamPump.Run takes the stage lock and the tap lock strictly in sequence, never nested (StreamPump.cs:38-41 documents it and the code honours it), so no lock-order deadlock is possible against the drain. PumpOnce checks _disposed inside the gate on both the entry (:157) and each batch (:184).
+StreamPump — the _stop flag is volatile, Thread.Start is the publication barrier for _stages, the thread is IsBackground = true (StreamPump.cs:499-510), and the join is bounded at 2000 ms. This is the pattern the drain thread should copy — except for the point in F-08 about doing the join on the UI thread.
+Log (Core/Logging.cs:33, 61) — lock-guarded, flush-per-line. The drain's Log.Info calls at :5785 and :5804 (the R282ap stuck-episode lines) are safe from any thread.
+R282aq's kernel cache — the key is COMPLETE. CachedKernel (WindowFunctions.cs:319-322) keys on kind, length and the one effective parametric value (β for Kaiser, σ for Gaussian, 0.0 for everything else). Value(kind, i, N, wp) reads only the matching parameter for the two parametric kinds and ignores wp entirely for the other six (WindowFunctions.cs:203-211), so two different WindowParams instances that agree on the effective value provably build the same kernel, and a null-wp frame and an explicit 8.6/0.5 frame legitimately share one entry. BuildWindowParams (FftAnalyzerWindow.xaml.cs:1419) always calls wp.Clamp() (WindowFunctions.cs:79-83), so NaN/±∞ cannot reach the key; and even if one did, e.KaiserBeta == beta is simply always false for NaN — a permanent miss, never a wrong hit, and the kernel it would build is the same NaN kernel the uncached path built. Capacity-6 eviction under two concurrent misses is correct: the miss path builds outside the gate and the insert is Array.Copy(…, 1, …, KernelCacheCapacity-1) under the gate (:340-345); two misses cost one wasted build, never a lost or aliased entry.
+R282aq's duplicate-measurement kill is sound. m = result in the unmasked path (FftAnalyzerWindow.xaml.cs:1277) is safe because MeasureCore (SpectrumAnalyzer.cs:507-660) only reads re/im — it writes into the freshly allocated Frequencies/Amplitudes/Db. WindowFunctions.Apply returns a new array (WindowFunctions.cs:355-364) and never mutates its input, and SpectrumPreprocess.DetrendLinear/RemoveDc both return new arrays, so Analyze leaves the caller's samples intact. editor._origRe is read-only by construction (SpectrumEditor.cs:142, 271, 288, 307 — all reads; the only writes are to _re/_im).
+The per-channel scratch buffers cannot alias across channels or resize. _sources is a readonly ISampleSource[] of fixed ChannelCatalog.AnalogInputCount (:134), so _drainSlice, _drainPartial, _drainRoundBudget/_Progress/_HadData/_Lockstep and _transformScratch[ch] are all sized once and never reallocated mid-run. PartialSlice (:1196-1204) and Transform (:1155-1166) are strictly per-channel.
+ScopeAcquisition.Averager / Envelope return their own accumulator (ScopeAcquisition.cs:186, 114) — the aliasing is contained; the only hazard is the UI's Reset()/Configure() reaching in (F-04's family).
+The triggered path's own gates are intact — _stopTriggered + _triggerGeneration (:5244-5245), the _displayQueued CAS coalescing with its "free the gate first, then read" ordering (:3193-3203), and the _latestCaptureGen/_latestCapture write-before-CAS fence (:3188-3190). Note for H6: the triggered collector pulls _sources[ch] directly (:3636) and AttachPump is rolling-only (:4851), so a joined stop/start is what keeps the two modes off the same source — see Disagreements.
+FpsMeter / RunningMeasurements.Duty's allocations are bounded and harmless at their call rates (Duty's new double[ups-1] + Array.Sort is per status refresh, ≤ 2 Hz; _trendRing[ch].ToArray() is double[512] ≈ 4 KB at ≤ 30 Hz ≈ 123 KB/s). Neither is worth a finding.
+Housekeeping: tools/static_checks.py reports 196/192 pass, 4 FAIL (R274, R277, R278, R279) — all four fail on ModuleNotFoundError: No module named 'numpy' in this sandbox, not on a code defect. git status --porcelain is empty; nothing in the repository was touched.
+Disagreements with the round's plan
+"The UI tick keeps only the render and the readouts/census" is not achievable as written — two UI-affine blocks live in the tick's tail and must stay on the dispatcher. Stop(...) from the rolling-Single auto-stop (:5982, F-06) and the whole math block (:5838-5928: EvaluateMathAligned is pure data and may go to the drain, but ScopeChart.AppendStreamEnvelopeAnchored/AppendStreamAnchored(5, …), ScopeChart.ClearLine(5) and the failure branch's ConfigHint.Text are SciChart/DependencyObject) are currently in OnStreamTick. My suggestion: the drain owns the evaluation, publishes the math view plus a predicate; the UI tick owns the append and the Single's Stop().
+
+Do not take one gate around the whole drain iteration. The natural instinct is "put a lock around the mirror work" — that would mean the UI's RenderStreamWindow, TryGetDrawnValueAt (cursors, 15 Hz), UpdateNavRegion (overview) and the census all block behind a drain iteration that the bench measures at 84 ms median / 88 ms max at 2ch/1M. That is a direct hit on «rolling never freezes on navigation». The gate must be per line, per operation, held only across the ring/epoch mutation or the render's fold — or better, the drain should publish an immutable per-line snapshot (a double-buffer plus an ImmutableArray-style epoch array) that the render reads lock-free.
+
+Lock ordering is safe only if the chart gate is never nested inside the tap/staging gate or vice versa. The drain's natural order today is: PumpedSampleSource._gate (inside DrainSlice) → released → ScopeTapHub per-channel _gate (inside FeedChunk) → released → chart state. The FFT window's reader takes only ScopeTapChannel._gate; the UI takes no staging lock except BufferedCount inside LiveBacklog/DrainSlice's hole test. So as long as the new chart gate is entered after FeedChunk returns and released before the next DrainSlice, there is no cycle. The one way to create one is to hoist the chart gate to the top of the iteration "for simplicity" — which is also the freeze in (2). If the round wants a single gate anyway, the pump's documented invariant (StreamPump.cs:38-41: "the pump takes the tap's lock and the staging's lock strictly in sequence, never nested — no lock-order deadlock is possible") is the precedent to write down next to it.
+
+The acceptance baseline in the brief should be re-derived before the bench, and box= must not be it. The brief's "2.5 M/s ceiling, 22 % headroom" is contradicted by this branch's own log on two counts: the pipeline measures 3.89 k samples/ms (pane closed) and 3.12 k samples/ms (pane open) — a ceiling nearer 3.1–3.9 M/s — and dms > box × etk in 100 % of the fft=1 lines, so the box never binds and box=0.8 does not mean "the drain is 80 % busy". What is verifiable and should be the round's pass/fail is tk=: today it reads 6–9 at a 16 ms nominal interval (the UI starving it); after the split it must read ≈ 60. Add one duty field (dms already carries the numerator) or the next bench inherits the same ambiguity. The scope question itself is fine, though: one drain thread needs 51–64 % duty at 2ch/1 M and fits.
+
+No conflict with the standing orders, but one is at risk from the round's own mechanics. The no-drop staging law, the untouched trigger paths, DC-shift ON, FFT 3 decimals, the poison-tail/#157, the Core presets and BuildInfo.Tag are all untouched by anything in this report. The one to watch is «rolling never freezes on window navigation»: the navigation path is UserViewChanged → EnsureRollingRetention → GrowStreamMirrorCapacity (F-14), and whatever gate the round puts around the mirror must not be held across that 4.2 M-element copy — at the top rung it is already an 8–40 ms UI-thread freeze today, single-threaded.
+
