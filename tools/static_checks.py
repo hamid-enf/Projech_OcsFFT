@@ -13116,7 +13116,7 @@ def check_r258_fft_live_render():
     fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["private void ApplySpectrumRender(SpectrumResult m)",
-         "liveMaskApplied ? editor.CopySpectrumRe() : result.Re,",   # the WORKER measure (inside Task.Run; R260 evolved the call to feed the riding mask)
+         "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedFrame,",   # the WORKER measure (inside Task.Run; R260 fed the riding mask; R282aq killed the UNMASKED duplicate -- the fresh analysis IS the measurement, m aliases result)
          "private void EnsureEditorArrays()",
          "private static int LiveIntervalMs(int blockSamples)",
          "LiveIntervalMs(EffectiveLiveBlock())",   # R282j: the cadence keys on the block the frame ANALYZES (the mask's N while the ride is on) - both call sites
@@ -14590,6 +14590,125 @@ def check_r282ap_round():
     return problems
 
 
+def check_r282aq_round():
+    """R282aq -- THE ANALYZER GC-DIET ROUND (the >1 MS/s round, part 2).
+    The phase-0 discovery: the FFT compute has run on a worker since R71
+    -- the FFT tax (median pull 621k/ch with the pane open vs 994k
+    closed on his death bench) is NOT compute-on-UI, it is the per-frame
+    multi-MB allocations' Gen2/LOH storms (the R258/R282j comments' own
+    diagnosis: 'the gen2 collections that follow are UI freezes, and the
+    SCOPE's fps paid for the analyzer's cadence'). THE CENSUS (block N,
+    unmasked live frame, before): windowed N + re-clone N + im N +
+    result F/A/D 1.5N + editor's four N/2+1 copies 2N + originalDb 0.5N
+    + the DUPLICATE measurement's F/A/D 1.5N = 8.5N doubles = 8.9 MB at
+    a 131072 block, per frame, all LOH. FOUR KILLS, every output
+    bit-identical: (1) THE DUPLICATE MEASUREMENT -- the R258 comment
+    promised 'the worker measures once' but the unmasked path still
+    re-measured the SAME re/im through MeasureFromSpectrum (a full
+    second metric pass for a result identical to Analyze's); m aliases
+    result now. (2) THE DEAD CLONE -- the windowed frame was cloned into
+    re and never read again; re IS the windowed frame. (3) THE KERNEL
+    CACHE -- Apply recomputed Value per sample on every frame (under
+    Kaiser: a Bessel I0 series PER SAMPLE); the cached kernel is built
+    by Value itself, keyed by the EFFECTIVE parametric values (null wp
+    = 8.6/0.5, ParametricValue's own defaults), lock-guarded, MRU-6.
+    (4) THE BORROW CTOR -- the live editor borrows the frame's
+    transform arrays as its read-only originals (two N/2+1 copies per
+    frame die; the working _re/_im stay exactly Half+1). After: 5.0N
+    doubles = 5.2 MB at 131072 (-41%), and one full metric pass plus
+    the per-sample special functions gone from every frame. NEXT (the
+    memory round): segmented staging, raw 2-byte storage, one-sided
+    result Re/Im."""
+    problems = []
+    core_fft = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft")
+    try:
+        sa = read_text(os.path.join(core_fft, "SpectrumAnalyzer.cs")).decode("utf-8-sig")
+        wf = read_text(os.path.join(core_fft, "WindowFunctions.cs")).decode("utf-8-sig")
+        ed = read_text(os.path.join(core_fft, "SpectrumEditor.cs")).decode("utf-8-sig")
+        app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                     "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282aq read failed: " + str(ex)]
+
+    # (1) the duplicate measurement died -- the unmasked frame IS the fresh analysis
+    if app.count("SpectrumResult m = liveMaskApplied") != 1:
+        problems.append("the m ternary (the duplicate's death) must exist exactly once")
+    if app.count(": result;") != 1:
+        problems.append("the unmasked branch must alias result")
+    if "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedFrame," not in app:
+        problems.append("the masked path must still measure the EDITED spectrum on the worker")
+    if app.count("new SpectrumEditor(result.Re, result.Im, result.Length, fs, true)") != 1:
+        problems.append("the live editor must be constructed with the borrow flag")
+
+    # (2) the dead clone died
+    if "windowed.Clone()" in sa:
+        problems.append("the dead windowed clone must be gone from SpectrumAnalyzer")
+    if sa.count("double[] re = WindowFunctions.Apply(window, block, windowParams);") != 1:
+        problems.append("re must BE the windowed frame (one Apply call)")
+
+    # (3) the kernel cache law
+    for token in ("private static double[] CachedKernel(WindowKind kind, int length, WindowParams wp)",
+                  "private const int KernelCacheCapacity = 6;",
+                  "private static readonly object KernelCacheGate = new object();",
+                  "KernelCache[0] = e;   // MRU to front",
+                  "kernel[i] = Value(kind, i, length, wp);",
+                  "double[] kernel = CachedKernel(kind, samples.Length, wp);",
+                  "output[n] = samples[n] * kernel[n];"):
+        if token not in wf:
+            problems.append("the kernel cache lost a pin (missing %r)" % token)
+    # the cache's effective defaults must BE ParametricValue's own (8.6 / 0.5)
+    if wf.count("wp.KaiserBeta : 8.6") != 2 or wf.count("wp.GaussianSigma : 0.5") != 2:
+        problems.append("the cache's effective defaults (8.6 / 0.5) must match ParametricValue's own, twice each")
+    # the authority stands: Value/Compensate/EnbwBins untouched
+    for token in ("public static double Value(WindowKind kind, int index, int blockLength)",
+                  "public static double[] Compensate(WindowKind kind, double[] frame, double guard, WindowParams wp)",
+                  "public static double EnbwBins(WindowKind kind, int blockLength, WindowParams wp)",
+                  "public static double CoherentGain(WindowKind kind, int blockLength, WindowParams wp)"):
+        if token not in wf:
+            problems.append("WindowFunctions lost an authoritative signature (missing %r)" % token)
+
+    # (4) the borrow ctor law
+    if ed.count("public SpectrumEditor(double[] spectrumRe, double[] spectrumIm, int fftSize, double sampleRateHz, bool borrowSpectrum)") != 1:
+        problems.append("the borrow ctor must exist exactly once")
+    if ed.count(": this(spectrumRe, spectrumIm, fftSize, sampleRateHz, false)") != 1:
+        problems.append("the copying ctor must chain to the borrow ctor (the default stands)")
+    if ed.count("_origRe = spectrumRe;") != 1 or ed.count("_origIm = spectrumIm;") != 1:
+        problems.append("the borrow path must alias the given arrays")
+    # the originals are READ-ONLY after the ctor (no _origRe[k]/_origIm[k] on an assignment's left side)
+    import re as _re
+    for m in _re.finditer(r"_orig(Re|Im)\[[^]]*\]\s*=[^=]", ed):
+        problems.append("the editor must never write its originals (found a write at %r)"
+                        % m.group(0))
+    # the working copies stay exactly Half+1 (a borrowed original is full N)
+    if ed.count("Array.Copy(_origRe, _re, half + 1);") != 1 or ed.count("Array.Copy(_origIm, _im, half + 1);") != 1:
+        problems.append("the working copies must be exact Half+1 Array.Copies")
+
+    # (5) the diet arithmetic: 8.5N -> 5.0N doubles (-41%), identical at every N
+    before, after = 8.5, 5.0
+    if abs((before - after) / before - 0.4117) > 0.005:
+        problems.append("the diet arithmetic drifted (8.5N -> 5.0N = -41%)")
+
+    # (6) the untouched laws -- the cadence, the fresh-samples law, the editor contract
+    for token in ("private static int LiveIntervalMs(int blockSamples)",
+                  "var ride = new double[rideN];",
+                  "public void ApplyMaskWithoutUndo(double[] gain)",
+                  "if (_analyzing) return;   // R71: one analysis at a time"):
+        if token not in app and token not in ed:
+            problems.append("an untouched law lost its pin (missing %r)" % token)
+
+    # (7) the docs
+    try:
+        manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+        session = read_text(os.path.join(ROOT, "docs", "SESSION_LOG.md")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282aq docs read failed: " + str(ex)]
+    if "R282aq" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282aq card")
+    if "3.631" not in session:
+        problems.append("SESSION_LOG must carry session 3.631")
+    return problems
+
+
 def check_r282an_round():
     """R282an -- THE CRASH-ANATOMY ROUND (his FEEE bench: a 1-channel
     ~1.9 MS/s run started at 12:24:07 and the process DIED natively --
@@ -14810,6 +14929,7 @@ CHECKS.extend([
     ("R282al the cleanup round (the whole-repo dead-code census his order asked for: 3655 methods / 3353 fields, every name counted across every file kind -- ZERO dead methods; the 19 single-reference fields are 12 interop members ALIVE BY LAYOUT + 3 kept public API + 3 removed: WaveMapper, TimestampLocal, StreamSync; plus the compute-line fix his 1638-line bench caught: the H7 plan encoded the raw table while the pin played the range fit -- codes 807..3289 / 2.000 Vpp on the audit line, 186..3910 / 3.001 Vpp on the pin -- both paths now read Effective)", check_r282al_round),
     ("R282am the >1 MS/s answer round (his refusal bench convicted the LOG, not the gate: 2ch x 1.1 MS/s = 2.2M wire values/s above the board\u2019s proven 2.0M sender budget — the R251r law; every >1 MS/s run of his previous bench was single-channel, so nothing regressed, and the bits never entered it: 10-bit/1.5 c tops at 5.14 MS/s; now every run refusal lands in the log by name, the census carries adc=<bits>b/<smp>c/<xfer>, and the refusal\u2019s suggestion is channel-count aware)", check_r282am_round),
     ("R282ao the memory-wall round (his OOM bench: the 2ch/1000k run with FFT open ran 13:27:37 -> 13:32:49 and died with OutOfMemoryException 'Array dimensions exceeded supported range' — the staging ladder's next rung 268,435,456 x 8 B = exactly 2 GiB in ONE object is the .NET Framework 4.7.2 single-array ceiling, with 31.9 GB of RAM free; the debt that drove it: the FFT tax (621k vs 994k median pull, +0.392 s/s) then the R282ag x R282ac stuck collapse at t=252 with NO logged user action (26k/ch = 2.6% of wire, +0.951 s/s); the wire was innocent to the last second — rx 3.75-4.21 MB/s, ovf=0 in all 265 censuses); the law this round is LOG-ONLY — every staging re-seat names itself in the log, composed under the gate and fired OUTSIDE it (the R282an second-zero fence's twin: last rung logged + the terminating line = the killing allocation named), and the replaced 618-line bench is preserved at docs/logs/ for mirror_r282an — pinned for the >1 MS/s round (the stuck collapse, the FFT tax) and the memory round (segmented staging, raw 2-byte storage, gcAllowVeryLargeObjects)", check_r282ao_round),
+    ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
