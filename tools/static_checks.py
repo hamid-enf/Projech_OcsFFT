@@ -14709,6 +14709,104 @@ def check_r282aq_round():
     return problems
 
 
+def check_r282ar_round():
+    """R282ar -- THE VERDICT ROUND (his R282ap + R282aq bench: 317 lines,
+    15:56:30 -> 16:02:51, build R282, the death config 2ch/1.00M with the
+    FFT pane open mid-run, clean exit). THREE VERDICTS, with numbers:
+    (1) R282ao PASS -- the growth fence's first live fire: 14 named
+    growths (the two tiny warm-ups 8->16/32, then six rungs x 2 channels
+    1Mi->2Mi->4Mi->8Mi->16Mi->33Mi->67Mi, every one with the undrained
+    count and ceiling-dropped 0). (2) R282ap PASS -- the catastrophic
+    mode is GONE: zero stuck episodes, zero stuck censuses, lock/yld/
+    boxs all 0 (the death bench: stuck at t=252 for 55 straight
+    censuses, +0.951 s/s). (3) R282aq PASS on GC -- the Gen2/LOH storm
+    is dead: gen2 median 0.0/s (max 2) with the pane open, fps 22-35,
+    the chart's draw median 13.2 ms. THE HONEST FINDING (the round's
+    own reason to exist): the FFT tax PERSISTS and it was NEVER GC --
+    pull medians 969k / 555k / 957k per channel (pre-FFT / pane / after
+    close), the debt slope +0.428 M/s/ch with the pane (the death
+    bench's pure tax was +0.392; the stuck accelerator that took it to
+    +0.951 is dead), and the debt NEVER repays after the close (buf
+    57.56M -> 57.52M = flat). THE WALL'S ARITHMETIC: the drain is
+    throughput-bound ON THE UI THREAD -- the tick self-starves to
+    109/118/104 ms (pre/pane/post) with the drain phase owning
+    85/107/86 ms of it; the pipeline moves ~2.5k samples/ms alone (the
+    R251-o measure, confirmed) and ~half that with the pane's
+    subscription riding it; at 2ch/1M the arrival is 1.95 M/s against a
+    ~2.5 M/s single-thread ceiling (22% headroom alone, and even PRE
+    bleeds +0.044 M/s/ch -- a ~50-minute fuse to the 128 Mi rung with
+    NO pane at all). THE CHARTER THIS ROUND PINS: the DRAIN-OFF-UI
+    round (the architecture's D1 -- the per-sample pipeline leaves the
+    UI thread; the UI renders at its own cadence) is the next standard
+    step, with these numbers as its acceptance baseline. AND the
+    preservation convention executed: the replaced 443-line OOM bench
+    lives at docs/logs/bench-2026-10-06-r282ao-443lines.log and both
+    mirror_r282ao and mirror_r282ap read it there; the LIVE log belongs
+    to mirror_r282ar."""
+    problems = []
+    root_docs = os.path.join(ROOT, "docs")
+
+    # (1) the preservation convention, executed
+    preserved = os.path.join(root_docs, "logs",
+                             "bench-2026-10-06-r282ao-443lines.log")
+    if not os.path.exists(preserved):
+        problems.append("the preserved 443-line OOM bench is missing at docs/logs/")
+    else:
+        with open(preserved, "rb") as fh:
+            if len(fh.read().decode("utf-8-sig", "replace").splitlines()) != 443:
+                problems.append("the preserved bench must carry its 443 lines")
+    for mirror in ("mirror_r282ao.py", "mirror_r282ap.py"):
+        try:
+            body = read_text(os.path.join(ROOT, "tools", "mirrors",
+                                          mirror)).decode("utf-8-sig")
+        except Exception as ex:
+            return problems + ["R282ar mirror read failed: " + str(ex)]
+        if "bench-2026-10-06-r282ao-443lines.log" not in body:
+            problems.append("%s must read the preserved bench" % mirror)
+        if 'os.path.join(ROOT, "ocsfft-2026-10-06.log")' in body:
+            problems.append("%s must not read the LIVE log anymore" % mirror)
+
+    # (2) the verdict mirror exists and owns the LIVE log
+    try:
+        verdict = read_text(os.path.join(ROOT, "tools", "mirrors",
+                                         "mirror_r282ar.py")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282ar verdict mirror read failed: " + str(ex)]
+    if 'LOG = os.path.join(ROOT, "ocsfft-2026-10-06.log")' not in verdict:
+        problems.append("mirror_r282ar must own the LIVE log")
+    for token in ("frames=361", "ceiling-dropped 0", "undrained 33,552,480",
+                  "969k / 555k / 957k", "+0.428 M/s", "2.5k samples/ms",
+                  "a ~50-minute fuse"):
+        if token not in verdict:
+            problems.append("mirror_r282ar lost a verdict number (missing %r)" % token)
+
+    # (3) the wall's arithmetic, pinned as constants (the drain round's
+    # acceptance baseline)
+    arrival = 2 * 975_000          # 2ch x the measured per-channel wire rate
+    ceiling = 2_500_000            # the single-thread drain, samples/s
+    if abs((ceiling - arrival) / ceiling - 0.22) > 0.03:
+        problems.append("the 22% headroom arithmetic drifted")
+    pure_tax = 0.428e6             # the pane-era debt slope, M/s/ch
+    stuck_accelerated = 0.951e6    # the death bench's stuck-era slope
+    if not (stuck_accelerated > 2.0 * pure_tax):
+        problems.append("the stuck accelerator's share arithmetic drifted")
+    fuse = 134_217_728 / 0.044e6   # the no-pane bleed to the 128 Mi rung
+    if not (40 * 60 <= fuse <= 60 * 60):
+        problems.append("the no-pane fuse must read ~50 minutes")
+
+    # (4) the docs
+    try:
+        manual = read_text(os.path.join(root_docs, "MANUAL_TESTS.md")).decode("utf-8-sig")
+        session = read_text(os.path.join(root_docs, "SESSION_LOG.md")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282ar docs read failed: " + str(ex)]
+    if "R282ar" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282ar card")
+    if "3.632" not in session:
+        problems.append("SESSION_LOG must carry session 3.632")
+    return problems
+
+
 def check_r282an_round():
     """R282an -- THE CRASH-ANATOMY ROUND (his FEEE bench: a 1-channel
     ~1.9 MS/s run started at 12:24:07 and the process DIED natively --
@@ -14929,6 +15027,7 @@ CHECKS.extend([
     ("R282al the cleanup round (the whole-repo dead-code census his order asked for: 3655 methods / 3353 fields, every name counted across every file kind -- ZERO dead methods; the 19 single-reference fields are 12 interop members ALIVE BY LAYOUT + 3 kept public API + 3 removed: WaveMapper, TimestampLocal, StreamSync; plus the compute-line fix his 1638-line bench caught: the H7 plan encoded the raw table while the pin played the range fit -- codes 807..3289 / 2.000 Vpp on the audit line, 186..3910 / 3.001 Vpp on the pin -- both paths now read Effective)", check_r282al_round),
     ("R282am the >1 MS/s answer round (his refusal bench convicted the LOG, not the gate: 2ch x 1.1 MS/s = 2.2M wire values/s above the board\u2019s proven 2.0M sender budget — the R251r law; every >1 MS/s run of his previous bench was single-channel, so nothing regressed, and the bits never entered it: 10-bit/1.5 c tops at 5.14 MS/s; now every run refusal lands in the log by name, the census carries adc=<bits>b/<smp>c/<xfer>, and the refusal\u2019s suggestion is channel-count aware)", check_r282am_round),
     ("R282ao the memory-wall round (his OOM bench: the 2ch/1000k run with FFT open ran 13:27:37 -> 13:32:49 and died with OutOfMemoryException 'Array dimensions exceeded supported range' — the staging ladder's next rung 268,435,456 x 8 B = exactly 2 GiB in ONE object is the .NET Framework 4.7.2 single-array ceiling, with 31.9 GB of RAM free; the debt that drove it: the FFT tax (621k vs 994k median pull, +0.392 s/s) then the R282ag x R282ac stuck collapse at t=252 with NO logged user action (26k/ch = 2.6% of wire, +0.951 s/s); the wire was innocent to the last second — rx 3.75-4.21 MB/s, ovf=0 in all 265 censuses); the law this round is LOG-ONLY — every staging re-seat names itself in the log, composed under the gate and fired OUTSIDE it (the R282an second-zero fence's twin: last rung logged + the terminating line = the killing allocation named), and the replaced 618-line bench is preserved at docs/logs/ for mirror_r282an — pinned for the >1 MS/s round (the stuck collapse, the FFT tax) and the memory round (segmented staging, raw 2-byte storage, gcAllowVeryLargeObjects)", check_r282ao_round),
+    ("R282ar the verdict round (his R282ap+R282aq bench: 317 lines, build R282, the death config 2ch/1.00M with the pane open mid-run, clean exit — three verdicts with numbers: R282ao PASS (the growth fence's first live fire, 14 named growths, six rungs x 2ch, ceiling-dropped 0), R282ap PASS (zero stuck episodes, zero stuck censuses, lock/yld/boxs 0 — the 55-census catastrophic mode is gone), R282aq PASS on GC (gen2 median 0.0/s, max 2 — the LOH storm is dead); THE HONEST FINDING: the FFT tax persists and it was never GC — pull medians 969k/555k/957k (pre/pane/post), the debt slope +0.428 M/s/ch with the pane, the debt never repays after the close (buf 57.56M -> 57.52M flat); THE WALL'S ARITHMETIC: the drain is throughput-bound on the UI thread — the tick self-starves to 109/118/104 ms with the drain phase owning 85/107/86 ms, the pipeline moves ~2.5k samples/ms alone and ~half with the pane, 2ch/1M = 1.95 M/s arrival vs a 2.5 M/s single-thread ceiling = 22% headroom, and even PRE bleeds +0.044 M/s/ch = a ~50-minute fuse to the 128 Mi rung with no pane at all; the charter pinned: the DRAIN-OFF-UI round next, these numbers its acceptance baseline; the preservation convention executed (the 443-line OOM bench at docs/logs/, mirror_r282ao/r282ap repointed, the live log belongs to mirror_r282ar)", check_r282ar_round),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),

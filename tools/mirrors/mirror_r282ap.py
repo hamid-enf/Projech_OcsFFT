@@ -33,7 +33,12 @@ SCOPE = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                      "OscilloscopeWindow.xaml.cs")
 PUMP = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Devices",
                     "StreamPump.cs")
-LOG = os.path.join(ROOT, "ocsfft-2026-10-06.log")
+# PRESERVED BENCH (the R282ao convention, executed by R282ar): the 443-line
+# OOM death bench this mirror pins lives on at docs/logs/ (byte-exact from
+# git 7b5d667) — the LIVE root log belongs to the CURRENT round's mirror
+# (mirror_r282ar, his R282ap+R282aq verdict bench).
+LOG = os.path.join(ROOT, "docs", "logs",
+                   "bench-2026-10-06-r282ao-443lines.log")
 STATIC = os.path.join(ROOT, "tools", "static_checks.py")
 MANUAL = os.path.join(ROOT, "docs", "MANUAL_TESTS.md")
 SESSION = os.path.join(ROOT, "docs", "SESSION_LOG.md")
