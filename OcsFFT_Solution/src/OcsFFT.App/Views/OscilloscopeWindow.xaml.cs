@@ -281,6 +281,17 @@ namespace Enf.OcsFFT.App.Views
         private int _enabledCount;
         private double _activeSampleRate;
 
+        /// <summary>R282am (his «چرا در ADC 8 بیت اجرا نمیشه» bench): the
+        /// RUN's own acquisition law — bits, sampling window, transfer —
+        /// frozen at Run start (the combos can twist mid-run; the census
+        /// must name what is RUNNING, not what is selected). One token,
+        /// one field, appended to every census line — his 2ch x 1.1 MS/s
+        /// bench could not be answered "what resolution was I running"
+        /// from the log, and the answer would have closed the case in one
+        /// line (the refusal is the CHANNEL COUNT x RATE wire budget,
+        /// never the bits).</summary>
+        private string _runAcqCensusToken = "";
+
         // Triggered acquisition state (arm-time snapshot). The
         // generation counter invalidates dispatcher callbacks that a
         // STOPPED trigger task may still have queued (BeginInvoke is
@@ -2472,6 +2483,12 @@ namespace Enf.OcsFFT.App.Views
             if (!TryBuildSources(out error, false))
             {
                 ConfigHint.Text = error;
+                // R282am (his >1 MS/s bench): a refusal the log never
+                // carried is a question the next bench cannot answer —
+                // his 2ch x 1.1 MS/s attempt left NOTHING in the log
+                // (the gate paths return long before the exception
+                // handler that logs). Every refusal now lands by name.
+                Log.Warn("Run refused (rolling): " + error);
                 return;
             }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
@@ -2810,6 +2827,7 @@ namespace Enf.OcsFFT.App.Views
             if (!TryBuildSources(out error, true))
             {
                 ConfigHint.Text = error;
+                Log.Warn("Run refused (triggered): " + error);   // R282am: the refusal audit line
                 return;
             }
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
@@ -3803,6 +3821,7 @@ namespace Enf.OcsFFT.App.Views
             int offset;
             if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = 0;
             _activeSampleRate = entry.SampleRateHz;
+            _runAcqCensusToken = "";   // R282am: a replay carries no live acquisition law
             var result = new TriggeredCaptureResult
             {
                 Windows = windows,
@@ -4348,6 +4367,7 @@ namespace Enf.OcsFFT.App.Views
         private bool TryBuildSources(out string error, bool forTriggered)
         {
             error = null;
+            _runAcqCensusToken = "";   // R282am: no run, no law (set below once the gates pass)
             StopRunDevice();   // R115: a rebuild closes the previous run's device
             // R255-b: the previous teardown runs on a background task now —
             // the board carries ONE session, so the next open waits for it
@@ -4507,11 +4527,22 @@ namespace Enf.OcsFFT.App.Views
                         + FormatRate(Enf.OcsFFT.Transport.EnfStreamLimits.MaxTotalStreamSamplesPerSecond)
                         + "S/s; its finals dropped 2.9M then 6.9M samples at the source at 3 x 1 MS/s). "
                         + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                            ? "Drop to 2 channels or a lower rate rung, or lift it with the transfer family: "
+                            ? (enfChannels.Count == 2
+                                  ? "Drop to 1 channel or a lower rate rung, or lift it with the transfer family: "
+                                  : "Drop to fewer channels or a lower rate rung, or lift it with the transfer family: ")
                               + "XFER MINMAX \u00f74 packs 4 samples per window and keeps every peak at a quarter of the wire."
                             : "Raise K on the acquisition row — the wire shrinks 1/K.");
                     return false;
                 }
+                // R282am: freeze the run's acquisition law for the census
+                // (bits / sampling window / transfer — the three knobs his
+                // >1 MS/s bench twisted with no trace in the log).
+                _runAcqCensusToken = " adc="
+                    + AdcResolutionBits().ToString(CultureInfo.InvariantCulture) + "b/"
+                    + (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"
+                    + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
+                    + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                        ? "" : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture));
                 // R248 (phase 3) / R251: the REAL board on the same official
                 // device border the simulation rides — EnfDevice over the
                 // two planes (serial commands out, UDP everything back),
@@ -7941,6 +7972,7 @@ namespace Enf.OcsFFT.App.Views
                         + (_triggerMode
                             ? " mode=trg" + (_singleShot ? "/single" : "")
                             : " mode=roll")
+                        + _runAcqCensusToken
                         + (ScopeChart.Visibility != Visibility.Visible ? " chart=off" : "")
                         + " fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
                         + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
