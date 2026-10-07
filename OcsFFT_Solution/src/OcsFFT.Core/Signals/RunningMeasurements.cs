@@ -137,6 +137,19 @@ namespace Enf.OcsFFT.Core.Signals
     {
         private const int CrossingRing = 64;
 
+        // R282at (the drain-off-UI round, part A — the agents' verdict,
+        // agent 1 F-07): this class's thread-safety was "by construction"
+        // (the s/div comment pinned it: the drain and the knob both ride
+        // the UI thread) — the exact assumption the drain-off-UI move
+        // kills, and a THIRD thread already exists today (the triggered
+        // capture task calls AddWindow while the UI census reads). One
+        // leaf gate covers every public mutator and every walking
+        // getter; the holds are a slice's Add (tens of us) against
+        // readers at 1-15 Hz. The _recOpenBuf null-then-realloc window
+        // (SetRecordWindow) vs RecordAdd's null-check/Length pair — the
+        // NRE mechanism — closes with it. Bit-identical single-threaded.
+        private readonly object _gate = new object();
+
         private long _count;
         private double _min;
         private double _max;
@@ -255,21 +268,21 @@ namespace Enf.OcsFFT.Core.Signals
         /// describe).</summary>
         public long Count
         {
-            get { return _recWindow > 0 ? RecordCount() : _count; }
+            get { lock (_gate) { return _recWindow > 0 ? RecordCount() : _count; } }
         }
 
         /// <summary>Minimum sample so far (0 before the first sample; with
         /// the record window: the minimum over the covered window).</summary>
         public double Min
         {
-            get { return _recWindow > 0 ? RecordMin() : (_count == 0 ? 0.0 : _min); }
+            get { lock (_gate) { return _recWindow > 0 ? RecordMin() : (_count == 0 ? 0.0 : _min); } }
         }
 
         /// <summary>Maximum sample so far (0 before the first sample; with
         /// the record window: the maximum over the covered window).</summary>
         public double Max
         {
-            get { return _recWindow > 0 ? RecordMax() : (_count == 0 ? 0.0 : _max); }
+            get { lock (_gate) { return _recWindow > 0 ? RecordMax() : (_count == 0 ? 0.0 : _max); } }
         }
 
         /// <summary>Peak-to-peak amplitude (0 before the first sample; with
@@ -278,7 +291,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// exactly like the chart forgot it).</summary>
         public double Vpp
         {
-            get { return _recWindow > 0 ? RecordMax() - RecordMin() : (_count == 0 ? 0.0 : _max - _min); }
+            get { lock (_gate) { return _recWindow > 0 ? RecordMax() - RecordMin() : (_count == 0 ? 0.0 : _max - _min); } }
         }
 
         /// <summary>Arithmetic mean of all samples (0 before the first
@@ -288,12 +301,15 @@ namespace Enf.OcsFFT.Core.Signals
         {
             get
             {
-                if (_recWindow > 0)
+                lock (_gate)
                 {
-                    long n = RecordCount();
-                    return n == 0 ? 0.0 : RecordSum() / n;
+                    if (_recWindow > 0)
+                    {
+                        long n = RecordCount();
+                        return n == 0 ? 0.0 : RecordSum() / n;
+                    }
+                    return _count == 0 ? 0.0 : _sum / _count;
                 }
-                return _count == 0 ? 0.0 : _sum / _count;
             }
         }
 
@@ -304,12 +320,15 @@ namespace Enf.OcsFFT.Core.Signals
         {
             get
             {
-                if (_recWindow > 0)
+                lock (_gate)
                 {
-                    long n = RecordCount();
-                    return n == 0 ? 0.0 : Math.Sqrt(RecordSumSq() / n);
+                    if (_recWindow > 0)
+                    {
+                        long n = RecordCount();
+                        return n == 0 ? 0.0 : Math.Sqrt(RecordSumSq() / n);
+                    }
+                    return _count == 0 ? 0.0 : Math.Sqrt(_sumSquares / _count);
                 }
-                return _count == 0 ? 0.0 : Math.Sqrt(_sumSquares / _count);
             }
         }
 
@@ -333,6 +352,8 @@ namespace Enf.OcsFFT.Core.Signals
         {
             get
             {
+                lock (_gate)
+                {
                 if (_recWindow > 0)
                 {
                     if (RecordCount() == 0) return 0.0;   // R275: the record law covers this getter too
@@ -383,6 +404,7 @@ namespace Enf.OcsFFT.Core.Signals
                 return found % 2 == 1
                     ? duties[found / 2]
                     : 0.5 * (duties[found / 2 - 1] + duties[found / 2]);
+                }
             }
         }
 
@@ -391,6 +413,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// StartTriggered's fresh-slate reset relies on this).</summary>
         public void Reset()
         {
+            lock (_gate)
+            {
             _count = 0;
             _min = 0;
             _max = 0;
@@ -417,6 +441,7 @@ namespace Enf.OcsFFT.Core.Signals
             _segEnd = null;
             _segRingCap = 0;
             ClearWindowedRecord();
+            }
         }
 
         /// <summary>
@@ -430,6 +455,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// </summary>
         public void ResetRecord()
         {
+            lock (_gate)
+            {
             _count = 0;
             _min = 0;
             _max = 0;
@@ -441,6 +468,7 @@ namespace Enf.OcsFFT.Core.Signals
             // law, set at StartRolling. The edge rings, the Schmitt state
             // and the reference are untouched (R256, unchanged).
             ClearWindowedRecord();
+            }
         }
 
         /// <summary>R275 (the rolling record window): make the record
@@ -461,6 +489,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// touches the RECORD only.</summary>
         public void SetRecordWindow(long windowSamples)
         {
+            lock (_gate)
+            {
             if (windowSamples < 0) throw new ArgumentOutOfRangeException("windowSamples");
             long w = windowSamples > RecWindowCap ? RecWindowCap : windowSamples;
             if (w == _recWindow && (w == 0 || RecordShapeAllocated(w))) return;   // same law, no restart
@@ -489,6 +519,7 @@ namespace Enf.OcsFFT.Core.Signals
             else if (_recWindow > 0)
             {
                 _recOpenBuf = new double[(int)_recWindow];   // the exact sliding window (int-cast: an array index is int)
+            }
             }
         }
 
@@ -617,9 +648,12 @@ namespace Enf.OcsFFT.Core.Signals
         public void Add(double[] samples)
         {
             if (samples == null) throw new ArgumentNullException("samples");
-            for (int i = 0; i < samples.Length; i++)
+            lock (_gate)
             {
-                AddSample(samples[i]);
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    AddSample(samples[i]);
+                }
             }
         }
 
@@ -634,11 +668,14 @@ namespace Enf.OcsFFT.Core.Signals
         public void AddWindow(double[] samples, long absoluteStartIndex)
         {
             if (samples == null) throw new ArgumentNullException("samples");
-            _windowSerial++;
-            if (absoluteStartIndex > _absIndex) _absIndex = absoluteStartIndex;
-            for (int i = 0; i < samples.Length; i++)
+            lock (_gate)
             {
-                AddSample(samples[i]);
+                _windowSerial++;
+                if (absoluteStartIndex > _absIndex) _absIndex = absoluteStartIndex;
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    AddSample(samples[i]);
+                }
             }
         }
 
@@ -659,6 +696,8 @@ namespace Enf.OcsFFT.Core.Signals
         public double FrequencyHz(double sampleRateHz)
         {
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            lock (_gate)
+            {
             double median = MedianUpInterval();
             if (median <= 0) return 0.0;
             // R275 (the stale-edge guard — his DC verdict: «DC رو که بهش
@@ -674,6 +713,7 @@ namespace Enf.OcsFFT.Core.Signals
             // asymmetry.
             if ((double)_samplesSinceUp > 3.0 * median) return 0.0;
             return sampleRateHz / median;
+            }
         }
 
         /// <summary>R275: the median up-crossing interval in SAMPLES — the

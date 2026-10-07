@@ -19,6 +19,15 @@ namespace Enf.OcsFFT.Charting
     public sealed class FpsMeter
     {
         private readonly Stopwatch _clock = Stopwatch.StartNew();
+
+        // R282at (part A — agent 1 F-15): one leaf gate. The drain's
+        // AddPoints races the composition hook's Frame (the window close
+        // zeroes _pointsInWindow under the writer's feet) and the census
+        // reads 1-2 Hz — every hold is nanoseconds. The published
+        // properties read under the same gate (a torn double on a 32-bit
+        // CLR would print a garbage fps in the census).
+        private readonly object _gate = new object();
+
         private long _windowStartTicks;
         private int _framesInWindow;
         private long _pointsInWindow;
@@ -41,8 +50,18 @@ namespace Enf.OcsFFT.Charting
         private readonly double[] _gapSort = new double[GapRingSize];
         private int _gapCount;
 
+        // R282at: the published window's backed properties (locked gets)
+        private double _fps;
+        private double _maxGapMsPub;
+        private double _gapP50Ms;
+        private double _gapP95Ms;
+        private double _gapP99Ms;
+        private int _bigGapCount;
+        private double _pointsPerSecond;
+        private long _totalPoints;
+
         /// <summary>Frames rendered in the last completed window.</summary>
-        public double Fps { get; private set; }
+        public double Fps { get { lock (_gate) { return _fps; } } }
 
         /// <summary>R251g (the audit instrument): the WORST inter-frame
         /// gap in the last completed window, in ms. The per-second FPS
@@ -51,33 +70,33 @@ namespace Enf.OcsFFT.Charting
         /// this number, not the average. fmax near the frame period =
         /// healthy; fmax in the hundreds = the dip's depth, per second,
         /// in the census log.</summary>
-        public double MaxGapMs { get; private set; }
+        public double MaxGapMs { get { lock (_gate) { return _maxGapMsPub; } } }
 
         /// <summary>R253-c: the median inter-frame gap in the last
         /// completed window, ms — the distribution's center of mass.</summary>
-        public double GapP50Ms { get; private set; }
+        public double GapP50Ms { get { lock (_gate) { return _gapP50Ms; } } }
 
         /// <summary>R253-c: the 95th-percentile gap, ms — the tail's
         /// leading edge; near P50 = a steady cadence, far above it =
         /// recurring disruption.</summary>
-        public double GapP95Ms { get; private set; }
+        public double GapP95Ms { get { lock (_gate) { return _gapP95Ms; } } }
 
         /// <summary>R253-c: the 99th-percentile gap, ms — the worst
         /// sustained behavior minus the single worst outlier.</summary>
-        public double GapP99Ms { get; private set; }
+        public double GapP99Ms { get { lock (_gate) { return _gapP99Ms; } } }
 
         /// <summary>R253-c: how many gaps in the last window exceeded
         /// 50 ms (three missed frames at 60 fps) — the mega-gap COUNT.
         /// A bimodal second (steady + rare stalls) reads as a small gN
         /// with a huge g99; a jittery second reads as a large gN with a
         /// moderate g99. That separation is the round's whole point.</summary>
-        public int BigGapCount { get; private set; }
+        public int BigGapCount { get { lock (_gate) { return _bigGapCount; } } }
 
         /// <summary>Data points appended per second (last completed window).</summary>
-        public double PointsPerSecond { get; private set; }
+        public double PointsPerSecond { get { lock (_gate) { return _pointsPerSecond; } } }
 
         /// <summary>Total points counted since construction/reset.</summary>
-        public long TotalPoints { get; private set; }
+        public long TotalPoints { get { lock (_gate) { return _totalPoints; } } }
 
         public FpsMeter()
         {
@@ -86,25 +105,30 @@ namespace Enf.OcsFFT.Charting
 
         public void Reset()
         {
-            _windowStartTicks = _clock.ElapsedTicks;
-            _framesInWindow = 0;
-            _pointsInWindow = 0;
-            _lastFrameTicks = 0;
-            _maxGapMs = 0;
-            _gapCount = 0;
-            Fps = 0;
-            MaxGapMs = 0;
-            GapP50Ms = 0;
-            GapP95Ms = 0;
-            GapP99Ms = 0;
-            BigGapCount = 0;
-            PointsPerSecond = 0;
-            TotalPoints = 0;
+            lock (_gate)
+            {
+                _windowStartTicks = _clock.ElapsedTicks;
+                _framesInWindow = 0;
+                _pointsInWindow = 0;
+                _lastFrameTicks = 0;
+                _maxGapMs = 0;
+                _gapCount = 0;
+                _fps = 0;
+                _maxGapMsPub = 0;
+                _gapP50Ms = 0;
+                _gapP95Ms = 0;
+                _gapP99Ms = 0;
+                _bigGapCount = 0;
+                _pointsPerSecond = 0;
+                _totalPoints = 0;
+            }
         }
 
         /// <summary>Call once per rendered frame.</summary>
         public void Frame()
         {
+            lock (_gate)
+            {
             long now = _clock.ElapsedTicks;
             if (_lastFrameTicks != 0)
             {
@@ -116,6 +140,7 @@ namespace Enf.OcsFFT.Charting
             _lastFrameTicks = now;
             _framesInWindow++;
             CloseWindowIfDue();
+            }
         }
 
         /// <summary>R253-c: the sorted-gap index for percentile p — the
@@ -132,8 +157,11 @@ namespace Enf.OcsFFT.Charting
         /// <summary>Call whenever data points are appended to any series.</summary>
         public void AddPoints(long count)
         {
-            _pointsInWindow += count;
-            TotalPoints += count;
+            lock (_gate)
+            {
+                _pointsInWindow += count;
+                _totalPoints += count;
+            }
         }
 
         private void CloseWindowIfDue()
@@ -142,9 +170,9 @@ namespace Enf.OcsFFT.Charting
             if (elapsed < Stopwatch.Frequency) return; // 1 s measurement window
 
             double seconds = (double)elapsed / Stopwatch.Frequency;
-            Fps = _framesInWindow / seconds;
-            PointsPerSecond = _pointsInWindow / seconds;
-            MaxGapMs = _maxGapMs;
+            _fps = _framesInWindow / seconds;
+            _pointsPerSecond = _pointsInWindow / seconds;
+            _maxGapMsPub = _maxGapMs;
 
             // R253-c: the distribution — sort a COPY of the ring's live
             // prefix (the ring itself stays unsorted for the next window's
@@ -154,21 +182,21 @@ namespace Enf.OcsFFT.Charting
             {
                 Array.Copy(_gapRing, _gapSort, n);
                 Array.Sort(_gapSort, 0, n);
-                GapP50Ms = _gapSort[n / 2];
-                GapP95Ms = _gapSort[PercentileIndex(n, 0.95)];
-                GapP99Ms = _gapSort[PercentileIndex(n, 0.99)];
-                BigGapCount = 0;
+                _gapP50Ms = _gapSort[n / 2];
+                _gapP95Ms = _gapSort[PercentileIndex(n, 0.95)];
+                _gapP99Ms = _gapSort[PercentileIndex(n, 0.99)];
+                _bigGapCount = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    if (_gapRing[i] > 50.0) BigGapCount++;
+                    if (_gapRing[i] > 50.0) _bigGapCount++;
                 }
             }
             else
             {
-                GapP50Ms = 0;
-                GapP95Ms = 0;
-                GapP99Ms = 0;
-                BigGapCount = 0;
+                _gapP50Ms = 0;
+                _gapP95Ms = 0;
+                _gapP99Ms = 0;
+                _bigGapCount = 0;
             }
 
             _framesInWindow = 0;

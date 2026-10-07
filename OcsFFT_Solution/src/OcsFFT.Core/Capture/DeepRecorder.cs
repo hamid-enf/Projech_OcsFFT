@@ -48,11 +48,19 @@ namespace Enf.OcsFFT.Core.Capture
         private const ulong FnvPrime = 1099511628211UL;
         private readonly byte[] _sampleBytes = new byte[8];
 
+        // R282at (part A — agent 1 F-08 / agent 3 F-07): one leaf gate
+        // over Append/Close/Cancel and the counters. The corruption
+        // window it closes: an Append landing after the header's count
+        // and checksum were computed but before _closed flips — a file
+        // whose header no longer matches its payload, rejected by
+        // CaptureFile.Load on reopen.
+        private readonly object _gate = new object();
+
         /// <summary>Samples appended so far.</summary>
-        public long SamplesWritten { get { return _samplesWritten; } }
+        public long SamplesWritten { get { lock (_gate) { return _samplesWritten; } } }
 
         /// <summary>Payload bytes written so far (8 per sample).</summary>
-        public long BytesWritten { get { return _samplesWritten * 8; } }
+        public long BytesWritten { get { lock (_gate) { return _samplesWritten * 8; } } }
 
         /// <summary>Target file path.</summary>
         public string Path { get { return _path; } }
@@ -85,6 +93,8 @@ namespace Enf.OcsFFT.Core.Capture
         /// </summary>
         public void Append(double[] samples)
         {
+            lock (_gate)
+            {
             if (_closed || _stream == null) throw new ObjectDisposedException("DeepRecorder");
             if (samples == null) throw new ArgumentNullException("samples");
             if (samples.Length == 0) return;
@@ -110,6 +120,7 @@ namespace Enf.OcsFFT.Core.Capture
                 _stream.Write(_sampleBytes, 0, 8);
             }
             _samplesWritten += samples.Length;
+            }
         }
 
         /// <summary>
@@ -119,6 +130,8 @@ namespace Enf.OcsFFT.Core.Capture
         /// </summary>
         public void Close()
         {
+            lock (_gate)
+            {
             if (_closed) return;
             try
             {
@@ -135,6 +148,7 @@ namespace Enf.OcsFFT.Core.Capture
                 _closed = true;
                 _stream.Dispose();
                 _stream = null;
+            }
             }
         }
 

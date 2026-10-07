@@ -146,6 +146,12 @@ namespace Enf.OcsFFT.App.Views
         // caught it blocking for seconds at every Stop.
         private Task _deviceTeardown;
         private readonly List<DeviceStreamSource> _runDeviceTaps = new List<DeviceStreamSource>();
+        // R282at (part A — agents 1 F-10 / 3 F-09): the frozen publishes.
+        // The Lists are the UI's build side (attach/detach); the READERS
+        // (LiveBacklog, the census drops) enumerate immutable arrays
+        // swapped by reference — a worker's foreach can never walk a list
+        // the UI is mutating (List<T>.Enumerator's version check throws).
+        private volatile DeviceStreamSource[] _runDeviceTapsFrozen = new DeviceStreamSource[0];
         // R251m (the stall wall): the rolling run's pump — a dedicated
         // thread draining the device taps into staging rings, so a
         // UI-thread freeze can never bleed the border ring. The R251-l
@@ -157,6 +163,7 @@ namespace Enf.OcsFFT.App.Views
         // is rolling on the pump.
         private StreamPump _runPump;
         private readonly List<PumpedSampleSource> _runPumpStages = new List<PumpedSampleSource>();
+        private volatile PumpedSampleSource[] _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen publish
         // R251p (the fair share): the round-robin drain's per-tick state —
         // the channels registered for the slice law this tick, their
         // remaining per-channel budget, the per-channel "processed
@@ -192,8 +199,11 @@ namespace Enf.OcsFFT.App.Views
         private readonly RunningMeasurements[] _measurements = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
         private readonly TextBlock[,] _cells = new TextBlock[MetricCount, ChannelCatalog.AnalogInputCount];
 
-        private bool _running;
-        private bool _triggerMode;          // current acquisition mode
+        // R282at (part A — agent 1 F-14): the run flags are read on
+        // every drain tick; post-move the worker must OBSERVE Stop —
+        // volatile, like _stopTriggered (the file's own precedent).
+        private volatile bool _running;
+        private volatile bool _triggerMode;          // current acquisition mode (R282at: volatile — the drain reads it)
         private int _pointsPerTick;
         /// <summary>R251c (the zero-alloc drain law): the live tick's
         /// reused per-channel slice buffers (StreamDrain.SlicePointsPerPull
@@ -319,10 +329,14 @@ namespace Enf.OcsFFT.App.Views
         private readonly Dictionary<int, int[]> _historyChannelMap = new Dictionary<int, int[]>();
         private bool _segmented;
         private int _segmentCount = 8;
-        private bool _singleShot;
+        private volatile bool _singleShot;   // R282at: volatile — the drain reads it
         private int _restartTicket;   // R282l: a queued teardown-waiting restart dies on any newer start
         private System.Windows.Threading.DispatcherTimer _singleArmTimer;   // R282m: the single's armed watchdog
-        private bool _singleRollingPending;   // R269: the one-window rolling single
+        private volatile bool _singleRollingPending;   // R269: the one-window rolling single (R282at: volatile)
+        // R282at (agent 3 F-08, the self-join law): the single's auto-stop
+        // SIGNALS here — the UI half performs the Stop. Never Stop() from
+        // inside the drain.
+        private volatile bool _singleAutoStopPending;
         private int _decimFactor = 1;         // R270: the low-rate path's board-to-dial ratio
         private int _captureCount;
         private int _trigChannel;
@@ -4793,6 +4807,7 @@ namespace Enf.OcsFFT.App.Views
                                         boardChannels[k].Id, boardEffGrid,
                                         DeviceStreamSource.DefaultCapacity);
                                     _runDeviceTaps.Add(tap);
+                                    _runDeviceTapsFrozen = _runDeviceTaps.ToArray();   // R282at: publish the immutable copy
                                     _sources[enfChannels[k]] = tap;
                                 }
                                 board = null;   // ownership passed to the run
@@ -4968,6 +4983,7 @@ namespace Enf.OcsFFT.App.Views
                     PumpedSampleSource.DefaultStagingCapacity);
                 _sources[ch] = stage;
                 _runPumpStages.Add(stage);
+            _runPumpStagesFrozen = _runPumpStages.ToArray();   // R282at: publish the immutable copy
                 pump.Add(stage);
                 wrapped++;
             }
@@ -5014,6 +5030,7 @@ namespace Enf.OcsFFT.App.Views
                     + " overflow-dropped.");
             }
             _runPumpStages.Clear();
+            _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen copy retires with the list
             return dropped;
         }
 
@@ -5054,6 +5071,7 @@ namespace Enf.OcsFFT.App.Views
             }
             dropped += stagingDropped;   // R251m: staging losses are the run's losses (the account names one number)
             _runDeviceTaps.Clear();
+            _runDeviceTapsFrozen = new DeviceStreamSource[0];   // R282at: the frozen copy retires with the list
             // R255-b: one device lifecycle in flight — the teardown chains
             // after any previous teardown (a quick Stop/Run never opens a
             // second session while the first is still closing; the board
@@ -6091,6 +6109,15 @@ namespace Enf.OcsFFT.App.Views
                 && _chanPulledTotal[0] >= _displayWindowSamples)
             {
                 _singleRollingPending = false;
+                _singleAutoStopPending = true;   // R282at: the drain half only SIGNALS
+            }
+            // R282at (the self-join law, agent 3 F-08): the single's
+            // auto-stop never calls Stop() from inside the drain body —
+            // the signal crosses, the UI half performs it (this same
+            // tick today; the tick's own half once the drain is a worker).
+            if (_singleAutoStopPending)
+            {
+                _singleAutoStopPending = false;
                 Stop("Single (rolling): one window captured — Run resumes the stream.");
                 return;
             }
@@ -7978,7 +8005,9 @@ namespace Enf.OcsFFT.App.Views
         private long LiveBacklog()
         {
             long backlog = 0;
-            foreach (DeviceStreamSource tap in _runDeviceTaps)
+            // R282at: the frozen copy — never the live list (a worker's
+            // enumeration must not walk a UI mutation)
+            foreach (DeviceStreamSource tap in _runDeviceTapsFrozen)
             {
                 if (tap.BufferedCount > backlog) backlog = tap.BufferedCount;
             }
@@ -7986,7 +8015,7 @@ namespace Enf.OcsFFT.App.Views
             // ring (the tap side stays near zero — the pump never stalls);
             // the census must watch the deepest layer the display owes,
             // whichever ring holds it.
-            foreach (PumpedSampleSource stage in _runPumpStages)
+            foreach (PumpedSampleSource stage in _runPumpStagesFrozen)
             {
                 if (stage.BufferedCount > backlog) backlog = stage.BufferedCount;
             }
@@ -8034,8 +8063,8 @@ namespace Enf.OcsFFT.App.Views
                     // mid-generation GC pauses. Healthy: fmax near the
                     // frame period, all maxima small, gen1 0.
                     long dropNow = 0;
-                    foreach (DeviceStreamSource tap in _runDeviceTaps) dropNow += tap.OverflowDroppedSamples;
-                    foreach (PumpedSampleSource stage in _runPumpStages) dropNow += stage.OverflowDroppedSamples;   // R251m: the staging ring rides the same honesty line
+                    foreach (DeviceStreamSource tap in _runDeviceTapsFrozen) dropNow += tap.OverflowDroppedSamples;   // R282at: the frozen copy
+                    foreach (PumpedSampleSource stage in _runPumpStagesFrozen) dropNow += stage.OverflowDroppedSamples;   // R251m: the staging ring rides the same honesty line (R282at: the frozen copy)
                     if (_censusDropBase < 0) _censusDropBase = dropNow;
                     double dropRate = (dropNow - _censusDropBase) / seconds;
                     _censusDropBase = dropNow;
@@ -8348,6 +8377,19 @@ namespace Enf.OcsFFT.App.Views
                             : "")
                         + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
                         + " etk=" + _tickElapsedMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                        // R282at (the corrected acceptance metric — the
+                        // agents' verdict, verified on the 579-line bench:
+                        // etk= reads 48 in 379/379 census lines — it is
+                        // the CLAMP's own evidence (3x TickIntervalMs),
+                        // never a denominator). duty= is the honest
+                        // number: the second's worst drain phase x the
+                        // tick count / 1000 — the share of a whole thread
+                        // the drain ate this second (>1.0 = it overran
+                        // the second itself; the measured 2ch/1M band:
+                        // 0.49-0.74, max 2.78).
+                        + " duty=" + (_drainMsCount > 0
+                              ? (_drainMsMax * _drainMsCount / 1000.0).ToString("F2", CultureInfo.InvariantCulture)
+                              : "0.00")
                         + " buf=" + FormatRate(LiveBacklog())
                         // R282q (his «چرا اینقدر طول برد تا اسکوپ واکنش نشون
                         // بده»): the backlog AS SECONDS of signal — the one
