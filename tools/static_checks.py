@@ -14359,6 +14359,132 @@ def check_r282am_round():
     return problems
 
 
+def check_r282ao_round():
+    """R282ao -- THE MEMORY-WALL ROUND (his OOM bench: the 2ch/1000k run
+    with FFT open ran 13:27:37 -> 13:32:49 and the process died with
+    OutOfMemoryException 'Array dimensions exceeded supported range' --
+    the arithmetic is exact: the staging ladder reached its 134,217,728
+    rung (128 Mi samples = 1 GiB as double[]), the last census read
+    buf=133.55 M = 99.50% of it, and the NEXT rung -- 268,435,456
+    x 8 B = 2,147,483,648 B = EXACTLY 2 GiB in ONE object -- is the
+    .NET Framework 4.7.2 single-array ceiling (no gcAllowVeryLargeObjects
+    anywhere in the repo), with 31.9 GB of RAM free: the wall is not
+    memory, it is THE ONE ARRAY. The debt that drove it: the FFT tax
+    (median pull 621k/ch under fft=1 vs 994k recovered after the stop,
+    +0.392 s/s for 183 s) and the R282ag x R282ac stuck collapse at
+    t=252 with NO logged user action (pull 26k/ch = 2.6% of wire,
+    +0.951 s/s for 59 s). THE LAW THIS ROUND (log-only, the R282an
+    second-zero fence's twin): every staging re-seat names itself --
+    'Stream pump — staging grew: <old> -> <new> samples/ch (undrained
+    <n>; ceiling-dropped <n>; R282g).' -- composed under the gate,
+    fired OUTSIDE it on the pump thread; a death at a growth step is
+    never again left to inference. AND the bench-preservation
+    convention: the replaced 618-line bench lives on at
+    docs/logs/bench-2026-10-06-r282an-618lines.log (mirror_r282an
+    evolved to read it there) -- a replaced bench is preserved, never
+    lost. Pinned PRESENT for the two dedicated rounds: the >1 MS/s
+    round (the stuck collapse, the FFT tax) and the memory round
+    (segmented staging, raw 2-byte storage, gcAllowVeryLargeObjects)."""
+    problems = []
+    try:
+        pump = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                      "Devices", "StreamPump.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ao read failed: " + str(ex)]
+
+    # (1) the growth fence -- the notice composes under the gate, with the
+    # rung being left (oldCap), the rung being built (newCap), the debt
+    # (undrained) and the ceiling's own tail-loss (0 until the absolute cap)
+    if pump.count('_growthNotice = "Stream pump — staging grew: "') != 1:
+        problems.append("the growth notice must compose exactly once in AppendCore")
+    for token in ('int oldCap = _staging.Length;',
+                  'long ceilingDropped = 0;',
+                  'ceilingDropped = drop;',
+                  'oldCap.ToString("#,0", CultureInfo.InvariantCulture)',
+                  'newCap.ToString("#,0", CultureInfo.InvariantCulture)',
+                  'buffered.ToString("#,0", CultureInfo.InvariantCulture)',
+                  'ceilingDropped.ToString("#,0", CultureInfo.InvariantCulture)',
+                  '"; R282g).";'):
+        if token not in pump:
+            problems.append("the growth notice lost a field (missing %r)" % token)
+    if pump.count("_growthNotice") != 5:
+        problems.append("the pump-thread-only handoff must stay exactly 5 touches "
+                        "(decl + compose + test + read + clear)")
+
+    # (2) the fire sits OUTSIDE the gate -- pinned by the three-line anchor:
+    # AppendCore closes inside the lock, the brace closes, THEN the fire
+    fire_anchor = ("AppendCore(_pumpSlice, got);\n"
+                   "                }\n"
+                   "                // R282ao: the growth notice fires OUTSIDE the gate")
+    if pump.count(fire_anchor) != 1:
+        problems.append("the growth fence must fire outside the gate (the "
+                        "AppendCore -> brace -> fire anchor)")
+    if pump.count("Log.Info(notice);   // R282ao: the growth fence — fired outside the gate") != 1:
+        problems.append("the growth fence's Log.Info fire line is missing")
+
+    # (3) the growth LAW untouched -- the ladder, the absolute ceiling, the
+    # counted tail-drop all stay pinned (the memory round evolves them
+    # deliberately, never silently)
+    for token in ('while (buffered + n > newCap)',
+                  'newCap = (int)Math.Min((long)newCap * 2, int.MaxValue - 1);',
+                  'long drop = buffered + n - newCap;',
+                  "_drained = 0;              // re-seat: the ring's origin moves"):
+        if token not in pump:
+            problems.append("the R282g growth law lost a pinned token (missing %r)" % token)
+
+    # (4) the platform pin -- the wall's identity: net472 without
+    # gcAllowVeryLargeObjects (a single array tops at 2 GiB); the memory
+    # round must flip this DELIBERATELY
+    try:
+        app_csproj = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                            "OcsFFT.App.csproj")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282ao csproj read failed: " + str(ex)]
+    if "<TargetFramework>net472</TargetFramework>" not in app_csproj:
+        problems.append("the App csproj must stay pinned at net472 (the 2 GiB "
+                        "single-array wall's home) until the memory round")
+    for root, _dirs, files in os.walk(SOLUTION):
+        for fname in files:
+            if fname.endswith(".csproj") or fname.endswith(".config"):
+                body = read_text(os.path.join(root, fname)).decode("utf-8-sig", "replace")
+                if "gcAllowVeryLargeObjects" in body:
+                    problems.append("%s carries gcAllowVeryLargeObjects — the memory "
+                                    "round's palliative, not this round's" % fname)
+
+    # (5) the preserved bench -- the replaced 618-line log lives on, and
+    # mirror_r282an reads it there
+    bench = os.path.join(ROOT, "docs", "logs",
+                         "bench-2026-10-06-r282an-618lines.log")
+    if not os.path.exists(bench):
+        problems.append("the preserved 618-line bench is missing at docs/logs/")
+    else:
+        with open(bench, "rb") as fh:
+            lines = fh.read().decode("utf-8-sig", "replace").splitlines()
+        if len(lines) != 618:
+            problems.append("the preserved bench must carry its 618 lines (found %d)"
+                            % len(lines))
+    try:
+        mirror_an = read_text(os.path.join(ROOT, "tools", "mirrors",
+                                           "mirror_r282an.py")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282ao mirror read failed: " + str(ex)]
+    if 'bench-2026-10-06-r282an-618lines.log' not in mirror_an:
+        problems.append("mirror_r282an must read the preserved bench (the "
+                        "replacement convention)")
+
+    # (6) the docs
+    try:
+        manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+        session = read_text(os.path.join(ROOT, "docs", "SESSION_LOG.md")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282ao docs read failed: " + str(ex)]
+    if "R282ao" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282ao card")
+    if "3.629" not in session:
+        problems.append("SESSION_LOG must carry session 3.629")
+    return problems
+
+
 def check_r282an_round():
     """R282an -- THE CRASH-ANATOMY ROUND (his FEEE bench: a 1-channel
     ~1.9 MS/s run started at 12:24:07 and the process DIED natively --
@@ -14565,6 +14691,7 @@ CHECKS.extend([
     ("R282ak the debt-deepened budget + output-range + ARB-audit round (his 714-line bench: clean exit through the WHOLE ladder — the crash is dead — but fft=1 held the drain at pull 229k vs the 250k arrival for 198 s, lag 0.3->18.3 s, his \u00ab5-30 s tashkhis\u00bb; the arithmetic is exact: 7 ticks/s x floor(36000/4096)x4096 = 229,376/s — the box deepened in debt but the budget never did; ONE frozen condition now deepens BOTH, census cap= names the wall; his \u00abamine/maximum daste man\u00bb order gets the Keysight high/low range mode (affine, auto when off) and the pin note names the buffer's ~0.2 V/rail span (the 2.77 V default = 2.82 Vpp by design); the editor's build/normalize/compute/send/verdict/stop + the FFT live session land in the log)", check_r282ak_round),
     ("R282al the cleanup round (the whole-repo dead-code census his order asked for: 3655 methods / 3353 fields, every name counted across every file kind -- ZERO dead methods; the 19 single-reference fields are 12 interop members ALIVE BY LAYOUT + 3 kept public API + 3 removed: WaveMapper, TimestampLocal, StreamSync; plus the compute-line fix his 1638-line bench caught: the H7 plan encoded the raw table while the pin played the range fit -- codes 807..3289 / 2.000 Vpp on the audit line, 186..3910 / 3.001 Vpp on the pin -- both paths now read Effective)", check_r282al_round),
     ("R282am the >1 MS/s answer round (his refusal bench convicted the LOG, not the gate: 2ch x 1.1 MS/s = 2.2M wire values/s above the board\u2019s proven 2.0M sender budget — the R251r law; every >1 MS/s run of his previous bench was single-channel, so nothing regressed, and the bits never entered it: 10-bit/1.5 c tops at 5.14 MS/s; now every run refusal lands in the log by name, the census carries adc=<bits>b/<smp>c/<xfer>, and the refusal\u2019s suggestion is channel-count aware)", check_r282am_round),
+    ("R282ao the memory-wall round (his OOM bench: the 2ch/1000k run with FFT open ran 13:27:37 -> 13:32:49 and died with OutOfMemoryException 'Array dimensions exceeded supported range' — the staging ladder's next rung 268,435,456 x 8 B = exactly 2 GiB in ONE object is the .NET Framework 4.7.2 single-array ceiling, with 31.9 GB of RAM free; the debt that drove it: the FFT tax (621k vs 994k median pull, +0.392 s/s) then the R282ag x R282ac stuck collapse at t=252 with NO logged user action (26k/ch = 2.6% of wire, +0.951 s/s); the wire was innocent to the last second — rx 3.75-4.21 MB/s, ovf=0 in all 265 censuses); the law this round is LOG-ONLY — every staging re-seat names itself in the log, composed under the gate and fired OUTSIDE it (the R282an second-zero fence's twin: last rung logged + the terminating line = the killing allocation named), and the replaced 618-line bench is preserved at docs/logs/ for mirror_r282an — pinned for the >1 MS/s round (the stuck collapse, the FFT tax) and the memory round (segmented staging, raw 2-byte storage, gcAllowVeryLargeObjects)", check_r282ao_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),

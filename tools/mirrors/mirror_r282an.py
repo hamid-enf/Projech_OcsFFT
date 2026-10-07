@@ -4,6 +4,11 @@
 # ENF OcsFFT — tools/mirrors/mirror_r282an.py
 # ----------------------------------------------------------------------------
 # R282an — THE CRASH-ANATOMY MIRROR (his FEEE bench, 618 lines, 12:18-12:34).
+# R282ao EVOLUTION: the user replaced the live log with the 443-line OOM
+# bench — the 618-line bench this mirror pins is PRESERVED at
+# docs/logs/bench-2026-10-06-r282an-618lines.log (byte-exact from git) and
+# every bench read below goes there. The convention: a replaced bench is
+# preserved, never lost; the LIVE log belongs to the current round's mirror.
 # The round is AUDIT + one log-only law (the run-start crash fence); this
 # mirror pins, with arithmetic, everything his new bench established:
 #
@@ -32,6 +37,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SCOPE = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views",
                      "OscilloscopeWindow.xaml.cs")
 TRANSPORT_DIR = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Transport")
+BENCH = os.path.join(ROOT, "docs", "logs",
+                     "bench-2026-10-06-r282an-618lines.log")
 MANUAL = os.path.join(ROOT, "docs", "MANUAL_TESTS.md")
 SESSION = os.path.join(ROOT, "docs", "SESSION_LOG.md")
 STREAM_PUMP = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
@@ -103,7 +110,7 @@ def m2_crash_anatomy():
     problems = []
     # (a) the silent-death signature: pump engaged, then a NEW process start
     # with NOTHING between — no census, no pump stop, no finals, no exit.
-    log_path = os.path.join(ROOT, "ocsfft-2026-10-06.log")
+    log_path = BENCH
     if not os.path.exists(log_path):
         return ["the bench log is not in the repo (M2 needs its lines)"]
     log = read(log_path)
@@ -164,7 +171,7 @@ def m2_crash_anatomy():
 # ----------------------------------------------------------------------------
 def m3_orphan_03():
     problems = []
-    log = read(os.path.join(ROOT, "ocsfft-2026-10-06.log"))
+    log = read(BENCH)
     # the refusal pair: the board's own answer, then the audit line
     if "START refused: status 0x03 (bad parameter)" not in log:
         problems.append("the 0x03 refusal is missing from the bench")
@@ -194,7 +201,7 @@ def m3_orphan_03():
 # ----------------------------------------------------------------------------
 def m4_envelope():
     problems = []
-    log = read(os.path.join(ROOT, "ocsfft-2026-10-06.log"))
+    log = read(BENCH)
     # (a) THE WIRE (hardware): 1ch clean to 1.805M — the survivors' finals
     # carry 0 gaps; the 2ch edge is ~1000k/ch (992k and 980k clean, 1000k
     # at 0.8% loss); the sender budget law stays 2.0M values/s
@@ -243,7 +250,7 @@ def m4_envelope():
 # ----------------------------------------------------------------------------
 def m5_fft_tax():
     problems = []
-    log = read(os.path.join(ROOT, "ocsfft-2026-10-06.log"))
+    log = read(BENCH)
     # the FFT session itself
     if "FFT live start CH1 block=4096 intervalMs=250 src=rolling@1.00 MS/s" not in log:
         problems.append("the FFT live session line is missing")
@@ -305,8 +312,7 @@ def m6_collision():
     # (c) the no-drop law held through the collapse: buf grew to the lag
     # (63.63 M = 63.6 s x 1.0 M/ch... the census prints both) and the
     # overflow counter stayed 0 — his R282g order, obeyed to the letter
-    if not re.search(r"buf=63\.63 M lag=63\.6s", read(os.path.join(ROOT,
-               "ocsfft-2026-10-06.log"))):
+    if not re.search(r"buf=63\.63 M lag=63\.6s", read(BENCH)):
         problems.append("the buf=63.63 M / lag=63.6s pair (the no-drop debt) "
                         "is missing from the bench")
     pump_src = read(STREAM_PUMP)
