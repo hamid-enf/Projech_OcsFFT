@@ -316,9 +316,10 @@ def check_m6():
         n = len(static_checks.CHECKS)
     except Exception as ex:
         return check("M6", False, "import failed: %r" % (ex,))
-    if n != 197:
-        return check("M6", False, "the registry must carry 197 checks, got %d" % n)
-    check("M6", True, "five deliberate evolutions present (r232/r235/r270/r274/r282aq), the registry carries 197 checks")
+    if n < 197:   # R282at: the registry is append-only — #198 (the seams
+        # round) landed on top; this round's own floor is 197
+        return check("M6", False, "the registry must carry at least 197 checks, got %d" % n)
+    check("M6", True, "five deliberate evolutions present (r232/r235/r270/r274/r282aq), the registry carries %d checks (>= this round's 197)" % n)
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -331,7 +332,10 @@ def check_m7():
         return check("M7", False, "session 3.633 is missing")
     if "3.634" not in session:
         return check("M7", False, "session 3.634 is missing (the bench verdict)")
-    reports = open(os.path.join(ROOT, "Agent_reports"), "rb").read().decode("utf-8-sig", "replace")
+    reports = open(os.path.join(ROOT, "docs", "logs",
+                            "agent-reports-r282as-431lines.txt"), "rb").read().decode("utf-8-sig", "replace")   # R282at: the preserved
+    # reports (his 0cc401d parallel debuggers; the live Agent_reports is
+    # the R282at three-agent set now — the preservation convention)
     for tok in ("F-01", "F-03", "F-10", "F-14"):
         if tok not in reports:
             return check("M7", False, "Agent_reports must carry " + tok)

@@ -14786,14 +14786,18 @@ def check_r282ar_round():
         if 'os.path.join(ROOT, "ocsfft-2026-10-06.log")' in body:
             problems.append("%s must not read the LIVE log anymore" % mirror)
 
-    # (2) the verdict mirror exists and owns the LIVE log
+    # (2) the verdict mirror exists and owns its bench -- R282at evolved
+    # this pin the way this very check taught: the live log moved on (the
+    # 579-line R282at bench is THAT round's evidence, read by
+    # mirror_r282at), so mirror_r282ar owns the PRESERVED 317-line bench
+    # (docs/logs/bench-2026-10-06-r282ar-317lines.log)
     try:
         verdict = read_text(os.path.join(ROOT, "tools", "mirrors",
                                          "mirror_r282ar.py")).decode("utf-8-sig")
     except Exception as ex:
         return problems + ["R282ar verdict mirror read failed: " + str(ex)]
-    if 'LOG = os.path.join(ROOT, "ocsfft-2026-10-06.log")' not in verdict:
-        problems.append("mirror_r282ar must own the LIVE log")
+    if 'LOG = os.path.join(ROOT, "docs", "logs",\n       "bench-2026-10-06-r282ar-317lines.log")' not in verdict:
+        problems.append("mirror_r282ar must own the preserved 317-line bench (the LIVE log is the R282at evidence now)")
     for token in ("frames=361", "ceiling-dropped 0", "undrained 33,552,480",
                   "969k / 555k / 957k", "+0.428 M/s", "2.5k samples/ms",
                   "a ~50-minute fuse"):
@@ -15025,6 +15029,131 @@ def check_r282as_round():
     return problems
 
 
+def check_r282at_a_round():
+    """R282at PART A -- THE SEAMS ROUND (the drain-off-UI charter, part 1
+    of the hardening half): every law the three agents' reports pinned,
+    landed UI-thread-correct TODAY so part B (the worker) inherits a
+    clean base. (1) THE VOLATILES (agent 1 F-14): _running/_triggerMode/
+    _singleShot/_singleRollingPending -- the flags the drain reads every
+    tick; post-move the worker must OBSERVE Stop. (2) THE FROZEN ARRAYS
+    (agents 1 F-10 / 3 F-09): the run Lists are the UI's build side;
+    LiveBacklog and the census drops enumerate immutable arrays swapped
+    by reference -- a worker's foreach can never walk a list the UI is
+    mutating. (3) RunningMeasurements' GATE (agent 1 F-07 / agent 3
+    F-06): one leaf lock over every public mutator and walking getter --
+    the _recOpenBuf null-then-realloc window vs RecordAdd's
+    null-check/Length pair (the NRE mechanism) closes, and the THIRD
+    thread that already exists today (the triggered capture task's
+    AddWindow vs the UI census) is covered. (4) FpsMeter's LOCK (agent 1
+    F-15): AddPoints vs Frame's window close raced _pointsInWindow (+=
+    vs = 0); the published properties read under the same gate.
+    (5) DeepRecorder's LOCK (agents 1 F-08 / 3 F-07): Append landing
+    after the header's count/checksum were computed but before _closed
+    flips = a file whose header no longer matches its payload.
+    (6) THE SINGLE'S SIGNAL SEAM (agent 3 F-08, the self-join law): the
+    auto-stop never calls Stop() from inside the drain body -- the
+    signal crosses, the UI half performs it. (7) THE CORRECTED
+    ACCEPTANCE METRIC (agents' verdict, verified on the 579-line bench:
+    etk= reads 48 in 379/379 census lines -- it is the CLAMP's own
+    evidence, never a denominator): the census gains duty= = the
+    second's worst drain phase x the tick count / 1000 (the measured
+    2ch/1M band 0.49-0.74, max 2.78)."""
+    problems = []
+    app = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App")
+    core = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core")
+    charting = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting")
+
+    scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    rm = read_text(os.path.join(core, "Signals", "RunningMeasurements.cs")).decode("utf-8-sig", errors="replace")
+    fps = read_text(os.path.join(charting, "FpsMeter.cs")).decode("utf-8-sig", errors="replace")
+    dr = read_text(os.path.join(core, "Capture", "DeepRecorder.cs")).decode("utf-8-sig", errors="replace")
+
+    # (1) the volatiles
+    for token in ("private volatile bool _running;",
+                  "private volatile bool _triggerMode;",
+                  "private volatile bool _singleShot;",
+                  "private volatile bool _singleRollingPending;",
+                  "private volatile bool _singleAutoStopPending;"):
+        if token not in scope:
+            problems.append("the volatile law must carry '" + token + "'")
+
+    # (2) the frozen arrays
+    for token in ("private volatile DeviceStreamSource[] _runDeviceTapsFrozen = new DeviceStreamSource[0];",
+                  "private volatile PumpedSampleSource[] _runPumpStagesFrozen = new PumpedSampleSource[0];",
+                  "_runDeviceTapsFrozen = _runDeviceTaps.ToArray();",
+                  "_runPumpStagesFrozen = _runPumpStages.ToArray();",
+                  "_runDeviceTapsFrozen = new DeviceStreamSource[0];",
+                  "_runPumpStagesFrozen = new PumpedSampleSource[0];"):
+        if token not in scope:
+            problems.append("the frozen-array law must carry '" + token + "'")
+    if scope.count("in _runDeviceTapsFrozen") != 2 or scope.count("in _runPumpStagesFrozen") != 2:
+        problems.append("LiveBacklog AND the census drops must both read the frozen copies (2 sites each)")
+
+    # (3) RunningMeasurements' gate
+    for token in ("private readonly object _gate = new object();",
+                  "get { lock (_gate) { return _recWindow > 0 ? RecordCount() : _count; } }",
+                  "get { lock (_gate) { return _recWindow > 0 ? RecordMax() - RecordMin() : (_count == 0 ? 0.0 : _max - _min); } }"):
+        if token not in rm:
+            problems.append("RunningMeasurements must carry '" + token + "'")
+    for token in ("public void SetRecordWindow(long windowSamples)\n        {\n            lock (_gate)",
+                  "public void Add(double[] samples)\n        {\n            if (samples == null) throw new ArgumentNullException(\"samples\");\n            lock (_gate)",
+                  "public void AddWindow(double[] samples, long absoluteStartIndex)\n        {\n            if (samples == null) throw new ArgumentNullException(\"samples\");\n            lock (_gate)"):
+        if token.replace("\\n", "\n").replace('\"', '"') not in rm:
+            problems.append("RunningMeasurements' gate must cover " + token.split("(")[0].replace("public void ", ""))
+    if rm.count("lock (_gate)") < 12:
+        problems.append("RunningMeasurements' gate must cover every public mutator and walking getter (>= 12 lock sites)")
+
+    # (4) FpsMeter's lock
+    for token in ("private readonly object _gate = new object();",
+                  "public double Fps { get { lock (_gate) { return _fps; } } }",
+                  "public int BigGapCount { get { lock (_gate) { return _bigGapCount; } } }",
+                  "_fps = _framesInWindow / seconds;",
+                  "if (_gapRing[i] > 50.0) _bigGapCount++;"):
+        if token not in fps:
+            problems.append("FpsMeter must carry '" + token + "'")
+
+    # (5) DeepRecorder's lock
+    for token in ("private readonly object _gate = new object();",
+                  "public long SamplesWritten { get { lock (_gate) { return _samplesWritten; } } }",
+                  "public void Append(double[] samples)\n        {\n            lock (_gate)",
+                  "public void Close()\n        {\n            lock (_gate)"):
+        if token.replace("\\n", "\n") not in dr:
+            problems.append("DeepRecorder must carry the gate at " + token[:40])
+
+    # (6) the single's signal seam
+    for token in ("_singleAutoStopPending = true;   // R282at: the drain half only SIGNALS",
+                  "if (_singleAutoStopPending)",
+                  "Stop(\"Single (rolling): one window captured — Run resumes the stream.\");"):
+        if token.replace('\"', '"') not in scope:
+            problems.append("the single's signal seam must carry '" + token[:50] + "'")
+
+    # (7) the corrected acceptance metric
+    for token in ('+ " duty="',
+                  "(_drainMsMax * _drainMsCount / 1000.0)"):
+        if token not in scope:
+            problems.append("the census must carry the duty= field ('" + token + "')")
+
+    # the mirror
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r282at.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r282at.py must exist")
+    else:
+        body = read_text(mirror_path).decode("utf-8-sig", errors="replace")
+        for token in ("def check_m1", "def check_m2", "def check_m3",
+                      "def check_m4", "def check_m5", "def check_m6", "def check_m7"):
+            if token not in body:
+                problems.append("the R282at mirror must carry " + token)
+
+    # the docs
+    manual = open(os.path.join(ROOT, "docs", "MANUAL_TESTS.md"), "rb").read().decode("utf-8-sig", errors="replace")
+    if "R282at-A" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282at-A card")
+    session = open(os.path.join(ROOT, "docs", "SESSION_LOG.md"), "rb").read().decode("utf-8-sig", errors="replace")
+    if "3.635" not in session:
+        problems.append("SESSION_LOG must carry session 3.635")
+    return problems
+
+
 def check_r282an_round():
     """R282an -- THE CRASH-ANATOMY ROUND (his FEEE bench: a 1-channel
     ~1.9 MS/s run started at 12:24:07 and the process DIED natively --
@@ -15245,8 +15374,9 @@ CHECKS.extend([
     ("R282al the cleanup round (the whole-repo dead-code census his order asked for: 3655 methods / 3353 fields, every name counted across every file kind -- ZERO dead methods; the 19 single-reference fields are 12 interop members ALIVE BY LAYOUT + 3 kept public API + 3 removed: WaveMapper, TimestampLocal, StreamSync; plus the compute-line fix his 1638-line bench caught: the H7 plan encoded the raw table while the pin played the range fit -- codes 807..3289 / 2.000 Vpp on the audit line, 186..3910 / 3.001 Vpp on the pin -- both paths now read Effective)", check_r282al_round),
     ("R282am the >1 MS/s answer round (his refusal bench convicted the LOG, not the gate: 2ch x 1.1 MS/s = 2.2M wire values/s above the board\u2019s proven 2.0M sender budget — the R251r law; every >1 MS/s run of his previous bench was single-channel, so nothing regressed, and the bits never entered it: 10-bit/1.5 c tops at 5.14 MS/s; now every run refusal lands in the log by name, the census carries adc=<bits>b/<smp>c/<xfer>, and the refusal\u2019s suggestion is channel-count aware)", check_r282am_round),
     ("R282ao the memory-wall round (his OOM bench: the 2ch/1000k run with FFT open ran 13:27:37 -> 13:32:49 and died with OutOfMemoryException 'Array dimensions exceeded supported range' — the staging ladder's next rung 268,435,456 x 8 B = exactly 2 GiB in ONE object is the .NET Framework 4.7.2 single-array ceiling, with 31.9 GB of RAM free; the debt that drove it: the FFT tax (621k vs 994k median pull, +0.392 s/s) then the R282ag x R282ac stuck collapse at t=252 with NO logged user action (26k/ch = 2.6% of wire, +0.951 s/s); the wire was innocent to the last second — rx 3.75-4.21 MB/s, ovf=0 in all 265 censuses); the law this round is LOG-ONLY — every staging re-seat names itself in the log, composed under the gate and fired OUTSIDE it (the R282an second-zero fence's twin: last rung logged + the terminating line = the killing allocation named), and the replaced 618-line bench is preserved at docs/logs/ for mirror_r282an — pinned for the >1 MS/s round (the stuck collapse, the FFT tax) and the memory round (segmented staging, raw 2-byte storage, gcAllowVeryLargeObjects)", check_r282ao_round),
-    ("R282ar the verdict round (his R282ap+R282aq bench: 317 lines, build R282, the death config 2ch/1.00M with the pane open mid-run, clean exit — three verdicts with numbers: R282ao PASS (the growth fence's first live fire, 14 named growths, six rungs x 2ch, ceiling-dropped 0), R282ap PASS (zero stuck episodes, zero stuck censuses, lock/yld/boxs 0 — the 55-census catastrophic mode is gone), R282aq PASS on GC (gen2 median 0.0/s, max 2 — the LOH storm is dead); THE HONEST FINDING: the FFT tax persists and it was never GC — pull medians 969k/555k/957k (pre/pane/post), the debt slope +0.428 M/s/ch with the pane, the debt never repays after the close (buf 57.56M -> 57.52M flat); THE WALL'S ARITHMETIC: the drain is throughput-bound on the UI thread — the tick self-starves to 109/118/104 ms with the drain phase owning 85/107/86 ms, the pipeline moves ~2.5k samples/ms alone and ~half with the pane, 2ch/1M = 1.95 M/s arrival vs a 2.5 M/s single-thread ceiling = 22% headroom, and even PRE bleeds +0.044 M/s/ch = a ~50-minute fuse to the 128 Mi rung with no pane at all; the charter pinned: the DRAIN-OFF-UI round next, these numbers its acceptance baseline; the preservation convention executed (the 443-line OOM bench at docs/logs/, mirror_r282ao/r282ap repointed, the live log belongs to mirror_r282ar)", check_r282ar_round),
+    ("R282ar the verdict round (his R282ap+R282aq bench: 317 lines, build R282, the death config 2ch/1.00M with the pane open mid-run, clean exit — three verdicts with numbers: R282ao PASS (the growth fence's first live fire, 14 named growths, six rungs x 2ch, ceiling-dropped 0), R282ap PASS (zero stuck episodes, zero stuck censuses, lock/yld/boxs 0 — the 55-census catastrophic mode is gone), R282aq PASS on GC (gen2 median 0.0/s, max 2 — the LOH storm is dead); THE HONEST FINDING: the FFT tax persists and it was never GC — pull medians 969k/555k/957k (pre/pane/post), the debt slope +0.428 M/s/ch with the pane, the debt never repays after the close (buf 57.56M -> 57.52M flat); THE WALL'S ARITHMETIC: the drain is throughput-bound on the UI thread — the tick self-starves to 109/118/104 ms with the drain phase owning 85/107/86 ms, the pipeline moves ~2.5k samples/ms alone and ~half with the pane, 2ch/1M = 1.95 M/s arrival vs a 2.5 M/s single-thread ceiling = 22% headroom, and even PRE bleeds +0.044 M/s/ch = a ~50-minute fuse to the 128 Mi rung with no pane at all; the charter pinned: the DRAIN-OFF-UI round next, these numbers its acceptance baseline; the preservation convention executed (the 443-line OOM bench at docs/logs/, mirror_r282ao/r282ap repointed, the live log belongs to mirror_r282ar) [R282at evolution: the live log moved on -- the 579-line R282at bench is that round's evidence, so mirror_r282ar now owns the PRESERVED 317-line copy at docs/logs/, the same preservation law this round itself taught]", check_r282ar_round),
     ("R282as the data-half repairs (part 1 of the drain-off-UI round — HIS THREE PARALLEL DEBUGGERS' REPORTS, read-only agents, report-only, triaged finding-by-finding on the code: the display was LYING. The rate law, per mode's own output-per-raw ratio: PeakDetect/Envelope emit two points per pair — count preserved, FULL rate (the old blanket halving stretched the drawn time base exactly 2x: a 50 Hz tone read 25 Hz on screen; the math twin and all three FrequencyHz readouts ride the stream's own rate now); HighRes alone halves, and its wire index takes the PRE-reshape count (the old view.Length under-advanced half a chunk every pull — a fresh epoch per pull). The lossless decimator (agent B F-01 + the wire-clock unit audit): the old static AverageDecimate passed RAW through under D (a x3700 stretch at the dial's floor) and dropped the tail (up to 48.4% per pull in the 33..64 band); the stateful per-channel carry averages EVERY raw sample, TotalEmitted is the decimated grid's own clock (the old feed subtracted a decimated length from a RAW index — mixed units), and a hole-capped pull drops its partial group honestly. The window diet (agent C F-10): static coefficient arrays (the per-call new[] was 5.24 MB Gen0 per live frame at 131072), EnbwBins/CoherentGain read the cache's own sums (bit-identical, index order), the cache key clamps its own params (B F-05 — a NaN key missed forever). The small kills: Reset stays exactly Half+1 (C F-12), originalDb aliases (C F-11), the live SelectBlock copy (C F-13), the two-Copy growth seam (C F-14 — 8-40 ms of UI at the 4M rung). Part 2 owns the architecture split itself. THE BENCH VERDICT AMENDED IT (his exactly-2x round: PeakDetect/Sample landed exact, Hi-Res still read 2x everywhere but the panel): the tap header now rides the ACQUIRED stream's rate (SetStreamRate, the SetResolution pattern — the FFT pane's own fs; the old grid-rate announcement fed halved chunks and read his 50 Hz as exactly 100 Hz), the wire feed lands a reshaped stream on the DEVICE's own index divided by D*2^h (output units — the cursors' clock; the old raw-index feed drew HighRes at exactly 2x time), the export/SCPI/recorder stamp/AUTO sweep all ride MeasurementRateHz/AcquiredRateHz, and the dead TotalEmitted counter is retired (one clock, the device's)", check_r282as_round),
+    ("R282at part A the seams round (the drain-off-UI hardening, half 1 — the three agents' reports landed as UI-thread-correct law TODAY so the worker round inherits a clean base: the four run-flag volatiles (F-14), the frozen run arrays for LiveBacklog and the census drops (F-10/F-09 — a foreach can never walk a mutating List), RunningMeasurements' leaf gate (F-07/F-06 — the _recOpenBuf NRE pair closes and the TODAY-alive third thread, the triggered capture task, is covered), FpsMeter's lock (F-15 — AddPoints vs the window close), DeepRecorder's lock (F-08 — the header-vs-payload corruption window), the single's signal seam (the self-join law — the drain half signals, the UI half performs Stop), and the CORRECTED ACCEPTANCE METRIC: the census's new duty= = the second's worst drain phase x tick count / 1000, because etk= is the clamp's own evidence (48 in 379/379 bench lines) and never a denominator — the measured 2ch/1M duty band 0.49-0.74 of one thread, max 2.78)", check_r282at_a_round),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),

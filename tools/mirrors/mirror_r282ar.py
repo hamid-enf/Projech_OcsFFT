@@ -45,7 +45,10 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SOLUTION = os.path.join(ROOT, "OcsFFT_Solution")
-LOG = os.path.join(ROOT, "ocsfft-2026-10-06.log")
+LOG = os.path.join(ROOT, "docs", "logs",
+       "bench-2026-10-06-r282ar-317lines.log")   # R282at: the preserved
+       # bench (the live log is the R282at evidence now — the same
+       # preservation this mirror enforced for r282ao/r282ap)
 STATIC = os.path.join(ROOT, "tools", "static_checks.py")
 MANUAL = os.path.join(ROOT, "docs", "MANUAL_TESTS.md")
 SESSION = os.path.join(ROOT, "docs", "SESSION_LOG.md")
