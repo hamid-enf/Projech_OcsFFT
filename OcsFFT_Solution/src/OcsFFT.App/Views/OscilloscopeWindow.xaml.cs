@@ -7337,19 +7337,31 @@ namespace Enf.OcsFFT.App.Views
                     ScopeChart.RebuildStreamFromMirror(ch);
                 }
             }
-            // the SUB-TICK LAG: one nominal tick just after the pull, 0 at
-            // the next pull — the wall clock fills the space between the
-            // data ticks (the anchor is the tick's own, recorded at each
-            // drain; 0 = no anchor yet = ride the edge)
+            // the SUB-TICK ADVANCE: the wall clock carries the window FROM
+            // the pull, capped at the next pull's expected landing — at the
+            // pull the newest sample pins exactly AT the right edge, and
+            // the strip the axis leaves ahead of it between pulls is the
+            // honest pull latency: blank, because nothing has landed there
+            // yet (the anchor is the worker's own, published with each
+            // drain; 0 = no anchor yet = ride the edge).
+            // R282at-B2 (his <200 ms/div shift verdict — «نقطه شروعش می‌ره
+            // عقب»): the old law subtracted the LOOKAHEAD, parking the
+            // window up to a full pull interval BEHIND the newest sample —
+            // his pre-B bench brushed xq=..0ms every cycle (the same-thread
+            // anchor closed the lag to zero), but the worker round's
+            // measured interval + the publish phase hold it at −2..−50 ms
+            // permanently: invisible at the 2 s windows, a whole window
+            // back at 20 ms. The advance keeps the R282ah time-driven
+            // motion (the «بریده بریده» fix survives) and NEVER hides the
+            // newest data — the blank ahead is the truth, not a shift.
             DrainStats liveStats = _drainStatsPublished;   // R282at part B: the anchor rides the block (the worker's own write)
-            double sincePull = liveStats.PullTimestamp == 0 ? 1e9
+            double sincePull = liveStats.PullTimestamp == 0 ? 0.0
                 : (System.Diagnostics.Stopwatch.GetTimestamp() - liveStats.PullTimestamp)
                     / (double)System.Diagnostics.Stopwatch.Frequency;
             double lookahead = liveStats.PullIntervalSeconds > 0
                 ? liveStats.PullIntervalSeconds : TickIntervalMs / 1000.0;
-            double subTickLag = lookahead - sincePull;
-            if (subTickLag < 0) subTickLag = 0;   // a late tick: never ahead of the data
-            double liveOffset = _liveViewOffsetSeconds + subTickLag;
+            double subTickAdvance = Math.Min(sincePull, lookahead);   // 0 at the pull (the newest AT the edge), one interval at the latest
+            double liveOffset = _liveViewOffsetSeconds - subTickAdvance;
             // R282y/R282ab/R282ac/R282ai: every visible channel's series
             // rewritten STRAIGHT OUT OF THE MIRROR RING (the truth ring —
             // hole-honest, true xs; one call into the chart, epochs
@@ -7360,11 +7372,14 @@ namespace Enf.OcsFFT.App.Views
             // lookahead's own clamp max, so the span width — and with it
             // the chart's scratch and the bucket count — is CONSTANT per
             // window/rate: no per-pull reallocation), ending at the
-            // pulled edge minus the history offset. Between pulls the
-            // reachable right edge is [xNewest+1/fs−L, xNewest+1/fs] —
-            // every frame's viewport sits inside the span by construction
-            // (the axis' one-sample tail past the last point is the law's
-            // own geometry, sub-pixel at any rate).
+            // pulled edge minus the history offset. Since R282at-B2 the
+            // viewport's right edge LEADS the pulled edge by up to one
+            // interval (the sub-tick advance — the honest blank where
+            // nothing has landed yet); the span's right end stays the
+            // data's own edge, and the lead never exceeds the slide the
+            // span already budgets (the axis' one-sample tail past the
+            // last point remains the law's own geometry, sub-pixel at
+            // any rate).
             double redrawWidth = !double.IsNaN(_liveViewWidthSeconds)
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (redrawWidth <= 0) redrawWidth = _rollingWindowSeconds;
@@ -7425,7 +7440,7 @@ namespace Enf.OcsFFT.App.Views
                     && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
                 {
                     _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
-                    liveOffset = subTickLag;
+                    liveOffset = -subTickAdvance;
                 }
                 // R282ae (the offset cap, self-healing): the retained span
                 // moves with the rate — the cap rides every frame now, so
@@ -7434,7 +7449,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_liveViewOffsetSeconds > historyCap)
                 {
                     _liveViewOffsetSeconds = historyCap;
-                    liveOffset = _liveViewOffsetSeconds + subTickLag;
+                    liveOffset = _liveViewOffsetSeconds - subTickAdvance;
                 }
                 UpdateViewBadge();
                 // R282ae: right is computed AFTER the cleanup and the cap —
