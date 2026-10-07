@@ -116,43 +116,70 @@ namespace Enf.OcsFFT.Core.Signals
     /// count.</summary>
     public sealed class AcquisitionStats
     {
+        // R282at part B (law 7): the drain worker Adds one Vpp per tick
+        // while the UI readout reads the five scalars — plain fields were
+        // a torn read (a mean divided by a half-updated n). One leaf
+        // object, the DeepRing shape: holds are nanoseconds (Welford is
+        // ~10 flops; the readout is 5 gets at its 15 Hz throttle).
+        private readonly object _gate = new object();
         private long _n;
         private double _mean;
         private double _m2;
         private double _min = double.PositiveInfinity;
         private double _max = double.NegativeInfinity;
 
-        public long Count { get { return _n; } }
-        public double Mean { get { return _n == 0 ? 0.0 : _mean; } }
-        public double Min { get { return _n == 0 ? 0.0 : _min; } }
-        public double Max { get { return _n == 0 ? 0.0 : _max; } }
+        public long Count
+        {
+            get { lock (_gate) { return _n; } }
+        }
+        public double Mean
+        {
+            get { lock (_gate) { return _n == 0 ? 0.0 : _mean; } }
+        }
+        public double Min
+        {
+            get { lock (_gate) { return _n == 0 ? 0.0 : _min; } }
+        }
+        public double Max
+        {
+            get { lock (_gate) { return _n == 0 ? 0.0 : _max; } }
+        }
 
         /// <summary>The POPULATION sigma (sigma of the values seen; the
         /// scope-canon statistics choice).</summary>
         public double Sigma()
         {
-            if (_n < 1) return 0.0;
-            double v = _m2 / _n;
-            return v <= 0.0 ? 0.0 : Math.Sqrt(v);
+            lock (_gate)
+            {
+                if (_n < 1) return 0.0;
+                double v = _m2 / _n;
+                return v <= 0.0 ? 0.0 : Math.Sqrt(v);
+            }
         }
 
         public void Add(double value)
         {
-            _n++;
-            double d = value - _mean;
-            _mean += d / _n;
-            _m2 += d * (value - _mean);
-            if (value < _min) _min = value;
-            if (value > _max) _max = value;
+            lock (_gate)
+            {
+                _n++;
+                double d = value - _mean;
+                _mean += d / _n;
+                _m2 += d * (value - _mean);
+                if (value < _min) _min = value;
+                if (value > _max) _max = value;
+            }
         }
 
         public void Reset()
         {
-            _n = 0;
-            _mean = 0.0;
-            _m2 = 0.0;
-            _min = double.PositiveInfinity;
-            _max = double.NegativeInfinity;
+            lock (_gate)
+            {
+                _n = 0;
+                _mean = 0.0;
+                _m2 = 0.0;
+                _min = double.PositiveInfinity;
+                _max = double.NegativeInfinity;
+            }
         }
     }
 

@@ -1021,17 +1021,29 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (newCapacity < MirrorCapacity) newCapacity = MirrorCapacity;
             if (newCapacity > MirrorMaxCapacity) newCapacity = MirrorMaxCapacity;
-            // R282at A4 (the grow fence to the single writer): the caller
+            // R282at A4/B (the grow fence to the single writer): the caller
             // posts the ASK — the per-line capacity target is the ask's
-            // carrier (the pump's growth-notice pattern). Part B's worker
-            // executes the asks at its chunk boundaries; part A has no
-            // worker yet, so the UI — today's only mirror writer —
-            // executes its own asks directly, the seam already in its
-            // final shape.
+            // carrier (the pump's growth-notice pattern). The EXECUTOR is
+            // the mirror's writer: while the drain worker is live it
+            // executes the asks at its own chunk boundary (never
+            // concurrent with its own appends); while no worker is live
+            // the caller executes them itself (ExecuteMirrorGrowAsks).
+            // Never both — the window nulls its worker only after
+            // TeardownDevice's join.
             for (int line = 0; line < LineCount; line++)
             {
                 Volatile.Write(ref _mirrorCapTarget[line], newCapacity);
             }
+        }
+
+        /// <summary>R282at part B (law 4): the grow arm's executor — the
+        /// drain worker's tick head (the ring's writer, at its chunk
+        /// boundary) or the UI knob when no worker is live. The seam copy
+        /// runs under the line gate (part B's own hardening), so even a
+        /// misrouted executor can never race an append — it can only
+        /// waste one copy.</summary>
+        public void ExecuteMirrorGrowAsks()
+        {
             ApplyMirrorGrowAsks();
         }
 
@@ -1050,33 +1062,42 @@ namespace Enf.OcsFFT.Charting.Views
                 if (newCapacity < MirrorCapacity) newCapacity = MirrorCapacity;
                 double[] old = _mirrorY[line];
                 if (old == null || old.Length >= newCapacity) continue;
-                long held = _mirrorCount[line];
-                long head = _mirrorHead[line];
-                double[] grown = new double[newCapacity];
-                // R282as (agent C F-14): the ring-seam copy — two
-                // Array.Copies instead of the per-element modulo walk (the
-                // walk was 8-40 ms of UI thread at the 4M rung, on every
-                // navigation gesture; the pump's own growth uses the same
-                // seam pattern).
-                if (head == 0)
-                {
-                    Array.Copy(old, grown, (int)held);
-                }
-                else
-                {
-                    int first = (int)Math.Min(held, old.Length - head);
-                    Array.Copy(old, (int)head, grown, 0, first);
-                    if (held > first)
-                    {
-                        Array.Copy(old, 0, grown, first, (int)(held - first));
-                    }
-                }
+                double[] grown = new double[newCapacity];   // the allocation stays outside the gate (no GC pressure under the lock)
+                // R282at part B (law 4): the WHOLE seam copy moved under
+                // the line gate. Part A read held/head and copied outside
+                // it — safe as the UI's single executor, but part B's
+                // drain worker appends under this same gate, and a
+                // concurrent copy would read a torn held/head pair (one
+                // sample misplaced at the wrap seam). The hold is one
+                // O(held) memcpy per grow ask (<= ~8 ms at the 4M rung,
+                // once per memory-depth change) — bounded and rare; the
+                // appends wait, they never race.
                 lock (_mirrorGates[line])
                 {
-                    // re-check under the gate: a concurrent executor (part
-                    // B's worker arm) may have already grown this line
+                    // re-check under the gate: a concurrent executor may
+                    // have already grown this line
                     double[] cur = _mirrorY[line];
                     if (cur != old || cur.Length >= newCapacity) continue;
+                    long held = _mirrorCount[line];
+                    long head = _mirrorHead[line];
+                    // R282as (agent C F-14): the ring-seam copy — two
+                    // Array.Copies instead of the per-element modulo walk
+                    // (the walk was 8-40 ms of UI thread at the 4M rung,
+                    // on every navigation gesture; the pump's own growth
+                    // uses the same seam pattern).
+                    if (head == 0)
+                    {
+                        Array.Copy(old, grown, (int)held);
+                    }
+                    else
+                    {
+                        int first = (int)Math.Min(held, old.Length - head);
+                        Array.Copy(old, (int)head, grown, 0, first);
+                        if (held > first)
+                        {
+                            Array.Copy(old, 0, grown, first, (int)(held - first));
+                        }
+                    }
                     _mirrorY[line] = grown;
                     _mirrorHead[line] = 0;   // the oldest sample now sits at slot 0 — the (g - start) reads land on the copy
                     _gridFifoCap[line] = newCapacity;   // the visible horizon IS the retention

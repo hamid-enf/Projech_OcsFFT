@@ -31,6 +31,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;   // R282at part B: the drain worker (Thread/Volatile/ThreadPriority)
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -252,12 +253,18 @@ namespace Enf.OcsFFT.App.Views
             public double DmsMax;
             public double ElapsedMax;       // etk= (the clamp's own evidence)
             public double TickMax;          // tmax=
-            public double ReadMax;          // rmax=
-            public double StatMax;          // smax=
             public long CapSum;             // cap=
             public int YieldCount;          // yld=
             public int BoxSpentCount;       // boxs=
             public double Seconds;          // the completed second's own length
+            // R282at part B (law 5): the live-pull anchor + the drain's
+            // acquired rate ride the block — the WORKER owns the writes,
+            // the render/meters read the published copy (the old plain
+            // fields were UI-thread-only; cross-thread they are a torn
+            // double read at the 15 Hz readout / a garbage lookahead).
+            public long PullTimestamp;          // R282ah: the last pull's wall clock (the sub-tick anchor)
+            public double PullIntervalSeconds;  // R282ah: the MEASURED pull interval (the lookahead)
+            public double AcqRateHz;            // R282as: the drain's acquired rate (the meters' honest clock)
         }
         private volatile DrainStats _drainStatsPublished = new DrainStats
         {
@@ -267,11 +274,36 @@ namespace Enf.OcsFFT.App.Views
         {
             PulledTotal = new long[ChannelCatalog.AnalogInputCount]
         };
+        private readonly object _drainPublishGate = new object();   // R282at part B: the two-caller publish (UI reset + worker tick)
+        /// <summary>R282at part B (law 2): the immutable input snapshot
+        /// the UI publishes and the drain worker consumes — every control
+        /// the drain body reads (the V/div + position sliders, the channel
+        /// X offsets, the show toggles, the math line's own scale, the XY
+        /// pair), frozen at ONE instant. Built on the UI thread at run
+        /// start and each UI tick head (freshness <= one tick); the worker
+        /// takes ONE reference read at its own tick head — a slider drag
+        /// mid-run can never tear a half-applied vdiv/position pair into
+        /// the transform, and no WPF control is ever touched off the UI
+        /// thread.</summary>
+        private sealed class DrainInputs
+        {
+            public double[] Vdiv;            // per channel (the V/div slider)
+            public double[] Position;        // per channel (the position slider)
+            public double[] XOffsetSeconds;  // per channel (the channel's X position + the skew)
+            public bool[] Visible;           // per channel (the show toggle)
+            public double MathVdiv;          // the math line's own V/div (R261)
+            public double MathPosition;      // the math line's own position
+            public double MathXPosSeconds;   // the math line's X position
+            public int XyX;                  // the XY pair's X channel (DisplayMode 1)
+            public int XyY;                  // the XY pair's Y channel (DisplayMode 2)
+            public int DisplayMode;          // the display combo (a WPF read — the worker never touches the control)
+        }
         // the completed-second registers (the writer's own rotation) + the
         // second's anchor
         private double _secDoneDmsSum, _secDoneDmsMax, _secDoneElapsedMax;
         private int _secDoneDmsCount, _secDoneYieldCount, _secDoneBoxSpent;
         private double _secDoneTickMax, _secDoneReadMax, _secDoneStatMax, _secDoneSeconds;
+        private long _uiSecAnchor;   // R282at part B: the UI-side census second (rmax/smax rotate here, on the UI thread)
         private long _secDoneCapSum;
         private long _drainSecAnchor;
         private bool _drainSecOpen;
@@ -279,8 +311,26 @@ namespace Enf.OcsFFT.App.Views
         // sickness and queues; the RENDER tick performs the rebuild — the
         // ~2 MB/event heal never runs inside the census's own second
         private bool[] _healRequests;
-        private long _livePullTimestamp;            // R282ah: the last pull's wall clock (the sub-tick anchor)
-        private double _livePullIntervalSeconds;    // R282ah: the MEASURED pull interval (the lookahead — g50=18ms, not the nominal 16)
+        // R282at part B (law 5): the WORKER-OWNED live-pull trio — written
+        // by the drain worker, published through the block only. The old
+        // plain fields were UI-thread-only; read cross-thread they are a
+        // torn double (a garbage lookahead).
+        private long _drainPullTimestamp;           // R282ah: the last pull's wall clock (the sub-tick anchor)
+        private double _drainPullIntervalSeconds;   // R282ah: the MEASURED pull interval (the lookahead — g50=18ms, not the nominal 16)
+        private double _drainAcqRateHz;             // R282as: the drain's acquired rate (the meters' honest clock)
+        // R282at part B (law 6): THE DRAIN WORKER. The pull/transform/
+        // publish half of the stream tick runs on its own dedicated
+        // thread; the UI tick keeps the render/readout half. The
+        // generation counter is the retire signal (STOP bumps it and
+        // NEVER waits); the join happens in TeardownDevice on the
+        // background chain — never on the UI path, never after
+        // DetachPump.
+        private volatile Thread _drainWorker;   // UI spawns/reads, TeardownDevice (background) joins/nulls — a reference read is atomic; volatile keeps the knob's grow arm from seeing a dead owner
+        private volatile int _drainGeneration;
+        // R282at part B (law 2): the frozen inputs + the worker's tick-head
+        // snapshot of them (a plain field — the worker is the only reader).
+        private volatile DrainInputs _drainInputs;
+        private DrainInputs _drainIn;
         private double _pullSpanWidthSeconds = double.NaN;   // R282ai: the width the rendered span covers (the fast-path state gate)
         private double _pullSpanOffsetSeconds = double.NaN;  // R282ai: the history offset of that span
         private int _pullSpanSincFactor = -1;       // R282ai: the sinc factor of that span
@@ -1218,7 +1268,46 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Raw volts -> graticule divisions: (raw - position) / Vdiv.</summary>
         private double[] Transform(int ch, double[] raw)
         {
-            return Transform(ch, raw, _transformScratch);
+            return Transform(ch, raw, _transformScratch, VdivOf(ch), PositionOf(ch));
+        }
+
+        /// <summary>R282at part B (law 2): freeze every control the drain
+        /// body reads into ONE immutable snapshot — the per-channel V/div
+        /// + position sliders, the channel X offsets (the skew + the X
+        /// position pair), the show toggles, the math line's own scale,
+        /// and the XY pair. Called on the UI thread at run start and at
+        /// each UI tick head (freshness &lt;= one tick); the worker takes
+        /// ONE reference read at its own tick head. A slider drag mid-run
+        /// can never tear a half-applied vdiv/position pair into the
+        /// transform, and no WPF control is ever read off the UI
+        /// thread.</summary>
+        private void PublishDrainInputs()
+        {
+            if (_vdiv == null || _chanVisible == null || MathVdiv == null) return;   // during InitializeComponent
+            int n = _chanVisible.Length;
+            var di = new DrainInputs
+            {
+                Vdiv = new double[n],
+                Position = new double[n],
+                XOffsetSeconds = new double[n],
+                Visible = new bool[n],
+                MathVdiv = MathVdivOf(),
+                MathPosition = MathPositionOf(),
+                MathXPosSeconds = MathXPosSeconds(),
+                XyX = SelectedXyXChannel(),
+                XyY = SelectedXyYChannel(),
+                DisplayMode = DisplayMode,
+            };
+            for (int ch = 0; ch < n; ch++)
+            {
+                di.Vdiv[ch] = VdivOf(ch);
+                di.Position[ch] = PositionOf(ch);
+                di.XOffsetSeconds[ch] =
+                    (_chanSkew != null && ch < _chanSkew.Length ? _chanSkew[ch] : 0.0)
+                    + XPosSeconds(ch);
+                di.Visible[ch] = _chanVisible[ch];
+            }
+            _drainInputs = di;   // the volatile release — every field above is stable
         }
 
         /// <summary>R282at A6 (agent 1 F-20, the scratch fork): the drain's
@@ -1228,10 +1317,18 @@ namespace Enf.OcsFFT.App.Views
         /// transform math is one body; only the pool differs.</summary>
         private double[] TransformDrain(int ch, double[] raw)
         {
-            return Transform(ch, raw, _drainTransformScratch);
+            // R282at part B (law 2): the worker's scale comes from the
+            // frozen snapshot — never the slider (a WPF control read off
+            // the UI thread, and a torn vdiv/position pair mid-drag).
+            DrainInputs di = _drainIn;
+            if (di != null)
+            {
+                return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);
+            }
+            return Transform(ch, raw, _drainTransformScratch, VdivOf(ch), PositionOf(ch));   // pre-snapshot fallback (the tick head publishes before any pull)
         }
 
-        private double[] Transform(int ch, double[] raw, double[][] scratch)
+        private double[] Transform(int ch, double[] raw, double[][] scratch, double vdiv, double position)
         {
             // R232: the transform writes into a REUSED scratch buffer (the
             // old per-tick allocation was up to 4 x 100k doubles x 250 Hz).
@@ -1243,8 +1340,6 @@ namespace Enf.OcsFFT.App.Views
                 result = new double[raw.Length];
                 scratch[ch] = result;
             }
-            double vdiv = VdivOf(ch);
-            double position = PositionOf(ch);
             for (int i = 0; i < raw.Length; i++)
             {
                 result[i] = (raw[i] - position) / vdiv;
@@ -2779,9 +2874,18 @@ namespace Enf.OcsFFT.App.Views
             _secTickMax = 0;      // R282at A5: the whole meter family starts the run clean
             _secReadMax = 0;
             _secStatMax = 0;
+            _secDoneReadMax = 0;   // R282at part B: the UI census second starts clean + re-arms
+            _secDoneStatMax = 0;
+            _uiSecAnchor = 0;
             // R282at A5: the structural snapshot starts the run clean too
             // (the census must never print the previous run's second) and
             // the rotation anchor re-arms at the first tick
+            // R282at part B: the worker-owned trio zeroes FIRST — the
+            // reset's own publish carries them (the render's anchor clears
+            // NOW, not at the worker's first tick).
+            _drainPullTimestamp = 0;          // R282ah/B: no pull yet — the window rides the edge
+            _drainPullIntervalSeconds = 0;
+            _drainAcqRateHz = 0;
             _drainSecOpen = false;
             _secDoneDmsSum = 0; _secDoneDmsCount = 0; _secDoneDmsMax = 0;
             _secDoneElapsedMax = 0; _secDoneTickMax = 0;
@@ -2789,8 +2893,6 @@ namespace Enf.OcsFFT.App.Views
             _secDoneCapSum = 0; _secDoneYieldCount = 0; _secDoneBoxSpent = 0;
             _secDoneSeconds = 0;
             PublishDrainStats();
-            _livePullTimestamp = 0;   // R282ah: no pull yet — the window rides the edge
-            _livePullIntervalSeconds = 0;
             _pullSpanWidthSeconds = double.NaN;   // R282ai: no span yet — the first frame renders one
             _pullSpanOffsetSeconds = double.NaN;
             _pullSpanSincFactor = -1;
@@ -2808,6 +2910,11 @@ namespace Enf.OcsFFT.App.Views
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint();   // R282: the honest numbers (transfer / low-rate), written once
             _streamTimer.Start();
+            // R282at part B (law 8): the START order's last step — the
+            // inputs are frozen + published, BeginStream already ran: the
+            // worker spawns NOW (the UI tick owns only the render half).
+            PublishDrainInputs();
+            SpawnDrainWorker();
             UpdateStatus();
             ReportWorkbenchBusy();
         }
@@ -2993,6 +3100,7 @@ namespace Enf.OcsFFT.App.Views
         private void StartTriggered(bool single)
         {
             _restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start
+            _drainGeneration++;   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
             string error;
             if (!TryBuildSources(out error, true))
             {
@@ -4996,6 +5104,15 @@ namespace Enf.OcsFFT.App.Views
         /// grid rate otherwise (triggered windows ride the RAW grid).</summary>
         private double MeasurementRateHz()
         {
+            // R282at part B: while the rolling drain is LIVE its rate is
+            // the block's (the worker's own write — a plain field would be
+            // a torn double); the triggered/AUTO paths keep the field, and
+            // a stopped run keeps the field copy Stop took from the block.
+            if (_running && !_triggerMode && _drainWorker != null)
+            {
+                double live = _drainStatsPublished.AcqRateHz;
+                if (live > 0) return live;
+            }
             return _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;
         }
 
@@ -5206,6 +5323,19 @@ namespace Enf.OcsFFT.App.Views
         /// opener.</summary>
         private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask)
         {
+            // R282at part B (law 8): the drain worker's JOIN — the ONE
+            // place a wait is legal: this background chain, BEFORE the
+            // border closes and BEFORE DetachPump (the worker consumes
+            // the pump's stages; the join precedes the device's own stop
+            // so a retiree never pulls from a closed border). Bounded:
+            // Stop's generation bump already told it to leave — one
+            // iteration at most.
+            Thread drainThread = _drainWorker;
+            if (drainThread != null)
+            {
+                drainThread.Join(2000);
+                _drainWorker = null;   // the knob's grow arm + the next spawn see the drain as unowned
+            }
             if (triggerTask != null)
             {
                 try { triggerTask.Wait(1500); }
@@ -5470,6 +5600,22 @@ namespace Enf.OcsFFT.App.Views
 
         private void Stop(string reason)
         {
+            // R282at part B (law 8): the drain's RETIRE SIGNAL — bump the
+            // generation and NEVER wait. The worker's loop condition + the
+            // per-slice gates stop it within one slice; the join is
+            // TeardownDevice's own (the background chain, before
+            // DetachPump). This stays the FIRST statement: no drain write
+            // can race the stop bookkeeping below.
+            _drainGeneration++;
+            // R282at part B: preserve the drain's last acquired rate for
+            // the post-stop meters (today's semantics — the readout keeps
+            // the honest clock the drain spoke, not the grid's). Only a
+            // rolling stop (a live worker) copies; a triggered stop never
+            // touches the stale block.
+            if (_drainWorker != null && _drainStatsPublished.AcqRateHz > 0)
+            {
+                _acqRateHz = _drainStatsPublished.AcqRateHz;
+            }
             _streamTimer.Stop();
             if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the watchdog dies with the run
             if (_autoTimer != null) _autoTimer.Stop();   // R236: AUTO's watchdog dies with the run
@@ -5503,10 +5649,92 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Rolling streaming
         // ==================================================================
+        /// <summary>R282at part B (law 6): the UI HALF of the stream tick —
+        /// the render/readout only. The drain (pull/transform/publish)
+        /// runs on the worker (RunDrainTick below); this tick refreshes
+        /// the frozen inputs (law 2), rewrites the live window from the
+        /// mirror (new data landed — the worker published the anchor),
+        /// performs the queued single auto-stop (Stop is the UI's own —
+        /// never from inside the drain, agent 3 F-08), renders the mode
+        /// views, and owns the readout throttle + its own census second
+        /// (rmax/smax are measured, rotated and printed on this
+        /// thread).</summary>
         private void OnStreamTick(object sender, EventArgs e)
         {
             if (!_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            PublishDrainInputs();   // R282at part B (law 2): the frozen snapshot refreshes at the tick head — the worker's next tick sees every knob
+            RenderRollingLiveView(true);   // R282ai: the tick's call REWRITES (new data landed — the worker published the anchor)
+
+            // R282at (the self-join law, agent 3 F-08): the worker SIGNALS
+            // the single's auto-stop from its own half; the UI half
+            // performs Stop — never a Stop() from inside the drain body.
+            if (_singleAutoStopPending)
+            {
+                _singleAutoStopPending = false;
+                Stop("Single (rolling): one window captured — Run resumes the stream.");
+                return;
+            }
+            if (DisplayMode == 1) RenderXy();
+            if (DisplayMode == 2) RenderPersistenceRolling();
+
+            SlideRollingCursors();   // R47: A/B ride the live edge (every tick — position is cheap)
+            // R232: the readout text + the stats/DMM panels are THROTTLED to
+            // ~15 Hz on the live path (the 250 Hz StringBuilder + WPF text
+            // churn was real UI time; user-driven cursor moves stay immediate
+            // — they call UpdateCursorReadout directly)
+            if (Environment.TickCount - _readoutTickMs >= 66)
+            {
+                long read0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                UpdateCursorReadout();   // stage 4.4: values track the live stream
+                UpdateAnalysisOverlays();   // R236: stats/trend/RefA/zoom ride the same throttle
+                double readMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - read0)
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (readMs > _secReadMax) _secReadMax = readMs;
+                _readoutTickMs = Environment.TickCount;
+            }
+
+            // R69/R282at part B: the UI half's own EMA (tick= in the census
+            // — "our work" is the render half now; the drain's own worst
+            // tick rides tmax= from the block) + the UI-side census second:
+            // rmax/smax rotate HERE, on the thread that measures them.
+            double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
+                / System.Diagnostics.Stopwatch.Frequency;
+            _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
+            long uiSecNow = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_uiSecAnchor == 0)
+            {
+                _uiSecAnchor = uiSecNow;
+            }
+            else
+            {
+                double uiSecMs = 1000.0 * (uiSecNow - _uiSecAnchor)
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (uiSecMs >= 1000.0)
+                {
+                    _secDoneReadMax = _secReadMax;
+                    _secDoneStatMax = _secStatMax;
+                    _secReadMax = 0;
+                    _secStatMax = 0;
+                    _uiSecAnchor = uiSecNow;
+                }
+            }
+        }
+
+        /// <summary>R282at part B (law 6): the WORKER half — the whole drain
+        /// body (the elapsed law, the second rotation, the registration +
+        /// fair/round passes, the math line, the pull anchor, the census
+        /// publish), moved VERBATIM from the old UI tick. The generation
+        /// gates the head, every slice loop, the math block, and the
+        /// publish: a retired worker drops its in-flight chunk and leaves
+        /// within one slice (STOP bumps the generation and never
+        /// waits).</summary>
+        private void RunDrainTick(int myGen)
+        {
+            if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
+            long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            _drainIn = _drainInputs;   // R282at part B (law 2): ONE reference read per tick — the frozen snapshot owns every control the body below reads
+            ScopeChart.ExecuteMirrorGrowAsks();   // R282at part B (law 4): the grow asks execute HERE — the mirror's writer, at its own chunk boundary (never concurrent with its appends)
             // R282af (the elapsed law — his 60 s bench: lag=0.4 ->
             // 26.8 s while g95=100..650 ms): the budget and the box
             // derived from the NOMINAL interval, so a starved tick
@@ -5550,8 +5778,6 @@ namespace Enf.OcsFFT.App.Views
                     _secDoneDmsMax = _drainMsMax;
                     _secDoneElapsedMax = _tickElapsedMaxMs;
                     _secDoneTickMax = _secTickMax;
-                    _secDoneReadMax = _secReadMax;
-                    _secDoneStatMax = _secStatMax;
                     _secDoneCapSum = _drainCapSum;
                     _secDoneYieldCount = _drainYieldCount;
                     _secDoneBoxSpent = _boxSpentCount;
@@ -5560,8 +5786,6 @@ namespace Enf.OcsFFT.App.Views
                     _drainMsMax = 0;
                     _tickElapsedMaxMs = 0;
                     _secTickMax = 0;
-                    _secReadMax = 0;
-                    _secStatMax = 0;
                     _drainCapSum = 0;
                     _drainYieldCount = 0;
                     _boxSpentCount = 0;
@@ -5656,6 +5880,7 @@ namespace Enf.OcsFFT.App.Views
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
+                if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the generation gates every pull/publish — a stale chunk is dropped, not fed
                 ISampleSource source = _sources[ch];
                 if (source == null) continue;
 
@@ -5843,6 +6068,7 @@ namespace Enf.OcsFFT.App.Views
                 long fairLockMin = LockstepMinPulled();
                 for (int fr = 0; fr < roundCount; fr++)
                 {
+                    if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the gate rides the fair pass too
                     int fairIdx = (_drainRoundHead + fr) % roundCount;
                     int fairCh = _drainRoundChannels[fairIdx];
                     if (_drainRoundBudget[fairCh] < _drainRoundSliceLen) continue;
@@ -5939,6 +6165,7 @@ namespace Enf.OcsFFT.App.Views
                 bool boxSpent = false;
                 while (roundProgress && !boxSpent)
                 {
+                    if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the gate rides the round pass too
                     roundProgress = false;
                     // R282ag: THIS rotation's frozen baseline (see the
                     // fair pass) — every lockstep channel's allowance is
@@ -6144,7 +6371,12 @@ namespace Enf.OcsFFT.App.Views
             // PERSISTENT failure streak (240 ticks ~ 2 s) disables a formula
             // — a genuinely bad formula still dies, with its message; a
             // transient never does.
-            if (DisplayMode == 0 && _mathFormula != null && _mathTickBuf != null)
+            if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the math block is a publish — the gate rides it
+            // R282at part B (law 2): the math gate reads the display mode
+            // from the frozen snapshot — DisplayMode the property reads
+            // the WPF combo, and this is the worker thread.
+            int mathDisplay = _drainIn != null ? _drainIn.DisplayMode : DisplayMode;
+            if (mathDisplay == 0 && _mathFormula != null && _mathTickBuf != null)
             {
                 try
                 {
@@ -6172,8 +6404,11 @@ namespace Enf.OcsFFT.App.Views
                         _mathLastEndIndex = mathAnchor + mathRaw.Length;   // R272b: the lag instrument's own counter
                         // R261: the math trace's OWN scale + position (was
                         // CH1's V/div, no position).
-                        double vdiv = MathVdivOf();
-                        double mpos = MathPositionOf();
+                        // R282at part B (law 2): the math line's scale rides
+                        // the frozen snapshot too (its sliders are WPF)
+                        DrainInputs mathIn = _drainIn;
+                        double vdiv = mathIn != null ? mathIn.MathVdiv : MathVdivOf();
+                        double mpos = mathIn != null ? mathIn.MathPosition : MathPositionOf();
                         var mathView = new double[mathRaw.Length];
                         for (int i = 0; i < mathRaw.Length; i++)
                         {
@@ -6204,7 +6439,7 @@ namespace Enf.OcsFFT.App.Views
                         // retired with the append paths — the last
                         // chart-series write just left the drain path.
                         ScopeChart.FeedStreamMirror(5, mathView, mathRate,
-                            MathXPosSeconds(), mathAnchor);
+                            mathIn != null ? mathIn.MathXPosSeconds : MathXPosSeconds(), mathAnchor);
                     }
                     _mathFailStreak = 0;
                 }
@@ -6258,22 +6493,20 @@ namespace Enf.OcsFFT.App.Views
             // window law and starved this very tick to 0.6/s (the drain
             // collapsed to ~3% of the arrival, lag= 152.3 s).
             long pullNow = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (_livePullTimestamp != 0)
+            if (_drainPullTimestamp != 0)
             {
                 // R282ah: the MEASURED pull interval is the lookahead — his
                 // g50=18 ms against the 16 ms nominal would leave a 2 ms
                 // freeze+jump every tick; the measured interval makes the
                 // steady state continuous (clamped to the elapsed law's own
                 // [1,3] x nominal bounds — a spike cannot poison it)
-                double pullInterval = (pullNow - _livePullTimestamp)
+                double pullInterval = (pullNow - _drainPullTimestamp)
                     / (double)System.Diagnostics.Stopwatch.Frequency;
                 if (pullInterval < TickIntervalMs / 1000.0) pullInterval = TickIntervalMs / 1000.0;
                 if (pullInterval > 3.0 * TickIntervalMs / 1000.0) pullInterval = 3.0 * TickIntervalMs / 1000.0;
-                _livePullIntervalSeconds = pullInterval;
+                _drainPullIntervalSeconds = pullInterval;
             }
-            _livePullTimestamp = pullNow;
-            RenderRollingLiveView(true);   // R282ai: the tick's call REWRITES (new data landed)
-
+            _drainPullTimestamp = pullNow;
 
             // R269: the pending one-window single — the moment the first
             // channel's raw pull covers a full window, the run stops on
@@ -6282,48 +6515,95 @@ namespace Enf.OcsFFT.App.Views
                 && _chanPulledTotal[0] >= _displayWindowSamples)
             {
                 _singleRollingPending = false;
-                _singleAutoStopPending = true;   // R282at: the drain half only SIGNALS
+                _singleAutoStopPending = true;   // R282at: the drain half only SIGNALS — the UI tick performs Stop (F-08's self-join law)
             }
-            // R282at (the self-join law, agent 3 F-08): the single's
-            // auto-stop never calls Stop() from inside the drain body —
-            // the signal crosses, the UI half performs it (this same
-            // tick today; the tick's own half once the drain is a worker).
-            if (_singleAutoStopPending)
-            {
-                _singleAutoStopPending = false;
-                Stop("Single (rolling): one window captured — Run resumes the stream.");
-                return;
-            }
-            if (DisplayMode == 1) RenderXy();
-            if (DisplayMode == 2) RenderPersistenceRolling();
 
-            SlideRollingCursors();   // R47: A/B ride the live edge (every tick — position is cheap)
-            // R232: the readout text + the stats/DMM panels are THROTTLED to
-            // ~15 Hz on the live path (the 250 Hz StringBuilder + WPF text
-            // churn was real UI time; user-driven cursor moves stay immediate
-            // — they call UpdateCursorReadout directly)
-            if (Environment.TickCount - _readoutTickMs >= 66)
+            // R282at part B: the worker's own tick census (tmax= — the
+            // DRAIN half's whole tick, the duty's own numerator) + the
+            // publish. The generation check before the publish is the
+            // design's own law: a retired worker drops its in-flight
+            // chunk and NEVER publishes a stale second.
+            if (myGen == Volatile.Read(ref _drainGeneration))
             {
-                long read0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                UpdateCursorReadout();   // stage 4.4: values track the live stream
-                UpdateAnalysisOverlays();   // R236: stats/trend/RefA/zoom ride the same throttle
-                double readMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - read0)
+                double wms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
                     / System.Diagnostics.Stopwatch.Frequency;
-                if (readMs > _secReadMax) _secReadMax = readMs;
-                _readoutTickMs = Environment.TickCount;
+                if (wms > _secTickMax) _secTickMax = wms;   // R251g: the census's tmax
+                // R282at A5: publish the block — the last COMPLETED second's
+                // accounting plus the live pulled totals (cloned). One
+                // reference swap; the readers grab one pointer.
+                PublishDrainStats();
             }
+        }
 
-            // R69: per-tick work timing (EMA) - separates OUR work from the
-            // render cost: a low tick-ms with a low FPS means the renderer,
-            // not the data path, is the bottleneck.
-            double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
-                / System.Diagnostics.Stopwatch.Frequency;
-            _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
-            if (ms > _secTickMax) _secTickMax = ms;   // R251g: the census's tmax
-            // R282at A5: publish the block — the last COMPLETED second's
-            // accounting plus the live pulled totals (cloned). One
-            // reference swap; the readers grab one pointer.
-            PublishDrainStats();
+        /// <summary>R282at part B (law 6): THE DRAIN WORKER's loop — a
+        /// dedicated thread at the tick cadence, generation-gated. The
+        /// cadence clock is absolute (next += interval; a late tick never
+        /// bursts), the sleep coarseness is absorbed by the elapsed law's
+        /// own clamp, and every iteration re-checks the generation BEFORE
+        /// the drain runs. The retiree hand-off: a fast Stop->Run (before
+        /// the teardown join completed) must never let two threads write
+        /// the drain's own state — the NEW worker joins the RETIREE first
+        /// (bounded by one tick; the generation bump already told it to
+        /// leave). The UI path NEVER joins.</summary>
+        private void DrainWorkerLoop(int myGen, Thread retiree)
+        {
+            try
+            {
+                if (retiree != null)
+                {
+                    try { retiree.Join(2000); }
+                    catch (Exception) { }
+                }
+                long intervalTicks = (long)(TickIntervalMs / 1000.0
+                    * System.Diagnostics.Stopwatch.Frequency);
+                if (intervalTicks < 1) intervalTicks = 1;
+                long nextTick = System.Diagnostics.Stopwatch.GetTimestamp() + intervalTicks;
+                while (true)
+                {
+                    if (myGen != Volatile.Read(ref _drainGeneration)) return;   // retired: a new run owns the drain
+                    if (!_running || _triggerMode) return;   // the seam retired us without a bump (paranoia — Stop bumps first)
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (nextTick > now)
+                    {
+                        double dueMs = 1000.0 * (nextTick - now)
+                            / System.Diagnostics.Stopwatch.Frequency;
+                        if (dueMs > 2.0)
+                        {
+                            System.Threading.Thread.Sleep(1);   // coarse, but the elapsed law clamps the error away
+                            continue;
+                        }
+                    }
+                    RunDrainTick(myGen);
+                    nextTick += intervalTicks;
+                    if (nextTick <= now)
+                    {
+                        nextTick = now + intervalTicks;   // a long tick never bursts a catch-up train
+                    }
+                }
+            }
+            finally
+            {
+                // the retiree is gone — a queued successor (or nothing) owns
+                // the drain state from here
+            }
+        }
+
+        /// <summary>R282at part B (law 8): the START order — freeze inputs,
+        /// publish, BeginStream (already done by the caller), then spawn.
+        /// The generation bump retires any straggler instantly (its loop
+        /// condition stops it within one slice); NO JOIN here — the UI
+        /// path never waits (TeardownDevice owns the join, on the
+        /// background chain).</summary>
+        private void SpawnDrainWorker()
+        {
+            Thread retiree = _drainWorker;   // null on the normal path (TeardownDevice joined + nulled it)
+            int gen = ++_drainGeneration;
+            var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree); });
+            t.IsBackground = true;   // a closed window never hangs the process on the drain
+            t.Name = "OcsFFT rolling drain";
+            t.Priority = System.Threading.ThreadPriority.AboveNormal;   // the pull outranks the render under load — the whole point of the worker
+            _drainWorker = t;
+            t.Start();
         }
 
         /// <summary>R282at A5: the structural snapshot's publish — the
@@ -6333,26 +6613,35 @@ namespace Enf.OcsFFT.App.Views
         /// spare.</summary>
         private void PublishDrainStats()
         {
-            if (_chanPulledTotal == null || _chanPulledTotal.Length == 0) return;
-            DrainStats pub = _drainStatsSpare;
-            if (pub.PulledTotal == null || pub.PulledTotal.Length != _chanPulledTotal.Length)
+            // R282at part B (law 7): TWO publishers once the worker owns
+            // the per-tick publish (the UI keeps the run-start reset
+            // publish) — one small gate over the spare handoff; holds are
+            // microseconds (a handful of array copies), contention is one
+            // publish per run start.
+            lock (_drainPublishGate)
             {
-                pub.PulledTotal = new long[_chanPulledTotal.Length];
+                if (_chanPulledTotal == null || _chanPulledTotal.Length == 0) return;
+                DrainStats pub = _drainStatsSpare;
+                if (pub.PulledTotal == null || pub.PulledTotal.Length != _chanPulledTotal.Length)
+                {
+                    pub.PulledTotal = new long[_chanPulledTotal.Length];
+                }
+                Array.Copy(_chanPulledTotal, pub.PulledTotal, _chanPulledTotal.Length);
+                pub.DmsSum = _secDoneDmsSum;
+                pub.DmsCount = _secDoneDmsCount;
+                pub.DmsMax = _secDoneDmsMax;
+                pub.ElapsedMax = _secDoneElapsedMax;
+                pub.TickMax = _secDoneTickMax;
+                pub.CapSum = _secDoneCapSum;
+                pub.YieldCount = _secDoneYieldCount;
+                pub.BoxSpentCount = _secDoneBoxSpent;
+                pub.Seconds = _secDoneSeconds;
+                pub.PullTimestamp = _drainPullTimestamp;
+                pub.PullIntervalSeconds = _drainPullIntervalSeconds;
+                pub.AcqRateHz = _drainAcqRateHz;
+                _drainStatsSpare = _drainStatsPublished;
+                _drainStatsPublished = pub;   // the volatile release — every field above is stable
             }
-            Array.Copy(_chanPulledTotal, pub.PulledTotal, _chanPulledTotal.Length);
-            pub.DmsSum = _secDoneDmsSum;
-            pub.DmsCount = _secDoneDmsCount;
-            pub.DmsMax = _secDoneDmsMax;
-            pub.ElapsedMax = _secDoneElapsedMax;
-            pub.TickMax = _secDoneTickMax;
-            pub.ReadMax = _secDoneReadMax;
-            pub.StatMax = _secDoneStatMax;
-            pub.CapSum = _secDoneCapSum;
-            pub.YieldCount = _secDoneYieldCount;
-            pub.BoxSpentCount = _secDoneBoxSpent;
-            pub.Seconds = _secDoneSeconds;
-            _drainStatsSpare = _drainStatsPublished;
-            _drainStatsPublished = pub;   // the volatile release — every field above is stable
         }
 
         /// <summary>R251s (the lockstep ledger): the least-drained LOCKSTEP
@@ -6837,7 +7126,7 @@ namespace Enf.OcsFFT.App.Views
                 chunk = _envelopes[ch].Process(chunk);
             }
             if (chunk.Length == 0) return chunk;
-            _acqRateHz = rate;   // R282as: the meters ride the stream's OWN rate
+            _drainAcqRateHz = rate;   // R282as/B: the meters ride the stream's OWN rate (worker-owned; published through the block)
             AnnounceAcquiredRate(rate);   // R282as: and so does the tap header (the FFT's own clock)
 
             if (_recorder != null && ch == _recChannel)
@@ -6884,9 +7173,14 @@ namespace Enf.OcsFFT.App.Views
             // the run). The draw branches below all sit behind the flag.
             // (named showCh, NOT draw — the sinc branch below has declared
             // 'double[] draw' since R236; a same-named flag here is CS0136.)
-            bool showCh = _chanVisible == null || _chanVisible[ch];
+            // R282at part B (law 2): the show toggle comes from the frozen
+            // snapshot (the worker never reads the UI's own array mid-drag)
+            DrainInputs di = _drainIn;
+            bool showCh = di != null ? di.Visible[ch]
+                : (_chanVisible == null || _chanVisible[ch]);
+            int displayMode = di != null ? di.DisplayMode : DisplayMode;   // R282at part B: the combo is WPF — the snapshot owns it
             double[] view = showCh ? TransformDrain(ch, chunk) : null;   // R282at A6: the drain's own scratch (the F-20 fork)
-            if (showCh && DisplayMode == 0)
+            if (showCh && displayMode == 0)
             {
                 // R282y (THE TRIGGERED-LEARNED LAW — his order: «از حالت
                 // تریگر یاد بگیر و حالت رولینگ رو درست کن»): the drain
@@ -6937,25 +7231,27 @@ namespace Enf.OcsFFT.App.Views
                     if (_decimFactor > 1) wireStart /= _decimFactor;
                     if (_acquireMode == AcquireMode.HighRes) wireStart /= 2;
                 }
+                double xOffset = di != null ? di.XOffsetSeconds[ch]
+                    : _chanSkew[ch] + XPosSeconds(ch);
                 if (haveWireStart)
                 {
-                    ScopeChart.FeedStreamMirror(ch, view, rate,
-                        _chanSkew[ch] + XPosSeconds(ch), wireStart);
+                    ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);
                 }
                 else
                 {
-                    ScopeChart.FeedStreamMirror(ch, view, rate,
-                        _chanSkew[ch] + XPosSeconds(ch));
+                    ScopeChart.FeedStreamMirror(ch, view, rate, xOffset);
                 }
             }
-            else if (showCh && DisplayMode == 1)
+            else if (showCh && displayMode == 1)
             {
-                if (ch == SelectedXyXChannel() || ch == SelectedXyYChannel())
+                int xch = di != null ? di.XyX : SelectedXyXChannel();
+                int ych = di != null ? di.XyY : SelectedXyYChannel();
+                if (ch == xch || ch == ych)
                 {
                     AppendXyBuffer(ch, view);
                 }
             }
-            else if (showCh && DisplayMode == 2)
+            else if (showCh && displayMode == 2)
             {
                 AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
             }
@@ -7045,11 +7341,12 @@ namespace Enf.OcsFFT.App.Views
             // the next pull — the wall clock fills the space between the
             // data ticks (the anchor is the tick's own, recorded at each
             // drain; 0 = no anchor yet = ride the edge)
-            double sincePull = _livePullTimestamp == 0 ? 1e9
-                : (System.Diagnostics.Stopwatch.GetTimestamp() - _livePullTimestamp)
+            DrainStats liveStats = _drainStatsPublished;   // R282at part B: the anchor rides the block (the worker's own write)
+            double sincePull = liveStats.PullTimestamp == 0 ? 1e9
+                : (System.Diagnostics.Stopwatch.GetTimestamp() - liveStats.PullTimestamp)
                     / (double)System.Diagnostics.Stopwatch.Frequency;
-            double lookahead = _livePullIntervalSeconds > 0
-                ? _livePullIntervalSeconds : TickIntervalMs / 1000.0;
+            double lookahead = liveStats.PullIntervalSeconds > 0
+                ? liveStats.PullIntervalSeconds : TickIntervalMs / 1000.0;
             double subTickLag = lookahead - sincePull;
             if (subTickLag < 0) subTickLag = 0;   // a late tick: never ahead of the data
             double liveOffset = _liveViewOffsetSeconds + subTickLag;
@@ -7261,7 +7558,11 @@ namespace Enf.OcsFFT.App.Views
         /// hold.</summary>
         private void EnsureRollingRetention()
         {
-            ScopeChart.GrowStreamMirrorCapacity(RollingMirrorTarget());
+            ScopeChart.GrowStreamMirrorCapacity(RollingMirrorTarget());   // R282at A4/B: post the asks — the EXECUTOR is the mirror's writer
+            if (_drainWorker == null)
+            {
+                ScopeChart.ExecuteMirrorGrowAsks();   // no live worker: the UI executes its own asks (the worker's tick head owns them while it runs)
+            }
             ScopeChart.RetargetRenderFifo(RollingRenderFifoTarget());
         }
 
@@ -8563,8 +8864,8 @@ namespace Enf.OcsFFT.App.Views
                               ? (stats.DmsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
                               : "0.0")
                           + "/" + stats.DmsMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
-                        + " rmax=" + stats.ReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
-                        + " smax=" + stats.StatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
+                        + " rmax=" + _secDoneReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at part B: UI-measured, UI-rotated (never the block)
+                        + " smax=" + _secDoneStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at part B: UI-measured, UI-rotated (never the block)
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " " + pulls.ToString()
                         // R282ak: the granted ceiling — the budget this
@@ -11887,6 +12188,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            // R282at part B (the stop-path matrix, row 10): the close path
+            // does not funnel through Stop() — the drain's retire signal
+            // goes out HERE, BEFORE FinalizeRecording, so the worker's
+            // in-flight recorder Append can never race the .enfcap header
+            // close (bounded: one slice; the recorder's own lock
+            // serializes whatever is already inside).
+            _drainGeneration++;
             FinalizeRecording();   // stage 4.7: never lose a recording on close
             StopRunDevice();       // R115: never leak a device on close
             // R255-b (the closing law): the teardown is async now, but the
