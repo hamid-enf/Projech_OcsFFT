@@ -555,6 +555,14 @@ namespace Enf.OcsFFT.Charting.Views
             MirrorView view = View(line);
             double left, right, foldDx;
             int stride, buckets, pts;
+            // R282at (his build's CS0136 x3 — the compiler is the judge):
+            // the snapshot locals are DECLARED HERE, at method scope, and
+            // only ASSIGNED inside the gate — a second declaration after
+            // the lock (the fold's read of the same names) is the
+            // block-vs-method collision C# forbids.
+            MirrorEpoch[] pool;
+            long gLo;
+            double[] snap;
             lock (_mirrorGates[line])
             {
                 if (!_gridUniform[line] || _gridLinear[line]) return;
@@ -564,7 +572,7 @@ namespace Enf.OcsFFT.Charting.Views
                 if (held < 2) return;
                 List<MirrorEpoch> epochs = _mirrorEpochs[line];
                 if (epochs == null || epochs.Count == 0) return;
-                MirrorEpoch[] pool = view.EnsureEpochPool();
+                pool = view.EnsureEpochPool();
                 int ec = Math.Min(epochs.Count, pool.Length);
                 for (int i = 0; i < ec; i++)
                 {
@@ -597,7 +605,8 @@ namespace Enf.OcsFFT.Charting.Views
                 // the same clamps the fold applies — the sample copy touches
                 // exactly what the fold will read
                 long ringStart = _mirrorStart[line];
-                long gLo = long.MaxValue, gHi = long.MinValue;
+                gLo = long.MaxValue;
+                long gHi = long.MinValue;
                 view.EnsureRangePool();
                 long[] eLo = view.ELo;
                 long[] eHi = view.EHi;
@@ -628,7 +637,7 @@ namespace Enf.OcsFFT.Charting.Views
                 long ringHead = _mirrorHead[line];
                 int ringCap = ring.Length;
                 int nSnap = (int)(gHi - gLo + 1);
-                double[] snap = view.EnsureSamples(nSnap);
+                snap = view.EnsureSamples(nSnap);
                 int slotLo = (int)((ringHead + (gLo - ringStart)) % ringCap);
                 if (slotLo + nSnap <= ringCap)
                 {
@@ -666,15 +675,14 @@ namespace Enf.OcsFFT.Charting.Views
             }
             for (int b = 0; b < buckets; b++) bHas[b] = false;
             // R282at A2: the fold runs OUTSIDE the gate, on the snapshot —
-            // the pool's epochs, the precomputed per-epoch ranges, and the
-            // linear sample view. The UI-owned scratch (buckets, the run and
-            // sinc buffers, the window arrays) lives here alone.
+            // the pool's epochs (pool), the precomputed per-epoch ranges
+            // (ELo/EHi), and the linear sample view (snap/gLo) — the very
+            // locals the gate filled above. The UI-owned scratch (buckets,
+            // the run and sinc buffers, the window arrays) lives here
+            // alone.
             double bucketSpan = stride * foldDx;
-            MirrorEpoch[] pool = view.EpochPool;
             long[] eLoArr = view.ELo;
             long[] eHiArr = view.EHi;
-            double[] snap = view.Samples;
-            long gLo = view.gLo;
             bool any = false;
             // walk the epochs newest-first; every epoch that intersects the
             // window folds into the SAME bucket grid at its own true xs
