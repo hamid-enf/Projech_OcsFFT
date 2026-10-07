@@ -287,18 +287,24 @@ def m6_collision():
     # SHORT, and the R282ac guard breaks the rotation on it — the
     # "impossible under the gate" comment is false under the skew law, and
     # the break ALSO skips the bookkeeping (the pulled samples die uncounted)
+    # R282ap EVOLUTION: the collision this check pinned is FIXED — the
+    # guards name the WANT (a skew-shrunk want's full pull is CLEAN), the
+    # bookkeeping precedes the defensive break, and the stuck episode
+    # logs itself. The bench facts below are history; the pins pin the heal.
     fair = ("int fairWant = _drainRoundSliceLen;"
             in src and "fairWant -= (int)Math.Min(fairSkew," in src)
-    guard = "if (fairGot != _drainRoundSliceLen && !fairHole) break;" in src
-    if not (fair and guard):
-        problems.append("the collision pair (skew-shrink + partial-break) must "
+    guard = "if (fairGot != fairWant && !fairHole)" in src
+    twin = "if (got != wantLen && !roundHole)" in src
+    if not (fair and guard and twin):
+        problems.append("the collision pair (skew-shrink + want-named guards) must "
                         "be pinned in the drain")
-    # the bookkeeping order: the break fires BEFORE _chanPulledTotal += fairGot
-    g = src.find("if (fairGot != _drainRoundSliceLen && !fairHole) break;")
+    # the bookkeeping order: the break fires AFTER _chanPulledTotal += fairGot
+    g = src.find("if (fairGot != fairWant && !fairHole)")
     b = src.find("_chanPulledTotal[fairCh] += fairGot;", g)
-    if not (0 <= g < b):
-        problems.append("the fair-pass break must sit before its bookkeeping "
-                        "(the pulled-but-unbooked samples)")
+    k = src.find("break;", g)
+    if not (0 <= g < b < k):
+        problems.append("the fair-pass break must sit AFTER its bookkeeping "
+                        "(no pulled sample dies uncounted)")
     # (b) the arithmetic of HIS collapse: skew 3.7k on a 4096 slice leaves
     # want=396; 13 surviving drain passes x ~1.5-2.2k = the 20-30k pull;
     # the lag slope is the arrival minus the drain over the arrival

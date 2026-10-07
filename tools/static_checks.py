@@ -14485,6 +14485,111 @@ def check_r282ao_round():
     return problems
 
 
+def check_r282ap_round():
+    """R282ap -- THE STUCK-HEAL ROUND (the >1 MS/s round, part 1). His OOM
+    bench's death run: at t=252, with NO logged user action, the drain
+    pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55
+    straight censuses (+0.951 s/s for 59 s -- the debt that filled the
+    128 Mi rung and died on the 2 GiB one). THE MECHANISM (pinned by
+    R282an from the 63.6s-lag bench): the R282ag lockstep skew-shrink
+    shrinks the WANT (skew 3.7k on a 4096 slice -> want 396), the pull
+    of that want returns SHORT-BUT-CLEAN, and the R282ac guard compared
+    it against the FULL SLICE -- so every converging pull read as a
+    suspicious partial, broke the rotation BEFORE the bookkeeping, and
+    the bookkeeping was the one thing that heals the skew: the stuck
+    state fed itself forever. THE LAW THIS ROUND: (1) both guards name
+    the WANT -- a shrunk want's full pull is CLEAN; (2) the defensive
+    break (should the impossible ever fire) processes and counts what
+    left the ring BEFORE it breaks -- pulled samples never again die
+    uncounted; (3) the stuck episode's START and HEAL name themselves in
+    the log, once per episode, with the numbers the census only
+    summarizes (his R282ag standing order: every doubtful parameter goes
+    in the log). The skew law, the lockstep ledger, the box, the R282g
+    growth ladder, the got<=0 parachutes: all untouched."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                        "Views",
+                                        "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282ap read failed: " + str(ex)]
+
+    # (1) the want-named guards, exactly once each
+    if scope.count("if (fairGot != fairWant && !fairHole)") != 1:
+        problems.append("the fair-pass guard must name the WANT exactly once")
+    if scope.count("if (got != wantLen && !roundHole)") != 1:
+        problems.append("the round-pass guard must name the WANT exactly once")
+    # the clean-pull ternaries follow the want (zero-alloc on a shrunk pull)
+    if scope.count("fairGot == fairWant") != 1:
+        problems.append("the fair-pass ternary must name the want")
+    if scope.count("got == wantLen") != 1:
+        problems.append("the round-pass ternary must name the want")
+
+    # (2) the bookkeeping precedes both defensive breaks
+    g = scope.find("if (fairGot != fairWant && !fairHole)")
+    b = scope.find("_chanPulledTotal[fairCh] += fairGot;", g)
+    k = scope.find("break;", g)
+    if not (0 <= g < b < k):
+        problems.append("the fair-pass break must sit AFTER its bookkeeping "
+                        "(process + count what left the ring)")
+    if scope.find("ProcessAcquiredChunk(fairCh,", g) > k or scope.find("ProcessAcquiredChunk(fairCh,", g) < 0:
+        problems.append("the fair-pass break must process the pulled samples first")
+    g2 = scope.find("if (got != wantLen && !roundHole)")
+    b2 = scope.find("_chanPulledTotal[roundCh] += got;", g2)
+    k2 = scope.find("break;", g2)
+    if not (0 <= g2 < b2 < k2):
+        problems.append("the round-pass break must sit AFTER its bookkeeping")
+    if scope.find("ProcessAcquiredChunk(roundCh,", g2) > k2 or scope.find("ProcessAcquiredChunk(roundCh,", g2) < 0:
+        problems.append("the round-pass break must process the pulled samples first")
+
+    # (3) the episode fences -- start and heal, once per episode, with numbers
+    if scope.count('Log.Info("Drain stuck episode — CH"') != 1:
+        problems.append("the stuck episode's start line is missing")
+    if scope.count('Log.Info("Drain stuck healed — CH"') != 1:
+        problems.append("the stuck episode's heal line is missing")
+    if scope.count("if (_drainStuckTicks[stuckCh] == 0)") != 1:
+        problems.append("the start must fire once per episode (the == 0 gate)")
+    if scope.count("if (_drainStuckTicks[stuckCh] > 0)") != 1:
+        problems.append("the heal must fire only after a real episode (the > 0 gate)")
+    for token in ('BufferedCount.ToString("N0", CultureInfo.InvariantCulture)',
+                  'LockstepMinPulled().ToString("N0", CultureInfo.InvariantCulture)'):
+        if token not in scope:
+            problems.append("the episode line lost a number (missing %r)" % token)
+
+    # (4) the untouched laws -- the heal serves them, it must not eat them
+    if scope.count("fairWant -= (int)Math.Min(fairSkew,") != 1:
+        problems.append("the R282ag skew-shrink must stay (the law the heal serves)")
+    if scope.count("if (fairGot <= 0) break;") != 1:
+        problems.append("the fair-pass dry parachute must stay")
+    if "_drainRoundHead = r;   // paranoia — same courtesy" not in scope:
+        problems.append("the round-pass dry parachute must stay")
+    if "stuckMax > 0" not in scope or '" stuck="' not in scope:
+        problems.append("the census's own stuck= readout must stay")
+    try:
+        pump = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                      "Devices",
+                                      "StreamPump.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282ap pump read failed: " + str(ex)]
+    for token in ('while (buffered + n > newCap)',
+                  'the staging GROWS instead of dropping',
+                  'GenerateIntoSegments(_pumpSlice,'):
+        if token not in pump:
+            problems.append("the pump lost a pinned law (missing %r)" % token)
+
+    # (5) the docs
+    try:
+        manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+        session = read_text(os.path.join(ROOT, "docs", "SESSION_LOG.md")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282ap docs read failed: " + str(ex)]
+    if "R282ap" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282ap card")
+    if "3.630" not in session:
+        problems.append("SESSION_LOG must carry session 3.630")
+    return problems
+
+
 def check_r282an_round():
     """R282an -- THE CRASH-ANATOMY ROUND (his FEEE bench: a 1-channel
     ~1.9 MS/s run started at 12:24:07 and the process DIED natively --
@@ -14513,7 +14618,9 @@ def check_r282an_round():
     under the gate' comment is FALSE under the skew law, and the
     break also skips the pull's bookkeeping (pulled-but-discarded
     samples). Pinned PRESENT so the drain round must evolve it
-    deliberately, never silently."""
+    deliberately, never silently -- EVOLVED BY R282ap: the guards name
+    the WANT, the bookkeeping precedes the break, the stuck episode
+    logs itself (see check_r282ap_round, the round's own law)."""
     problems = []
     try:
         scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
@@ -14562,22 +14669,33 @@ def check_r282an_round():
         if token not in trig_body:
             problems.append("the triggered start line lost a field (missing %r)" % token)
 
-    # (4) THE COLLISION PINNED PRESENT (the >1 MS/s round's target): the
-    # R282ag skew-shrink makes short-but-clean pulls, and the R282ac
-    # break-on-partial kills the rotation on exactly them. Both guards
-    # must stay until that round evolves them deliberately.
-    if scope.count("if (fairGot != _drainRoundSliceLen && !fairHole) break;") != 1:
-        problems.append("the fair-pass partial-pull break must stay pinned PRESENT "
-                        "(the >1 MS/s round's first target)")
-    if scope.count("if (got != _drainRoundSliceLen && !roundHole)") != 1:
-        problems.append("the round-pass partial-pull break must stay pinned PRESENT "
-                        "(the >1 MS/s round's first target)")
+    # (4) THE COLLISION, EVOLVED BY R282ap (the >1 MS/s round -- this was
+    # its first target, and the evolution is deliberate, never silent):
+    # the guards now name the WANT (a skew-shrunk want's full pull is
+    # CLEAN, not a partial), and the defensive break -- should the
+    # impossible ever fire -- counts and processes what left the ring
+    # BEFORE it breaks (R282an's own finding: the old break let pulled
+    # samples die uncounted, which kept the skew from ever healing).
+    if scope.count("if (fairGot != fairWant && !fairHole)") != 1:
+        problems.append("the fair-pass guard must name the WANT (the R282ap stuck-heal)")
+    if scope.count("if (got != wantLen && !roundHole)") != 1:
+        problems.append("the round-pass guard must name the WANT (the R282ap stuck-heal twin)")
+    if scope.count("fairGot == fairWant") != 1 or scope.count("got == wantLen") != 1:
+        problems.append("the clean-pull ternaries must name the WANT (zero-alloc on a shrunk pull)")
+    g = scope.find("if (fairGot != fairWant && !fairHole)")
+    b = scope.find("_chanPulledTotal[fairCh] += fairGot;", g)
+    k = scope.find("break;", g)
+    if not (0 <= g < b < k):
+        problems.append("the fair-pass break must sit AFTER its bookkeeping")
+    g2 = scope.find("if (got != wantLen && !roundHole)")
+    b2 = scope.find("_chanPulledTotal[roundCh] += got;", g2)
+    k2 = scope.find("break;", g2)
+    if not (0 <= g2 < b2 < k2):
+        problems.append("the round-pass break must sit AFTER its bookkeeping")
     if scope.count("fairWant -= (int)Math.Min(fairSkew,") != 1:
-        problems.append("the R282ag skew-shrink (the law that makes the break fire on "
-                        "clean pulls) must stay pinned PRESENT")
+        problems.append("the R282ag skew-shrink must stay pinned PRESENT (the law the heal serves)")
     if "impossible under the gate" not in scope:
-        problems.append("the fair-pass break's 'impossible under the gate' comment must "
-                        "stay (the collision's own witness -- the >1 MS/s round rewrites it)")
+        problems.append("the fair-pass break's 'impossible under the gate' comment must stay")
 
     # (5) the docs
     try:
@@ -14692,6 +14810,7 @@ CHECKS.extend([
     ("R282al the cleanup round (the whole-repo dead-code census his order asked for: 3655 methods / 3353 fields, every name counted across every file kind -- ZERO dead methods; the 19 single-reference fields are 12 interop members ALIVE BY LAYOUT + 3 kept public API + 3 removed: WaveMapper, TimestampLocal, StreamSync; plus the compute-line fix his 1638-line bench caught: the H7 plan encoded the raw table while the pin played the range fit -- codes 807..3289 / 2.000 Vpp on the audit line, 186..3910 / 3.001 Vpp on the pin -- both paths now read Effective)", check_r282al_round),
     ("R282am the >1 MS/s answer round (his refusal bench convicted the LOG, not the gate: 2ch x 1.1 MS/s = 2.2M wire values/s above the board\u2019s proven 2.0M sender budget — the R251r law; every >1 MS/s run of his previous bench was single-channel, so nothing regressed, and the bits never entered it: 10-bit/1.5 c tops at 5.14 MS/s; now every run refusal lands in the log by name, the census carries adc=<bits>b/<smp>c/<xfer>, and the refusal\u2019s suggestion is channel-count aware)", check_r282am_round),
     ("R282ao the memory-wall round (his OOM bench: the 2ch/1000k run with FFT open ran 13:27:37 -> 13:32:49 and died with OutOfMemoryException 'Array dimensions exceeded supported range' — the staging ladder's next rung 268,435,456 x 8 B = exactly 2 GiB in ONE object is the .NET Framework 4.7.2 single-array ceiling, with 31.9 GB of RAM free; the debt that drove it: the FFT tax (621k vs 994k median pull, +0.392 s/s) then the R282ag x R282ac stuck collapse at t=252 with NO logged user action (26k/ch = 2.6% of wire, +0.951 s/s); the wire was innocent to the last second — rx 3.75-4.21 MB/s, ovf=0 in all 265 censuses); the law this round is LOG-ONLY — every staging re-seat names itself in the log, composed under the gate and fired OUTSIDE it (the R282an second-zero fence's twin: last rung logged + the terminating line = the killing allocation named), and the replaced 618-line bench is preserved at docs/logs/ for mirror_r282an — pinned for the >1 MS/s round (the stuck collapse, the FFT tax) and the memory round (segmented staging, raw 2-byte storage, gcAllowVeryLargeObjects)", check_r282ao_round),
+    ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),

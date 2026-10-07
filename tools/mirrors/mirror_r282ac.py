@@ -608,11 +608,15 @@ def main():
           "trim), and the redraw is the one render call",
           ok_d1)
 
+    # R282ap EVOLUTION: the partial-pull guards now name the WANT (the
+    # R282ag skew-shrink's clean pull of a shrunk want was breaking the
+    # whole rotation — his death run's 55-census stuck era); the
+    # hole-capped partial stays COMPLETED WORK, never a break.
     ok_d2 = ("dss.SamplesEmitted + dss.OverflowDroppedSamples" not in scope
              and "pss.SamplesEmitted + pss.OverflowDroppedSamples" not in scope
              and "holeCapped = got > 0 && got < sliceLen" in scope
-             and "if (fairGot != _drainRoundSliceLen && !fairHole) break;" in scope
-             and "if (got != _drainRoundSliceLen && !roundHole)" in scope)
+             and "if (fairGot != fairWant && !fairHole)" in scope
+             and "if (got != wantLen && !roundHole)" in scope)
     check("D2: the sewn counter-sums are GONE from the wire clock (the "
           "received-count grid died), and the drain's paranoia law "
           "evolved: a hole-capped partial is COMPLETED WORK, never a "
