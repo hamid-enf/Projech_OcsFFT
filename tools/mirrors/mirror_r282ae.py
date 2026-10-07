@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 # =========================================================================
 # mirror_r282ae — the honest-detach round's twin.
 #
@@ -141,7 +141,9 @@ ok_b3 = ("private double LiveHistorySpanSeconds()" in scope
          and "double historyCap = LiveHistorySpanSeconds();" in scope
          and "if (_liveViewOffsetSeconds > historySpan)" in scope
          and "if (_liveViewOffsetSeconds > historyCap)" in scope
-         and "if (_liveViewOffsetSeconds > historyCap)\n                {\n                    _liveViewOffsetSeconds = historyCap;\n                    liveOffset = _liveViewOffsetSeconds + subTickLag;\n                }\n                UpdateViewBadge();" in scope)
+         # R282at-B2 evolution: the recompute rides the ADVANCE sign (the
+         # axis leads the data edge by the honest blank, never trails)
+         and "if (_liveViewOffsetSeconds > historyCap)\n                {\n                    _liveViewOffsetSeconds = historyCap;\n                    liveOffset = _liveViewOffsetSeconds - subTickAdvance;\n                }\n                UpdateViewBadge();" in scope)
 check("B3: both cap ends pinned — LiveHistorySpanSeconds, the adopter's "
       "clamp, the rolling render's self-healing clamp (R282ah: per frame "
       "now, with the sub-tick liveOffset recompute inside), and the badge "

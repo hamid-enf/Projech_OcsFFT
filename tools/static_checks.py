@@ -9161,6 +9161,70 @@ def check_r282ag_round():
 
 
 
+
+def check_r282at_b2_shift():
+    """R282at-B2 — the <200 ms/div back-shift fix (his live bench verdict:
+    time/div >= 200 ms read correct, below it the signal sat back —
+    «نقطه شروعش می‌ره عقب»). The sub-tick law flips from the LOOKAHEAD
+    SUBTRACTION (the window parked up to a full pull interval BEHIND the
+    newest sample: xq -2..-112 ms at the 20 ms windows, pre-B always
+    ..0 ms) to the ADVANCE: the axis rides the wall clock FROM the pull,
+    capped at the next landing — the newest pins exactly AT the right
+    edge, the strip ahead is the honest blank, the R282ah time-driven
+    motion survives, and the newest data is never hidden."""
+    problems = []
+
+    def pins(tokens, label):
+        for token in tokens:
+            if token not in scope:
+                problems.append("%s lost a pin (missing %r)" % (label, token))
+
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B2 scope read failed: " + str(ex)]
+
+    # the flip's tokens, in RenderRollingLiveView
+    rlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private void ")[0]
+    for token in ("double subTickAdvance = Math.Min(sincePull, lookahead);",
+                  "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
+                  "liveOffset = -subTickAdvance;",
+                  "liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
+                  "double right = latestX + 1.0 / _activeSampleRate",
+                  "- liveOffset;",
+                  "ScopeChart.SetXRange(right - followWidth, right);"):
+        if token not in rlv:
+            problems.append("the advance law lost a pin (missing %r)" % token)
+    # the old subtraction is GONE (a parked window can never hide the newest)
+    if "subTickLag" in scope:
+        problems.append("the subTickLag law is retired — the window must never park behind the newest sample")
+    # the pull-cycle arithmetic: one interval, frames across the whole cycle
+    fs = 100000.0
+    one_fs = 1.0 / fs
+    L = 0.017   # the measured pull interval (his census etk=17ms)
+    frames = [i * L / 7.0 for i in range(8)]   # ~60fps renders across one 17ms pull gap
+    newest = 100.0   # the pull's newest sample (data time)
+    xq_old = [one_fs - max(0.0, L - sp) for sp in frames]              # the retired law
+    xq_new = [one_fs + min(sp, L) for sp in frames]                    # the landed law
+    # the old law HID up to a full interval of the newest data (xq < 0 =
+    # the axis behind the newest sample = the signal sat back)
+    if not (min(xq_old) <= 1.0 / fs - 0.9 * L):
+        problems.append("the model of the retired law must hide ~one pull interval (got min xq_old=%.6f)" % min(xq_old))
+    # the landed law NEVER hides the newest (xq >= 1/fs) and its blank is
+    # bounded by one interval (xq <= 1/fs + L)
+    if min(xq_new) < one_fs * 0.999:
+        problems.append("the advance law must never hide the newest sample (xq min %.6f < 1/fs)" % min(xq_new))
+    if max(xq_new) > one_fs + L + 1e-12:
+        problems.append("the blank must be bounded by one pull interval (xq max %.6f)" % max(xq_new))
+    # continuity at the pull survives the flip (the R282ah «بریده بریده»
+    # fix): just before the next pull vs just after it lands
+    right_before = newest + one_fs + L
+    right_after = (newest + L) + one_fs + 0.0
+    if abs(right_before - right_after) > 1e-12:
+        problems.append("the advance law must stay continuous across the pull (the time-driven window)")
+    return problems
+
 def check_r282at_part_b_worker():
     """R282at part B — the drain worker: the pull/transform/publish half
     of the stream tick runs on its own dedicated thread; the UI tick keeps
@@ -9492,9 +9556,16 @@ def check_r282ah_round():
                   "private void RenderRollingLiveView(bool seriesRewrite)",
                   "DrainStats liveStats = _drainStatsPublished;",
                   "double lookahead = liveStats.PullIntervalSeconds > 0",
-                  "double subTickLag = lookahead - sincePull;",
-                  "if (subTickLag < 0) subTickLag = 0;",
-                  "double liveOffset = _liveViewOffsetSeconds + subTickLag;",
+                  # R282at-B2 evolution (his <200 ms/div shift verdict —
+                  # «نقطه شروعش می‌ره عقب»): the sign flipped. The axis
+                  # ADVANCES from the pull (capped at the next landing);
+                  # the newest sample pins exactly AT the right edge and
+                  # the strip ahead is the honest blank. The old lookahead
+                  # subtraction parked the window a full pull BEHIND the
+                  # data (his bench: xq -2..-112 ms at the 20 ms windows;
+                  # pre-B it brushed ..0 ms every cycle).
+                  "double subTickAdvance = Math.Min(sincePull, lookahead);",
+                  "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
                   "_liveViewOffsetSeconds, spanBudget,",
                   "if (_running) RenderRollingLiveView(false);",
                   "_drainPullTimestamp = pullNow;",
@@ -9525,10 +9596,10 @@ def check_r282ah_round():
         problems.append("the composition hook must call RenderRollingLiveView(false) — the frame owns ONLY the viewport pin (R282ai)")
     if scope.count("RenderRollingLiveView();") != 0:
         problems.append("the parameterless RenderRollingLiveView() is retired — every caller names its side (true = the pull's rewrite, false = the frame's pin)")
-    # the never-ahead law is structural: the clamp precedes the offset fold
-    if not (scope.index("if (subTickLag < 0) subTickLag = 0;")
-            < scope.index("double liveOffset = _liveViewOffsetSeconds + subTickLag;")):
-        problems.append("the late-tick clamp must precede the offset fold (never ahead of the data)")
+    # the advance-cap law is structural: the cap precedes the offset fold
+    if not (scope.index("double subTickAdvance = Math.Min(sincePull, lookahead);")
+            < scope.index("double liveOffset = _liveViewOffsetSeconds - subTickAdvance;")):
+        problems.append("the advance cap must precede the offset fold (the axis never leads the next pull's landing)")
 
     # (2)+(3) the editor — the pin-truth readout + the verdict numbers
     for token in ("public string PinVoltsNote;",
@@ -15387,7 +15458,8 @@ def check_r282at_a_round():
         for token in ("def check_m1", "def check_m2", "def check_m3",
                       "def check_m4", "def check_m5", "def check_m6",
                       "def check_m7", "def check_m8", "def check_m9",
-                      "def check_m10"):   # R282at part B: M10 = the worker's code laws (the split/gates/lifecycle/inputs/grow arm/cadence)
+                      "def check_m10",
+                      "def check_m11"):   # R282at-B2: M11 = the sub-tick ADVANCE flip (the back-shift fix)
             if token not in body:
                 problems.append("the R282at mirror must carry " + token)
         # the bench verdict (his 29e05e8, 491 lines): the preservation
@@ -15771,6 +15843,7 @@ CHECKS.extend([
     ("R282at part A the seams round (the drain-off-UI hardening, half 1 — the three agents' reports landed as UI-thread-correct law TODAY so the worker round inherits a clean base: the four run-flag volatiles (F-14), the frozen run arrays for LiveBacklog and the census drops (F-10/F-09 — a foreach can never walk a mutating List), RunningMeasurements' leaf gate (F-07/F-06 — the _recOpenBuf NRE pair closes and the TODAY-alive third thread, the triggered capture task, is covered), FpsMeter's lock (F-15 — AddPoints vs the window close), DeepRecorder's lock (F-08 — the header-vs-payload corruption window), the single's signal seam (the self-join law — the drain half signals, the UI half performs Stop), and the CORRECTED ACCEPTANCE METRIC: the census's new duty= = the second's worst drain phase x tick count / 1000, because etk= is the clamp's own evidence (48 in 379/379 bench lines) and never a denominator — the measured 2ch/1M duty band 0.49-0.74 of one thread, max 2.78)", check_r282at_a_round),
     ("R282at part A the chart surgery (half 2 — the gates, the snapshot, the math line's mirror law, the census block): per-instance per-line LEAF gates on the truth ring — the writer holds one slice's append, the render takes ONE consistent snapshot (scalars + the epoch table DEEP-copied into the view pool + the window's samples as a linear two-memcpy view) and folds OUTSIDE the gate, never a gate over a SciChart call; the math line (5) rides the mirror law with the channels (agent 2's largest finding F-02 closed) — the anchored append pair retires and the envelope decimator goes WHOLE (StreamEnvelope.cs + DisplayStride + the R251e/R251f self-test blocks, the dead-code census's own verdict, not a manual sweep); the census structural snapshot (design law 5): the drain rotates its OWN second at the tick head and publishes ONE immutable double-buffered block (the pulled-totals clone + the completed second's meters), the census READS never resets, duty= rides the block's own coherent second; the heal becomes a queued request the render tick performs; the seams land in their final shapes — the transform-scratch fork (F-20), the recorder's ceiling-failure marshal (disarm now, marshal the UI half), the record-window/acquisition-geometry/deep-ring asks adopted at the tick head, and DeepRing's own leaf gate over the whole ring (law 7)", check_r282at_chart_surgery),
     ("R282at part B the drain worker (the thread round): the pull/transform/publish half of the stream tick moves to its own dedicated thread — the generation is the retire signal (STOP bumps it, never waits; the gates ride the head, every slice loop, the math block and the publish, so a stale chunk is dropped in the feed), the join is TeardownDevice's own (the background chain, BEFORE the device stop — never the UI path, never after DetachPump), a queued start can never stack a second worker (the new worker joins the retiree first), every control the drain body reads rides the frozen DrainInputs snapshot published at run start + each UI tick head (the sliders, the X offsets, the show toggles, the math line's scale, the XY pair, the display mode — never a WPF read off the UI thread), the live-pull anchor + the acquired rate cross via the census block (the torn-double fields retire), AcquisitionStats + the mirror-grow seam take their leaf gates (the asks execute on the writer's arm at the chunk boundary), rmax/smax stay UI-measured and UI-rotated, and the UI half of the tick keeps the render, the single's perform, the cursors and the readout throttle", check_r282at_part_b_worker),
+    ("R282at-B2 the <200 ms/div back-shift fix (his live bench: time/div >= 200 ms read correct, below it the signal sat back — the window parked up to a full pull interval BEHIND the newest sample; his pre-B bench closed to the edge (xq max >= 0) in every one of its 393 census lines, the worker round's measured interval + publish phase parked it at -1..-16 ms permanently — down to -465 ms through the freeze gaps at 200 us/div, invisible at the 2 s windows and a whole window back at 20 ms): the sub-tick law flips to the ADVANCE — the axis rides the wall clock FROM the pull, capped at the next pull's expected landing; the newest sample pins exactly AT the right edge when it lands, the strip ahead is the honest blank (nothing has landed there yet), the R282ah time-driven motion survives (the «بریده بریده» fix is untouched), and the newest data is never hidden — every frame every trace alert on screen", check_r282at_b2_shift),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
@@ -15783,6 +15856,8 @@ CHECKS.extend([
     ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),
     ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),
     ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),
+
+
 
 
 

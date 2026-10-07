@@ -14,7 +14,13 @@ surgery's first live numbers — pull 699k->959k and lag 41.4s->4.3s at
 the verdict config 2ch/1M/10ms, drop 35->0; the 1M/2ms window names
 the UI-thread drain wall part B moves; the FEEE anatomy — the crash
 gap after three rapid timebase knob turns, the R282an signature's
-second occurrence). 9/9 = green."""
+second occurrence), M10 part B's code laws (the drain worker: the
+split, the generation gates, the retire/join lifecycle, the frozen
+inputs, the grow arm, the no-burst cadence clock by arithmetic), M11
+the <200 ms/div back-shift fix (the sub-tick ADVANCE flip: the newest
+pins AT the edge, the blank ahead is the honest pull latency, the
+retired law's full-interval hide gone — by arithmetic). 11/11 =
+green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -273,9 +279,12 @@ def check_m6():
         n = len(static_checks.CHECKS)
     except Exception as ex:
         return check("M6", False, "import failed: %r" % (ex,))
-    if n != 200:
-        return check("M6", False, "the registry must carry 200 checks (part B's #200 landed), got %d" % n)
-    check("M6", True, "the registry carries 200 checks")
+    for tok in ("def check_r282at_b2_shift", "check_r282at_b2_shift),"):
+        if tok not in sc:
+            return check("M6", False, "missing: " + tok)
+    if n != 201:
+        return check("M6", False, "the registry must carry 201 checks (B2's #201 landed), got %d" % n)
+    check("M6", True, "the registry carries 201 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -436,11 +445,16 @@ def check_m9():
     NOT claimed (the numbers and the anatomy are)."""
     import statistics as st
     from collections import defaultdict
-    log = read("ocsfft-2026-10-06.log")
+    # R282at-B2 (the convention, a fifth time): his a88bec5 replaced the
+    # live log with the part-B bench — M9 owns the PRESERVED 677-line
+    # post-surgery bench; the 196-line part-B bench (the <200 ms/div
+    # shift evidence) is preserved beside it and M11 owns it.
+    log = read(os.path.join("docs", "logs",
+                            "bench-2026-10-06-r282at-677lines.log"))
     lines = log.rstrip("\r\n").splitlines()
     n_lines = len(lines)
     if not (660 <= n_lines <= 690):
-        return check("M9", False, "the post-surgery bench is his 677-line log (got %d)" % n_lines)
+        return check("M9", False, "the post-surgery bench is the preserved 677-line log (got %d)" % n_lines)
     cens = [l for l in lines if "census build" in l]
     if len(cens) < 380:
         return check("M9", False, "the bench must carry its census lines (found %d)" % len(cens))
@@ -645,12 +659,90 @@ def check_m10():
           "steady cadence after)", ok_e,
           "the cadence model broke (old burst %d, new burst %d)" % (old_burst, new_burst))
 
+
+
+# ---------------------------------------------------------------------
+def check_m11():
+    """B2 — the <200 ms/div back-shift fix, mirrored: the flip's tokens +
+    the pull-cycle arithmetic (the retired law hid up to a full interval
+    of the newest; the landed law never hides, blank <= one interval,
+    continuous across the pull)."""
+    scope = read(os.path.join("OcsFFT_Solution", "src", "OcsFFT.App",
+                              "Views", "OscilloscopeWindow.xaml.cs"))
+    rlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private void ")[0]
+    ok_tokens = ("double subTickAdvance = Math.Min(sincePull, lookahead);" in rlv
+                 and "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;" in rlv
+                 and "liveOffset = _liveViewOffsetSeconds - subTickAdvance;" in rlv
+                 and "- liveOffset;" in rlv
+                 and "subTickLag" not in scope)
+    fs = 100000.0
+    one_fs = 1.0 / fs
+    L = 0.017
+    frames = [i * L / 7.0 for i in range(8)]
+    xq_old = [one_fs - max(0.0, L - sp) for sp in frames]
+    xq_new = [one_fs + min(sp, L) for sp in frames]
+    ok_math = (min(xq_old) <= one_fs - 0.9 * L
+               and min(xq_new) >= one_fs * 0.999
+               and max(xq_new) <= one_fs + L + 1e-12
+               and abs((100.0 + one_fs + L) - (100.0 + L + one_fs)) < 1e-12)
+    check("M11a: the sub-tick ADVANCE — the newest pins AT the right edge at "
+          "each pull, the blank ahead is the honest pull latency (<= one "
+          "interval), the retired law's full-interval hide is gone, and the "
+          "time-driven continuity survives the flip",
+          ok_tokens and ok_math,
+          "tokens=%s math=%s (xq_old min %.3f ms, xq_new [%.3f..%.3f] ms)"
+          % (ok_tokens, ok_math, 1000 * min(xq_old), 1000 * min(xq_new), 1000 * max(xq_new)))
+
+    # M11b — the shift's own evidence, from the preserved part-B bench
+    # (his a88bec5, 196 lines): the parked window's fingerprint (xq max
+    # NEGATIVE at the small windows — the axis never reached the live
+    # edge) against the pre-B 677-line bench's ALWAYS "..0ms" (the
+    # same-thread anchor closed the lag to zero every cycle).
+    import re as _re
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-partB-196lines.log"))
+    cens = [l for l in bench.splitlines() if "census build" in l]
+    pre = read(os.path.join("docs", "logs",
+                            "bench-2026-10-06-r282at-677lines.log"))
+    # NOTE: the max may be NEGATIVE (the parked window) — the regex
+    # carries the sign on BOTH ends; the rare huge POSITIVE maxes
+    # (+9904..+63k ms) are the unlock/zoom transition artifacts BOTH
+    # benches carry (the frozen view's old axis against the new run's
+    # edge — one frame, census noise, not the bug).
+    pre_xq = [m for m in (_re.search(r"xq=(-?\d+)\.\.(-?\d+)ms", l)
+                          for l in pre.splitlines() if "census build" in l) if m]
+    part_xq = [m for m in (_re.search(r"xq=(-?\d+)\.\.(-?\d+)ms", l) for l in cens) if m]
+    # the fingerprints: pre-B ALWAYS closed to >= 0 (the same-thread
+    # anchor touched or overshot the edge every cycle — the overshots
+    # are the unlock transitions); part-B PARKS SHORT (negative max —
+    # the axis never reaches the live edge), down to -16 ms at 200
+    # us/div (xq=-465..-16 at xw=2ms) and -1..-5 ms at 200 ms/div
+    # (xq=-132..-5 at xw=2000ms: the trail sits there too, just
+    # sub-division)
+    ok_bench = (len(cens) >= 8
+                and len(pre_xq) >= 300
+                and all(int(m.group(2)) >= 0 for m in pre_xq)
+                and any(int(m.group(2)) < 0 for m in part_xq)
+                and any(int(m.group(2)) <= -16 for m in part_xq))
+    # the honest extras the same bench names for the NEXT hunt: the UI
+    # freezes (2.0-10.2 s) and the readout throttle's rmax at the big
+    # windows — recorded, not claimed fixed
+    freezes = [l for l in bench.splitlines() if "UI freeze ended" in l]
+    check("M11b: the evidence — the part-B bench's xq max NEGATIVE at the "
+          "small windows (the parked window: the axis never reached the "
+          "live edge, down to -16 ms at 200 us/div) against the pre-B "
+          "bench's ALWAYS >= 0 (n=%d lines, every cycle closed to the "
+          "edge); the same bench's %d UI freezes (2.0-10.2 s) + "
+          "rmax<=306ms at the 20 s window are PINNED as the next hunt's "
+          "numbers, not claimed fixed",
+          ok_bench, "cens=%d pre_xq=%d (the fingerprint or the contrast broke)" % (len(cens), len(pre_xq)))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 10/10 PASS")
+    print("R282at MIRROR: 11/11 PASS")

@@ -449,3 +449,60 @@ repaid (lag bounded), fps >= 50; and the 2ms window that named the wall
 (2ch/1M/2ms): pull med >= ~1.8M (the wall the UI-thread drain could
 never pay — the worker's whole charter). The full 17-row matrix above
 is the stop-path battery; the numbers are the verdict.
+
+## PART B2 — the <200 ms/div back-shift (his a88bec5 bench, 196 lines)
+
+His verdict: at time/div >= 200 ms the signal sits correctly in the
+window; below it the signal shifts back — «نقطه شروعش می‌ره عقب». The
+census's own xq= field (the axis right edge minus the live edge) names
+the mechanism with numbers:
+
+| rung | window | xq (his bench) | reading |
+|------|--------|----------------|---------|
+| 200 µs/div | 2 ms | -465..-16 ms | the window parked up to 232 window-widths back (through the freeze gaps) |
+| 2 ms/div | 20 ms | -112..-2 ms | up to 5 window-widths back |
+| 100 ms/div | 1 s | -179..0 ms | sub-division, borderline |
+| 200 ms/div | 2 s | -132..-1 ms | the trail is THERE too — his "correct" boundary is where it drops under a division |
+| 2 s/div | 20 s | -441..-8 ms | the R282aj label-stability floor's designed division steps (unchanged) |
+
+The contrast that convicts: his pre-B 677-line bench closed to the edge
+(xq max >= 0) in EVERY one of its 393 census lines — the same-thread
+anchor and the steady DispatcherTimer closed the sub-tick lag to ~0 each
+cycle. The worker round's measured interval + the publish phase park it
+at -1..-16 ms permanently. (The rare huge POSITIVE maxes, +9904..+63676
+ms, appear in BOTH benches — the unlock/zoom transition's one stale
+frame, census noise, not the bug.)
+
+**The mechanism.** The R282ah law computed
+`right = latestX + 1/fs − (offset + max(0, lookahead − sincePull))` —
+the window rides up to one full pull interval BEHIND the newest sample
+(the axis "waits" for the wall clock to catch the next landing). At the
+2 s windows that price is 1-2% — invisible; at the 20 ms window it is
+the whole window. The time-driven motion was never wrong; only the
+anchor point was.
+
+**The fix (the flip).** `right = latestX + 1/fs − offset +
+min(sincePull, lookahead)` — the axis ADVANCES from the pull with the
+wall clock, capped at the next pull's expected landing. At the pull the
+newest sample pins exactly AT the right edge; between pulls the strip
+the axis leaves ahead is the honest pull latency — blank, because
+nothing has landed there yet. The R282ah time-driven motion survives
+(the «بریده بریده» fix is untouched — the axis velocity is the wall
+clock, exactly as before), continuity across the pull is preserved by
+arithmetic (pinned in M11a), and the newest data is NEVER hidden — the
+standing law: every frame every trace alert on screen.
+
+**The residual, named honestly.** At the smallest rungs (window < ~10
+pull intervals) the blank strip is still a visible fraction of the
+window — the pull quantum itself (16 ms of data lands per pull, no
+render law can invent what has not landed). The standard next step is
+the ADAPTIVE DRAIN CADENCE: the worker's tick interval scales down with
+the window (the worker round makes this cheap — the same bench measures
+the UI tick at 4.1 ms once the drain left it: the part-B dividend).
+
+**The same bench's other findings (pinned as the next hunt's numbers,
+not claimed fixed).** UI freezes of 2.0-10.2 s around the timebase knob
+turns and at the 20 s window (fps 6-9, tick= up to 306 ms, rmax up to
+306 ms, fmax up to 420 ms there); the readout throttle's cost riding
+the 2M-point windows. The suspects: the knob-turn rebuild family and
+the native-render territory the FEEE anatomy already owns (M9).
