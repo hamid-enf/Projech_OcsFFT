@@ -7,7 +7,14 @@ law, M3 the measurements gate twin, M4 the meter/recorder locks, M5 the
 single's signal seam, M6 the registry, M7 the docs + the preservation
 chain, M8 THE VERDICT on the seams build (his 491-line card bench:
 duty= live in every census line, every wall metric moved the right
-way). 8/8 = green."""
+way — PRESERVED at docs/logs/ now that his 0519027 replaced the live
+log with the post-surgery bench, the convention executed a fourth
+time), M9 THE POST-SURGERY VERDICT (his 677-line bench: the chart
+surgery's first live numbers — pull 699k->959k and lag 41.4s->4.3s at
+the verdict config 2ch/1M/10ms, drop 35->0; the 1M/2ms window names
+the UI-thread drain wall part B moves; the FEEE anatomy — the crash
+gap after three rapid timebase knob turns, the R282an signature's
+second occurrence). 9/9 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -292,6 +299,21 @@ def check_m7():
     reps431 = read(os.path.join("docs", "logs", "agent-reports-r282as-431lines.txt"))
     if reps431.count("\n") != 431:   # wc's own count — the file carries a trailing blank line
         return check("M7", False, "the preserved 431-line r282as reports are missing/changed")
+    # R282at post-surgery (the convention, a FOURTH time): his 0519027
+    # replaced the live log with the 677-line post-surgery bench — the
+    # 491-line verdict bench is PRESERVED and M8 reads the preserved copy
+    verdict491 = read(os.path.join("docs", "logs", "bench-2026-10-06-r282at-491lines-verdict.log"))
+    if verdict491.count("\n") != 491:
+        return check("M7", False, "the preserved 491-line R282at verdict bench is missing/changed")
+    own = read(os.path.join("tools", "mirrors", "mirror_r282at.py"))
+    # (the self-reference trap, the lesson this mirror itself recorded:
+    # the split anchors are BUILT, never literal — a literal anchor in
+    # THIS body would split on its own text)
+    a8 = "def check_" + "m8():"
+    a9 = "def check_" + "m9():"
+    m8_body = own.split(a8)[1].split(a9)[0]
+    if 'bench-2026-10-06-r282at-491lines-verdict.log' not in m8_body:
+        return check("M7", False, "M8 must read the PRESERVED 491-line verdict bench (the live log is the post-surgery bench now)")
     for mirror, live_tok, pres_tok in (
             ("mirror_r282ar.py", 'LOG = os.path.join(ROOT, "ocsfft-2026-10-06.log")',
              'LOG = os.path.join(ROOT, "docs", "logs",\n       "bench-2026-10-06-r282ar-317lines.log")'),
@@ -337,7 +359,9 @@ def check_m8():
     cause."""
     import statistics as st
     from collections import defaultdict
-    log = read("ocsfft-2026-10-06.log")
+    # R282at post-surgery (the convention, a fourth time): the live log
+    # moved on — the 491-line verdict bench is preserved at docs/logs/
+    log = read(os.path.join("docs", "logs", "bench-2026-10-06-r282at-491lines-verdict.log"))
     rows = []
     for line in log.splitlines():
         if "census build" not in line:
@@ -385,12 +409,132 @@ def check_m8():
               len(rows), m100, m1000, f1000, max(all_duty), max(all_drop)))
 
 
+# ---------------------------------------------------------------------
+def check_m9():
+    """THE POST-SURGERY VERDICT (his 677-line bench, the live log; his own
+    commit 0519027): the chart surgery's first live numbers, and the FEEE
+    anatomy. The comparable config (2ch/1M/10ms, n=41): pull med
+    699k->959k, lag max 41.4s->4.3s, drop 35->0 S/s, duty max
+    1.12->0.66, fps med 29->30. The 1M/2ms window (n=103) names the
+    UI-thread drain wall part B's worker moves: pull med 621k against
+    the 2M arrival, lag max 86.6s, duty med 0.46 — the debt arithmetic
+    on the line, exactly the R282ar charter. THE FEEE (his report:
+    FatalExecutionEngineError 0xc0000005 + the debugger's own
+    CollectionDebugView abort warning): the crash gap sits after THREE
+    RAPID timebase knob turns (500us->1ms->2ms/div inside 213 ms) on a
+    HEALTHY 2ch/100k run (the last census fps=45 duty=0.10), a 70 s
+    hole, no exit marker, the restart after — the R282an signature's
+    SECOND occurrence (his first: a timebase change past 50 ms/div),
+    the corruption surface the only always-on native code (SciChart
+    VisualXccelerator D3D11) under rapid axis-range/FIFO churn, the
+    MDA firing under the debugger, and the func-eval timeout a SYMPTOM
+    (an evaluation into an already-dead runtime), not a cause. Part A
+    carries zero unsafe surface — the finding is pinned, the cause is
+    NOT claimed (the numbers and the anatomy are)."""
+    import statistics as st
+    from collections import defaultdict
+    log = read("ocsfft-2026-10-06.log")
+    lines = log.rstrip("\r\n").splitlines()
+    n_lines = len(lines)
+    if not (660 <= n_lines <= 690):
+        return check("M9", False, "the post-surgery bench is his 677-line log (got %d)" % n_lines)
+    cens = [l for l in lines if "census build" in l]
+    if len(cens) < 380:
+        return check("M9", False, "the bench must carry its census lines (found %d)" % len(cens))
+    for l in cens:
+        if "duty=" not in l:
+            return check("M9", False, "a census line without duty=")
+        if " yld=0 " not in l.replace("yld=", " yld=") or "yld=0 " not in l:
+            return check("M9", False, "a census line with a yield — the rotation law")
+        if "boxs=0 " not in l:
+            return check("M9", False, "a census line with a box death")
+        if " lock=0 " not in l:
+            return check("M9", False, "a census line with a lockstep spread")
+    def g(l, k):
+        m = re.search(r"[ ]" + k + r"=([\d.]+)([kM]?)", l)
+        return float(m.group(1)) * {"k": 1e3, "M": 1e6, "": 1}[m.group(2)] if m else None
+    # the first-census race: etk=0 only at t=1s with tk=0 (the census's
+    # second races the drain's first rotation — the A5 design note)
+    bad_etk = [l for l in cens if "etk=48ms" not in l]
+    for l in bad_etk:
+        if "t=1s" not in l or "tk=0" not in l:
+            return check("M9", False, "an etk!=48 line outside the t=1s first-census race")
+    if len(bad_etk) > 6:
+        return check("M9", False, "too many etk!=48 lines (%d) — one per run start at most" % len(bad_etk))
+    rows = []
+    for l in cens:
+        cfg = l.split("cfg=")[1].split(" ")[0]
+        rows.append(dict(cfg=cfg, fps=g(l, "fps"), duty=g(l, "duty"),
+                         lag=float(re.search(r" lag=([\d.]+)s", l).group(1)),
+                         drop=g(l, "drop") or 0.0, pull=g(l, "pull"),
+                         heal=int(re.search(r" heal=(\d+)", l).group(1)),
+                         gen2=float(re.search(r"gen2=([\d.]+)/s", l).group(1))))
+    by = defaultdict(list)
+    for r in rows:
+        by[r["cfg"]].append(r)
+    def med(cfg, key):
+        vals = [r[key] for r in by.get(cfg, []) if r[key] is not None]
+        return st.median(vals) if vals else None
+    big = [r for c in by if "1000k" in c for r in by[c]]
+    # (1) the verdict config: 2ch/1M/10ms vs the 491-line bench
+    if med("2ch/1000k/10ms", "pull") < 900e3:
+        return check("M9", False, "the verdict config's pull median must beat the old 699k by a real margin (got %.0fk)" % (med('2ch/1000k/10ms','pull')/1e3))
+    if max(r["lag"] for r in by["2ch/1000k/10ms"]) > 10.0:
+        return check("M9", False, "the verdict config's lag must stay near-zero against the old 41.4s (got %.1fs)" % max(r["lag"] for r in by["2ch/1000k/10ms"]))
+    if max(r["drop"] for r in by["2ch/1000k/10ms"]) > 5.0:
+        return check("M9", False, "the verdict config's overflow drop must read ~0 (got %.0f)" % max(r["drop"] for r in by["2ch/1000k/10ms"]))
+    if med("2ch/1000k/10ms", "fps") < 25.0:
+        return check("M9", False, "the verdict config's fps median (got %.0f)" % med("2ch/1000k/10ms", "fps"))
+    # (2) the whole 1M family: the honest aggregate + the 2ms wall
+    if st.median(r["fps"] for r in big) < 25.0 or not (0.35 <= st.median(r["duty"] for r in big) <= 0.55):
+        return check("M9", False, "the 1M family: fps med %.0f, duty med %.2f" % (st.median(r["fps"] for r in big), st.median(r["duty"] for r in big)))
+    if max(r["duty"] for r in big) > 1.0:
+        return check("M9", False, "the 1M family's max duty (got %.2f)" % max(r["duty"] for r in big))
+    wall = by.get("2ch/1000k/2ms", [])
+    if len(wall) < 60 or st.median(r["pull"] for r in wall) > 700e3 or max(r["lag"] for r in wall) < 50.0:
+        return check("M9", False, "the 1M/2ms wall must stand named: pull med %.0fk vs the 2M arrival, lag max %.1fs" % (
+            st.median(r["pull"] for r in wall)/1e3 if wall else 0, max(r["lag"] for r in wall) if wall else 0))
+    # (3) 100k health
+    k100 = [r for c in by if c.startswith("2ch/100k/") for r in by[c]]
+    if st.median(r["fps"] for r in k100) < 40.0 or st.median(r["duty"] for r in k100) > 0.15:
+        return check("M9", False, "the 100k family: fps med %.0f, duty med %.2f" % (st.median(r["fps"] for r in k100), st.median(r["duty"] for r in k100)))
+    if sum(r["heal"] for r in rows) > 10 or max(r["gen2"] for r in rows) > 2.0:
+        return check("M9", False, "heal total %d, gen2 max %.0f — the machinery's own health" % (sum(r["heal"] for r in rows), max(r["gen2"] for r in rows)))
+    # (4) THE FEEE ANATOMY: the crash gap after the rapid knob trio
+    starts = [i for i, l in enumerate(lines) if "OcsFFT starting" in l]
+    if len(starts) != 2:
+        return check("M9", False, "the bench must be the crash session (found %d process starts)" % len(starts))
+    gap_last = lines[starts[1] - 1]
+    if "Timebase knob" not in gap_last or "2 ms/div" not in gap_last:
+        return check("M9", False, "the last line before the restart must be the third knob turn (2 ms/div)")
+    knobs = lines[max(0, starts[1] - 4):starts[1]]
+    if not (sum("500 µs/div" in l for l in knobs) >= 1 and sum("1 ms/div" in l for l in knobs) >= 1):
+        return check("M9", False, "the rapid trio (500µs -> 1ms -> 2ms) must sit together at the gap's edge")
+    import datetime as dt
+    t1 = dt.datetime.strptime(gap_last.split(" ")[0], "%H:%M:%S.%f")
+    t2 = dt.datetime.strptime(lines[starts[1]].split(" ")[0], "%H:%M:%S.%f")
+    gap_s = (t2 - t1).total_seconds()
+    if gap_s < 60.0:
+        return check("M9", False, "the crash gap must be the ~70 s hole (got %.0fs)" % gap_s)
+    if "exited cleanly" in log:
+        return check("M9", False, "the crash session carries NO exit marker — it must stay that way")
+    last_cens = cens[-1]
+    if g(last_cens, "fps") < 40.0 or g(last_cens, "duty") > 0.15:
+        return check("M9", False, "the last census before the crash must show the HEALTHY run (fps %s duty %s)" % (g(last_cens, "fps"), g(last_cens, "duty")))
+    check("M9", True, "%d lines, %d census, yld/boxs/lock 0 in every one; the verdict config pull 699k->%.0fk, lag 41.4s->%.1fs, drop 35->%.0f; the 1M/2ms wall named (pull %.0fk vs 2M, lag %.1fs — part B's charter); 100k fps med %.0f; the FEEE: the knob trio -> %.0fs gap -> restart, healthy run at the edge, no exit — «در کل رو به بهبود» with the numbers" % (
+        n_lines, len(cens), med("2ch/1000k/10ms", "pull")/1e3,
+        max(r["lag"] for r in by["2ch/1000k/10ms"]),
+        max(r["drop"] for r in by["2ch/1000k/10ms"]),
+        st.median(r["pull"] for r in wall)/1e3, max(r["lag"] for r in wall),
+        st.median(r["fps"] for r in k100), gap_s))
+
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 8/8 PASS")
+    print("R282at MIRROR: 9/9 PASS")

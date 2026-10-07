@@ -15194,7 +15194,7 @@ def check_r282at_a_round():
         body = read_text(mirror_path).decode("utf-8-sig", errors="replace")
         for token in ("def check_m1", "def check_m2", "def check_m3",
                       "def check_m4", "def check_m5", "def check_m6",
-                      "def check_m7", "def check_m8"):
+                      "def check_m7", "def check_m8", "def check_m9"):   # R282at post-surgery: M9 = the 677-line bench verdict + the FEEE anatomy
             if token not in body:
                 problems.append("the R282at mirror must carry " + token)
         # the bench verdict (his 29e05e8, 491 lines): the preservation
@@ -15209,6 +15209,17 @@ def check_r282at_a_round():
             with open(preserved579, "rb") as fh:
                 if len(fh.read().decode("utf-8-sig", "replace").splitlines()) != 579:
                     problems.append("the preserved R282at bench must carry its 579 lines")
+        # R282at post-surgery (the convention, a fourth time): his 0519027
+        # replaced the live log with the 677-line post-surgery bench — the
+        # 491-line verdict bench is preserved and M8 reads the preserved copy
+        preserved491 = os.path.join(ROOT, "docs", "logs",
+                                    "bench-2026-10-06-r282at-491lines-verdict.log")
+        if not os.path.exists(preserved491):
+            problems.append("the preserved 491-line R282at verdict bench is missing at docs/logs/")
+        else:
+            with open(preserved491, "rb") as fh:
+                if len(fh.read().decode("utf-8-sig", "replace").splitlines()) != 491:
+                    problems.append("the preserved R282at verdict bench must carry its 491 lines")
 
     # the docs
     manual = open(os.path.join(ROOT, "docs", "MANUAL_TESTS.md"), "rb").read().decode("utf-8-sig", errors="replace")

@@ -313,3 +313,58 @@ pins moved 286→285 cs with the file's deletion.
 
 B's base is ready: the worker inherits the leaf gates, the snapshot
 contract, the block, the ask shapes, and the marshal list.
+
+## PART A's FIRST LIVE VERDICT (his 677-line post-surgery bench, 0519027)
+
+«در کل رو به بهبود» — and the census proves it (393 lines, six runs,
+2ch at 25k/100k/1M, the whole timebase ladder swept mid-run):
+
+| metric @ the verdict config (2ch/1M/10ms, n=41) | 491-line bench | 677-line bench |
+|---|---|---|
+| pull med /ch | 699k | **959k** |
+| lag max | 41.4 s | **4.3 s** |
+| overflow drop max | 35 S/s | **0** |
+| duty max | 1.12 | **0.66** |
+| fps med | 29 | 30 |
+
+The whole 1M family (n=282 across the ladder): fps med 29, duty med
+0.45 max 0.96, gen2 max 1/s, yld=0 boxs=0 lock=0 in EVERY line, heal
+total 5. 100k: fps med 44-48 at duty 0.08. The first-census race is
+visible and honest: each run's t=1s line reads the empty block (etk=0,
+tk=0) because the census's second races the drain's first rotation —
+exactly the A5 accounting-window note; every settled second reads 48.
+
+**The wall, named by the same bench:** 2ch/1M/2ms (n=103) holds pull
+med 621k against the 2M arrival — debt at +0.95M/s, lag to 86.6s, duty
+med 0.46, dms max 958ms. That is the UI-thread drain ceiling at the
+narrow-window config, arithmetic on the line — part B's charter config,
+now pinned (M9's wall assertion).
+
+**THE FEEE ANATOMY (the crash his report caught).** The session died at
+00:51:27.462+: three rapid timebase knob turns (500µs -> 1ms -> 2ms/div
+inside 213 ms — each a render-FIFO retarget + an axis-range churn) on a
+HEALTHY 2ch/100k run (the last census: fps 45, duty 0.10, fmax 89 ms),
+then a 70-second hole and the restart. The debugger's frame landed in
+SetPointMarkers' Chart.Annotations.Add (a TextAnnotation creation — the
+busiest WPF/SciChart allocator on that path); the Mscorlib
+CollectionDebugView evaluation that "timed out and needed to be aborted
+in an unsafe way" was a func-eval INTO AN ALREADY-DEAD runtime — a
+symptom, not a cause (VS's own warning names the post-crash corruption
+risk of the abort). This is the R282an signature's SECOND occurrence
+(his first: a timebase change past 50 ms/div, zero managed trace, the
+FEEE MDA that only fires under a debugger). The corruption surface
+candidates remain outside the managed code: SciChart VisualXccelerator
+D3D11 (the only always-on native code) under rapid axis-range/FIFO
+churn, and/or the debugger itself. Part A carries zero unsafe surface
+(no P/Invoke, no marshaling — locks, Interlocked, Array.Copy only), and
+SetPointMarkers is caller-throttled with a bounded, self-replacing
+family. The finding and the anatomy are PINNED (M9); the cause is NOT
+claimed. The hunt belongs to the native-render round; until then, the
+practical advice for crash hunts: disable Tools->Options "Enable
+property evaluation" (the func-eval abort corruption) and expect the
+MDA only under the debugger.
+
+The preservation convention, a FOURTH time: the 491-line verdict bench
+preserved at docs/logs/bench-2026-10-06-r282at-491lines-verdict.log,
+M8 repointed to it, M9 owns the live 677-line bench (the post-surgery
+verdict + the FEEE anatomy). Static #198 evolved with both.
