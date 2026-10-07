@@ -14926,6 +14926,16 @@ def check_r282as_round():
                   "double w = Value(kind, i, length, normalized);"):
         if token not in wf:
             problems.append("the window diet must carry '" + token + "'")
+    # R282as hotfix guard (his compiler caught it — CS0029 at the tail):
+    # CachedKernelEntry returns the ENTRY; a bare kernel/array return in
+    # its body is the exact trap that broke the build. Scope-checked.
+    cke = wf.split("private static CachedWindowKernel CachedKernelEntry(")[1].split("\n        public static")[0] if "private static CachedWindowKernel CachedKernelEntry(" in wf else ""
+    if cke:
+        for bad in ("return kernel;", "return e.Kernel;", "return entry.Kernel;"):
+            if bad in cke:
+                problems.append("CachedKernelEntry must return the ENTRY — '" + bad + "' is the CS0029 trap (his build, line 394)")
+        if "return entry;" not in cke or "return e;" not in cke:
+            problems.append("CachedKernelEntry must return the entry on BOTH paths (the lock hit and the built tail)")
     if "new[] {" in wf:
         problems.append("WindowFunctions must carry ZERO implicit-array allocations (agent C F-10)")
     if wf.count("wp.KaiserBeta : 8.6") != 2 or wf.count("wp.GaussianSigma : 0.5") != 2:

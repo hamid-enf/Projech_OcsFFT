@@ -391,7 +391,8 @@ namespace Enf.OcsFFT.Core.Fft
                 Array.Copy(KernelCache, 0, KernelCache, 1, KernelCacheCapacity - 1);
                 KernelCache[0] = entry;
             }
-            return kernel;
+            return entry;   // R282as hotfix: the entry, not the kernel —
+                            // the method's return type is the ENTRY
         }
 
         /// <summary>R240: apply ANY window (the parametric kinds take their
