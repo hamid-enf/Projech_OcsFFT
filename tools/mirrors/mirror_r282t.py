@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282t — the twin of the reaction round (his bench: «تمرکز اصلی
 روی اینه که ... چرا سیگنال ها بعضا عقب میفتن بیشتر هم چنل یک ... و
@@ -79,11 +79,13 @@ def law_a_the_gate_bug():
           "heals over the same sickness: %d" % new_heals)
 
     code = src("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    # R282at A5 evolution: the gate reads the STRUCTURAL BLOCK's totals
+    # (the census's snapshot law) — the reader's own base, as ever
     check("A3: the source carries the fix (its own _healPulledBase, "
           "updated at the END of the pass)",
           "_healPulledBase" in code
-          and "if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;" in code
-          and "_healPulledBase[hh] = _chanPulledTotal[hh];" in code
+          and "if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;" in code
+          and "_healPulledBase[hh] = stats.PulledTotal[hh];" in code
           and "if (_chanPulledTotal[ch] <= _chanPulledBase[ch]) continue;" not in code)
 
 

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282s — the twin of the render-contract round (his bench's
 display family: «یکی از چنل ها انگار سیگنالش قطع و وصل میشه ... چنل دو
@@ -49,14 +49,16 @@ def law_a_heal_api():
           "public void RebuildStreamFromMirror(int line)" in chart)
     # R282ac evolution: the rebuild walks the EPOCHS at their own true xs
     # (the offset is already inside each epoch's grid — the skew law)
+    # R282at A2 evolution: the rebuild walks the SNAPSHOT's pool (the
+    # epoch's own true x, outside the gate) — the same law, the new shape
     check("A2: it rebuilds from the MIRROR ring at the SAME offset "
           "(the ReanchorStream law, delta = 0 — the counters untouched; "
           "epoch-aware)",
-          "xs[j] = MirrorX(line, g);" in chart
+          "xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;" in chart
           and "_streamPosition[line] +=" in chart)
     check("A3: a non-coherent mirror grid is named honestly (no fake "
-          "rebuild) — the guard",
-          "if (!_gridUniform[line] || _gridLinear[line] || _mirrorY[line] == null)" in chart)
+          "rebuild) — the guard (the R282at A2 snapshot's own shape)",
+          "if (!TrySnapshotMirrorAll(line, view))" in chart)
 
 
 def law_b_contract():
@@ -74,10 +76,11 @@ def law_b_contract():
           "(heal= — 0 is the health verdict)",
           "ScopeChart.RebuildStreamFromMirror(ch);" in scope
           and '" heal=" + renderHeals.ToString' in scope)
+    # R282at A5 evolution: the totals ride the structural block now
     check("B4: hidden channels and stalled data never heal (no fake work; "
           "the gate reads the contract's OWN base — R282t's ordering fix)",
           "&& !_chanVisible[ch]) continue;" in scope
-          and "if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;" in scope)
+          and "if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;" in scope)
 
 
 def law_c_awg_awareness():

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282y — THE ROLLING/RESCUE/WALL ROUND. His three benches:
 
@@ -50,7 +50,9 @@ def main():
     scope = read(os.path.join(SRC, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"))
     editor = read(os.path.join(SRC, "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs"))
     dac = read(os.path.join(SRC, "OcsFFT.Core", "Signals", "DacClock.cs"))
-    dac_env = read(os.path.join(SRC, "OcsFFT.Core", "Signals", "StreamEnvelope.cs"))
+    # R282at A3: StreamEnvelope.cs is RETIRED with the math line's move to
+    # the mirror law (the decimator's last caller) — the read is gone with
+    # the file, D1 below evolved
 
     # ---- A. the triggered-learned rolling law ----
     # R282ac evolution: SetStreamWindow retired into RenderStreamWindow
@@ -135,10 +137,17 @@ def main():
           "own true window — never a longer uniform tail)",
           ok_a7)
 
-    ok_a8 = "ScopeChart.AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY," in scope
-    check("A8: the math line (5) keeps its own anchored path (its "
-          "AppendStreamEnvelopeAnchored caller survives — his «دست به "
-          "تریگر نزن» extends to the math channel)",
+    # R282at A3 evolution: the math line rides the MIRROR LAW now — the
+    # anchored envelope append pair (its last caller) retired WITH the
+    # move; «دست به تریگر نزن» survives as the anchor law's new carrier
+    # (FeedStreamMirror's wireStartIndex — a gapped stream never rides its
+    # own counter) and the render join beside the channels.
+    ok_a8 = ("ScopeChart.FeedStreamMirror(5, mathView, mathRate," in scope
+             and "MathXPosSeconds(), mathAnchor);" in scope
+             and "ScopeChart.RenderStreamWindow(5, spanWidth," in scope)
+    check("A8: the math line (5) rides the mirror law with the channels (its "
+          "anchor is FeedStreamMirror's wireStartIndex, its render joins the "
+          "per-tick rewrite — his «دست به تریگر نزن» extends to the math channel)",
           ok_a8)
 
     # ---- B. the Auto-set rescue law ----
@@ -220,13 +229,20 @@ def main():
     # corpus calls it at two sites and the census engines (which include
     # that corpus) had never flagged it. THE LESSON, now pinned: liveness
     # is judged over the WHOLE repo, SelfTest included, never a subset)
+    # R282at A3 evolution: StreamEnvelope (the pair decimator) is RETIRED
+    # — its file, its class and both console self-test callers are gone
+    # TOGETHER (the R251e density law rides RenderStreamWindow's own fold
+    # now). The D1 LESSON survives verbatim: liveness is judged over the
+    # WHOLE repo, SelfTest included — a retirement that leaves a caller
+    # behind is exactly the partial-grep hole D1 closed.
     selftest = read(os.path.join(SRC, "OcsFFT.Core", "SelfTest", "SelfTestCases.cs"))
-    ok_d1 = ("public static void AnchorXs(" in dac_env
-             and selftest.count("StreamEnvelope.AnchorXs(") == 2)
-    check("D1: StreamEnvelope.AnchorXs is ALIVE — his CS0117x2 closed: the "
-          "method is restored AND its two console self-test callers (the "
-          "anchor-law row + the R251f census loop) are the LIVE corpus a "
-          "partial grep missed",
+    ok_d1 = ("new StreamEnvelope(" not in selftest
+             and "StreamEnvelope.AnchorXs(" not in selftest
+             and not os.path.exists(os.path.join(SRC, "OcsFFT.Core", "Signals", "StreamEnvelope.cs")))
+    check("D1: StreamEnvelope is retired WHOLE (R282at A3 — the file, the "
+          "class and both console self-test callers gone together; the D1 "
+          "lesson stands: liveness is judged over the whole repo, a "
+          "retirement that leaves a caller behind is the partial-grep hole)",
           ok_d1)
 
     terminal = read(os.path.join(SRC, "OcsFFT.Core", "TerminalBuffer.cs"))

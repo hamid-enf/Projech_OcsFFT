@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282w — THE THIRD CENSUS PASS (his order: repeat again, «با دقت
 بیشتر», until fully white) — the four classes neither earlier gate sees:
@@ -255,8 +255,10 @@ def main():
         return
 
     check("the engine ran over the whole compiled corpus "
-          "(the two orphan controls deleted this round: 286 cs + 53 xaml)",
-          len(CS_STRIPPED) >= 286 and len(XAML_RAW) >= 53)
+          # R282at A3: the corpus is 285 cs now (StreamEnvelope.cs retired
+          # whole with the math line's move to the mirror law)
+          "(the two orphan controls deleted at R282w; StreamEnvelope.cs at R282at: 285 cs + 53 xaml)",
+          len(CS_STRIPPED) >= 285 and len(XAML_RAW) >= 53)
 
     def unresolved(items, kind, label):
         for item in items:

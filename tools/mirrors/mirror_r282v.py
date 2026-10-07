@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282v — THE SECOND CENSUS PASS (his order: repeat «با دقت بیشتر
 تا زمانی که خروجی کاملا سفید نشده» — round one swept his four domains;
@@ -338,8 +338,10 @@ def main():
 
     check("the engine ran over the whole compiled corpus "
           "(the product source AND the test project; R282w deleted the two "
-          "orphan controls: 286 cs + 53 xaml)",
-          len(STRIPPED) >= 286 and len(XRAW) >= 53)
+          # R282at A3: the corpus is 285 cs now (StreamEnvelope.cs retired
+          # whole with the math line's move to the mirror law)
+          "orphan controls at R282w; StreamEnvelope.cs at R282at: 285 cs + 53 xaml)",
+          len(STRIPPED) >= 285 and len(XRAW) >= 53)
     for rel, name, line in t:
         key = ("T", name)
         if key in WHITELIST:

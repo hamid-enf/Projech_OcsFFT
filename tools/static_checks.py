@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -5563,7 +5563,14 @@ def check_r232_scope_perf_and_acquisition():
     # the per-channel tick buffers) — the hot-path pin follows the new law.
     for token in ("private void OnDetectModeChanged",
                   "_avgers[ch].Process(chunk)",
-                  "_transformScratch[ch]", "Environment.TickCount - _readoutTickMs >= 66",
+                  # R282at A6 evolution (agent 1 F-20): the one scratch
+                  # forked — the drain gets its OWN pool, the UI display
+                  # paths keep theirs; both ride the one Transform body
+                  "private double[] TransformDrain(int ch, double[] raw)",
+                  "return Transform(ch, raw, _drainTransformScratch);",
+                  "return Transform(ch, raw, _transformScratch);",
+                  "double[][] scratch)",
+                  "Environment.TickCount - _readoutTickMs >= 66",
                   "new ScopeAcquisition.DeepRing(DeepBufferCap)", "CopyTail(_statsTail)",
                   "MathTickAdd(ch, chunk);"):
         if token not in cs:
@@ -5807,13 +5814,18 @@ def check_r235_vertical_channel_and_envelope():
                   "private void OnChannelConfigChanged(object sender, RoutedEventArgs e)"):
         if token not in scope:
             problems.append("OscilloscopeWindow must carry '" + token + "'")
-    tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
-    if tick.index("_chanCfg[ch].Process(chunk);") > tick.index("ScopeAcquisition.PeakDetect(chunk);"):
+    # R282at A5 evolution: the ordering law's home is ProcessAcquiredChunk
+    # itself — the old slice rode OnStreamTick's incidental topology (the
+    # next "private void" happened to sit past the acquirer); the census
+    # block's new PublishDrainStats method exposed the fragility. Same
+    # law, pinned on the method that carries it.
+    acq_m = scope.split("private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped)")[1].split("\n        private ")[0]
+    if acq_m.index("_chanCfg[ch].Process(chunk);") > acq_m.index("ScopeAcquisition.PeakDetect(chunk);"):
         problems.append("the channel conditioning must run BEFORE the acquisition modes (the analog front end comes first)")
     # R251c: anchored on the process call itself — "AcquireMode.Envelope"
     # also appears in the math block's rate selector, and the branches now
     # live in ProcessAcquiredChunk (after the math block).
-    env_block = tick.split("chunk = _envelopes[ch].Process(chunk);")[1][:200]
+    env_block = acq_m.split("chunk = _envelopes[ch].Process(chunk);")[1][:200]
     # R282as EVOLUTION (agent B F-03): the envelope emits TWO points per
     # pair (min AND max) — the count is preserved and the FULL rate holds;
     # the old halving stretched the drawn time base exactly 2x.
@@ -5914,7 +5926,10 @@ def check_r236_completion_round():
     # now (display-only, per epoch — it can never ring across a hole); the
     # scope hands the factor to RenderStreamWindow and the chart folds the
     # RESAMPLED points at dx/factor (the honest-span law, per epoch)
-    if "double foldDx = sincFactor > 1 ? dx / sincFactor : dx;" not in chart:
+    # R282at A2 evolution: the arithmetic moved INSIDE the render's gated
+    # snapshot — foldDx is a pre-declared local (the definite-assignment
+    # shape), the law's text unchanged
+    if "foldDx = sincFactor > 1 ? dx / sincFactor : dx;" not in chart:
         problems.append("the sinc branch must scale the fold grid by the factor — the honest-span law (inside the chart's render)")
     # R282ah evolution: the render moved into RenderRollingLiveView (the
     # per-frame time-driven window) — the sinc handoff rides the shared
@@ -7451,8 +7466,8 @@ def check_r282h_live_knobs():
     chart = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
     if "private long _dataSerial;" not in chart:
         problems.append("the overview's data version is gone")
-    if "sig = sig * 31 + _dataSerial;" not in chart:
-        problems.append("the dirty signature no longer folds the data version")
+    if "sig = sig * 31 + Interlocked.Read(ref _dataSerial);" not in chart:
+        problems.append("the dirty signature no longer folds the data version (R282at A2: the Interlocked.Read carrier)")
 
     avg = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAverager.cs")).decode("utf-8-sig", errors="replace")
     if "public double Alpha" not in avg or "private AveragingConfig _config;" not in avg:
@@ -8512,9 +8527,12 @@ def check_r282s_render_contract():
             ("public void RebuildStreamFromMirror(int line)", "the heal API"),
             # R282ac evolution: the heal walks the EPOCHS at their own true
             # xs (the offset is already inside each epoch's grid — the skew law)
-            ("xs[j] = MirrorX(line, g);", "the epoch-aware mirror grid, same offset"),
-            ("if (!_gridUniform[line] || _gridLinear[line] || _mirrorY[line] == null)",
-             "the honest no-coherent-grid guard")):
+            # R282at A2 evolution: the rebuild walks the SNAPSHOT's pool
+            # (the epoch's own true x, computed outside the gate) — the
+            # same grid law, the mirror-gate shape
+            ("xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;", "the epoch-aware mirror grid, same offset"),
+            ("if (!TrySnapshotMirrorAll(line, view))",
+             "the honest no-coherent-grid guard (the snapshot's own shape)")):
         if needle not in chart:
             problems.append("SimpleLineChart lost %s (%s)" % (needle, why))
     for needle, why in (
@@ -8523,7 +8541,9 @@ def check_r282s_render_contract():
             ("chLatest < drawnAxisMin", "the out-of-view signature"),
             ("ScopeChart.RebuildStreamFromMirror(ch);", "the heal"),
             ('" heal=" + renderHeals.ToString', "the census number"),
-            ("if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;",
+            # R282at A5 evolution: the gate reads the STRUCTURAL BLOCK's
+            # totals (the reader's own base, as ever — R282t's law)
+            ("if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;",
              "no heal without data (the contract's OWN base - R282t)"),
             ("awgSeq != _announcedAwgSeq", "each AWG report announced once")):
         if needle not in scope:
@@ -8575,9 +8595,9 @@ def check_r282t_reaction_round():
     # (1) the gate fix
     for needle, why in (
             ("private long[] _healPulledBase;", "the contract's own snapshot"),
-            ("if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;",
+            ("if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;",
              "the gate reads ITS OWN base (never the census's reordered one)"),
-            ("_healPulledBase[hh] = _chanPulledTotal[hh];",
+            ("_healPulledBase[hh] = stats.PulledTotal[hh];",
              "the snapshot updates at the END of the pass")):
         if needle not in scope:
             problems.append("OscilloscopeWindow lost %s (%s)" % (needle, why))
@@ -9118,11 +9138,13 @@ def check_r282ag_round():
         if token not in scope:
             problems.append("the lockstep group law lost a pin (missing %r)" % token)
     # the census bracket
-    for token in ('" lead=" + LockstepLeader()',
-                  'private string LockstepLeader()',
-                  '" tk=" + _drainMsCount',
-                  '" yld=" + _drainYieldCount',
-                  '" boxs=" + _boxSpentCount',
+    # R282at A5 evolution: the census reads the STRUCTURAL BLOCK now
+    # (one pointer, one coherent completed second — reads, never resets)
+    for token in ('" lead=" + LockstepLeader(stats.PulledTotal)',
+                  'private string LockstepLeader(long[] totals)',
+                  '" tk=" + stats.DmsCount',
+                  '" yld=" + stats.YieldCount',
+                  '" boxs=" + stats.BoxSpentCount',
                   'private string BuildCensusXe()',
                   'private string BuildCensusEpochs()',
                   '" sinc=" + _sincFactor',
@@ -9660,7 +9682,9 @@ def check_r282ak_round():
     # (2) the census cap=
     for token in ("private long _drainCapSum;",
                   "_drainCapSum += (long)(_drainTickBudget / StreamDrain.SlicePointsPerPull)",
-                  '+ " cap=" + ((int)((_drainCapSum / seconds) / 1000)).ToString('):
+                  # R282at A5 evolution: cap= divides the completed
+                  # second's OWN sum by its OWN length now (the block)
+                  '+ " cap=" + ((int)((stats.CapSum / (stats.Seconds > 0 ? stats.Seconds : seconds)) / 1000)).ToString('):
         if token not in scope:
             problems.append("the cap= census lost a pin (missing %r)" % token)
     if scope.count("_drainCapSum = 0;") != 2:
@@ -10229,13 +10253,13 @@ def check_zero_alloc_drain():
                   # passes (fair share + continuation) — the zero-alloc
                   # law itself is unchanged (reused _drainSlice buffers)
                   "DrainSlice(roundSource, _drainSlice[roundCh],",
-                  "StreamEnvelope",
-                  "DisplayStride(",
-                  # R282y: the render-density law moved from the per-chunk
-                  # decimator (retired with the append state machine) into
-                  # the chart's per-tick SetStreamWindow rewrite; the math
-                  # line keeps the anchored envelope append
-                  "AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,",
+                  # R282at A3 evolution: the envelope decimator is RETIRED
+                  # with the math line's move to the mirror law (the last
+                  # caller) — the density lives in RenderStreamWindow's own
+                  # fold, the anchor in FeedStreamMirror's wireStartIndex
+                  "ScopeChart.FeedStreamMirror(5, mathView, mathRate,",
+                  "MathXPosSeconds(), mathAnchor);",
+                  "ScopeChart.RenderStreamWindow(5, spanWidth,",
                   # R282ac: the drain pulls SEGMENTS (a hole's partial is
                   # completed work), the wire clock reads the ledgers, and
                   # the redraw is the chart's one render call
@@ -10831,7 +10855,7 @@ def check_r251s_lockstepledger():
         ["R251s (the lockstep ledger)",
          "_drainRoundLockstep",
          "private long LockstepMinPulled()",
-         "private long LockstepSpread()",
+         "private long LockstepSpread(long[] totals)",   # R282at A5: the census passes the block's totals
          # (R282ag evolved: the gate still keys on the least-drained
          # channel, but the baseline is FROZEN at pass start — the live
          # read was the order-masking hole his 100 s bench exposed)
@@ -10841,7 +10865,8 @@ def check_r251s_lockstepledger():
          "long skew = _chanPulledTotal[roundCh] - rotLockMin;",
          'int fairIdx = (_drainRoundHead + fr) % roundCount;',
          'if (!boxSpent) _drainRoundHead = (_drainRoundHead + 1) % roundCount;',
-         '+ " lock=" + FormatRate(LockstepSpread()) + "S"'],
+         # R282at A5: the census reads the block's totals (one pointer)
+         '+ " lock=" + FormatRate(LockstepSpread(stats.PulledTotal)) + "S"'],
         "the lockstep ledger: both passes must gate on the least-drained lockstep channel, rotate from the head, and print lock=")
     if "if (!boxSpent) _drainRoundHead = 0;" in win:
         problems.append("the lockstep ledger: the head's STATIC reset-to-CH1 must be gone (it re-created the CH1-first order every data-scarce tick)")
@@ -10973,7 +10998,7 @@ def check_r254a_controlsurface():
         "the duty edge law: the self-tests must pin it")
 
     chart = pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
-        ["_appendCount++;   // R254-a"],
+        ["Interlocked.Increment(ref _appendCount);   // R254-a/R282at"],   # R282at A2: Interlocked — the law rides the rewrite's own increment
         "the envelope appends must join the upd= counter")
     # (the build id is NOT pinned here — check_r251i guards its shape)
     return problems
@@ -11012,7 +11037,10 @@ def check_r253c_realdata():
         problems.append("the FPS forensics: the gap ring must be PREALLOCATED (a per-frame allocation would disturb the timing it measures)")
 
     chart = pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
-        ["_appendCount++", "_renderCount++", "TakeAppendCount", "TakeRenderCount"],
+        # R282at A2 evolution: the counters are Interlocked now (the
+        # census Takes cross-thread); the read-and-reset law unchanged
+        ["Interlocked.Increment(ref _appendCount)", "TakeAppendCount", "TakeRenderCount",
+         "Interlocked.Exchange(ref _appendCount, 0)"],
         "the FPS forensics: the update:render counters must live in the chart")
 
     pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
@@ -11424,8 +11452,11 @@ def check_r268_pair_single_round():
 
     chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("SimpleLineChart.xaml.cs", chart_code,
-        ["public void AppendStreamAnchored(int line, double[] samples,",
-         "double sampleRateHz, long baseIndex, double tOffsetSeconds)",
+        # R282at A3 evolution: the anchored append pair is RETIRED — the
+        # display offset rides ReanchorStream/_streamTOffset exactly as
+        # before, and the anchor itself is FeedStreamMirror's wireStartIndex
+        ["public void FeedStreamMirror(int line, double[] samples,",
+         "double tSkewSeconds, long wireStartIndex)",
          "_streamTOffset[line] = tOffsetSeconds;",
          "_lastEnvelopeRedraw = DateTime.MinValue;",
          "if (OverviewCanvas.ActualWidth <= 0 || OverviewCanvas.ActualHeight <= 0)"],
@@ -11445,7 +11476,7 @@ def check_r268_pair_single_round():
          "return MathPosition.Value * MathVdivOf();",
          "private double MathXPosSeconds()",
          "ScopeChart.ReanchorStream(5, MathXPosSeconds());",
-         "ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor, MathXPosSeconds());",
+         "ScopeChart.FeedStreamMirror(5, mathView, mathRate,",
          "_lastWindowT0 + MathXPosSeconds(),",
          "THE FRESH-SLATE LAW",
          "ScopeChart.ClearAll();",
@@ -11667,7 +11698,9 @@ def check_r270_precision_round():
         ["the window-matched frequency law: 50 Hz at bin 20.48",
          "the window-matched law under Hann",
          "the window-matched law on-bin",
-         "R270a (his console run flaked it at the 50k leg",
+         # R282at A3: the R270a census note rode the retired flow census
+         # (the zero-churn baseline isolation); the finalizer isolation
+         # pins below carry the discipline
          "GC.WaitForPendingFinalizers();"],
         "the three precision laws + the census zero-churn baseline's isolation")
 
@@ -11905,13 +11938,16 @@ def check_r272_measurement_trust_round():
         problems.append("SelfTestCases.cs lost the window-matched AMPLITUDE console law")
 
     chart = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
-    if "public void AppendStreamEnvelopeAnchored(" not in chart:
-        problems.append("SimpleLineChart.xaml.cs lost AppendStreamEnvelopeAnchored (the math pair law's anchored API)")
+    # R282at A3 evolution: the anchored envelope API is retired with the
+    # math line's move to the mirror law (RenderStreamWindow folds the
+    # min/max pairs per epoch itself) — the pair law's anchor survives as
+    # FeedStreamMirror's wireStartIndex (a gapped stream never rides its
+    # own counter, the BUG-016 lesson)
+    if "public void FeedStreamMirror(int line, double[] samples," not in chart:
+        problems.append("SimpleLineChart.xaml.cs lost FeedStreamMirror (the math pair law's anchor carrier — the mirror law)")
 
     scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
-    for needle in ("private StreamEnvelope _mathEnv;",
-                   "_mathEnv = new StreamEnvelope(mathStride, 0);",
-                   "AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,",
+    for needle in ("ScopeChart.FeedStreamMirror(5, mathView, mathRate,",
                    "private double MathPairLagMs()",
                    "private double MathFedSpreadMs()",
                    "_mathLastEndIndex = mathAnchor + mathRaw.Length;",
@@ -12141,7 +12177,10 @@ def check_r275_rolling_window_round():
     for needle in (
         "_measurements[ch].SetRecordWindow(recWindowSamples);",
         "// R275 (the mode-transition fresh slate",
-        "_measurements[ch].SetRecordWindow(w);",
+        # R282at A6 evolution: the knob PUBLISHES, the drain's tick head
+        # applies (one coherent moment, every channel together)
+        "_recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);",
+        "_measurements[rw].SetRecordWindow(_recordWindowPending);",
     ):
         if needle not in scope:
             problems.append("OscilloscopeWindow.xaml.cs lost '%s' (the R275 wiring)" % needle)
@@ -12502,13 +12541,21 @@ def check_r278_round():
     # the console twin: the new section + the census slice law update
     cases = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
                                    "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    # R282at A3: the flow census's SIM slice formula retired with the
+    # block — the budget-adaptive slice law's PRODUCT carrier is
+    # StreamDrain.PointsPerTick (the floors MinPointsPerTick..MaxPointsPerTick)
+    drain = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                                   "Signals", "StreamDrain.cs")).decode("utf-8-sig", errors="replace")
     for token in (
         "internal static class AdcSampleTimeTests",
         'SelfTest.Section("Devices/ADC sampling-time table (R278)")',
-        "Math.Max(64, (int)Math.Ceiling(censusRate * 8.0 / 1000.0))",
     ):
         if token not in cases:
             problems.append("SelfTestCases.cs lost an R278 pin (missing '%s')" % token)
+    for token in ("public static int PointsPerTick(double sampleRateHz, double tickIntervalMs)",
+                  "if (budget < MinPointsPerTick) budget = MinPointsPerTick;"):
+        if token not in drain:
+            problems.append("StreamDrain.cs lost an R278 pin (missing '%s')" % token)
     runner = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
                                     "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
     if 'RunCase("Devices/ADC sampling-time table (R278)", AdcSampleTimeTests.Run);' not in runner:
@@ -12784,12 +12831,16 @@ def check_r255b_math_anchor():
     chart_cs = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
     code = read_text(window_cs).decode("utf-8-sig", errors="replace")
     chart = read_text(chart_cs).decode("utf-8-sig", errors="replace")
-    if "AppendStreamAnchored(5," not in code:
-        problems.append("OscilloscopeWindow.xaml.cs lost the ANCHORED math append (AppendStreamAnchored(5, ...) — BUG-016 regresses")
+    # R282at A3 evolution: the anchored append pair is RETIRED — the math
+    # line feeds the MIRROR (the anchor IS FeedStreamMirror's
+    # wireStartIndex: a gapped stream never rides its own counter, the
+    # BUG-016 lesson carried forward); the own-counter BAN survives.
+    if "ScopeChart.FeedStreamMirror(5, mathView, mathRate," not in code:
+        problems.append("OscilloscopeWindow.xaml.cs lost the ANCHORED math feed (FeedStreamMirror(5, ...) — BUG-016 regresses")
     if re.search(r"AppendStream\s*\(\s*5\s*,", code):
         problems.append("OscilloscopeWindow.xaml.cs appends math line 5 on its OWN counter again (AppendStream(5, ...) — the time-phase drift, BUG-016)")
-    if "public void AppendStreamAnchored(" not in chart:
-        problems.append("SimpleLineChart lost the AppendStreamAnchored entry point")
+    if "public void FeedStreamMirror(int line, double[] samples," not in chart:
+        problems.append("SimpleLineChart lost the FeedStreamMirror entry point (the anchor carrier)")
     return problems
 
 
@@ -15128,8 +15179,10 @@ def check_r282at_a_round():
             problems.append("the single's signal seam must carry '" + token[:50] + "'")
 
     # (7) the corrected acceptance metric
+    # R282at A5 evolution: the arithmetic rides the structural block now
+    # (one coherent completed second) — the formula is the same
     for token in ('+ " duty="',
-                  "(_drainMsMax * _drainMsCount / 1000.0)"):
+                  "(stats.DmsMax * stats.DmsCount / 1000.0)"):
         if token not in scope:
             problems.append("the census must carry the duty= field ('" + token + "')")
 
@@ -15168,6 +15221,123 @@ def check_r282at_a_round():
         problems.append("SESSION_LOG must carry session 3.636 (the bench verdict)")
     return problems
 
+
+def check_r282at_chart_surgery():
+    """R282at part A, the chart surgery (half 2 — the gates, the snapshot,
+    the math line's mirror law, the census structural block): the render
+    contract's own base for the worker round. The gate law: per-instance,
+    per-line LEAF gates; the writer holds one slice's append, the render
+    takes ONE consistent snapshot (scalars + the epoch table DEEP-copied +
+    the window's samples as a linear view) and folds OUTSIDE the gate;
+    never a gate over a SciChart call. The math line (5) rides the mirror
+    law with the channels (F-02 closed) — the anchored append pair and the
+    envelope decimator retire whole (StreamEnvelope.cs, DisplayStride, the
+    R251e/R251f self-test blocks — the dead-code census's own verdict).
+    The census structural snapshot (law 5): the drain rotates ITS OWN
+    second and publishes ONE immutable double-buffered block (the totals
+    clone + the completed second's meters); the census READS, never
+    resets. The heal becomes a queued request the render tick performs.
+    The seams: the transform-scratch fork (F-20), the recorder's
+    ceiling-failure marshal, the record-window/acquisition-geometry/
+    deep-ring asks adopted at the tick head, and DeepRing's own leaf gate
+    (the design's law 7 — one lock over the whole ring)."""
+    problems = []
+    chart_p = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
+    win_p = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    core_p = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "ScopeAcquisition.cs")
+    st_p = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    chart = read_text(chart_p).decode("utf-8-sig", errors="replace")
+    scope = read_text(win_p).decode("utf-8-sig", errors="replace")
+    core = read_text(core_p).decode("utf-8-sig", errors="replace")
+    st = read_text(st_p).decode("utf-8-sig", errors="replace")
+
+    def pins(src, tokens, label, where):
+        for tok in tokens:
+            if tok not in src:
+                problems.append("%s lost %s (%s)" % (where, tok, label))
+
+    # (1) the gate law — chart
+    pins(chart, [
+        "for (int i = 0; i < LineCount; i++) _mirrorGates[i] = new object();",
+        "private readonly object[] _mirrorGates = new object[LineCount];",
+        "private void MirrorAppendLocked(int line, double[] ys, double x0, double dx)",
+        "private void MirrorStaticLocked(int line, double[] ys, double x0, double dx)",
+        "CALLER-HOLDS-GATE — MirrorAppend's lock",
+        "private bool TrySnapshotMirrorAll(int line, MirrorView view)",
+        "private bool TryGetDrawnValueAtLocked(int line, double t, out double value)",
+        "private sealed class MirrorView",
+        "pool[i].X0 = src.X0;",
+        "Array.Copy(ring, 0, snap, first, nSnap - first);",
+        "Interlocked.Exchange(ref _appendCount, 0)",
+        "Interlocked.Read(ref _dataSerial)",
+        "Interlocked.Increment(ref _dataSerial)",
+        "private void ApplyMirrorGrowAsks()",
+        "Volatile.Write(ref _mirrorCapTarget[line], newCapacity);",
+        "Volatile.Read(ref _renderFifoRetarget[line]) != 0",
+    ], "the mirror gate law (R282at A2/A4)", "SimpleLineChart")
+    if chart.count("lock (_mirrorGates[line])") < 10:
+        problems.append("SimpleLineChart: the per-line leaf gates must cover every mirror writer/reader (found %d lock sites)"
+                        % chart.count("lock (_mirrorGates[line])"))
+    for dead in ("AppendStreamAnchored", "AppendStreamEnvelopeAnchored"):
+        if dead in chart:
+            problems.append("SimpleLineChart still carries %s (retired with A3 — the math line rides the mirror law)" % dead)
+
+    # (2) the math line's mirror law + the render join — window
+    pins(scope, [
+        "ScopeChart.FeedStreamMirror(5, mathView, mathRate,",
+        "MathXPosSeconds(), mathAnchor);",
+        "ScopeChart.RenderStreamWindow(5, spanWidth,",
+        "private double[] TransformDrain(int ch, double[] raw)",
+        "return Transform(ch, raw, _drainTransformScratch);",
+    ], "the math mirror law + the scratch fork (A3/A6)", "OscilloscopeWindow")
+
+    # (3) the census structural snapshot + the heal queue — window
+    pins(scope, [
+        "private sealed class DrainStats",
+        "private void PublishDrainStats()",
+        "_drainStatsPublished = pub;   // the volatile release",
+        "DrainStats stats = _drainStatsPublished;",
+        "if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;",
+        "_healPulledBase[hh] = stats.PulledTotal[hh];",
+        "_healRequests[ch] = true;",
+        "_healRequests[ch] = false;",
+        "ScopeChart.RebuildStreamFromMirror(ch);",
+        "READS the published block",
+        "stats.Seconds > 0 ? stats.Seconds : seconds",
+    ], "the census structural snapshot + the queued heal (A5)", "OscilloscopeWindow")
+    if scope.count("_drainMsSum = 0;") != 2:
+        problems.append("OscilloscopeWindow: the drain-owned per-second meters must reset ONLY at the run start and the drain's own rotation (found %d)"
+                        % scope.count("_drainMsSum = 0;"))
+
+    # (4) the seams — the marshal list + the published asks
+    pins(scope, [
+        "DeepRecorder failed = _recorder;",
+        "FinalizeRecordingCore(failed);",
+        "private void FinalizeRecordingCore(DeepRecorder rec)",
+        "_recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);",
+        "_measurements[rw].SetRecordWindow(_recordWindowPending);",
+        "_acqSwapAvgPending = freshAvg;",
+        "_deepSwapPending = freshRings;",
+    ], "the slice-boundary seams (A6)", "OscilloscopeWindow")
+
+    # (5) the retirements — window + self-test + the file itself
+    if "StreamEnvelope" in scope or "DisplayStride" in scope:
+        problems.append("OscilloscopeWindow still carries the retired envelope machinery (StreamEnvelope/DisplayStride)")
+    if "new StreamEnvelope(" in st or "StreamEnvelope.AnchorXs(" in st:
+        problems.append("SelfTestCases still carries the retired envelope blocks")
+    if os.path.exists(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "StreamEnvelope.cs")):
+        problems.append("StreamEnvelope.cs must be gone (retired whole with A3)")
+    if "R282at A3 (the retirement)" not in st:
+        problems.append("SelfTestCases must carry the retirement note (the R251e/R251f blocks)")
+
+    # (6) DeepRing's own leaf gate — core
+    pins(core, [
+        "private readonly object _gate = new object();",
+    ], "the ring gate (law 7)", "ScopeAcquisition")
+    if core.count("lock (_gate)") < 9:
+        problems.append("ScopeAcquisition.DeepRing: the gate must cover the whole ring (found %d lock sites)"
+                        % core.count("lock (_gate)"))
+    return problems
 
 def check_r282an_round():
     """R282an -- THE CRASH-ANATOMY ROUND (his FEEE bench: a 1-channel
@@ -15392,6 +15562,7 @@ CHECKS.extend([
     ("R282ar the verdict round (his R282ap+R282aq bench: 317 lines, build R282, the death config 2ch/1.00M with the pane open mid-run, clean exit — three verdicts with numbers: R282ao PASS (the growth fence's first live fire, 14 named growths, six rungs x 2ch, ceiling-dropped 0), R282ap PASS (zero stuck episodes, zero stuck censuses, lock/yld/boxs 0 — the 55-census catastrophic mode is gone), R282aq PASS on GC (gen2 median 0.0/s, max 2 — the LOH storm is dead); THE HONEST FINDING: the FFT tax persists and it was never GC — pull medians 969k/555k/957k (pre/pane/post), the debt slope +0.428 M/s/ch with the pane, the debt never repays after the close (buf 57.56M -> 57.52M flat); THE WALL'S ARITHMETIC: the drain is throughput-bound on the UI thread — the tick self-starves to 109/118/104 ms with the drain phase owning 85/107/86 ms, the pipeline moves ~2.5k samples/ms alone and ~half with the pane, 2ch/1M = 1.95 M/s arrival vs a 2.5 M/s single-thread ceiling = 22% headroom, and even PRE bleeds +0.044 M/s/ch = a ~50-minute fuse to the 128 Mi rung with no pane at all; the charter pinned: the DRAIN-OFF-UI round next, these numbers its acceptance baseline; the preservation convention executed (the 443-line OOM bench at docs/logs/, mirror_r282ao/r282ap repointed, the live log belongs to mirror_r282ar) [R282at evolution: the live log moved on -- the 579-line R282at bench is that round's evidence, so mirror_r282ar now owns the PRESERVED 317-line copy at docs/logs/, the same preservation law this round itself taught]", check_r282ar_round),
     ("R282as the data-half repairs (part 1 of the drain-off-UI round — HIS THREE PARALLEL DEBUGGERS' REPORTS, read-only agents, report-only, triaged finding-by-finding on the code: the display was LYING. The rate law, per mode's own output-per-raw ratio: PeakDetect/Envelope emit two points per pair — count preserved, FULL rate (the old blanket halving stretched the drawn time base exactly 2x: a 50 Hz tone read 25 Hz on screen; the math twin and all three FrequencyHz readouts ride the stream's own rate now); HighRes alone halves, and its wire index takes the PRE-reshape count (the old view.Length under-advanced half a chunk every pull — a fresh epoch per pull). The lossless decimator (agent B F-01 + the wire-clock unit audit): the old static AverageDecimate passed RAW through under D (a x3700 stretch at the dial's floor) and dropped the tail (up to 48.4% per pull in the 33..64 band); the stateful per-channel carry averages EVERY raw sample, TotalEmitted is the decimated grid's own clock (the old feed subtracted a decimated length from a RAW index — mixed units), and a hole-capped pull drops its partial group honestly. The window diet (agent C F-10): static coefficient arrays (the per-call new[] was 5.24 MB Gen0 per live frame at 131072), EnbwBins/CoherentGain read the cache's own sums (bit-identical, index order), the cache key clamps its own params (B F-05 — a NaN key missed forever). The small kills: Reset stays exactly Half+1 (C F-12), originalDb aliases (C F-11), the live SelectBlock copy (C F-13), the two-Copy growth seam (C F-14 — 8-40 ms of UI at the 4M rung). Part 2 owns the architecture split itself. THE BENCH VERDICT AMENDED IT (his exactly-2x round: PeakDetect/Sample landed exact, Hi-Res still read 2x everywhere but the panel): the tap header now rides the ACQUIRED stream's rate (SetStreamRate, the SetResolution pattern — the FFT pane's own fs; the old grid-rate announcement fed halved chunks and read his 50 Hz as exactly 100 Hz), the wire feed lands a reshaped stream on the DEVICE's own index divided by D*2^h (output units — the cursors' clock; the old raw-index feed drew HighRes at exactly 2x time), the export/SCPI/recorder stamp/AUTO sweep all ride MeasurementRateHz/AcquiredRateHz, and the dead TotalEmitted counter is retired (one clock, the device's)", check_r282as_round),
     ("R282at part A the seams round (the drain-off-UI hardening, half 1 — the three agents' reports landed as UI-thread-correct law TODAY so the worker round inherits a clean base: the four run-flag volatiles (F-14), the frozen run arrays for LiveBacklog and the census drops (F-10/F-09 — a foreach can never walk a mutating List), RunningMeasurements' leaf gate (F-07/F-06 — the _recOpenBuf NRE pair closes and the TODAY-alive third thread, the triggered capture task, is covered), FpsMeter's lock (F-15 — AddPoints vs the window close), DeepRecorder's lock (F-08 — the header-vs-payload corruption window), the single's signal seam (the self-join law — the drain half signals, the UI half performs Stop), and the CORRECTED ACCEPTANCE METRIC: the census's new duty= = the second's worst drain phase x tick count / 1000, because etk= is the clamp's own evidence (48 in 379/379 bench lines) and never a denominator — the measured 2ch/1M duty band 0.49-0.74 of one thread, max 2.78)", check_r282at_a_round),
+    ("R282at part A the chart surgery (half 2 — the gates, the snapshot, the math line's mirror law, the census block): per-instance per-line LEAF gates on the truth ring — the writer holds one slice's append, the render takes ONE consistent snapshot (scalars + the epoch table DEEP-copied into the view pool + the window's samples as a linear two-memcpy view) and folds OUTSIDE the gate, never a gate over a SciChart call; the math line (5) rides the mirror law with the channels (agent 2's largest finding F-02 closed) — the anchored append pair retires and the envelope decimator goes WHOLE (StreamEnvelope.cs + DisplayStride + the R251e/R251f self-test blocks, the dead-code census's own verdict, not a manual sweep); the census structural snapshot (design law 5): the drain rotates its OWN second at the tick head and publishes ONE immutable double-buffered block (the pulled-totals clone + the completed second's meters), the census READS never resets, duty= rides the block's own coherent second; the heal becomes a queued request the render tick performs; the seams land in their final shapes — the transform-scratch fork (F-20), the recorder's ceiling-failure marshal (disarm now, marshal the UI half), the record-window/acquisition-geometry/deep-ring asks adopted at the tick head, and DeepRing's own leaf gate over the whole ring (law 7)", check_r282at_chart_surgery),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
