@@ -5544,13 +5544,17 @@ def check_r232_scope_perf_and_acquisition():
 
     # (3) the hot path
     # the rate law is pinned PER BRANCH (the probe caught a shared-token
-    # escape: both peak and hi-res MUST halve the interval rate, or the
-    # time axis lies about the acquisition)
+    # escape: the modes must each carry their OWN output-per-raw ratio, or
+    # the time axis lies about the acquisition)
     # R251c: the branches moved into ProcessAcquiredChunk (the zero-alloc
     # slice law) — one indent shallower, same per-branch rate law.
+    # R282as EVOLUTION (the debuggers' verdict, agent B F-03): PeakDetect
+    # emits TWO points per pair — its output count equals the raw count, so
+    # it KEEPS the full rate (the old blanket halving stretched the drawn
+    # time base exactly 2x: a 50 Hz tone read 25 Hz on screen while the
+    # crossing readout said 50). Only HighRes (one point per pair) halves.
     peak_branch = ("if (_acquireMode == AcquireMode.PeakDetect)\n            {\n"
-                   "                chunk = ScopeAcquisition.PeakDetect(chunk);\n"
-                   "                rate *= 0.5;\n            }")
+                   "                chunk = ScopeAcquisition.PeakDetect(chunk);\n            }")
     hires_branch = ("else if (_acquireMode == AcquireMode.HighRes)\n            {\n"
                     "                chunk = ScopeAcquisition.HighRes(chunk);\n"
                     "                rate *= 0.5;\n            }")
@@ -5565,7 +5569,11 @@ def check_r232_scope_perf_and_acquisition():
         if token not in cs:
             problems.append("the scope hot path must carry '" + token + "'")
     if peak_branch not in cs or hires_branch not in cs:
-        problems.append("peak detect AND hi-res must each halve the interval rate (rate *= 0.5 in both branches)")
+        problems.append("the acquire-mode rate law: PeakDetect KEEPS the full rate (two points per pair — the count is preserved), HighRes alone halves")
+    # R282as: exactly ONE halving may exist in the whole window file —
+    # HighRes'. PeakDetect and Envelope keep the full rate.
+    if cs.count("rate *= 0.5;") != 1:
+        problems.append("exactly ONE rate halving may exist (HighRes'); PeakDetect and Envelope keep the full rate (R282as, agent B F-03)")
     if "RemoveRange(0, _deepBuffer" in cs:
         problems.append("the deep-buffer List shift is DEAD — the ring owns the cap")
     if "double[] result = new double[raw.Length];" in cs:
@@ -5806,8 +5814,11 @@ def check_r235_vertical_channel_and_envelope():
     # also appears in the math block's rate selector, and the branches now
     # live in ProcessAcquiredChunk (after the math block).
     env_block = tick.split("chunk = _envelopes[ch].Process(chunk);")[1][:200]
-    if "rate *= 0.5;" not in env_block:
-        problems.append("the envelope branch must halve the interval rate honestly (the pair law)")
+    # R282as EVOLUTION (agent B F-03): the envelope emits TWO points per
+    # pair (min AND max) — the count is preserved and the FULL rate holds;
+    # the old halving stretched the drawn time base exactly 2x.
+    if "rate *= 0.5;" in env_block:
+        problems.append("the envelope branch must keep the FULL interval rate (two points per pair — the count is preserved; R282as)")
 
     # (4) the panel (R259: the shared channel bar retired — every channel's
     # front end lives under ITS OWN panel; the pins follow the refactor)
@@ -11697,8 +11708,11 @@ def check_r270_precision_round():
     scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml.cs", scope_code,
         ["private bool TryBuildSources(out string error, bool forTriggered)",
-         "private static double[] AverageDecimate(",
-         "chunk = AverageDecimate(chunk, _decimFactor);",
+         # R282as EVOLUTION (agent B F-01): the static tail-discarding
+         # AverageDecimate is retired — the stateful lossless decimator
+         # (per-channel carry, the decimated grid's own output clock).
+         "private sealed class AveragingDecimator",
+         "chunk = _decimators[ch].Process(chunk, _decimFactor);",
          "_activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;",
          "TryBuildSources(out error, false)",
          "TryBuildSources(out error, true)",
@@ -12012,7 +12026,9 @@ def check_r274_window_audit_round():
     app = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App")
 
     windows = read_text(os.path.join(core, "Fft", "WindowFunctions.cs")).decode("utf-8-sig", errors="replace")
-    if "return new[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368 };" not in windows:
+    # R282as EVOLUTION (agent C F-10): the numbers moved from the per-call
+    # new[] to the static readonly field — the SIGN LAW is untouched.
+    if "private static readonly double[] CoeffFlatTop = { 0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368 };" not in windows:
         problems.append("WindowFunctions.cs: the FlatTop case must carry the published +a4 sign "
                         "(0.006947368 positive — the SRS-1/D'Antona form)")
     if "-0.006947368" in windows:
@@ -14651,7 +14667,11 @@ def check_r282aq_round():
                   "private const int KernelCacheCapacity = 6;",
                   "private static readonly object KernelCacheGate = new object();",
                   "KernelCache[0] = e;   // MRU to front",
-                  "kernel[i] = Value(kind, i, length, wp);",
+                  # R282as EVOLUTION (agent C F-10 + B F-05): the build
+                  # evaluates once per sample into w (the sums ride along,
+                  # bit-identical) and uses the cache's OWN clamped params.
+                  "double w = Value(kind, i, length, normalized);",
+                  "kernel[i] = w;",
                   "double[] kernel = CachedKernel(kind, samples.Length, wp);",
                   "output[n] = samples[n] * kernel[n];"):
         if token not in wf:
@@ -14804,6 +14824,168 @@ def check_r282ar_round():
         problems.append("MANUAL_TESTS must carry the R282ar card")
     if "3.632" not in session:
         problems.append("SESSION_LOG must carry session 3.632")
+    return problems
+
+
+def check_r282as_round():
+    """R282as -- PART 1 OF THE DRAIN-OFF-UI ROUND: THE DATA-HALF REPAIRS.
+    The three parallel debuggers' reports (Agent_reports, his own commit
+    0cc401d — read-only agents, report-only) were TRIAGED and every
+    finding voted on the code before a line moved. This round fixes the
+    REAL-NUMBER bugs the reports caught (the display was LYING) plus the
+    cheap GC hygiene; the architecture split itself (the drain leaving
+    the UI thread) is PART 2. THE LAW OF THE RATE: each acquire mode
+    carries its OWN output-per-raw ratio — PeakDetect and Envelope emit
+    TWO points per pair (count preserved, FULL rate; the old blanket
+    halving stretched the drawn time base exactly 2x), HighRes alone
+    halves (agent B F-03 + the math twin + the FrequencyHz readouts ride
+    the stream's OWN rate now). THE LOSSLESS DECIMATOR (agent B F-01 +
+    the wire-clock unit audit): the old static AverageDecimate passed
+    RAW through under D (x3700 stretch at the dial's floor) and dropped
+    the tail (up to 48.4% per pull in the 33..64 band); the stateful
+    carry averages EVERY raw sample, its TotalEmitted is the decimated
+    grid's own clock (the old feed subtracted a decimated length from a
+    RAW wire index — mixed units), and a hole-capped pull honestly drops
+    the partial group. THE WINDOW DIET (agent C F-10): the coefficient
+    arrays are static constants (the old per-call new[] made every
+    Value() allocate — 5.24 MB of Gen0 per live frame at a 131072
+    block), EnbwBins/CoherentGain read the kernel cache's own sums
+    (bit-identical, index order), and the cache key clamps its own
+    params (agent B F-05 — a NaN key missed forever and leaked entries).
+    THE SMALL KILLS: SpectrumEditor.Reset stays exactly Half+1 (agent C
+    F-12 — the old Clone broke the borrow law), the analyzer's
+    originalDb aliases instead of cloning 0.5N (F-11), the live
+    SelectBlock result is copied, never aliased (F-13), and the mirror
+    growth is a two-Copy seam, not a per-element modulo walk (F-14 —
+    8-40 ms of UI thread at the 4M rung)."""
+    problems = []
+    app = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App")
+    core = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core")
+    charting = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting")
+
+    scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    wf = read_text(os.path.join(core, "Fft", "WindowFunctions.cs")).decode("utf-8-sig", errors="replace")
+    editor = read_text(os.path.join(core, "Fft", "SpectrumEditor.cs")).decode("utf-8-sig", errors="replace")
+    fftwin = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    chart = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+
+    # (1) the lossless decimator
+    for token in ("private sealed class AveragingDecimator",
+                  "private AveragingDecimator[] _decimators;",
+                  "_decimators[ch] = new AveragingDecimator();",
+                  "chunk = _decimators[ch].Process(chunk, _decimFactor);",
+                  "if (holeCapped) _decimators[ch].ClearCarry();",
+                  "public long TotalEmitted { get; private set; }",
+                  "public void ClearCarry()",
+                  "int outLen = (_carryCount + chunk.Length) / factor;",
+                  "TotalEmitted += outLen;"):
+        if token not in scope:
+            problems.append("the lossless decimator must carry '" + token + "'")
+    if "private static double[] AverageDecimate(" in scope:
+        problems.append("the old tail-discarding AverageDecimate must be GONE (agent B F-01)")
+    if scope.count("_acqRateHz = 0;") != 2:
+        problems.append("the measurement rate re-arms at exactly two run starts (rolling resolve + triggered)")
+    if "_decimators[dch] != null) _decimators[dch].Reset();" not in scope:
+        problems.append("TryBuildSources must reset the decimator state at every run")
+
+    # (2) the acquire-mode rate law (B F-03)
+    if scope.count("rate *= 0.5;") != 1:
+        problems.append("exactly ONE rate halving may exist in the window (HighRes'); PeakDetect/Envelope keep the full rate")
+    if scope.count("m.FrequencyHz(MeasurementRateHz())") != 3:
+        problems.append("all three FrequencyHz readouts must ride MeasurementRateHz (the stream's own rate)")
+    for token in ("private double MeasurementRateHz()",
+                  "return _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;",
+                  "_acqRateHz = rate;",
+                  "double mathRate = _acquireMode == AcquireMode.HighRes"):
+        if token not in scope:
+            problems.append("the acquire-mode rate law must carry '" + token + "'")
+
+    # (3) the wire-clock unit law
+    for token in ("wireStart = _decimators[ch].TotalEmitted - view.Length;",
+                  "haveWireStart = TryGetWireStart(ch, generated, out wireStart);",
+                  "ProcessAcquiredChunk(ch, chunk, false);"):
+        if token not in scope:
+            problems.append("the wire-clock unit law must carry '" + token + "'")
+    for token in ("? _drainSlice[fairCh]\n                            : PartialSlice(fairCh, fairGot),\n                        fairHole);",
+                  "? _drainSlice[roundCh]\n                                : PartialSlice(roundCh, got),\n                            roundHole);"):
+        if token.replace("\n", "\n") not in scope:
+            problems.append("both drain mains must pass their hole flag to the chunk processor")
+
+    # (4) the window diet (C F-10 + B F-05)
+    for token in ("private static readonly double[] CoeffFlatTop = { 0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368 };",
+                  "private static readonly double[] CoeffBlackmanHarris = { 0.35875, -0.48829, 0.14128, -0.01168 };",
+                  "return CoeffFlatTop;",
+                  "public double SumW;",
+                  "public double SumWSq;",
+                  "private static CachedWindowKernel CachedKernelEntry(WindowKind kind, int length, WindowParams wp)",
+                  "return CachedKernelEntry(kind, length, wp).Kernel;",
+                  "CachedWindowKernel entry = CachedKernelEntry(kind, blockLength, wp);",
+                  "double sum = entry.SumW, sumSq = entry.SumWSq;",
+                  "return CachedKernelEntry(kind, blockLength, wp).SumW / blockLength;",
+                  "normalized.Clamp();",
+                  "double w = Value(kind, i, length, normalized);"):
+        if token not in wf:
+            problems.append("the window diet must carry '" + token + "'")
+    if "new[] {" in wf:
+        problems.append("WindowFunctions must carry ZERO implicit-array allocations (agent C F-10)")
+    if wf.count("wp.KaiserBeta : 8.6") != 2 or wf.count("wp.GaussianSigma : 0.5") != 2:
+        problems.append("the cache's effective defaults (8.6 / 0.5) still match ParametricValue's own, twice each")
+
+    # (5) the small kills
+    for token in ("_re = new double[Half + 1];",
+                  "Array.Copy(_origRe, _re, Half + 1);",
+                  "Array.Copy(_origIm, _im, Half + 1);"):
+        if token not in editor:
+            problems.append("SpectrumEditor.Reset must stay exactly Half+1 (agent C F-12)")
+    reset_block = editor.split("public void Reset()")[1][:500]
+    if "_origRe.Clone()" in reset_block or "_origIm.Clone()" in reset_block:
+        problems.append("the Reset Clone is dead — the working copies stay exactly Half+1 (agent C F-12)")
+    if "double[] originalDb = result.Db;" not in fftwin:
+        problems.append("originalDb must alias, not clone (agent C F-11)")
+    if "(double[])result.Db.Clone()" in fftwin:
+        problems.append("the originalDb clone is dead (agent C F-11)")
+    if "double[] liveSel = SelectBlock(_liveBlock);" not in fftwin or \
+       "if (liveSel == _liveBlock)" not in fftwin:
+        problems.append("the live SelectBlock result must be copied when it aliases the buffer (agent C F-13)")
+    if "int first = (int)Math.Min(held, old.Length - head);" not in chart:
+        problems.append("the mirror growth must be the two-Copy seam (agent C F-14)")
+    if "grown[k] = old[(int)((head + k) % old.Length)];" in chart:
+        problems.append("the per-element modulo walk is dead (agent C F-14)")
+
+    # (6) the mirror
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r282as.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r282as.py must exist")
+    else:
+        body = read_text(mirror_path).decode("utf-8-sig", errors="replace")
+        for token in ("def check_m1", "def check_m2", "def check_m3",
+                      "def check_m4", "def check_m5", "def check_m6", "def check_m7"):
+            if token not in body:
+                problems.append("the R282as mirror must carry " + token)
+
+    # (7) the docs + the reports' preservation
+    manual_path = os.path.join(ROOT, "docs", "MANUAL_TESTS.md")
+    try:
+        manual = open(manual_path, "rb").read().decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return problems + ["MANUAL_TESTS read failed: " + str(ex)]
+    if "R282ar → R282as" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282as card")
+    session_path = os.path.join(ROOT, "docs", "SESSION_LOG.md")
+    try:
+        session = open(session_path, "rb").read().decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return problems + ["SESSION_LOG read failed: " + str(ex)]
+    if "3.633" not in session:
+        problems.append("SESSION_LOG must carry session 3.633")
+    reports_path = os.path.join(ROOT, "Agent_reports")
+    if not os.path.exists(reports_path):
+        problems.append("Agent_reports (his 0cc401d — the round's own evidence) must stay in the repo root")
+    else:
+        reports = open(reports_path, "rb").read().decode("utf-8-sig", errors="replace")
+        for token in ("F-01", "F-03", "F-10"):
+            if token not in reports:
+                problems.append("Agent_reports must carry the " + token + " finding (the triage's own source)")
     return problems
 
 
@@ -15028,6 +15210,7 @@ CHECKS.extend([
     ("R282am the >1 MS/s answer round (his refusal bench convicted the LOG, not the gate: 2ch x 1.1 MS/s = 2.2M wire values/s above the board\u2019s proven 2.0M sender budget — the R251r law; every >1 MS/s run of his previous bench was single-channel, so nothing regressed, and the bits never entered it: 10-bit/1.5 c tops at 5.14 MS/s; now every run refusal lands in the log by name, the census carries adc=<bits>b/<smp>c/<xfer>, and the refusal\u2019s suggestion is channel-count aware)", check_r282am_round),
     ("R282ao the memory-wall round (his OOM bench: the 2ch/1000k run with FFT open ran 13:27:37 -> 13:32:49 and died with OutOfMemoryException 'Array dimensions exceeded supported range' — the staging ladder's next rung 268,435,456 x 8 B = exactly 2 GiB in ONE object is the .NET Framework 4.7.2 single-array ceiling, with 31.9 GB of RAM free; the debt that drove it: the FFT tax (621k vs 994k median pull, +0.392 s/s) then the R282ag x R282ac stuck collapse at t=252 with NO logged user action (26k/ch = 2.6% of wire, +0.951 s/s); the wire was innocent to the last second — rx 3.75-4.21 MB/s, ovf=0 in all 265 censuses); the law this round is LOG-ONLY — every staging re-seat names itself in the log, composed under the gate and fired OUTSIDE it (the R282an second-zero fence's twin: last rung logged + the terminating line = the killing allocation named), and the replaced 618-line bench is preserved at docs/logs/ for mirror_r282an — pinned for the >1 MS/s round (the stuck collapse, the FFT tax) and the memory round (segmented staging, raw 2-byte storage, gcAllowVeryLargeObjects)", check_r282ao_round),
     ("R282ar the verdict round (his R282ap+R282aq bench: 317 lines, build R282, the death config 2ch/1.00M with the pane open mid-run, clean exit — three verdicts with numbers: R282ao PASS (the growth fence's first live fire, 14 named growths, six rungs x 2ch, ceiling-dropped 0), R282ap PASS (zero stuck episodes, zero stuck censuses, lock/yld/boxs 0 — the 55-census catastrophic mode is gone), R282aq PASS on GC (gen2 median 0.0/s, max 2 — the LOH storm is dead); THE HONEST FINDING: the FFT tax persists and it was never GC — pull medians 969k/555k/957k (pre/pane/post), the debt slope +0.428 M/s/ch with the pane, the debt never repays after the close (buf 57.56M -> 57.52M flat); THE WALL'S ARITHMETIC: the drain is throughput-bound on the UI thread — the tick self-starves to 109/118/104 ms with the drain phase owning 85/107/86 ms, the pipeline moves ~2.5k samples/ms alone and ~half with the pane, 2ch/1M = 1.95 M/s arrival vs a 2.5 M/s single-thread ceiling = 22% headroom, and even PRE bleeds +0.044 M/s/ch = a ~50-minute fuse to the 128 Mi rung with no pane at all; the charter pinned: the DRAIN-OFF-UI round next, these numbers its acceptance baseline; the preservation convention executed (the 443-line OOM bench at docs/logs/, mirror_r282ao/r282ap repointed, the live log belongs to mirror_r282ar)", check_r282ar_round),
+    ("R282as the data-half repairs (part 1 of the drain-off-UI round — HIS THREE PARALLEL DEBUGGERS' REPORTS, read-only agents, report-only, triaged finding-by-finding on the code: the display was LYING. The rate law, per mode's own output-per-raw ratio: PeakDetect/Envelope emit two points per pair — count preserved, FULL rate (the old blanket halving stretched the drawn time base exactly 2x: a 50 Hz tone read 25 Hz on screen; the math twin and all three FrequencyHz readouts ride the stream's own rate now); HighRes alone halves, and its wire index takes the PRE-reshape count (the old view.Length under-advanced half a chunk every pull — a fresh epoch per pull). The lossless decimator (agent B F-01 + the wire-clock unit audit): the old static AverageDecimate passed RAW through under D (a x3700 stretch at the dial's floor) and dropped the tail (up to 48.4% per pull in the 33..64 band); the stateful per-channel carry averages EVERY raw sample, TotalEmitted is the decimated grid's own clock (the old feed subtracted a decimated length from a RAW index — mixed units), and a hole-capped pull drops its partial group honestly. The window diet (agent C F-10): static coefficient arrays (the per-call new[] was 5.24 MB Gen0 per live frame at 131072), EnbwBins/CoherentGain read the cache's own sums (bit-identical, index order), the cache key clamps its own params (B F-05 — a NaN key missed forever). The small kills: Reset stays exactly Half+1 (C F-12), originalDb aliases (C F-11), the live SelectBlock copy (C F-13), the two-Copy growth seam (C F-14 — 8-40 ms of UI at the 4M rung). Part 2 owns the architecture split itself", check_r282as_round),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),

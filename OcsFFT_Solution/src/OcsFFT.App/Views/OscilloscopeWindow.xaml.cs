@@ -411,6 +411,11 @@ namespace Enf.OcsFFT.App.Views
         private AcquireMode _acquireMode = AcquireMode.Sample;
         private int _avgCount = 16;
         private ScopeAcquisition.Averager[] _avgers;
+        // R282as: the lossless low-rate decimator (per-channel carry) and
+        // the measurement stream's OWN rate (the acquire-mode law — the
+        // meters' honest clock; 0 = the drain has not spoken this run)
+        private AveragingDecimator[] _decimators;
+        private double _acqRateHz;
         // R235 (the researched gap list): THE VERTICAL CHANNEL — the
         // per-channel front end (probe -> coupling -> BW limit -> invert)
         // and the ENVELOPE acquisition. Everything downstream (chart,
@@ -891,6 +896,7 @@ namespace Enf.OcsFFT.App.Views
             // R232: the acquisition engine's per-channel state
             _deepBuffer = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
             _avgers = new ScopeAcquisition.Averager[ChannelCatalog.AnalogInputCount];
+            _decimators = new AveragingDecimator[ChannelCatalog.AnalogInputCount];
             _chanCfg = new ScopeChannel[ChannelCatalog.AnalogInputCount];
             _envelopes = new ScopeAcquisition.Envelope[ChannelCatalog.AnalogInputCount];
             _acqStats = new AcquisitionStats[ChannelCatalog.AnalogInputCount];
@@ -905,6 +911,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _deepBuffer[ch] = new ScopeAcquisition.DeepRing(DeepBufferCap);
                 _avgers[ch] = new ScopeAcquisition.Averager(_avgCount);
+                _decimators[ch] = new AveragingDecimator();   // R282as: the low-rate carry, per channel
                 _chanCfg[ch] = new ScopeChannel();       // R235: the front end (DC, 1X, no limit — the canon defaults)
                 _envelopes[ch] = new ScopeAcquisition.Envelope(_avgCount);
                 _tickMeas[ch] = new RunningMeasurements();   // R236: this acquisition's own numbers
@@ -2941,6 +2948,7 @@ namespace Enf.OcsFFT.App.Views
             _stopTriggered = false;
             _captureCount = 0;
             _decimFactor = 1;   // R270: the triggered grid is always the raw one (the gate enforced it)
+            _acqRateHz = 0;   // R282as: triggered windows ride the RAW grid — no drain reshaping this run
             // R268 (his cross-mode verdict: «بار اول رولینگ عالی بود … مود رو
             // دادم روی تریگر، تریگر خیلی سنگین شد … بستم و باز کردم توی
             // مود تریگر عالی شد»): THE FRESH-SLATE LAW. A rolling run leaves
@@ -4807,31 +4815,101 @@ namespace Enf.OcsFFT.App.Views
             {
                 _activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;
             }
+            // R282as (the debuggers' verdict, agent B F-01 + the wire-clock
+            // unit audit): the decimator is STATEFUL now — its carry and its
+            // output clock start clean at every run, and the measurement
+            // stream's own rate re-arms from this run's first chunk.
+            _acqRateHz = 0;
+            if (_decimators != null)
+            {
+                for (int dch = 0; dch < _decimators.Length; dch++)
+                {
+                    if (_decimators[dch] != null) _decimators[dch].Reset();
+                }
+            }
             return true;
         }
 
-        /// <summary>R270 (the low-rate path): average every D raw samples
-        /// into one effective sample — real samples, the Hi-Res timebase
-        /// law. Runs BEFORE the channel's front end (the pin sees the raw
-        /// grid; the display grid is the scope's own choice).</summary>
-        private static double[] AverageDecimate(double[] chunk, int factor)
+        /// <summary>R282as: the meters' honest clock — the measurement
+        /// stream's own rate when the rolling drain has spoken (HighRes
+        /// halves it; PeakDetect/Envelope keep the full rate), the run's
+        /// grid rate otherwise (triggered windows ride the RAW grid).</summary>
+        private double MeasurementRateHz()
         {
-            if (factor <= 1 || chunk == null || chunk.Length < factor)
+            return _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;
+        }
+
+        /// <summary>R282as (the debuggers' verdict, agent B F-01 + the
+        /// wire-clock unit audit): the LOSSLESS low-rate decimator. The
+        /// old static AverageDecimate had two diseases the bench never
+        /// caught (no decimation line exists in any bench log): (1) a
+        /// chunk shorter than D returned the RAW samples while the app
+        /// stamped them at 3700/D — at the dial's floor a 50 Hz tone read
+        /// 0.0135 Hz on screen (a x3700 stretch); (2) the tail
+        /// (len mod D) was silently discarded — up to 48.4% of every pull
+        /// in the 33..64 band. THE LAW: the carry holds the partial group
+        /// across pulls (a running sum, NEVER a raw passthrough), so the
+        /// output stream is EXACTLY boardEffGrid/D — real samples, every
+        /// raw sample counted, nothing dropped. TotalEmitted is the
+        /// decimated grid's OWN clock (the wire feed subtracts the chunk
+        /// from it — the raw index and the output count are different
+        /// units, and the old feed mixed them).</summary>
+        private sealed class AveragingDecimator
+        {
+            private double _carrySum;   // the partial group's running sum
+            private int _carryCount;    // raw samples held (< factor)
+
+            /// <summary>Total outputs emitted since the last Reset — the
+            /// decimated grid's own wire index (monotonic: holes DROP
+            /// outputs, they never re-zero the clock).</summary>
+            public long TotalEmitted { get; private set; }
+
+            public void Reset()
             {
-                return chunk;
+                _carrySum = 0;
+                _carryCount = 0;
+                TotalEmitted = 0;
             }
-            int outLen = chunk.Length / factor;
-            double[] result = new double[outLen];
-            for (int i = 0; i < outLen; i++)
+
+            /// <summary>The hole carry-law: the pull ended at a wire hole —
+            /// the partial group is HONESTLY dropped (averaging across a
+            /// hole would fabricate a sample); the clock stays monotonic,
+            /// exactly like the raw wire's own holes.</summary>
+            public void ClearCarry()
             {
-                double sum = 0;
-                for (int j = 0; j < factor; j++)
+                _carrySum = 0;
+                _carryCount = 0;
+            }
+
+            /// <summary>Average every D raw samples into one effective
+            /// sample, carrying the partial group across calls. Bit-
+            /// identical to the old whole-chunk averaging on aligned
+            /// input (the same sum order); lossless where the old code
+            /// discarded or lied.</summary>
+            public double[] Process(double[] chunk, int factor)
+            {
+                if (factor <= 1 || chunk == null || chunk.Length == 0) return chunk;
+                int outLen = (_carryCount + chunk.Length) / factor;
+                var result = new double[outLen];
+                int ri = 0;
+                double sum = _carrySum;
+                int count = _carryCount;
+                for (int i = 0; i < chunk.Length; i++)
                 {
-                    sum += chunk[i * factor + j];
+                    sum += chunk[i];
+                    count++;
+                    if (count == factor)
+                    {
+                        result[ri++] = sum / factor;
+                        sum = 0;
+                        count = 0;
+                    }
                 }
-                result[i] = sum / factor;
+                _carrySum = sum;
+                _carryCount = count;
+                TotalEmitted += outLen;
+                return result;
             }
-            return result;
         }
 
         /// <summary>R251m (the stall wall): wrap every device tap of the
@@ -5599,7 +5677,8 @@ namespace Enf.OcsFFT.App.Views
                     double[] fairAcquired = ProcessAcquiredChunk(fairCh,
                         fairGot == fairWant
                             ? _drainSlice[fairCh]
-                            : PartialSlice(fairCh, fairGot));
+                            : PartialSlice(fairCh, fairGot),
+                        fairHole);   // R282as: the hole-capped pull drops the partial group
                     if (fairAcquired.Length > 0) _drainRoundProgress[fairCh] = true;
                     _drainRoundBudget[fairCh] -= fairGot;
                     _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
@@ -5732,7 +5811,8 @@ namespace Enf.OcsFFT.App.Views
                         double[] roundAcquired = ProcessAcquiredChunk(roundCh,
                             got == wantLen
                                 ? _drainSlice[roundCh]
-                                : PartialSlice(roundCh, got));
+                                : PartialSlice(roundCh, got),
+                            roundHole);   // R282as: the hole-capped pull drops the partial group
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
                         _drainRoundBudget[roundCh] -= got;
                         _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
@@ -5844,9 +5924,10 @@ namespace Enf.OcsFFT.App.Views
                     // math result holds HALF the samples of a raw tick, and
                     // appending it at the FULL rate compressed its time axis
                     // 2x against the channels. One rate, both uses.
-                    double mathRate = _acquireMode == AcquireMode.PeakDetect
-                        || _acquireMode == AcquireMode.HighRes
-                        || _acquireMode == AcquireMode.Envelope
+                    // R282as (agent B F-03's twin): only HighRes halves
+                    // the stream (one point per pair); PeakDetect and
+                    // Envelope emit two points per pair and keep the rate.
+                    double mathRate = _acquireMode == AcquireMode.HighRes
                         ? _activeSampleRate * 0.5 : _activeSampleRate;
                     // R255-b (BUG-016): the aligned-overlap evaluation returns
                     // the ABSOLUTE sample index the result starts at — the
@@ -6463,26 +6544,43 @@ namespace Enf.OcsFFT.App.Views
         /// nothing yet).</summary>
         private double[] ProcessAcquiredChunk(int ch, double[] chunk)
         {
+            return ProcessAcquiredChunk(ch, chunk, false);
+        }
+
+        /// <summary>R282as: the holeCapped carry — the pull ended at a wire
+        /// hole, so the decimator's partial group is honestly dropped
+        /// (averaging across a hole would fabricate a sample; the post-hole
+        /// stream starts fresh groups, exactly like the mirror's epochs).</summary>
+        private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped)
+        {
             int generated = chunk.Length;   // the source's real output (FPS honesty)
             // R270: the low-rate path — the raw slice becomes the effective
             // grid BEFORE the front end and every consumer (chart, math,
             // tap hub, recorder, measurements: one grid, the dial's rate).
             if (_decimFactor > 1)
             {
-                chunk = AverageDecimate(chunk, _decimFactor);
+                if (holeCapped) _decimators[ch].ClearCarry();
+                chunk = _decimators[ch].Process(chunk, _decimFactor);
                 if (chunk.Length == 0) return chunk;
             }
             chunk = _chanCfg[ch].Process(chunk);
 
             // R232: THE ACQUISITION MODE (the researched canon). The
             // record is what the scope ACQUIRED: peak/hires reshape the
-            // chunk (the interval rate halves — passed to the chart
-            // honestly); average keeps the rate and quiets the noise.
+            // chunk; average keeps the rate and quiets the noise.
+            // R282as (the debuggers' verdict, agent B F-03): the interval
+            // rate follows each mode's OWN output-per-raw ratio. PeakDetect
+            // and Envelope emit TWO points per pair (min AND max) — the
+            // output count equals the raw count, so every pair draws across
+            // its two true raw slots at the FULL rate (the old blanket
+            // halving stretched the drawn time base exactly 2x: a 50 Hz
+            // tone read 25 Hz on screen while the crossing readout said
+            // 50). HighRes emits ONE point per pair — its rate honestly
+            // halves. Average keeps the rate.
             double rate = _activeSampleRate;
             if (_acquireMode == AcquireMode.PeakDetect)
             {
                 chunk = ScopeAcquisition.PeakDetect(chunk);
-                rate *= 0.5;
             }
             else if (_acquireMode == AcquireMode.HighRes)
             {
@@ -6496,11 +6594,12 @@ namespace Enf.OcsFFT.App.Views
             else if (_acquireMode == AcquireMode.Envelope)
             {
                 // R235: min/max of each pair across the last N
-                // acquisitions — the peak-detect draw law, rate halves
+                // acquisitions — the peak-detect draw law (two points
+                // per pair: the count is preserved, the FULL rate holds)
                 chunk = _envelopes[ch].Process(chunk);
-                rate *= 0.5;
             }
             if (chunk.Length == 0) return chunk;
+            _acqRateHz = rate;   // R282as: the meters ride the stream's OWN rate
 
             if (_recorder != null && ch == _recChannel)
             {
@@ -6553,8 +6652,30 @@ namespace Enf.OcsFFT.App.Views
                 // The old grid drifted between channels on every drain
                 // imbalance or overflow drop (his traces walking apart on
                 // X, live rolling only); the device's own indices cannot.
+                // R282as (the wire-clock unit audit): the raw wire index
+                // and the chunk length share a unit only on the raw grid.
+                // Decimated (D > 1): the mirror lands on the DECIMATED
+                // grid's own clock — the decimator's total output count (a
+                // deterministic function of the raw stream, drop-immune
+                // like the device's own indices; the old feed subtracted
+                // the decimated length from the RAW index — mixed units, a
+                // D-times stretched axis and a fresh epoch every pull).
+                // Raw grid: the count the pull really consumed (generated,
+                // the PRE-reshape length — the old view.Length under-
+                // advanced HighRes' start by half a chunk, opening a fresh
+                // epoch on every pull).
                 long wireStart;
-                if (TryGetWireStart(ch, view.Length, out wireStart))
+                bool haveWireStart;
+                if (_decimFactor > 1)
+                {
+                    wireStart = _decimators[ch].TotalEmitted - view.Length;
+                    haveWireStart = true;
+                }
+                else
+                {
+                    haveWireStart = TryGetWireStart(ch, generated, out wireStart);
+                }
+                if (haveWireStart)
                 {
                     ScopeChart.FeedStreamMirror(ch, view, rate,
                         _chanSkew[ch] + XPosSeconds(ch), wireStart);
@@ -7944,7 +8065,7 @@ namespace Enf.OcsFFT.App.Views
                         meas.Append(m.Vpp.ToString("F2", CultureInfo.InvariantCulture)).Append("V/")
                             .Append(m.Mean.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
                             .Append(m.Rms.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
-                            .Append(m.FrequencyHz(_activeSampleRate).ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
+                            .Append(m.FrequencyHz(MeasurementRateHz()).ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
                             .Append((m.Duty * 100.0).ToString("F1", CultureInfo.InvariantCulture)).Append("%");
                     }
                     Enf.OcsFFT.Transport.EnfDevice censusBoard =
@@ -8384,7 +8505,7 @@ namespace Enf.OcsFFT.App.Views
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
                         + "  Vpp " + FormatValue(m.Vpp)
-                        + "  \u00b7  " + FormatFrequency(m.FrequencyHz(_activeSampleRate))
+                        + "  \u00b7  " + FormatFrequency(m.FrequencyHz(MeasurementRateHz()))
                         + (fftHz > 0
                             ? "  \u00b7  FFT " + FormatFrequency(fftHz)
                             : "");
@@ -8400,7 +8521,7 @@ namespace Enf.OcsFFT.App.Views
                 _cells[3, ch].Text = FormatValue(m.Max);
                 _cells[4, ch].Text = FormatValue(m.Mean);
                 _cells[5, ch].Text = FormatValue(m.Rms);
-                _cells[6, ch].Text = FormatFrequency(m.FrequencyHz(_activeSampleRate))
+                _cells[6, ch].Text = FormatFrequency(m.FrequencyHz(MeasurementRateHz()))
                     + (fftHz > 0
                         ? " \u00b7 FFT " + FormatFrequency(fftHz)
                         : "");

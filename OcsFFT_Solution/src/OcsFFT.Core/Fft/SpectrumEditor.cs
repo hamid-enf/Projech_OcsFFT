@@ -246,8 +246,15 @@ namespace Enf.OcsFFT.Core.Fft
         public void Reset()
         {
             PushUndo();
-            _re = (double[])_origRe.Clone();
-            _im = (double[])_origIm.Clone();
+            // R282as (agent C F-12): the working copies stay EXACTLY Half+1
+            // (the R282aq borrow law) — the old Clone() sized them to the
+            // originals (N under the borrow ctor) with a dead conjugate
+            // tail, silently breaking the length invariant after the first
+            // Reset.
+            _re = new double[Half + 1];
+            _im = new double[Half + 1];
+            Array.Copy(_origRe, _re, Half + 1);
+            Array.Copy(_origIm, _im, Half + 1);
         }
 
         // ------------------------------------------------------------------

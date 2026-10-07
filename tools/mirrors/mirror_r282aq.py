@@ -112,7 +112,11 @@ def m3_kernel_cache():
                   "private const int KernelCacheCapacity = 6;",
                   "private static readonly object KernelCacheGate = new object();",
                   "KernelCache[0] = e;   // MRU to front",
-                  "kernel[i] = Value(kind, i, length, wp);",
+                  # R282as EVOLUTION (agent C F-10 + B F-05): the build
+                  # evaluates once per sample into w (the sums ride along,
+                  # bit-identical) and uses the cache's OWN clamped params.
+                  "double w = Value(kind, i, length, normalized);",
+                  "kernel[i] = w;",
                   "double[] kernel = CachedKernel(kind, samples.Length, wp);",
                   "output[n] = samples[n] * kernel[n];"):
         if token not in wf:

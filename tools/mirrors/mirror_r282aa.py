@@ -80,7 +80,13 @@ def main():
           "R282ac honest-hole law)",
           ok_a2)
 
-    ok_a3 = ("if (TryGetWireStart(ch, view.Length, out wireStart))" in scope \
+    # R282as EVOLUTION (the wire-clock unit audit): the raw-grid call now
+    # takes the PRE-reshape count (generated — HighRes' old view.Length
+    # under-advanced half a chunk every pull), and the decimated grid
+    # (D > 1) rides the decimator's OWN output clock — the wire law
+    # itself (the TRUE index, the fallback for the demo sources) stands.
+    ok_a3 = ("haveWireStart = TryGetWireStart(ch, generated, out wireStart);" in scope \
+        and "wireStart = _decimators[ch].TotalEmitted - view.Length;" in scope \
         and "ScopeChart.FeedStreamMirror(ch, view, rate,\n                        _chanSkew[ch] + XPosSeconds(ch), wireStart);" in scope)
     check("A3: the drain feeds the mirror THROUGH the wire clock (the "
           "fallback stays for the lossless demo sources)",

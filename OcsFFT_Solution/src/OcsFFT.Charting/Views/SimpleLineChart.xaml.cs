@@ -962,9 +962,23 @@ namespace Enf.OcsFFT.Charting.Views
                 long held = _mirrorCount[line];
                 long head = _mirrorHead[line];
                 double[] grown = new double[newCapacity];
-                for (int k = 0; k < held; k++)
+                // R282as (agent C F-14): the ring-seam copy — two
+                // Array.Copies instead of the per-element modulo walk (the
+                // walk was 8-40 ms of UI thread at the 4M rung, on every
+                // navigation gesture; the pump's own growth uses the same
+                // seam pattern).
+                if (head == 0)
                 {
-                    grown[k] = old[(int)((head + k) % old.Length)];
+                    Array.Copy(old, grown, (int)held);
+                }
+                else
+                {
+                    int first = (int)Math.Min(held, old.Length - head);
+                    Array.Copy(old, (int)head, grown, 0, first);
+                    if (held > first)
+                    {
+                        Array.Copy(old, 0, grown, first, (int)(held - first));
+                    }
                 }
                 _mirrorY[line] = grown;
                 _mirrorHead[line] = 0;   // the oldest sample now sits at slot 0 — the (g - start) reads land on the copy

@@ -89,6 +89,20 @@ namespace Enf.OcsFFT.Core.Fft
 
     public static class WindowFunctions
     {
+        // R282as (the debuggers' verdict, agent C F-10): the coefficient
+        // arrays are IMMUTABLE CONSTANTS — the old per-call `new[]` made
+        // every Value() evaluation allocate (EnbwBins walks Value per
+        // sample: 5.24 MB of Gen0 garbage per live frame at a 131072
+        // block — the exact storm the gen0 census was reading; CoherentGain
+        // and Compensate walked it too). Read-only by law — every caller
+        // only reads.
+        private static readonly double[] CoeffRect = { 1.0 };
+        private static readonly double[] CoeffHann = { 0.5, -0.5 };
+        private static readonly double[] CoeffHamming = { 0.54, -0.46 };
+        private static readonly double[] CoeffBlackmanHarris = { 0.35875, -0.48829, 0.14128, -0.01168 };
+        private static readonly double[] CoeffFlatTop = { 0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368 };
+        private static readonly double[] CoeffBlackman = { 0.42, -0.5, 0.08 };
+
         /// <summary>
         /// Signed cosine coefficients of the periodic window: c0 is the
         /// coherent gain, c_k multiplies cos(2πkn/N).
@@ -98,25 +112,25 @@ namespace Enf.OcsFFT.Core.Fft
             switch (kind)
             {
                 case WindowKind.Hann:
-                    return new[] { 0.5, -0.5 };
+                    return CoeffHann;
                 case WindowKind.Hamming:
-                    return new[] { 0.54, -0.46 };
+                    return CoeffHamming;
                 case WindowKind.BlackmanHarris:
                     // Four-term Blackman-Harris (min-sidelobe classic), -92 dB.
                     // R95 accuracy audit: c0 is the PUBLISHED table value
                     // 0.35875 (Heinzel et al.) — the R20-era 0.35871 matched
                     // no published source (a transcription slip worth
                     // 0.0001 dB; found by the stage-8.6 coefficient audit).
-                    return new[] { 0.35875, -0.48829, 0.14128, -0.01168 };
+                    return CoeffBlackmanHarris;
                 case WindowKind.FlatTop:
                     // Five-term flat-top: < 0.01 dB scalloping, -90s dB
                     // sidelobes. The 5th term is POSITIVE — the published
                     // SRS-1/D'Antona sign (see the file header for the R274
                     // history; the negative sign cost 38 dB of skirt).
-                    return new[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368 };
+                    return CoeffFlatTop;
                 case WindowKind.Blackman:
                     // R240: FFTA's 3-term Blackman (0.42 / 0.5 / 0.08).
-                    return new[] { 0.42, -0.5, 0.08 };
+                    return CoeffBlackman;
                 case WindowKind.Kaiser:
                 case WindowKind.Gaussian:
                     // The parametric windows are NOT cosine series — their
@@ -126,7 +140,7 @@ namespace Enf.OcsFFT.Core.Fft
                     throw new ArgumentException(
                         "The " + kind + " window has no cosine coefficients — use CoherentGain(kind, N, params).");
                 default:
-                    return new[] { 1.0 };
+                    return CoeffRect;
             }
         }
 
@@ -224,12 +238,11 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 return Coefficients(kind)[0];
             }
-            double sum = 0.0;
-            for (int i = 0; i < blockLength; i++)
-            {
-                sum += ParametricValue(kind, i, blockLength, wp);
-            }
-            return sum / blockLength;
+            // R282as (agent C F-10): the mean rides the cache's own sum —
+            // one O(1) read instead of a per-sample ParametricValue walk
+            // (bit-identical: the cache builds with Value itself, in index
+            // order, exactly the loop this replaces).
+            return CachedKernelEntry(kind, blockLength, wp).SumW / blockLength;
         }
 
         /// <summary>The EQUIVALENT NOISE BANDWIDTH in bins (FFTA's exact
@@ -239,13 +252,14 @@ namespace Enf.OcsFFT.Core.Fft
         public static double EnbwBins(WindowKind kind, int blockLength, WindowParams wp)
         {
             if (blockLength < 1) throw new ArgumentOutOfRangeException("blockLength");
-            double sum = 0.0, sumSq = 0.0;
-            for (int i = 0; i < blockLength; i++)
-            {
-                double w = Value(kind, i, blockLength, wp);
-                sum += w;
-                sumSq += w * w;
-            }
+            // R282as (agent C F-10): the sums ride the kernel cache — one
+            // O(1) read instead of the per-sample Value walk (every Value
+            // on the cosine path allocated a fresh coefficient array:
+            // 5.24 MB of Gen0 per live frame at a 131072 block. Bit-
+            // identical: the cache builds with Value itself and both sums
+            // accumulate in index order, exactly the loop this replaces).
+            CachedWindowKernel entry = CachedKernelEntry(kind, blockLength, wp);
+            double sum = entry.SumW, sumSq = entry.SumWSq;
             if (sum == 0.0) throw new InvalidOperationException("The window integrates to zero — ENBW is undefined.");
             return (blockLength * sumSq) / (sum * sum);
         }
@@ -297,6 +311,10 @@ namespace Enf.OcsFFT.Core.Fft
             public double KaiserBeta;      // the EFFECTIVE beta (null wp = 8.6)
             public double GaussianSigma;   // the EFFECTIVE sigma (null wp = 0.5)
             public double[] Kernel;
+            // R282as (agent C F-10): the kernel's own sums — EnbwBins and
+            // CoherentGain read these instead of re-walking the samples.
+            public double SumW;
+            public double SumWSq;
         }
 
         private const int KernelCacheCapacity = 6;
@@ -306,9 +324,32 @@ namespace Enf.OcsFFT.Core.Fft
 
         private static double[] CachedKernel(WindowKind kind, int length, WindowParams wp)
         {
+            return CachedKernelEntry(kind, length, wp).Kernel;
+        }
+
+        /// <summary>R282as (agent C F-10): the entry-returning core — the
+        /// kernel's own sums (SumW/SumWSq) ride the cache, so EnbwBins and
+        /// CoherentGain are one O(1) read; the array wrapper stays for
+        /// Apply's hot multiply.</summary>
+        private static CachedWindowKernel CachedKernelEntry(WindowKind kind, int length, WindowParams wp)
+        {
             double beta = 0.0, sigma = 0.0;
             if (kind == WindowKind.Kaiser) beta = wp != null ? wp.KaiserBeta : 8.6;
             else if (kind == WindowKind.Gaussian) sigma = wp != null ? wp.GaussianSigma : 0.5;
+            // R282as (agent B F-05): the cache's own Clamp — a caller's
+            // NaN/out-of-range parameter must key (and BUILD) the clamped
+            // kernel, never poison the key with a NaN that matches nothing
+            // (a NaN key missed on every call and leaked an unbounded
+            // stream of entries). The build uses the clamped params too,
+            // so the key and the kernel can never disagree.
+            WindowParams normalized = null;
+            if (wp != null)
+            {
+                normalized = new WindowParams { KaiserBeta = wp.KaiserBeta, GaussianSigma = wp.GaussianSigma };
+                normalized.Clamp();
+                if (kind == WindowKind.Kaiser) beta = normalized.KaiserBeta;
+                else if (kind == WindowKind.Gaussian) sigma = normalized.GaussianSigma;
+            }
             lock (KernelCacheGate)
             {
                 for (int i = 0; i < KernelCache.Length; i++)
@@ -322,14 +363,18 @@ namespace Enf.OcsFFT.Core.Fft
                             Array.Copy(KernelCache, 0, KernelCache, 1, i);
                             KernelCache[0] = e;   // MRU to front
                         }
-                        return e.Kernel;
+                        return e;
                     }
                 }
             }
             var kernel = new double[length];
+            double sumW = 0.0, sumWSq = 0.0;   // R282as: index order — bit-identical to the walks they replace
             for (int i = 0; i < length; i++)
             {
-                kernel[i] = Value(kind, i, length, wp);
+                double w = Value(kind, i, length, normalized);
+                kernel[i] = w;
+                sumW += w;
+                sumWSq += w * w;
             }
             var entry = new CachedWindowKernel
             {
@@ -337,7 +382,9 @@ namespace Enf.OcsFFT.Core.Fft
                 Length = length,
                 KaiserBeta = beta,
                 GaussianSigma = sigma,
-                Kernel = kernel
+                Kernel = kernel,
+                SumW = sumW,
+                SumWSq = sumWSq
             };
             lock (KernelCacheGate)
             {

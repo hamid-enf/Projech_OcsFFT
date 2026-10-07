@@ -1083,7 +1083,21 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    samples = SelectBlock(_liveBlock);
+                    // R282as (agent C F-13): the live block is COPIED, not
+                    // aliased — SelectBlock's whole-capture branch returns
+                    // _liveBlock itself, and a later PullLiveSnapshot writes
+                    // into that same array (the double-buffer's back becomes
+                    // the old front). The _analyzing flag is the only guard
+                    // today; the ride's own one-fresh-array-per-frame law
+                    // applies here verbatim.
+                    double[] liveSel = SelectBlock(_liveBlock);
+                    if (liveSel == _liveBlock)
+                    {
+                        var fresh = new double[liveSel.Length];
+                        Array.Copy(liveSel, fresh, liveSel.Length);
+                        liveSel = fresh;
+                    }
+                    samples = liveSel;
                 }
             }
             else
@@ -1206,7 +1220,12 @@ namespace Enf.OcsFFT.App.Views
                 // copies per live frame stay out of the GC's way (the
                 // originals are read-only by the editor's own law).
                 SpectrumEditor editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs, true);
-                double[] originalDb = (double[])result.Db.Clone();
+                // R282as (agent C F-11): the alias, not the clone —
+                // MeasureCore allocates Db fresh per analysis and never
+                // writes it again, and _originalDb is only read for the
+                // median floor / the reference line; the clone was 0.5N of
+                // LOH per live frame for nothing.
+                double[] originalDb = result.Db;
                 // R260 (the real-time mask): the SAME gain array the editor
                 // applied rides THIS frame too — applied on the worker,
                 // before any consumer sees the spectrum. The editor opens
