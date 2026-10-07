@@ -121,8 +121,19 @@ def check_m2():
     # the math twin rides the same law
     if not (peak_rate == r and 200 * (r / (r * 0.5)) == 400):
         return check("M2", False, "the math twin's rate law")
+    # R282as bench verdict — the CONSUMER clock (the tap header): the old
+    # announcement carried the GRID rate while the fed stream was halved,
+    # so the FFT pane read his 50 Hz as exactly 100 Hz
+    fs = 100000.0
+    P = fs / tone                      # 2000 raw samples per period
+    fed_period = P / 2.0               # HighRes outputs per period: 1000
+    fft_old = fs / fed_period          # announced grid / halved stream
+    fft_new = (fs * 0.5) / fed_period  # announced acquired / halved stream
+    if fft_old != 2.0 * tone or fft_new != tone:
+        return check("M2", False, "the FFT twin: old must read exactly 2x, new exact")
     check("M2", True, "PeakDetect/Envelope full rate (count preserved), HighRes halves, "
-          "the old 25 Hz reading named, the readout clock fixed")
+          "the old 25 Hz reading named, the readout clock fixed, and the "
+          "tap-header twin: the FFT's exactly-2x reproduced and closed")
 
 # ---------------------------------------------------------------------
 def check_m3():
@@ -145,19 +156,40 @@ def check_m3():
     tol = (64.0 / board) / 2.0
     if drift <= tol:
         return check("M3", False, "the old feed opened a fresh epoch every pull at D=64")
-    # NEW feed: wireStart = TotalEmitted - view.Length (OUTPUT units)
-    for D in (2, 3, 33, 64, 3700):
-        total_out = 0; E = 0
-        for pull in range(1, 12):
-            raw_pull = 64
-            E += raw_pull
-            total_out += raw_pull // D     # aligned model
-            view_len = raw_pull // D
-            wire_start = total_out - view_len
-            x0 = wire_start * D / board
-            true_x0 = (total_out - view_len) * D / board
-            if abs(x0 - true_x0) > 1e-12:
-                return check("M3", False, "the new clock must be exact at D=%d" % D)
+    # R282as bench verdict — HighRes at RAW indices with the HALVED rate
+    # drew exactly 2x time (the part-1 escape his cursors caught: a 50 Hz
+    # period read 40 ms); the fix divides the DEVICE's own index by the
+    # raw-per-output ratio, so the feed's clock counts OUTPUTS
+    E = 4000                            # the chunk's raw wire start
+    true_first = E / 1000.0             # its true time (fs = 1000)
+    part1_drawn = E / 500.0             # raw index at the halved rate
+    if abs(part1_drawn / true_first - 2.0) > 1e-9:
+        return check("M3", False, "the part-1 HighRes feed must draw exactly 2x")
+    fixed_drawn = (E // 2) / 500.0      # the device index / 2, at fs/2
+    if abs(fixed_drawn - true_first) > 0.001:
+        return check("M3", False, "the divided clock must land the first sample at its true time")
+    # the division law is exact for every ratio, and the seam between
+    # pulls is at most ONE slot (the floor rounding) — far under the
+    # ledger's one-slice tolerance
+    rng = random.Random(2826)
+    for D in (2, 3, 33, 64, 3700, 7400):      # 7400 = D=3700 x HighRes
+        E = rng.randint(0, 10 ** 6)
+        for _ in range(50):
+            consumed = rng.randint(1, 5000)
+            view_len = consumed // D
+            end_old = E // D + view_len        # this pull's last slot + 1
+            E += consumed
+            start_new = E // D                 # the next pull's first slot
+            seam = start_new - end_old
+            if seam < 0 or seam > 1:
+                return check("M3", False, "the seam must be 0 or 1 slot at D=%d (got %d)" % (D, seam))
+    # a drop stays an honest hole (the device index jumps; the output
+    # clock jumps with it — channels stay locked on the device); the hole
+    # is dropped/D slots, +/- the floor's one-slot rounding
+    E_before = 100000; dropped = 30000; D_small = 64
+    gap_out = (E_before + dropped) // D_small - E_before // D_small
+    if abs(gap_out - dropped // D_small) > 1:
+        return check("M3", False, "the drop must open a hole of dropped/D slots (got %d)" % gap_out)
     # the drift law: wireStart = E - outLen mixes units, so the drawn
     # origin runs (D-1)x fast — drift grows ONE RAW PULL per pull at D=2
     # (a fresh epoch every pull at EVERY D > 1, never a constant shift)
@@ -176,8 +208,9 @@ def check_m3():
     if not (old_ws - new_ws == 200 == raw_pull // 2):
         return check("M3", False, "the HighRes under-advance must be half a chunk")
     check("M3", True, "mixed units named (a (D-1)x-paced origin: a fresh epoch every pull "
-          "at every D>1 — the drift grows one raw pull per pull even at D=2); "
-          "the output clock is exact for every D; HighRes' wire start takes the pre-reshape count")
+          "at every D>1); the part-1 HighRes 2x escape reproduced (his 40 ms "
+          "cursor read) and closed by the division law — exact for every "
+          "ratio, the seam 0..1 slot, drops stay honest holes")
 
 # ---------------------------------------------------------------------
 def check_m4():
@@ -296,6 +329,8 @@ def check_m7():
     session = open(os.path.join(ROOT, "docs", "SESSION_LOG.md"), "rb").read().decode("utf-8-sig", "replace")
     if "3.633" not in session:
         return check("M7", False, "session 3.633 is missing")
+    if "3.634" not in session:
+        return check("M7", False, "session 3.634 is missing (the bench verdict)")
     reports = open(os.path.join(ROOT, "Agent_reports"), "rb").read().decode("utf-8-sig", "replace")
     for tok in ("F-01", "F-03", "F-10", "F-14"):
         if tok not in reports:

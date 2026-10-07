@@ -265,6 +265,22 @@ namespace Enf.OcsFFT.App.Services
                     now.Mode, now.Running, resolutionBits));
         }
 
+        /// <summary>R282as (his bench verdict, the exactly-2x round): the
+        /// ACQUIRED stream's rate changed (the acquire mode's own
+        /// output-per-raw ratio — HighRes halves the stream) — the header
+        /// swaps atomically, the same run's rings and cursor stay put; the
+        /// next analysis reads the honest rate. The old fixed grid-rate
+        /// announcement fed the analyzers halved chunks stamped at the
+        /// full rate: every tone in the FFT pane read exactly 2x.</summary>
+        public static void SetStreamRate(double sampleRateHz)
+        {
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            ScopeTapRunHeader now = Volatile.Read(ref _header);
+            Volatile.Write(ref _header,
+                new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
+                    now.Mode, now.Running, now.ResolutionBits));
+        }
+
         /// <summary>The scope calls this when the run stops. The rings KEEP
         /// their data — the last block stays analyzable after Stop (the
         /// bench habit); the next RunStarted clears them.</summary>

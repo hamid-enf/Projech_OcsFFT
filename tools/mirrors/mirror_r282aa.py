@@ -86,7 +86,8 @@ def main():
     # (D > 1) rides the decimator's OWN output clock — the wire law
     # itself (the TRUE index, the fallback for the demo sources) stands.
     ok_a3 = ("haveWireStart = TryGetWireStart(ch, generated, out wireStart);" in scope \
-        and "wireStart = _decimators[ch].TotalEmitted - view.Length;" in scope \
+        and "if (_decimFactor > 1) wireStart /= _decimFactor;" in scope \
+        and "if (_acquireMode == AcquireMode.HighRes) wireStart /= 2;" in scope \
         and "ScopeChart.FeedStreamMirror(ch, view, rate,\n                        _chanSkew[ch] + XPosSeconds(ch), wireStart);" in scope)
     check("A3: the drain feeds the mirror THROUGH the wire clock (the "
           "fallback stays for the lossless demo sources)",

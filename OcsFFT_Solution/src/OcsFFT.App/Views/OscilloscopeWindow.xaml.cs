@@ -416,6 +416,9 @@ namespace Enf.OcsFFT.App.Views
         // meters' honest clock; 0 = the drain has not spoken this run)
         private AveragingDecimator[] _decimators;
         private double _acqRateHz;
+        // R282as: the tap header's last announced rate (0 = never this
+        // run) — the analyzers' clock follows the acquired stream
+        private double _tapRateHz;
         // R235 (the researched gap list): THE VERTICAL CHANNEL — the
         // per-channel front end (probe -> coupling -> BW limit -> invert)
         // and the ENVELOPE acquisition. Everything downstream (chart,
@@ -2362,6 +2365,12 @@ namespace Enf.OcsFFT.App.Views
                 else if (_acquireMode == AcquireMode.HighRes) chunk = ScopeAcquisition.HighRes(chunk);
                 else if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
                 else if (_acquireMode == AcquireMode.Envelope) chunk = _envelopes[ch].Process(chunk);
+                // R282as (the exactly-2x fix, the AUTO twin): the sweep's
+                // acquired stream rides its OWN clock — the meters, the
+                // tap header, and the window's drawn rate.
+                double acqRate = AcquiredRateHz(_activeSampleRate);
+                _acqRateHz = acqRate;
+                AnnounceAcquiredRate(acqRate);
                 if (chunk == null || chunk.Length == 0) continue;
                 // R257: AUTO free-runs through the same tap as the rolling
                 // drain (the FFT/STFT windows see the sweep's chunks).
@@ -2378,7 +2387,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] view = Transform(ch, chunk);
                 if (display == 0)
                 {
-                    ScopeChart.SetLineData(ch, view, _activeSampleRate, XPosSeconds(ch), _profile.ScopeMaxPointsPerRender);
+                    ScopeChart.SetLineData(ch, view, acqRate, XPosSeconds(ch), _profile.ScopeMaxPointsPerRender);
                 }
             }
             _lastTriggerStatus = "AUTO (free-run)";
@@ -2622,7 +2631,12 @@ namespace Enf.OcsFFT.App.Views
             // (FFT/STFT) read the stream from the first sample; the header
             // carries the rate and the regime (rolling = the coupled,
             // channel-processed acquired stream).
-            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "rolling", AdcResolutionBits());
+            // R282as (the exactly-2x fix): the tap carries the ACQUIRED
+            // stream's rate (HighRes halves it) — the header and the
+            // chunks must agree on the clock from sample zero.
+            double tapRate = AcquiredRateHz(_activeSampleRate);
+            ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", AdcResolutionBits());
+            _tapRateHz = tapRate;
             // R280: publish the run's live board — the FFT analyzer's
             // hardware-parity panel rides THIS session (never its own).
             ScopeTapHub.SetLiveBoard(_runDevice as Enf.OcsFFT.Transport.EnfDevice);
@@ -2963,6 +2977,7 @@ namespace Enf.OcsFFT.App.Views
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits());
+            _tapRateHz = _activeSampleRate;   // R282as: the triggered windows ride the RAW grid (no reshape)
             // R280: same publication for the triggered regime — the parity
             // panel follows whatever session is live.
             ScopeTapHub.SetLiveBoard(_runDevice as Enf.OcsFFT.Transport.EnfDevice);
@@ -4150,7 +4165,7 @@ namespace Enf.OcsFFT.App.Views
 
             // Results: the live measurement snapshot (informational rows —
             // the deep analyses recompute from the restored captures).
-            double fs = _activeSampleRate;
+            double fs = MeasurementRateHz();   // R282as: the exported frequency rides the acquired stream's own clock
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 RunningMeasurements m = _measurements[ch];
@@ -4830,6 +4845,29 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        /// <summary>R282as (his bench verdict, the exactly-2x round): the
+        /// ACQUIRED stream's own rate — the mode's output-per-raw ratio
+        /// on the effective grid. HighRes halves (one point per pair);
+        /// PeakDetect and Envelope keep the FULL rate (two points per
+        /// pair, the count preserved); Average keeps it.</summary>
+        private double AcquiredRateHz(double gridRateHz)
+        {
+            return _acquireMode == AcquireMode.HighRes ? gridRateHz * 0.5 : gridRateHz;
+        }
+
+        /// <summary>R282as: the tap header carries the ACQUIRED stream's
+        /// rate — the FFT/suite analyze the chunks the scope actually
+        /// feeds them, and a halved stream stamped at the grid rate read
+        /// every tone exactly 2x (his 50 Hz read 100 Hz in the pane).
+        /// Atomic swap (the SetResolution pattern); the analyzers read it
+        /// on their next frame.</summary>
+        private void AnnounceAcquiredRate(double rateHz)
+        {
+            if (rateHz <= 0 || rateHz == _tapRateHz) return;
+            _tapRateHz = rateHz;
+            ScopeTapHub.SetStreamRate(rateHz);
+        }
+
         /// <summary>R282as: the meters' honest clock — the measurement
         /// stream's own rate when the rolling drain has spoken (HighRes
         /// halves it; PeakDetect/Envelope keep the full rate), the run's
@@ -4850,25 +4888,19 @@ namespace Enf.OcsFFT.App.Views
         /// in the 33..64 band. THE LAW: the carry holds the partial group
         /// across pulls (a running sum, NEVER a raw passthrough), so the
         /// output stream is EXACTLY boardEffGrid/D — real samples, every
-        /// raw sample counted, nothing dropped. TotalEmitted is the
-        /// decimated grid's OWN clock (the wire feed subtracts the chunk
-        /// from it — the raw index and the output count are different
-        /// units, and the old feed mixed them).</summary>
+        /// raw sample counted, nothing dropped. The wire feed lands the
+        /// decimated stream on the DEVICE's own index divided by D (the
+        /// output clock without a second counter — one clock, the
+        /// device's).</summary>
         private sealed class AveragingDecimator
         {
             private double _carrySum;   // the partial group's running sum
             private int _carryCount;    // raw samples held (< factor)
 
-            /// <summary>Total outputs emitted since the last Reset — the
-            /// decimated grid's own wire index (monotonic: holes DROP
-            /// outputs, they never re-zero the clock).</summary>
-            public long TotalEmitted { get; private set; }
-
             public void Reset()
             {
                 _carrySum = 0;
                 _carryCount = 0;
-                TotalEmitted = 0;
             }
 
             /// <summary>The hole carry-law: the pull ended at a wire hole —
@@ -4907,7 +4939,6 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _carrySum = sum;
                 _carryCount = count;
-                TotalEmitted += outLen;
                 return result;
             }
         }
@@ -5224,7 +5255,7 @@ namespace Enf.OcsFFT.App.Views
             public ScpiMeasurement Measure(int channel)
             {
                 RunningMeasurements m = _owner._measurements[channel - 1];
-                double fs = _owner._running ? _owner._activeSampleRate : _owner.SelectedSampleRate();
+                double fs = _owner._running ? _owner.MeasurementRateHz() : _owner.SelectedSampleRate();   // R282as: the acquired stream's own clock while running
                 return new ScpiMeasurement
                 {
                     Count = m.Count,
@@ -6600,6 +6631,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if (chunk.Length == 0) return chunk;
             _acqRateHz = rate;   // R282as: the meters ride the stream's OWN rate
+            AnnounceAcquiredRate(rate);   // R282as: and so does the tap header (the FFT's own clock)
 
             if (_recorder != null && ch == _recChannel)
             {
@@ -6665,15 +6697,24 @@ namespace Enf.OcsFFT.App.Views
                 // advanced HighRes' start by half a chunk, opening a fresh
                 // epoch on every pull).
                 long wireStart;
-                bool haveWireStart;
-                if (_decimFactor > 1)
+                bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
+                if (haveWireStart)
                 {
-                    wireStart = _decimators[ch].TotalEmitted - view.Length;
-                    haveWireStart = true;
-                }
-                else
-                {
-                    haveWireStart = TryGetWireStart(ch, generated, out wireStart);
+                    // R282as (his bench verdict, the exactly-2x round):
+                    // the feed's clock counts OUTPUTS. The raw wire index
+                    // and the fed rate share units only on the raw grid —
+                    // a reshaping stream lands on its OWN output clock:
+                    // the device's index divided by the raw-per-output
+                    // ratio. The division keeps the R282aa law (drop-
+                    // immune, channels locked, holes honest) and the
+                    // floor rounding leaves at most a one-slot seam
+                    // between pulls — far under the ledger's one-slice
+                    // tolerance. The old raw-index feed drew HighRes at
+                    // exactly 2x its true time (his 50 Hz read 40 ms
+                    // between cursors) and a decimated stream at D-times
+                    // pace.
+                    if (_decimFactor > 1) wireStart /= _decimFactor;
+                    if (_acquireMode == AcquireMode.HighRes) wireStart /= 2;
                 }
                 if (haveWireStart)
                 {
@@ -7887,7 +7928,13 @@ namespace Enf.OcsFFT.App.Views
             _recChannel = Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, RecChannelCombo.SelectedIndex));   // R253
             try
             {
-                _recorder = new DeepRecorder(dialog.FileName, _activeSampleRate,
+                // R282as (the exactly-2x fix): the recording is stamped
+                // with the ACQUIRED stream's rate — a HighRes recording
+                // appends the halved stream, and the old grid-rate stamp
+                // played it 2x fast. (A mode switch mid-recording is a
+                // header-vs-stream divergence the format cannot express —
+                // the recorder is a single-rate law, like the dial.)
+                _recorder = new DeepRecorder(dialog.FileName, MeasurementRateHz(),
                     "scope-record/CH" + (_recChannel + 1));
             }
             catch (Exception ex)
