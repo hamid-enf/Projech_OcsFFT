@@ -53,6 +53,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using Enf.OcsFFT.Core.Signals;
 
@@ -82,6 +83,7 @@ namespace Enf.OcsFFT.Core.Devices
         private long _totalAppended;   // R282g: the monotonic total (PumpedSamples) — survives growth re-seating
         private bool _disposed;
         private double[] _pumpSlice;   // the PUMP thread's own buffer (never the UI's)
+        private string _growthNotice;   // R282ao: the growth fence's handoff — written under _gate, fired OUTSIDE it
 
         // R282ac (the segment ledger — his «چشمک» bench): the staging sits
         // BETWEEN the tap's holes and the UI, and for its whole life it
@@ -198,6 +200,16 @@ namespace Enf.OcsFFT.Core.Devices
                     _stagedWireHead = batchWire + got;
                     AppendCore(_pumpSlice, got);
                 }
+                // R282ao: the growth notice fires OUTSIDE the gate — the
+                // logger can never stall the ring, and the re-seat it reports
+                // already happened atomically under the gate. Pump-thread-only
+                // state: written under _gate above, consumed here.
+                if (_growthNotice != null)
+                {
+                    string notice = _growthNotice;
+                    _growthNotice = null;
+                    Log.Info(notice);   // R282ao: the growth fence — fired outside the gate
+                }
                 moved += got;
             }
             return moved;
@@ -223,7 +235,9 @@ namespace Enf.OcsFFT.Core.Devices
             long buffered = _appended - _drained;
             if (buffered + n > _staging.Length)
             {
-                int newCap = _staging.Length;
+                int oldCap = _staging.Length;   // R282ao: the fence names the rung being left
+                int newCap = oldCap;
+                long ceilingDropped = 0;   // R282ao: this growth's tail-loss (0 until the absolute ceiling)
                 while (buffered + n > newCap)
                 {
                     newCap = (int)Math.Min((long)newCap * 2, int.MaxValue - 1);
@@ -243,6 +257,7 @@ namespace Enf.OcsFFT.Core.Devices
                     long drop = buffered + n - newCap;
                     _drained += drop;
                     _overflowDropped += drop;
+                    ceilingDropped = drop;   // R282ao: the fence reports it with the rung
                     AdvanceWire(_drained);   // R282ac: the oldest left — the ledger crosses with it
                     buffered = _appended - _drained;
                 }
@@ -271,6 +286,24 @@ namespace Enf.OcsFFT.Core.Devices
                 if (reseatShift != 0) _wireCursorLocal -= reseatShift;
                 _drained = 0;              // re-seat: the ring's origin moves
                 _appended = buffered;
+                // R282ao (the staging-growth fence): the re-seat names itself —
+                // the ladder is the telemetry of the memory wall. His 13:32:49
+                // death: the 134,217,728 rung -> 268,435,456 = 2,147,483,648
+                // bytes of double[] in ONE object — the .NET Framework
+                // single-array ceiling — with 31.9 GB of RAM still free; the
+                // last rung logged + the terminating exception names the
+                // killing allocation without inference. LOG-ONLY: the growth
+                // law above is untouched; the notice is handed to the pump
+                // thread and fired OUTSIDE the gate (the logger never stalls
+                // the ring).
+                _growthNotice = "Stream pump — staging grew: "
+                    + oldCap.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " -> " + newCap.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " samples/ch (undrained "
+                    + buffered.ToString("#,0", CultureInfo.InvariantCulture)
+                    + "; ceiling-dropped "
+                    + ceilingDropped.ToString("#,0", CultureInfo.InvariantCulture)
+                    + "; R282g).";
             }
             int capacity = _staging.Length;
             int write = (int)(_appended % capacity);
