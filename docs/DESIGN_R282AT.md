@@ -1,0 +1,200 @@
+# DESIGN R282at — THE DRAIN-OFF-UI ROUND (D1, the >1 MS/s charter's architecture round)
+
+Evidence base: the three parallel agents' reports (Agent_reports, his
+65f4430) + the on-code verification pass (every load-bearing claim
+re-derived at HEAD 65f4430; the spot-checks: the etk clamp OW:5402, the
+plain bools OW:195/196/322 vs the volatile :299, the chart's own
+admission SLC:44-49, the pump's never-nested law StreamPump:42, the
+math line's series appends OW:6024/:6036 + SLC:748, the _recOpenBuf
+null-then-Length pair RM:846/:851, the LiveBacklog foreach OW:7981/:7989,
+the in-tick Stop OW:6094, the mid-run swaps OW:1704/:1711).
+
+## THE CORRECTED ACCEPTANCE (the reports' two amendments, verified)
+
+- **Duty = dms × tk / 1000, from one coherent snapshot.** etk= is a
+  clamped constant (OW:5402, `> 3.0 × TickIntervalMs` → 48 ms): 379/379
+  census lines of the 579-line bench read etk=48, dms95 > etk in 225/379
+  (median ratio 2.02, max 7.83). etk stays in the census AS THE CLAMP'S
+  OWN EVIDENCE, never a denominator. The measured duty at the 1M rungs:
+  **0.49-0.74 of one thread** (2ch/1000k: 1ms med 0.52, 2ms 0.51,
+  20ms 0.60, 5ms 0.74; max 2.78 = seconds the drain overran the whole
+  second); at 100k: 0.06-0.15; at 10k: 0.01. THE TARGET: the WORKER's
+  duty <= ~0.6 sustained at 2ch/1M with the pane open (one worker
+  thread has ~2x the headroom of the 0.5-0.6 tax), while the UI tick
+  returns to ~16-20 ms, pull >= 900k/ch sustained, the debt REPAYING
+  after the pane closes, fps >= 50.
+- **The box is inert on lockstep runs** (boxs=0/yld=0 in 379/379; the
+  budget, not the box, bounds the 1M drain — the two-pass structure +
+  the R282ag lockstep exemption are why the duty is a duty). The census
+  gains `duty=`; the box stays as the anti-oscillator it is.
+
+## THE ARCHITECTURE (D1 — the GNU Radio / SciChart-FIFO law)
+
+Four threads, one flow: NETWORK (UDP receive, existing) → PUMP (staging,
+existing, own thread since R251m) → **DRAIN WORKER (NEW — pull,
+ProcessAcquiredChunk, the publishes)** → UI (render at its own cadence,
+knobs, census read, marshals). The tap already arbitrates three threads
+(pump network trigger); the mirror gate adds the fourth leg.
+
+## THE EIGHT LAWS
+
+1. **THE GENERATION IS THE GUARANTEE; THE JOIN IS AN OPTIMIZATION.**
+   One `volatile int _drainGeneration` (++ at every rolling start and
+   as Stop()'s FIRST statement — the _deepGeneration OW:519 /
+   _triggerGeneration OW:300 precedents, the StreamPump recipe
+   :486/:524 for the thread). The worker checks it (a) as the loop
+   condition, (b) before every pull, (c) before EVERY publish (mirror
+   feed, measurements, deep buffer, tap, recorder, math). A
+   stale-generation chunk is DROPPED AT THE FEED (agent 3's F-03: a
+   late chunk must never reset the new run's mirror grid — MirrorAppend
+   SLC:2906 restarts the ring when !gridUniform). The join lives in
+   TeardownDevice (the background chain, OW:5088+), NEVER on the UI
+   path, NEVER after DetachPump (the pump join already costs 2000 ms
+   there).
+2. **SNAPSHOT-IN (the _sdivIndex law, generalized — agents 1 F-01/F-21/
+   F-31).** One immutable tick-head snapshot of every knob the drain
+   reads: the sliders' doubles (vdiv/position/xpos/skew — read today
+   per slice at OW:1171-1172/6722/6727), the mode, the window, the
+   visibility bits, plus the run-frozen trio (_decimFactor/
+   _activeSampleRate/_pointsPerTick). UI refreshes knob doubles via
+   volatile fields; the worker applies them at the tick head — a mode
+   flip and its two rate halves (OW:6616-6618/6717) agree within a
+   tick. WPF DependencyObjects are NEVER touched off the UI thread.
+3. **THE MIRROR GATE LAW (agent 2 §3).** Per-instance, per-line leaf
+   gates (`object[LineCount]`, never static — ~15 windows host the
+   chart; only ScopeChart gets the second writer). Writer hold
+   O(published points) (one slice <= 4096 ≈ 3-10 µs); the render takes
+   a consistent SNAPSHOT under the gate (scalars + the epoch list copy
+   <= 1.5 KB + the window's samples) and folds OUTSIDE (~0.1-0.3 ms
+   hold ≈ 2% of a 16 ms tick; fold-under-gate would cost ~76 ms —
+   rejected with the arithmetic). Never a gate over a SciChart call,
+   a whole render iteration, or the 4M copy. PruneEpochs is
+   caller-holds-gate (the writer only). The render NEVER indexes the
+   live epoch list (ep=32/32 is real).
+4. **GROW/REANCHOR FENCE TO THE SINGLE WRITER (agent 2 F-04/F-06).**
+   GrowStreamMirrorCapacity: the UI posts the ask (the pump's
+   growth-notice pattern), the WORKER executes the O(held) seam copy at
+   a chunk boundary, the gate holds only the O(1) swap; with no worker
+   running the UI grows under the gate directly. ReanchorStream: the
+   O(<=64) X0 mutation under the gate; the series rebuild rides the
+   next pull's rewrite (it is redundant today). BeginStream/EndStream/
+   Clear* are lifecycle resets ordered by the generation (before the
+   first feed / after the join).
+5. **THE CENSUS STRUCTURAL SNAPSHOT (agents 1 F-18 / 3 F-05/F-15).**
+   The worker publishes ONE double-buffered block per tick (~24 words:
+   pulled totals, drainMs sums/max, cap sum, yields, box, tick count,
+   stuck, mathLastEnd, the anchor pair); the census/heal/ledger/Single
+   read one pointer. Per-field volatiles are rejected (no cross-field
+   coherence — the pull= delta and the second-boundary sums stay racy).
+   The per-second accounting belongs to the accumulator's thread; the
+   census reads, never resets, the worker's block. duty= rides this
+   snapshot. The heal (RebuildStreamFromMirror, ~2 MB/event, 35% of the
+   bench's seconds) STAYS UI and becomes a queued request.
+6. **THE MARSHAL LIST (agents 1 F-13 / 3 F-07).** The worker never
+   touches: ConfigHint.Text, StatusText/_cells/RecordButton (via
+   UpdateStatus), SetRecordWindow, any chart call beyond the gated
+   mirror feed, any UI-owned List/Dictionary. All marshals use the
+   file's own shape: Dispatcher.BeginInvoke + generation check (the
+   DeepMeasure/TeardownDevice precedents).
+7. **OWNERSHIP (agent 1's census, the binding table).** Drain-owned
+   wholesale (zero gate): _drainSlice/_drainPartial, the tick/budget
+   clocks, _tickMeas, _decimators, _tapRateHz, the displayStride cache,
+   the worker's FORKED transform scratch (F-20 — the UI keeps its own;
+   DrawZoom was the one live sharer). UI-owned: everything in law 6,
+   the render window/nav/cursor, the series, SetLineVisible, the
+   XY/persist RENDER side. Shared -> gate or snapshot, per finding:
+   _chanPulledTotal (single-writer + snapshot), _measurements (one
+   gate; the window becomes a published int applied at a slice
+   boundary — the _recOpenBuf null-then-Length pair RM:846/851 dies
+   with it), _recorder (drain-owned for the run + DeepRecorder's own
+   lock + marshalled finalize — the header-vs-payload corruption
+   window DR:125-136 closes), _xyRings/_persistRings (per-ring gate;
+   Ensure* to the worker; never held across XyFrame/map calls),
+   _deepBuffer (one ring gate covering AddRange, the four readers, and
+   the knob's swap), _acqStats/_trendRing (small gate or census
+   shadow), the math queues (generation bump on math-off; the worker
+   nulls at the tick boundary — zero hot lock, agent 1 F-09's
+   preferred shape), FpsMeter (one lock; holds are ns), _sources/
+   _runDeviceTaps/_runPumpStages (FROZEN ARRAYS published by reference
+   at attach/detach — LiveBacklog's foreach and the census drops read
+   the frozen copy), _avgers/_envelopes/_chanCfg (tick-boundary apply:
+   the UI's mid-run swaps become published requests the worker applies
+   between slices — the fresh-object law OW:1704/1711 survives, the
+   race does not), _running/_triggerMode/_singleShot/
+   _singleRollingPending (volatile — free, agent 1 F-14).
+8. **THE LIFECYCLE ORDER (agent 3's protocol).** START: freeze inputs →
+   publish the frozen arrays → BeginStream → spawn the worker (the
+   triggered path NEVER inherits it — _streamTimer.Stop() OW:3007 is
+   the seam where the drain retires first). STOP: bump the generation +
+   signal (no wait) → the worker retires at its next slice boundary →
+   RunStopped → DetachPump → tap accounting/clear → EndStream →
+   FinalizeRecording → UpdateStatus → TeardownDevice (background: join
+   the drain, then the device, the settle, the finals). The Single's
+   auto-stop (OW:6090-6095) becomes: the worker publishes the pulled
+   total in the snapshot, the UI's own half performs Stop — never
+   Stop() from inside the drain. Lock law: every gate is a LEAF, taken
+   alone, in the worker's fixed order staging → recorder → tap →
+   mirror → ungated tail; no nesting, no inversions (StreamPump:40-43).
+
+## THE TWO-PART PLAN (the standard decomposition — each part ships green)
+
+**PART A (the hardening round — UI-thread-correct TODAY, every piece
+exercised single-threaded, outputs bit-identical except the census's
+new duty= field):**
+A1. The volatiles (law 7's free list) + the frozen arrays for
+    _sources/_runDeviceTaps/_runPumpStages + LiveBacklog/census reads
+    on the frozen copies.
+A2. The per-line mirror gates + the render's snapshot-copy + the epoch
+    list copy + PruneEpochs caller-holds-gate + the Interlocked
+    counters (appendCount/_dataSerial/_renderFifoRetarget).
+A3. The math line (5) rides the MIRROR LAW (FeedStreamMirror +
+    RenderStreamWindow — the R282y law the channels already ride; the
+    anchored grid is the wire-clock feed's job). This removes the last
+    chart-series write from the drain path (agent 2's largest finding,
+    F-02).
+A4. Grow/Reanchor: the ask-posting shape + the O(1) gated swap (the
+    worker-side execution arm arrives with part B; until then the UI
+    executes its own asks under the gate — the law's letter holds).
+A5. The census structural snapshot + duty= (dms×tk/1000, etk kept as
+    clamp evidence) + the heal-as-request.
+A6. The seams: SetRecordWindow → published window int applied at the
+    slice boundary; the Single auto-stop → flag + the UI's half
+    performs Stop; the recorder → DeepRecorder's own lock + marshalled
+    finalize + ConfigHint marshal; _measurements' gate; FpsMeter's
+    lock; the mid-run swaps (_avgers/_envelopes/_chanCfg/_deepBuffer)
+    → published-request apply at the slice boundary (the ring gate for
+    the deep buffer's four readers); the transform-scratch fork.
+**PART B (the thread round):** the worker + the generation + the join
+in TeardownDevice + the teardown reorder + the frozen-inputs snapshot
+struct wired to the worker + the acceptance bench (the 17-row stop-
+path matrix + the 10-minute 2ch/1M soak with the pane open).
+
+## THE STOP-PATH TEST MATRIX (agent 3's 17 rows, binding for part B)
+
+Run/Stop; rolling Single auto-stop (no self-join, the frozen window =
+the census's pull=); Single armed on the first tick; Stop→Run /
+Run→Run (BeginStream after the retiree's last feed, ep back to 1);
+Single-while-running + RestartAfterTeardown (a queued start can never
+stack a second worker); _rearmTimer; mode switch (the triggered task
+never shares the live objects); OnClear; OnOpenCapture; window close
+(retire before FinalizeRecording — the post-close Append corrupts the
+.enfcap header); record start/stop (no Append concurrent with Close;
+the ceiling failure marshals both); s/div mid-run (no NRE from the
+record window's double read; the mirror grow never under a drain
+gate); display-mode switch mid-run; channel show/hide (no second
+scratch writer); AUTO re-arm (the sweep's direct Generate cannot race
+a live worker); census seconds spanning a stop (no ghost tick, no
+double-counted delta); Grow/Reanchor mid-run (never while the worker
+is inside MirrorAppend).
+
+## VERIFIED CLEAN (do not re-hunt — the agents' own list, accepted)
+
+The tap (per-channel gates, the immutable header swap — the model);
+StreamPump's thread lifecycle and lock order; DeviceStreamSource's
+gated counters; Log (worker-legal, an open/append/close per line);
+the existing task-side marshals (TriggerLoopTail, the display-
+coalescing gate, RestartAfterTeardown, DeepMeasure) — the patterns to
+copy; the triggered path's stop bookkeeping; _sdivIndex (the snapshot
+precedent); _profile read-only; StreamDrain statics pure. The Phantom
+rule stands: any agent code that does not exist at a cited file:line
+is discarded (one already was in the R282as wave).
