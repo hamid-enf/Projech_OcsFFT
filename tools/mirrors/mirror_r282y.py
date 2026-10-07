@@ -92,7 +92,10 @@ def main():
           "holes included)",
           ok_a4)
 
-    m = re.search(r"if \(showCh && DisplayMode == 0\)\s*\{\s*// R282y.*?else if \(showCh && DisplayMode == 1\)", scope, re.S)
+    # R282at part B evolution (law 2): the branch reads the snapshot-owned
+    # displayMode local (the combo is WPF — the worker never touches it);
+    # the branch structure + the mirror-only feed are unchanged.
+    m = re.search(r"if \(showCh && displayMode == 0\)\s*\{\s*// R282y.*?else if \(showCh && displayMode == 1\)", scope, re.S)
     ok_a5 = bool(m) and "ScopeChart.FeedStreamMirror(ch, view, rate," in m.group(0) \
         and "ScopeChart.AppendStream(" not in m.group(0) \
         and "AppendStreamEnvelopeAnchored" not in m.group(0) \

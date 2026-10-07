@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282aa — THE WIRE-CLOCK/WALL/AUTO-SET-V3 ROUND. His three benches:
 
@@ -85,10 +85,14 @@ def main():
     # under-advanced half a chunk every pull), and the decimated grid
     # (D > 1) rides the decimator's OWN output clock — the wire law
     # itself (the TRUE index, the fallback for the demo sources) stands.
+    # R282at part B evolution (law 2): the feed's X offset rides the frozen
+    # snapshot (the xOffset local — the skew + the X-position pair frozen at
+    # one instant); the wire clock itself is unchanged.
     ok_a3 = ("haveWireStart = TryGetWireStart(ch, generated, out wireStart);" in scope \
         and "if (_decimFactor > 1) wireStart /= _decimFactor;" in scope \
         and "if (_acquireMode == AcquireMode.HighRes) wireStart /= 2;" in scope \
-        and "ScopeChart.FeedStreamMirror(ch, view, rate,\n                        _chanSkew[ch] + XPosSeconds(ch), wireStart);" in scope)
+        and "double xOffset = di != null ? di.XOffsetSeconds[ch]" in scope \
+        and "ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);" in scope)
     check("A3: the drain feeds the mirror THROUGH the wire clock (the "
           "fallback stays for the lossless demo sources)",
           ok_a3)

@@ -262,7 +262,10 @@ def check_m6():
     for tok in ("def check_r282at_a_round", "check_r282at_a_round),",
                 # R282at part A landed: the chart-surgery round added its own
                 # registry entry (#199) — the same round completes this pin
-                "def check_r282at_chart_surgery", "check_r282at_chart_surgery),"):
+                "def check_r282at_chart_surgery", "check_r282at_chart_surgery),",
+                # R282at part B landed: the thread round added #200 (the
+                # drain worker) — the same round completes this pin again
+                "def check_r282at_part_b_worker", "check_r282at_part_b_worker),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
     try:
@@ -270,9 +273,9 @@ def check_m6():
         n = len(static_checks.CHECKS)
     except Exception as ex:
         return check("M6", False, "import failed: %r" % (ex,))
-    if n != 199:
-        return check("M6", False, "the registry must carry 199 checks (the chart-surgery round's #199 landed), got %d" % n)
-    check("M6", True, "the registry carries 199 checks")
+    if n != 200:
+        return check("M6", False, "the registry must carry 200 checks (part B's #200 landed), got %d" % n)
+    check("M6", True, "the registry carries 200 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -529,12 +532,125 @@ def check_m9():
         st.median(r["fps"] for r in k100), gap_s))
 
 
+
+
+# ---------------------------------------------------------------------
+def check_m10():
+    """Part B's code laws — the drain worker, mirrored: the split (the
+    pull lives in RunDrainTick, the UI tick keeps the render half), the
+    generation gates, the retire/join lifecycle, the frozen inputs, and
+    the cadence clock's no-burst law by arithmetic."""
+    scope = read(os.path.join("OcsFFT_Solution", "src", "OcsFFT.App",
+                              "Views", "OscilloscopeWindow.xaml.cs"))
+    chart = read(os.path.join("OcsFFT_Solution", "src", "OcsFFT.Charting",
+                              "Views", "SimpleLineChart.xaml.cs"))
+
+    def body_after(marker):
+        return scope.split(marker)[1].split("\n        private void ")[0]
+
+    tick = body_after("private void OnStreamTick(")
+    drain = body_after("private void RunDrainTick(")
+    stop = body_after("private void Stop(string reason)")
+    teardown = body_after("private void TeardownDevice(")
+    spawn = body_after("private void SpawnDrainWorker()")
+    loop = body_after("private void DrainWorkerLoop(")
+
+    # (a) THE SPLIT — the pull belongs to the worker, the render to the UI
+    ok_a = ("DrainSlice(" in drain and "DrainSlice(" not in tick
+            and "PublishDrainInputs();" in tick and "RenderRollingLiveView(true);" in tick
+            and "PublishDrainStats();" in drain
+            and 'Stop("Single (rolling): one window captured' in tick)
+    check("M10a: THE SPLIT — the pull/transform/publish moved to RunDrainTick "
+          "(the worker), the UI tick keeps the inputs refresh + the rewrite + "
+          "the single's perform + the readout throttle",
+          ok_a, "the halves are mixed (DrainSlice in the tick, or the render left in the drain)")
+
+    # (b) the generation gates + the retire/join lifecycle
+    gates = scope.count("myGen != Volatile.Read(ref _drainGeneration)")
+    ok_b = (gates >= 5
+            and "if (myGen == Volatile.Read(ref _drainGeneration))" in drain
+            and "_drainGeneration++;" in stop
+            and ".Join(" not in stop
+            and "drainThread.Join(2000);" in teardown
+            and teardown.find("drainThread.Join(2000);") < teardown.find("device.Stop();")
+            and "retiree.Join(2000);" in loop
+            and "_drainGeneration++;" in body_after("private void StartTriggered(bool single)"))
+    check("M10b: the generation gates the head + every slice loop + the math + "
+          "the publish (%d gates); STOP bumps and never waits; the join is "
+          "TeardownDevice's own BEFORE device.Stop; the new worker joins the "
+          "retiree; the triggered start never inherits the drain",
+          ok_b, "a lifecycle law is missing (gates=%d)" % gates)
+
+    # (c) the frozen inputs — the worker never touches a control. The
+    # drain's worker-side code spans RunDrainTick AND the pipeline body
+    # (ProcessAcquiredChunk) + the transform fork — all three are scanned
+    # WPF-free (comments stripped, the marshal block cut).
+    pac = body_after("private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped)")
+    worker_code = "\n".join(line.split("//")[0] for line in (drain + "\n" + pac).split("\n"))
+    # cut EVERY marshal block (the math-off marshal + the recorder's
+    # ceiling-failure marshal — A6's two legal UI crossings)
+    while True:
+        mi = worker_code.find("Dispatcher.BeginInvoke(new Action(delegate")
+        if mi < 0:
+            break
+        mj = worker_code.find("}));", mi)
+        if mj < 0:
+            break
+        worker_code = worker_code[:mi] + worker_code[mj + 4:]
+    ok_c = ("private sealed class DrainInputs" in scope
+            and "private void PublishDrainInputs()" in scope
+            and "_drainIn = _drainInputs;" in drain
+            and "di.Visible[ch]" in pac and "di.XOffsetSeconds[ch]" in pac
+            and "di.DisplayMode : DisplayMode;" in pac
+            and "mathIn.MathVdiv" in drain
+            and "SelectedIndex" not in worker_code
+            and "ConfigHint.Text" not in worker_code)
+    check("M10c: the frozen DrainInputs snapshot owns every control the drain "
+          "reads (sliders, X offsets, show toggles, the math scale, the XY "
+          "pair, the display mode) — not one WPF read off the UI thread",
+          ok_c, "a drain-side control read survived")
+
+    # (d) the grow arm — the mirror's writer executes the asks
+    ok_d = ("public void ExecuteMirrorGrowAsks()" in chart
+            and "ScopeChart.ExecuteMirrorGrowAsks();" in drain
+            and "if (_drainWorker == null)" in scope)
+    check("M10d: the grow asks execute on the WRITER's arm (the worker's tick "
+          "head at its chunk boundary; the knob only while no worker is live)",
+          ok_d, "the grow arm is misrouted")
+
+    # (e) the cadence clock's no-burst law, by arithmetic: a 200 ms stall
+    # under the OLD accumulate-without-re-anchor law fires a TRAIN of
+    # back-to-back catch-up ticks; the landed law re-anchors and pays ONE
+    # tick, back to cadence (the elapsed law's own clamp carries the rest)
+    interval = 16.0
+    def simulate(reanchor):
+        now, nxt, starts = 0.0, 0.0, []
+        for k in range(24):
+            now = max(now, nxt)            # the loop wakes at the boundary
+            starts.append(now)
+            dur = 200.0 if k == 5 else 4.0 # the stall at tick 5
+            now += dur
+            nxt += interval
+            if reanchor and nxt <= now:
+                nxt = now + interval
+        return starts
+    old = simulate(False)
+    new = simulate(True)
+    old_burst = sum(1 for a, b in zip(old, old[1:]) if b - a < interval * 0.5)
+    new_burst = sum(1 for a, b in zip(new, new[1:]) if b - a < interval * 0.5)
+    steady = all(b - a >= interval * 0.9 for a, b in zip(new[8:], new[9:]))
+    ok_e = old_burst >= 8 and new_burst == 0 and steady
+    check("M10e: the cadence clock never bursts — a 200 ms stall pays ONE "
+          "tick under the landed law (burst gaps<8ms: old %d, landed %d; "
+          "steady cadence after)", ok_e,
+          "the cadence model broke (old burst %d, new burst %d)" % (old_burst, new_burst))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 9/9 PASS")
+    print("R282at MIRROR: 10/10 PASS")

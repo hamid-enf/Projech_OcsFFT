@@ -368,3 +368,84 @@ The preservation convention, a FOURTH time: the 491-line verdict bench
 preserved at docs/logs/bench-2026-10-06-r282at-491lines-verdict.log,
 M8 repointed to it, M9 owns the live 677-line bench (the post-surgery
 verdict + the FEEE anatomy). Static #198 evolved with both.
+
+## PART B LANDED (the thread round — the worker, the generation, the join)
+
+The drain moved off the UI thread, exactly per the eight laws. The
+shape, as built (static #200 + mirror M10 pin every line of it):
+
+**The split.** `RunDrainTick(myGen)` owns the WHOLE drain body verbatim
+(the elapsed law, the second rotation, the registration + fair/round
+passes, the math line, the pull anchor, the census publish);
+`OnStreamTick` keeps the UI half (the frozen-inputs refresh, the live
+rewrite, the single's PERFORM, the mode views, the cursors, the readout
+throttle + its own census second). The worker is a dedicated background
+thread at AboveNormal priority, cadence-clocked (absolute `next +=
+interval`, a late tick re-anchors and never bursts a catch-up train),
+generation-gated at the head, EVERY slice loop, the math block, and the
+publish — a retired worker drops its in-flight chunk and leaves within
+one slice.
+
+**The lifecycle (law 8).** START: freeze + publish the inputs ->
+BeginStream (already ordered) -> spawn. STOP: the generation bump is
+Stop's FIRST statement (never a wait); the join lives in TeardownDevice
+on the background chain, BEFORE the trigger wait and BEFORE device.Stop
+(never after DetachPump); the close path (OnWindowClosed) retires
+BEFORE FinalizeRecording (the .enfcap row); a queued start can never
+stack a second worker — the new worker joins the RETIREE at its loop
+head (bounded by one tick), and StartTriggered bumps the generation
+too (the never-inherits seam, belt and braces). The UI thread NEVER
+joins the drain.
+
+**The inputs (law 2).** One immutable `DrainInputs` snapshot — the
+per-channel V/div + position sliders, the X offsets (skew + X
+position), the show toggles, the math line's own scale, the XY pair,
+and the display mode (a WPF combo read the drain used to make four
+times a tick) — published at run start and each UI tick head; the
+worker takes ONE reference read per tick. `Transform` grew
+vdiv/position parameters (the UI wrapper reads the sliders, the drain
+wrapper reads the snapshot); `ProcessAcquiredChunk` reads the snapshot
+for showCh, the X offset, the XY pair and the mode.
+
+**The crossings (laws 5/7).** The live-pull anchor + the acquired rate
+retire their plain fields (a torn double cross-thread) and ride the
+census block (PullTimestamp/PullIntervalSeconds/AcqRateHz); the publish
+gained a small gate (two publishers: the worker's tick + the UI's
+run-start reset); rmax/smax LEFT the block — they are measured, rotated
+and printed on the UI thread that owns them; AcquisitionStats took the
+DeepRing-shaped leaf gate (worker Adds, UI readout reads); the
+mirror-grow seam copy moved fully under the line gate AND the ask
+execution moved to the WRITER's arm (the worker's tick head at its
+chunk boundary; the knob executes only while no worker is live — the
+A4 promise, landed).
+
+### THE STOP-PATH MATRIX (agent 3's 17 rows, walked against the code)
+
+| # | row | verdict |
+|---|-----|---------|
+| 1 | Run/Stop | CLEAN — Stop bumps the generation first (no wait); the worker retires within one slice; the teardown join precedes the device stop. |
+| 2 | rolling Single auto-stop | CLEAN — the worker SIGNALS (`_singleAutoStopPending`), the UI tick performs Stop; no self-join exists (the drain never calls Stop). The frozen window = the block's last publish (pull=). |
+| 3 | Single armed on the first tick | CLEAN — `_singleRollingPending` arms at start; the worker's tail checks the first channel's pulled total against the window every tick. |
+| 4 | Stop->Run / Run->Run | CLEAN with a documented residual — BeginStream (UI) precedes the spawn; the retiree is dead before the new worker's first tick (the retiree join). Residual: a retiree's ALREADY-in-flight slice could land after BeginStream only if Stop->Run completes inside the slice's own ~1 ms (humanly unreachable; if it ever fired, the feed's epoch law places the stray slice as an honest epoch — real data, correct grid, no corruption). |
+| 5 | Single-while-running + RestartAfterTeardown | CLEAN — every start path bumps the generation at spawn; the new worker joins the retiree first; RestartAfterTeardown only ever starts TRIGGERED (which bumps too). No stacking path exists. |
+| 6 | _rearmTimer | CLEAN — the rearm lives entirely in the triggered half; the rolling worker never sees it. |
+| 7 | mode switch | CLEAN — the switch funnels through Stop (retire) and StartTriggered bumps again (belt); the triggered task shares no live drain object. |
+| 8 | OnClear | CLEAN — funnels through Stop. |
+| 9 | OnOpenCapture | CLEAN — funnels through Stop. |
+| 10 | window close | CLEAN — FOUND AND FIXED THIS ROUND: OnWindowClosed does not funnel through Stop; the retire bump now goes out BEFORE FinalizeRecording (the .enfcap header can never race an Append), and the teardown's join rides the existing 5 s bounded wait. |
+| 11 | record start/stop | CLEAN — the record window is A6's published int applied at the slice boundary; DeepRecorder's own lock + the ceiling-failure marshal carry; the close-path retire (row 10) bounds the last Append. |
+| 12 | s/div mid-run | CLEAN — the window is a render-side read (UI-only); the mirror grow posts an ASK (the worker executes it at its own chunk boundary, never under a drain-held gate; the seam copy is under the LINE gate, which the worker holds only for its own appends); the record window is the published int. |
+| 13 | display-mode switch mid-run | CLEAN — the mode rides the frozen snapshot (<= one tick staleness); the worker branches on the snapshot's copy; the UI renders the switch immediately. |
+| 14 | channel show/hide | CLEAN — the toggle rides the snapshot; the transform scratch pools are forked (F-20) — the worker's pool and the UI's are never the same arrays. |
+| 15 | AUTO re-arm | CLEAN — AUTO runs only in the triggered mode (the worker already retired); AutoSweep's direct Generate is UI-thread. |
+| 16 | census seconds spanning a stop | CLEAN — the retired worker stops publishing; the block freezes (the census's pulled delta goes 0 — no ghost tick, no double count); the UI's rmax/smax rotate on their own thread's second; the next run's reset publishes a clean block before the spawn. |
+| 17 | Grow/Reanchor mid-run | CLEAN — the grow executes on the writer's own arm at its chunk boundary (never inside its own MirrorAppend) with the whole seam copy under the line gate as the belt; Reanchor's X0 mutation holds the same line gate an append would — serialized, never interleaved inside an append. |
+
+### THE ACCEPTANCE BENCH (what the user's 10-minute run must show)
+
+2ch/1M/10ms with the pane open, ~10 minutes: worker duty (tmax x tk /
+1000) <= ~0.6, UI tick (tick=) ~16-20 ms, pull >= 900k/ch, the debt
+repaid (lag bounded), fps >= 50; and the 2ms window that named the wall
+(2ch/1M/2ms): pull med >= ~1.8M (the wall the UI-thread drain could
+never pay — the worker's whole charter). The full 17-row matrix above
+is the stop-path battery; the numbers are the verdict.

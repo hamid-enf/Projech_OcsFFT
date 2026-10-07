@@ -5566,10 +5566,13 @@ def check_r232_scope_perf_and_acquisition():
                   # R282at A6 evolution (agent 1 F-20): the one scratch
                   # forked — the drain gets its OWN pool, the UI display
                   # paths keep theirs; both ride the one Transform body
+                  # R282at part B evolution (law 2): the scale rides the
+                  # frozen snapshot — TransformDrain reads di.Vdiv/di.Position
+                  # (never the slider); the UI wrapper keeps VdivOf/PositionOf
                   "private double[] TransformDrain(int ch, double[] raw)",
-                  "return Transform(ch, raw, _drainTransformScratch);",
-                  "return Transform(ch, raw, _transformScratch);",
-                  "double[][] scratch)",
+                  "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
+                  "return Transform(ch, raw, _transformScratch, VdivOf(ch), PositionOf(ch));",
+                  "double[][] scratch, double vdiv, double position)",
                   "Environment.TickCount - _readoutTickMs >= 66",
                   "new ScopeAcquisition.DeepRing(DeepBufferCap)", "CopyTail(_statsTail)",
                   "MathTickAdd(ch, chunk);"):
@@ -9157,6 +9160,181 @@ def check_r282ag_round():
     return problems
 
 
+
+def check_r282at_part_b_worker():
+    """R282at part B — the drain worker: the pull/transform/publish half
+    of the stream tick runs on its own dedicated thread; the UI tick keeps
+    the render/readout half. The generation is the retire signal (STOP
+    bumps it, never waits); the join is TeardownDevice's own (background
+    chain, before DetachPump); every control the drain reads rides the
+    frozen DrainInputs snapshot; the live-pull anchor + the acquired rate
+    cross via the census block; AcquisitionStats gets its leaf gate; the
+    mirror-grow asks execute on the writer's arm."""
+    problems = []
+
+    def pins(tokens, label):
+        for token in tokens:
+            if token not in scope:
+                problems.append("%s lost a pin (missing %r)" % (label, token))
+
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at part B scope read failed: " + str(ex)]
+    try:
+        chart = read_text(os.path.join(app, "..", "OcsFFT.Charting", "Views",
+                                       "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        chart = ""
+    try:
+        analysis = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                          "ScopeAnalysis.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        analysis = ""
+
+    # ---- law 6: the worker + the generation + the join ------------------
+    pins([
+        "private void RunDrainTick(int myGen)",
+        "private void DrainWorkerLoop(int myGen, Thread retiree)",
+        "private void SpawnDrainWorker()",
+        "private volatile Thread _drainWorker;",
+        "private volatile int _drainGeneration;",
+        "t.IsBackground = true;",
+        't.Name = "OcsFFT rolling drain";',
+        "t.Priority = System.Threading.ThreadPriority.AboveNormal;",
+        "retiree.Join(2000);",                 # the spawn overlap guard: the NEW worker waits out the retiree
+        "drainThread.Join(2000);",             # the ONE legal join: TeardownDevice, the background chain
+        "_drainWorker = null;",
+    ], "the drain worker + the retire/join lifecycle (law 6/8)")
+
+    # the generation gates: the head + every slice loop + the math + the publish
+    if scope.count("myGen != Volatile.Read(ref _drainGeneration)") < 5:
+        problems.append("the generation must gate the head + every slice loop + the math block + the publish (found %d gates)"
+                        % scope.count("myGen != Volatile.Read(ref _drainGeneration)"))
+    if "if (myGen == Volatile.Read(ref _drainGeneration))" not in scope:
+        problems.append("the publish tail must re-check the generation — a retired worker never publishes a stale second")
+
+    # STOP retires first, NEVER waits; the UI tick never joins
+    stop = scope.split("private void Stop(string reason)")[1].split("\n        private void ")[0]
+    if "_drainGeneration++;" not in stop:
+        problems.append("Stop must bump the drain generation FIRST (the retire signal, no wait)")
+    if ".Join(" in stop or "Join(2000)" in stop:
+        problems.append("Stop must NEVER join the drain — the join is TeardownDevice's own (the UI path never waits)")
+    teardown = scope.split("private void TeardownDevice(")[1].split("\n        private void ")[0]
+    if "drainThread.Join(2000);" not in teardown:
+        problems.append("TeardownDevice must join the drain BEFORE the trigger task + the device stop (never after DetachPump)")
+    if teardown.find("drainThread.Join(2000);") > teardown.find("device.Stop();"):
+        problems.append("the drain join must precede device.Stop() — a retiree never pulls from a closed border")
+
+    # StartTriggered never inherits the drain (the mode-switch seam, belt)
+    st = scope.split("private void StartTriggered(bool single)")[1].split("\n        private void ")[0]
+    if "_drainGeneration++;" not in st:
+        problems.append("StartTriggered must bump the generation — the triggered path NEVER inherits the drain")
+
+    # ---- law 2: the frozen inputs --------------------------------------
+    pins([
+        "private sealed class DrainInputs",
+        "private volatile DrainInputs _drainInputs;",
+        "private DrainInputs _drainIn;",
+        "private void PublishDrainInputs()",
+        "_drainIn = _drainInputs;",
+        "DisplayMode = DisplayMode,",
+        "bool showCh = di != null ? di.Visible[ch]",
+        "double xOffset = di != null ? di.XOffsetSeconds[ch]",
+        "int displayMode = di != null ? di.DisplayMode : DisplayMode;",
+        "double vdiv = mathIn != null ? mathIn.MathVdiv : MathVdivOf();",
+        "mathIn != null ? mathIn.MathXPosSeconds : MathXPosSeconds(), mathAnchor);",
+        "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
+        "double[][] scratch, double vdiv, double position)",
+        "PublishDrainInputs();   // R282at part B (law 2): the frozen snapshot refreshes at the tick head",
+    ], "the frozen-inputs snapshot wired to the worker (law 2)")
+
+    # the spawn order: freeze -> publish -> spawn (BeginStream is before)
+    start = scope.split("private void StartRolling()")[1].split("\n        private void ")[0]
+    if "PublishDrainInputs();\n            SpawnDrainWorker();" not in start.replace("            _streamTimer.Start();\n            // R282at part B (law 8)", ""):
+        # tolerate the comment lines between Start() and the pair
+        if start.find("PublishDrainInputs();") > start.find("SpawnDrainWorker();") or "SpawnDrainWorker();" not in start:
+            problems.append("StartRolling must freeze+publish the inputs BEFORE spawning the worker (law 8's order)")
+    if "ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());" not in start:
+        problems.append("BeginStream must precede the spawn in StartRolling (law 8's order)")
+
+    # ---- law 5: the anchor + the rate ride the block --------------------
+    pins([
+        "public long PullTimestamp;",
+        "public double PullIntervalSeconds;",
+        "public double AcqRateHz;",
+        "pub.PullTimestamp = _drainPullTimestamp;",
+        "pub.AcqRateHz = _drainAcqRateHz;",
+        "lock (_drainPublishGate)",
+        "DrainStats liveStats = _drainStatsPublished;",
+        "double lookahead = liveStats.PullIntervalSeconds > 0",
+        "_drainAcqRateHz = rate;",
+        "double live = _drainStatsPublished.AcqRateHz;",
+    ], "the live anchor + the acquired rate cross via the census block (law 5)")
+
+    # the torn-double fields are GONE (they were UI-thread-only)
+    for gone in ("private long _livePullTimestamp;", "private double _livePullIntervalSeconds;"):
+        if gone in scope:
+            problems.append("the plain live-pull field must be GONE (a torn double cross-thread): %r" % gone)
+
+    # ---- the UI half keeps the render/readout; rmax/smax rotate there ---
+    tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
+    drain = scope.split("private void RunDrainTick(")[1].split("\n        private void ")[0]
+    for token in ("PublishDrainInputs();", "RenderRollingLiveView(true);",
+                  "Stop(\"Single (rolling): one window captured",
+                  "if (DisplayMode == 1) RenderXy();",
+                  "UpdateCursorReadout();",
+                  "_uiSecAnchor"):
+        if token not in tick:
+            problems.append("the UI half of the tick must carry %r" % token)
+    if "_uiSecAnchor = 0;" not in scope:
+        problems.append("the run-start reset must re-arm the UI census second")
+    if '" rmax=" + _secDoneReadMax' not in scope:
+        problems.append("rmax/smax are UI-measured + UI-rotated — the census text reads the UI's own done-registers, never the block")
+
+    # ---- NO WPF in the worker half (comments + the marshal excepted) ----
+    drain_code = "\n".join(line.split("//")[0] for line in drain.split("\n"))
+    # the marshal block (A6's law) is the ONE legal UI crossing — cut it
+    # before the forbidden scan
+    mi = drain_code.find("Dispatcher.BeginInvoke(new Action(delegate")
+    if mi >= 0:
+        mj = drain_code.find("}));", mi)
+        if mj >= 0:
+            drain_code = drain_code[:mi] + drain_code[mj + 4:]
+    for forbidden in ("SelectedIndex", "ConfigHint.Text", "UpdateStatus(", "SetLineData",
+                      "MessageBox", "UpdateCursorReadout", "SlideRollingCursors",
+                      "RenderXy()", "RenderPersistenceRolling()"):
+        if forbidden in drain_code:
+            problems.append("the WORKER half must not touch UI work (%r found in RunDrainTick)" % forbidden)
+    if "Dispatcher.BeginInvoke(new Action(delegate" not in drain:
+        problems.append("the drain's only UI crossing must be the marshal (A6's math-off law carries into part B)")
+
+    # ---- law 7: AcquisitionStats' leaf gate ------------------------------
+    if analysis:
+        m = analysis.find("public sealed class AcquisitionStats")
+        body = analysis[m:analysis.find("public static class Histogram1D")] if m >= 0 else ""
+        if "private readonly object _gate = new object();" not in body \
+                or body.count("lock (_gate)") < 7:
+            problems.append("AcquisitionStats needs the leaf gate over all seven locked members (the worker Adds, the UI reads — law 7)")
+
+    # ---- law 4: the grow arm — the writer executes the asks -------------
+    if chart:
+        if "public void ExecuteMirrorGrowAsks()" not in chart:
+            problems.append("the chart must expose ExecuteMirrorGrowAsks (the worker arm of the grow ask)")
+        grown = chart[chart.find("private void ApplyMirrorGrowAsks"):chart.find("public void ExecuteMirrorGrowAsks")]
+        if grown.find("Array.Copy(old, grown, (int)held);") < grown.find("lock (_mirrorGates[line])"):
+            problems.append("the grow seam copy must run UNDER the line gate (part B: the appends never race the copy)")
+        if "ApplyMirrorGrowAsks();" in chart.split("public void GrowStreamMirrorCapacity")[1].split("public void ExecuteMirrorGrowAsks")[0]:
+            problems.append("GrowStreamMirrorCapacity must POST the asks only — the executor is the mirror's writer (never the poster)")
+    if "if (_drainWorker == null)" not in scope or "ScopeChart.ExecuteMirrorGrowAsks();" not in scope:
+        problems.append("the knob must execute its own asks only while no worker is live; the worker's tick head owns them otherwise")
+
+    # the single's auto-stop: the worker SIGNALS, the UI performs
+    if "_singleAutoStopPending = true;   // R282at: the drain half only SIGNALS" not in drain:
+        problems.append("the WORKER must signal the single's auto-stop (never Stop() from inside the drain)")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -9301,34 +9479,44 @@ def check_r282ah_round():
         return ["R282ah editor read failed: " + str(ex)]
 
     # (1) the time-driven window — the wiring
-    for token in ("private long _livePullTimestamp;",
-                  "private double _livePullIntervalSeconds;",
-                  "_livePullTimestamp = 0;   // R282ah: no pull yet",
+    # R282at part B evolution (laws 5/6): the anchor + the measured interval
+    # moved to the WORKER's drain tick (RunDrainTick) and cross via the
+    # census block (PullTimestamp/PullIntervalSeconds) — the old plain
+    # fields were a torn double read once the drain left the UI thread;
+    # the render reads the published copy (liveStats).
+    for token in ("private long _drainPullTimestamp;",
+                  "private double _drainPullIntervalSeconds;",
+                  "_drainPullTimestamp = 0;          // R282ah/B: no pull yet — the window rides the edge",
                   # R282ai evolution: the frame passes false and owns ONLY
                   # the viewport pin; the series call renders THE SPAN
                   "private void RenderRollingLiveView(bool seriesRewrite)",
-                  "double lookahead = _livePullIntervalSeconds > 0",
+                  "DrainStats liveStats = _drainStatsPublished;",
+                  "double lookahead = liveStats.PullIntervalSeconds > 0",
                   "double subTickLag = lookahead - sincePull;",
                   "if (subTickLag < 0) subTickLag = 0;",
                   "double liveOffset = _liveViewOffsetSeconds + subTickLag;",
                   "_liveViewOffsetSeconds, spanBudget,",
                   "if (_running) RenderRollingLiveView(false);",
-                  "_livePullTimestamp = pullNow;",
+                  "_drainPullTimestamp = pullNow;",
                   "double right = latestX + 1.0 / _activeSampleRate",
                   "- liveOffset;",
                   "ScopeChart.SetXRange(right - followWidth, right);"):
         if token not in scope:
             problems.append("the time-driven window lost a pin (missing %r)" % token)
-    # the MEASURED lookahead: the interval block in the tick (clamped to the
+    # the MEASURED lookahead: the interval block in the DRAIN (clamped to the
     # elapsed law's own [1,3]x bounds — a spike cannot poison it)
-    if "double pullInterval = (pullNow - _livePullTimestamp)" not in scope \
+    if "double pullInterval = (pullNow - _drainPullTimestamp)" not in scope \
             or "if (pullInterval > 3.0 * TickIntervalMs / 1000.0) pullInterval = 3.0 * TickIntervalMs / 1000.0;" not in scope:
         problems.append("the lookahead must be the MEASURED pull interval, clamped to [1,3]x nominal (his g50=18ms against the 16ms nominal)")
-    # the anchor lives in the tick; the render does NOT (it moved out)
+    # the anchor lives in the WORKER's drain tick; the UI tick keeps only
+    # the rewrite call (R282at part B: the drain moved off the UI thread)
+    drain = scope.split("private void RunDrainTick(")[1].split("\n        private void ")[0]
+    if "_drainPullTimestamp = pullNow;" not in drain \
+            or "long pullNow = System.Diagnostics.Stopwatch.GetTimestamp();" not in drain:
+        problems.append("the WORKER's drain tick must anchor the wall clock at each pull (the sub-tick law's anchor + the measured interval)")
     tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
-    if "_livePullTimestamp = pullNow;" not in tick \
-            or "long pullNow = System.Diagnostics.Stopwatch.GetTimestamp();" not in tick:
-        problems.append("the tick must anchor the wall clock at each pull (the sub-tick law's anchor + the measured interval)")
+    if "_drainPullTimestamp = pullNow;" in tick:
+        problems.append("the UI tick must not anchor the pull — the drain worker owns the anchor (part B's split)")
     if "ScopeChart.RenderStreamWindow" in tick:
         problems.append("the tick must not render directly anymore — the rewrite lives in RenderRollingLiveView (the pull-owned law; the tick anchors + calls)")
     if "RenderRollingLiveView(true);" not in tick:
@@ -14971,9 +15159,13 @@ def check_r282as_round():
     hub = read_text(os.path.join(app, "Services", "ScopeTapHub.cs")).decode("utf-8-sig", errors="replace")
     if "public static void SetStreamRate(double sampleRateHz)" not in hub:
         problems.append("ScopeTapHub must carry SetStreamRate (the SetResolution pattern — the analyzers' clock follows the acquired stream)")
+    # R282at part B evolution: the drain's rate write is the worker-owned
+    # _drainAcqRateHz (published through the block); the UI modes keep the
+    # plain field, and MeasurementRateHz prefers the block while rolling.
     for token in ("private double MeasurementRateHz()",
                   "return _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;",
-                  "_acqRateHz = rate;",
+                  "_drainAcqRateHz = rate;",
+                  "double live = _drainStatsPublished.AcqRateHz;",
                   "double mathRate = _acquireMode == AcquireMode.HighRes"):
         if token not in scope:
             problems.append("the acquire-mode rate law must carry '" + token + "'")
@@ -15194,7 +15386,8 @@ def check_r282at_a_round():
         body = read_text(mirror_path).decode("utf-8-sig", errors="replace")
         for token in ("def check_m1", "def check_m2", "def check_m3",
                       "def check_m4", "def check_m5", "def check_m6",
-                      "def check_m7", "def check_m8", "def check_m9"):   # R282at post-surgery: M9 = the 677-line bench verdict + the FEEE anatomy
+                      "def check_m7", "def check_m8", "def check_m9",
+                      "def check_m10"):   # R282at part B: M10 = the worker's code laws (the split/gates/lifecycle/inputs/grow arm/cadence)
             if token not in body:
                 problems.append("the R282at mirror must carry " + token)
         # the bench verdict (his 29e05e8, 491 lines): the preservation
@@ -15294,13 +15487,16 @@ def check_r282at_chart_surgery():
             problems.append("SimpleLineChart still carries %s (retired with A3 — the math line rides the mirror law)" % dead)
 
     # (2) the math line's mirror law + the render join — window
+    # R282at part B evolution (law 2): the math feed's X position + the
+    # scratch fork's scale read the FROZEN SNAPSHOT — the worker never
+    # touches a slider or combo.
     pins(scope, [
         "ScopeChart.FeedStreamMirror(5, mathView, mathRate,",
-        "MathXPosSeconds(), mathAnchor);",
+        "mathIn != null ? mathIn.MathXPosSeconds : MathXPosSeconds(), mathAnchor);",
         "ScopeChart.RenderStreamWindow(5, spanWidth,",
         "private double[] TransformDrain(int ch, double[] raw)",
-        "return Transform(ch, raw, _drainTransformScratch);",
-    ], "the math mirror law + the scratch fork (A3/A6)", "OscilloscopeWindow")
+        "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
+    ], "the math mirror law + the scratch fork (A3/A6, part B's snapshot reads)", "OscilloscopeWindow")
 
     # (3) the census structural snapshot + the heal queue — window
     pins(scope, [
@@ -15574,6 +15770,7 @@ CHECKS.extend([
     ("R282as the data-half repairs (part 1 of the drain-off-UI round — HIS THREE PARALLEL DEBUGGERS' REPORTS, read-only agents, report-only, triaged finding-by-finding on the code: the display was LYING. The rate law, per mode's own output-per-raw ratio: PeakDetect/Envelope emit two points per pair — count preserved, FULL rate (the old blanket halving stretched the drawn time base exactly 2x: a 50 Hz tone read 25 Hz on screen; the math twin and all three FrequencyHz readouts ride the stream's own rate now); HighRes alone halves, and its wire index takes the PRE-reshape count (the old view.Length under-advanced half a chunk every pull — a fresh epoch per pull). The lossless decimator (agent B F-01 + the wire-clock unit audit): the old static AverageDecimate passed RAW through under D (a x3700 stretch at the dial's floor) and dropped the tail (up to 48.4% per pull in the 33..64 band); the stateful per-channel carry averages EVERY raw sample, TotalEmitted is the decimated grid's own clock (the old feed subtracted a decimated length from a RAW index — mixed units), and a hole-capped pull drops its partial group honestly. The window diet (agent C F-10): static coefficient arrays (the per-call new[] was 5.24 MB Gen0 per live frame at 131072), EnbwBins/CoherentGain read the cache's own sums (bit-identical, index order), the cache key clamps its own params (B F-05 — a NaN key missed forever). The small kills: Reset stays exactly Half+1 (C F-12), originalDb aliases (C F-11), the live SelectBlock copy (C F-13), the two-Copy growth seam (C F-14 — 8-40 ms of UI at the 4M rung). Part 2 owns the architecture split itself. THE BENCH VERDICT AMENDED IT (his exactly-2x round: PeakDetect/Sample landed exact, Hi-Res still read 2x everywhere but the panel): the tap header now rides the ACQUIRED stream's rate (SetStreamRate, the SetResolution pattern — the FFT pane's own fs; the old grid-rate announcement fed halved chunks and read his 50 Hz as exactly 100 Hz), the wire feed lands a reshaped stream on the DEVICE's own index divided by D*2^h (output units — the cursors' clock; the old raw-index feed drew HighRes at exactly 2x time), the export/SCPI/recorder stamp/AUTO sweep all ride MeasurementRateHz/AcquiredRateHz, and the dead TotalEmitted counter is retired (one clock, the device's)", check_r282as_round),
     ("R282at part A the seams round (the drain-off-UI hardening, half 1 — the three agents' reports landed as UI-thread-correct law TODAY so the worker round inherits a clean base: the four run-flag volatiles (F-14), the frozen run arrays for LiveBacklog and the census drops (F-10/F-09 — a foreach can never walk a mutating List), RunningMeasurements' leaf gate (F-07/F-06 — the _recOpenBuf NRE pair closes and the TODAY-alive third thread, the triggered capture task, is covered), FpsMeter's lock (F-15 — AddPoints vs the window close), DeepRecorder's lock (F-08 — the header-vs-payload corruption window), the single's signal seam (the self-join law — the drain half signals, the UI half performs Stop), and the CORRECTED ACCEPTANCE METRIC: the census's new duty= = the second's worst drain phase x tick count / 1000, because etk= is the clamp's own evidence (48 in 379/379 bench lines) and never a denominator — the measured 2ch/1M duty band 0.49-0.74 of one thread, max 2.78)", check_r282at_a_round),
     ("R282at part A the chart surgery (half 2 — the gates, the snapshot, the math line's mirror law, the census block): per-instance per-line LEAF gates on the truth ring — the writer holds one slice's append, the render takes ONE consistent snapshot (scalars + the epoch table DEEP-copied into the view pool + the window's samples as a linear two-memcpy view) and folds OUTSIDE the gate, never a gate over a SciChart call; the math line (5) rides the mirror law with the channels (agent 2's largest finding F-02 closed) — the anchored append pair retires and the envelope decimator goes WHOLE (StreamEnvelope.cs + DisplayStride + the R251e/R251f self-test blocks, the dead-code census's own verdict, not a manual sweep); the census structural snapshot (design law 5): the drain rotates its OWN second at the tick head and publishes ONE immutable double-buffered block (the pulled-totals clone + the completed second's meters), the census READS never resets, duty= rides the block's own coherent second; the heal becomes a queued request the render tick performs; the seams land in their final shapes — the transform-scratch fork (F-20), the recorder's ceiling-failure marshal (disarm now, marshal the UI half), the record-window/acquisition-geometry/deep-ring asks adopted at the tick head, and DeepRing's own leaf gate over the whole ring (law 7)", check_r282at_chart_surgery),
+    ("R282at part B the drain worker (the thread round): the pull/transform/publish half of the stream tick moves to its own dedicated thread — the generation is the retire signal (STOP bumps it, never waits; the gates ride the head, every slice loop, the math block and the publish, so a stale chunk is dropped in the feed), the join is TeardownDevice's own (the background chain, BEFORE the device stop — never the UI path, never after DetachPump), a queued start can never stack a second worker (the new worker joins the retiree first), every control the drain body reads rides the frozen DrainInputs snapshot published at run start + each UI tick head (the sliders, the X offsets, the show toggles, the math line's scale, the XY pair, the display mode — never a WPF read off the UI thread), the live-pull anchor + the acquired rate cross via the census block (the torn-double fields retire), AcquisitionStats + the mirror-grow seam take their leaf gates (the asks execute on the writer's arm at the chunk boundary), rmax/smax stay UI-measured and UI-rotated, and the UI half of the tick keeps the render, the single's perform, the cursors and the readout throttle", check_r282at_part_b_worker),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
@@ -15586,6 +15783,9 @@ CHECKS.extend([
     ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),
     ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),
     ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),
+
+
+
     ("R282n the editor's board output (the \u2192 DAC buttons on the scope's live board, EncodeCodes scaling, the background law) + the ghost loop (the true N-sample trace with a dimmed dashed continuation) + the honest header (authoring fs labeled, the PIN's own numbers)", check_r282n_editor_board_output),
 ])
 
