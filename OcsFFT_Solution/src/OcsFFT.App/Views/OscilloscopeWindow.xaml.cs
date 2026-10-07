@@ -2493,6 +2493,34 @@ namespace Enf.OcsFFT.App.Views
             }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
+            // R282an (the run-start crash fence — his FEEE bench: the
+            // 12:24:07 1-channel ~1.9 MS/s run died natively BEFORE the
+            // first census, so its full config left the log with it —
+            // the pump line named the channel count and nothing else;
+            // the R282aj knob fence already names every timebase rung,
+            // and this is the same medicine for the RUN moment: every
+            // start names its whole acquisition at second zero, before
+            // one sample flows — a crash in second 0 is never again a
+            // run we cannot reconstruct from the log alone).
+            int r282anCh = 0;
+            for (int r282anC = 0; r282anC < _sources.Length; r282anC++)
+            {
+                if (_sources[r282anC] != null) r282anCh++;
+            }
+            Log.Info("Run start (rolling): "
+                + r282anCh.ToString(CultureInfo.InvariantCulture) + " ch"
+                + " · dial " + FormatRate(SelectedSampleRate())
+                + " · grid " + FormatRate(_activeSampleRate)
+                + _runAcqCensusToken
+                + " · win " + KnobFormat.Engineering(_rollingWindowSeconds, "s")
+                + " · mirror " + FormatRate(RollingMirrorTarget()) + "S/ch"
+                + " · fifo " + FormatRate(RollingRenderFifoTarget()) + "pts"
+                + " · budget " + StreamDrain.PointsPerTick(
+                    _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate(),
+                    TickIntervalMs).ToString(CultureInfo.InvariantCulture) + "/tick"
+                + (_decimFactor > 1
+                    ? " · decim " + _decimFactor.ToString(CultureInfo.InvariantCulture)
+                    : ""));
             // R270/R282: the low-rate and transfer announcements are
             // composed ONCE at the end of the start path (TransferHint) —
             // the old early write here was wiped by the run-start clear a
@@ -2873,6 +2901,27 @@ namespace Enf.OcsFFT.App.Views
             }
             _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy, seeded before the task starts
             long window = WindowSamples(_activeSampleRate);
+            // R282an (the run-start crash fence, the triggered twin):
+            // the same second-zero law as the rolling line — the
+            // acquisition identity lands before one sample flows, so a
+            // native death in the capture task never erases what was
+            // running. The window is the capture's own (samples), the
+            // token carries the board's adc law, the budget names the
+            // collector's feeding tier.
+            int r282anTCh = 0;
+            for (int r282anTC = 0; r282anTC < _sources.Length; r282anTC++)
+            {
+                if (_sources[r282anTC] != null) r282anTCh++;
+            }
+            Log.Info("Run start (triggered): "
+                + r282anTCh.ToString(CultureInfo.InvariantCulture) + " ch"
+                + " · dial " + FormatRate(SelectedSampleRate())
+                + " · grid " + FormatRate(_activeSampleRate)
+                + _runAcqCensusToken
+                + " · win " + window.ToString(CultureInfo.InvariantCulture) + "S"
+                + (_decimFactor > 1
+                    ? " · decim " + _decimFactor.ToString(CultureInfo.InvariantCulture)
+                    : ""));
             _postSamples = (int)(window / 2);
             _preSamples = (int)(window - _postSamples);
 
