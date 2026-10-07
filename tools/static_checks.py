@@ -14329,7 +14329,11 @@ def check_r282am_round():
             problems.append("the census token lost a pin (missing %r)" % token)
     # the append rides AFTER the mode tag, and the pinned mode literals stay verbatim
     mode_at = scope.find('" mode=roll")')
-    token_at = scope.find("+ _runAcqCensusToken")
+    # R282an twin evolution: the run-start crash-fence lines also append the
+    # token (at second zero, far above the census) -- the locator now searches
+    # FROM the mode tag, so the LAW (the census's own append rides after the
+    # mode tag) is checked where it lives, unchanged.
+    token_at = scope.find("+ _runAcqCensusToken", mode_at if mode_at >= 0 else 0)
     if mode_at < 0 or token_at < 0 or token_at < mode_at:
         problems.append("the census token must append after the mode tag")
     for literal in ('" mode=trg"', '" mode=roll"'):
@@ -14352,6 +14356,113 @@ def check_r282am_round():
         problems.append("MANUAL_TESTS must carry the R282am card")
     if "3.627" not in session:
         problems.append("SESSION_LOG must carry session 3.627")
+    return problems
+
+
+def check_r282an_round():
+    """R282an -- THE CRASH-ANATOMY ROUND (his FEEE bench: a 1-channel
+    ~1.9 MS/s run started at 12:24:07 and the process DIED natively --
+    FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch,
+    an MDA that only exists under the debugger; the log between the
+    pump line and the 12:24:41 restart carries ZERO census, ZERO
+    finals, ZERO exit -- the run's whole config left the log with it.
+    THE ANSWER HIS BENCH CARRIES: the faulting path (UDP receive ->
+    EnfProtocol.Feed -> EmitFrame -> the DataAvailable dispatch) is
+    100% managed code with ZERO unsafe/Marshal surface -- an FEEE
+    there is heap corruption born ELSEWHERE (the only always-on
+    native code in the process is SciChart's VisualXccelerator D3D11
+    engine) surfacing at the busiest allocator (~2700 frames/s at
+    1.9M). Probabilistic, not structural: 1.805M and 1.702M ran clean
+    minutes later, and the previous build ran 1.905M for 98 s. THE
+    LAW THIS ROUND (log-only, no flow law touched, the R282aj knob
+    fence's twin): EVERY run start names its WHOLE acquisition at
+    second zero -- channels, dial, grid, the adc token, window,
+    mirror, fifo, budget, decim -- so the next native death is never
+    again a run the log cannot reconstruct. AND the collision his
+    63.6s-lag bench caught is PINNED for the >1 MS/s round: the
+    R282ag lockstep skew-shrink (want = slice - skew) returns a
+    SHORT BUT CLEAN pull, and the R282ac partial-pull guard
+    ('!= sliceLen && !hole -> break') treats exactly that as a
+    suspicious partial and kills the rotation -- the 'impossible
+    under the gate' comment is FALSE under the skew law, and the
+    break also skips the pull's bookkeeping (pulled-but-discarded
+    samples). Pinned PRESENT so the drain round must evolve it
+    deliberately, never silently."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    except Exception as ex:
+        return ["R282an read failed: " + str(ex)]
+
+    # (1) the run-start crash fence -- BOTH start paths
+    for token in ('Log.Info("Run start (rolling): "',
+                  'Log.Info("Run start (triggered): "'):
+        if token not in scope:
+            problems.append("the run-start crash fence is missing (%r)" % token)
+    if scope.count("R282an (the run-start crash fence — his FEEE bench:") != 1:
+        problems.append("the rolling fence's R282an law comment must exist exactly once")
+    if scope.count("R282an (the run-start crash fence, the triggered twin)") != 1:
+        problems.append("the triggered fence's R282an law comment must exist exactly once")
+
+    # (2) the rolling line's whole-acquisition fields (his standing
+    # 'every doubtful parameter' order -- the census never got a second to run)
+    rolling_at = scope.find('Log.Info("Run start (rolling): "')
+    triggered_at = scope.find('Log.Info("Run start (triggered): "')
+    if rolling_at < 0 or triggered_at < 0:
+        return problems + ["both fence lines must exist before their fields can be checked"]
+    rolling_body = scope[rolling_at:triggered_at if triggered_at > rolling_at else len(scope)]
+    for token in ('+ _runAcqCensusToken',
+                  '· dial " + FormatRate(SelectedSampleRate())',
+                  '· grid " + FormatRate(_activeSampleRate)',
+                  'KnobFormat.Engineering(_rollingWindowSeconds, "s")',
+                  'FormatRate(RollingMirrorTarget()) + "S/ch"',
+                  'FormatRate(RollingRenderFifoTarget()) + "pts"',
+                  'StreamDrain.PointsPerTick(',
+                  '"/tick"'):
+        if token not in rolling_body:
+            problems.append("the rolling start line lost a field (missing %r)" % token)
+    if '" · budget "' not in rolling_body:
+        problems.append("the rolling start line must name the drain budget")
+    if '" · decim "' not in rolling_body:
+        problems.append("the rolling start line must name the decimation when it rides")
+
+    # (3) the triggered twin carries the acquisition identity + its own window
+    trig_body = scope[triggered_at:triggered_at + 2400]
+    for token in ('+ _runAcqCensusToken',
+                  '· dial " + FormatRate(SelectedSampleRate())',
+                  '· grid " + FormatRate(_activeSampleRate)',
+                  'window.ToString(CultureInfo.InvariantCulture) + "S"'):
+        if token not in trig_body:
+            problems.append("the triggered start line lost a field (missing %r)" % token)
+
+    # (4) THE COLLISION PINNED PRESENT (the >1 MS/s round's target): the
+    # R282ag skew-shrink makes short-but-clean pulls, and the R282ac
+    # break-on-partial kills the rotation on exactly them. Both guards
+    # must stay until that round evolves them deliberately.
+    if scope.count("if (fairGot != _drainRoundSliceLen && !fairHole) break;") != 1:
+        problems.append("the fair-pass partial-pull break must stay pinned PRESENT "
+                        "(the >1 MS/s round's first target)")
+    if scope.count("if (got != _drainRoundSliceLen && !roundHole)") != 1:
+        problems.append("the round-pass partial-pull break must stay pinned PRESENT "
+                        "(the >1 MS/s round's first target)")
+    if scope.count("fairWant -= (int)Math.Min(fairSkew,") != 1:
+        problems.append("the R282ag skew-shrink (the law that makes the break fire on "
+                        "clean pulls) must stay pinned PRESENT")
+    if "impossible under the gate" not in scope:
+        problems.append("the fair-pass break's 'impossible under the gate' comment must "
+                        "stay (the collision's own witness -- the >1 MS/s round rewrites it)")
+
+    # (5) the docs
+    try:
+        manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+        session = read_text(os.path.join(ROOT, "docs", "SESSION_LOG.md")).decode("utf-8-sig")
+    except Exception as ex:
+        return problems + ["R282an docs read failed: " + str(ex)]
+    if "R282an" not in manual:
+        problems.append("MANUAL_TESTS must carry the R282an card")
+    if "3.628" not in session:
+        problems.append("SESSION_LOG must carry session 3.628")
     return problems
 
 
@@ -14454,6 +14565,7 @@ CHECKS.extend([
     ("R282ak the debt-deepened budget + output-range + ARB-audit round (his 714-line bench: clean exit through the WHOLE ladder — the crash is dead — but fft=1 held the drain at pull 229k vs the 250k arrival for 198 s, lag 0.3->18.3 s, his \u00ab5-30 s tashkhis\u00bb; the arithmetic is exact: 7 ticks/s x floor(36000/4096)x4096 = 229,376/s — the box deepened in debt but the budget never did; ONE frozen condition now deepens BOTH, census cap= names the wall; his \u00abamine/maximum daste man\u00bb order gets the Keysight high/low range mode (affine, auto when off) and the pin note names the buffer's ~0.2 V/rail span (the 2.77 V default = 2.82 Vpp by design); the editor's build/normalize/compute/send/verdict/stop + the FFT live session land in the log)", check_r282ak_round),
     ("R282al the cleanup round (the whole-repo dead-code census his order asked for: 3655 methods / 3353 fields, every name counted across every file kind -- ZERO dead methods; the 19 single-reference fields are 12 interop members ALIVE BY LAYOUT + 3 kept public API + 3 removed: WaveMapper, TimestampLocal, StreamSync; plus the compute-line fix his 1638-line bench caught: the H7 plan encoded the raw table while the pin played the range fit -- codes 807..3289 / 2.000 Vpp on the audit line, 186..3910 / 3.001 Vpp on the pin -- both paths now read Effective)", check_r282al_round),
     ("R282am the >1 MS/s answer round (his refusal bench convicted the LOG, not the gate: 2ch x 1.1 MS/s = 2.2M wire values/s above the board\u2019s proven 2.0M sender budget — the R251r law; every >1 MS/s run of his previous bench was single-channel, so nothing regressed, and the bits never entered it: 10-bit/1.5 c tops at 5.14 MS/s; now every run refusal lands in the log by name, the census carries adc=<bits>b/<smp>c/<xfer>, and the refusal\u2019s suggestion is channel-count aware)", check_r282am_round),
+    ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
     ("R282w the third census pass (enum members, never-named properties, orphan XAML, repo-wide write-only fields — fully white) + the bench laws (the analysis-table frequency law, the stall-only lockstep ledger, position-first Auto-set, the 12..20-row table)", check_r282w_third_census_and_bench_laws),
     ("R282v the second census pass (repo-wide and deeper: transitive dead methods, dead classes, broken/dead resource keys; the corpus includes the test project) — his \u00ab\u062a\u0627 \u0632\u0645\u0627\u0646\u06cc \u06a9\u0647 \u062e\u0631\u0648\u062c\u06cc \u06a9\u0627\u0645\u0644\u0627 \u0633\u0641\u06cc\u062f \u0646\u0634\u0648\u062f\u00bb", check_r282v_second_census_pass),
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),

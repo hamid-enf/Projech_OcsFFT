@@ -162,10 +162,13 @@ def census_token(bits, smp_x10, mode_text, k=None):
 sim_raw = census_token(10, 15, "RAW")
 sim_mm4 = census_token(10, 15, "MINMAX", 4)
 mode_at = scope.find('" mode=roll")')
-token_at = scope.find("+ _runAcqCensusToken")
+# R282an twin evolution: the run-start crash-fence lines also append the
+# token (at second zero, far above the census) — the locator now searches
+# FROM the mode tag, and the count includes the fence's two appends.
+token_at = scope.find("+ _runAcqCensusToken", mode_at if mode_at >= 0 else 0)
 append_ok = (mode_at >= 0 and token_at > mode_at
              and '" mode=trg"' in scope and '" mode=roll"' in scope
-             and scope.count("_runAcqCensusToken") == 5)   # decl + clear x2 + build + append
+             and scope.count("_runAcqCensusToken") == 7)   # decl + clear x2 + build + census append + the R282an fence appends x2
 check("M3 the token's law (bits b / smp c / xfer, K only off-RAW), frozen at Run "
       "after the sender gate, appended after the mode tag with the pinned mode "
       "literals verbatim — his ask reads %r, the MINMAX lifter %r"
