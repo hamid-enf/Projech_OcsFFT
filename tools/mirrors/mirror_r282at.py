@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """mirror_r282at — part A (the seams round): the twin of the agents'
 landed laws. M1 the duty metric on the round's own 579-line bench
 (preserved at docs/logs/ — his 29e05e8 replaced the live log with the
@@ -226,10 +226,12 @@ def check_m4():
 def check_m5():
     """The single's signal seam + the duty field."""
     scope = read(os.path.join("OcsFFT_Solution", "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"))
+    # R282at part A evolution: duty= rides the census structural block now
+    # (one coherent completed second) — the formula is the same
     for tok in ("_singleAutoStopPending = true;   // R282at: the drain half only SIGNALS",
                 "if (_singleAutoStopPending)",
                 '+ " duty="',
-                "(_drainMsMax * _drainMsCount / 1000.0)"):
+                "(stats.DmsMax * stats.DmsCount / 1000.0)"):
         if tok not in scope:
             return check("M5", False, "missing: " + tok)
     if scope.count('Stop("Single (rolling): one window captured') != 1:
@@ -250,7 +252,10 @@ def check_m5():
 def check_m6():
     """The registry."""
     sc = read(os.path.join("tools", "static_checks.py"))
-    for tok in ("def check_r282at_a_round", "check_r282at_a_round),"):
+    for tok in ("def check_r282at_a_round", "check_r282at_a_round),",
+                # R282at part A landed: the chart-surgery round added its own
+                # registry entry (#199) — the same round completes this pin
+                "def check_r282at_chart_surgery", "check_r282at_chart_surgery),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
     try:
@@ -258,9 +263,9 @@ def check_m6():
         n = len(static_checks.CHECKS)
     except Exception as ex:
         return check("M6", False, "import failed: %r" % (ex,))
-    if n != 198:
-        return check("M6", False, "the registry must carry 198 checks, got %d" % n)
-    check("M6", True, "the registry carries 198 checks")
+    if n != 199:
+        return check("M6", False, "the registry must carry 199 checks (the chart-surgery round's #199 landed), got %d" % n)
+    check("M6", True, "the registry carries 199 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():

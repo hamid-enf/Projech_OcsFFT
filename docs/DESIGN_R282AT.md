@@ -1,4 +1,4 @@
-# DESIGN R282at — THE DRAIN-OFF-UI ROUND (D1, the >1 MS/s charter's architecture round)
+﻿# DESIGN R282at — THE DRAIN-OFF-UI ROUND (D1, the >1 MS/s charter's architecture round)
 
 Evidence base: the three parallel agents' reports (Agent_reports, his
 65f4430) + the on-code verification pass (every load-bearing claim
@@ -274,6 +274,18 @@ stopped the UI adopts its own ask directly. DeepRing gets its own leaf
 gate over the whole ring (AddRange/Add vs Count/indexer/CopyTail/
 CopyHead/ToArray/RemoveHead/Clear — law 7; the class also backs
 _xyRings and _persistRings).
+
+**His build's verdict (the compiler is the judge).** The first build of
+part A caught CS0136 x3 in RenderStreamWindow — `pool`/`gLo`/`snap` were
+declared BOTH inside the lock block AND after it at method scope (C#
+forbids the nested-block name even when the method-level declaration
+comes later in the text). The fix is the hoist shape: the snapshot
+locals are declared ONCE at method scope before the gate and only
+ASSIGNED inside it — one declaration per name, definite assignment by
+the early-return structure. The twenty MC3074 XAML errors were the
+cascade (Charting failed -> the namespace unresolved in every window).
+Lesson repeated: the eye-audit is not the compiler; his build is the
+acceptance gate.
 
 **Bit-identity.** Data outputs are bit-identical by construction: the
 fold reads the same clamped ranges over the same ring contents (the
