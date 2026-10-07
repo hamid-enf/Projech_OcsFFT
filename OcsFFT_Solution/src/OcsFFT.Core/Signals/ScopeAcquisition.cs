@@ -216,6 +216,14 @@ namespace Enf.OcsFFT.Core.Signals
         /// the chunk itself. Logical order: index 0 = the oldest.</summary>
         public sealed class DeepRing
         {
+            // R282at A6 (the ring gate, design law 7): one LEAF lock over
+            // the whole ring — AddRange/Add (the drain's appends) against
+            // Count, the indexer, CopyTail/CopyHead, ToArray, RemoveHead
+            // and Clear (the UI's readers: DeepMeasure, the zoom, the
+            // export, the persistence/XY frames — this class also backs
+            // _xyRings and _persistRings). Holds are one memcpy each
+            // (microseconds); never held across anything else.
+            private readonly object _gate = new object();
             private readonly double[] _buffer;
             private readonly int _capacity;
             private int _head;      // the next write slot
@@ -228,29 +236,32 @@ namespace Enf.OcsFFT.Core.Signals
                 _buffer = new double[capacity];
             }
 
-            public int Count { get { return _count; } }
-            public int Capacity { get { return _capacity; } }
+            public int Count { get { lock (_gate) { return _count; } } }
+            public int Capacity { get { return _capacity; } }   // immutable after construction — no gate needed
 
             public void AddRange(double[] chunk)
             {
                 if (chunk == null || chunk.Length == 0) return;
-                if (chunk.Length >= _capacity)
+                lock (_gate)
                 {
-                    // keep only the chunk's own tail — it overwrites everything
-                    Array.Copy(chunk, chunk.Length - _capacity, _buffer, 0, _capacity);
-                    _head = 0;
-                    _count = _capacity;
-                    return;
+                    if (chunk.Length >= _capacity)
+                    {
+                        // keep only the chunk's own tail — it overwrites everything
+                        Array.Copy(chunk, chunk.Length - _capacity, _buffer, 0, _capacity);
+                        _head = 0;
+                        _count = _capacity;
+                        return;
+                    }
+                    int first = Math.Min(chunk.Length, _capacity - _head);
+                    Array.Copy(chunk, 0, _buffer, _head, first);
+                    if (first < chunk.Length)
+                    {
+                        Array.Copy(chunk, first, _buffer, 0, chunk.Length - first);   // the seam
+                    }
+                    _head = (_head + chunk.Length) % _capacity;
+                    if (_count > _capacity - chunk.Length) _count = _capacity;
+                    else _count += chunk.Length;
                 }
-                int first = Math.Min(chunk.Length, _capacity - _head);
-                Array.Copy(chunk, 0, _buffer, _head, first);
-                if (first < chunk.Length)
-                {
-                    Array.Copy(chunk, first, _buffer, 0, chunk.Length - first);   // the seam
-                }
-                _head = (_head + chunk.Length) % _capacity;
-                if (_count > _capacity - chunk.Length) _count = _capacity;
-                else _count += chunk.Length;
             }
 
             /// <summary>Logical access: 0 = the oldest retained sample.</summary>
@@ -258,9 +269,12 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 get
                 {
-                    if (index < 0 || index >= _count)
-                        throw new ArgumentOutOfRangeException("index");
-                    return _buffer[(_head - _count + index + _capacity) % _capacity];
+                    lock (_gate)
+                    {
+                        if (index < 0 || index >= _count)
+                            throw new ArgumentOutOfRangeException("index");
+                        return _buffer[(_head - _count + index + _capacity) % _capacity];
+                    }
                 }
             }
 
@@ -271,6 +285,9 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 return CopyTail(dest, 0, dest.Length);
             }
+
+            // R282at A6: the 3-arg CopyTail carries its own gate (the
+            // 2-arg twin forwards into it — one lock, never two)
 
             /// <summary>R257 (the live tap law): copy `count` samples that
             /// end `skipTail` samples before the NEWEST (skipTail 0 = the
@@ -283,29 +300,35 @@ namespace Enf.OcsFFT.Core.Signals
                 if (dest == null) throw new ArgumentNullException("dest");
                 if (skipTail < 0) throw new ArgumentOutOfRangeException("skipTail");
                 if (count < 0) throw new ArgumentOutOfRangeException("count");
-                if (count > dest.Length) count = dest.Length;
-                int available = _count - skipTail;
-                if (available <= 0 || count == 0) return 0;
-                int n = count < available ? count : available;
-                int logicalStart = _count - skipTail - n;
-                int physicalStart = (_head - _count + logicalStart + _capacity) % _capacity;
-                int first = _capacity - physicalStart;
-                if (first > n) first = n;
-                Array.Copy(_buffer, physicalStart, dest, 0, first);
-                if (first < n)
+                lock (_gate)
                 {
-                    Array.Copy(_buffer, 0, dest, first, n - first);   // the seam
+                    if (count > dest.Length) count = dest.Length;
+                    int available = _count - skipTail;
+                    if (available <= 0 || count == 0) return 0;
+                    int n = count < available ? count : available;
+                    int logicalStart = _count - skipTail - n;
+                    int physicalStart = (_head - _count + logicalStart + _capacity) % _capacity;
+                    int first = _capacity - physicalStart;
+                    if (first > n) first = n;
+                    Array.Copy(_buffer, physicalStart, dest, 0, first);
+                    if (first < n)
+                    {
+                        Array.Copy(_buffer, 0, dest, first, n - first);   // the seam
+                    }
+                    return n;
                 }
-                return n;
             }
 
             /// <summary>R236: append ONE sample in O(1) — zero allocation
             /// (the trend ring's one value per acquisition).</summary>
             public void Add(double value)
             {
-                _buffer[_head] = value;
-                _head = (_head + 1) % _capacity;
-                if (_count < _capacity) _count++;
+                lock (_gate)
+                {
+                    _buffer[_head] = value;
+                    _head = (_head + 1) % _capacity;
+                    if (_count < _capacity) _count++;
+                }
             }
 
             /// <summary>R234 (the industrial-perf law): drop the OLDEST count
@@ -315,12 +338,15 @@ namespace Enf.OcsFFT.Core.Signals
             public void RemoveHead(int count)
             {
                 if (count < 0) throw new ArgumentOutOfRangeException("count");
-                if (count >= _count)
+                lock (_gate)
                 {
-                    _count = 0;
-                    return;
+                    if (count >= _count)
+                    {
+                        _count = 0;
+                        return;
+                    }
+                    _count -= count;
                 }
-                _count -= count;
             }
 
             /// <summary>Copy the OLDEST dest.Length retained samples (the
@@ -329,29 +355,41 @@ namespace Enf.OcsFFT.Core.Signals
             public int CopyHead(double[] dest)
             {
                 if (dest == null) throw new ArgumentNullException("dest");
-                int n = Math.Min(dest.Length, _count);
-                if (n <= 0) return 0;
-                int start = (_head - _count + _capacity) % _capacity;   // the oldest slot
-                int first = Math.Min(n, _capacity - start);
-                Array.Copy(_buffer, start, dest, 0, first);
-                if (first < n)
+                lock (_gate)
                 {
-                    Array.Copy(_buffer, 0, dest, first, n - first);     // the seam
+                    int n = Math.Min(dest.Length, _count);
+                    if (n <= 0) return 0;
+                    int start = (_head - _count + _capacity) % _capacity;   // the oldest slot
+                    int first = Math.Min(n, _capacity - start);
+                    Array.Copy(_buffer, start, dest, 0, first);
+                    if (first < n)
+                    {
+                        Array.Copy(_buffer, 0, dest, first, n - first);     // the seam
+                    }
+                    return n;
                 }
-                return n;
             }
 
             public double[] ToArray()
             {
-                var result = new double[_count];
-                for (int i = 0; i < _count; i++) result[i] = this[i];
-                return result;
+                lock (_gate)
+                {
+                    var result = new double[_count];
+                    for (int i = 0; i < _count; i++)
+                    {
+                        result[i] = _buffer[(_head - _count + i + _capacity) % _capacity];
+                    }
+                    return result;
+                }
             }
 
             public void Clear()
             {
-                _head = 0;
-                _count = 0;
+                lock (_gate)
+                {
+                    _head = 0;
+                    _count = 0;
+                }
             }
         }
     }

@@ -198,3 +198,106 @@ copy; the triggered path's stop bookkeeping; _sdivIndex (the snapshot
 precedent); _profile read-only; StreamDrain statics pure. The Phantom
 rule stands: any agent code that does not exist at a cited file:line
 is discarded (one already was in the R282as wave).
+
+## PART A LANDED (the chart surgery — commit pair on this branch)
+
+The four surgical laws, as built (every pin evolved in the same round —
+static 199/199, mirrors 8/8 + 16/16 + 5/5 + 6/6 + 4/4 + 8/8 + 10/10):
+
+**A2 — the mirror gate law.** Per-instance, per-line LEAF gates
+(`_mirrorGates[LineCount]`, ctor-initialized — never static; fifteen-odd
+windows host this chart). The writer (FeedStreamMirror → MirrorAppend →
+MirrorAppendLocked) holds a line's gate for one slice's append; the render
+(RenderStreamWindow) takes ONE consistent SNAPSHOT under the same gate —
+the scalars, the epoch table DEEP-copied into a per-line MirrorView pool
+(Reanchor mutates the live epochs' X0 under the gate, so references are
+not enough), and the window's own samples as a linear view of the ring
+(two memcpys, the growth law's own seam) — then folds OUTSIDE. The
+per-epoch fold ranges are precomputed under the gate with the same clamps
+the fold applies, so the copy touches exactly what the fold reads. Never
+a gate over a SciChart call: Clear/Append stay outside. The heal
+(RebuildStreamFromMirror) and Reanchor take the full-span snapshot the
+same way (TrySnapshotMirrorAll). PruneEpochs is CALLER-HOLDS-GATE. The
+counters (_appendCount, _dataSerial, the Takes) are Interlocked;
+_renderFifoRetarget is int[] + Volatile. The snapshot view is grow-only,
+one per line, shared by render/heal/reanchor (all UI — never concurrent
+with each other).
+
+**A3 — the math line rides the mirror law (F-02, the largest finding).**
+Line 5 feeds the mirror ONLY (FeedStreamMirror(5, mathView, mathRate,
+MathXPosSeconds(), mathAnchor) — the anchor IS the wire index; BUG-016's
+law carried by the parameter) and the render tick rewrites its window
+beside the channels (RenderStreamWindow(5, spanWidth, ...) — it folds the
+min/max pairs itself, per epoch, holes honest). The anchored append pair
+(AppendStreamAnchored/AppendStreamEnvelopeAnchored) retires, and the
+envelope decimator goes WHOLE: StreamEnvelope.cs deleted, DisplayStride
+retired (transitively dead), the R251e/R251f self-test blocks retired
+with a note — the dead-code census's own verdict (mirror_r282w P Stride,
+mirror_r282v T DisplayStride), not a manual sweep. The render-density law
+lives in RenderStreamWindow's fold; the anchor law lives in
+FeedStreamMirror's wireStartIndex.
+
+**A4 — the grow ask.** GrowStreamMirrorCapacity posts the ASK
+(_mirrorCapTarget, Volatile) and ApplyMirrorGrowAsks executes: the
+O(held) seam copy runs OUTSIDE the gate (the executor is the ring's
+single writer), the gate holds only the O(1) swap with an under-gate
+re-check. Reanchor's O(<= MirrorEpochCap) X0 mutation rides the gate;
+the series rebuild is the snapshot's own walk outside.
+
+**A5 — the census structural snapshot (law 5).** The drain rotates ITS
+OWN second at the tick head (the completed second's meters move to the
+done-registers; the live meters start clean) and publishes ONE immutable
+double-buffered block per tick (DrainStats: the pulled-totals CLONE +
+dms/etk/tmax/rmax/smax/cap/yld/boxs + the second's own length). The
+census grabs one pointer and READS, never resets — pull=/heal gate/
+lock=/lead= read the block's totals (LockstepSpread/Leader take the
+totals array), dms=/duty=/tk=/yld=/boxs=/cap= print the completed second
+(duty= = the block's own max×count/1000, one coherent second). The heal
+becomes a QUEUED REQUEST: the census detects sickness and queues
+(_healRequests), the render tick performs the rebuild — the ~2 MB/event
+walk never runs inside the census's second. NOTE the metric semantics:
+the per-second meters are now the drain's OWN second (± a tick of
+boundary), not the census's interval — same magnitude, honest window.
+
+**A6 — the seams, in their final shapes.** The transform-scratch fork
+(F-20: TransformDrain + the one Transform body over either pool — DrawZoom
+and the display paths never read the buffer the drain writes). The
+recorder's ceiling failure: the drain disarms NOW (the recorder is
+drain-owned for the run) and marshals the UI half (FinalizeRecordingCore)
+via the file's own BeginInvoke shape — the captured recorder is the
+guard. The math-fail streak marshals ClearLine + the text. The
+record-window knob PUBLISHES; the tick head applies every channel
+together. The acquisition geometry (averager/envelope fresh objects) and
+the deep-memory rings publish as asks and are adopted at the tick head
+(the fresh-object law survives, the race does not); with the drain
+stopped the UI adopts its own ask directly. DeepRing gets its own leaf
+gate over the whole ring (AddRange/Add vs Count/indexer/CopyTail/
+CopyHead/ToArray/RemoveHead/Clear — law 7; the class also backs
+_xyRings and _persistRings).
+
+**Bit-identity.** Data outputs are bit-identical by construction: the
+fold reads the same clamped ranges over the same ring contents (the
+snapshot is taken under the writer's gate); Reanchor = move-then-snapshot
+(the old snapshot-then-move sum, one shape); the census prints the same
+fields over its own (now self-rotated) second. The visible differences
+are the census's own accounting window and the ≤1-frame deferrals the
+design itself ordered (the heal queue, the tick-head adoptions, the
+recorder's UI-half marshal).
+
+**Pin evolutions (this round is the completing round for each):** R232
+(the fork), R235 (the ordering law re-homed on ProcessAcquiredChunk — the
+old slice rode OnStreamTick's incidental topology and the new
+PublishDrainStats exposed it), R236 (the sinc fold's declaration moved
+inside the gated snapshot), R251c/R254a/R253c (the mirror-law carriers +
+Interlocked), R251s/R282ag (the totals-param + the block's census
+tokens), R255b/R268/R272 (the anchor's new carrier; the own-counter BAN
+survives), R270/R278 (the flow-census tokens retired with the block; the
+slice law's product carrier pinned), R275 (the tick-head apply), R282h
+(Interlocked.Read), R282ak (cap= over the block's own second),
+R282s/R282t (the snapshot walk + the block's totals + the queue),
+A8/mirror_r282y D1 (the retirement, whole-repo liveness — the D1 lesson
+stands verbatim). Static #199 pins the whole surgery; the corpus count
+pins moved 286→285 cs with the file's deletion.
+
+B's base is ready: the worker inherits the leaf gates, the snapshot
+contract, the block, the ask shapes, and the marshal list.

@@ -12,6 +12,7 @@
 // =====================================================================
 
 using System;
+using System.Threading;   // R282at A2: Interlocked/Volatile (the counters law)
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
@@ -58,6 +59,9 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly double[][] _windowX = new double[LineCount][];   // R282y: the redraw-window scratch
         private readonly double[][] _windowY = new double[LineCount][];
         private bool _streaming;
+        // R282at A2: the per-line leaf gates (initialized in the ctor —
+        // every mirror writer and every mirror reader meets them)
+        private readonly object[] _mirrorGates = new object[LineCount];
 
         /// <summary>
         /// Lines 0..3 = the analog channels (CH1..CH4); line 4 = the reference (dashed); line 5 = math (R104).
@@ -77,6 +81,14 @@ namespace Enf.OcsFFT.Charting.Views
             // threw (catch #11 — the user's 'Run errors heavily' report).
             _lines = new[] { Line0, Line1, Line2, Line3, Line4, Line5, Line6 };
             _streamPosition = new long[LineCount];
+            // R282at A2 (the mirror gate law, agent 2 §3): per-instance,
+            // per-line LEAF gates — never static (fifteen-odd windows host
+            // this chart; only the scope's drain becomes a second writer).
+            // The writer (the drain's FeedStreamMirror) holds a line's gate
+            // for one slice's append (tens of us); the render takes its
+            // snapshot under the same gate and folds outside. Every take is
+            // a leaf, taken alone — the StreamPump never-nested law.
+            for (int i = 0; i < LineCount; i++) _mirrorGates[i] = new object();
 
             // R66: navigation wiring (axis echo detection + overview input)
             // and the 4 Hz overview refresh (region/envelope/minimap).
@@ -313,16 +325,24 @@ namespace Enf.OcsFFT.Charting.Views
                 };
                 ApplyStreamDistributionLaw(series);
                 _lines[i].DataSeries = series;
-                _gridUniform[i] = false;   // grid starts at the first AppendStream
-                _gridLinear[i] = false;
-                _gridTotal[i] = 0;
-                _gridFifoCap[i] = Math.Max(fifoCapacity,
-                    _mirrorY[i] != null ? _mirrorY[i].Length : 0);   // R282aj: the horizon is the ring's OWN truth (a grown ring keeps its depth across runs)
-                _renderFifoRetarget[i] = false;   // R282aj: BeginStream's fresh series IS the retarget
-                _mirrorCount[i] = 0;
-                _mirrorHead[i] = 0;
-                _mirrorStart[i] = 0;
-                if (_mirrorEpochs[i] != null) _mirrorEpochs[i].Clear();   // R282ac: fresh epoch table
+                // R282at A2: the lifecycle reset rides the line's leaf gate
+                // (the series construction above is SciChart/UI — never
+                // under a gate). Part B orders BeginStream before the
+                // worker's spawn; the gate costs nothing and keeps the
+                // law uniform.
+                lock (_mirrorGates[i])
+                {
+                    _gridUniform[i] = false;   // grid starts at the first AppendStream
+                    _gridLinear[i] = false;
+                    _gridTotal[i] = 0;
+                    _gridFifoCap[i] = Math.Max(fifoCapacity,
+                        _mirrorY[i] != null ? _mirrorY[i].Length : 0);   // R282aj: the horizon is the ring's OWN truth (a grown ring keeps its depth across runs)
+                    Volatile.Write(ref _renderFifoRetarget[i], 0);   // R282aj: BeginStream's fresh series IS the retarget (R282at: the int/Volatile shape)
+                    _mirrorCount[i] = 0;
+                    _mirrorHead[i] = 0;
+                    _mirrorStart[i] = 0;
+                    if (_mirrorEpochs[i] != null) _mirrorEpochs[i].Clear();   // R282ac: fresh epoch table
+                }
             }
             _streaming = true;
             UpdateNavRegion();
@@ -344,47 +364,50 @@ namespace Enf.OcsFFT.Charting.Views
         {
             CheckLine(line);
             if (!_streaming) return;
-            double delta = tOffsetSeconds - _streamTOffset[line];
-            _streamTOffset[line] = tOffsetSeconds;
             // the EXISTING law-carrying series (EnsureStreamSeries applied
             // the distribution law at its construction — R251h's both-sites
             // law stays at two); cleared and re-filled from the mirror, so
             // the re-anchor never constructs a third untracked series.
             var series = EnsureStreamSeries(line);
             series.Clear();
-            if (_gridUniform[line] && !_gridLinear[line] && _mirrorY[line] != null)
+            // R282at A4: the O(<= MirrorEpochCap) X0 mutation rides the
+            // line's leaf gate; the series rebuild is the snapshot's own
+            // walk OUTSIDE (never a gate over a SciChart call). The move
+            // happens under the gate FIRST, the snapshot lands on the
+            // moved grid — the old MirrorX(g)+delta arithmetic, one shape.
+            lock (_mirrorGates[line])
             {
-                // R282ac: the rebuild walks the EPOCHS — the global-index
-                // grid (g0 + j) * dx died with the wire clock: a hole means
-                // the true x of g is its own epoch's, never g * dx
-                List<MirrorEpoch> epochs = Epochs(line);
-                double[] ring = _mirrorY[line];
-                long head = _mirrorHead[line];
-                long start = _mirrorStart[line];
-                int cap = ring.Length;
-                for (int ei = 0; ei < epochs.Count; ei++)
-                {
-                    long eLo = Math.Max(epochs[ei].Start, start);
-                    long eHi = Math.Min(EpochEnd(line, ei) - 1,
-                        _gridTotal[line] - 1);
-                    if (eHi < eLo) continue;
-                    int n = (int)(eHi - eLo + 1);
-                    var xs = new double[n];
-                    var ys = new double[n];
-                    for (int j = 0; j < n; j++)
-                    {
-                        long g = eLo + j;
-                        xs[j] = MirrorX(line, g) + delta;   // the old grid, moved by the delta
-                        ys[j] = ring[(int)((head + (g - start)) % cap)];
-                    }
-                    series.Append(xs, ys);
-                }
+                double delta = tOffsetSeconds - _streamTOffset[line];
+                _streamTOffset[line] = tOffsetSeconds;
+                // R282ac: EVERY epoch's grid moves with the trace — the whole
+                // history re-anchors, holes included
+                List<MirrorEpoch> move = Epochs(line);
+                for (int ei = 0; ei < move.Count; ei++) move[ei].X0 += delta;
+                _gridX0[line] += delta;             // the mirror grid moves with the trace
             }
-            // R282ac: EVERY epoch's grid moves with the trace — the whole
-            // history re-anchors, holes included
-            List<MirrorEpoch> move = Epochs(line);
-            for (int ei = 0; ei < move.Count; ei++) move[ei].X0 += delta;
-            _gridX0[line] += delta;             // the mirror grid moves with the trace
+            MirrorView view = View(line);
+            if (!TrySnapshotMirrorAll(line, view)) return;
+            MirrorEpoch[] pool = view.EpochPool;
+            double[] snap = view.Samples;
+            long gLo = view.gLo;
+            for (int ei = 0; ei < view.EpochCount; ei++)
+            {
+                MirrorEpoch ep = pool[ei];
+                long eLo = Math.Max(ep.Start, gLo);
+                long eHi = Math.Min((ei + 1 < view.EpochCount ? pool[ei + 1].Start : view.Total) - 1,
+                    view.Total - 1);
+                if (eHi < eLo) continue;
+                int n = (int)(eHi - eLo + 1);
+                var xs = new double[n];
+                var ys = new double[n];
+                for (int j = 0; j < n; j++)
+                {
+                    long g = eLo + j;
+                    xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;   // the moved grid (the offset already inside)
+                    ys[j] = snap[g - gLo];
+                }
+                series.Append(xs, ys);
+            }
         }
 
         /// <summary>R282s (his vanishing-channel bench: «چنل دو هاید شده
@@ -404,23 +427,26 @@ namespace Enf.OcsFFT.Charting.Views
             if (!_streaming) return;
             var series = EnsureStreamSeries(line);
             series.Clear();
-            if (!_gridUniform[line] || _gridLinear[line] || _mirrorY[line] == null)
+            // R282at A2: the heal takes ONE full-span snapshot under the
+            // line's leaf gate (the ~2 MB/event walk was the render
+            // contract's own heal — it stays UI), then rebuilds OUTSIDE:
+            // the epoch walks and the SciChart Appends never touch the
+            // gate.
+            MirrorView view = View(line);
+            if (!TrySnapshotMirrorAll(line, view))
             {
                 return;   // no coherent mirror grid: nothing to rebuild from
                           // (the next append restarts the ring honestly)
             }
-            // R282ac: the heal walks the EPOCHS at their own true xs (the
-            // offset is already inside each epoch's grid — the skew law)
-            List<MirrorEpoch> epochs = Epochs(line);
-            double[] ring = _mirrorY[line];
-            long head = _mirrorHead[line];
-            long start = _mirrorStart[line];
-            int cap = ring.Length;
-            for (int ei = 0; ei < epochs.Count; ei++)
+            MirrorEpoch[] pool = view.EpochPool;
+            double[] snap = view.Samples;
+            long gLo = view.gLo;
+            for (int ei = 0; ei < view.EpochCount; ei++)
             {
-                long eLo = Math.Max(epochs[ei].Start, start);
-                long eHi = Math.Min(EpochEnd(line, ei) - 1,
-                    _gridTotal[line] - 1);
+                MirrorEpoch ep = pool[ei];
+                long eLo = Math.Max(ep.Start, gLo);
+                long eHi = Math.Min((ei + 1 < view.EpochCount ? pool[ei + 1].Start : view.Total) - 1,
+                    view.Total - 1);
                 if (eHi < eLo) continue;
                 int n = (int)(eHi - eLo + 1);
                 var xs = new double[n];
@@ -428,8 +454,8 @@ namespace Enf.OcsFFT.Charting.Views
                 for (int j = 0; j < n; j++)
                 {
                     long g = eLo + j;
-                    xs[j] = MirrorX(line, g);
-                    ys[j] = ring[(int)((head + (g - start)) % cap)];
+                    xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;   // the epoch's own true x (the offset already inside — the skew law)
+                    ys[j] = snap[g - gLo];
                 }
                 series.Append(xs, ys);
             }
@@ -474,10 +500,17 @@ namespace Enf.OcsFFT.Charting.Views
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
-            _streamTOffset[line] = tSkewSeconds;
-            double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;
-            MirrorAppend(line, samples, t0, 1.0 / sampleRateHz);
-            _streamPosition[line] = wireStartIndex + samples.Length;
+            // R282at A2: the whole feed rides the line's leaf gate — the
+            // scalars and the ring mutation land as ONE coherent write (a
+            // snapshot can never see a fed ring beside a stale position).
+            // Monitor is reentrant: MirrorAppend's own take nests freely.
+            lock (_mirrorGates[line])
+            {
+                _streamTOffset[line] = tSkewSeconds;
+                double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;
+                MirrorAppend(line, samples, t0, 1.0 / sampleRateHz);
+                _streamPosition[line] = wireStartIndex + samples.Length;
+            }
         }
 
         /// <summary>R282ac (his standing bench, the remaining 20%:
@@ -507,33 +540,109 @@ namespace Enf.OcsFFT.Charting.Views
         public void RenderStreamWindow(int line, double windowSeconds,
             double endOffsetSeconds, int budget, int sincFactor)
         {
-            _appendCount++;   // R254-a: the rewrite counts as an update (the update:render census)
+            Interlocked.Increment(ref _appendCount);   // R254-a/R282at: the rewrite counts as an update (the update:render census; Interlocked — the census Takes cross-thread)
             CheckLine(line);
-            if (!_gridUniform[line] || _gridLinear[line]) return;
-            long total = _gridTotal[line];
-            if (total < 2) return;
-            long held = _mirrorCount[line];
-            if (held < 2) return;
-            List<MirrorEpoch> epochs = _mirrorEpochs[line];
-            if (epochs == null || epochs.Count == 0) return;
-            MirrorEpoch newest = epochs[epochs.Count - 1];
-            double dx = newest.Dx;
-            if (dx <= 0) return;
-            double xNewest = newest.X0 + (total - 1 - newest.Start) * dx;
-            double right = xNewest - Math.Max(0.0, endOffsetSeconds);
-            double left = right - Math.Max(0.0, windowSeconds);
-            if (!(right > left)) return;   // no window (or an FP hair) — nothing to draw
-            // the fold grid: the sinc path folds the RESAMPLED points
-            // (dx/factor) — the bucket count is the same either way
-            double foldDx = sincFactor > 1 ? dx / sincFactor : dx;
-            double windowSamples = (right - left) / foldDx + 1.0;
-            if (windowSamples < 2.0) return;
-            int budgetPts = Math.Max(2, budget);
-            int stride = (int)Math.Ceiling(windowSamples / budgetPts);
-            if (stride < 1) stride = 1;
-            int buckets = (int)Math.Ceiling(windowSamples / stride);
-            if (buckets < 2) buckets = 2;
-            int pts = 2 * buckets;
+            // R282at A2 (THE MIRROR GATE LAW, agent 2 §3): the render takes
+            // ONE consistent SNAPSHOT under the line's leaf gate — the
+            // scalars, the epoch table deep-copied into the view pool
+            // (Reanchor mutates the live epochs' X0 under the gate, so
+            // references are not enough), and the window's own samples as
+            // a linear view of the ring — then folds OUTSIDE the gate.
+            // The hold is the sample copy (~0.1-0.3 ms at the live
+            // windows); folding under the gate was rejected with the
+            // arithmetic (~76 ms). Never a gate over a SciChart call: the
+            // series Clear/Append below stay outside.
+            MirrorView view = View(line);
+            double left, right, foldDx;
+            int stride, buckets, pts;
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridLinear[line]) return;
+                long total = _gridTotal[line];
+                if (total < 2) return;
+                long held = _mirrorCount[line];
+                if (held < 2) return;
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                if (epochs == null || epochs.Count == 0) return;
+                MirrorEpoch[] pool = view.EnsureEpochPool();
+                int ec = Math.Min(epochs.Count, pool.Length);
+                for (int i = 0; i < ec; i++)
+                {
+                    MirrorEpoch src = epochs[i];
+                    if (pool[i] == null) pool[i] = new MirrorEpoch();
+                    pool[i].Start = src.Start;
+                    pool[i].X0 = src.X0;
+                    pool[i].Dx = src.Dx;
+                }
+                view.EpochCount = ec;
+                MirrorEpoch newest = pool[ec - 1];
+                double dx = newest.Dx;
+                if (dx <= 0) return;
+                double xNewest = newest.X0 + (total - 1 - newest.Start) * dx;
+                right = xNewest - Math.Max(0.0, endOffsetSeconds);
+                left = right - Math.Max(0.0, windowSeconds);
+                if (!(right > left)) return;   // no window (or an FP hair) — nothing to draw
+                // the fold grid: the sinc path folds the RESAMPLED points
+                // (dx/factor) — the bucket count is the same either way
+                foldDx = sincFactor > 1 ? dx / sincFactor : dx;
+                double windowSamples = (right - left) / foldDx + 1.0;
+                if (windowSamples < 2.0) return;
+                int budgetPts = Math.Max(2, budget);
+                stride = (int)Math.Ceiling(windowSamples / budgetPts);
+                if (stride < 1) stride = 1;
+                buckets = (int)Math.Ceiling(windowSamples / stride);
+                if (buckets < 2) buckets = 2;
+                pts = 2 * buckets;
+                // the per-epoch fold ranges, precomputed under the gate with
+                // the same clamps the fold applies — the sample copy touches
+                // exactly what the fold will read
+                long ringStart = _mirrorStart[line];
+                long gLo = long.MaxValue, gHi = long.MinValue;
+                view.EnsureRangePool();
+                long[] eLo = view.ELo;
+                long[] eHi = view.EHi;
+                for (int ei = 0; ei < ec; ei++)
+                {
+                    eLo[ei] = 0;
+                    eHi[ei] = -1;   // empty until proven
+                    MirrorEpoch ep = pool[ei];
+                    if (ep.Dx <= 0) continue;
+                    long eLast = (ei + 1 < ec ? pool[ei + 1].Start : total) - 1;
+                    if (eLast < ep.Start || eLast < ringStart) continue;   // dead or fully evicted
+                    long iHi = ep.Start + (long)Math.Floor((right - ep.X0) / ep.Dx + 1e-9);
+                    if (iHi > eLast) iHi = eLast;
+                    long iLo = ep.Start + (long)Math.Ceiling((left - ep.X0) / ep.Dx - 1e-9);
+                    long floorIdx = ep.Start < ringStart ? ringStart : ep.Start;
+                    if (iLo < floorIdx) iLo = floorIdx;
+                    if (iHi < iLo) continue;   // the window misses this epoch
+                    eLo[ei] = iLo;
+                    eHi[ei] = iHi;
+                    if (iLo < gLo) gLo = iLo;
+                    if (iHi > gHi) gHi = iHi;
+                }
+                if (gHi < gLo) return;   // nothing in the window — the last drawn frame stands (the m<2 law)
+                // the linear sample view: Samples[i] = gLo + i, the ring's
+                // live span walked oldest-first in TWO memcpys (the growth
+                // law's own seam — the hold stays tight)
+                double[] ring = _mirrorY[line];
+                long ringHead = _mirrorHead[line];
+                int ringCap = ring.Length;
+                int nSnap = (int)(gHi - gLo + 1);
+                double[] snap = view.EnsureSamples(nSnap);
+                int slotLo = (int)((ringHead + (gLo - ringStart)) % ringCap);
+                if (slotLo + nSnap <= ringCap)
+                {
+                    Array.Copy(ring, slotLo, snap, 0, nSnap);
+                }
+                else
+                {
+                    int first = ringCap - slotLo;
+                    Array.Copy(ring, slotLo, snap, 0, first);
+                    Array.Copy(ring, 0, snap, first, nSnap - first);
+                }
+                view.gLo = gLo;
+                view.gHi = gHi;
+            }
             double[] x = _windowX[line];
             double[] y = _windowY[line];
             if (x == null || x.Length != pts)
@@ -556,28 +665,26 @@ namespace Enf.OcsFFT.Charting.Views
                 _bucketHas[line] = bHas;
             }
             for (int b = 0; b < buckets; b++) bHas[b] = false;
+            // R282at A2: the fold runs OUTSIDE the gate, on the snapshot —
+            // the pool's epochs, the precomputed per-epoch ranges, and the
+            // linear sample view. The UI-owned scratch (buckets, the run and
+            // sinc buffers, the window arrays) lives here alone.
             double bucketSpan = stride * foldDx;
-            double[] ring = _mirrorY[line];
-            long ringStart = _mirrorStart[line];
-            long ringHead = _mirrorHead[line];
-            int ringCap = ring.Length;
+            MirrorEpoch[] pool = view.EpochPool;
+            long[] eLoArr = view.ELo;
+            long[] eHiArr = view.EHi;
+            double[] snap = view.Samples;
+            long gLo = view.gLo;
             bool any = false;
             // walk the epochs newest-first; every epoch that intersects the
             // window folds into the SAME bucket grid at its own true xs
-            for (int ei = epochs.Count - 1; ei >= 0; ei--)
+            for (int ei = view.EpochCount - 1; ei >= 0; ei--)
             {
-                MirrorEpoch ep = epochs[ei];
-                if (ep.Dx <= 0) continue;
-                long eLast = EpochEnd(line, ei) - 1;
-                if (eLast < ep.Start || eLast < ringStart) continue;   // dead or fully evicted
-                // the epoch's index range inside the window (the +-1e-9
-                // epsilon law — an FP hair never drops an edge sample)
-                long iHi = ep.Start + (long)Math.Floor((right - ep.X0) / ep.Dx + 1e-9);
-                if (iHi > eLast) iHi = eLast;
-                long iLo = ep.Start + (long)Math.Ceiling((left - ep.X0) / ep.Dx - 1e-9);
-                long floorIdx = ep.Start < ringStart ? ringStart : ep.Start;
-                if (iLo < floorIdx) iLo = floorIdx;
-                if (iHi < iLo) continue;   // the window misses this epoch
+                if (eHiArr[ei] < eLoArr[ei]) continue;   // dead, evicted, Dx<=0, or missed — precomputed under the gate
+                MirrorEpoch ep = pool[ei];
+                long iLo = eLoArr[ei];
+                long iHi = eHiArr[ei];
+                long eLast = (ei + 1 < view.EpochCount ? pool[ei + 1].Start : view.Total) - 1;
                 if (sincFactor > 1)
                 {
                     // display-only, PER EPOCH: the resample can never ring
@@ -597,8 +704,7 @@ namespace Enf.OcsFFT.Charting.Views
                     }
                     for (int i = 0; i < n; i++)
                     {
-                        long g = iLo + i;
-                        run[i] = ring[(int)((ringHead + (g - ringStart)) % ringCap)];
+                        run[i] = snap[iLo - gLo + i];
                     }
                     int resCount;
                     double[] res = SincReconstruct.Resample(run, n, sincFactor,
@@ -630,7 +736,7 @@ namespace Enf.OcsFFT.Charting.Views
                     for (long g = iLo; g <= iHi; g++)
                     {
                         double xv = ep.X0 + (g - ep.Start) * ep.Dx;
-                        double v = ring[(int)((ringHead + (g - ringStart)) % ringCap)];
+                        double v = snap[g - gLo];
                         int b = (int)((xv - left) / bucketSpan + 1e-9);   // the epsilon law (above)
                         if (b < 0) b = 0;
                         if (b >= buckets) b = buckets - 1;
@@ -662,6 +768,73 @@ namespace Enf.OcsFFT.Charting.Views
             var series = EnsureStreamSeries(line);
             series.Clear();
             series.Append(x, y);   // w == pts by construction (2 points per bucket, NaN pairs included)
+        }
+
+        // R282at A2: the per-line snapshot view (see the MirrorView class
+        // below) — the render's snapshot and the heal/reanchor snapshot
+        // share it (both ride the UI thread; they are never concurrent
+        // with each other)
+        private MirrorView View(int line)
+        {
+            MirrorView v = _mirrorView[line];
+            if (v == null)
+            {
+                v = new MirrorView();
+                _mirrorView[line] = v;
+            }
+            return v;
+        }
+
+        /// <summary>R282at A2: the full-span snapshot — the rebuild and
+        /// reanchor arm of the mirror gate law. Under the line's leaf
+        /// gate: the scalars, the epoch table deep-copied into the view
+        /// pool, and the WHOLE live span as a linear view (Samples[i] =
+        /// gLo + i, gLo = the ring's start). False when there is no
+        /// coherent mirror grid (the caller's own last-drawn state
+        /// stands).</summary>
+        private bool TrySnapshotMirrorAll(int line, MirrorView view)
+        {
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridLinear[line]) return false;
+                view.Total = _gridTotal[line];
+                view.Held = _mirrorCount[line];
+                if (view.Total < 2 || view.Held < 2) return false;
+                double[] ring = _mirrorY[line];
+                if (ring == null) return false;
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                if (epochs == null || epochs.Count == 0) return false;
+                MirrorEpoch[] pool = view.EnsureEpochPool();
+                int ec = Math.Min(epochs.Count, pool.Length);
+                for (int i = 0; i < ec; i++)
+                {
+                    MirrorEpoch src = epochs[i];
+                    if (pool[i] == null) pool[i] = new MirrorEpoch();
+                    pool[i].Start = src.Start;
+                    pool[i].X0 = src.X0;
+                    pool[i].Dx = src.Dx;
+                }
+                view.EpochCount = ec;
+                long ringStart = _mirrorStart[line];
+                int ringHead = _mirrorHead[line];
+                int ringCap = ring.Length;
+                int n = view.Held;
+                double[] snap = view.EnsureSamples(n);
+                int slotLo = ringHead % ringCap;
+                if (slotLo + n <= ringCap)
+                {
+                    Array.Copy(ring, slotLo, snap, 0, n);
+                }
+                else
+                {
+                    int first = ringCap - slotLo;
+                    Array.Copy(ring, slotLo, snap, 0, first);
+                    Array.Copy(ring, 0, snap, first, n - first);
+                }
+                view.gLo = ringStart;
+                view.gHi = ringStart + n - 1;
+                return true;
+            }
         }
 
         /// <summary>R267 (the before/after readability law): style one line
@@ -698,7 +871,7 @@ namespace Enf.OcsFFT.Charting.Views
         /// This is the classic channel-deskew calibration.</summary>
         public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)
         {
-            _appendCount++;   // R253-c: the UPDATE side of the update:render ratio
+            Interlocked.Increment(ref _appendCount);   // R253-c/R282at: the UPDATE side of the update:render ratio (Interlocked — the census Takes it cross-thread)
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
@@ -730,76 +903,26 @@ namespace Enf.OcsFFT.Charting.Views
             // staleness is bounded by the repaint it already had.
         }
 
-        /// <summary>R255-b (BUG-016, the math time-alignment law): append at
-        /// an ABSOLUTE stream index — the caller's sample numbers, not this
-        /// line's own append count. The rolling math channel is a DERIVED
-        /// stream: its samples sit at the CHANNELS' sample positions (the
-        /// same instant grid), and every math pause — an operand channel
-        /// that gave no slice this tick, a formula re-applied mid-run —
-        /// used to leave line 5's own counter behind the channels', so the
-        /// math trace drifted into its own time region and drew NEXT TO the
-        /// channels instead of ON them (ENF's board round: "math is on its
-        /// own, the channels are on their own, in a separate time phase").
-        /// The anchored append lands every math sample at x =
-        /// baseIndex/rate — the channel grid — and the line's own position
-        /// tracks the anchor so the window logic and the mirror stay
-        /// coherent. Gaps where math had no data are simply not drawn (an
-        /// honest hole, never a compression).</summary>
-        public void AppendStreamAnchored(int line, double[] samples,
-            double sampleRateHz, long baseIndex)
-        {
-            AppendStreamAnchored(line, samples, sampleRateHz, baseIndex, 0.0);
-        }
-
-        /// <summary>R268 (his math order: «این پوزیشن X و Y رو برای سیگنال
-        /// مچسماتیک هم در نظر بگیر»): the anchored append with the line's
-        /// own DISPLAY offset (the math trace's Pos X, in seconds). The
-        /// anchor grid itself is untouched — the offset rides the drawn X
-        /// only, the mirror's x0 carries it, and _streamTOffset remembers
-        /// it so a mid-run knob turn can ReanchorStream on the same
-        /// offset. Default 0 = the R255-b law exactly as it was.</summary>
-        public void AppendStreamAnchored(int line, double[] samples,
-            double sampleRateHz, long baseIndex, double tOffsetSeconds)
-        {
-            _appendCount++;   // the update side of the update:render ratio
-            CheckLine(line);
-            if (samples == null || samples.Length == 0) return;
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
-            if (baseIndex < 0) baseIndex = 0;   // the run origin
-
-            var series = EnsureStreamSeries(line);
-            // R268: the offset rides the drawn grid (t0 + i·dt + offset);
-            // the ANCHOR (baseIndex) keeps its absolute meaning — the math
-            // alignment law (BUG-016) never sees the display offset.
-            _streamTOffset[line] = tOffsetSeconds;
-            double t0 = baseIndex / sampleRateHz + tOffsetSeconds;   // the channel grid (the caller's absolute sample number)
-            double dt = 1.0 / sampleRateHz;
-            double[] x = _streamScratchX[line];
-            if (x == null || x.Length != samples.Length)
-            {
-                x = new double[samples.Length];
-                _streamScratchX[line] = x;
-            }
-            for (int i = 0; i < samples.Length; i++)
-            {
-                x[i] = t0 + i * dt;
-            }
-            series.Append(x, samples);
-            _streamPosition[line] = baseIndex + samples.Length;   // the anchor, not the old counter
-            MirrorAppend(line, samples, x[0], dt);
-        }
+        /// <summary>R282at A3: the anchored append pair is RETIRED — the
+        /// math line (their last caller) rides the MIRROR LAW now, exactly
+        /// like the channels since R282y: the drain feeds the mirror only
+        /// (FeedStreamMirror, the anchor IS the wire index) and the render
+        /// tick rewrites the window (RenderStreamWindow). The BUG-016
+        /// anchor discipline lives on inside FeedStreamMirror's
+        /// wireStartIndex parameter — a gapped stream still never rides
+        /// its own counter.</summary>
 
         private XyDataSeries<double, double> EnsureStreamSeries(int line)
         {
             var series = _lines[line].DataSeries as XyDataSeries<double, double>;
-            if (series == null || _renderFifoRetarget[line])
+            if (series == null || Volatile.Read(ref _renderFifoRetarget[line]) != 0)
             {
                 // R282aj: a retarget swaps THIS line's series at the
                 // rewrite's own moment (the R104c armor — the bulk
                 // mid-stream swap once threw) — the rewrite that called us
                 // repopulates the fresh series from the mirror, so no
                 // scrollback is lost.
-                _renderFifoRetarget[line] = false;
+                Volatile.Write(ref _renderFifoRetarget[line], 0);
                 // R104c (catch #12): a PER-LINE FIFO. The old fallback called
                 // BeginStream, which swapped EVERY line's series mid-stream —
                 // the channels lost their FIFOs and scrollback, and SciChart's
@@ -845,76 +968,12 @@ namespace Enf.OcsFFT.Charting.Views
             };
         }
 
-        /// <summary>R282y: the R251e envelope append is RETIRED — the
-        /// oscilloscope's rolling path feeds the mirror
-        /// (FeedStreamMirror) and rewrites its series per tick
-        /// (RenderStreamWindow), so the contiguous-stream envelope append
-        /// has no caller left; the math line's GAPPED stream rides the
-        /// anchored variant below.</summary>
-
-        /// <summary>R272 (his math-gap report: «تایم دیویژن رو باز می‌کنم،
-        /// می‌ره ته ... شاید یک ثانیه عقب»): the ANCHORED envelope append —
-        /// the render-density pair law for a line with GAPS. The channel
-        /// lines fed the retired contiguous-append path before R282y
-        /// (they feed the mirror and redraw per tick now); the math line
-        /// appends in bursts with holes (an operand with no
-        /// slice this tick), so its pairs anchor onto the CALLER'S absolute
-        /// sample index exactly like AppendStreamAnchored (the BUG-016
-        /// lesson: a gapped stream must never ride its own counter). Before
-        /// R272 the math line appended RAW samples into the ~8192-cap
-        /// render FIFO — at 10 kS/s that is 0.82 s of history: the whole
-        /// window at 15 ms/div, a stub hugging the live edge at 1 s/div
-        /// (his «یک ثانیه عقب»). pairCount pairs of pairXs/pairYs (anchored
-        /// in the decimator's own numbering relative to decimatorBaseIndex)
-        /// land at absoluteAnchor/rate + tOffset; viewSamples mirror at full
-        /// resolution.</summary>
-        public void AppendStreamEnvelopeAnchored(int line, double[] pairXs, double[] pairYs,
-            int pairCount, long decimatorBaseIndex, double sampleRateHz,
-            long absoluteAnchor, double tOffsetSeconds, double[] viewSamples)
-        {
-            _appendCount++;
-            CheckLine(line);
-            if (pairXs == null || pairYs == null)
-            {
-                throw new ArgumentNullException("pairXs/pairYs");
-            }
-            if (pairCount < 0 || pairCount > pairXs.Length || pairCount > pairYs.Length)
-            {
-                throw new ArgumentOutOfRangeException("pairCount");
-            }
-            if (viewSamples == null || viewSamples.Length == 0)
-            {
-                throw new ArgumentNullException("viewSamples");
-            }
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
-            if (absoluteAnchor < 0) absoluteAnchor = 0;
-
-            var series = EnsureStreamSeries(line);
-            double t0 = absoluteAnchor / sampleRateHz + tOffsetSeconds;
-            double dt = 1.0 / sampleRateHz;
-            for (int i = 0; i < pairCount; i++)
-            {
-                pairXs[i] = t0 + (pairXs[i] - decimatorBaseIndex) * dt;
-            }
-            if (pairCount == pairXs.Length)
-            {
-                series.Append(pairXs, pairYs);
-            }
-            else if (pairCount > 0)
-            {
-                // the trailing partial: append exactly pairCount pairs via
-                // the same two-array Append every other path uses (the
-                // SciChart exact-word law — no unproven overload guesses);
-                // exact-sized copies, allocated only on the rare partial.
-                var px = new double[pairCount];
-                var py = new double[pairCount];
-                Array.Copy(pairXs, px, pairCount);
-                Array.Copy(pairYs, py, pairCount);
-                series.Append(px, py);
-            }
-            MirrorAppend(line, viewSamples, t0, dt);
-            _streamPosition[line] = absoluteAnchor + viewSamples.Length;   // the ANCHOR, not a counter
-        }
+        /// <summary>R282at A3: the anchored ENVELOPE append is RETIRED with
+    /// its plain sibling — the math line rides the mirror law (the feed
+    /// carries the anchor; RenderStreamWindow folds the min/max pairs
+    /// itself, per epoch, holes honest). The R272 history lesson (a gapped
+    /// stream must anchor on the caller's absolute index) is carried by
+    /// FeedStreamMirror's wireStartIndex.</summary>
 
         /// <summary>The plot area's current width in device-independent
         /// pixels — the render-density law's budget input (R251e).</summary>
@@ -954,9 +1013,33 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (newCapacity < MirrorCapacity) newCapacity = MirrorCapacity;
             if (newCapacity > MirrorMaxCapacity) newCapacity = MirrorMaxCapacity;
+            // R282at A4 (the grow fence to the single writer): the caller
+            // posts the ASK — the per-line capacity target is the ask's
+            // carrier (the pump's growth-notice pattern). Part B's worker
+            // executes the asks at its chunk boundaries; part A has no
+            // worker yet, so the UI — today's only mirror writer —
+            // executes its own asks directly, the seam already in its
+            // final shape.
             for (int line = 0; line < LineCount; line++)
             {
-                _mirrorCapTarget[line] = newCapacity;
+                Volatile.Write(ref _mirrorCapTarget[line], newCapacity);
+            }
+            ApplyMirrorGrowAsks();
+        }
+
+        /// <summary>R282at A4: execute the posted capacity asks. The
+        /// O(held) seam copy runs OUTSIDE the gate (the executor is the
+        /// ring's single writer — nobody else can append mid-copy), and
+        /// the gate holds only the O(1) swap (the reference + the head +
+        /// the horizon). A no-op when a line's ring already holds the ask;
+        /// lines with no ring yet only remember the target (their first
+        /// append allocates it — an unused line never pays).</summary>
+        private void ApplyMirrorGrowAsks()
+        {
+            for (int line = 0; line < LineCount; line++)
+            {
+                int newCapacity = Volatile.Read(ref _mirrorCapTarget[line]);
+                if (newCapacity < MirrorCapacity) newCapacity = MirrorCapacity;
                 double[] old = _mirrorY[line];
                 if (old == null || old.Length >= newCapacity) continue;
                 long held = _mirrorCount[line];
@@ -980,9 +1063,16 @@ namespace Enf.OcsFFT.Charting.Views
                         Array.Copy(old, 0, grown, first, (int)(held - first));
                     }
                 }
-                _mirrorY[line] = grown;
-                _mirrorHead[line] = 0;   // the oldest sample now sits at slot 0 — the (g - start) reads land on the copy
-                _gridFifoCap[line] = newCapacity;   // the visible horizon IS the retention
+                lock (_mirrorGates[line])
+                {
+                    // re-check under the gate: a concurrent executor (part
+                    // B's worker arm) may have already grown this line
+                    double[] cur = _mirrorY[line];
+                    if (cur != old || cur.Length >= newCapacity) continue;
+                    _mirrorY[line] = grown;
+                    _mirrorHead[line] = 0;   // the oldest sample now sits at slot 0 — the (g - start) reads land on the copy
+                    _gridFifoCap[line] = newCapacity;   // the visible horizon IS the retention
+                }
             }
         }
 
@@ -999,7 +1089,10 @@ namespace Enf.OcsFFT.Charting.Views
             if (newCapacity > RenderFifoMaxCapacity) newCapacity = RenderFifoMaxCapacity;
             if (newCapacity <= _renderFifoSeed) return;
             _renderFifoSeed = newCapacity;
-            for (int line = 0; line < LineCount; line++) _renderFifoRetarget[line] = true;
+            for (int line = 0; line < LineCount; line++)
+            {
+                Volatile.Write(ref _renderFifoRetarget[line], 1);
+            }
         }
 
         /// <summary>R282aj: the truth ring's held count (the census's
@@ -1007,7 +1100,10 @@ namespace Enf.OcsFFT.Charting.Views
         public long StreamMirrorHeld(int line)
         {
             CheckLine(line);
-            return _mirrorY[line] == null ? 0 : _mirrorCount[line];
+            lock (_mirrorGates[line])   // R282at A2: a census read — one coherent look
+            {
+                return _mirrorY[line] == null ? 0 : _mirrorCount[line];
+            }
         }
 
         /// <summary>Leave stream mode (lines keep their last data until replaced/cleared).</summary>
@@ -2295,7 +2391,7 @@ namespace Enf.OcsFFT.Charting.Views
             sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Base);
             sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Span);
             for (int i = 0; i < LineCount; i++) sig = sig * 31 + _gridTotal[i];
-            sig = sig * 31 + _dataSerial;   // R282h: same geometry, new data -> repaint
+            sig = sig * 31 + Interlocked.Read(ref _dataSerial);   // R282h/R282at: same geometry, new data -> repaint (Interlocked.Read — cross-thread)
             if (sig != _overviewSignature)
             {
                 _overviewSignature = sig;
@@ -2431,18 +2527,14 @@ namespace Enf.OcsFFT.Charting.Views
         /// (read-and-reset by the census heartbeat).</summary>
         public int TakeAppendCount()
         {
-            int v = _appendCount;
-            _appendCount = 0;
-            return v;
+            return Interlocked.Exchange(ref _appendCount, 0);   // R282at A2: the census Takes cross-thread
         }
 
         /// <summary>R253-c: actual chart renders since the last read
         /// (read-and-reset by the census heartbeat).</summary>
         public int TakeRenderCount()
         {
-            int v = _renderCount;
-            _renderCount = 0;
-            return v;
+            return Interlocked.Exchange(ref _renderCount, 0);   // R282at A2: the same shape as its sibling
         }
 
         /// <summary>R251j: the worst CHART DRAW (Rendering -> Rendered) in
@@ -2770,16 +2862,59 @@ namespace Enf.OcsFFT.Charting.Views
         // signature never changed, the envelope never repainted, and only
         // an off/on toggle (which forces RedrawOverview) showed the new
         // frame. Every data mutation bumps this; the signature folds it in.
-        private long _dataSerial;
+        private long _dataSerial;   // R282at A2: Interlocked — the overview's repaint signature reads it cross-thread
         private readonly int[] _gridFifoCap = new int[LineCount];        // stream: visible = newest min(total, cap)
         private int _renderFifoSeed = 100000;   // R251f: the render series' capacity seed (the law cap after BeginStream)
-        private readonly int[] _mirrorCapTarget = new int[LineCount];   // R282aj: the ring's own capacity ask (0 = the MirrorCapacity default)
-        private readonly bool[] _renderFifoRetarget = new bool[LineCount];   // R282aj: the per-line swap flag (the R104c armor — never a bulk mid-stream swap)
+        private readonly int[] _mirrorCapTarget = new int[LineCount];   // R282aj: the ring's own capacity ask (0 = the MirrorCapacity default; R282at A4: the ASK's carrier — Volatile)
+        private readonly int[] _renderFifoRetarget = new int[LineCount];   // R282aj: the per-line swap flag (the R104c armor — never a bulk mid-stream swap; R282at A2: int + Volatile — the retarget's cross-tick carrier)
         private readonly double[][] _mirrorY = new double[LineCount][];
         private readonly int[] _mirrorHead = new int[LineCount];
         private readonly int[] _mirrorCount = new int[LineCount];
         private readonly long[] _mirrorStart = new long[LineCount];      // global index of head slot
         private readonly double[] _streamTOffset = new double[LineCount];   // R267: the line's live time offset (skew + the X-position knob)
+
+        // R282at A2 (the mirror gate law): the render's per-line snapshot
+        // view — scalars + the epoch table (a DEEP-COPIED pool: Reanchor
+        // mutates the live epochs' X0 under the gate, so references are
+        // not enough) + a linear sample view of the ring range the fold
+        // will touch. One view per line, reused (grow-only pools; the
+        // render and the heal both ride the UI thread — never concurrent
+        // with each other).
+        private sealed class MirrorView
+        {
+            public long Total;
+            public int Held;
+            public MirrorEpoch[] EpochPool;
+            public int EpochCount;
+            public long[] ELo, EHi;      // the render's per-epoch fold ranges (clamped, precomputed under the gate)
+            public double[] Samples;     // Samples[i] = gLo + i (the ring's live span, oldest-first)
+            public long gLo, gHi;
+
+            public MirrorEpoch[] EnsureEpochPool()
+            {
+                if (EpochPool == null) EpochPool = new MirrorEpoch[MirrorEpochCap + 1];
+                return EpochPool;
+            }
+            public void EnsureRangePool()
+            {
+                if (ELo == null || ELo.Length < EpochPool.Length)
+                {
+                    ELo = new long[EpochPool.Length];
+                    EHi = new long[EpochPool.Length];
+                }
+            }
+            public double[] EnsureSamples(int n)
+            {
+                if (Samples == null || Samples.Length < n)
+                {
+                    int cap = Samples == null ? 4096 : Samples.Length;
+                    while (cap < n) cap *= 2;
+                    Samples = new double[cap];
+                }
+                return Samples;
+            }
+        }
+        private readonly MirrorView[] _mirrorView = new MirrorView[LineCount];
 
         // R282ac (his «چشمک» bench — the remaining 20%): the EPOCH TABLE.
         // Every sample the ring holds sits at its own TRUE x (the R282ab
@@ -2854,7 +2989,8 @@ namespace Enf.OcsFFT.Charting.Views
         /// at its cap: the OLDEST epoch is force-evicted first (bounded
         /// memory, oldest history out — the ring's own law; a pathological
         /// wire that holes every chunk cannot grow the table without
-        /// bound).</summary>
+        /// bound). R282at A2: CALLER-HOLDS-GATE — MirrorAppend's lock
+        /// covers every call; this method never takes one itself.</summary>
         private void PruneEpochs(int line)
         {
             List<MirrorEpoch> epochs = _mirrorEpochs[line];
@@ -2878,18 +3014,33 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void InvalidateMirror(int line)
         {
-            _gridUniform[line] = false;
-            _gridLinear[line] = false;
-            _gridTotal[line] = 0;
-            _mirrorCount[line] = 0;
-            _mirrorHead[line] = 0;
-            _mirrorStart[line] = 0;
-            if (_mirrorEpochs[line] != null) _mirrorEpochs[line].Clear();   // R282ac
+            // R282at A2: the lifecycle invalidation rides the line's leaf
+            // gate (ClearLine/ClearAll are the UI's own arms)
+            lock (_mirrorGates[line])
+            {
+                _gridUniform[line] = false;
+                _gridLinear[line] = false;
+                _gridTotal[line] = 0;
+                _mirrorCount[line] = 0;
+                _mirrorHead[line] = 0;
+                _mirrorStart[line] = 0;
+                if (_mirrorEpochs[line] != null) _mirrorEpochs[line].Clear();   // R282ac
+            }
         }
 
         private void MirrorStatic(int line, double[] ys, double x0, double dx)
         {
-            _dataSerial++;   // R282h: same span, same count, NEW values — the overview must see it
+            // R282at A2: the writer's leaf gate (the static path is the
+            // analyzer windows' own UI arm — the gate is free there)
+            lock (_mirrorGates[line])
+            {
+                MirrorStaticLocked(line, ys, x0, dx);
+            }
+        }
+
+        private void MirrorStaticLocked(int line, double[] ys, double x0, double dx)
+        {
+            Interlocked.Increment(ref _dataSerial);   // R282h: same span, same count, NEW values — the overview must see it (R282at: Interlocked — the overview reads cross-thread)
             _gridUniform[line] = true;
             _gridLinear[line] = true;
             _gridX0[line] = x0;
@@ -2905,7 +3056,18 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void MirrorAppend(int line, double[] ys, double x0, double dx)
         {
-            _dataSerial++;   // R282h: the streaming half of the data version
+            // R282at A2: the writer's leaf gate — one slice's append (tens
+            // of us) against the render's snapshot; reentrant under
+            // FeedStreamMirror's own take
+            lock (_mirrorGates[line])
+            {
+                MirrorAppendLocked(line, ys, x0, dx);
+            }
+        }
+
+        private void MirrorAppendLocked(int line, double[] ys, double x0, double dx)
+        {
+            Interlocked.Increment(ref _dataSerial);   // R282h: the streaming half of the data version (R282at: Interlocked — the overview reads cross-thread)
             if (!_gridUniform[line] || _gridLinear[line])
             {
                 // (re)start the ring for this line
@@ -3017,6 +3179,16 @@ namespace Enf.OcsFFT.Charting.Views
         /// </summary>
         public bool TryGetDrawnValueAt(int line, double t, out double value)
         {
+            // R282at A2: the cursor read rides the gate — a leaf hold of
+            // O(epochs) + O(1) sample reads (nanoseconds)
+            lock (_mirrorGates[line])
+            {
+                return TryGetDrawnValueAtLocked(line, t, out value);
+            }
+        }
+
+        private bool TryGetDrawnValueAtLocked(int line, double t, out double value)
+        {
             value = 0.0;
             CheckLine(line);
             if (!_gridUniform[line]) return false;
@@ -3079,8 +3251,11 @@ namespace Enf.OcsFFT.Charting.Views
         public int StreamEpochCount(int line)
         {
             CheckLine(line);
-            List<MirrorEpoch> epochs = _mirrorEpochs[line];
-            return epochs != null ? epochs.Count : 0;
+            lock (_mirrorGates[line])   // R282at A2: a census read — the count is read beside the mutation
+            {
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                return epochs != null ? epochs.Count : 0;
+            }
         }
 
         public bool TryGetDrawnWindow(int line, out double latestX, out double visibleSpanSeconds)
@@ -3088,15 +3263,20 @@ namespace Enf.OcsFFT.Charting.Views
             latestX = 0.0;
             visibleSpanSeconds = 0.0;
             CheckLine(line);
-            if (!_gridUniform[line]) return false;
-            long total = _gridTotal[line];
-            if (total < 2) return false;
-            long visible = _gridFifoCap[line] > 0 ? Math.Min(total, _gridFifoCap[line]) : total;
-            double dx = _gridDx[line];
-            if (dx <= 0) return false;
-            latestX = MirrorX(line, total - 1);   // R282ac: the newest sample's own epoch
-            visibleSpanSeconds = (visible - 1) * dx;
-            return visibleSpanSeconds > 0;
+            // R282at A2: the window read rides the gate (scalars + the
+            // newest epoch's own x — one coherent look)
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line]) return false;
+                long total = _gridTotal[line];
+                if (total < 2) return false;
+                long visible = _gridFifoCap[line] > 0 ? Math.Min(total, _gridFifoCap[line]) : total;
+                double dx = _gridDx[line];
+                if (dx <= 0) return false;
+                latestX = MirrorX(line, total - 1);   // R282ac: the newest sample's own epoch
+                visibleSpanSeconds = (visible - 1) * dx;
+                return visibleSpanSeconds > 0;
+            }
         }
 
         private void CheckLine(int line)

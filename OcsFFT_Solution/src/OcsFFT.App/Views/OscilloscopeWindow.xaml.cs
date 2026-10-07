@@ -224,7 +224,61 @@ namespace Enf.OcsFFT.App.Views
         private double _drainMsMax;
         private double _tickElapsedMaxMs;          // R282af: the census's etk= (the max elapsed this second)
         private int _drainYieldCount;               // R282ag: the census's yld= (the snapshot law's honest yields)
+        // R282at A6 (the slice-boundary seams): the published asks the
+        // drain adopts at its tick head — the record window, the fresh
+        // acquisition geometry, the fresh deep rings. The UI's mid-run
+        // swaps become requests; the fresh-object law survives, the race
+        // does not.
+        private long _recordWindowPending;
+        private volatile bool _recordWindowPendingValid;
+        private volatile ScopeAcquisition.Averager[] _acqSwapAvgPending;
+        private volatile ScopeAcquisition.Envelope[] _acqSwapEnvPending;
+        private volatile ScopeAcquisition.DeepRing[] _deepSwapPending;
         private int _boxSpentCount;                 // R282ag: the census's boxs= (the box deaths this second)
+        // R282at A5 (THE CENSUS STRUCTURAL SNAPSHOT, design law 5): the
+        // worker publishes ONE immutable block per tick — the pulled
+        // totals CLONE plus the last COMPLETED drain second's own
+        // accounting — and the census/heal/ledger read ONE pointer. Per-
+        // field volatiles are rejected (no cross-field coherence: the
+        // pull= delta and the second-boundary sums must not race). The
+        // per-second accounting belongs to the accumulator's thread; the
+        // census READS, never resets. Double-buffered, zero alloc
+        // steady-state (the spare becomes the next building slot).
+        private sealed class DrainStats
+        {
+            public long[] PulledTotal;      // cloned per publish (the live accumulator stays the writer's own)
+            public double DmsSum;           // the completed second's drain-phase census
+            public int DmsCount;
+            public double DmsMax;
+            public double ElapsedMax;       // etk= (the clamp's own evidence)
+            public double TickMax;          // tmax=
+            public double ReadMax;          // rmax=
+            public double StatMax;          // smax=
+            public long CapSum;             // cap=
+            public int YieldCount;          // yld=
+            public int BoxSpentCount;       // boxs=
+            public double Seconds;          // the completed second's own length
+        }
+        private volatile DrainStats _drainStatsPublished = new DrainStats
+        {
+            PulledTotal = new long[ChannelCatalog.AnalogInputCount]
+        };
+        private DrainStats _drainStatsSpare = new DrainStats
+        {
+            PulledTotal = new long[ChannelCatalog.AnalogInputCount]
+        };
+        // the completed-second registers (the writer's own rotation) + the
+        // second's anchor
+        private double _secDoneDmsSum, _secDoneDmsMax, _secDoneElapsedMax;
+        private int _secDoneDmsCount, _secDoneYieldCount, _secDoneBoxSpent;
+        private double _secDoneTickMax, _secDoneReadMax, _secDoneStatMax, _secDoneSeconds;
+        private long _secDoneCapSum;
+        private long _drainSecAnchor;
+        private bool _drainSecOpen;
+        // R282at A5 (the heal as a queued request): the census DETECTS the
+        // sickness and queues; the RENDER tick performs the rebuild — the
+        // ~2 MB/event heal never runs inside the census's own second
+        private bool[] _healRequests;
         private long _livePullTimestamp;            // R282ah: the last pull's wall clock (the sub-tick anchor)
         private double _livePullIntervalSeconds;    // R282ah: the MEASURED pull interval (the lookahead — g50=18ms, not the nominal 16)
         private double _pullSpanWidthSeconds = double.NaN;   // R282ai: the width the rendered span covers (the fast-path state gate)
@@ -257,10 +311,6 @@ namespace Enf.OcsFFT.App.Views
         // of the R251 board round's one SciChart "unsorted in the
         // X-Direction" throw: a mid-run divorce of the two counters could
         // land a pair behind the series' last X).
-        private int _displayStride;
-        private double _displayStrideRate = -1;
-        private double _displayStrideWindow = -1;
-        private int _displayStridePixels = -1;
         // R251c: the GC readout baselines (the confirmation instrument —
         // a non-zero Gen2 rate during a stutter is the LOH theory proven
         // on the spot).
@@ -460,6 +510,7 @@ namespace Enf.OcsFFT.App.Views
         private int _lastWindowAt;                      // AUTO's watchdog clock
         private DispatcherTimer _autoTimer;
         private double[][] _transformScratch;
+        private double[][] _drainTransformScratch;   // R282at A6 (agent 1 F-20): the drain's OWN fork — the UI's display paths (DrawZoom was the one live sharer) never read the buffer the drain is writing
         // R255-a (the math continuity law, BUG-012): the rolling math channel
         // rides the SLICE law — every ProcessAcquiredChunk return this tick
         // lands in a per-channel REUSED buffer (no legacy whole-chunk pulls,
@@ -493,12 +544,6 @@ namespace Enf.OcsFFT.App.Views
         private int[] _mathPendLen;             // the filled length per channel
         private long[] _mathPendStart;          // absolute index of [0] (valid while len > 0)
         private long[] _mathFedTotal;           // absolute fed count — the anchor source
-        // R272: the math line's own envelope decimator — the render-density
-        // law for line 5 (the raw appends eroded at wide timebases: the
-        // ~8192-cap FIFO held 0.82 s at 10 kS/s).
-        private StreamEnvelope _mathEnv;
-        private double[] _mathEnvX;
-        private double[] _mathEnvY;
         // R272b (his thrice-reported math gap — now a NUMBER, not an
         // eyeball): the absolute end index of the last math append; the
         // status line prints the lag behind the most-fed operand (math=)
@@ -922,6 +967,7 @@ namespace Enf.OcsFFT.App.Views
             _chanSkew = new double[ChannelCatalog.AnalogInputCount];
             for (int ch = 0; ch < _acqStats.Length; ch++) _acqStats[ch] = new AcquisitionStats();
             _transformScratch = new double[ChannelCatalog.AnalogInputCount][];
+            _drainTransformScratch = new double[ChannelCatalog.AnalogInputCount][];   // R282at A6: the fork
             _chanVisible = new bool[ChannelCatalog.AnalogInputCount];   // R255-a: default visible — synced from the checkboxes on every run and toggle
             for (int ch = 0; ch < _chanVisible.Length; ch++) _chanVisible[ch] = true;
             for (int ch = 0; ch < _deepBuffer.Length; ch++)
@@ -1172,15 +1218,30 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Raw volts -> graticule divisions: (raw - position) / Vdiv.</summary>
         private double[] Transform(int ch, double[] raw)
         {
+            return Transform(ch, raw, _transformScratch);
+        }
+
+        /// <summary>R282at A6 (agent 1 F-20, the scratch fork): the drain's
+        /// transform runs on its OWN per-channel scratch — post-move the
+        /// worker's result buffer must never be the buffer a UI redraw
+        /// (DrawZoom, the triggered display, DeepMeasure) is reading. The
+        /// transform math is one body; only the pool differs.</summary>
+        private double[] TransformDrain(int ch, double[] raw)
+        {
+            return Transform(ch, raw, _drainTransformScratch);
+        }
+
+        private double[] Transform(int ch, double[] raw, double[][] scratch)
+        {
             // R232: the transform writes into a REUSED scratch buffer (the
             // old per-tick allocation was up to 4 x 100k doubles x 250 Hz).
             // Safe: every consumer (SciChart Append, the mirror ring, the
             // XY/persist Lists) copies what it keeps.
-            double[] result = _transformScratch[ch];
+            double[] result = scratch[ch];
             if (result == null || result.Length != raw.Length)
             {
                 result = new double[raw.Length];
-                _transformScratch[ch] = result;
+                scratch[ch] = result;
             }
             double vdiv = VdivOf(ch);
             double position = PositionOf(ch);
@@ -1402,11 +1463,17 @@ namespace Enf.OcsFFT.App.Views
                     // thread — the record is never touched from two threads.
                     if (_activeSampleRate > 0 && _measurements != null)
                     {
-                        long w = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
-                        for (int ch = 0; ch < _measurements.Length; ch++)
-                        {
-                            _measurements[ch].SetRecordWindow(w);
-                        }
+                        // R282at A6 (the record-window seam): the knob no
+                        // longer re-arms the record windows in place — it
+                        // PUBLISHES the window; the drain's tick head
+                        // applies it at the slice boundary (one coherent
+                        // moment, every channel together). Post-move the
+                        // worker owns the apply; the knob never touches a
+                        // ring the drain is walking. Same value, one tick
+                        // later — the R275 law unchanged (SetRecordWindow
+                        // is a no-op when the value did not change).
+                        _recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
+                        _recordWindowPendingValid = true;
                     }
                 }
             }
@@ -1711,18 +1778,29 @@ namespace Enf.OcsFFT.App.Views
             if (!int.TryParse((AvgCountBox.Text ?? "").Trim(), NumberStyles.Integer,
                     CultureInfo.InvariantCulture, out n)) n = 16;
             _avgCount = Math.Max(2, Math.Min(512, n));
-            if (_avgers != null)
+            if (_avgers != null && _envelopes != null)
             {
-                for (int ch = 0; ch < _avgers.Length; ch++)
+                // R282at A6: the fresh-object law survives, the race does
+                // not — the mid-run swap becomes a PUBLISHED request the
+                // drain adopts at its tick head (exactly where the slices
+                // read the geometry); with the drain stopped the UI adopts
+                // its own ask directly. Same fresh state, same law.
+                var freshAvg = new ScopeAcquisition.Averager[_avgers.Length];
+                var freshEnv = new ScopeAcquisition.Envelope[_envelopes.Length];
+                for (int ch = 0; ch < freshAvg.Length; ch++)
                 {
-                    _avgers[ch] = new ScopeAcquisition.Averager(_avgCount);   // fresh state, same law
+                    freshAvg[ch] = new ScopeAcquisition.Averager(_avgCount);   // fresh state, same law
+                    freshEnv[ch] = new ScopeAcquisition.Envelope(_avgCount);   // R235: fresh cycle, same N
                 }
-            }
-            if (_envelopes != null)
-            {
-                for (int ch = 0; ch < _envelopes.Length; ch++)
+                if (_running && !_triggerMode)
                 {
-                    _envelopes[ch] = new ScopeAcquisition.Envelope(_avgCount);   // R235: fresh cycle, same N
+                    _acqSwapAvgPending = freshAvg;
+                    _acqSwapEnvPending = freshEnv;
+                }
+                else
+                {
+                    _avgers = freshAvg;
+                    _envelopes = freshEnv;
                 }
             }
             if (DisplayHint == null) return;
@@ -1876,6 +1954,7 @@ namespace Enf.OcsFFT.App.Views
                 : MemoryCombo.SelectedIndex == 2 ? 5000000 : 1000000;
             if (cap == _deepBufferCap) return;
             _deepBufferCap = cap;
+            var freshRings = new ScopeAcquisition.DeepRing[_deepBuffer.Length];
             for (int ch = 0; ch < _deepBuffer.Length; ch++)
             {
                 var fresh = new ScopeAcquisition.DeepRing(cap);
@@ -1886,7 +1965,23 @@ namespace Enf.OcsFFT.App.Views
                     _deepBuffer[ch].CopyTail(tail);
                     fresh.AddRange(tail);
                 }
-                _deepBuffer[ch] = fresh;
+                freshRings[ch] = fresh;
+            }
+            // R282at A6: the knob's swap is a PUBLISHED request — the
+            // drain adopts the fresh rings at its tick head (no AddRange
+            // ever lands on a ring the UI is re-seating); with the drain
+            // stopped the UI adopts its own ask directly, exactly as
+            // before. The tail rides inside the fresh ring either way.
+            if (_running && !_triggerMode)
+            {
+                _deepSwapPending = freshRings;
+            }
+            else
+            {
+                for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                {
+                    _deepBuffer[ch] = freshRings[ch];
+                }
             }
             if (DisplayHint != null)
             {
@@ -2636,7 +2731,6 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _fps.Reset();
-            _displayStrideRate = -1;
             _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
             _censusDropBase = -1;
             _censusDgramBase = -1;   // R282: the rx= meter re-baselines with the run
@@ -2682,6 +2776,19 @@ namespace Enf.OcsFFT.App.Views
             _drainCapSum = 0;     // R282ak: the granted-ceiling census starts with the run
             _drainYieldCount = 0;   // R282ag: the yield + box-death census
             _boxSpentCount = 0;
+            _secTickMax = 0;      // R282at A5: the whole meter family starts the run clean
+            _secReadMax = 0;
+            _secStatMax = 0;
+            // R282at A5: the structural snapshot starts the run clean too
+            // (the census must never print the previous run's second) and
+            // the rotation anchor re-arms at the first tick
+            _drainSecOpen = false;
+            _secDoneDmsSum = 0; _secDoneDmsCount = 0; _secDoneDmsMax = 0;
+            _secDoneElapsedMax = 0; _secDoneTickMax = 0;
+            _secDoneReadMax = 0; _secDoneStatMax = 0;
+            _secDoneCapSum = 0; _secDoneYieldCount = 0; _secDoneBoxSpent = 0;
+            _secDoneSeconds = 0;
+            PublishDrainStats();
             _livePullTimestamp = 0;   // R282ah: no pull yet — the window rides the edge
             _livePullIntervalSeconds = 0;
             _pullSpanWidthSeconds = double.NaN;   // R282ai: no span yet — the first frame renders one
@@ -5420,6 +5527,47 @@ namespace Enf.OcsFFT.App.Views
             if (elapsedMs > 3.0 * TickIntervalMs) elapsedMs = 3.0 * TickIntervalMs;
             _tickElapsedMs = elapsedMs;
             if (elapsedMs > _tickElapsedMaxMs) _tickElapsedMaxMs = elapsedMs;
+            // R282at A5 (the accounting belongs to the accumulator's
+            // thread): the drain rotates ITS OWN second at the tick head —
+            // the completed second's meters move to the done-registers and
+            // the live per-second meters start clean. The census reads the
+            // published block and never resets a drain-owned field again.
+            long secNow = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (!_drainSecOpen)
+            {
+                _drainSecAnchor = secNow;
+                _drainSecOpen = true;
+            }
+            else
+            {
+                double secMs = 1000.0 * (secNow - _drainSecAnchor)
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (secMs >= 1000.0)
+                {
+                    _secDoneSeconds = secMs / 1000.0;
+                    _secDoneDmsSum = _drainMsSum;
+                    _secDoneDmsCount = _drainMsCount;
+                    _secDoneDmsMax = _drainMsMax;
+                    _secDoneElapsedMax = _tickElapsedMaxMs;
+                    _secDoneTickMax = _secTickMax;
+                    _secDoneReadMax = _secReadMax;
+                    _secDoneStatMax = _secStatMax;
+                    _secDoneCapSum = _drainCapSum;
+                    _secDoneYieldCount = _drainYieldCount;
+                    _secDoneBoxSpent = _boxSpentCount;
+                    _drainMsSum = 0;
+                    _drainMsCount = 0;
+                    _drainMsMax = 0;
+                    _tickElapsedMaxMs = 0;
+                    _secTickMax = 0;
+                    _secReadMax = 0;
+                    _secStatMax = 0;
+                    _drainCapSum = 0;
+                    _drainYieldCount = 0;
+                    _boxSpentCount = 0;
+                    _drainSecAnchor = secNow;
+                }
+            }
             // R282ak THE DEBT-DEEPENED BUDGET — his FFT bench, the
             // numbers: fft=1 for 198 s, pull mean 229k against the 250k
             // arrival, lag 0.3 -> 18.3 s, and the second the tap closed
@@ -5445,11 +5593,43 @@ namespace Enf.OcsFFT.App.Views
             // never luck.
             _drainCapSum += (long)(_drainTickBudget / StreamDrain.SlicePointsPerPull)
                 * StreamDrain.SlicePointsPerPull;
+            // R282at A6 (the slice-boundary adoptions): everything the UI
+            // published mid-run lands HERE, between slices — the record
+            // window (one coherent moment, every channel together), the
+            // fresh acquisition geometry (the fresh-object law, applied
+            // where the slices read it), and the fresh deep rings (the
+            // tail was already carried at publish time).
+            if (_recordWindowPendingValid && _measurements != null)
+            {
+                for (int rw = 0; rw < _measurements.Length; rw++)
+                {
+                    _measurements[rw].SetRecordWindow(_recordWindowPending);
+                }
+                _recordWindowPendingValid = false;
+            }
+            ScopeAcquisition.Averager[] adoptAvg = _acqSwapAvgPending;
+            ScopeAcquisition.Envelope[] adoptEnv = _acqSwapEnvPending;
+            if (adoptAvg != null && adoptEnv != null)
+            {
+                _acqSwapAvgPending = null;
+                _acqSwapEnvPending = null;
+                _avgers = adoptAvg;
+                _envelopes = adoptEnv;
+            }
+            ScopeAcquisition.DeepRing[] adoptDeep = _deepSwapPending;
+            if (adoptDeep != null)
+            {
+                _deepSwapPending = null;
+                for (int ds = 0; ds < adoptDeep.Length && ds < _deepBuffer.Length; ds++)
+                {
+                    if (adoptDeep[ds] != null) _deepBuffer[ds] = adoptDeep[ds];
+                }
+            }
             // R255-a (the math continuity law) / R255-b (BUG-016): the math
             // channel is fed by the SAME slice law everyone else rides (the
             // R251c legacy whole-chunk pulls are gone: math never abandons
-            // the zero-alloc law, and the render-density/envelope law stays
-            // armed with math live). R255-b: the feeds land in PER-CHANNEL
+            // the zero-alloc law, and the math feed rides the mirror
+            // gate law with the channels — one shape, F-02 closed). R255-b: the feeds land in PER-CHANNEL
             // PENDING QUEUES that persist across ticks (MathTickAdd; a
             // lagging operand's samples wait and pair next tick — nothing is
             // dropped for arriving one round late); MathTickReset below only
@@ -6011,36 +6191,20 @@ namespace Enf.OcsFFT.App.Views
                         // display stride, ANCHORED on the absolute sample
                         // index (a gapped stream must never ride its own
                         // counter — the BUG-016 lesson).
-                        int mathStride = DisplayStride(mathRate);
-                        bool mathAppended = false;
-                        if (mathStride > 1)
-                        {
-                            if (_mathEnv == null || _mathEnv.Stride != mathStride)
-                            {
-                                _mathEnv = new StreamEnvelope(mathStride, 0);
-                            }
-                            int mathNeed = 2 * ((mathView.Length + mathStride - 1) / mathStride);
-                            if (_mathEnvX == null || _mathEnvX.Length < mathNeed)
-                            {
-                                int cap = _mathEnvX == null ? 4096 : _mathEnvX.Length;
-                                while (cap < mathNeed) cap *= 2;
-                                _mathEnvX = new double[cap];
-                                _mathEnvY = new double[cap];
-                            }
-                            long mathEnvBase = _mathEnv.StreamIndex;
-                            int mathPairs = _mathEnv.Append(mathView, mathView.Length, _mathEnvX, _mathEnvY);
-                            if (mathPairs > 0)
-                            {
-                                ScopeChart.AppendStreamEnvelopeAnchored(5, _mathEnvX, _mathEnvY,
-                                    mathPairs, mathEnvBase, mathRate, mathAnchor,
-                                    MathXPosSeconds(), mathView);
-                                mathAppended = true;
-                            }
-                        }
-                        if (!mathAppended)
-                        {
-                            ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor, MathXPosSeconds());
-                        }
+                        // R282at A3 (THE MIRROR LAW — agent 2's largest
+                        // finding, F-02, closed): the math line feeds the
+                        // MIRROR ONLY, exactly like the channels since
+                        // R282y. The anchor IS the wire index (BUG-016's
+                        // law carried by FeedStreamMirror's wireStartIndex
+                        // — a gapped stream never rides its own counter);
+                        // the render tick rewrites line 5's window beside
+                        // the channels (RenderStreamWindow folds the
+                        // min/max pairs itself, per epoch, holes honest).
+                        // The R272 envelope decimator and its buffers are
+                        // retired with the append paths — the last
+                        // chart-series write just left the drain path.
+                        ScopeChart.FeedStreamMirror(5, mathView, mathRate,
+                            MathXPosSeconds(), mathAnchor);
                     }
                     _mathFailStreak = 0;
                 }
@@ -6048,11 +6212,20 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (++_mathFailStreak >= 240)
                     {
+                        // R282at A6: the math-off signal is the tick's own
+                        // null (the queue law — no hot lock); ClearLine is
+                        // a chart call and ConfigHint is UI, so the drain
+                        // half only disarms — the UI half crosses via the
+                        // marshal
+                        string msg = mathEx.Message;
                         _mathFormula = null;
                         _mathFailStreak = 0;
                         MathTickStop();   // R255-a: the per-slice accumulation stops with the formula
-                        ScopeChart.ClearLine(5);
-                        ConfigHint.Text = "MATH: " + mathEx.Message;
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            ScopeChart.ClearLine(5);
+                            ConfigHint.Text = "MATH: " + msg;
+                        }));
                     }
                 }
             }
@@ -6147,6 +6320,39 @@ namespace Enf.OcsFFT.App.Views
                 / System.Diagnostics.Stopwatch.Frequency;
             _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
             if (ms > _secTickMax) _secTickMax = ms;   // R251g: the census's tmax
+            // R282at A5: publish the block — the last COMPLETED second's
+            // accounting plus the live pulled totals (cloned). One
+            // reference swap; the readers grab one pointer.
+            PublishDrainStats();
+        }
+
+        /// <summary>R282at A5: the structural snapshot's publish — the
+        /// spare block fills (the totals clone + the completed-second
+        /// registers) and swaps into the published slot. Zero allocation
+        /// steady-state; the old published block becomes the next
+        /// spare.</summary>
+        private void PublishDrainStats()
+        {
+            if (_chanPulledTotal == null || _chanPulledTotal.Length == 0) return;
+            DrainStats pub = _drainStatsSpare;
+            if (pub.PulledTotal == null || pub.PulledTotal.Length != _chanPulledTotal.Length)
+            {
+                pub.PulledTotal = new long[_chanPulledTotal.Length];
+            }
+            Array.Copy(_chanPulledTotal, pub.PulledTotal, _chanPulledTotal.Length);
+            pub.DmsSum = _secDoneDmsSum;
+            pub.DmsCount = _secDoneDmsCount;
+            pub.DmsMax = _secDoneDmsMax;
+            pub.ElapsedMax = _secDoneElapsedMax;
+            pub.TickMax = _secDoneTickMax;
+            pub.ReadMax = _secDoneReadMax;
+            pub.StatMax = _secDoneStatMax;
+            pub.CapSum = _secDoneCapSum;
+            pub.YieldCount = _secDoneYieldCount;
+            pub.BoxSpentCount = _secDoneBoxSpent;
+            pub.Seconds = _secDoneSeconds;
+            _drainStatsSpare = _drainStatsPublished;
+            _drainStatsPublished = pub;   // the volatile release — every field above is stable
         }
 
         /// <summary>R251s (the lockstep ledger): the least-drained LOCKSTEP
@@ -6377,22 +6583,24 @@ namespace Enf.OcsFFT.App.Views
         /// number — WHO leads and by how much (lock= names the spread;
         /// his six-second events needed the channel too). Empty when the
         /// lockstep family is even.</summary>
-        private string LockstepLeader()
+        private string LockstepLeader(long[] totals)   // R282at A5: the census passes the block's totals (the drain's own callers read the live array)
         {
             int leadCh = -1;
             long lead = long.MinValue;
+            long min = long.MaxValue;
             for (int r = 0; r < _drainRoundChannels.Count; r++)
             {
                 int ch = _drainRoundChannels[r];
                 if (!_drainRoundLockstep[ch]) continue;
-                if (_chanPulledTotal[ch] > lead)
+                if (totals[ch] > lead)
                 {
-                    lead = _chanPulledTotal[ch];
+                    lead = totals[ch];
                     leadCh = ch;
                 }
+                if (totals[ch] < min) min = totals[ch];
             }
             if (leadCh < 0) return "";
-            long spread = lead - LockstepMinPulled();
+            long spread = lead - min;
             if (spread <= 0) return "";
             return leadCh.ToString(CultureInfo.InvariantCulture)
                 + "+" + FormatRate(spread);
@@ -6517,15 +6725,15 @@ namespace Enf.OcsFFT.App.Views
         /// to ~1.4 s of trace separation in a 16 s round. Non-lockstep
         /// sources are exempt (a synthetic channel owns its own
         /// timeline).</summary>
-        private long LockstepSpread()
+        private long LockstepSpread(long[] totals)   // R282at A5: the census passes the block's totals
         {
             long min = long.MaxValue, max = long.MinValue;
             for (int r = 0; r < _drainRoundChannels.Count; r++)
             {
                 int ch = _drainRoundChannels[r];
                 if (!_drainRoundLockstep[ch]) continue;
-                if (_chanPulledTotal[ch] < min) min = _chanPulledTotal[ch];
-                if (_chanPulledTotal[ch] > max) max = _chanPulledTotal[ch];
+                if (totals[ch] < min) min = totals[ch];
+                if (totals[ch] > max) max = totals[ch];
             }
             return min == long.MaxValue ? 0 : max - min;
         }
@@ -6541,34 +6749,6 @@ namespace Enf.OcsFFT.App.Views
         private double TickIntervalMs
         {
             get { return Math.Max(16.0, _profile.FrameIntervalMs); }
-        }
-
-        /// <summary>R251e: the display stride for the render-density law —
-        /// ceil(window samples / budget), budget = max(2048, 2 x plot
-        /// pixels). Stride 1 = the exact path (the window is inside the
-        /// budget). Cached per (rate, window, pixels); the timebase knob
-        /// and the rate ladder are the live inputs.</summary>
-        private int DisplayStride(double drawRate)
-        {
-            double window = _rollingWindowSeconds;
-            int pixels = (int)ScopeChart.PlotWidth;
-            if (pixels < 100) pixels = 100;
-            if (drawRate != _displayStrideRate || window != _displayStrideWindow
-                || pixels != _displayStridePixels)
-            {
-                double windowSamples = drawRate * window;
-                double budget = Math.Max(2048.0, 2.0 * pixels);
-                // a bucket emits TWO points (min, max), so the budget counts
-                // VALUES: stride = 2*windowSamples/budget keeps the visible
-                // series at ~budget points (~2 per pixel)
-                int stride = (int)Math.Ceiling(2.0 * windowSamples / budget);
-                if (stride < 1) stride = 1;
-                _displayStride = stride;
-                _displayStrideRate = drawRate;
-                _displayStrideWindow = window;
-                _displayStridePixels = pixels;
-            }
-            return _displayStride;
         }
 
         /// <summary>R251f (the render-depth law): the RENDER series' FIFO
@@ -6668,8 +6848,22 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception recEx)
                 {
-                    FinalizeRecording();      // ceiling/disk full: keep what we have
-                    ConfigHint.Text = "Recording stopped: " + recEx.Message;
+                    // R282at A6 (the marshal list; the 17-row matrix's
+                    // record row: "the ceiling failure marshals both"):
+                    // the drain owns the run's recorder — it disarms NOW
+                    // (no further Append, no second failure, no second
+                    // marshal), and the UI half (the finalize + the texts
+                    // + the button) crosses via the file's own marshal
+                    // shape. The captured recorder is the guard: a newer
+                    // recording that started meanwhile is not touched.
+                    DeepRecorder failed = _recorder;
+                    _recorder = null;
+                    string why = recEx.Message;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        FinalizeRecordingCore(failed);
+                        ConfigHint.Text = "Recording stopped: " + why;
+                    }));
                 }
             }
 
@@ -6691,7 +6885,7 @@ namespace Enf.OcsFFT.App.Views
             // (named showCh, NOT draw — the sinc branch below has declared
             // 'double[] draw' since R236; a same-named flag here is CS0136.)
             bool showCh = _chanVisible == null || _chanVisible[ch];
-            double[] view = showCh ? Transform(ch, chunk) : null;
+            double[] view = showCh ? TransformDrain(ch, chunk) : null;   // R282at A6: the drain's own scratch (the F-20 fork)
             if (showCh && DisplayMode == 0)
             {
                 // R282y (THE TRIGGERED-LEARNED LAW — his order: «از حالت
@@ -6835,6 +7029,18 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_running || DisplayMode != 0 || _viewLocked) return;
             if (_sources == null) return;
+            // R282at A5 (the heal as a queued request): the render tick
+            // performs what the census asked — the ~2 MB/event rebuild
+            // rides the render's own frame, never the census's second
+            if (_healRequests != null)
+            {
+                for (int ch = 0; ch < _healRequests.Length; ch++)
+                {
+                    if (!_healRequests[ch]) continue;
+                    _healRequests[ch] = false;
+                    ScopeChart.RebuildStreamFromMirror(ch);
+                }
+            }
             // the SUB-TICK LAG: one nominal tick just after the pull, 0 at
             // the next pull — the wall clock fills the space between the
             // data ticks (the anchor is the tick's own, recorded at each
@@ -6883,6 +7089,18 @@ namespace Enf.OcsFFT.App.Views
                     if (_chanVisible != null && ch < _chanVisible.Length
                         && !_chanVisible[ch]) continue;
                     ScopeChart.RenderStreamWindow(ch, spanWidth,
+                        _liveViewOffsetSeconds, spanBudget,
+                        _sincFactor);
+                    _seriesRewriteCount++;
+                }
+                // R282at A3: the math line rides the SAME rewrite law —
+                // the mirror feed lands on the drain tick, the window on
+                // the render tick. RenderStreamWindow early-returns
+                // harmless while math's mirror carries no grid yet; the
+                // rewrite counts in upd= exactly like a channel's.
+                if (_mathFormula != null)
+                {
+                    ScopeChart.RenderStreamWindow(5, spanWidth,
                         _liveViewOffsetSeconds, spanBudget,
                         _sincFactor);
                     _seriesRewriteCount++;
@@ -7977,17 +8195,28 @@ namespace Enf.OcsFFT.App.Views
         private void FinalizeRecording()
         {
             if (_recorder == null) return;
-            long samples = _recorder.SamplesWritten;
-            string fileName = Path.GetFileName(_recorder.Path);
+            DeepRecorder rec = _recorder;
+            _recorder = null;   // R282at A6: disarm FIRST — the drain's failure path relies on the immediate null
+            FinalizeRecordingCore(rec);
+        }
+
+        /// <summary>R282at A6: the finalize's UI half — the UI paths (Stop,
+        /// the window close) call it through FinalizeRecording, the drain's
+        /// ceiling-failure marshal calls it directly with the disarmed
+        /// recorder. DeepRecorder's own lock guards the Close; the texts
+        /// and the button are UI-owned.</summary>
+        private void FinalizeRecordingCore(DeepRecorder rec)
+        {
+            long samples = rec.SamplesWritten;
+            string fileName = Path.GetFileName(rec.Path);
             try
             {
-                _recorder.Close();
+                rec.Close();
             }
             catch (Exception ex)
             {
                 ConfigHint.Text = "Recording finalize failed: " + ex.Message;
             }
-            _recorder = null;
             RecordButton.Content = "Record…";
             string note = "recorded " + samples.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples (" + (samples * 8 / 1048576.0).ToString("F1", CultureInfo.InvariantCulture)
@@ -8055,6 +8284,10 @@ namespace Enf.OcsFFT.App.Views
                 // the whole M->N curve for every state of the sweep.
                 if (_running)
                 {
+                    // R282at A5: ONE pointer, every drain-owned number —
+                    // the block is immutable after publish, so the whole
+                    // census line reads one coherent second
+                    DrainStats stats = _drainStatsPublished;
                     // R251g: the audit line — the dip's owner has a name.
                     // fmax = the worst frame gap (the see-saw's depth),
                     // tmax/rmax/smax/ovmax = the per-second worst cost of
@@ -8102,8 +8335,8 @@ namespace Enf.OcsFFT.App.Views
                         {
                             if (_sources[ch] == null) continue;
                             if (pulls.Length > "pull=".Length) pulls.Append('/');
-                            double rate = (_chanPulledTotal[ch] - _chanPulledBase[ch]) / seconds;
-                            _chanPulledBase[ch] = _chanPulledTotal[ch];
+                            double rate = (stats.PulledTotal[ch] - _chanPulledBase[ch]) / seconds;   // R282at A5: the block's totals (the reader keeps its own base)
+                            _chanPulledBase[ch] = stats.PulledTotal[ch];
                             if (rate >= 1e6) pulls.Append((rate / 1e6).ToString("F2",
                                 CultureInfo.InvariantCulture)).Append('M');
                             else if (rate >= 1e3) pulls.Append((rate / 1e3).ToString("F0",
@@ -8214,10 +8447,10 @@ namespace Enf.OcsFFT.App.Views
                                 _healPulledBase = new long[_sources.Length];
                                 for (int hh = 0; hh < _healPulledBase.Length; hh++)
                                 {
-                                    _healPulledBase[hh] = _chanPulledTotal[hh];
+                                    _healPulledBase[hh] = stats.PulledTotal[hh];
                                 }
                             }
-                            if (_chanPulledTotal[ch] <= _healPulledBase[ch]) continue;
+                            if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;   // R282at A5: the block's totals
                             double chLatest, chSpan;
                             bool drawnOk = ScopeChart.TryGetDrawnWindow(ch,
                                 out chLatest, out chSpan);
@@ -8234,13 +8467,21 @@ namespace Enf.OcsFFT.App.Views
                             }
                             if (sick)
                             {
-                                ScopeChart.RebuildStreamFromMirror(ch);
+                                // R282at A5 (the heal as a QUEUED REQUEST):
+                                // the census only asks — the render tick
+                                // performs the ~2 MB/event rebuild, never
+                                // the census's own second
+                                if (_healRequests == null || _healRequests.Length != _sources.Length)
+                                {
+                                    _healRequests = new bool[_sources.Length];
+                                }
+                                _healRequests[ch] = true;
                                 renderHeals++;
                             }
                         }
                         for (int hh = 0; hh < _healPulledBase.Length; hh++)
                         {
-                            _healPulledBase[hh] = _chanPulledTotal[hh];
+                            _healPulledBase[hh] = stats.PulledTotal[hh];
                         }
                     }
                     // R282s (his «یه هشداری داده بشه ... که الان ورودی
@@ -8317,13 +8558,13 @@ namespace Enf.OcsFFT.App.Views
                         + " rwr=" + _seriesRewriteCount.ToString(CultureInfo.InvariantCulture)
                         + " dmax=" + ScopeChart.TakeDrawMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
-                        + "ms tmax=" + _secTickMax.ToString("F1", CultureInfo.InvariantCulture)
-                        + "ms dms=" + (_drainMsCount > 0
-                              ? (_drainMsSum / _drainMsCount).ToString("F1", CultureInfo.InvariantCulture)
+                        + "ms tmax=" + stats.TickMax.ToString("F1", CultureInfo.InvariantCulture)   // R282at A5: the block
+                        + "ms dms=" + (stats.DmsCount > 0
+                              ? (stats.DmsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
                               : "0.0")
-                          + "/" + _drainMsMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
-                        + " rmax=" + _secReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
-                        + " smax=" + _secStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                          + "/" + stats.DmsMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
+                        + " rmax=" + stats.ReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
+                        + " smax=" + stats.StatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " " + pulls.ToString()
                         // R282ak: the granted ceiling — the budget this
@@ -8331,16 +8572,16 @@ namespace Enf.OcsFFT.App.Views
                         // the drain pays it. His FFT bench: pull=229k WITH
                         // cap=229k against the 250k arrival — the deficit
                         // named as arithmetic on the line.
-                        + " cap=" + ((int)((_drainCapSum / seconds) / 1000)).ToString(
-                            CultureInfo.InvariantCulture) + "kS/s"
+                        + " cap=" + ((int)((stats.CapSum / (stats.Seconds > 0 ? stats.Seconds : seconds)) / 1000)).ToString(
+                            CultureInfo.InvariantCulture) + "kS/s"   // R282at A5: the block — the completed second's own length
                         + " " + meas.ToString()
                         // R251s: the ledger's own number — the run-cumulative
                         // lockstep spread (see LockstepSpread). The drift
                         // ENF photographed IS this number growing; the law
                         // keeps it at 0 or one slice forever.
-                        + " lock=" + FormatRate(LockstepSpread()) + "S"
-                        + (LockstepSpread() > 0
-                            ? " lead=" + LockstepLeader()
+                        + " lock=" + FormatRate(LockstepSpread(stats.PulledTotal)) + "S"   // R282at A5: the block's totals
+                        + (LockstepSpread(stats.PulledTotal) > 0
+                            ? " lead=" + LockstepLeader(stats.PulledTotal)
                             : "")
                         // R272b (his thrice-reported math gap, hand-measured
                         // at 100-200 ms @10 kS/s): the lag and the pairing
@@ -8376,7 +8617,7 @@ namespace Enf.OcsFFT.App.Views
                               + " xw=" + (1000.0 * drawnAxisWidthSeconds).ToString("F0", CultureInfo.InvariantCulture) + "ms"
                             : "")
                         + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
-                        + " etk=" + _tickElapsedMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                        + " etk=" + stats.ElapsedMax.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block (the clamp's own evidence, as ever)
                         // R282at (the corrected acceptance metric — the
                         // agents' verdict, verified on the 579-line bench:
                         // etk= reads 48 in 379/379 census lines — it is
@@ -8387,9 +8628,9 @@ namespace Enf.OcsFFT.App.Views
                         // the drain ate this second (>1.0 = it overran
                         // the second itself; the measured 2ch/1M band:
                         // 0.49-0.74, max 2.78).
-                        + " duty=" + (_drainMsCount > 0
-                              ? (_drainMsMax * _drainMsCount / 1000.0).ToString("F2", CultureInfo.InvariantCulture)
-                              : "0.00")
+                        + " duty=" + (stats.DmsCount > 0
+                              ? (stats.DmsMax * stats.DmsCount / 1000.0).ToString("F2", CultureInfo.InvariantCulture)
+                              : "0.00")   // R282at A5: the block — one coherent second
                         + " buf=" + FormatRate(LiveBacklog())
                         // R282q (his «چرا اینقدر طول برد تا اسکوپ واکنش نشون
                         // بده»): the backlog AS SECONDS of signal — the one
@@ -8414,9 +8655,9 @@ namespace Enf.OcsFFT.App.Views
                         // the sinc factor; fft= the live tap (the FFT load
                         // correlation he reported). Every number the next
                         // hunt needs, on the line, every second.
-                        + " tk=" + _drainMsCount.ToString(CultureInfo.InvariantCulture)
-                        + " yld=" + _drainYieldCount.ToString(CultureInfo.InvariantCulture)
-                        + " boxs=" + _boxSpentCount.ToString(CultureInfo.InvariantCulture)
+                        + " tk=" + stats.DmsCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
+                        + " yld=" + stats.YieldCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
+                        + " boxs=" + stats.BoxSpentCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
                         + BuildCensusXe()
                         + BuildCensusEpochs()
                         + " sinc=" + _sincFactor.ToString(CultureInfo.InvariantCulture)
@@ -8459,16 +8700,11 @@ namespace Enf.OcsFFT.App.Views
                     Log.Info(census);
                     _censusLines.Enqueue(census);   // R251i: the one-click record
                     if (_censusLines.Count > 64) _censusLines.Dequeue();
-                    _secTickMax = 0;   // the next second's maxima start clean
-                    _secReadMax = 0;
-                    _secStatMax = 0;
-                    _drainMsSum = 0;   // R282af: the drain census + the elapsed max
-                    _drainMsCount = 0;
-                    _drainMsMax = 0;
-                    _tickElapsedMaxMs = 0;
-                    _drainCapSum = 0;   // R282ak: the granted-ceiling census resets with the second
-                    _drainYieldCount = 0;   // R282ag: the yield + box-death census
-                    _boxSpentCount = 0;
+                    // R282at A5: the drain-owned meters (tmax/rmax/smax/
+                    // dms/etk/cap/yld/boxs) are NO LONGER reset here — the
+                    // drain rotates its own second at its tick head and
+                    // this census READS the published block (reads, never
+                    // resets — law 5). Only the UI-owned bands reset below.
                     _axisLagMinMs = double.MaxValue;   // R282f: the quake band resets with the second
                     _axisLagMaxMs = double.MinValue;
                     _axisLagSamples = 0;
@@ -9416,8 +9652,7 @@ namespace Enf.OcsFFT.App.Views
             // carries over without a reset.
             if (_running && !_triggerMode && DisplayMode == 0)
             {
-                _mathEnv = null;   // R272: the decimator restarts with the clean line
-                ScopeChart.ClearLine(5);
+                ScopeChart.ClearLine(5);   // R282at A3: the envelope decimator is gone with the append paths — the clean line is the whole reset
             }
             DrawMath();   // static views redraw now; rolling picks it up next tick
             if (!_triggerMode && _running && DisplayMode == 0)
@@ -11154,9 +11389,6 @@ namespace Enf.OcsFFT.App.Views
             _mathPendLen = null;
             _mathPendStart = null;
             _mathFedTotal = null;
-            _mathEnv = null;   // R272: the math envelope decimator dies with the tick state
-            _mathEnvX = null;
-            _mathEnvY = null;
             _mathLastEndIndex = 0;   // R272b: the lag instrument resets with the queues
         }
 
