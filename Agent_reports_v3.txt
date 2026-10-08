@@ -1,0 +1,331 @@
+AGENT 2 — REPORT (read-only; no files touched)
+All quotes are from this checkout (HEAD 6f19d9b), and the run-2 rows are verified against the preserved bench docs/logs/bench-2026-10-06-r282at-B7-463lines.log (lines 398/406/411/412/414 and the knob lines 392+).
+
+0. The two keys the rows give us for free
+utk and rmax are independent brackets on two different clocks, and they pin the owner:
+
+utk = the whole tick body — OscilloscopeWindow.xaml.cs:5824 if (ms > _uiTickMaxMs) _uiTickMaxMs = ms;, printed at :9169.
+rmax = only the read block — :5776 long read0 = … … :5777-5778 UpdateCursorReadout(); UpdateAnalysisOverlays(); … :5781 if (readMs > _secReadMax) _secReadMax = readMs;, printed at :9123.
+row	bracket	5 s rung (t=102)	t=103	1 s (t=104)	1 s (t=105)	200 ms (t=106)
+utk	whole tick	257	257	258	270	50
+rmax	read only	256.6	256.6	258.0	270.3	49.5
+Δ ≤ 0.6 ms in every row: the tick's entire cost is the throttled read (PublishDrainInputs + SlideRollingCursors + the census = sub-ms). So the question reduces to: what is expensive inside UpdateCursorReadout/UpdateAnalysisOverlays at those rungs. (t=102/t=103 both printing 256.6 is the two rotation anchors — the UI's own second in OnStreamTick vs the census second — catching the same one read instance; not two.)
+
+1. The 270 ms — owner named by arithmetic
+1.1 The window's size: 1,000,000 samples at BOTH the 5 s and the 1 s rungs
+The meter window's clamp is not the chart mirror. MeterWindow, OscilloscopeWindow.xaml.cs:10535-10549:
+
+csharp
+
+if (_running && !_triggerMode && _deepBuffer != null)      // :10535
+{
+    … DeepRing ring = _deepBuffer[ch];                      // :10536-10537
+    double width = !double.IsNaN(_liveViewWidthSeconds) …   // :10540-10543
+    int take = (int)Math.Min(ring.Count,                    // :10545  <-- THE CLAMP
+        Math.Max(2.0, width * _activeSampleRate));          // :10546
+    var tail = new double[take];                            // :10547
+    ring.CopyTail(tail);                                    // :10548
+The binding term is ring.Count — the deep ring, whose cap is :557 private const int DeepBufferCap = 1000000; (allocated :1074, re-seated by the Memory combo XAML:280 SelectedIndex="1" → :2110-2111 → 1 M). At 1 MS/s the ring has been full since ~1 s into the run:
+
+5 s rung: asks 5.00 M, take = min(1 000 000, 5 000 000) = 1 000 000
+1 s rung: asks 1.00 M, take = min(1 000 000, 1 000 000) = 1 000 000
+200 ms rung: asks 200 000 → 200 000
+DISCARD the "mirror-clamped 131.1 k" premise. The 131.1 kS is SimpleLineChart.xaml.cs:2881 private const int MirrorCapacity = 131072; — the chart mirror, read by the census's mir= via StreamMirrorHeld (:1129) → RollingRetentionFillPercent (:7824-7846). The read never touches that ring. The log says so itself: the string mirror<=131.1 kS/ch is the RollingMirrorTarget() target for the small rungs (:1607-1610); the big-rung knob lines print different numbers —
+
+text
+
+16:45:24.543 Timebase knob -> 100 ms/div (window 1 s · mirror<=1.16 MS/ch · render fifo=2.10 Mpts)
+16:45:22.422 Timebase knob -> 500 ms/div (window 5 s · mirror<=4.19 MS/ch · render fifo=2.10 Mpts)
+and t=102's own row reads mir=10% (not 100%): 10% of 5 M = ~523 k = the 131 072 pre-grow samples (ApplyMirrorGrowAsks preserves held, SimpleLineChart:1057-1105) + 0.39 s × 1 MS/s after the 22.422 grow — i.e. the mirror was growing correctly, and it still fed nothing the read touched.
+
+1.2 Per-pass arithmetic at n = 1 000 000 (defaults: trend/RefA/zoom off — :593-598)
+pass	file:line	work at n=1e6	cost
+BumpMeterWindow	:10477	O(1)	~0
+UpdateStatsPanel probe + 2 rows → MeterWindowCached	:10738, :10765, :10785, memo :10490	2 × (8 MB alloc + CopyTail memcpy)	2-5 ms
+GateWindow	:10793	O(1)	~0
+MeasurementMath.Statistics ×2	:10796 → MeasurementMath.cs:109-147	2 linear passes (:119-137) + new double[Count] + Array.Copy (:140-141) + Array.Sort(segment) (:142) → ~20e6 compares/sort	≈110-140 ms each → 220-280 ms
+UpdateDmmPanel→DmmGateReading → MeterWindow	:10563, :10575 (bypasses the B3 memo)	a 3rd 8 MB ring copy	1-3 ms
+DmmAnalysis.Analyze	:10592 → DmmAnalysis.cs:60-101	3 linear passes (min/max/sum/sumsq; variance; edges) ≈ 3 flops/pt	4-6 ms (~5 ns/pt) — not the owner
+UpdateAnalysisOverlays	:2435-2466	strip Welford O(1)/ch; _trendRing (512) ToArray + Histogram1D.Build (O(n), ScopeAnalysis.cs:193); DrawTrend/DrawRefA/DrawZoom only if toggled	1-3 ms
+WPF text/panel sets	:10800-10803	14 TextBlock.Text	1-5 ms
+The owner is the median sort inside MeasurementMath.Statistics:142 — Array.Sort on a freshly copied n-double segment — called once per channel. It is ~90% of the 270 ms — and the median it computes is never displayed (the panel's cells are n/mean/min/max/sigma/RMS, :10800-10804; the only other caller is SelfTest).
+
+1.3 The n log n law checks the model — twice, on independent benches
+Run 2, 200 ms rung (n=200 000): rmax=49.5 ms. Prediction from 270 ms: 270 × 0.2 × (log₂2e5/log₂1e6) = 47.7 ms ✓ (4%).
+B3 bench (100 kHz): 1 s window (n=100 000) → rmax=15.9-22 ms; 2 s window (n=200 000) → rmax=37.9-39.4 ms — exactly 2× for 2× n ✓.
+1.4 The readout throttle's due
+:5789-5792 int due = (int)Math.Ceiling(3.0 * readMs); if (due < 66)…; if (due > 2000)… →
+
+t=102 read 256.6 → due 770 ms; t=104 258.0 → 774; t=105 270.3 → 811; t=106 49.5 → 149.
+Second row confirms it: a due of 774 ms < the 1000 ms second means the next read lands inside the next census second — which is why t=105 carries a read again (utk=270 ≈ rmax=270.3) and why exactly one read per second, not one per 16 ms tick (TickIntervalMs = max(16, FrameIntervalMs), :7151; nominal 62.5 ticks/s). Without the 3× law, 62.5 × 260 ms = 16 s of work per second. The read's duty is 270.3/811 = 33 % of the UI thread.
+1.5 Why the 1 s row reads worse than the 5 s row
+Because the 5× knob change never shrinks the window that is measured: both rungs exceed the deep ring's 1 M cap, so both analyze n = 1 000 000 (§1.1). 256.6 vs 258.0 vs 270.3 is the same O(n log n) cost ±5 % (GC/scheduling: each refresh allocates ~40 MB LOH — 3 window copies + 2 sort segments — matching the rows' gen2=1/s). The only rung whose cost actually drops is the one whose ask is below the cap (200 ms → n=200 k → 49.5 ms).
+
+1.6 The fps=7-9 budget (t=105)
+read 270 ms (33 %) + ~7 rewrites/s × 2 ch of the ~1.1 s span (rwr=14; each folds ~1 M samples + 16 384-point append) + the rewrite-inclusive pin passes (pmax=86.0; the storm-era pmax≤1.5 rows prove the pin is cheap when no rewrite is due) + draws (dmax 13.4 × 11). ≈ 600-700 ms of the 1000 → fps 9, tf 8 (vs 23 at t=102 where the read was one 257 ms block and the rest of the second was free), gN=7, fmax=388.
+
+2. The ser "transients" — DISCARD (the unit, not the buffer)
+ser is the deepest render series' point count: SimpleLineChart.MaxStreamPoints() (:998), printed ser= + FormatRate(...) (:9256). And FormatRate (:9436-9441):
+
+csharp
+
+if (value >= 1e6) return … + " M";
+if (value >= 1e3) return … + " k";
+return value.ToString("F0", …) + " ";     // < 1000 prints a bare integer
+ser=456 /ch is 456 points, not 456 k. (The census legend "ser= points held per channel (k)" is what misled the brief; the log has ser=11.3 k/ch when it means thousands and ser=454 /ch when it doesn't.)
+
+The owner is the ordinary fold, SimpleLineChart.RenderStreamWindow — :603 pts = 2 * buckets; … :777-778 series.Clear(); series.Append(x, y); — with pts = 2·ceil((spanSamples+1)/stride), stride = ceil((spanSamples+1)/min(8192, …)) (:598-608, cap at OscilloscopeWindow:7543), and span = W + slide + 1/fs, slide = min(W/8, max(pull, 0.048, W/10)) (:7750-7757). At the small rungs spanSamples < 8192 ⇒ stride = 1 ⇒ the series is simply 2 × the span's samples:
+
+rung	span = W + W/8 + 1/fs	spanSamples+1	stride / buckets	pts	observed
+0.05 ms @1M	50 + 6.25 + 1 µs	59	1 / 59	118	118 ✓
+0.2 ms @1M	200 + 25 + 1 µs	227 (228)	1 / 227 (228)	454 (456)	454 ×38, 456 ×16 ✓
+2 ms @100k	2000 + 250 + 10 µs	227	1 / 227	454	454 ✓ (run-1 t=1)
+0.5 ms @1M	562.6 µs	564	1 / 564	1 128	1.1 k ✓
+1 ms @1M	1.126 ms	1 127	1 / 1 127	2 254	2.3 k ✓
+5 ms @1M	5.626 ms	5 627	1 / 5 627	11 254	11.3 k ✓
+200 ms @1M	225 ms	225 001	28 / 8 036	16 072	16.1 k ✓
+1 s @1M	1.1 s	1 100 001	135 / 8 149	16 298	16.3 k ✓
+5 s @1M	5.5 s	5 500 001	672 / 8 185	16 370	16.4 k ✓
+Every dwell row on every rung is reproduced exactly. The 0.2 ms rows are a 44-second dwell (knob line 16:43:52.168 → 16:44:46.955), not churn seconds — and 454→456 is the epoch's one-sample offset, not a transient.
+
+The append-path sieve (why no path can write ~456 k at those rungs):
+
+path	where	bound
+the fold	SimpleLineChart:603, 777-778	2·buckets ≤ 2·8193 = 16 386 — the observed class
+sinc (_sincFactor)	:588-589, 616-670; SincReconstruct.Resample → denseCount = (count-1)·factor+1 (ScopeAnalysis.cs:55-79)	same 2·buckets (foldDx = dx/s only shrinks the stride); sinc=0 in every run-2 row anyway
+HighRes half-rate	feed-side wireStart /= 2 (OscilloscopeWindow:7332-7340)	changes dx, not the append size
+FIFO retarget	EnsureStreamSeries:923, RetargetRenderFifo:1115	fresh series re-filled by the same rewrite ≤16 386
+heal RebuildStreamFromMirror	:424-475	the whole held mirror trimmed by the render FIFO's own capacity (_renderFifoSeed) — 8.2 kpts at those rungs (knob line 392), 2.10 Mpts at the 5 s rung; census rows with heal=1 read exactly the seed (ser=11.3 k at the 5 ms window = 2×5 626) — never 456 k
+rung-change first build	:7560-7605	one rewrite ≤16 386
+3. Does either feed AGENT 1's storm?
+Not the same mechanism. The storm's own rows (t=27/t=33) read upd=544 rwr=544 with utk=1 pmax≤1.5 tf=1 — the read bracket measured nothing because the tick starved; the read lives inside OnStreamTick (:5774-5792) and cannot re-enter (_readoutDueMs ≥ 66). The storm's feed edge is the render/pull loop.
+
+But they are one family, and the big-rung rows show the family's second member. At the 5 s/1 s rungs rwr=58/24 ≈ one rewrite per frame — the span identity (:7545-7550) includes slideMax == _pullSpanSlideSeconds, and slideMax rides the measured pull interval, so it flaps and spanFresh never holds; each pass then walks ~0.5-1.1 M mirror samples (pmax=86-106 ms is that fold). Add the read's 270 ms (33 % duty), and the user's felt freeze in earlier benches is reproduced as a duty saturation (fps 7-9, fmax=388, gN=7) rather than a spin — and its LOH churn (40 MB/refresh) buys the gen2 pauses that widen the same starvation window the storm needs. One fix direction helps both, but the minimal laws differ: the read needs its n dammed (drop the median sort from the hot path / memoize the DMM's MeterWindow call at :10575 / cap the stats gate to a decimated pass), and the span needs a stable slide constant instead of a measured-interval field.
+
+
+
+
+
+
+
+*****************************************************************************************************************************************
+
+upd=544 does not mean 544 appends in a one-second bucket. The census waits at least 1,000 ms; its interval can be longer, and the counters are read-and-reset totals.
+
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:8820–8825
+
+csharp
+
+if (elapsed >= 1000)
+{
+    double seconds = elapsed / 1000.0;
+    _gc0Rate = (GC.CollectionCount(0) - _gc0Base) / seconds;
+    _gc1Rate = (GC.CollectionCount(1) - _gc1Base) / seconds;
+    _gc2Rate = (GC.CollectionCount(2) - _gc2Base) / seconds;
+OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:2555–2560
+
+csharp
+
+/// <summary>R253-c: AppendStream calls since the last read
+/// (read-and-reset by the census heartbeat).</summary>
+public int TakeAppendCount()
+{
+    return Interlocked.Exchange(ref _appendCount, 0);   // R282at A2: the census Takes cross-thread
+}
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:9104–9105, 9114–9115, 9278–9279
+
+csharp
+
++ " upd=" + ScopeChart.TakeAppendCount().ToString(CultureInfo.InvariantCulture)
++ " rnd=" + ScopeChart.TakeRenderCount().ToString(CultureInfo.InvariantCulture)
+csharp
+
++ " pin=" + _viewPinCount.ToString(CultureInfo.InvariantCulture)
++ " rwr=" + _seriesRewriteCount.ToString(CultureInfo.InvariantCulture)
+csharp
+
+_viewPinCount = 0;   // R282ai: the render-budget census resets with the second
+_seriesRewriteCount = 0;
+The log rows are 5.749 s apart: docs/logs/bench-2026-10-06-r282at-B7-463lines.log:49 has "16:40:11.508 ... t=28s ... upd=98 rnd=49 pin=48 rwr=98"; line 51 has "16:40:17.257 ... t=33s ... upd=544 rnd=273 pin=273 rwr=544". Thus, assuming the stated two channels and no math line, 544 / 2 = 272 total two-channel rewrite passes across that interval, or 272 / 5.749 = 47.3 passes/s on average. Likewise, 273 / 5.749 = 47.5 chart renders/s and pins/s on average. The earlier pair at lines 45 and 47 is also a delayed interval: 10.401−7.605 = 2.796 s; 254 / 2 = 127 passes, or 127 / 2.796 = 45.4/s.
+
+These are interval averages, not peak-rate measurements; the counters have no per-pass timestamps, so they neither establish nor exclude a one-second burst. Also, this repo’s fps is a completed-window average, not an EMA: OcsFFT_Solution/src/OcsFFT.Charting/FpsMeter.cs:170–175 quotes if (elapsed < Stopwatch.Frequency) return; and _fps = _framesInWindow / seconds;. It can be stale if no later Frame() closes a window.
+
+The source-level path is the composition hook; a genuine 272-pass/second burst could not be explained by rewriteDue alone.
+
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:1115, 7855–7856
+
+csharp
+
+CompositionTarget.Rendering += OnCompositionFrame;
+csharp
+
+long pin0 = System.Diagnostics.Stopwatch.GetTimestamp();
+if (_running) RenderRollingLiveView(false);
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:5746–5749
+
+csharp
+
+// R282at-B6: the tick's REWRITE call is RETIRED — the B5
+// generation law owns the rewrite (the composition hook
+// consumes the newest unseen pull once per pass, coalesced).
+// The retired call was the timer-owned rewrite's last shadow:
+The hook passes false, and the rewrite law is:
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7566–7571
+
+csharp
+
+double rewriteQuantum = Math.Max(lookahead, redrawWidth / 10.0);
+bool rewriteDue = newPull && (_lastSpanRewriteTimestamp == 0
+    || (rewriteNow - _lastSpanRewriteTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency
+        >= rewriteQuantum);
+bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;   // this frame rewrites the series
+The code sets TickIntervalMs to at least 16 ms (:7149–7152), schedules the worker on that interval (:6667–6691), and increments one pull generation per worker publish (:6640). Therefore the newPull/rewriteDue arm is bounded by 1 / 0.016 s = 62.5 generations/s at the fastest configured interval; lookahead is also floored at that interval (:6612–6616). If 272 passes really occurred in one second, rewriteDue alone cannot explain them: !spanFresh would have to keep firing, or the composition callback would have to re-enter/re-fire independently of new pulls. The log does not record those branch decisions.
+
+The identity field with an explicit post-write mutation is _liveViewOffsetSeconds; slideMax is not a plausible changing field at this 50 ms window.
+
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7543–7547
+
+csharp
+
+bool spanFresh = (_liveViewOffsetSeconds == _pullSpanOffsetSeconds
+    && redrawWidth == _pullSpanWidthSeconds
+    && _sincFactor == _pullSpanSincFactor
+    && _activeSampleRate == _pullSpanRate
+    && slideMax == _pullSpanSlideSeconds);   // R282at-B7: the measured interval rides the identity
+The rewrite stores that identity at :7596–7601, then the same method can mutate the offset at :7624–7628 or :7633–7637:
+
+csharp
+
+_pullSpanOffsetSeconds = _liveViewOffsetSeconds;
+csharp
+
+if (_liveViewOffsetSeconds > 0
+    && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
+{
+    _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
+csharp
+
+if (_liveViewOffsetSeconds > historyCap)
+{
+    _liveViewOffsetSeconds = historyCap;
+So an active offset normalization/cap can make the next pass see a stale offset identity. At 100 kS/s, 1/fs = 10 µs; the sub-sample branch can cause a following-pass mismatch if the offset is in (0, 10 µs). The code does not show that either offset branch ran repeatedly during this interval.
+
+By contrast, RollingSlideSeconds at :7748–7754 computes min(width/8, max(lookahead, 0.048, width/10)). At W=0.050 s, W/8=6.25 ms, W/10=5 ms, and the inner maximum is at least 48 ms. Therefore slideMax=min(6.25 ms, ≥48 ms)=6.25 ms, independent of changing lookahead. The fifth identity field cannot churn from pull-interval variation at this rung.
+
+There is a quotable scheduled re-render candidate, but the source does not prove synchronous append invalidation or no-frame re-entry.
+
+OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:776–778
+
+csharp
+
+var series = EnsureStreamSeries(line);
+series.Clear();
+series.Append(x, y);   // w == pts by construction (2 points per bucket, NaN pairs included)
+OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:1558–1562, 2299–2306
+
+csharp
+
+public void SetXRange(double min, double max)
+{
+    if (max <= min) throw new ArgumentOutOfRangeException("max");
+    PushXRange(min, max);
+}
+csharp
+
+_pushedXMin = min;
+_pushedXMax = max;
+_pushSerial++;
+axis.AutoRange = AutoRange.Never;
+axis.VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
+The code’s own pin comment at OscilloscopeWindow.xaml.cs:7652–7656 says:
+
+csharp
+
+// than a quarter sample does not touch it: every no-op pin
+// would schedule a render, and a render-scheduled pass
+// re-fires this hook — the self-sustaining storm that ate
+// his UI thread in the R282ah bench (rnd up to 831 inside
+// one starved counter window).
+That documents a scheduled pin → render → hook feedback hypothesis. It does not say the callback is synchronous or that series.Append itself invokes CompositionTarget.Rendering. The X-range handler also has an echo guard (SimpleLineChart.xaml.cs:2339–2343: if (IsEchoOfPush(a, b)) return;). Per the Phantom rule, I cannot promote an ImmediateScheduler or synchronous append-invalidation theory to a finding from these lines.
+
+The frame-cap log is real, but narrower in scope: Settings.cs:316 sets RenderMaxFps = 0; App.xaml.cs:204–210 logs “unlimited”; and SimpleLineChart.xaml.cs:142–145 assigns Chart.MaxFrameRate only when FrameCap > 0. The B7 startup row says "SciChart chart frame cap — unlimited." at docs/logs/bench-2026-10-06-r282at-B7-463lines.log:7. This removes the explicit SciChart surface cap; the code does not show that it removes a WPF composition-event dam, or that it is the only dam.
+
+The pin guard is conditional, not a hard rewrite/re-entry dam. It blocks a true no-op pin at the epsilon test, but spanRefresh is an immediate escape from the cadence/floor/jump portion.
+
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7666–7692
+
+csharp
+
+double pinEps = _activeSampleRate > 0
+    ? 0.25 / _activeSampleRate : 0.0;
+csharp
+
+double pinFloorMotion = followWidth / 10.0;
+bool floorActive = pinFloorMotion >= 3.0 * Math.Max(0.048, lookahead);
+bool cadencePin = sincePinMs >= 15.625
+    && (!floorActive || Math.Abs(right - _lastPinnedRight) >= pinFloorMotion);
+bool pinNeeded = (!(Math.Abs(right - _lastPinnedRight) < pinEps)
+    || !(Math.Abs(followWidth - _lastPinnedWidth) < pinEps))
+    && (spanRefresh || cadencePin
+        || Math.Abs(right - _lastFrameRight) > followWidth * 0.25);
+For the stated fs=100,000, pinEps=0.25/100,000=2.5 µs. At W=50 ms, pinFloorMotion=W/10=5 ms, while the floor’s comparison is at least 3×48 ms=144 ms; thus floorActive is false. The 15.625 ms cadence corresponds to a ceiling of 1000/15.625=64 pins/s. The raw census average is 273/5.749=47.5 pins/s (about 21.1 ms between pins), not a measured 273/s peak. If every pass has spanRefresh, that escape bypasses cadence/floor/jump; the epsilon still blocks an exactly unchanged range. The code increments pin after SetXRange at :7694–7700.
+
+The pmax caveat is also supported by the wiring: :5812–5828 copies and resets _pinPathMaxMs only when OnStreamTick’s own uiSecMs >= 1000 rotation occurs. So a low pmax value is not guaranteed to cover the same elapsed interval as the raw append counters when ticks are delayed.
+
+The repository shows the hook and timer priorities, but not enough WPF internals to explain why the Normal work missed. The heartbeat is a Normal-priority 250 ms DispatcherTimer (App.xaml.cs:90–96); the stream timer is Normal (OscilloscopeWindow.xaml.cs:1091–1096); and the status timer is Normal with a 500 ms interval (:1102–1105). The composition hook is registered separately at :1115 and calls RenderRollingLiveView(false) inline at :7856.
+
+The scope constructor’s own priority comment (OscilloscopeWindow.xaml.cs:1083–1090) says “Normal preempts the queued Render items”; that describes the earlier Background-tick starvation case, not why this run’s Normal heartbeat was delayed. The repo does not contain the WPF MediaContext service implementation or a line proving that append/range application re-enters the rendering event synchronously. The safe conclusion is: the callback path is a plausible place to investigate, but the supplied counters do not establish a 272 Hz loop or identify which spanRefresh arm fired.
+
+Minimal hardening, not a proven root-cause fix: canonicalize/cap _liveViewOffsetSeconds before computing spanFresh and store the same final identity; add a single-flight/re-entry guard at the OnCompositionFrame call so nested callbacks coalesce; keep rewrites limited to a new pull generation or a genuinely changed canonical span key. A SciChart frame cap alone is not a demonstrated fix for Normal-priority heartbeat starvation.
+
+
+
+
+
+
+
+
+**********************************************************************************************************************************
+
+AGENT 3 — THE ACCEPTANCE AUDIT + THE WIRE — report delivered
+Read-only respected: no repository file touched. Full report: /home/user/AGENT3-r282at-B7-acceptance-audit.md (line refs are the B7 log's own — byte-identical to the root copy, md5 9b4a6fca…). Summary below.
+
+A. The acceptance table (dwell rows, verdict + row/line numbers)
+run	rung	rows	ser / vis	buckets	cadence rwr vs 2×min(fps,1/q)	adv, xq⁺ vs cap	fps	verdict
+R1	100k/2 ms	t=1 (L19)	454/200	227 (all shown)	76 vs 82	0/0 ≤ 0.25	41	TRANSIENT (1st s, 4 knobs)
+R1	100k/50 ms	t=2-195 (L24-212)	11.3k/5.0k	5626, 4.03/px	84-102 vs 88	6 ≤ 6.25; 6	39-49	PASS¹
+R1	100k/20 ms	t=196-211 (L214-231)	4.5k/2.0k	2251 (all shown)	67 vs 66	3 = F0(2.5); 3	28-36	PASS
+R1	100k/5 ms	t=212-235 (L234-256)	1.1k/500	564 (all shown)	73 vs 70	1 = F0(0.625); 1	30-37	PASS
+R2	1M/5 ms	t=1-9 (L261-272)	11.3k/5.0k	5626, 4.03/px	50 vs 47	1 = F0(0.625); 1	29-51	PASS
+R2	1M/0.5 ms	t=10, 66 (L276,346)	1.1k/500	564	62 (turn)	1 > F0(0.06)	37-56	TRANSIENT (flag F-1)
+R2	1M/0.2 ms	t=11-65 (L278-343)	454/200	227 (all shown)	52 vs 61	0/0	31-52	PASS
+R2	1M/0.05 ms	t=67 (L350)	118/50	58 (all shown)	54 (turn)	0/0	54	TRANSIENT
+R2	1M/1 ms	t=68-100 (L353-391)	2.3k/1.0k	1126 (all shown)	53 vs 58	0/0	20-81	PASS (t=83 = loss second)
+R2	1M/5 s	t=102 (L398)	16.4k/5.00M	8185, 6.00/px	58 (turn)	36 ≤ 500; 36	48	TRANSIENT (0.57 s dwell)
+R2	1M/20 ms	t=103 (L406)	15.0k/20k	7501, 5.38/px	38 (turn)	36>2.5; 22	28	TRANSIENT (turn)
+R2	1M/1 s	t=104-105 (L411-412)	16.3k/1.00M	8149, 5.97/px	24(T)/14 vs 16/18	29(T)/40 ≤ 100; 29(T)/40	7/9	FAIL — fps < 25
+R2	1M/200 ms	t=106 (L414)	16.1k/200k	8036, 5.76/px	24 (turn)	37>25; 37	12	TRANSIENT (turn)
+R2	1M/50 ms	t=107 (L417)	16.1k/50k	8036, 5.76/px	32 (turn)	20>6.25; 20	14	TRANSIENT (turn)
+R2	1M/10 ms	t=108-125 (L419-440)	11.3k/10k	5626, 4.03/px	49 vs 46	1 = F0(1.25); 1	18-25	PASS
+R2	1M/2 ms	t=115-116 (L429-430)	4.5k/2.0k	2252 (all shown)	40-46 vs 38-41	1 > F0(0.25)=0 on the clean t=116	19-22	PASS w/ flag F-2
+R3	100k/10 ms	t=1-9 (L445-453)	2.3k/1.0k	1127 (all shown)	102 vs 102	1 = F0(1.25); 1	48-54	PASS
+R3	100k/5 ms	t=10-16 (L455-460)	1.1k/500	564	88 vs 100	1 = F0(0.625); 1	48-53	PASS
+10 PASS / 7 TRANSIENT / 1 FAIL. ¹R1's t=27 and t=33 (L47/L51) are the storm rows (rwr 254/544 vs 2×fps 92/96) — AGENT 1's, not a dwell break.
+
+Item 1 (triangle): PASS everywhere — ser = 2×ceil(N/stride) fits every rung within ±2% (000/0/+1.7%). The window owns 88.9-90.9% of the 8192 buckets → ≥4 pairs/px at any surface ≤1820 px (design's "≤2048" is 11% optimistic; window is 1240 px, XAML:7). Below 5000 samples the window's own samples are shown 1:1 — no starvation at any rung.
+Item 2 (cadence): PASS on all dwell rows (all within −15…+8% of 2×min(fps, 1/max(etk,W/10))), breaks only in turn seconds (state refreshes, :7571) and the storm rows. Caveat for the next acceptance: the code's denominator is the measured lookahead (:7567), not the printed etk (the clamped drain elapsed, :5853-5866; the source itself says "never a denominator", :9189-9193).
+Item 3 (advance): PASS on all clean rows — every printed adv/xq⁺ equals F0(cap) or less; the B5 open number (+16/+23 over cap) is closed at the dwells. The 3 "violations" are turn seconds carrying the previous window's cap (t=103/106/107). Two flags: F-1 t=10 (turn) and F-2 t=116 (clean, adv=1 vs cap 0.25 — either the one-second meter rotation or a ≤0.75 ms breach; print adv at F1 next time). Floors sit at −srs (t=83's −123 pairs with t=84's srs=123).
+Item 4 (1 s rung): FAIL (7/9 vs ≥25), standing not transient. B6 reproduces it verbatim (B6 L346-350: fps 13/10/6/6/6, rmax=60/256/271/296/281, pmax=27/75/89/79/78) — the 256-296 ms readout (rmax≈utk) is one rung older than B7. Arithmetic of the cap: readout ~0.34 s/s (adaptive due already) + rewrite walk 86-98 ms × ~7 passes ≈ 0.6-0.7 s/s + draw ≈ ⇒ ~1.05 UI-s/s = fps 7-9. The 100 ms quantum doesn't bind (1/fps = 110-140 ms > 100 ms). t=102's fps=48 is a turn second (6 knobs), not a 5 s dwell. Next bench: dwell ≥10 s at 1M/100 ms/div and read fps ≥ 25 with utk ≤ 50 ms and rmax ≤ 50 ms; if it reads 7-9 again, renegotiate the 1 s acceptance as a standing big-rung cost.
+Item 5 (survival): 38 knobs in run 2, 46 total; min inter-turn gap 34 ms vs B6's fatal 4 ms pair (B6's log ends at L352 on that pair, its 4th run with no finals/exit — the last finals is L278). Walk cut by arithmetic: B6's 48 ms fossil vs B7 span — +9% at 5 s, +5% at 1 s, −9% at 200 ms, −45/−67/−81/−89/−95/−98/−99.5/−99.9% below. So: the walk cut is ours below 200 ms (and restores 1.0-3.4 → 4.0-5.8 pairs/px at the mid/small rungs); at the fatal corridor B7 walks more, not less — the survival's shape (six turns over 3.3 s, never <34 ms) plus the native death's dice are not ours to claim.
+B. The wire (run 2's finals, L442)
+Gaps' timestamps — no per-gap log line exists (EnfProtocol.cs:533 counts silently); the per-second wire=Ng is the only instrument: 7 gaps in the single second 16:45:03.2-04.2 (L370: pull 878k vs ~1.0M, rx 4920 vs ~5600 dg/s, fmax 99, dmax 44.5, tmax 89.8, xq −123) → 17 across the 1 s-rung entry 16:45:24.2-26.4 (L411 +8, L412 +9; fmax 359/388) → 4 scattered 16:45:26.5-32.9 (L414/419/424) → clean to the end. Not in the freeze/storm rows (those are R1 t=27/33, wire=0g). Each gap hides ≈12,045 samples/ch ≈ 65 datagrams ≈ 11.8 ms of wire.
+Unaccounted's home = produced − dropped − SamplesEmitted (:5465-5468) = 125,155,031 − 0 − 124,817,772 = 337,259 exactly. Board: produced = sent, dropped = 0, 0 overflow events → never dropped at the source; "emitted" counts at the decode boundary (EnfDevice.cs:1178-1183), and the pump's own moved 249,624,538 matches 2×emitted within 0.004% → never in our ring (whose drop=0 S/s every second). ⇒ the host's receive path (4 MB socket buffer EnfDevice.cs:95, one receive thread) during the stalled seconds; the link is the only alternative. Prompt correction: this is not the first non-zero loss — r282an/ao/ar/491/579/677, B4 and B5 all carry non-zero gap/unaccounted finals (B7 run 2 at 0.269% is the cleanest high-rate run yet).
+Next bench's wire acceptance: 100k stays 0/0 (proven, L258/L462); at 1 M require 0/0 on every second with fmax < 250 ms, loss admissible only in a stalled second (L370 template), run unaccounted ≤ 0.05%, and add a per-burst log line — plus the 1 s tick fix should make the whole 1 M ladder read 0/0.
+Flags for triage: the "all prior finals = 0/0" claim is false (B6's own do read 0/0); etk vs lookahead; F-1/F-2 adv prints; the 2048→1820 px bound; AGENT 1's storm rows are the only dwell-rung cadence break.
+
+
+
+
+
+
+
