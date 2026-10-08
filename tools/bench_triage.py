@@ -79,6 +79,10 @@ def row(l):
     r["ser_pts"] = ser_pts(l)
     m_cint = re.search(r"cint=([\d.]+)", l)
     r["cint"] = float(m_cint.group(1)) if m_cint else None   # B8+: the census's own true interval
+    m_fgap = re.search(r"fgap=([\d.]+)ms", l)
+    r["fgap"] = float(m_fgap.group(1)) if m_fgap else None   # B9+: the run's worst frame gap, latched
+    m_fftms = re.search(r"fftms=([\d.]+)ms", l)
+    r["fftms"] = float(m_fftms.group(1)) if m_fftms else None   # B9+: the FFT live tick's own worst cost
     xq = re.search(r"xq=(-?\d+)\.\.(-?\d+)ms", l)
     for k in ("fps", "fmax", "gN", "upd", "rnd", "pin", "rwr", "dmax",
               "tmax", "utk", "tf", "pmax", "srs", "adv", "ser", "vis",
@@ -148,9 +152,9 @@ def main(path, verify=False):
     for r in rows:
         rungs.setdefault(r["cfg"], []).append(r)
     print("\n== RUNGS (census rows; * = dwell n>=3) ==")
-    hdr = ("%-18s %4s %7s %5s %5s %6s %5s %5s %6s %5s %5s %5s %11s")
+    hdr = ("%-18s %4s %7s %5s %5s %6s %5s %5s %6s %5s %5s %5s %6s %6s %11s")
     print(hdr % ("rung", "n", "fps", "tf", "utk", "pmax", "rwr", "upd",
-                 "srs", "adv", "ser", "vis", "xq(med)"))
+                 "srs", "adv", "ser", "vis", "fgap", "fftms", "xq(med)"))
     for cfg, rs in rungs.items():
         dwell = len(rs) >= 3
         xq = rs[len(rs) // 2]["xq"]
@@ -161,6 +165,7 @@ def main(path, verify=False):
             fmt(vmin(rs, "tf")), fmt(vmax(rs, "utk")), fmt(vmax(rs, "pmax"), "%5.1f"),
             fmt(vmax(rs, "rwr")), fmt(vmax(rs, "upd")), fmt(vmax(rs, "srs")),
             fmt(vmax(rs, "adv")), fmt(vmax(rs, "ser_pts"), "%6.0f"), fmt(vmax(rs, "vis"), "%5.1f"),
+            fmt(vmax(rs, "fgap"), "%5.0f"), fmt(vmax(rs, "fftms"), "%5.0f"),
             ("%d..%d" % xq) if xq else "-"))
 
     # ---- the outlier seconds (the named classes)

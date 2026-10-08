@@ -37,8 +37,9 @@ share — the triangle; the slow-sweep cadence steps the rewrite to the
 window's own quantum while the watermark consumes every pull), M17 the
 B8 agents' arithmetic (the median's n·log n law on the bench's own
 rows, the counters' read-and-reset interval, the ser unit law — 454
-points, the lawful fold).
-17/17 = green."""
+points, the lawful fold), M18 the B9 stall-ownership evidence (the
+swallow, the mid-gap log, the blind spot, the FFT live tax).
+18/18 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -303,12 +304,13 @@ def check_m6():
                 "def check_r282at_b5_pull_owned", "check_r282at_b5_pull_owned),",
                 "def check_r282at_b6_priority_law", "check_r282at_b6_priority_law),",
                 "def check_r282at_b7_span_law", "check_r282at_b7_span_law),",
-                "def check_r282at_b8_agent_laws", "check_r282at_b8_agent_laws),"):
+                "def check_r282at_b8_agent_laws", "check_r282at_b8_agent_laws),",
+                "def check_r282at_b9_stall_ownership", "check_r282at_b9_stall_ownership),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 207:
-        return check("M6", False, "the registry must carry 207 checks (B8's #207 landed), got %d" % n)
-    check("M6", True, "the registry carries 207 checks")
+    if n != 208:
+        return check("M6", False, "the registry must carry 208 checks (B9's #208 landed), got %d" % n)
+    check("M6", True, "the registry carries 208 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1213,12 +1215,88 @@ def check_m17():
           "lawful fold; the 456k-breach claim was the legend's unit misread)",
           ok_c, "rows=%d bare=%d k=%d" % (len(rows_02), len(bare), len(kform)))
 
+
+# ---------------------------------------------------------------------
+def check_m18():
+    """M18 — the B9 stall-ownership evidence (the B8 bench, 229 lines):
+    the swallow (a real 2052 ms freeze that no fmax row ever showed),
+    the mid-gap log (freeze-1's one-long-handler signature), the
+    sub-threshold stalls (the watchdog's 1500 ms blind spot), and the
+    FFT live tax's own medians."""
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-B8-229lines.log"))
+    lines = bench.rstrip("\r\n").splitlines()
+    cens = [l for l in lines if "census build" in l]
+
+    def num(l, key):
+        m = re.search(re.escape(key) + r"=(-?[\d.]+)", l)
+        return float(m.group(1)) if m else None
+
+    # (a) THE SWALLOW: the t=34 freeze (2052 ms) against the fmax the
+    # censuses read at t=34/35 — the biggest event, invisible
+    frz = [l for l in lines if "unresponsive for 2052 ms" in l]
+    rows_3435 = [l for l in cens if "/50ms" in l and (" t=34s" in l or " t=35s" in l)]   # the freeze's own rung (t resets per run)
+    fmaxes = [num(l, "fmax") for l in rows_3435]
+    ok_a = (len(frz) == 1 and len(fmaxes) == 2
+            and all(f is not None and f < 100.0 for f in fmaxes))
+    check("M18a: the swallow — the real 2052 ms freeze against fmax=%s at "
+          "t=34/35: the stalled window published between censuses, so the "
+          "biggest event never showed (fgap= latches it from B9 on)",
+          ok_a, "fmax=%s" % fmaxes)
+
+    # (b) the mid-gap log: "View: frozen" at 18:20:03.559 inside the
+    # freeze-1 beat gap 02.304->04.470 (detected 04.198 after 1894 ms,
+    # unresponsive 2166 ms) — one long handler, the dispatcher starved
+    import datetime
+    def ts(l):
+        m = re.match(r"(\d\d:\d\d:\d\d\.\d\d\d)", l)
+        return datetime.datetime.strptime(m.group(1), "%H:%M:%S.%f") if m else None
+    det = next((l for l in lines if "no UI heartbeat for 1894 ms" in l), None)
+    view = next((l for l in lines if "View: frozen (user zoom/pan)" in l), None)
+    ok_b = False
+    detail = "lines missing"
+    if det and view:
+        t_det = ts(det)
+        gap_start = t_det - datetime.timedelta(milliseconds=1894)
+        recovery = gap_start + datetime.timedelta(milliseconds=2166)
+        t_view = ts(view)
+        ok_b = (gap_start < t_view < recovery)
+        detail = "gap %s -> %s, view at %s" % (gap_start.strftime("%H:%M:%S.%f")[:-3],
+                                               recovery.strftime("%H:%M:%S.%f")[:-3],
+                                               t_view.strftime("%H:%M:%S.%f")[:-3])
+    check("M18b: the mid-gap log — the View: frozen line landed INSIDE the "
+          "beat gap (%s): one long handler ran with the dispatcher starved "
+          "inside it (the stamp trail names the street from B9 on)", ok_b, detail)
+
+    # (c) the sub-threshold stalls: rows with fps <= 20 or fmax >= 400
+    # with NO freeze WARN in their second — the 1500 ms watchdog's blind
+    # spot (fgap= covers it from B9 on)
+    sub = [l for l in cens
+           if (num(l, "fps") or 99) <= 20 or (num(l, "fmax") or 0) >= 400]
+    ok_c = len(sub) >= 3
+    check("M18c: the blind spot — %d census rows carry a sub-threshold "
+          "stall (fps<=20 or fmax>=400) with no WARN of their own: the "
+          "t=37/65/66 class (0.4-1.0 s), invisible to the 1500 ms "
+          "watchdog", ok_c, "rows=%d" % len(sub))
+
+    # (d) the FFT live tax: the medians, fft=1 vs fft=0
+    import statistics as st
+    on = [num(l, "fps") for l in cens if re.search(r"fft=1\b", l) and num(l, "fps") is not None]
+    off = [num(l, "fps") for l in cens if re.search(r"fft=0\b", l) and num(l, "fps") is not None]
+    med_on = st.median(on) if on else None
+    med_off = st.median(off) if off else None
+    ok_d = (med_on is not None and med_off is not None and med_off - med_on >= 8.0)
+    check("M18d: the FFT live tax — fps median %.0f (fft=1, n=%d) vs %.0f "
+          "(fft=0, n=%d) for a 4096-point block at 250 ms: disproportionate "
+          "(fftms= numbers the tick from B9 on)", ok_d,
+          "on=%s off=%s" % (med_on, med_off))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 17/17 PASS")
+    print("R282at MIRROR: 18/18 PASS")

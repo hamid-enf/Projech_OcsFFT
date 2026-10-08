@@ -843,3 +843,46 @@ utk << 270 ms; the triangle dead at every rung with ser in POINTS
 (454-456 at 0.2 ms); the rapid-knob descent ×10 with finals 0/0 on
 every run; the wire 0/0 outside the stalled seconds with unaccounted
 ≤ 0.05% per run.
+
+## PART B9 — the stall-ownership round (audit-only, on the B8 229-line bench)
+
+The B8 bench verified the round's law live (utk 270 -> 12 ms max,
+rmax <= 0.7 ms, cint= 1.00-1.11 s, the wire WARN in production, wire
+0/0 on runs 1/3) — and left two new leads, both now numbered.
+
+**The ownerless stalls.** Seven UI stalls 0.2-2.4 s in run 1 plus the
+pre-run zoom (2.17 s), with EVERY census counter healthy through them
+(pmax 1.1, dmax 11.8, tick 0.2, rmax 0.7, gen2 0) — because
+pmax/dmax/utk/rmax are maxima of COMPLETED passes, and a pass that
+never completes is invisible. The freeze-1 signature: the
+"View: frozen (user zoom/pan)" log at 18:20:03.559 landed INSIDE the
+beat gap 02.304 -> 04.470 — one long handler ran with the whole
+dispatcher starved inside it. Event Viewer (the user's own check): no
+Display 4101 at either freeze time — the GPU TDR hypothesis is dead;
+the hcmon/e1dexpress/NDIS warnings sit at app start/end, unrelated.
+The t=34 freeze also exposed THE SWALLOW: a real 2052 ms freeze that
+never showed in any census fmax= (the rows read 60/52 ms) — FpsMeter
+publishes its window only on the next Frame(), and the stalled window
+landed between censuses.
+
+**The FFT live tax.** fft=1 read fps median 32 / gN median 5 against
+44 / 0 with it off (119 rows, both rate ladders) — for a 4096-point
+block at 250 ms cadence. Disproportionate; unowned.
+
+**The round owns nothing and changes nothing — it WITNESSES.** (1) THE
+STAMP TRAIL: every top-level UI-thread entry point (frame, beat,
+ui-tick, knob, view, fft) marks a preallocated ring (a lock and two
+writes, ~20 ns — the R253-c law); the freeze WARN dumps its tail, so
+the stall names its street. A trail that keeps flowing through a
+"freeze" would instead name the dispatcher-priority class — the B6
+starvation law one level up. (2) fgap=: FpsMeter latches the run's
+worst inter-frame gap ever (re-armed per run) — the biggest event can
+never be swallowed again. (3) fftms=: the FFT live tick's own
+RunAnalysis cost, ceiling-latched on the ScopeTapHub, armed at live
+start, printed in the census while fft=1 and in the FFT stop line
+(tickmax=).
+
+**The next bench's acceptance (B22 rides B15-B21).** Every census row
+carries fgap=; fftms= while fft=1; any freeze WARN carries its trail —
+reported verbatim. The 1M@1s/5s dwell, the ARB sweep, the x10
+descents and the 10-min soak (B15-B17, B19) still owed their numbers.

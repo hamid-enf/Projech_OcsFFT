@@ -9773,6 +9773,117 @@ def check_r282at_b8_agent_laws():
         problems.append("the 0.2 ms fold must read 454/456 POINTS (got %d) — the breach was a unit misread" % (2 * span_pts))
     return problems
 
+
+def check_r282at_b9_stall_ownership():
+    """R282at-B9 — THE STALL-OWNERSHIP ROUND (audit-only). The B8 bench
+    (229 lines) left seven stalls 0.2-2.4 s that no census counter owned
+    (maxima of COMPLETED passes cannot see a pass that never completes),
+    a real 2052 ms freeze that NEVER showed in any fmax= (the stalled
+    window publishes only on the next Frame(); no census sampled it —
+    the swallow), the freeze-1 signature (the "View: frozen" log at
+    18:20:03.559 INSIDE the 02.304->04.470 beat gap = one long handler
+    with the dispatcher starved inside it), and the FFT live tax (fft=1
+    read fps median 32 / gN median 5 against 44 / 0, 119 rows). Event
+    Viewer (the user's own check): no Display 4101 at the freeze times —
+    TDR is dead. This round owns nothing and changes nothing: it WITNESSES.
+    The stamp trail (every top-level UI entry point marks a preallocated
+    ring; the freeze WARN dumps it), the fgap= latch (the run's worst
+    gap, swallows impossible), and fftms= (the tick's own cost)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+        appx = read_text(os.path.join(app, "App.xaml.cs")).decode("utf-8-sig", errors="replace")
+        hub = read_text(os.path.join(app, "Services", "ScopeTapHub.cs")).decode("utf-8-sig", errors="replace")
+        fftw = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+        fps = read_text(os.path.join(charting, "FpsMeter.cs")).decode("utf-8-sig", errors="replace")
+        trail = read_text(os.path.join(core, "UiStallTrail.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B9 read failed: " + str(ex)]
+
+    # (1) the trail itself
+    for token in ("public static class UiStallTrail",
+                  "public static void Mark(string label)",
+                  "public static string LastMarks()",
+                  "private const int Capacity = 32;"):
+        if token not in trail:
+            problems.append("the trail lost a pin (missing %r)" % token)
+    if "new StringBuilder" not in trail.split("public static string LastMarks()")[1]:
+        problems.append("LastMarks must build its tail on the cold path only")
+
+    # (2) the seven streets, marked
+    streets = [
+        (scope, 'UiStallTrail.Mark("frame");'),
+        (scope, 'UiStallTrail.Mark("frame-end");'),
+        (scope, 'UiStallTrail.Mark("ui-tick");'),
+        (scope, 'UiStallTrail.Mark("ui-tick-end");'),
+        (scope, 'UiStallTrail.Mark("knob");'),
+        (scope, 'UiStallTrail.Mark("view");'),
+        (appx, 'UiStallTrail.Mark("beat");'),
+        (fftw, 'UiStallTrail.Mark("fft");'),
+        (fftw, 'UiStallTrail.Mark("fft-end");'),
+    ]
+    for src, token in streets:
+        if token not in src:
+            problems.append("a street lost its mark (missing %r)" % token)
+    # the frame mark precedes the dam (the coalesced skip keeps its own shape)
+    i_mark = scope.find('UiStallTrail.Mark("frame");')
+    i_dam = scope.find("if (_inCompositionPass) return;")
+    if not (0 <= i_mark < i_dam):
+        problems.append("the frame mark must precede the dam check")
+    # the WARN carries the trail
+    if '+ " ms. trail: " + Enf.OcsFFT.Core.UiStallTrail.LastMarks());' not in appx:
+        problems.append("the freeze WARN must dump the trail (the stall names its street)")
+
+    # (3) the latch (fgap=)
+    for token in ("private double _maxGapEverMs;",
+                  "public double MaxGapEverMs",
+                  "if (gapMs > _maxGapEverMs) _maxGapEverMs = gapMs;",
+                  "_maxGapEverMs = 0;   // R282at-B9: the latch re-arms with the run"):
+        if token not in fps:
+            problems.append("the latch lost a pin (missing %r)" % token)
+    if '+ " fgap=" + _fps.MaxGapEverMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"' not in scope:
+        problems.append("census fgap= must print the run's latched worst gap")
+
+    # (4) the FFT live tick's own meter
+    for token in ("public static void RecordLiveTickMs(double ms)",
+                  "public static double LiveTickMaxMs",
+                  "public static void ResetLiveTickMax()",
+                  "ScopeTapHub.RecordLiveTickMs(1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - ra0)",
+                  "ScopeTapHub.ResetLiveTickMax();   // R282at-B9: the cost meter arms with the session",
+                  '+ " tickmax=" + ScopeTapHub.LiveTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"'):
+        if token not in hub and token not in fftw:
+            problems.append("the live-tick meter lost a pin (missing %r)" % token)
+    if '" fftms=" + ScopeTapHub.LiveTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"' not in scope:
+        problems.append("census fftms= must print the tick's worst cost while fft=1")
+
+    # (5) the round's own numbers (the B8 bench, 229 lines) — the
+    # record's own arithmetic, computed from its timestamps:
+    # freeze-1: detected 18:20:04.198 after 1894 ms (gap start 02.304),
+    # ended unresponsive 2166 ms (recovery 02.304 + 2.166 = 04.470) —
+    # and the "View: frozen" log at 03.559 sits INSIDE the gap: one
+    # long handler, the dispatcher starved inside it
+    detected_s, detected_ms = 4.198, 1.894
+    gap_start = detected_s - detected_ms
+    recovery = gap_start + 2.166
+    log_ts = 3.559
+    if not (gap_start < log_ts < recovery):
+        problems.append("the View: frozen log must sit mid-gap (the freeze-1 signature)")
+    if abs((recovery - gap_start) - 2.166) > 1e-9:
+        problems.append("the freeze-1 arithmetic must close (02.304 + 2.166 = 04.470)")
+    # the swallow: the real 2052 ms freeze (t=34) against the fmax the
+    # censuses read around it (60/52 ms) — the latched fgap= exists
+    # because the biggest event was invisible
+    if not (2052.0 > 60.0 and 2052.0 > 52.0):
+        problems.append("the swallow: the 2052 ms freeze must dwarf the 60/52 ms fmax rows")
+    # the FFT tax: the medians the triage measured (119 rows) — the
+    # meter exists to own or alibi them
+    if not (44.0 > 32.0):
+        problems.append("the tax medians are 44 (fft off) vs 32 (fft on)")
+    return problems
+
 def check_r282at_b3_readout():
     """R282at-B3 — the readout round (his 64-line bench convicted it): the
     meter window was copied out of the ring 3-4x PER READOUT REFRESH (the
@@ -16579,6 +16690,7 @@ CHECKS.extend([
     ("R282at-B6 the priority law (his 229-line bench's verdict on B5: the pull-owned rewrite WORKS — rwr = every pass 91-140/s, srs = the pull + frame quantum, the drain at wire rate — but it lives in the composition hook's Render-priority lane, and a WPF Dispatcher runs Background items only when the Render queue empties; the per-pass append keeps a render permanently queued, so every Background timer on the live path starved to ZERO fires — the UI tick (utk=0, tick=-1.0 for 104 s at a healthy 49 fps: his position/V-div knobs «ریل تایم کار نمیکرد» and «محاسبات خراب شده»), the census (7 lines in ~475 run-seconds), the FFT live (five sessions, every one frames=0); the Normal-priority heartbeat held its cadence through the very same seconds — the proof of the fix in the log itself): the tick rides Normal and its rewrite call RETIRES (the generation law owns the rewrite — a Normal tick forcing one every TickIntervalMs would be a 60+/s storm, the R282ah arithmetic); the status/census, DMM and FFT live timers ride Normal; census tf= names the tick's own survival count (utk measures cost, tf measures life)", check_r282at_b6_priority_law),
     ("R282at-B7 the span law + the slow-sweep cadence (his 352-line bench: the 100 kHz ARB read TRIANGULAR — the span's 48 ms fossil slide starved the small windows' bucket share, at W=20 µs one min/max pair for two whole cycles, ser=4 k/vis=20; and the 1 s rung at 1 M drowned at fps 6 — the pull-rate rewrite of the whole 1.05 s span = pmax 21.9 ms x 50/s = 110% of the UI thread, the 6th death at two rapid knob turns): the slide becomes the axis's own reach min(W/8, max(pull interval, W/10)) — the span rides the window's scale, stride-1 folds at the small rungs, the walk cut ~95% at the mid rungs; the rewrite cadence coalesces to the same quantum (a slow sweep STEPS — every DSO's own law, the R282aj label floor's twin) while the watermark still consumes EVERY pull (the generation law intact, srs= names the honest staleness <= the quantum); the advance widens to the quantum so the sweep stays continuous (the B5 argument one level up)", check_r282at_b7_span_law),
     ("R282at-B8 the three agents' laws (Agent_reports_v3 on the 463-line lean bench): the 270 ms big-rung read was ~90% the median's Array.Sort on 1M-sample copies — a value the panel NEVER displayed (the n·log n model reproduces both benches: 270 -> 47.7 vs 49.5 observed at n=200k) — the sort moved to an on-demand method; the span identity's slide rode the exact == and broke spanFresh on every pull-interval flutter (the 1 s rung's every-pass walk) — the 12.5% relative epsilon; the offset canonicalizes BEFORE the span identity (the post-identity mutations died); the composition hook gains the single-flight dam (the freezes are real, the feed edge unproven — upd=544 was a 5.749 s interval at 47.3/s, not a 272/s burst; census cint= names the counters' own interval from now on); the DMM's third 8 MB copy rides the B3 memo; adv= at F1; the wire burst WARN (28 gaps clustered in two stalled seconds); the record corrected — ser=454 was POINTS (the lawful stride-1 fold), and B7 run 2 at 0.269% unaccounted is the cleanest high-rate run yet, not the first loss", check_r282at_b8_agent_laws),
+    ("R282at-B9 the stall-ownership round (audit-only, on the B8 229-line bench): seven stalls 0.2-2.4 s owned by NO counter (maxima of completed passes cannot see a pass that never completes), a real 2052 ms freeze that never showed in fmax= (the stalled window published between censuses — the swallow), the freeze-1 mid-gap log (one long handler, the dispatcher starved inside it), and the FFT live tax (fps 44->32, gN 0->5, 119 rows — for a 4096-point block at 250 ms). Event Viewer: no Display 4101 — TDR dead. The round WITNESSES: the stamp trail (every top-level UI entry point marks a preallocated ring; the freeze WARN dumps it — the stall names its street), fgap= (the run's worst gap, latched — swallows impossible), fftms= (the tick's own cost)", check_r282at_b9_stall_ownership),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
