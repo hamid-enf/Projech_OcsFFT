@@ -304,6 +304,8 @@ namespace Enf.OcsFFT.App.Views
         private int _secDoneDmsCount, _secDoneYieldCount, _secDoneBoxSpent;
         private double _secDoneTickMax, _secDoneReadMax, _secDoneStatMax, _secDoneSeconds;
         private long _uiSecAnchor;   // R282at part B: the UI-side census second (rmax/smax rotate here, on the UI thread)
+        private double _viewAdvMaxMs;   // R282at-B4 census: adv= — the sub-tick advance's own max (the blank's honest measure, capped at W/8)
+        private double _secDoneAdvMaxMs;
         private long _secDoneCapSum;
         private long _drainSecAnchor;
         private bool _drainSecOpen;
@@ -2886,6 +2888,8 @@ namespace Enf.OcsFFT.App.Views
             _secStatMax = 0;
             _secDoneReadMax = 0;   // R282at part B: the UI census second starts clean + re-arms
             _secDoneStatMax = 0;
+            _viewAdvMaxMs = 0;   // R282at-B4: the advance meter starts the run clean
+            _secDoneAdvMaxMs = 0;
             _uiSecAnchor = 0;
             // R282at A5: the structural snapshot starts the run clean too
             // (the census must never print the previous run's second) and
@@ -5734,8 +5738,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _secDoneReadMax = _secReadMax;
                     _secDoneStatMax = _secStatMax;
+                    _secDoneAdvMaxMs = _viewAdvMaxMs;   // R282at-B4: adv= rides the UI's own second
                     _secReadMax = 0;
                     _secStatMax = 0;
+                    _viewAdvMaxMs = 0;
                     _uiSecAnchor = uiSecNow;
                 }
             }
@@ -7380,7 +7386,21 @@ namespace Enf.OcsFFT.App.Views
                     / (double)System.Diagnostics.Stopwatch.Frequency;
             double lookahead = liveStats.PullIntervalSeconds > 0
                 ? liveStats.PullIntervalSeconds : TickIntervalMs / 1000.0;
+            double windowWidthNow = !double.IsNaN(_liveViewWidthSeconds)
+                ? _liveViewWidthSeconds : _rollingWindowSeconds;
+            if (windowWidthNow <= 0) windowWidthNow = _rollingWindowSeconds;
             double subTickAdvance = Math.Min(sincePull, lookahead);   // 0 at the pull (the newest AT the edge), one interval at the latest
+            // R282at-B4 (the three-agent verdict, his 134-line bench: the
+            // blank was 17ms/W — 89% of the window at 2 ms, his exact
+            // «زیر 200ms/div هیچی دیده نمی‌شه» boundary): the advance is
+            // capped at an EIGHTH of the window — the honest blank never
+            // exceeds 12.5%, and at the small rungs it decays to nothing:
+            // the newest sample pins AT the right edge at every rung (the
+            // pull quantum itself — nothing has landed beyond it).
+            double advCap = windowWidthNow / 8.0;
+            if (subTickAdvance > advCap) subTickAdvance = advCap;
+            if (subTickAdvance < 0) subTickAdvance = 0;
+            if (1000.0 * subTickAdvance > _viewAdvMaxMs) _viewAdvMaxMs = 1000.0 * subTickAdvance;   // B4 census: adv=
             double liveOffset = _liveViewOffsetSeconds - subTickAdvance;
             // R282y/R282ab/R282ac/R282ai: every visible channel's series
             // rewritten STRAIGHT OUT OF THE MIRROR RING (the truth ring —
@@ -7408,6 +7428,18 @@ namespace Enf.OcsFFT.App.Views
                 + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0);
             int spanBudget = (int)Math.Ceiling(
                 _profile.ScopeMaxPointsPerRender * spanWidth / redrawWidth);
+            // R282at-B4 (agent 2's finding: the budget was PPR(1M) x
+            // span/W — NO decimation; the series held every window sample
+            // as a pair, his census ser=209.6k/ch at the 1 s window, and
+            // the chart paid dmax up to 286 ms drawing them EVERY frame):
+            // the fold's bucket ceiling is the SCREEN's own budget — 8192
+            // buckets = 16384 pts, >= 4 pairs per pixel at any width <=
+            // 2048. The min/max law keeps every extremum visible (the R71
+            // canon: nothing hides between two points); the profile's
+            // ScopeMaxPointsPerRender stays the ceiling for the paths that
+            // genuinely want it (the static windows), never the live
+            // fold's target.
+            if (spanBudget > 8192) spanBudget = 8192;
             bool spanFresh = (_liveViewOffsetSeconds == _pullSpanOffsetSeconds
                 && redrawWidth == _pullSpanWidthSeconds
                 && _sincFactor == _pullSpanSincFactor
@@ -8937,7 +8969,8 @@ namespace Enf.OcsFFT.App.Views
                         // exonerated by lock/drop/wire/pull; this is the
                         // trace-placement spread, the shift's own number.
                         + (drawnWindows >= 2
-                            ? " xdrift=" + drawnSpreadMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                            ? " adv=" + _secDoneAdvMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at-B4: the blank's honest measure (<= W/8 by the cap)
+                            + " xdrift=" + drawnSpreadMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                             : "")
                         // R282f: the quake's own numbers (his «زلزله مانند»
                         // — the whole chart racing on X): the per-tick
