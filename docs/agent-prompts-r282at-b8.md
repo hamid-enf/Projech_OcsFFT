@@ -60,6 +60,12 @@ NOT inside a measured pmax window — or the storm ran between the
 meter's rotations); dmax ≈ 11 ms (the draw is cheap); gen2 ≤ 1/s (not
 GC); lag=0.0 (the drain was healthy); fps=46-48 is the chart's EMA —
 stale through the storm (real frames stopped: the heartbeat starved).
+A THIRD clue, caught by the triage tool: one quiet second at the 1 ms
+rung (line 371, t=84: upd=42 rwr=42 tf=24 utk=5 pmax=1.7) read
+srs=123 ms — the drawn edge 4.5 rewrite-quanta behind the mirror
+while the cadence itself looked lawful (the quantum at W=1 ms is
+~27 ms; the bound ~49 ms). The span identity's breakable field or the
+cadence gate skipping due windows — the same family this prompt hunts.
 
 **The question.** `upd`/`rwr` = 544 in the freeze's own second means
 ~272 RenderRollingLiveView passes with spanRefresh=true executed on
@@ -142,18 +148,25 @@ passes on 131 k pts are the suspects. Also: why t=102/103 share
 utk=257 (the 5 s rung's read) while t=104/105 (the 1 s rung, 270 ms)
 read WORSE — the window is 5x smaller but the cost grew?
 
-**Question 2 — the ser transients.** The B4 law caps the live fold at
-8192 buckets = 16.4 k pts/ch; the dwell rows obey (16.1-16.4 k at the
-big rungs, 1.1-11.3 k at the small). But the sweep's churn seconds
-read ser=454-456 k at the 2 ms/0.2 ms rungs — 28x the cap. Which path
-appends ~456 k points in one second at a 20-sample window? Trace
-RenderStreamWindow's every append path (the fold, the sinc
-reconstruction path `_sincFactor` — SincReconstruct.Resample's output
-size, the HighRes half-rate path, the epoch rebuild, the heal
+**Question 2 — the ser dwell at 200 µs/div + the true transients.** The
+B4 law caps the live fold at 8192 buckets = 16.4 k pts/ch; the dwell
+rows at every rung from 10 ms up obey it (16.1-16.4 k; the triage
+tool's stride check reproduces the expected ser to within 1%:
+11.3 vs 11.2 k, 4.5 vs 4.5, 2.3 vs 2.2, 1.1 vs 1.1). But the 0.2 ms
+rung held ser=454-456 k/ch for its ENTIRE 54-row dwell (t=11..65,
+lines 278-343) — 28x the cap, the whole time, not a churn transient
+(the first bench message misread it as one; the tool corrected the
+record). Which path appends ~456 k points at a 200-sample window and
+WHY is it the DWELL law at that rung? Trace RenderStreamWindow's every
+append path (the fold, the sinc reconstruction path `_sincFactor` —
+SincReconstruct.Resample's output size (denseCount = n x factor?), the
+HighRes half-rate path, the epoch rebuild, the heal
 RebuildStreamFromMirror) and the rung-change sequence (the span
 identity's first build at the new width, the FIFO retarget, the
-mirror grow) — name the transient's owner by file:line and its
-arithmetic (456 k pts = which buffer at which width?).
+mirror grow) — name the owner by file:line and its arithmetic
+(456 k pts = which buffer at which width and factor?). The genuine
+one-second transients ride along: 2 ms t=1 ser=454 k (a single row),
+0.05 ms ser=118 k (a single row) — same family or not?
 
 **Deliverable.** The 270 ms's owner with the per-pass arithmetic on
 the mirror-clamped window; the ser transient's owner with the buffer
