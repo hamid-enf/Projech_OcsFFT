@@ -602,15 +602,17 @@ def check_m10():
           ok_a, "the halves are mixed (DrainSlice in the tick, or the render left in the drain)")
 
     # (b) the generation gates + the retire/join lifecycle
+    # (R282at-B6b evolution, his build's CS0420 x7: the bumps ride
+    # Interlocked.Increment — a full fence; the field is not volatile)
     gates = scope.count("myGen != Volatile.Read(ref _drainGeneration)")
     ok_b = (gates >= 5
             and "if (myGen == Volatile.Read(ref _drainGeneration))" in drain
-            and "_drainGeneration++;" in stop
+            and "System.Threading.Interlocked.Increment(ref _drainGeneration);" in stop
             and ".Join(" not in stop
             and "drainThread.Join(2000);" in teardown
             and teardown.find("drainThread.Join(2000);") < teardown.find("device.Stop();")
             and "retiree.Join(2000);" in loop
-            and "_drainGeneration++;" in body_after("private void StartTriggered(bool single)"))
+            and "System.Threading.Interlocked.Increment(ref _drainGeneration);" in body_after("private void StartTriggered(bool single)"))
     check("M10b: the generation gates the head + every slice loop + the math + "
           "the publish (%d gates); STOP bumps and never waits; the join is "
           "TeardownDevice's own BEFORE device.Stop; the new worker joins the "

@@ -9494,7 +9494,9 @@ def check_r282at_b6_priority_law():
             problems.append("the tf= meter lost a pin (missing %r)" % token)
 
     # (5) the FFT live timer rides Normal — frames=0 dies with the class
-    for token in ("Priority = System.Windows.Threading.DispatcherPriority.Normal,",
+    # (R282at-B6b: WPF's DispatcherTimer takes its priority by the
+    # CONSTRUCTOR — his build's CS0117 convicted the initializer form)
+    for token in ("new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Normal)",
                   "every one frames=0"):
         if token not in fft:
             problems.append("the FFT live timer lost a pin (missing %r)" % token)
@@ -9718,7 +9720,10 @@ def check_r282at_part_b_worker():
         "private void DrainWorkerLoop(int myGen, Thread retiree)",
         "private void SpawnDrainWorker()",
         "private volatile Thread _drainWorker;",
-        "private volatile int _drainGeneration;",
+        # (R282at-B6b evolution, his build's CS0420 x7: the generation
+        # lost 'volatile' — Volatile.Read owns the worker's reads,
+        # Interlocked.Increment owns the bumps, a full fence)
+        "private int _drainGeneration;",
         "t.IsBackground = true;",
         't.Name = "OcsFFT rolling drain";',
         "t.Priority = System.Threading.ThreadPriority.AboveNormal;",
@@ -9736,8 +9741,8 @@ def check_r282at_part_b_worker():
 
     # STOP retires first, NEVER waits; the UI tick never joins
     stop = scope.split("private void Stop(string reason)")[1].split("\n        private void ")[0]
-    if "_drainGeneration++;" not in stop:
-        problems.append("Stop must bump the drain generation FIRST (the retire signal, no wait)")
+    if "System.Threading.Interlocked.Increment(ref _drainGeneration);" not in stop:
+        problems.append("Stop must bump the drain generation FIRST (the retire signal, no wait — R282at-B6b: the full-fence bump)")
     if ".Join(" in stop or "Join(2000)" in stop:
         problems.append("Stop must NEVER join the drain — the join is TeardownDevice's own (the UI path never waits)")
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private void ")[0]
@@ -9748,7 +9753,7 @@ def check_r282at_part_b_worker():
 
     # StartTriggered never inherits the drain (the mode-switch seam, belt)
     st = scope.split("private void StartTriggered(bool single)")[1].split("\n        private void ")[0]
-    if "_drainGeneration++;" not in st:
+    if "System.Threading.Interlocked.Increment(ref _drainGeneration);" not in st:
         problems.append("StartTriggered must bump the generation — the triggered path NEVER inherits the drain")
 
     # ---- law 2: the frozen inputs --------------------------------------
