@@ -1140,3 +1140,67 @@ Chart.Rendered, (2) SetEnableExtremeResamplers(false), (3) the
 retarget clamp — steps 1–3 are ~15 lines each and separate "our
 lifecycle is wrong" from "SciChart's resampler is broken" from
 "neither".
+
+
+### PART B13 addendum — the bench verdict: the death survived FIFO-ONCE
+
+The bench ran the same night (the user's 945-line log, preserved as
+docs/logs/bench-2026-10-09-r282at-B13-fifo-death-945lines.log — a
+concatenation of the VS output, WinDbg's attach output including the
+full ModLoad map, and the app log). Triage: 4 app starts, 2 rolling
+runs, **zero finals, zero clean exits**. The patch was LIVE and
+healthy: both run-starts and all 214 knob lines print
+`fifo=2.10 Mpts fixed`; memory bounded 431-872 MB; gen2 0-1/s; no LOH
+storm; the fixed ceiling did its job.
+
+The deaths:
+
+- **Run 1** (adc=10b) ended ABRUPTLY at t=54s (00:49:37) — last act a
+  knob to 2 ms/div, no finals row, no teardown: a hard death (or an
+  unflushed close — no log row either way).
+- **Run 2** (adc=16b) died at t=171s (00:56:08), mid rapid ladder
+  descent (1s -> 10s -> 5s -> 1µs -> 5ms -> 10ms within ~1.7 s), a
+  wire-gap burst WARN 0.9 s before the end. The FEEE the user
+  reported: 0xc0000005 at 0xf63b1b5e, thread 0x2ce8.
+
+**The new frame, pinned against WPF's own source (dotnet/wpf):**
+`MS.Internal.TextFormatting.FullTextState.CountText` — PresentationCore,
+MS/internal/TextFormatting/FullTextState.cs line 289,
+`foreach (Span span in _store.PlsrunVector)` — the text formatting
+engine counting a line's characters while walking the PlsrunVector
+span list. Text line formatting is what every axis tick label and
+annotation label runs on every relabel — one of the busiest UI-thread
+allocation walks during knob churn, and the same street as B11's
+VerticalLineAnnotation layout death. The canary law holds: the
+detonation sits on a plain walk next to poison.
+
+**The module map (from WinDbg's own ModLoad list in the log):** the
+faulting address reads 0x00007ffa`f63b1b5e — INSIDE clr.dll
+(base 0x00007ffa`f6320000, RVA ~0x91b5e): the runtime's own code, the
+allocation/GC path — not mscorlib.ni, not SciChart, not WPF. The
+identical low-32 address across the B12b death and this one = a fixed
+code location in clr.dll, an allocator walking poisoned structures.
+
+**Verdict.** FIFO-ONCE is healthy (bounded memory, the swap class
+dead, no LOH barrage) but is NOT the cure — the corruption path
+survived it. With the swap class now exonerated BY PATCH (no series
+swapped mid-run at any point in this bench, and it still died), the
+elimination table reads: our stream path (audited, swap-free) ✅;
+Enf.Ffta.dll (absent) ✅; the renderer A/B (exonerated) ✅; the 2 GiB
+wall (x64, bounded) ✅; the R104c retarget class (dead by patch) ✅.
+Remaining: SciChart's native resampling kernels (still active on
+every append, both renderers — agent 1's ladder step 2 kills them in
+~15 lines), the WPF/CLR text+GC layer, hardware (parked, not
+exonerated). The instrument that names the poisoner's neighborhood is
+now IN HAND: `C:\OcsFFT-Crash\B13-first-stop.dmp` (~1 GB, /ma) —
+card B29: offline interrogation (!verifyheap names the first
+corrupted object's TYPE; !analyze -v names the faulting module,
+offset, and stack).
+
+Open questions for the bench report: (1) WHICH moment the dump
+captured — the 70 s process suspension at 00:51:17-00:52:28 (a manual
+break or symbol load, before run 2) or the 00:56:08 FEEE itself
+(`.exr -1` in the transcript will tell: an exception record present =
+the crash moment; absent = a pre-death snapshot, still useful as a
+baseline); (2) whether run 1's abrupt end was also an FEEE; (3) the
+renderer stayed GPU all night — the SOFTWARE arm of B28 never ran.
