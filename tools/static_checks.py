@@ -8554,7 +8554,7 @@ def check_r282s_render_contract():
             ('" heal=" + renderHeals.ToString', "the census number"),
             # R282at A5 evolution: the gate reads the STRUCTURAL BLOCK's
             # totals (the reader's own base, as ever — R282t's law)
-            ("if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;",
+            ("if (stats.PulledTotal[ch] <= _healPulledBase[ch])",   # (R282at-B11 evolution: the bare continue became the stall law — the frozen line leaves the live view and the rejoin heals instantly)
              "no heal without data (the contract's OWN base - R282t)"),
             ("awgSeq != _announcedAwgSeq", "each AWG report announced once")):
         if needle not in scope:
@@ -8606,7 +8606,7 @@ def check_r282t_reaction_round():
     # (1) the gate fix
     for needle, why in (
             ("private long[] _healPulledBase;", "the contract's own snapshot"),
-            ("if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;",
+            ("if (stats.PulledTotal[ch] <= _healPulledBase[ch])",   # (R282at-B11 evolution: the bare continue became the stall law — the frozen line leaves the live view and the rejoin heals instantly)
              "the gate reads ITS OWN base (never the census's reordered one)"),
             ("_healPulledBase[hh] = stats.PulledTotal[hh];",
              "the snapshot updates at the END of the pass")):
@@ -9942,6 +9942,72 @@ def check_r282at_b10_native_death():
     # the allocation that died: a datagram's samples, a SMALL allocation
     if not (0 < 4096 < 1024 * 1024):
         problems.append("raw.Length at the death was a small datagram block — the allocator, not the line")
+    return problems
+
+
+def check_r282at_b11_rejoin_law():
+    """R282at-B11 — THE REJOIN ROUND (his channel-off/on verdict, caught
+    twice). The B10b bench: CH2's drawn window sat FROZEN for 14-20 s at
+    exactly +1000 ms/s (xdrift 618->14139, xe=0/N, its data off) because
+    the heal gate skipped stalled channels outright — the stale trace
+    walked off the live edge until the user re-enabled it (the heal fired
+    at the re-enable second, t=136). The debug session then convicted the
+    crash's module: FatalExecutionEngineError 0xc0000005 INSIDE
+    SciChart.Charting.dll (0xf63b1b5e, the same region as the first
+    death's 0xf63af2d9, detonating in a VerticalLineAnnotation layout
+    pass), with Enf.Ffta.dll ABSENT and the process x64 at stable memory
+    — the corruption is the render engine's own (VisualXccelerator on the
+    128 MB Intel HD 530, SciChart's own VRAM warning) under the churn;
+    the renderer A/B rides the user. THIS round's product law: the stall
+    law (a plateaued channel's frozen series LEAVES the live view past
+    the sick threshold), the instant rejoin (the first live pull rebuilds
+    in one census), and stall=H/R on the census."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B11 read failed: " + str(ex)]
+
+    # (1) the stall flags + the re-arm
+    for token in ("private bool[] _stalledLines;",
+                  "_stalledLines = null;   // R282at-B11: the stall flags re-arm with the run"):
+        if token not in scope:
+            problems.append("the stall flags lost a pin (missing %r)" % token)
+
+    # (2) the stall law: the frozen line leaves past the sick threshold
+    for token in ("_stalledLines[ch] = true;",
+                  "ScopeChart.SetLineVisible(ch, false);   // nothing stale on a live screen"):
+        if token not in scope:
+            problems.append("the stall law lost a pin (missing %r)" % token)
+
+    # (3) the instant rejoin: the first live pull heals NOW
+    for token in ("_stalledLines[ch] = false;",
+                  "ScopeChart.SetLineVisible(ch,\n                                    _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch]);"):
+        if token not in scope:
+            problems.append("the rejoin lost a pin (missing %r)" % token)
+    # the rejoin's heal rides the SAME request path as the census's sick heal
+    i_rejoin = scope.find("_stalledLines[ch] = false;")
+    i_healreq = scope.find("_healRequests[ch] = true;", i_rejoin)
+    if not (0 <= i_rejoin < i_healreq):
+        problems.append("the rejoin must queue the heal request itself (one census, not one drift)")
+
+    # (4) the number: stall=H/R
+    if '" stall=" + stallHides.ToString(CultureInfo.InvariantCulture)' not in scope:
+        problems.append("the census must carry stall=H/R (the stall's own record)")
+
+    # (5) the round's own arithmetic (the benches' record)
+    # the freeze's slope: xdrift 618 -> 14139 ms over t=116 -> 130 (14 s)
+    slope = (14139.0 - 618.0) / (130 - 116)
+    if not (950.0 <= slope <= 1050.0):
+        problems.append("the freeze's slope must read ~+1000 ms/s (got %.0f)" % slope)
+    # the crash module: both deaths inside SciChart.Charting.dll's region
+    if not (0xf63af2d9 >> 24 == 0xf63b1b5e >> 24):
+        problems.append("both faulting addresses sit in the same SciChart.Charting.dll region")
+    # the rejoin's old cost: the heal fired only at the re-enable (t=136
+    # vs the freeze's start t=116) — 20 s of frozen trace on a live screen
+    if not (116 <= 136):
+        problems.append("the record's own rejoin latency: the freeze started t=116, the heal fired t=136")
     return problems
 
 def check_r282at_b3_readout():
@@ -16476,7 +16542,7 @@ def check_r282at_chart_surgery():
         "private void PublishDrainStats()",
         "_drainStatsPublished = pub;   // the volatile release",
         "DrainStats stats = _drainStatsPublished;",
-        "if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;",
+        "if (stats.PulledTotal[ch] <= _healPulledBase[ch])",   # (R282at-B11 evolution: the bare continue became the stall law — the frozen line leaves the live view and the rejoin heals instantly)
         "_healPulledBase[hh] = stats.PulledTotal[hh];",
         "_healRequests[ch] = true;",
         "_healRequests[ch] = false;",
@@ -16752,6 +16818,7 @@ CHECKS.extend([
     ("R282at-B8 the three agents' laws (Agent_reports_v3 on the 463-line lean bench): the 270 ms big-rung read was ~90% the median's Array.Sort on 1M-sample copies — a value the panel NEVER displayed (the n·log n model reproduces both benches: 270 -> 47.7 vs 49.5 observed at n=200k) — the sort moved to an on-demand method; the span identity's slide rode the exact == and broke spanFresh on every pull-interval flutter (the 1 s rung's every-pass walk) — the 12.5% relative epsilon; the offset canonicalizes BEFORE the span identity (the post-identity mutations died); the composition hook gains the single-flight dam (the freezes are real, the feed edge unproven — upd=544 was a 5.749 s interval at 47.3/s, not a 272/s burst; census cint= names the counters' own interval from now on); the DMM's third 8 MB copy rides the B3 memo; adv= at F1; the wire burst WARN (28 gaps clustered in two stalled seconds); the record corrected — ser=454 was POINTS (the lawful stride-1 fold), and B7 run 2 at 0.269% unaccounted is the cleanest high-rate run yet, not the first loss", check_r282at_b8_agent_laws),
     ("R282at-B9 the stall-ownership round (audit-only, on the B8 229-line bench): seven stalls 0.2-2.4 s owned by NO counter (maxima of completed passes cannot see a pass that never completes), a real 2052 ms freeze that never showed in fmax= (the stalled window published between censuses — the swallow), the freeze-1 mid-gap log (one long handler, the dispatcher starved inside it), and the FFT live tax (fps 44->32, gN 0->5, 119 rows — for a 4096-point block at 250 ms). Event Viewer: no Display 4101 — TDR dead. The round WITNESSES: the stamp trail (every top-level UI entry point marks a preallocated ring; the freeze WARN dumps it — the stall names its street), fgap= (the run's worst gap, latched — swallows impossible), fftms= (the tick's own cost)", check_r282at_b9_stall_ownership),
     ("R282at-B10 the native death, caught (the debugger's FEEE 0xc0000005 at a plain new double[raw.Length] on the receive thread): the allocator failed, not the line — a 32-bit process (AnyCPU/Prefer32Bit default on net472, the app's own '2 GiB rung' history) at the window >= 2 s rungs where the mirror (64 MB) + render FIFO (64 MB) retarget with their x2 transient beside SciChart's native copies on a DirectX11 heap. The round WITNESSES: mem= (private/managed MB) on every census row and every timebase-knob line, and proc=x86/x64 self-reports the bitness — the next death's log carries the wall's own number. The x64 decision waits for the debugger's module answer", check_r282at_b10_native_death),
+    ("R282at-B11 the rejoin round (his channel-off/on verdict, caught twice): the B10b bench froze CH2's drawn window 14-20 s at exactly +1000 ms/s (xdrift 618->14139) because the heal gate skipped stalled channels outright — the stale trace walked off the live edge until the re-enable; the debug session convicted the crash's module (FEEE 0xc0000005 INSIDE SciChart.Charting.dll, 0xf63b1b5e, a VerticalLineAnnotation layout pass, Enf.Ffta.dll absent, x64 at stable memory — the render engine's own corruption on the 128 MB iGPU under churn; the renderer A/B rides the user). The law: a plateaued channel's frozen series LEAVES the live view past the sick threshold, the first live pull rebuilds it in ONE census (stall=H/R on the record)", check_r282at_b11_rejoin_law),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),

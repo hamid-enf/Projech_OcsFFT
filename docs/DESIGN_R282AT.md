@@ -928,3 +928,34 @@ machine is an x64 process (Prefer32Bit=false) — SciChart's big-data
 scenarios document exactly this — with the honest degradation law
 already in place for the x86-built FftaNative DLL (SKIPPED, never
 faked).
+
+## PART B11 — the rejoin round (his channel-off/on verdict, caught twice)
+
+**The freeze, numbered.** The B10b bench caught the user's «رقابت
+کانال‌ها، محور از لبهٔ راست فاصله می‌گیره»: CH2's drawn window sat
+FROZEN for 14-20 s at exactly +1000 ms/s (xdrift 618 -> 14139 ms,
+xe=0/N — CH2 behind, its data off) while CH1 walked at the live rate.
+The heal never fired: its gate read `if (PulledTotal[ch] <= base)
+continue;` — a STALLED channel was skipped outright, so the stale
+trace walked off the live edge until the re-enable (the heal fired at
+t=136 = the re-enable second, the log's own proof).
+
+**The law (landed).** (1) THE STALL LAW: a plateaued channel's frozen
+series LEAVES the live view past the sick threshold (0.75 x width, the
+heal's own bound) — nothing stale on a live screen; the eye's own law
+and the run-start sync restore it. (2) THE INSTANT REJOIN: the stall
+ARMS the heal — the first live pull after the plateau rebuilds the
+channel in ONE census, aligned to the run's live edge. (3) stall=H/R
+rides the census (lines hidden / rejoins healed this second).
+
+**The crash, convicted to its module.** The debug session (the user's
+own catch): FatalExecutionEngineError 0xc0000005 INSIDE
+SciChart.Charting.dll — 0xf63b1b5e, the same region as the first
+death's 0xf63af2d9, detonating in a VerticalLineAnnotation layout
+pass. Enf.Ffta.dll is ABSENT (the user's check), the process is x64
+at stable memory (B10's own instrument), and SciChart itself warned:
+the Intel HD 530's 128 MB VRAM is under the engine's ask. The
+corruption is the render engine's own under the churn. THE A/B TEST
+(card B24) decides the default: the same crash recipe on the GPU
+renderer vs the software renderer — a GPU-only crash convicts
+VisualXccelerator on this iGPU class; the numbers, not taste.

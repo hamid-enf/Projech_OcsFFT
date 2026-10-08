@@ -306,12 +306,13 @@ def check_m6():
                 "def check_r282at_b7_span_law", "check_r282at_b7_span_law),",
                 "def check_r282at_b8_agent_laws", "check_r282at_b8_agent_laws),",
                 "def check_r282at_b9_stall_ownership", "check_r282at_b9_stall_ownership),",
-                "def check_r282at_b10_native_death", "check_r282at_b10_native_death),"):
+                "def check_r282at_b10_native_death", "check_r282at_b10_native_death),",
+                "def check_r282at_b11_rejoin_law", "check_r282at_b11_rejoin_law),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 209:
-        return check("M6", False, "the registry must carry 209 checks (B10's #209 landed), got %d" % n)
-    check("M6", True, "the registry carries 209 checks")
+    if n != 210:
+        return check("M6", False, "the registry must carry 210 checks (B11's #210 landed), got %d" % n)
+    check("M6", True, "the registry carries 210 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1341,12 +1342,66 @@ def check_m19():
           "dispatcher-priority class, not a block", len(warns) > 0 and len(trailed) == len(warns),
           "warns=%d trailed=%d" % (len(warns), len(trailed)))
 
+
+# ---------------------------------------------------------------------
+def check_m20():
+    """M20 — the B11 rejoin evidence, from the two benches' own lines:
+    the +1000 ms/s freeze slope (B10b), the heal that fired only at the
+    re-enable, and the debug session's crash module (SciChart.Charting.dll,
+    the same region both deaths, the 128 MB VRAM warning, the toggle
+    restart storm)."""
+    b10b = read(os.path.join("docs", "logs",
+                             "bench-2026-10-06-r282at-B10b-720lines.log"))
+    dbg = read(os.path.join("docs", "logs",
+                            "bench-2026-10-06-r282at-B10c-debug-1433lines.log"))
+
+    # (a) the freeze slope: xdrift 618 (t=116) -> 14139 (t=130) = +1001.5 ms/s
+    import re as _re
+    rows = []
+    for l in b10b.splitlines():
+        m = _re.search(r"t=(\d+)s .*?xdrift=(-?\d+)ms", l)
+        if m and "census build" in l:
+            rows.append((int(m.group(1)), int(m.group(2))))
+    frz = [(t, x) for t, x in rows if x > 500 and t >= 100]   # the main episode (the t=29-30 twin at 50s/div is its own class)
+    ok_a = False
+    detail = "no freeze rows"
+    if len(frz) >= 8:
+        slope = (frz[-1][1] - frz[0][1]) / float(frz[-1][0] - frz[0][0])
+        ok_a = 950.0 <= slope <= 1050.0
+        detail = "xdrift %d (t=%d) -> %d (t=%d) = %+.0f ms/s" % (
+            frz[0][1], frz[0][0], frz[-1][1], frz[-1][0], slope)
+    check("M20a: the freeze's own slope — %s: CH2's drawn window advanced "
+          "ZERO while CH1 walked at the live rate 1.0 s/s (the stall the "
+          "old heal gate skipped outright)", ok_a, detail)
+
+    # (b) the crash module: FEEE inside SciChart.Charting.dll, the same
+    # region both deaths, the 128 MB VRAM warning, FftaNative absent
+    ok_b = ("occurred in SciChart.Charting.dll" in dbg
+            and "0xf63b1b5e" in dbg
+            and "128Mb" in dbg
+            and "VerticalLineAnnotation" in dbg
+            and "Enf.Ffta.dll" not in dbg)
+    check("M20b: the crash's own record — FEEE 0xc0000005 INSIDE "
+          "SciChart.Charting.dll (a VerticalLineAnnotation layout pass, "
+          "the same region as the first death), SciChart's own 128 MB "
+          "VRAM warning, and Enf.Ffta.dll ABSENT from the module list — "
+          "the render engine's own corruption, not our bridge", ok_b, "")
+
+    # (c) the toggle storm: the recipe's six Run start/finals pairs in
+    # five seconds (each channel toggle restarts the stream)
+    restarts = [l for l in dbg.splitlines() if "Run start (rolling)" in l]
+    ok_c = len(restarts) >= 8
+    check("M20c: the toggle storm — %d Run starts in the debug session "
+          "(the channel off/on recipe restarts the stream each toggle; "
+          "the unequal extents his eyes caught follow)", ok_c,
+          "run_starts=%d" % len(restarts))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 19/19 PASS")
+    print("R282at MIRROR: 20/20 PASS")

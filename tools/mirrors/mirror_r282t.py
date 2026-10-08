@@ -84,7 +84,8 @@ def law_a_the_gate_bug():
     check("A3: the source carries the fix (its own _healPulledBase, "
           "updated at the END of the pass)",
           "_healPulledBase" in code
-          and "if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;" in code
+          # (R282at-B11 evolution: the bare continue became the stall law — the condition itself lives on)
+          and "if (stats.PulledTotal[ch] <= _healPulledBase[ch])" in code
           and "_healPulledBase[hh] = stats.PulledTotal[hh];" in code
           and "if (_chanPulledTotal[ch] <= _chanPulledBase[ch]) continue;" not in code)
 

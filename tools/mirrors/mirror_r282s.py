@@ -80,7 +80,10 @@ def law_b_contract():
     check("B4: hidden channels and stalled data never heal (no fake work; "
           "the gate reads the contract's OWN base — R282t's ordering fix)",
           "&& !_chanVisible[ch]) continue;" in scope
-          and "if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;" in scope)
+          # (R282at-B11 evolution: the bare continue became the STALL LAW — a
+          # stalled channel's frozen line leaves the live view and the heal
+          # fires on the first LIVE pull, never while stalled)
+          and "if (stats.PulledTotal[ch] <= _healPulledBase[ch])" in scope)
 
 
 def law_c_awg_awareness():
