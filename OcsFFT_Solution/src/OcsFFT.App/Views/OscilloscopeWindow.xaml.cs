@@ -358,7 +358,13 @@ namespace Enf.OcsFFT.App.Views
         // background chain — never on the UI path, never after
         // DetachPump.
         private volatile Thread _drainWorker;   // UI spawns/reads, TeardownDevice (background) joins/nulls — a reference read is atomic; volatile keeps the knob's grow arm from seeing a dead owner
-        private volatile int _drainGeneration;
+        // R282at-B6b (his build's CS0420 x7): the generation is NOT
+        // volatile anymore — every worker gate reads it through
+        // Volatile.Read (the API's own purpose: a fenced read of a
+        // plain field), and every bump rides Interlocked.Increment (a
+        // full fence — STRONGER than the volatile ++ it replaces; the
+        // increments stay UI-thread-only).
+        private int _drainGeneration;
         // R282at part B (law 2): the frozen inputs + the worker's tick-head
         // snapshot of them (a plain field — the worker is the only reader).
         private volatile DrainInputs _drainInputs;
@@ -3168,7 +3174,7 @@ namespace Enf.OcsFFT.App.Views
         private void StartTriggered(bool single)
         {
             _restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start
-            _drainGeneration++;   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
+            System.Threading.Interlocked.Increment(ref _drainGeneration);   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
             string error;
             if (!TryBuildSources(out error, true))
             {
@@ -5674,7 +5680,7 @@ namespace Enf.OcsFFT.App.Views
             // TeardownDevice's own (the background chain, before
             // DetachPump). This stays the FIRST statement: no drain write
             // can race the stop bookkeeping below.
-            _drainGeneration++;
+            System.Threading.Interlocked.Increment(ref _drainGeneration);
             // R282at part B: preserve the drain's last acquired rate for
             // the post-stop meters (today's semantics — the readout keeps
             // the honest clock the drain spoke, not the grid's). Only a
@@ -6697,7 +6703,7 @@ namespace Enf.OcsFFT.App.Views
         private void SpawnDrainWorker()
         {
             Thread retiree = _drainWorker;   // null on the normal path (TeardownDevice joined + nulled it)
-            int gen = ++_drainGeneration;
+            int gen = System.Threading.Interlocked.Increment(ref _drainGeneration);
             var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree); });
             t.IsBackground = true;   // a closed window never hangs the process on the drain
             t.Name = "OcsFFT rolling drain";
@@ -12458,7 +12464,7 @@ namespace Enf.OcsFFT.App.Views
             // in-flight recorder Append can never race the .enfcap header
             // close (bounded: one slice; the recorder's own lock
             // serializes whatever is already inside).
-            _drainGeneration++;
+            System.Threading.Interlocked.Increment(ref _drainGeneration);
             FinalizeRecording();   // stage 4.7: never lose a recording on close
             StopRunDevice();       // R115: never leak a device on close
             // R255-b (the closing law): the teardown is async now, but the
