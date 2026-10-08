@@ -9207,11 +9207,11 @@ def check_r282at_b4_window_law():
         "double advCap = windowWidthNow / 8.0;",
         "if (subTickAdvance > advCap) subTickAdvance = advCap;",
         "if (subTickAdvance < 0) subTickAdvance = 0;",
-        "double subTickAdvance = Math.Min(sincePull, lookahead);",
+        "double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));",
         "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
     ], "the W/8 advance cap (the blank's law)")
     # the cap must sit between the min and the liveOffset fold
-    if not (rlv.find("double subTickAdvance = Math.Min(sincePull, lookahead);")
+    if not (rlv.find("double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));")
             < rlv.find("double advCap = windowWidthNow / 8.0;")
             < rlv.find("double liveOffset = _liveViewOffsetSeconds - subTickAdvance;")):
         problems.append("the cap must clamp the advance BEFORE the offset fold")
@@ -9322,7 +9322,10 @@ def check_r282at_b5_pull_owned():
     rlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private ")[0]
     for token in ("bool newPull = liveStats.PullGeneration != _lastSeenPullGen;",
                   "if (newPull) _lastSeenPullGen = liveStats.PullGeneration;",
-                  "bool spanRefresh = seriesRewrite || !spanFresh || newPull;"):
+                  # (R282at-B7 evolution: the rewrite coalesces to the window's
+                  # own quantum — the slow-sweep law; the watermark still
+                  # consumes every pull, only the rewrite defers)
+                  "bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;"):
         if token not in rlv:
             problems.append("the consume law lost a pin (missing %r)" % token)
 
@@ -9537,6 +9540,118 @@ def check_r282at_b6_priority_law():
         problems.append("the retired call at Normal would storm (%.0f forced/s)" % forced)
     return problems
 
+
+def check_r282at_b7_span_law():
+    """R282at-B7 — THE SPAN LAW + THE SLOW-SWEEP CADENCE (his 352-line
+    bench). THE TRIANGLE (his «حالت مثلثی شد» on the 100 kHz ARB at the
+    1 M dial): the span's slide was a fossil from the timer-owned era —
+    a constant 3 x TickInterval = 48 ms — so at W=20 µs the span was
+    2400x the window and the 8192-bucket fold gave the WINDOW ~3
+    buckets (his census at the 0.02 ms rung: ser=4 k/ch, vis=20 — one
+    min/max pair for two cycles of 100 kHz = the triangle). Under the
+    landed laws the slide only needs the axis's reach between
+    rewrites — min(W/8, the rewrite quantum) — and the span rides the
+    window's own scale (stride-1 folds at the small rungs, the walk cut
+    ~95% at the mid rungs). THE DROWNING (the 1 s rung at 1 M: fps 6,
+    fmax 448 ms, the 6th death at two rapid knob turns): the generation
+    law rewrote the WHOLE 1.05 s span at the PULL rate — pmax=21.9 ms x
+    50 rewrites/s = 110% of the UI thread. A slow sweep STEPS — every
+    DSO's own law, the R282aj label floor's twin: the rewrite cadence
+    coalesces to quantum = max(the pull interval, W/10); the watermark
+    still consumes EVERY pull (the generation law intact — only the
+    rewrite defers, srs= names the honest staleness), and the axis's
+    advance widens to the same quantum so the sweep stays continuous
+    (each consumed rewrite moves the drawn edge and sincePull by the
+    same quantum — the B5 continuity argument, one level up)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B7 read failed: " + str(ex)]
+
+    # (1) one law, one home: the helper + its shape
+    for token in ("private double RollingSlideSeconds(double widthSeconds, double lookaheadSeconds)",
+                  "if (widthSeconds <= 0) return 3.0 * TickIntervalMs / 1000.0;",
+                  "if (lookaheadSeconds <= 0) lookaheadSeconds = TickIntervalMs / 1000.0;",
+                  "double reach = Math.Max(Math.Max(lookaheadSeconds, 0.048), widthSeconds / 10.0);",
+                  "return Math.Min(widthSeconds / 8.0, reach);"):
+        if token not in scope:
+            problems.append("the span law's one home lost a pin (missing %r)" % token)
+
+    # (2) the three callers: the render site + BOTH retention targets
+    if scope.count("RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds)") != 2:
+        problems.append("both retention targets must ride the span law's one home (found %d)" % scope.count("RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds)"))
+    if "double slideMax = RollingSlideSeconds(redrawWidth, lookahead);" not in scope:
+        problems.append("the render site must ride the span law's one home")
+
+    # (3) the slow-sweep consume: the quantum, the due, the watermark intact
+    for token in ("double rewriteQuantum = Math.Max(lookahead, redrawWidth / 10.0);",
+                  "bool rewriteDue = newPull && (_lastSpanRewriteTimestamp == 0",
+                  "bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;",
+                  "bool newPull = liveStats.PullGeneration != _lastSeenPullGen;",
+                  "if (newPull) _lastSeenPullGen = liveStats.PullGeneration;"):
+        if token not in scope:
+            problems.append("the slow-sweep cadence lost a pin (missing %r)" % token)
+
+    # (4) the advance widens to the quantum (the continuity law)
+    if "double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));" not in scope:
+        problems.append("the advance's ceiling must be the rewrite quantum (the sweep stays continuous)")
+
+    # (5) the span identity gains the slide (an interval change rebuilds)
+    for token in ("&& slideMax == _pullSpanSlideSeconds);",
+                  "_pullSpanSlideSeconds = slideMax;",
+                  "_lastSpanRewriteTimestamp = rewriteNow;",
+                  "private double _pullSpanSlideSeconds = double.NaN;",
+                  "private long _lastSpanRewriteTimestamp;"):
+        if token not in scope:
+            problems.append("the span identity lost a pin (missing %r)" % token)
+
+    # (6) the run resets
+    for token in ("_pullSpanSlideSeconds = double.NaN;   // R282at-B7: no span yet",
+                  "_lastSpanRewriteTimestamp = 0;"):
+        if token not in scope:
+            problems.append("the run reset lost a pin (missing %r)" % token)
+
+    # (7) the arithmetic — the bench's own numbers
+    # THE TRIANGLE: the window's bucket share of the 8192-bucket fold
+    def share_old(W, slide=0.048):
+        return 8192.0 * W / (W + slide)
+    def share_new(W, fs=1e6, L=0.017):
+        slide = min(W / 8.0, max(max(L, 0.048), W / 10.0))
+        return 8192.0 * W / (W + slide), slide
+    so = share_old(20e-6)
+    sn, slide20 = share_new(20e-6)
+    if not (so < 4.0 and sn > 7000.0):
+        problems.append("the triangle's arithmetic broke (20us share: old %.1f buckets, new %.0f)" % (so, sn))
+    # stride-1 at the small rungs: the span's samples <= the budget
+    span_samples_new = (20e-6 + slide20) * 1e6
+    if not (span_samples_new <= 8192):
+        problems.append("the small rungs must fold stride-1 (span samples %.0f <= 8192)" % span_samples_new)
+    # THE WALK at the 5 ms rung: the span's samples per rewrite, old vs new
+    walk_old = (0.005 + 0.048) * 1e6
+    _, slide5 = share_new(0.005)
+    walk_new = (0.005 + slide5) * 1e6
+    if not (walk_new <= 0.15 * walk_old):
+        problems.append("the mid rungs' walk must collapse (5ms: %.0fk -> %.0fk samples)" % (walk_old / 1e3, walk_new / 1e3))
+    # THE CADENCE at the 1 s rung: the UI share, old vs new
+    pmax_ms = 21.9        # his census at the 1 s rung
+    rate_old = 50.0       # the pull-rate rewrite (his upd=50)
+    quantum_1s = max(0.017, 1.0 / 10.0)
+    rate_new = 1.0 / quantum_1s
+    ui_old = pmax_ms * rate_old / 1000.0
+    ui_new = pmax_ms * rate_new / 1000.0
+    if not (ui_old > 1.0 and ui_new <= 0.25):
+        problems.append("the 1s rung's UI share must drop from %.0f%% to %.0f%%" % (100 * ui_old, 100 * ui_new))
+    # THE CONTINUITY: the advance's ceiling IS the quantum — the consumed
+    # rewrite lands exactly where the sweep arrived
+    if abs(quantum_1s - min(1.0 / 8.0, quantum_1s)) > 1e-12:
+        problems.append("at the 1s rung the quantum must be the advance's own ceiling (W/8 does not bite)")
+    # the fast rungs are IDENTICAL to B2/B5: W/10 < the pull interval
+    if not (0.005 / 10.0 < 0.017):
+        problems.append("the fast rungs must keep the B2 law (W/10 < the pull interval)")
+    return problems
+
 def check_r282at_b3_readout():
     """R282at-B3 — the readout round (his 64-line bench convicted it): the
     meter window was copied out of the ring 3-4x PER READOUT REFRESH (the
@@ -9642,7 +9757,7 @@ def check_r282at_b2_shift():
     # (R282at-B5 evolution: the basis is the DRAWN edge — the span's own
     # right at its last rewrite — with the mirror edge as the run's
     # pre-first-rewrite fallback; the axis never outruns its pixels)
-    for token in ("double subTickAdvance = Math.Min(sincePull, lookahead);",
+    for token in ("double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));",
                   "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
                   "liveOffset = -subTickAdvance;",
                   "liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
@@ -10029,7 +10144,7 @@ def check_r282ah_round():
                   # subtraction parked the window a full pull BEHIND the
                   # data (his bench: xq -2..-112 ms at the 20 ms windows;
                   # pre-B it brushed ..0 ms every cycle).
-                  "double subTickAdvance = Math.Min(sincePull, lookahead);",
+                  "double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));",
                   "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
                   "_liveViewOffsetSeconds, spanBudget,",
                   "if (_running) RenderRollingLiveView(false);",
@@ -10062,7 +10177,7 @@ def check_r282ah_round():
     if scope.count("RenderRollingLiveView();") != 0:
         problems.append("the parameterless RenderRollingLiveView() is retired — every caller names its side (true = the pull's rewrite, false = the frame's pin)")
     # the advance-cap law is structural: the cap precedes the offset fold
-    if not (scope.index("double subTickAdvance = Math.Min(sincePull, lookahead);")
+    if not (scope.index("double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));")
             < scope.index("double liveOffset = _liveViewOffsetSeconds - subTickAdvance;")):
         problems.append("the advance cap must precede the offset fold (the axis never leads the next pull's landing)")
 
@@ -10135,20 +10250,29 @@ def check_r282ai_round():
     # whole reachable slide, quantized to the lookahead's own clamp max
     # (constant width per window/rate — no per-pull reallocation), ending
     # at the pulled edge minus the history offset, at the span-scaled budget
-    for token in ("double slideMax = 3.0 * TickIntervalMs / 1000.0;",
+    # (R282at-B7 evolution: the slide rides RollingSlideSeconds — the
+    # span law's one home; the 48 ms fossil starved the small windows'
+    # bucket share, his triangle bench)
+    for token in ("double slideMax = RollingSlideSeconds(redrawWidth, lookahead);",
                   "double spanWidth = redrawWidth + slideMax",
                   "int spanBudget = (int)Math.Ceiling(",
                   "_profile.ScopeMaxPointsPerRender * spanWidth / redrawWidth);",
                   "bool spanFresh = (_liveViewOffsetSeconds == _pullSpanOffsetSeconds",
                   "&& redrawWidth == _pullSpanWidthSeconds",
                   "&& _sincFactor == _pullSpanSincFactor",
-                  "&& _activeSampleRate == _pullSpanRate);",
+                  # (R282at-B7 evolution: the closing disjunct lost its
+                  # ');' — the slide identity line follows)
+                  "&& _activeSampleRate == _pullSpanRate",
+                  "&& slideMax == _pullSpanSlideSeconds);   // R282at-B7: the measured interval rides the identity",
                   # (R282at-B5 evolution: the third disjunct — the newest
                   # UNSEEN pull generation; a pull this frame saw is
                   # consumed THIS pass. The timer's seriesRewrite alone
                   # left the series a median 110 ms / max 1442 ms behind
                   # the mirror — 23/49 census rows Δ > W)
-                  "bool spanRefresh = seriesRewrite || !spanFresh || newPull;   // this frame rewrites the series",
+                  # (R282at-B7 evolution: newPull became rewriteDue — the
+                  # slow-sweep cadence coalesces the rewrite to the window's
+                  # own scale; the watermark still consumes every pull)
+                  "bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;   // this frame rewrites the series",
                   "ScopeChart.RenderStreamWindow(ch, spanWidth,",
                   "_liveViewOffsetSeconds, spanBudget,",
                   "_sincFactor);",
@@ -10157,7 +10281,7 @@ def check_r282ai_round():
             problems.append("the span law lost a pin (missing %r)" % token)
     # the coverage invariant's static form: the slide half is the lookahead's
     # own clamp max (the math proof lives in mirror_r282ai)
-    if "double slideMax = 3.0 * TickIntervalMs / 1000.0;" in rrlv \
+    if "double slideMax = RollingSlideSeconds(redrawWidth, lookahead);" in rrlv \
             and "double spanWidth = redrawWidth + slideMax" not in rrlv:
         problems.append("spanWidth must be redrawWidth + slideMax (+ the one-sample tail) — the coverage law's own shape")
 
@@ -16325,6 +16449,7 @@ CHECKS.extend([
     ("R282at-B4 the window law round (the three-agent verdict on his 134-line bench — «زیر 200ms/div هیچی دیده نمی‌شه، بالای 200ms/div سیگنال فشرده»): the B2 advance led the viewport up to one pull interval PAST the data edge — the blank was 17ms/W (89% of the window at 2 ms, 0.85% at 2 s: his exact boundary); the cap bounds it at W/8 and the newest sample pins AT the right edge at every rung; the fold's budget was PPR(1M) x span/W — NO decimation, ser=209.6k pts/ch at the 1 s window with dmax up to 286 ms — the screen's own budget (8192 buckets, >= 4 pairs/px at any width <= 2048) restores the R71 canon (nothing hides between two points); the census gains adv= (the blank's honest measure, verifiable by number)", check_r282at_b4_window_law),
     ("R282at-B5 the pull-owned rewrite, THE REAL ONE (agent 3's root verdict on the 196-line bench: rwr median 9.1/s against 57.5 pulls/s — the rewrite was TIMER-owned; the series' Δ behind the mirror ran median 110 ms / p95 1000 ms / max 1442 ms, 23/49 rows Δ > W — «زیر 200ms/div هیچی دیده نمی‌شه»): the worker bumps a monotonic PullGeneration once per publish, the composition hook consumes the newest UNSEEN generation in its pass — coalesced, at most one rewrite per pass, no worker-to-UI dispatch; the axis pins on the DRAWN edge (the span's own right, the mirror edge as the pre-first-rewrite fallback) so it never outruns its pixels and continuity holds by construction (each consumed pull moves the drawn edge and sincePull by the same quantum); the quake sampler reads AFTER the re-pin (agent 1 F-3: the +9.9..34 s one-frame maxima were the sampler latching the previous pass's — the previous RUN's — range, 6/6 runs, residuals 43-112 ms); the census gains utk= (the UI tick's own max — the EMA hid one-offs), pmax= (the composition pin path — the one per-frame path with no instrument), srs= (the series' staleness, bounded by the pull + frame quantum); the heartbeat rides Normal priority (agent 3 F-14: Background starved the freeze meter at 57 fps). ACCEPTANCE: rwr ≈ the pull rate, srs ≈ pull + frame quantum, the +9..34 s maxima dead, xq ~0..+quantum, everything visible below 200 ms/div", check_r282at_b5_pull_owned),
     ("R282at-B6 the priority law (his 229-line bench's verdict on B5: the pull-owned rewrite WORKS — rwr = every pass 91-140/s, srs = the pull + frame quantum, the drain at wire rate — but it lives in the composition hook's Render-priority lane, and a WPF Dispatcher runs Background items only when the Render queue empties; the per-pass append keeps a render permanently queued, so every Background timer on the live path starved to ZERO fires — the UI tick (utk=0, tick=-1.0 for 104 s at a healthy 49 fps: his position/V-div knobs «ریل تایم کار نمیکرد» and «محاسبات خراب شده»), the census (7 lines in ~475 run-seconds), the FFT live (five sessions, every one frames=0); the Normal-priority heartbeat held its cadence through the very same seconds — the proof of the fix in the log itself): the tick rides Normal and its rewrite call RETIRES (the generation law owns the rewrite — a Normal tick forcing one every TickIntervalMs would be a 60+/s storm, the R282ah arithmetic); the status/census, DMM and FFT live timers ride Normal; census tf= names the tick's own survival count (utk measures cost, tf measures life)", check_r282at_b6_priority_law),
+    ("R282at-B7 the span law + the slow-sweep cadence (his 352-line bench: the 100 kHz ARB read TRIANGULAR — the span's 48 ms fossil slide starved the small windows' bucket share, at W=20 µs one min/max pair for two whole cycles, ser=4 k/vis=20; and the 1 s rung at 1 M drowned at fps 6 — the pull-rate rewrite of the whole 1.05 s span = pmax 21.9 ms x 50/s = 110% of the UI thread, the 6th death at two rapid knob turns): the slide becomes the axis's own reach min(W/8, max(pull interval, W/10)) — the span rides the window's scale, stride-1 folds at the small rungs, the walk cut ~95% at the mid rungs; the rewrite cadence coalesces to the same quantum (a slow sweep STEPS — every DSO's own law, the R282aj label floor's twin) while the watermark still consumes EVERY pull (the generation law intact, srs= names the honest staleness <= the quantum); the advance widens to the quantum so the sweep stays continuous (the B5 argument one level up)", check_r282at_b7_span_law),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),

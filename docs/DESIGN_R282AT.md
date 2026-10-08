@@ -728,3 +728,51 @@ the rungs that starved); the FFT live frames > 0; the census one line
 per second at every rung; the readout/panels/knobs real-time at every
 rung; utk naming the tick's honest cost; srs ≈ pull + frame quantum
 (everywhere now, not just the small rungs); rwr ≈ pull × channels.
+
+## PART B6's LIVE VERDICT (his 352-line bench) + PART B7 — the span law + the slow-sweep cadence
+
+**What the bench confirmed.** The priority law works: 252 census lines
+(was 7 — the evidence channel restored, one line per second at every
+rung), the FFT live session running (block=65536, frames > 0 — his
+«FFT هم کار کرد»), fps 33-44 at the rungs that starved, tf alive, utk
+naming the tick's honest cost. The mirror and the render FIFO proved
+grow-only (the rapid knob shrinks posted no allocations — the
+reallocation-storm suspect is dead).
+
+**THE TRIANGLE (his «حالت مثلثی شد» on the 100 kHz ARB at the 1 M
+dial).** The span's slide was a fossil from the timer-owned era — a
+constant 3 × TickInterval = 48 ms — so at W = 20 µs the span was 2400×
+the window and the 8192-bucket fold gave the window ~3 buckets (his
+census at the 0.02 ms rung: ser=4 k/ch, vis=20): one min/max pair for
+two whole cycles of 100 kHz = the triangle.
+
+**THE DROWNING (the 1 s rung at 1 M: fps 13 → 6, fmax → 448 ms, the
+6th death at two rapid knob turns 4 ms apart).** The generation law
+rewrote the WHOLE 1.05 s span at the PULL rate — pmax=21.9 ms × 50
+rewrites/s = 110% of the UI thread walking 2 × 1.05 M samples per
+second. Zero managed trace at the death — the native-render hunt's
+territory, but the drowning that preceded it is ours.
+
+**THE B7 LAWS.** (1) THE SPAN LAW: the slide is the axis's own reach
+between rewrites — min(W/8, max(pull interval, W/10)), one home
+(RollingSlideSeconds) serving the render site and both retention
+targets. The span rides the window's scale: stride-1 folds at the
+small rungs, the walk cut ~95% at the mid rungs, the big rungs
+unchanged. (2) THE SLOW-SWEEP CADENCE: a slow sweep STEPS — every
+DSO's own law, the R282aj label floor's twin. The rewrite coalesces to
+quantum = max(pull interval, W/10); the watermark still consumes EVERY
+pull (the generation law intact — only the rewrite defers, srs= names
+the honest staleness ≤ the quantum), and the axis's advance widens to
+the same quantum so the sweep stays continuous (each consumed rewrite
+moves the drawn edge and sincePull by the same quantum — the B5
+argument, one level up). At the fast rungs W/10 < the pull interval
+and both laws are IDENTICAL to B2/B5 — zero regression risk where he
+praised the reactivity.
+
+**The next bench's acceptance.** The 100 kHz ARB reads a proper trace
+at EVERY rung below 200 ms/div (ser ≥ the window's samples, no
+triangle); the 1 s rung at 1 M holds fps ≥ 25 with pmax × rwr ≤ 25% of
+the UI; srs ≤ max(pull + frame, W/10) at every rung; adv ≤
+min(W/8, max(interval, W/10)); the rapid-knob descent through the
+whole ladder at 1 M survives ×10 (the drowning it fed on is gone; the
+native death watch stands — a clean survival is evidence, not proof).

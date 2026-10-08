@@ -31,8 +31,11 @@ pull rate, srs reads fresh at every frame, the honest pre-consume worst
 B6 priority law (the Render lane never drains under the per-pass
 rewrite — the Background tick starved to zero fires at a healthy 49
 fps while the Normal heartbeat held cadence; the tick rides Normal and
-its rewrite call retires, tf= names the tick's survival).
-15/15 = green."""
+its rewrite call retires, tf= names the tick's survival), M16 the B7
+span law (the 48 ms fossil slide starved the small windows' bucket
+share — the triangle; the slow-sweep cadence steps the rewrite to the
+window's own quantum while the watermark consumes every pull).
+16/16 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -295,12 +298,13 @@ def check_m6():
                 "def check_r282at_b3_readout", "check_r282at_b3_readout),",
                 "def check_r282at_b4_window_law", "check_r282at_b4_window_law),",
                 "def check_r282at_b5_pull_owned", "check_r282at_b5_pull_owned),",
-                "def check_r282at_b6_priority_law", "check_r282at_b6_priority_law),"):
+                "def check_r282at_b6_priority_law", "check_r282at_b6_priority_law),",
+                "def check_r282at_b7_span_law", "check_r282at_b7_span_law),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 205:
-        return check("M6", False, "the registry must carry 205 checks (B6's #205 landed), got %d" % n)
-    check("M6", True, "the registry carries 205 checks")
+    if n != 206:
+        return check("M6", False, "the registry must carry 206 checks (B7's #206 landed), got %d" % n)
+    check("M6", True, "the registry carries 206 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -694,7 +698,7 @@ def check_m11():
     scope = read(os.path.join("OcsFFT_Solution", "src", "OcsFFT.App",
                               "Views", "OscilloscopeWindow.xaml.cs"))
     rlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private void ")[0]
-    ok_tokens = ("double subTickAdvance = Math.Min(sincePull, lookahead);" in rlv
+    ok_tokens = ("double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));" in rlv
                  and "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;" in rlv
                  and "liveOffset = _liveViewOffsetSeconds - subTickAdvance;" in rlv
                  and "- liveOffset;" in rlv
@@ -1063,12 +1067,83 @@ def check_m15():
               b4_bg, b5_bg, b6_normal, forced_at_normal, len(cens), fft_dead),
           ok, "cens=%d fft_dead=%d" % (len(cens), fft_dead))
 
+
+# ---------------------------------------------------------------------
+def check_m16():
+    """M16 — the B7 span law's arithmetic (his 352-line bench: the 100
+    kHz ARB read TRIANGULAR at the 1 M dial — the span's 48 ms fossil
+    slide starved the small windows' bucket share (ser=4 k/ch, vis=20
+    at the 0.02 ms rung = one min/max pair for two cycles); the 1 s
+    rung drowned at fps 6 — the pull-rate rewrite of the whole 1.05 s
+    span = pmax 21.9 ms x 50/s = 110% of the UI thread). The law: the
+    slide is the axis's own reach min(W/8, max(pull interval, W/10));
+    the rewrite cadence coalesces to the same quantum; the fast rungs
+    keep the B2/B5 law exactly (W/10 < the pull interval there)."""
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-B6-352lines.log"))
+    lines = bench.rstrip("\r\n").splitlines()
+    cens = [l for l in lines if "census build" in l]
+
+    def g(l, key):
+        m = re.search(re.escape(key) + r"=(-?[\d.]+)", l)
+        return float(m.group(1)) if m else None
+
+    # the bench's own triangle row: the 0.02 ms rung's ser/vis
+    tri = [l for l in cens if "/0.02ms" in l]
+    # the bench's own drowning rows: the 1 s rung's fps collapse
+    drown = [l for l in cens if "/1000ms" in l]
+    ok_bench = (len(tri) >= 1 and len(drown) >= 3
+                and any((g(l, "ser") or 0) <= 5.0 for l in tri)
+                and any((g(l, "fps") or 99) <= 7.0 for l in drown))
+    check("M16a: the bench's own numbers — the triangle row (ser<=5k at "
+          "the 0.02 ms rung, %d rows) and the drowning rows (fps<=7 at "
+          "the 1 s rung, %d rows) stand as the law's evidence",
+          ok_bench, "tri=%d drown=%d" % (len(tri), len(drown)))
+
+    # the span law's arithmetic at his rungs (1 M, pulls 17 ms)
+    L = 0.017
+    def slide_new(W):
+        return min(W / 8.0, max(max(L, 0.048), W / 10.0))
+    def share(W, slide):
+        return 8192.0 * W / (W + slide)
+    # the triangle dies: stride-1 at the small rungs, the window's
+    # share restored
+    w20 = 20e-6
+    s_old = share(w20, 0.048)
+    s_new = share(w20, slide_new(w20))
+    span_samples = (w20 + slide_new(w20)) * 1e6
+    ok_tri = (s_old < 4.0 and s_new > 7000.0 and span_samples <= 8192.0)
+    # the mid rung's walk collapses
+    walk_old = (0.005 + 0.048) * 1e6
+    walk_new = (0.005 + slide_new(0.005)) * 1e6
+    ok_walk = walk_new <= 0.15 * walk_old
+    # the 1 s rung's cadence: the UI share drops from 110% to 22%
+    pmax_ms = 21.9
+    rate_old = 50.0
+    quantum = max(L, 0.1)
+    rate_new = 1.0 / quantum
+    ui_old = pmax_ms * rate_old / 1000.0
+    ui_new = pmax_ms * rate_new / 1000.0
+    ok_cad = (ui_old > 1.0 and ui_new <= 0.25)
+    # the fast rungs unchanged: W/10 < the pull interval -> the B2 law
+    ok_fast = (0.005 / 10.0 < L and slide_new(0.005) <= 0.005 / 8.0 + 1e-12)
+    # the continuity: the advance ceiling IS the quantum at the slow rungs
+    ok_cont = abs(max(L, 0.1) - min(1.0 / 8.0, max(L, 0.1))) < 1e-12
+    check("M16b: the span law by arithmetic — the 20 µs window's bucket "
+          "share %.1f -> %.0f (stride-1: %.0f span samples), the 5 ms "
+          "walk %.0fk -> %.0fk samples (-%.0f%%), the 1 s cadence %d/s -> "
+          "%.0f/s (UI %.0f%% -> %.0f%%); the fast rungs keep the B2 law "
+          "(W/10 < L), the sweep continuous (the quantum is the ceiling)",
+          ok_tri and ok_walk and ok_cad and ok_fast and ok_cont,
+          "s_old=%.1f s_new=%.0f walk_cut=%.0f%% ui_old=%.2f ui_new=%.2f" % (
+              s_old, s_new, 100.0 * (1 - walk_new / walk_old), ui_old, ui_new))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 15/15 PASS")
+    print("R282at MIRROR: 16/16 PASS")
