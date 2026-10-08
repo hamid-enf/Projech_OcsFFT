@@ -337,7 +337,6 @@ namespace Enf.OcsFFT.Charting.Views
                     _gridTotal[i] = 0;
                     _gridFifoCap[i] = Math.Max(fifoCapacity,
                         _mirrorY[i] != null ? _mirrorY[i].Length : 0);   // R282aj: the horizon is the ring's OWN truth (a grown ring keeps its depth across runs)
-                    Volatile.Write(ref _renderFifoRetarget[i], 0);   // R282aj: BeginStream's fresh series IS the retarget (R282at: the int/Volatile shape)
                     _mirrorCount[i] = 0;
                     _mirrorHead[i] = 0;
                     _mirrorStart[i] = 0;
@@ -923,14 +922,15 @@ namespace Enf.OcsFFT.Charting.Views
         private XyDataSeries<double, double> EnsureStreamSeries(int line)
         {
             var series = _lines[line].DataSeries as XyDataSeries<double, double>;
-            if (series == null || Volatile.Read(ref _renderFifoRetarget[line]) != 0)
+            if (series == null)
             {
-                // R282aj: a retarget swaps THIS line's series at the
-                // rewrite's own moment (the R104c armor — the bulk
-                // mid-stream swap once threw) — the rewrite that called us
-                // repopulates the fresh series from the mirror, so no
-                // scrollback is lost.
-                Volatile.Write(ref _renderFifoRetarget[line], 0);
+                // R282at-B13 (FIFO-ONCE): the mid-run retarget swap is GONE
+                // — the R104c armor once swapped THIS line's series at the
+                // rewrite's own moment, but the whole retarget class died
+                // with the fixed ceiling (a run never swaps a series
+                // mid-run); this branch is now the plain per-line fallback
+                // (the rewrite that called us repopulates it from the
+                // mirror, so no scrollback is lost).
                 // R104c (catch #12): a PER-LINE FIFO. The old fallback called
                 // BeginStream, which swapped EVERY line's series mid-stream —
                 // the channels lost their FIFOs and scrollback, and SciChart's
@@ -972,7 +972,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 IsSortedAscending = true,   // proven by construction (the anti-backward law)
                 IsEvenlySpaced = false,     // honest: the min/max pairs are not uniform
-                ContainsNaN = false         // the stream appends real volts only
+                ContainsNaN = true          // R282at-B13 (agent 1's F-12, fix-today): the empty buckets write REAL NaN pairs (the honest hole) — the declaration must not lie to the engine's kernel selection (the native side ships separate NaN and non-NaN paths)
             };
         }
 
@@ -982,13 +982,6 @@ namespace Enf.OcsFFT.Charting.Views
     /// itself, per epoch, holes honest). The R272 history lesson (a gapped
     /// stream must anchor on the caller's absolute index) is carried by
     /// FeedStreamMirror's wireStartIndex.</summary>
-
-        /// <summary>The plot area's current width in device-independent
-        /// pixels — the render-density law's budget input (R251e).</summary>
-        public double PlotWidth
-        {
-            get { return Chart.ActualWidth; }
-        }
 
         /// <summary>R251f (the flow census): the deepest live render
         /// series — the growth instrument. If the per-frame cost scales
@@ -1105,23 +1098,21 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
-        /// <summary>R282aj: retarget the render FIFO's capacity — growth
-        /// only (a smaller window keeps the deeper FIFO; the next run
-        /// re-seeds). The swap itself is PER LINE, at the next rewrite
-        /// (EnsureStreamSeries' retarget branch — the R104c lesson: a
-        /// bulk mid-stream series swap once threw SciChart's one-shot
-        /// «first Apply» error; the rewrite's own moment is the safe
-        /// one).</summary>
-        public void RetargetRenderFifo(int newCapacity)
+        /// <summary>R282at-B13 (the mitigation round, agent 3's verdict):
+        /// FIFO-ONCE — the scope's live render series start at the fixed
+        /// 2.10 Mpts ceiling and NEVER retarget mid-run. The R104c swap
+        /// class (a fresh XyDataSeries per growing rung while the stateful
+        /// native-backed resampler's cached geometry — FifoSize,
+        /// LastFifoStartIndex, RenderableSeriesHash — outlives the arrays
+        /// it describes) is dead, and so is the retarget's LOH storm: a
+        /// 33.5 MB fresh allocation per line per growing rung, 128x
+        /// over-allocated for the 16,384 points the budget law actually
+        /// appends. The cost is constant and paid once per run: ~32 MB per
+        /// line (67 MB at 2ch) against an observed 1.5 GB peak on the x64
+        /// process. The other hosts keep the adaptive BeginStream law.</summary>
+        public void BeginFixedFifoStream(int fifoCapacity)
         {
-            if (newCapacity < 8192) newCapacity = 8192;
-            if (newCapacity > RenderFifoMaxCapacity) newCapacity = RenderFifoMaxCapacity;
-            if (newCapacity <= _renderFifoSeed) return;
-            _renderFifoSeed = newCapacity;
-            for (int line = 0; line < LineCount; line++)
-            {
-                Volatile.Write(ref _renderFifoRetarget[line], 1);
-            }
+            BeginStream(fifoCapacity, RenderFifoMaxCapacity);
         }
 
         /// <summary>R282aj: the truth ring's held count (the census's
@@ -1163,6 +1154,7 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetLineVisible(int line, bool visible)
         {
             CheckLine(line);
+            if (_lines[line].IsVisible == visible) return;   // R282at-B13 (agent 3): redundant IsVisible writes are lifecycle churn — the B11 re-sync and the run-start sync both land here
             _lines[line].IsVisible = visible;
         }
 
@@ -2894,8 +2886,7 @@ namespace Enf.OcsFFT.Charting.Views
         private long _dataSerial;   // R282at A2: Interlocked — the overview's repaint signature reads it cross-thread
         private readonly int[] _gridFifoCap = new int[LineCount];        // stream: visible = newest min(total, cap)
         private int _renderFifoSeed = 100000;   // R251f: the render series' capacity seed (the law cap after BeginStream)
-        private readonly int[] _mirrorCapTarget = new int[LineCount];   // R282aj: the ring's own capacity ask (0 = the MirrorCapacity default; R282at A4: the ASK's carrier — Volatile)
-        private readonly int[] _renderFifoRetarget = new int[LineCount];   // R282aj: the per-line swap flag (the R104c armor — never a bulk mid-stream swap; R282at A2: int + Volatile — the retarget's cross-tick carrier)
+        private readonly int[] _mirrorCapTarget = new int[LineCount];   // R282aj: the ring's own capacity ask (0 = the MirrorCapacity default; R282at A4: the ASK's carrier — Volatile)   // R282at-B13: _renderFifoFixed/_renderFifoRetarget died with the retarget class (the census's law: no dead machinery)
         private readonly double[][] _mirrorY = new double[LineCount][];
         private readonly int[] _mirrorHead = new int[LineCount];
         private readonly int[] _mirrorCount = new int[LineCount];

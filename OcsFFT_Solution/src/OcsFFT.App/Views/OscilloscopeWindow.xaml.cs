@@ -1624,7 +1624,7 @@ namespace Enf.OcsFFT.App.Views
                             + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
                             + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                             + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
-                            + " · render fifo=" + FormatRate(RollingRenderFifoTarget()) + "pts"
+                            + " · render fifo=" + FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"   // R282at-B13: the fixed ceiling (FIFO-ONCE)
                             // R282at-B10: the retarget's own memory state — the
                             // deaths clustered at the big-window retargets, and
                             // this line is the last act the log keeps when the
@@ -2820,7 +2820,7 @@ namespace Enf.OcsFFT.App.Views
                 + _runAcqCensusToken
                 + " · win " + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                 + " · mirror " + FormatRate(RollingMirrorTarget()) + "S/ch"
-                + " · fifo " + FormatRate(RollingRenderFifoTarget()) + "pts"
+                + " · fifo " + FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"   // R282at-B13: the fixed ceiling (FIFO-ONCE)
                 + " · budget " + StreamDrain.PointsPerTick(
                     _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate(),
                     TickIntervalMs).ToString(CultureInfo.InvariantCulture) + "/tick"
@@ -2902,7 +2902,7 @@ namespace Enf.OcsFFT.App.Views
             // The growth is IN PLACE (GrowStreamMirrorCapacity copies the
             // history forward — nothing is dropped, the R282g law).
             EnsureRollingRetention();
-            ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());   // R66 scrollback (mirror) + R251f/R282aj: both capacities ride the window's own law
+            ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());   // R66 scrollback (mirror) + R282at-B13 (agent 3): FIFO-ONCE — the render series ride the fixed 2.10 Mpts ceiling, the retarget class is dead
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
             ApplyGraticule();
@@ -7177,27 +7177,6 @@ namespace Enf.OcsFFT.App.Views
             get { return Math.Max(16.0, _profile.FrameIntervalMs); }
         }
 
-        /// <summary>R251f (the render-depth law): the RENDER series' FIFO
-        /// capacity — 4x the display budget (floor 8192, ceiling the
-        /// mirror's 131072). The visible window never holds more than the
-        /// budget (the stride law), so four budgets of trace history is
-        /// generous; the MIRROR (131072, untouched) keeps the full
-        /// scrollback for the cursors, the overview and the nav. The old
-        /// flat-131072 RENDER FIFO filled over seconds at the envelope's
-        /// append rate (budget/window values per second — ~6 s at a 0.2 s
-        /// window), and the board round's FPS floor tracked the fill:
-        /// good the first second, on the floor by ~7 s. Bounded here, any
-        /// depth-proportional per-frame cost is bounded with it — and the
-        /// census line (ser) watches the depth live either way.</summary>
-        private int RenderFifoCapacity()
-        {
-            double budget = Math.Max(2048.0, 2.0 * Math.Max(100, (int)ScopeChart.PlotWidth));
-            int cap = (int)Math.Ceiling(4.0 * budget);
-            if (cap < 8192) cap = 8192;
-            if (cap > SimpleLineChart.StreamMirrorCapacity) cap = SimpleLineChart.StreamMirrorCapacity;
-            return cap;
-        }
-
         /// <summary>R251c: one acquired chunk through the whole live
         /// pipeline — the per-channel steps the tick used to inline. The
         /// chunk may be the caller's REUSED slice buffer (the zero-alloc
@@ -7811,40 +7790,6 @@ namespace Enf.OcsFFT.App.Views
             return (int)target;
         }
 
-        /// <summary>R282aj: the RENDER FIFO target — the span rewrite
-        /// appends 2 points per bucket and the FIFO must hold them ALL
-        /// (SciChart's FIFO silently discards the OLDEST on overflow: at
-        /// his 1 s/div bench the rewrite appended 502k points into a ~25k
-        /// FIFO — 95% of every append discarded, and the window showed
-        /// the newest sliver only). Target = 2 x min(span samples, the
-        /// span budget), floored at the R251f pixel law (8x the plot),
-        /// capped at 2M points (32 MB per line).</summary>
-        private int RollingRenderFifoTarget()
-        {
-            // R282aj: the R251f pixel law is the FLOOR and stays ITS OWN
-            // method, called here (one law, one home — the dead-code census
-            // convicted the copy: 4x the plot, clamped [8192, 131072]);
-            // the span's own ask rides above it.
-            long fifo = RenderFifoCapacity();
-            if (_activeSampleRate > 0)
-            {
-                double width = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
-                    ? _liveViewWidthSeconds : _rollingWindowSeconds;
-                if (width > 0)
-                {
-                    double spanSeconds = width + RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds) + 1.0 / _activeSampleRate;   // R282at-B7: the span law's one home
-                    long spanSamples = (long)Math.Ceiling(_activeSampleRate * spanSeconds);
-                    long spanBudget = (long)Math.Ceiling(
-                        _profile.ScopeMaxPointsPerRender * spanSeconds / width);
-                    long pts = 2 * Math.Min(spanSamples, spanBudget);
-                    if (pts > fifo) fifo = pts;
-                }
-            }
-            if (fifo < 8192) fifo = 8192;
-            if (fifo > SimpleLineChart.RenderFifoMaxCapacity) fifo = SimpleLineChart.RenderFifoMaxCapacity;
-            return (int)fifo;
-        }
-
         /// <summary>R282aj: grow the retention for the CURRENT follow
         /// width — the mirror ring in place (history preserved) and the
         /// render FIFO's seed (the per-line swap lands at the next
@@ -7857,7 +7802,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 ScopeChart.ExecuteMirrorGrowAsks();   // no live worker: the UI executes its own asks (the worker's tick head owns them while it runs)
             }
-            ScopeChart.RetargetRenderFifo(RollingRenderFifoTarget());
+            // R282at-B13 (agent 3's FIFO-ONCE): the render FIFO retarget is
+            // GONE from the live path — every run starts at the fixed 2.10
+            // Mpts ceiling (BeginFixedFifoStream) and never swaps a series
+            // mid-run. The mirror's grow-in-place law stays (the retention
+            // itself is untouched).
         }
 
         /// <summary>R282aj: the retention's own census number — the fill
@@ -9669,7 +9618,7 @@ namespace Enf.OcsFFT.App.Views
                 // Returning to Y-T mid-run: restart the rolling trace cleanly.
                 // R282aj: the same window-scaled retention as a fresh run.
                 EnsureRollingRetention();
-                ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());   // R66 scrollback (mirror) + R251f/R282aj: both capacities ride the window's own law
+                ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());   // R66 scrollback (mirror) + R282at-B13 (agent 3): FIFO-ONCE — the render series ride the fixed 2.10 Mpts ceiling, the retarget class is dead
                 ApplyGraticule();
             }
         }
