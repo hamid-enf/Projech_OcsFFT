@@ -305,12 +305,13 @@ def check_m6():
                 "def check_r282at_b6_priority_law", "check_r282at_b6_priority_law),",
                 "def check_r282at_b7_span_law", "check_r282at_b7_span_law),",
                 "def check_r282at_b8_agent_laws", "check_r282at_b8_agent_laws),",
-                "def check_r282at_b9_stall_ownership", "check_r282at_b9_stall_ownership),"):
+                "def check_r282at_b9_stall_ownership", "check_r282at_b9_stall_ownership),",
+                "def check_r282at_b10_native_death", "check_r282at_b10_native_death),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 208:
-        return check("M6", False, "the registry must carry 208 checks (B9's #208 landed), got %d" % n)
-    check("M6", True, "the registry carries 208 checks")
+    if n != 209:
+        return check("M6", False, "the registry must carry 209 checks (B10's #209 landed), got %d" % n)
+    check("M6", True, "the registry carries 209 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1291,12 +1292,61 @@ def check_m18():
           "(fftms= numbers the tick from B9 on)", ok_d,
           "on=%s off=%s" % (med_on, med_off))
 
+
+# ---------------------------------------------------------------------
+def check_m19():
+    """M19 — the B10 native-death evidence (the debug bench, 103 lines):
+    the death's own record — the last knob at the 2 s window (the 2.31 MS
+    mirror retarget territory), FFT OFF through the whole session (the
+    scope path alone kills), no managed trace at the end (no finals, no
+    exit), and the B9 trail alive on the freeze WARNs."""
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-B10debug-103lines.log"))
+    lines = bench.rstrip("\r\n").splitlines()
+    cens = [l for l in lines if "census build" in l]
+    knobs = [l for l in lines if "Timebase knob ->" in l]
+
+    # (a) the last act: the 2 s/div knob (window 20 s, mirror 2.31 MS/ch) —
+    # the death territory; the crash came 1-2 s later
+    ok_a = bool(knobs) and "2 s/div" in knobs[-1] and "mirror<=2.31 MS/ch" in knobs[-1]
+    check("M19a: the death's last act — the last knob line reads the 2 s "
+          "window (mirror 2.31 MS/ch, fifo 2.10 Mpts): the >= 2 s territory "
+          "where every death in the benches' history sat", ok_a,
+          knobs[-1][knobs[-1].find("Timebase"):] if knobs else "no knobs")
+
+    # (b) FFT OFF through the whole session — the scope path alone
+    fft_on = [l for l in cens if re.search(r"fft=1\b", l)]
+    check("M19b: FFT OFF through the crash session (fft=0 on all %d census "
+          "rows) — the native death needs no analyzer, the scope path alone",
+          len(cens) > 0 and len(fft_on) == 0, "fft=1 rows=%d" % len(fft_on))
+
+    # (c) no managed trace at the end: the last run has no finals and the
+    # session has no clean exit — the process died under the debugger
+    run_starts = [l for l in lines if "Run start" in l]
+    finals = [l for l in lines if "ENF board finals" in l]
+    exits = [l for l in lines if "exited cleanly" in l]
+    last_run_i = lines.index(run_starts[-1]) if run_starts else -1
+    finals_after = [l for l in finals if lines.index(l) > last_run_i]
+    ok_c = (last_run_i >= 0 and len(finals_after) == 0 and len(exits) == 0)
+    check("M19c: the death left no managed trace — the last run (started "
+          "%s) has NO finals and the session NO clean exit: the native "
+          "class (the R282aj watch), now with the debugger's address",
+          ok_c, "finals_after_last_run=%d exits=%d" % (len(finals_after), len(exits)))
+
+    # (d) the B9 trail alive: the freeze WARNs carry trails
+    warns = [l for l in lines if "UI freeze detected" in l]
+    trailed = [l for l in warns if "trail: " in l]
+    check("M19d: the B9 trail rides the freeze WARNs (%d of %d) — the "
+          "pre-run render stall read beats-only (no frame marks), the "
+          "dispatcher-priority class, not a block", len(warns) > 0 and len(trailed) == len(warns),
+          "warns=%d trailed=%d" % (len(warns), len(trailed)))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 18/18 PASS")
+    print("R282at MIRROR: 19/19 PASS")

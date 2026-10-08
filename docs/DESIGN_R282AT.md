@@ -886,3 +886,45 @@ start, printed in the census while fft=1 and in the FFT stop line
 carries fgap=; fftms= while fft=1; any freeze WARN carries its trail —
 reported verbatim. The 1M@1s/5s dwell, the ARB sweep, the x10
 descents and the 10-min soak (B15-B17, B19) still owed their numbers.
+
+## PART B10 — the native death, caught (the debugger's own evidence)
+
+The user ran the scope under the debugger and caught the crash class
+R282aj has hunted since the ladder crossed 50 ms/div:
+**FatalExecutionEngineError, 0xc0000005, at a plain
+`new double[raw.Length]` in EmitFrame on the receive thread.** A small
+allocation failing AT THE ALLOCATOR is the heap/address-space, not the
+line it detonated on — and our entire path there is managed and
+bounds-checked.
+
+**The evidence chain.** (1) The build is AnyCPU with the
+Prefer32Bit default on a net472 SDK-style WinExe — a 32-bit process;
+the app's own history already named the "2 GiB rung" (R282ap's stuck
+death run grew the staging +0.95 s/s into it). (2) Every death in the
+benches' history sat at window >= 2 s — B8b's two session deaths (the
+seconds rungs; the 200-500 ms rungs AT 1M = 2-5 s windows), and the
+debug crash ~2 s after the 2 s/div knob. (3) That is exactly the
+territory where the mirror hits its 4M-sample ceiling (32 MB/line, 64
+MB for 2ch) and the render FIFO its 2M-point cap (32 MB/line, 64 MB),
+each retarget holding old+new (x2) — beside SciChart's own native
+copies of the same data, on a DirectX11 (VisualXccelerator) heap. (4)
+FFT was OFF through the whole crash session — the scope path alone
+kills. (5) B7 once survived the same rungs — probabilistic, the
+fragmentation/churn decides.
+
+**The round WITNESSES (audit-only).** `ProcessMemory` (Core) measures
+the process's private bytes and the managed heap; `mem=` rides every
+census row (private/managed MB) and every timebase-knob line — the
+last act the flush-per-line log keeps when the process dies natively
+now carries the wall's own number — and the knob line self-reports
+the bitness (`proc=x86/x64`). The next death's log IS the measurement.
+
+**The fix decision waits for the debugger's answer, not taste:** which
+module owns the faulting address 0xf63af2d9, the process's bitness at
+a glance, `raw.Length` in the Locals, and the memory state at the
+crash. If the wall confirms, the standard answer for a 1 MS/s
+data-acquisition instrument with 64-128 MB ring buffers on a 32 GB
+machine is an x64 process (Prefer32Bit=false) — SciChart's big-data
+scenarios document exactly this — with the honest degradation law
+already in place for the x86-built FftaNative DLL (SKIPPED, never
+faked).

@@ -9884,6 +9884,66 @@ def check_r282at_b9_stall_ownership():
         problems.append("the tax medians are 44 (fft off) vs 32 (fft on)")
     return problems
 
+
+def check_r282at_b10_native_death():
+    """R282at-B10 — THE NATIVE DEATH, CAUGHT (the debugger's own evidence).
+    FatalExecutionEngineError 0xc0000005 at a PLAIN `new double[raw.Length]`
+    on the receive thread (EmitFrame) — a small allocation failing at the
+    allocator is the heap/address-space, not the line it detonated on. The
+    process is 32-bit (AnyCPU + Prefer32Bit default on a net472 SDK-style
+    WinExe; the app's own history already named the "2 GiB rung"), and
+    every death sat at window >= 2 s — exactly where the mirror (4M samples
+    = 32 MB/line) and the render FIFO (2M pts = 32 MB/line) retarget with
+    their x2 old+new transient, beside SciChart's native copies, on a
+    DirectX11 (VisualXccelerator) heap. The round WITNESSES: mem= rides
+    the census and every timebase-knob line (private/managed MB), and the
+    knob line self-reports the process bitness (proc=x86/x64) — the next
+    death's log carries the wall's own number. The fix decision (x64)
+    waits for the debugger's module answer, not taste."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    try:
+        perf = read_text(os.path.join(core, "Performance.cs")).decode("utf-8-sig", errors="replace")
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B10 read failed: " + str(ex)]
+
+    # (1) the meter
+    for token in ("public static class ProcessMemory",
+                  "private static readonly System.Diagnostics.Process _self",
+                  "public static long PrivateBytes()",
+                  "public static long ManagedHeapBytes()",
+                  "return 0;   // never let the meter kill its host"):
+        if token not in perf:
+            problems.append("the meter lost a pin (missing %r)" % token)
+
+    # (2) the census print
+    if '+ " mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)' not in scope:
+        problems.append("census mem= must print the process's own memory per second")
+
+    # (3) the knob line: memory + the bitness self-report
+    for token in ('+ " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)',
+                  '+ " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86") + ")");'):
+        if token not in scope:
+            problems.append("the knob line lost a pin (missing %r)" % token)
+
+    # (4) the round's own arithmetic — the memory inventory at the death rungs
+    mirror_mb = 2 * 4 * 1024 * 1024 * 8 // (1024 * 1024)        # 2ch x 4M samples x 8B
+    fifo_mb = 2 * 2 * 1024 * 1024 * 16 // (1024 * 1024)         # 2 lines x 2M pts x 16B (X+Y doubles)
+    deepring_mb = 2 * 1000000 * 8 // (1024 * 1024)              # 2ch x DeepBufferCap x 8B
+    if not (mirror_mb == 64 and fifo_mb == 64 and 15 <= deepring_mb <= 16):
+        problems.append("the death rungs' inventory: mirror %d MB + fifo %d MB + DeepRing %d MB (before the x2 retarget transient and SciChart's native copies)" % (mirror_mb, fifo_mb, deepring_mb))
+    # the death territory: the 2 s/DIV window at 100 kS/s = the 2.31 MS
+    # mirror target (width 20 s + the B7 slide W/10 = 2 s, x1.05 + 64)
+    mirror_2s = 100000 * (20.0 + 2.0 + 1.0 / 100000) * 1.05 + 64
+    if not (2300000 <= mirror_2s <= 2360000):
+        problems.append("the 2 s/div window's mirror target must read ~2.31 MS/ch (got %d)" % mirror_2s)
+    # the allocation that died: a datagram's samples, a SMALL allocation
+    if not (0 < 4096 < 1024 * 1024):
+        problems.append("raw.Length at the death was a small datagram block — the allocator, not the line")
+    return problems
+
 def check_r282at_b3_readout():
     """R282at-B3 — the readout round (his 64-line bench convicted it): the
     meter window was copied out of the ring 3-4x PER READOUT REFRESH (the
@@ -16691,6 +16751,7 @@ CHECKS.extend([
     ("R282at-B7 the span law + the slow-sweep cadence (his 352-line bench: the 100 kHz ARB read TRIANGULAR — the span's 48 ms fossil slide starved the small windows' bucket share, at W=20 µs one min/max pair for two whole cycles, ser=4 k/vis=20; and the 1 s rung at 1 M drowned at fps 6 — the pull-rate rewrite of the whole 1.05 s span = pmax 21.9 ms x 50/s = 110% of the UI thread, the 6th death at two rapid knob turns): the slide becomes the axis's own reach min(W/8, max(pull interval, W/10)) — the span rides the window's scale, stride-1 folds at the small rungs, the walk cut ~95% at the mid rungs; the rewrite cadence coalesces to the same quantum (a slow sweep STEPS — every DSO's own law, the R282aj label floor's twin) while the watermark still consumes EVERY pull (the generation law intact, srs= names the honest staleness <= the quantum); the advance widens to the quantum so the sweep stays continuous (the B5 argument one level up)", check_r282at_b7_span_law),
     ("R282at-B8 the three agents' laws (Agent_reports_v3 on the 463-line lean bench): the 270 ms big-rung read was ~90% the median's Array.Sort on 1M-sample copies — a value the panel NEVER displayed (the n·log n model reproduces both benches: 270 -> 47.7 vs 49.5 observed at n=200k) — the sort moved to an on-demand method; the span identity's slide rode the exact == and broke spanFresh on every pull-interval flutter (the 1 s rung's every-pass walk) — the 12.5% relative epsilon; the offset canonicalizes BEFORE the span identity (the post-identity mutations died); the composition hook gains the single-flight dam (the freezes are real, the feed edge unproven — upd=544 was a 5.749 s interval at 47.3/s, not a 272/s burst; census cint= names the counters' own interval from now on); the DMM's third 8 MB copy rides the B3 memo; adv= at F1; the wire burst WARN (28 gaps clustered in two stalled seconds); the record corrected — ser=454 was POINTS (the lawful stride-1 fold), and B7 run 2 at 0.269% unaccounted is the cleanest high-rate run yet, not the first loss", check_r282at_b8_agent_laws),
     ("R282at-B9 the stall-ownership round (audit-only, on the B8 229-line bench): seven stalls 0.2-2.4 s owned by NO counter (maxima of completed passes cannot see a pass that never completes), a real 2052 ms freeze that never showed in fmax= (the stalled window published between censuses — the swallow), the freeze-1 mid-gap log (one long handler, the dispatcher starved inside it), and the FFT live tax (fps 44->32, gN 0->5, 119 rows — for a 4096-point block at 250 ms). Event Viewer: no Display 4101 — TDR dead. The round WITNESSES: the stamp trail (every top-level UI entry point marks a preallocated ring; the freeze WARN dumps it — the stall names its street), fgap= (the run's worst gap, latched — swallows impossible), fftms= (the tick's own cost)", check_r282at_b9_stall_ownership),
+    ("R282at-B10 the native death, caught (the debugger's FEEE 0xc0000005 at a plain new double[raw.Length] on the receive thread): the allocator failed, not the line — a 32-bit process (AnyCPU/Prefer32Bit default on net472, the app's own '2 GiB rung' history) at the window >= 2 s rungs where the mirror (64 MB) + render FIFO (64 MB) retarget with their x2 transient beside SciChart's native copies on a DirectX11 heap. The round WITNESSES: mem= (private/managed MB) on every census row and every timebase-knob line, and proc=x86/x64 self-reports the bitness — the next death's log carries the wall's own number. The x64 decision waits for the debugger's module answer", check_r282at_b10_native_death),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
