@@ -59,12 +59,26 @@ def cfg_of(l):
                 w_ms=float(m.group(3)), cfg=m.group(0)[4:])
 
 
+def ser_pts(l):
+    """The ser unit law (R282at-B8, agent 2): FormatRate prints <1000
+    BARE and >=1000 with a 'k' — ser=456 is 456 POINTS, ser=16.3 k/ch is
+    16300. Every consumer reads points; the legend's misread (the
+    '456k breach') was this exact unit trap."""
+    m = re.search(r"ser=([\d.]+)\s*(k?)\s*/ch", l)
+    if not m:
+        return None
+    return float(m.group(1)) * (1000.0 if m.group(2) == "k" else 1.0)
+
+
 def row(l):
     r = cfg_of(l)
     if r is None:
         return None
     r["ln"] = 0
     r["t"] = int(re.search(r"t=(\d+)s", l).group(1))
+    r["ser_pts"] = ser_pts(l)
+    m_cint = re.search(r"cint=([\d.]+)", l)
+    r["cint"] = float(m_cint.group(1)) if m_cint else None   # B8+: the census's own true interval
     xq = re.search(r"xq=(-?\d+)\.\.(-?\d+)ms", l)
     for k in ("fps", "fmax", "gN", "upd", "rnd", "pin", "rwr", "dmax",
               "tmax", "utk", "tf", "pmax", "srs", "adv", "ser", "vis",
@@ -146,7 +160,7 @@ def main(path, verify=False):
             ("%0.f-%0.f" % (fmin, fmax)) if fmin is not None else "?",
             fmt(vmin(rs, "tf")), fmt(vmax(rs, "utk")), fmt(vmax(rs, "pmax"), "%5.1f"),
             fmt(vmax(rs, "rwr")), fmt(vmax(rs, "upd")), fmt(vmax(rs, "srs")),
-            fmt(vmax(rs, "adv")), fmt(vmax(rs, "ser"), "%5.1f"), fmt(vmax(rs, "vis"), "%5.1f"),
+            fmt(vmax(rs, "adv")), fmt(vmax(rs, "ser_pts"), "%6.0f"), fmt(vmax(rs, "vis"), "%5.1f"),
             ("%d..%d" % xq) if xq else "-"))
 
     # ---- the outlier seconds (the named classes)
@@ -157,22 +171,33 @@ def main(path, verify=False):
             print("  %-10s %-16s t=%4ds fps=%s tf=%s upd=%s rwr=%s utk=%s pmax=%s srs=%s ser=%s (line %d)"
                   % (name, r["cfg"], r["t"], fmt(r["fps"]), fmt(r["tf"]), fmt(r["upd"]),
                      fmt(r["rwr"]), fmt(r["utk"]), fmt(r["pmax"], "%5.1f"), fmt(r["srs"]),
-                     fmt(r["ser"], "%5.1f"), r["ln"]))
+                     fmt(r["ser_pts"], "%6.0f"), r["ln"]))
         return len(hits)
     storm_n = 0
+    # R282at-B8 (agent 1's correction): upd/rnd/pin/rwr are READ-AND-RESET
+    # totals over the census's own interval — a stretched second reads as a
+    # burst. cint= names the interval (B8 benches onward); pre-B8 logs get
+    # the caveat, and the true per-second rate rides the line when cint is
+    # there.
+    have_cint = any(r.get("cint") for r in rows)
     for cfg, rs in rungs.items():
         med_upd = st.median([r["upd"] or 0 for r in rs])
         hits = [r for r in rs if (r["upd"] or 0) >= 150 and (r["upd"] or 0) >= 3.0 * max(1.0, med_upd)]
         storm_n += len(hits)
         for r in hits[:6]:
-            print("  STORM      %-16s t=%4ds fps=%s tf=%s upd=%s rwr=%s utk=%s pmax=%s (line %d)"
-                  % (cfg, r["t"], fmt(r["fps"]), fmt(r["tf"]), fmt(r["upd"]),
+            rate = (" upd/s=%.0f" % (r["upd"] / 2.0 / r["cint"])) if r.get("cint") else ""
+            print("  STORM      %-16s t=%4ds fps=%s tf=%s upd=%s%s rwr=%s utk=%s pmax=%s (line %d)"
+                  % (cfg, r["t"], fmt(r["fps"]), fmt(r["tf"]), fmt(r["upd"]), rate,
                      fmt(r["rwr"]), fmt(r["utk"]), fmt(r["pmax"], "%5.1f"), r["ln"]))
+    if not have_cint:
+        print("  (caveat: no cint= in this log — pre-B8 census intervals are"
+              " unknown; a STORM row may be a stretched interval's average,"
+              " agent 1's B7 find: upd=544 over 5.75 s = 47.3/s, no burst)")
     for name, pred in (
             ("TICK", lambda r: (r["utk"] or 0) >= 50),
             ("FREEZE_S", lambda r: (r["fps"] or 99) <= 15),
             ("DRAW", lambda r: (r["dmax"] or 0) >= 100),
-            ("SER_CAP", lambda r: (r["ser"] or 0) >= 20.0),
+            ("SER_CAP", lambda r: (r["ser_pts"] or 0) >= 20480.0),   # points: > the B4 budget (8192 buckets x 2 + eps)
             ("GAPS", lambda r: (r["gN"] or 0) >= 5),
             ("SRS", lambda r: (r["srs"] or 0) >= 100)):
         n = flag(name, pred)
@@ -193,7 +218,7 @@ def main(path, verify=False):
         fs = base["fs"]
         etk_med = vmed(rs, "etk")
         etk_s = (etk_med if etk_med is not None else 17.0) / 1000.0
-        ser_max = max(r["ser"] or 0 for r in rs) * 1000.0
+        ser_max = max(r["ser_pts"] or 0 for r in rs)
         exp_pts, stride = expected_ser_pts(w_s, fs, etk_s)
         ser_v = "PASS" if ser_max <= max(16400.0, 1.15 * exp_pts) else "FAIL"
         quantum = max(etk_s, w_s / 10.0)
@@ -253,8 +278,25 @@ def verify(path):
     want(sorted(r["t"] for r in storms) == [27, 33], "storm rows not t=27/33")
     utk_max = max((r["utk"] or 0) for r in rows)
     want(utk_max == 270, "utk max != 270 (%.0f)" % utk_max)
-    ser_churn = max((r["ser"] or 0) for r in rows)
-    want(ser_churn == 456.0, "ser churn max != 456 (%.0f)" % ser_churn)
+    ser_top = max((r["ser_pts"] or 0) for r in rows)
+    want(16000 <= ser_top <= 16400, "ser max must sit at the B4 budget cap 16.4k pts (%.0f)" % ser_top)
+    rows_02 = [r for r in rungs.get("2ch/1000k/0.2ms", []) if r["ser_pts"] is not None]
+    want(rows_02 and all(454 <= r["ser_pts"] <= 456 for r in rows_02),
+         "the 0.2ms dwell's ser must read 454-456 POINTS (the unit law, agent 2)")
+    # agent 1's interval arithmetic: the t=33 "storm" row's census interval
+    # is the previous census line's timestamp to its own — 5.749 s, so
+    # 544 appends = 47.3 passes/s per channel, NOT a 272/s burst
+    import datetime
+    _, cens, _ = parse(path)
+    line33 = next((ln for ln, l in cens if " t=33s" in l), None)
+    if line33 is not None:
+        ts = lambda l: datetime.datetime.strptime(re.match(r"(\d\d:\d\d:\d\d\.\d\d\d)", l).group(1), "%H:%M:%S.%f")
+        prev_ln, prev = max((ln2, l) for ln2, l in cens if ln2 < line33)
+        cur = next(l for ln2, l in cens if ln2 == line33)
+        interval = (ts(cur) - ts(prev)).total_seconds()
+        want(5.0 <= interval <= 6.5, "the t=33 storm row's census interval %.3f not in [5,6.5]" % interval)
+        want(abs(544.0 / 2 / interval - 47.3) < 2.0,
+             "the storm's true rate %.1f != ~47.3 passes/s (agent 1's correction)" % (544.0 / 2 / interval))
     rung_1s = rungs.get("2ch/1000k/1000ms", [])
     want(rung_1s and min(r["fps"] or 99 for r in rung_1s) == 7, "1s rung min fps != 7")
     fin = max((l for _, l in ev["finals"]),

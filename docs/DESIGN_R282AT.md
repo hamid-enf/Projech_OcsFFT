@@ -776,3 +776,70 @@ the UI; srs ≤ max(pull + frame, W/10) at every rung; adv ≤
 min(W/8, max(interval, W/10)); the rapid-knob descent through the
 whole ladder at 1 M survives ×10 (the drowning it fed on is gone; the
 native death watch stands — a clean survival is evidence, not proof).
+
+## PART B8 — the three agents' laws (Agent_reports_v3 on the 463-line lean bench)
+
+The B7 bench passed the round's acceptance (the triangle dead, the full
+1M ladder swept alive, clean exit); three agents audited its residue.
+Their verdicts land here in one round — every law below is theirs,
+pinned by number.
+
+**Agent 2 — the 270 ms read.** utk ≈ rmax (Δ ≤ 0.6 ms) at the big
+rungs: the whole tick was the READOUT. The meters read the DeepRing
+(the 1M-sample window at the 1 s/5 s rungs, cap = DeepBufferCap), and
+`MeasurementMath.Statistics` sorted a fresh n-double copy for the
+MEDIAN — a value the panel never displayed (the cells are n/mean/min/
+max/sigma/RMS; the only other consumer is SelfTest). The model:
+n·log n on 270 ms at n=1M predicts 47.7 ms at n=200k against the
+observed 49.5 (±4%), the B3 bench reads the log law's ~2.2× for 2× n,
+and `due = 3× read` (774-811 ms) explains the one-read-per-second
+cadence. THE SORT DIES: an on-demand `Median(x, i0, i1)` method
+carries it, the field retires, SelfTest rides the method. His second
+find: the DMM's `MeterWindow` call bypassed the B3 memo — a third
+8 MB copy per refresh; it rides the memo now. His third: **the ser
+unit** — FormatRate prints <1000 BARE; ser=454 was 454 POINTS (2 × 227
+buckets, stride 1: the lawful fold), the "456k breach" was our own
+legend's unit misread. The full table reproduces the B7 law at every
+rung (0.2 ms→454, 5 ms→11.3k, 50 ms+→16.1-16.4k = the B4 budget cap).
+
+**Agent 1 — the "storm" that wasn't.** The census counters are
+READ-AND-RESET totals over the census's OWN interval, and that
+interval is variable: upd=544 spread over the 5.749 s between its
+census line and the previous one = 47.3 passes/s per channel — an
+average, not a 272/s burst. The freezes are real (the ≥6 s one stands)
+but the feed edge stayed unproven by the counters. Three laws land
+anyway, each the class's own fence: (1) **cint=** — the census names
+its own true interval, so no stretched second ever reads as a burst
+again; (2) **the canonicalization** — the offset's sub-sample snap and
+history cap ran AFTER the span identity stored it, so the next pass
+compared against a stale identity and rewrote for nothing; both move
+ABOVE the span law, one canonical form, one identity; (3) **the dam**
+— a single-flight guard at OnCompositionFrame (a re-entrant Rendering
+callback coalesces into the running pass). Agent 2's bracket joins
+them: the span identity's slide field rode the exact == and broke
+spanFresh on every pull-interval flutter (17..31 ms) and every stalled
+drain swing — the 1 s rung's every-pass walk. The slide rides a 12.5%
+relative epsilon now (the span's own coverage margin); a genuine law
+change still rebuilds.
+
+**Agent 3 — the acceptance audit.** 10 PASS / 7 TRANSIENT / 1 FAIL
+(the 1 s rung: the sort's own cost — this round's first law). xq⁺ =
+F0(cap) at every clean row: the +16/+23 ms puzzles closed. The
+survival ×10 owes its shape to the sweep (6 turns / 3.3 s, min knob
+gap 34 ms vs B6's deadly 4 ms pair) — credited, not claimed. The
+wire: 28 dseq gaps + 337k unaccounted cluster in the STALLED seconds
+(7 at the freeze, 17 entering the 1 s rung) — the host receive path
+under a stall (4 MB socket buffer, one receive thread), not the
+device. The record corrected: "first non-zero wire loss" was OUR
+misread — B4/B5 were non-zero too; B7's run 2 at 0.269% unaccounted
+is the CLEANEST high-rate run in the benches' history. The census
+gains a WARN per second that gains gaps (the prominence the row
+lacks) and adv= prints at F1 (the 0.75 ms question).
+
+**The next bench's acceptance (B15-B21, in MANUAL_TESTS).** No
+spontaneous freeze; cint= ≈ 1.00 s on every row with the true rate
+upd/(2×cint) ≤ ~120/s; tf ≥ 20/s everywhere; at 1 s/5 s: fps ≥ 25 and
+utk << 270 ms; the triangle dead at every rung with ser in POINTS
+(454-456 at 0.2 ms); the rapid-knob descent ×10 with finals 0/0 on
+every run; the wire 0/0 outside the stalled seconds with unaccounted
+≤ 0.05% per run.

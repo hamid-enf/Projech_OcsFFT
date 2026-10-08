@@ -9231,7 +9231,8 @@ def check_r282at_b4_window_law():
         "private double _secDoneAdvMaxMs;",
         "if (1000.0 * subTickAdvance > _viewAdvMaxMs) _viewAdvMaxMs = 1000.0 * subTickAdvance;",
         "_secDoneAdvMaxMs = _viewAdvMaxMs;",
-        '" adv=" + _secDoneAdvMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"',
+        # (R282at-B8 evolution, agent 3's F-2: adv prints at F1 — the 0.75 ms question needs the decimal)
+        '" adv=" + _secDoneAdvMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"',
         "_viewAdvMaxMs = 0;   // R282at-B4: the advance meter starts the run clean",
     ], "the adv= census meter")
 
@@ -9599,7 +9600,10 @@ def check_r282at_b7_span_law():
         problems.append("the advance's ceiling must be the rewrite quantum (the sweep stays continuous)")
 
     # (5) the span identity gains the slide (an interval change rebuilds)
-    for token in ("&& slideMax == _pullSpanSlideSeconds);",
+    # (R282at-B8 evolution, agents 1+2: the slide rides a 12.5% relative
+    # epsilon — the exact == broke on every pull-interval flutter)
+    for token in ("&& (double.IsNaN(_pullSpanSlideSeconds)",
+                  "|| Math.Abs(slideMax - _pullSpanSlideSeconds) <= 0.125 * _pullSpanSlideSeconds));",
                   "_pullSpanSlideSeconds = slideMax;",
                   "_lastSpanRewriteTimestamp = rewriteNow;",
                   "private double _pullSpanSlideSeconds = double.NaN;",
@@ -9652,6 +9656,123 @@ def check_r282at_b7_span_law():
         problems.append("the fast rungs must keep the B2 law (W/10 < the pull interval)")
     return problems
 
+
+def check_r282at_b8_agent_laws():
+    """R282at-B8 — THE THREE AGENTS' LAWS (the 463-line lean bench's
+    verdicts, Agent_reports_v3.txt). AGENT 2's 270 ms: the big-rung read
+    was ~90% the median's Array.Sort on a freshly copied n-double
+    segment (110-140 ms per channel at n=1M, twice per refresh) — and
+    the median was NEVER displayed; the n·log n model reproduces both
+    independent benches (270 -> 47.7 predicted vs 49.5 observed at
+    n=200k; the B3 bench's exact 2x for 2x n). AGENT 1's counters: upd=
+    544 was a 5.749 s read-and-reset interval (47.3 passes/s average,
+    NOT a 272/s burst) — the census gains cint=, its own true interval;
+    the freezes are real, the feed edge unproven — the dam (single-
+    flight) and the canonicalization (the offset normalized/capped
+    BEFORE the span identity) are the class's fences. AGENT 2's family:
+    the span identity's slide field broke spanFresh on every pull-
+    interval flutter — the 12.5% relative epsilon is the span's own
+    coverage margin. AGENT 2's third copy: the DMM's MeterWindow call
+    bypassed the B3 memo. AGENT 3: adv= at F1 (the 0.75 ms question),
+    the wire burst WARN (28 gaps clustered in two stalled seconds), and
+    the record corrected — ser=454 was 454 POINTS (FormatRate prints
+    <1000 bare), the 0.2 ms dwell was the lawful stride-1 fold all
+    along; B7 run 2 at 0.269% unaccounted is the CLEANEST high-rate run
+    in the benches' history, not the first loss."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+        mm = read_text(os.path.join(core, "Signals", "MeasurementMath.cs")).decode("utf-8-sig", errors="replace")
+        st = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B8 read failed: " + str(ex)]
+
+    # (1) the median sort died — Statistics is sort-free, the median is
+    # on demand, the field retired, SelfTest rides the new method
+    stat = mm.split("public static MeasurementStats Statistics(")[1].split("\n        /// <summary>")[0]
+    if "Array.Sort(" in stat or "new double[result.Count]" in stat:   # the CALL, not the law's own prose
+        problems.append("Statistics must be sort-free — the median's O(n log n) copy+sort left the live path (agent 2's 270 ms)")
+    for token in ("public static double Median(double[] x, int i0, int i1)",
+                  "R282at-B8 (agent 2's 270 ms): the median's sort is GONE from"):
+        if token not in mm:
+            problems.append("the on-demand median lost a pin (missing %r)" % token)
+    if "public double Median;" in mm:
+        problems.append("MeasurementStats.Median retired with the sort — the panel never displayed it")
+    for token in ("MeasurementMath.Median(new double[] { 3, 1, 4, 1, 5, 9, 2, 6 }, 0, 7) == 3.5",
+                  "Math.Abs(MeasurementMath.Median(sine, 0, 999)) < 1e-12"):
+        if token not in st:
+            problems.append("SelfTest's median assert must ride the on-demand method (missing %r)" % token)
+
+    # (2) the DMM rides the B3 memo (the third 8 MB copy died)
+    if "MeterWindowCached(ch, out winT0, out winSpan);   // R282at-B8 (agent 2)" not in scope:
+        problems.append("the DMM's window must ride the B3 memo (agent 2's third copy)")
+
+    # (3) the slide epsilon — the identity's fifth field
+    for token in ("&& (double.IsNaN(_pullSpanSlideSeconds)",
+                  "|| Math.Abs(slideMax - _pullSpanSlideSeconds) <= 0.125 * _pullSpanSlideSeconds));"):
+        if token not in scope:
+            problems.append("the slide epsilon lost a pin (missing %r)" % token)
+
+    # (4) the offset canonicalizes BEFORE the span law (the order is the law)
+    i_snap = scope.find("_liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history")
+    i_cap = scope.find("double historyCap = LiveHistorySpanSeconds();", i_snap)
+    i_fresh = scope.find("bool spanFresh = (", i_cap)
+    if not (0 <= i_snap < i_cap < i_fresh):
+        problems.append("the offset must canonicalize (snap, then cap) BEFORE the span identity reads it")
+    if "the old post-identity mutations broke spanFresh" not in scope:
+        problems.append("the canonicalization's why must ride the code (agent 1)")
+
+    # (5) the single-flight dam
+    for token in ("private bool _inCompositionPass;",
+                  "if (_inCompositionPass) return;   // R282at-B8 (agent 1's dam)",
+                  "_inCompositionPass = true;",
+                  "_inCompositionPass = false;   // R282at-B8: the dam clears only on the way out"):
+        if token not in scope:
+            problems.append("the single-flight dam lost a pin (missing %r)" % token)
+
+    # (6) census cint= — the counters' true interval
+    if '+ "s cint=" + seconds.ToString("0.00", CultureInfo.InvariantCulture)' not in scope:
+        problems.append("census cint= must name the counters' own interval (agent 1's instrument)")
+
+    # (7) adv at F1
+    if '_secDoneAdvMaxMs.ToString("F1", CultureInfo.InvariantCulture)' not in scope:
+        problems.append("adv= prints at F1 (agent 3's 0.75 ms question)")
+
+    # (8) the wire burst WARN
+    for token in ('Log.Warn("wire gap burst — "',
+                  "_censusWireGapBase = wireGaps;",
+                  "_censusWireGapBase = 0;   // R282at-B8: the wire burst WARN's base re-arms with the run"):
+        if token not in scope:
+            problems.append("the wire burst WARN lost a pin (missing %r)" % token)
+
+    # (9) the model — the round's own numbers
+    # the median's n·log n law on both benches: 270 ms at n=1e6 predicts
+    # 47.7 at n=2e5 (observed 49.5) and the B3 bench's exact 2x for 2x n
+    def sort_ms(n, base_n=1e6, base_ms=270.0):
+        return base_ms * (n / base_n) * (np_log2(n) / np_log2(base_n))
+    def np_log2(x):
+        import math
+        return math.log(x, 2)
+    pred_200k = sort_ms(2e5)
+    if not (45.0 <= pred_200k <= 50.0):
+        problems.append("the n·log n model must predict ~47.7 ms at n=200k (got %.1f)" % pred_200k)
+    ratio_2x = sort_ms(2e5) / sort_ms(1e5)
+    if not (2.0 <= ratio_2x <= 2.4):
+        problems.append("the log law reads ~2.2x for 2x n (the B3 bench's measured ~2x sits inside)")
+    # the counters' interval honesty: 544 appends (2 ch) = 272/channel
+    # over 5.749 s = 47.3 passes/s per channel
+    if abs(544.0 / 2 / 5.749 - 47.3) > 0.1:
+        problems.append("the counters' arithmetic must read 47.3 passes/s (agent 1's correction)")
+    # the ser unit law: 454 POINTS at the 0.2 ms rung — the fold's own
+    # arithmetic (span 226 samples, stride 1, 2 pts/bucket + the epoch's
+    # one-sample offset), never a 456k breach
+    span_pts = int((0.0002 + 0.000025) * 1e6) + 2   # W + the W/8 slide + the inclusive edge + the epoch's one-sample offset
+    if not (2 * span_pts in (454, 456)):
+        problems.append("the 0.2 ms fold must read 454/456 POINTS (got %d) — the breach was a unit misread" % (2 * span_pts))
+    return problems
+
 def check_r282at_b3_readout():
     """R282at-B3 — the readout round (his 64-line bench convicted it): the
     meter window was copied out of the ring 3-4x PER READOUT REFRESH (the
@@ -9692,8 +9813,8 @@ def check_r282at_b3_readout():
         "if (i0 == 0 && count == window.Length)",
         "return DmmAnalysis.Analyze(window, _activeSampleRate);",
     ], "the meter-window memo (law B3)")
-    if scope.count("MeterWindowCached(ch,") != 2 or scope.count("MeterWindowCached(meterCh,") != 1:
-        problems.append("the memo must serve exactly the three hot consumers (probe + row + DMM)")
+    if scope.count("MeterWindowCached(ch,") != 3 or scope.count("MeterWindowCached(meterCh,") != 1:
+        problems.append("the memo must serve exactly the four hot consumers (probe + row + stats + DMM — B8: the DMM's own copy died)")
 
     # the adaptive throttle
     pins([
@@ -9759,8 +9880,11 @@ def check_r282at_b2_shift():
     # pre-first-rewrite fallback; the axis never outruns its pixels)
     for token in ("double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));",
                   "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
-                  "liveOffset = -subTickAdvance;",
-                  "liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
+                  # (R282at-B8 evolution, agent 1: the offset canonicalizes
+                  # BEFORE the span law — the snap + the cap moved above, the
+                  # post-identity mutations died; one canonical form)
+                  "_liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history",
+                  "double historyCap = LiveHistorySpanSeconds();",
                   "double right = !double.IsNaN(_drawnSpanRightSeconds)",
                   "? _drawnSpanRightSeconds - liveOffset",
                   ": latestX + 1.0 / _activeSampleRate",
@@ -10263,7 +10387,11 @@ def check_r282ai_round():
                   # (R282at-B7 evolution: the closing disjunct lost its
                   # ');' — the slide identity line follows)
                   "&& _activeSampleRate == _pullSpanRate",
-                  "&& slideMax == _pullSpanSlideSeconds);   // R282at-B7: the measured interval rides the identity",
+                  # (R282at-B8 evolution, agents 1+2: the exact == broke on
+                  # every pull-interval flutter — the slide rides a 12.5%
+                  # relative epsilon, the span's own coverage margin)
+                  "&& (double.IsNaN(_pullSpanSlideSeconds)",
+                  "|| Math.Abs(slideMax - _pullSpanSlideSeconds) <= 0.125 * _pullSpanSlideSeconds));",
                   # (R282at-B5 evolution: the third disjunct — the newest
                   # UNSEEN pull generation; a pull this frame saw is
                   # consumed THIS pass. The timer's seriesRewrite alone
@@ -16450,6 +16578,7 @@ CHECKS.extend([
     ("R282at-B5 the pull-owned rewrite, THE REAL ONE (agent 3's root verdict on the 196-line bench: rwr median 9.1/s against 57.5 pulls/s — the rewrite was TIMER-owned; the series' Δ behind the mirror ran median 110 ms / p95 1000 ms / max 1442 ms, 23/49 rows Δ > W — «زیر 200ms/div هیچی دیده نمی‌شه»): the worker bumps a monotonic PullGeneration once per publish, the composition hook consumes the newest UNSEEN generation in its pass — coalesced, at most one rewrite per pass, no worker-to-UI dispatch; the axis pins on the DRAWN edge (the span's own right, the mirror edge as the pre-first-rewrite fallback) so it never outruns its pixels and continuity holds by construction (each consumed pull moves the drawn edge and sincePull by the same quantum); the quake sampler reads AFTER the re-pin (agent 1 F-3: the +9.9..34 s one-frame maxima were the sampler latching the previous pass's — the previous RUN's — range, 6/6 runs, residuals 43-112 ms); the census gains utk= (the UI tick's own max — the EMA hid one-offs), pmax= (the composition pin path — the one per-frame path with no instrument), srs= (the series' staleness, bounded by the pull + frame quantum); the heartbeat rides Normal priority (agent 3 F-14: Background starved the freeze meter at 57 fps). ACCEPTANCE: rwr ≈ the pull rate, srs ≈ pull + frame quantum, the +9..34 s maxima dead, xq ~0..+quantum, everything visible below 200 ms/div", check_r282at_b5_pull_owned),
     ("R282at-B6 the priority law (his 229-line bench's verdict on B5: the pull-owned rewrite WORKS — rwr = every pass 91-140/s, srs = the pull + frame quantum, the drain at wire rate — but it lives in the composition hook's Render-priority lane, and a WPF Dispatcher runs Background items only when the Render queue empties; the per-pass append keeps a render permanently queued, so every Background timer on the live path starved to ZERO fires — the UI tick (utk=0, tick=-1.0 for 104 s at a healthy 49 fps: his position/V-div knobs «ریل تایم کار نمیکرد» and «محاسبات خراب شده»), the census (7 lines in ~475 run-seconds), the FFT live (five sessions, every one frames=0); the Normal-priority heartbeat held its cadence through the very same seconds — the proof of the fix in the log itself): the tick rides Normal and its rewrite call RETIRES (the generation law owns the rewrite — a Normal tick forcing one every TickIntervalMs would be a 60+/s storm, the R282ah arithmetic); the status/census, DMM and FFT live timers ride Normal; census tf= names the tick's own survival count (utk measures cost, tf measures life)", check_r282at_b6_priority_law),
     ("R282at-B7 the span law + the slow-sweep cadence (his 352-line bench: the 100 kHz ARB read TRIANGULAR — the span's 48 ms fossil slide starved the small windows' bucket share, at W=20 µs one min/max pair for two whole cycles, ser=4 k/vis=20; and the 1 s rung at 1 M drowned at fps 6 — the pull-rate rewrite of the whole 1.05 s span = pmax 21.9 ms x 50/s = 110% of the UI thread, the 6th death at two rapid knob turns): the slide becomes the axis's own reach min(W/8, max(pull interval, W/10)) — the span rides the window's scale, stride-1 folds at the small rungs, the walk cut ~95% at the mid rungs; the rewrite cadence coalesces to the same quantum (a slow sweep STEPS — every DSO's own law, the R282aj label floor's twin) while the watermark still consumes EVERY pull (the generation law intact, srs= names the honest staleness <= the quantum); the advance widens to the quantum so the sweep stays continuous (the B5 argument one level up)", check_r282at_b7_span_law),
+    ("R282at-B8 the three agents' laws (Agent_reports_v3 on the 463-line lean bench): the 270 ms big-rung read was ~90% the median's Array.Sort on 1M-sample copies — a value the panel NEVER displayed (the n·log n model reproduces both benches: 270 -> 47.7 vs 49.5 observed at n=200k) — the sort moved to an on-demand method; the span identity's slide rode the exact == and broke spanFresh on every pull-interval flutter (the 1 s rung's every-pass walk) — the 12.5% relative epsilon; the offset canonicalizes BEFORE the span identity (the post-identity mutations died); the composition hook gains the single-flight dam (the freezes are real, the feed edge unproven — upd=544 was a 5.749 s interval at 47.3/s, not a 272/s burst; census cint= names the counters' own interval from now on); the DMM's third 8 MB copy rides the B3 memo; adv= at F1; the wire burst WARN (28 gaps clustered in two stalled seconds); the record corrected — ser=454 was POINTS (the lawful stride-1 fold), and B7 run 2 at 0.269% unaccounted is the cleanest high-rate run yet, not the first loss", check_r282at_b8_agent_laws),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),

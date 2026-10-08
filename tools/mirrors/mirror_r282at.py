@@ -34,8 +34,11 @@ fps while the Normal heartbeat held cadence; the tick rides Normal and
 its rewrite call retires, tf= names the tick's survival), M16 the B7
 span law (the 48 ms fossil slide starved the small windows' bucket
 share — the triangle; the slow-sweep cadence steps the rewrite to the
-window's own quantum while the watermark consumes every pull).
-16/16 = green."""
+window's own quantum while the watermark consumes every pull), M17 the
+B8 agents' arithmetic (the median's n·log n law on the bench's own
+rows, the counters' read-and-reset interval, the ser unit law — 454
+points, the lawful fold).
+17/17 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -299,12 +302,13 @@ def check_m6():
                 "def check_r282at_b4_window_law", "check_r282at_b4_window_law),",
                 "def check_r282at_b5_pull_owned", "check_r282at_b5_pull_owned),",
                 "def check_r282at_b6_priority_law", "check_r282at_b6_priority_law),",
-                "def check_r282at_b7_span_law", "check_r282at_b7_span_law),"):
+                "def check_r282at_b7_span_law", "check_r282at_b7_span_law),",
+                "def check_r282at_b8_agent_laws", "check_r282at_b8_agent_laws),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 206:
-        return check("M6", False, "the registry must carry 206 checks (B7's #206 landed), got %d" % n)
-    check("M6", True, "the registry carries 206 checks")
+    if n != 207:
+        return check("M6", False, "the registry must carry 207 checks (B8's #207 landed), got %d" % n)
+    check("M6", True, "the registry carries 207 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -782,7 +786,7 @@ def check_m12():
     # (a) the B3 law
     ok_a = ("private double[] MeterWindowCached(int ch, out double t0, out double spanSeconds)" in scope
             and "private void BumpMeterWindow()" in scope
-            and scope.count("MeterWindowCached(ch,") == 2
+            and scope.count("MeterWindowCached(ch,") == 3   # B8: the DMM rides the memo too (agent 2's third copy)
             and "MeterWindowCached(meterCh, out meterT0, out meterSpan);" in scope
             and "if (Environment.TickCount - _readoutTickMs >= _readoutDueMs)" in scope
             and "int due = (int)Math.Ceiling(3.0 * readMs);" in scope
@@ -861,7 +865,7 @@ def check_m13():
     ok_tokens = ("double advCap = windowWidthNow / 8.0;" in rlv
                  and "if (subTickAdvance > advCap) subTickAdvance = advCap;" in rlv
                  and "if (spanBudget > 8192) spanBudget = 8192;" in rlv
-                 and '" adv=" + _secDoneAdvMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"' in scope
+                 and '" adv=" + _secDoneAdvMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"' in scope   # B8: F1 (agent 3)
                  and "private double _viewAdvMaxMs;" in scope)
     L = 0.017
     def blank_old(W): return min(L, W) / W
@@ -1138,12 +1142,83 @@ def check_m16():
           "s_old=%.1f s_new=%.0f walk_cut=%.0f%% ui_old=%.2f ui_new=%.2f" % (
               s_old, s_new, 100.0 * (1 - walk_new / walk_old), ui_old, ui_new))
 
+
+# ---------------------------------------------------------------------
+def check_m17():
+    """M17 — the B8 agents' arithmetic (Agent_reports_v3 on the 463-line
+    lean bench): the 270 ms read was the median's sort (the n·log n
+    model reproduces both benches), the "storm" rows were read-and-reset
+    intervals (47.3 passes/s, not 272/s), and ser=454 was 454 POINTS —
+    the lawful stride-1 fold, not a 456k breach."""
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-B7-463lines.log"))
+    lines = bench.rstrip("\r\n").splitlines()
+    cens = [l for l in lines if "census build" in l]
+
+    def num(l, key):
+        m = re.search(re.escape(key) + r"=(-?[\d.]+)", l)
+        return float(m.group(1)) if m else None
+
+    # (a) the median's n·log n law: 270 ms at n=1e6 predicts the 200 ms
+    # rung's 49.5 (observed) — and the model scales exactly 2x for 2x n
+    import math
+    def sort_ms(n):
+        return 270.0 * (n / 1e6) * (math.log(n, 2) / math.log(1e6, 2))
+    pred = sort_ms(2e5)
+    # the log law: 2x n costs slightly MORE than 2x (the model reads
+    # 2.20x; the B3 bench's measured ~2x sits inside the band)
+    ratio_2x = sort_ms(2e5) / sort_ms(1e5)
+    ok_a = (45.0 <= pred <= 50.0 and 2.0 <= ratio_2x <= 2.4)
+    # the bench's own rows carry the cost: the 200 ms rung's rmax
+    row_200 = [l for l in cens if "/200ms" in l]
+    rmax_200 = num(row_200[0], "rmax") if row_200 else None
+    ok_a = ok_a and rmax_200 is not None and abs(rmax_200 - pred) <= 0.15 * pred
+    check("M17a: the median's n·log n law — 270 ms at n=1M predicts %.1f ms "
+          "at n=200k; the bench's own 200 ms rung reads rmax=%.1f ms "
+          "(agent 2's bracket: utk≈rmax within 0.6 ms — the whole tick is "
+          "the read)", ok_a, "pred=%.1f rmax=%s" % (pred, rmax_200))
+
+    # (b) the counters' interval: the t=33 "storm" row's 544 appends
+    # spread over the 5.749 s between its census line and the previous —
+    # 47.3 passes/s average, not a 272/s burst (agent 1's correction)
+    import datetime
+    def ts(l):
+        m = re.match(r"(\d\d:\d\d:\d\d\.\d\d\d)", l)
+        return datetime.datetime.strptime(m.group(1), "%H:%M:%S.%f") if m else None
+    storm_rows = [(i, l) for i, l in enumerate(cens) if (num(l, "upd") or 0) >= 250]
+    ok_b = False
+    detail = "no storm rows"
+    if storm_rows:
+        i, l = storm_rows[-1]
+        prev_ts, this_ts = ts(cens[i - 1]), ts(l)
+        interval = (this_ts - prev_ts).total_seconds()
+        rate = num(l, "upd") / 2.0 / interval   # per-channel passes
+        ok_b = (4.0 <= interval <= 7.0 and 40.0 <= rate <= 55.0)
+        detail = "upd=%.0f over %.3fs = %.1f passes/s" % (num(l, "upd"), interval, rate)
+    check("M17b: the counters' interval honesty — the t=33 storm row was %s "
+          "(agent 1: the census's read-and-reset window stretched with the "
+          "freeze; cint= names it from B8 on)", ok_b, detail)
+
+    # (c) the ser unit law: FormatRate prints <1000 BARE — the 0.2 ms
+    # dwell's ser=454/456 is POINTS (2 x the 227-bucket stride-1 fold +
+    # the epoch's one-sample offset), the lawful fold all along
+    rows_02 = [l for l in cens if "/0.2ms" in l]
+    bare = [l for l in rows_02 if re.search(r"ser=\d+ /ch", l)]
+    kform = [l for l in rows_02 if re.search(r"ser=[\d.]+ k/ch", l)]
+    span_pts = int((0.0002 + 0.000025) * 1e6) + 1 + 1   # W + the W/8 slide, the inclusive edge, the epoch's one-sample offset
+    ok_c = (len(rows_02) >= 40 and len(bare) == len(rows_02)
+            and 2 * span_pts in (454, 456) and len(kform) == 0)
+    check("M17c: the ser unit law — the 0.2 ms dwell's %d rows all read "
+          "ser=<bare points>/ch (454/456 = 2 x %d buckets, stride 1: the "
+          "lawful fold; the 456k-breach claim was the legend's unit misread)",
+          ok_c, "rows=%d bare=%d k=%d" % (len(rows_02), len(bare), len(kform)))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 16/16 PASS")
+    print("R282at MIRROR: 17/17 PASS")
