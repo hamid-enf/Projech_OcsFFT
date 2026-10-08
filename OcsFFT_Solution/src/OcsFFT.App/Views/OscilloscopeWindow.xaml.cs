@@ -1615,7 +1615,14 @@ namespace Enf.OcsFFT.App.Views
                             + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
                             + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                             + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
-                            + " · render fifo=" + FormatRate(RollingRenderFifoTarget()) + "pts)");
+                            + " · render fifo=" + FormatRate(RollingRenderFifoTarget()) + "pts"
+                            // R282at-B10: the retarget's own memory state — the
+                            // deaths clustered at the big-window retargets, and
+                            // this line is the last act the log keeps when the
+                            // process dies natively (flush-per-line)
+                            + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
+                            + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
+                            + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86") + ")");
                     }
                     // R275: the measurement record's window IS the visible
                     // window — a live s/div change moves both together (the
@@ -9301,7 +9308,14 @@ namespace Enf.OcsFFT.App.Views
                         + " mir=" + RollingRetentionFillPercent().ToString(CultureInfo.InvariantCulture) + "%"
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen1=" + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
-                        + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s";
+                        + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s"
+                        // R282at-B10: the process's own memory, per second — the
+                        // address-space wall's witness (the FEEE deaths sat at
+                        // window >= 2 s where the mirror + FIFO retarget with
+                        // their x2 transient; a 32-bit process's last numbers
+                        // must be on the record when it dies)
+                        + " mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
+                        + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB";
                     // R282at-B8 (agent 3's wire): a second that GAINED dseq
                     // gaps says so at WARN — the census row counts, the WARN
                     // is the prominence (his B7 run: 28 gaps clustered in

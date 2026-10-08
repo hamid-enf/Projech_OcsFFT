@@ -21,6 +21,45 @@ using System.Runtime.InteropServices;
 
 namespace Enf.OcsFFT.Core
 {
+    /// <summary>R282at-B10 (the native-death round): the process's OWN
+    /// memory meters — the witness for the address-space wall. The
+    /// debugger caught the death as FatalExecutionEngineError (0xc0000005)
+    /// at a plain `new double[raw.Length]` on the receive thread — a small
+    /// allocation failing at the allocator is the HEAP/ADDRESS-SPACE, not
+    /// the line it detonated on. The build is AnyCPU/Prefer32Bit-default on
+    /// net472 (a 2 GiB process; the app's own history already named the
+    /// "2 GiB rung"), and every death sat at window >= 2 s — exactly where
+    /// the mirror (up to 4M samples = 32 MB/line) and the render FIFO
+    /// (2M pts = 32 MB/line) retarget with their x2 old+new transient,
+    /// next to SciChart's native copies. mem= rides the census and every
+    /// timebase-knob line from now on: the last line before the next death
+    /// carries the wall's own number.</summary>
+    public static class ProcessMemory
+    {
+        private static readonly System.Diagnostics.Process _self =
+            System.Diagnostics.Process.GetCurrentProcess();
+
+        /// <summary>The process's private bytes (committed), measured.</summary>
+        public static long PrivateBytes()
+        {
+            try
+            {
+                _self.Refresh();
+                return _self.PrivateMemorySize64;
+            }
+            catch (Exception)
+            {
+                return 0;   // never let the meter kill its host
+            }
+        }
+
+        /// <summary>The managed GC heap (all generations, no collection).</summary>
+        public static long ManagedHeapBytes()
+        {
+            return GC.GetTotalMemory(false);
+        }
+    }
+
     /// <summary>What the app could measure about this machine.</summary>
     public sealed class HardwareCapabilities
     {
