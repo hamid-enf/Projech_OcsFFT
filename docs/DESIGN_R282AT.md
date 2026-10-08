@@ -1009,3 +1009,43 @@ via gflags — the process traps AT THE CORRUPTING WRITE with the guilty
 stack, turning "detonation site ≠ crime site" into a name. Fallback:
 !verifyheap at the FEEE moment documents the first corrupted GC
 object. The numbers, not taste.
+
+## PART B12 — the forensic round: the detonation frame is pinned
+
+PageHeap stayed armed (the registry route, card B25) and the next FEEE
+came with its stack, at last:
+
+```
+EnfDevice.OnDatagram(byte[] dgram) line 1202      (rawChannels[i] = new short[count];)
+UdpDatagramSource.ReceiveLoop() line 163          (handler(dgram))
+```
+
+**The canary law (the round's finding).** Every FEEE in the whole
+history of this hunt detonated at a PLAIN ALLOCATION — new double[],
+new short[], PendingFrame, rawChannels — and almost all of them on the
+RECEIVE thread inside OnDatagram/EmitFrame (5,600 datagrams/s of
+array churn: the highest allocation rate in the process), with two
+UI-thread detonations (a VerticalLineAnnotation layout, an Automation
+peer) proving the poison is process-global. The receive thread is the
+CANARY — the first to touch the poisoned heap — not the criminal.
+Line 1202's own code is List<short>.CopyTo into a fresh array: fully
+managed, fully bounds-checked.
+
+**Why PageHeap did not trap the write:** /full watches the Win32 heap;
+the .NET GC heap is not Win32-heap-backed. The corruption lives in the
+GC heap (or in CLR-internal structures), so the allocator still
+faults on the poisoned walk — FEEE at 0xf63b1b5e (inside mscorlib's
+NGEN'd allocator/GC code; NGEN system images share one base across
+processes, which is why the address is stable per boot).
+
+**The elimination table so far.** Our stream path: all managed, no
+unsafe, mirror lock-guarded, series writes UI-thread-only — audited.
+Enf.Ffta.dll: absent. The renderer: A/B-exonerated. The 2 GiB wall:
+x64 at stable memory. Remaining suspects: SciChart's data layer (in
+the process in both renderer modes), the CLR itself, WPF's MILCore,
+and hardware. THE NEXT INSTRUMENT (card B26): at the FEEE stop,
+SOS `!verifyheap` — it walks the managed heap and names the FIRST
+corrupted object (its address and method table = the overrun victim's
+type = the criminal's neighborhood). If the heap reads VALID at the
+stop, the cheap hardware falsifier is Windows Memory Diagnostic —
+every software suspect that survived needs RAM to be honest.
