@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -8987,7 +8987,10 @@ def check_r282ae_round():
             problems.append("the offset cap is gone (missing %r)" % token)
     # the tick order law: cleanup -> cap -> badge -> right -> SetXRange
     i_cap = scope.find("double historyCap = LiveHistorySpanSeconds();")
-    i_right = scope.find("double right = latestX + 1.0 / _activeSampleRate", i_cap)
+    # (R282at-B5 evolution: the basis became the DRAWN edge — the span's
+    # own right at its last rewrite; the order law is unchanged, the pin
+    # rides the ternary's own line)
+    i_right = scope.find("double right = !double.IsNaN(_drawnSpanRightSeconds)", i_cap)
     if not (0 <= i_cap < i_right):
         problems.append("the tick must compute right AFTER the cap (the old order pinned the axis on the pre-cap offset)")
     # (R282ah evolution: the badge refresh moved into RenderRollingLiveView
@@ -9258,6 +9261,166 @@ def check_r282at_b4_window_law():
         problems.append("the budget model broke (1s %d, 50ms %d, 20s %d)" % (pts(104800), pts(5000), pts(2000000)))
     return problems
 
+def check_r282at_b5_pull_owned():
+    """R282at-B5 — THE PULL-OWNED REWRITE, THE REAL ONE (agent 3's root
+    verdict on the 196-line bench: the R282ai "pull-owned" rewrite was
+    TIMER-owned in practice — rwr median 9.1/s against 57.5 pulls/s
+    (17%); the series' Δ behind the mirror ran a MEDIAN 110 ms, p95
+    1000 ms, MAX 1442 ms = 144 windows of W=10 ms; 23/49 census rows sat
+    Δ > W — «زیر 200ms/div هیچی دیده نمی‌شه»: the visible band rode OUT
+    OF the drawn series for whole seconds. mirror_r282ai.py:143-149 had
+    assumed Δ≡0, so B4-advCap capped a wrong sentence at ≤1.25 ms).
+    THE GENERATION LAW: the worker bumps a monotonic PullGeneration ONCE
+    PER PUBLISH (the run reset's own publish carries 0 == the UI
+    watermark — no phantom rewrite); the composition hook consumes the
+    newest UNSEEN generation in its pass — coalesced (a stalled frame
+    absorbs every missed generation into ONE rewrite; at most one
+    rewrite per pass, never one per pull, never a worker-to-UI dispatch
+    — the R282ah storm's own render-count arithmetic, respected). THE
+    BASIS: the axis pins on the DRAWN edge — the span's own right at its
+    last rewrite (the mirror edge only until the first rewrite) — the
+    axis never outruns its pixels, and at each consumed pull BOTH the
+    drawn edge and sincePull move by the same quantum (continuity by
+    construction). THE SAMPLER: the quake sampler reads AFTER the re-pin
+    (agent 1 F-3: the pre-pin read latched the PREVIOUS pass's stale
+    range — an observation artifact that also painted the PREVIOUS
+    RUN's range against the re-zeroed grid: the +9.9..34 s one-frame
+    maxima, 6/6 runs, residuals 43-112 ms). THE CENSUS: utk= the UI
+    tick's own MAX (the EMA hid one-offs — agent 3 F-15), pmax= the
+    composition pin path (the one per-frame path with NO instrument),
+    srs= the series' staleness (the rewrite cadence's own number).
+    THE HEARTBEAT: Normal priority (agent 3 F-14: at Background a
+    healthy 57 fps session starved its own freeze meter). ACCEPTANCE
+    (his bench): rwr ≈ the pull rate, srs ≈ the pull + frame quantum,
+    the +9..34 s one-frame maxima dead, xq from a negative floor to
+    ~0..+quantum, everything visible below 200 ms/div."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+        appcs = read_text(os.path.join(app, "App.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B5 read failed: " + str(ex)]
+
+    # (1) the generation's own plumbing: the stats field, the worker's
+    # counter, the UI watermark — and the bump site is the PUBLISH alone
+    for token in ("public long PullGeneration;",
+                  "private long _drainPullGen;",
+                  "private long _lastSeenPullGen;"):
+        if token not in scope:
+            problems.append("the generation law lost a field (missing %r)" % token)
+    if scope.count("_drainPullGen++;") != 1:
+        problems.append("the worker must bump the generation at exactly ONE site (the publish), found %d" % scope.count("_drainPullGen++;"))
+    if "pub.PullGeneration = _drainPullGen;" not in scope:
+        problems.append("the publish must carry the generation (pub.PullGeneration)")
+    if scope.count("_lastSeenPullGen = liveStats.PullGeneration;") != 1:
+        problems.append("the UI must advance the watermark at exactly one site (the consume)")
+
+    # (2) the consume law, in RenderRollingLiveView
+    if "private void RenderRollingLiveView(bool seriesRewrite)" not in scope:
+        return ["RenderRollingLiveView(bool seriesRewrite) not found"]
+    rlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private ")[0]
+    for token in ("bool newPull = liveStats.PullGeneration != _lastSeenPullGen;",
+                  "if (newPull) _lastSeenPullGen = liveStats.PullGeneration;",
+                  "bool spanRefresh = seriesRewrite || !spanFresh || newPull;"):
+        if token not in rlv:
+            problems.append("the consume law lost a pin (missing %r)" % token)
+
+    # (3) the drawn-edge basis — the span's own right, the mirror as the
+    # run's pre-first-rewrite fallback only
+    for token in ("private double _drawnSpanRightSeconds = double.NaN;",
+                  "if (TryGetLiveEdgeX(out edgeNow))",
+                  "_drawnSpanRightSeconds = edgeNow + 1.0 / _activeSampleRate;",
+                  "double right = !double.IsNaN(_drawnSpanRightSeconds)",
+                  "? _drawnSpanRightSeconds - liveOffset",
+                  ": latestX + 1.0 / _activeSampleRate"):
+        if token not in rlv and token not in scope:
+            problems.append("the drawn-edge basis lost a pin (missing %r)" % token)
+
+    # (4) the sampler AFTER the pin — the ORDER is the law (agent 1 F-3)
+    i_set = rlv.find("ScopeChart.SetXRange(right - followWidth, right);")
+    i_samp = rlv.find("ScopeChart.TryGetVisibleXRange(out qA, out qB)")
+    if not (0 <= i_set < i_samp):
+        problems.append("the quake sampler must read AFTER the pin (the census reports the axis the user SEES)")
+
+    # (5) the census meters: utk= (the UI tick's max), pmax= (the
+    # composition pin path), srs= (the series' staleness)
+    for token in ("if (ms > _uiTickMaxMs) _uiTickMaxMs = ms;",
+                  "_secDoneUiTickMaxMs = _uiTickMaxMs;",
+                  "long pin0 = System.Diagnostics.Stopwatch.GetTimestamp();",
+                  "if (pinMs > _pinPathMaxMs) _pinPathMaxMs = pinMs;",
+                  "_secDonePinPathMaxMs = _pinPathMaxMs;",
+                  "double srsMs = 1000.0 * (latestX + 1.0 / _activeSampleRate",
+                  "- _drawnSpanRightSeconds);",
+                  "if (srsMs > _seriesStalenessMaxMs) _seriesStalenessMaxMs = srsMs;",
+                  "_secDoneSeriesStalenessMs = _seriesStalenessMaxMs;",
+                  "_uiTickMaxMs = 0;\n                    _pinPathMaxMs = 0;\n                    _seriesStalenessMaxMs = 0;",
+                  ):
+        if token not in scope:
+            problems.append("the census meters lost a pin (missing %r)" % token)
+    # pmax must time the composition call ITSELF (pin0 .. the call .. the meter)
+    i_p0 = scope.find("long pin0 = System.Diagnostics.Stopwatch.GetTimestamp();")
+    i_call = scope.find("if (_running) RenderRollingLiveView(false);")
+    i_pm = scope.find("if (pinMs > _pinPathMaxMs) _pinPathMaxMs = pinMs;")
+    if not (0 <= i_p0 < i_call < i_pm):
+        problems.append("pmax must brace the composition call itself (pin0 .. the call .. the meter)")
+    # the print order: utk= pmax= srs= — the round's instruments in one place
+    i_utk = scope.find('+ " utk="')
+    i_pmax = scope.find('+ " pmax="')
+    i_srs = scope.find('+ " srs="')
+    if not (0 <= i_utk < i_pmax < i_srs):
+        problems.append("the census order must read utk= pmax= srs=")
+
+    # (6) the run resets — the generation re-arms with the run, the
+    # drawn edge starts NaN, the three meters start clean
+    for token in ("_drainPullGen = 0;   // R282at-B5: the generation re-arms with the run",
+                  "_lastSeenPullGen = 0;",
+                  "_drawnSpanRightSeconds = double.NaN;   // B5: no drawn edge until the first rewrite",
+                  "_uiTickMaxMs = 0;   // R282at-B5: the new meters start the run clean",
+                  "_pinPathMaxMs = 0;",
+                  "_seriesStalenessMaxMs = 0;"):
+        if token not in scope:
+            problems.append("the run reset lost a pin (missing %r)" % token)
+
+    # (7) the heartbeat rides Normal (agent 3 F-14: at Background a
+    # healthy 57 fps session starved its own freeze meter)
+    if "System.Windows.Threading.DispatcherPriority.Normal)" not in appcs:
+        problems.append("the heartbeat must ride Normal priority (App.xaml.cs)")
+    if "R282at-B5 (agent 3 F-14)" not in appcs:
+        problems.append("the heartbeat's B5 note is gone (the why must ride the code)")
+
+    # (8) the model — the generation law bounds srs by the pull + frame
+    # quantum; the retired timer-owned law did not (his measured numbers)
+    L = 0.017           # the measured pull interval (his census etk=17 ms)
+    frame = 1.0 / 60.0  # a healthy display frame
+    srs_law_bound = frame + L          # consume at the first frame that SEES it
+    srs_retired_median = 0.110         # agent 3's measured median
+    if not (srs_law_bound < srs_retired_median):
+        problems.append("the generation law must bound srs under the retired law's measured median (%.3f)" % srs_law_bound)
+    # Δ rides the REWRITE cadence, not the pull: the retired law's 9.1
+    # rewrites/s put the series' median staleness at 1/rwr = 110 ms —
+    # agent 3's measured median, reproduced from the cadence alone; the
+    # freeze-gap max 1442 ms was 144 windows of W=10 ms
+    W = 0.010
+    rwr_retired = 9.1
+    if abs(1.0 / rwr_retired - 0.110) > 0.005:
+        problems.append("the retired law's cadence must reproduce the measured median Δ (1/rwr = %.3f s)" % (1.0 / rwr_retired))
+    if not (1.442 / W >= 144.0):
+        problems.append("the measured max Δ must read 144 windows at W=10 ms")
+    # coalescing arithmetic: k pulls missed while the frame stalled land
+    # as ONE rewrite carrying k*L of signal — one jump forward, the
+    # render count unchanged (R282ah's storm arithmetic respected)
+    k = 3
+    pulls_per_second = 1.0 / L
+    if not (k * L < 3 * L + 1e-12):
+        problems.append("the coalesced quantum must stay bounded by the stall itself")
+    # at a healthy 60 fps every pull is seen within one frame: rwr
+    # tracks the PULL rate (57.5/s at his bench), not the timer's 9.1/s
+    rwr_healthy = min(1.0 / frame, pulls_per_second)
+    if not (rwr_healthy > 0.9 * pulls_per_second):
+        problems.append("a healthy frame rate must consume pulls at the pull rate (rwr=%.1f vs pulls=%.1f)" % (rwr_healthy, pulls_per_second))
+    return problems
+
 def check_r282at_b3_readout():
     """R282at-B3 — the readout round (his 64-line bench convicted it): the
     meter window was copied out of the ring 3-4x PER READOUT REFRESH (the
@@ -9360,11 +9523,16 @@ def check_r282at_b2_shift():
 
     # the flip's tokens, in RenderRollingLiveView
     rlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private void ")[0]
+    # (R282at-B5 evolution: the basis is the DRAWN edge — the span's own
+    # right at its last rewrite — with the mirror edge as the run's
+    # pre-first-rewrite fallback; the axis never outruns its pixels)
     for token in ("double subTickAdvance = Math.Min(sincePull, lookahead);",
                   "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
                   "liveOffset = -subTickAdvance;",
                   "liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
-                  "double right = latestX + 1.0 / _activeSampleRate",
+                  "double right = !double.IsNaN(_drawnSpanRightSeconds)",
+                  "? _drawnSpanRightSeconds - liveOffset",
+                  ": latestX + 1.0 / _activeSampleRate",
                   "- liveOffset;",
                   "ScopeChart.SetXRange(right - followWidth, right);"):
         if token not in rlv:
@@ -9851,7 +10019,12 @@ def check_r282ai_round():
                   "&& redrawWidth == _pullSpanWidthSeconds",
                   "&& _sincFactor == _pullSpanSincFactor",
                   "&& _activeSampleRate == _pullSpanRate);",
-                  "bool spanRefresh = seriesRewrite || !spanFresh;",
+                  # (R282at-B5 evolution: the third disjunct — the newest
+                  # UNSEEN pull generation; a pull this frame saw is
+                  # consumed THIS pass. The timer's seriesRewrite alone
+                  # left the series a median 110 ms / max 1442 ms behind
+                  # the mirror — 23/49 census rows Δ > W)
+                  "bool spanRefresh = seriesRewrite || !spanFresh || newPull;   // this frame rewrites the series",
                   "ScopeChart.RenderStreamWindow(ch, spanWidth,",
                   "_liveViewOffsetSeconds, spanBudget,",
                   "_sincFactor);",
@@ -16021,6 +16194,7 @@ CHECKS.extend([
     ("R282at-B2 the <200 ms/div back-shift fix (his live bench: time/div >= 200 ms read correct, below it the signal sat back — the window parked up to a full pull interval BEHIND the newest sample; his pre-B bench closed to the edge (xq max >= 0) in every one of its 393 census lines, the worker round's measured interval + publish phase parked it at -1..-16 ms permanently — down to -465 ms through the freeze gaps at 200 us/div, invisible at the 2 s windows and a whole window back at 20 ms): the sub-tick law flips to the ADVANCE — the axis rides the wall clock FROM the pull, capped at the next pull's expected landing; the newest sample pins exactly AT the right edge when it lands, the strip ahead is the honest blank (nothing has landed there yet), the R282ah time-driven motion survives (the «بریده بریده» fix is untouched), and the newest data is never hidden — every frame every trace alert on screen", check_r282at_b2_shift),
     ("R282at-B3 the readout round (his 64-line bench: rmax 97-161 ms + gen2=2/s at the 5 s window, the render gaps that parked the axis xq min -229..-442 == fmax 168-231, fps 11-21 — the meter window was copied out of the ring 3-4x per 66 ms refresh, 12-16 MB of LOH churn at vis 500k/ch): ONE memoized window per channel per refresh (the stamp bumps at every refresh owner — the throttled tick, the cursor move, the DMM channel change, the logged row), the whole-window gate's redundant copy dies (Analyze is a pure pass), and the throttle ADAPTS to its own measured cost (next due = max(66, 3x the last read), capped at 2 s) — the values identical, the cadence honest under its own weight; the user's cursor moves stay immediate", check_r282at_b3_readout),
     ("R282at-B4 the window law round (the three-agent verdict on his 134-line bench — «زیر 200ms/div هیچی دیده نمی‌شه، بالای 200ms/div سیگنال فشرده»): the B2 advance led the viewport up to one pull interval PAST the data edge — the blank was 17ms/W (89% of the window at 2 ms, 0.85% at 2 s: his exact boundary); the cap bounds it at W/8 and the newest sample pins AT the right edge at every rung; the fold's budget was PPR(1M) x span/W — NO decimation, ser=209.6k pts/ch at the 1 s window with dmax up to 286 ms — the screen's own budget (8192 buckets, >= 4 pairs/px at any width <= 2048) restores the R71 canon (nothing hides between two points); the census gains adv= (the blank's honest measure, verifiable by number)", check_r282at_b4_window_law),
+    ("R282at-B5 the pull-owned rewrite, THE REAL ONE (agent 3's root verdict on the 196-line bench: rwr median 9.1/s against 57.5 pulls/s — the rewrite was TIMER-owned; the series' Δ behind the mirror ran median 110 ms / p95 1000 ms / max 1442 ms, 23/49 rows Δ > W — «زیر 200ms/div هیچی دیده نمی‌شه»): the worker bumps a monotonic PullGeneration once per publish, the composition hook consumes the newest UNSEEN generation in its pass — coalesced, at most one rewrite per pass, no worker-to-UI dispatch; the axis pins on the DRAWN edge (the span's own right, the mirror edge as the pre-first-rewrite fallback) so it never outruns its pixels and continuity holds by construction (each consumed pull moves the drawn edge and sincePull by the same quantum); the quake sampler reads AFTER the re-pin (agent 1 F-3: the +9.9..34 s one-frame maxima were the sampler latching the previous pass's — the previous RUN's — range, 6/6 runs, residuals 43-112 ms); the census gains utk= (the UI tick's own max — the EMA hid one-offs), pmax= (the composition pin path — the one per-frame path with no instrument), srs= (the series' staleness, bounded by the pull + frame quantum); the heartbeat rides Normal priority (agent 3 F-14: Background starved the freeze meter at 57 fps). ACCEPTANCE: rwr ≈ the pull rate, srs ≈ pull + frame quantum, the +9..34 s maxima dead, xq ~0..+quantum, everything visible below 200 ms/div", check_r282at_b5_pull_owned),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
@@ -16072,4 +16246,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-

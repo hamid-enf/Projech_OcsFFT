@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """mirror_r282at — part A (the seams round): the twin of the agents'
 landed laws. M1 the duty metric on the round's own 579-line bench
 (preserved at docs/logs/ — his 29e05e8 replaced the live log with the
@@ -24,8 +24,11 @@ readout round + the crash #3 anatomy (the meter-window memo + the
 adaptive throttle; the 64-line bench: the flip verified live, rmax/gen2
 named, the third FEEE death mid-run without the rapid-churn signature), M13
 the window law round (the W/8 advance cap + the fold's screen budget +
-the adv= meter; the 134-line bench's ser/dmax evidence).
-13/13 = green."""
+the adv= meter; the 134-line bench's ser/dmax evidence), M14 the B5
+generation law (the pull-owned rewrite, THE REAL ONE — rwr tracks the
+pull rate, srs reads fresh at every frame, the honest pre-consume worst
+= gap + quantum; the retired tick-owned law's Δ by simulation).
+14/14 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -286,12 +289,13 @@ def check_m6():
         return check("M6", False, "import failed: %r" % (ex,))
     for tok in ("def check_r282at_b2_shift", "check_r282at_b2_shift),",
                 "def check_r282at_b3_readout", "check_r282at_b3_readout),",
-                "def check_r282at_b4_window_law", "check_r282at_b4_window_law),"):
+                "def check_r282at_b4_window_law", "check_r282at_b4_window_law),",
+                "def check_r282at_b5_pull_owned", "check_r282at_b5_pull_owned),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 203:
-        return check("M6", False, "the registry must carry 203 checks (B4's #203 landed), got %d" % n)
-    check("M6", True, "the registry carries 203 checks")
+    if n != 204:
+        return check("M6", False, "the registry must carry 204 checks (B5's #204 landed), got %d" % n)
+    check("M6", True, "the registry carries 204 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -875,12 +879,119 @@ def check_m13():
           ok_bench, "cens=%d ser_max=%.0f dmax_max=%.0f" % (
               len(cens), max(ser_vals) if ser_vals else 0, max(dmax_vals) if dmax_vals else 0))
 
+# ---------------------------------------------------------------------
+def check_m14():
+    """M14 — the B5 generation law's arithmetic (the pull-owned rewrite,
+    THE REAL ONE — agent 3's root verdict on the 196-line bench: rwr
+    median 9.1/s against 57.5 pulls/s, the series' Δ median 110 ms / max
+    1442 ms = 144 windows of W=10 ms, 23/49 rows Δ > W). The composition
+    hook consuming the newest UNSEEN pull generation coalesces every
+    missed pull into ONE rewrite (at most one per pass), so rwr tracks
+    the pull rate at a healthy frame rate and the census reads the
+    series fresh at every frame — the honest worst BEFORE the consume is
+    bounded by the frame gap + one pull quantum, whatever the stall; the
+    retired TIMER-owned rewrite rode the 66 ms readout tick — rwr = the
+    tick's own cadence, and between ticks (and through every UI stall)
+    the series sat behind the mirror. Reproduced by simulation: 60 s of
+    wall time, pulls every 17 ms, 60 fps frames with periodic 60..1000
+    ms stalls (the benches' own signature)."""
+    L = 0.017            # the measured pull interval (his census etk=17 ms)
+    frame = 1.0 / 60.0
+    horizon = 60.0
+    stalls = [0.060, 0.140, 0.250, 0.500, 1.000]   # the UI-pause signature
+    frames = []
+    t = 0.0
+    n = 0
+    while t < horizon:
+        frames.append(t)
+        extra = stalls[(n // 300) % 5] if (n > 0 and n % 300 == 0) else 0.0
+        t += frame + extra
+        n += 1
+    n_frames = len(frames)
+    n_pulls = int(horizon / L) + 1
+    pull_rate = (n_pulls - 1) / horizon
+    max_gap = max(frames[k] - frames[k - 1] for k in range(1, len(frames)))
+
+    # THE GENERATION LAW: each pass consumes the newest UNSEEN pull —
+    # coalesced (k missed pulls = ONE rewrite), never one per pull
+    seen = 0
+    rewrites_b5 = 0
+    drawn_b5 = 0.0
+    worst_pre_b5 = 0.0      # the honest worst BEFORE the consume
+    census_b5_max = 0.0     # what the srs= meter reads (AFTER the law)
+    i = 0
+    for ft in frames:
+        while i < n_pulls and i * L <= ft + 1e-9:
+            i += 1
+        mirror = i * L
+        worst_pre_b5 = max(worst_pre_b5, mirror - drawn_b5)
+        if i > seen:
+            seen = i
+            drawn_b5 = mirror
+            rewrites_b5 += 1
+        census_b5_max = max(census_b5_max, mirror - drawn_b5)
+
+    # THE RETIRED LAW: the rewrite rode the 66 ms readout tick,
+    # pull-blind — and the DispatcherTimer starved under the very UI
+    # pressure that stalled the frames (agent 3's F-14 anatomy: the tick
+    # drops in a stalled frame; his bench ran rwr 9.1/s against this
+    # model's cadence floor, the median Δ riding the tick — 110 ms under
+    # his chronic frame pressure — not the pull)
+    last_rw = -1.0
+    prev_ft = frames[0]
+    drawn_ret = 0.0
+    rewrites_ret = 0
+    deltas_ret = []
+    i = 0
+    for ft in frames:
+        while i < n_pulls and i * L <= ft + 1e-9:
+            i += 1
+        mirror = i * L
+        stalled = (ft - prev_ft) > 2.0 * frame   # a stalled frame eats its tick
+        if not stalled and ft - last_rw >= 0.066:
+            last_rw = ft
+            drawn_ret = mirror
+            rewrites_ret += 1
+        deltas_ret.append(mirror - drawn_ret)
+        prev_ft = ft
+    med_ret_ms = 1000.0 * sorted(deltas_ret)[len(deltas_ret) // 2]
+    max_ret_ms = 1000.0 * max(deltas_ret)
+
+    rwr_b5 = rewrites_b5 / horizon
+    rwr_ret = rewrites_ret / horizon
+    # the coverage verdict at W = 1 s (his 100 ms/div rung — «زیر
+    # 200ms/div هیچی دیده نمی‌شه»): the retired law parked the visible
+    # band outside the series for the stall's whole span; the generation
+    # law's census never reads a stale series at all
+    W = 1.0
+    ok = (rewrites_b5 <= n_frames                       # at most ONE rewrite per pass
+          and rwr_b5 >= 0.85 * pull_rate                # rwr tracks the PULL rate
+          and rwr_ret <= 20.0                           # the retired law rode the tick's cadence
+          and census_b5_max <= frame + L + 1e-9         # srs= reads fresh at every frame
+          and worst_pre_b5 <= max_gap + L + 1e-9        # the honest worst: the frame gap + one quantum
+          and med_ret_ms >= 15.0                        # the retired median lag is at least one pull quantum (the tick rides 4 frames)
+          and max_ret_ms >= 900.0                       # a 1 s stall grew it (his max 1442 ms)
+          and max_ret_ms / 1000.0 > W                   # at W=1 s the band rode OUT of the series
+          and census_b5_max < W)                        # the generation law keeps it inside
+    check("M14: the generation law by simulation — rwr=%.1f/s vs pull=%.1f/s "
+          "(the retired tick rode %.1f/s); the srs= census reads fresh at "
+          "every frame (max %.1f ms, the honest pre-consume worst %.0f ms "
+          "= gap+quantum), while the retired law's Δ ran median %.0f ms / "
+          "max %.0f ms — past W=1 s, the band outside the series (his bench: "
+          "median 110 ms / max 1442 ms — chronic frame pressure starved the "
+          "tick itself; the LAW is the same, Δ rides the tick, not the pull)" % (
+              rwr_b5, pull_rate, rwr_ret,
+              1000.0 * census_b5_max, 1000.0 * worst_pre_b5,
+              med_ret_ms, max_ret_ms),
+          ok, "frames=%d pulls=%d rewrites_b5=%d rewrites_ret=%d" % (
+              n_frames, n_pulls, rewrites_b5, rewrites_ret))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 13/13 PASS")
+    print("R282at MIRROR: 14/14 PASS")

@@ -1,4 +1,4 @@
-﻿# DESIGN R282at — THE DRAIN-OFF-UI ROUND (D1, the >1 MS/s charter's architecture round)
+# DESIGN R282at — THE DRAIN-OFF-UI ROUND (D1, the >1 MS/s charter's architecture round)
 
 Evidence base: the three parallel agents' reports (Agent_reports, his
 65f4430) + the on-code verification pass (every load-bearing claim
@@ -622,3 +622,55 @@ at EVERY rung (the newest AT the right edge); adv= <= W/8 and <= 17 ms;
 ser <= 16.4k pts/ch at any window; dmax at the 1 s window down from
 286 ms (the GPU's share named honestly if it stays high — the native
 territory); fps at the 1 s window >= 35.
+
+## PART B5 — the pull-owned rewrite, THE REAL ONE (the agents v2, the 213-line bench)
+
+**Agent 3 — the root.** The R282ai rewrite was TIMER-owned in
+practice: rwr median 9.1/s against 57.5 pulls/s (17%). The series' Δ
+behind the mirror ran median 110 ms / p95 1000 ms / max 1442 ms — and
+the median IS the cadence: 1/rwr = 110 ms, reproduced from the cadence
+alone. 23/49 census rows sat Δ > W: at W=10 ms the visible band rode
+OUT of the drawn series for 144 windows («زیر 200ms/div هیچی دیده
+نمی‌شه»). mirror_r282ai.py:143-149 had assumed Δ≡0 — B4-advCap was
+capping a wrong sentence at ≤1.25 ms.
+
+**Agent 1 — the observation artifact.** The quake sampler read its xq
+BEFORE the re-pin: the census latched the PREVIOUS pass's stale range
+for the whole second — and at a run start the PREVIOUS RUN's range
+against the re-zeroed grid: the +9.9..34 s one-frame maxima, 6/6 runs,
+residuals 43-112 ms. The «one-frame SciChart apply» theory died with
+it: the sampler was the witness, not the window.
+
+**Agent 3 — the freeze meter.** The heartbeat rode DispatcherTimer's
+DEFAULT (Background): a healthy 57 fps session starved its own freeze
+meter — the 2-15 s in-run freezes were real stalls, but their SIZE was
+the meter's, measured at Background mercy. The 182 ms row with 92%
+ownership-free keeps three candidate owners: the pin path (now
+measured, pmax=), post-Rendered (the native-render round owns it), the
+GC pause (needs the pause instrument).
+
+**THE LAW.** The worker bumps a monotonic PullGeneration once per
+publish (the run reset's own publish carries 0 == the UI's watermark —
+no phantom rewrite). The composition hook consumes the newest UNSEEN
+generation in its pass: coalesced — a stalled frame absorbs every
+missed generation into ONE rewrite, at most one rewrite per pass,
+never a worker-to-UI dispatch (the R282ah storm arithmetic respected:
+the render count does not move). The axis pins on the DRAWN edge —
+the span's own right at its last rewrite (the mirror edge only until
+the first rewrite): the axis never outruns its pixels, and continuity
+holds by construction (each consumed pull moves the drawn edge and
+sincePull by the same quantum). The quake sampler reads AFTER the
+re-pin — the census reports the axis the user SEES. The heartbeat
+rides Normal.
+
+**The census gains.** utk= (the UI tick's own MAX — the EMA hid
+one-offs), pmax= (the composition pin path — the one per-frame path
+that had no instrument), srs= (the series' own staleness, bounded by
+the pull + frame quantum under the generation law).
+
+**The next bench's acceptance.** rwr ≈ the pull rate (57/s at his
+config, not 9.1); srs ≈ 0..(pull + frame) ms; the +9..34 s one-frame
+xq maxima dead (the sampler reads post-pin); xq from the -47..-50 ms
+floor to ~0..+quantum; the signal visible at EVERY rung below 200
+ms/div; pmax naming the pin path's honest cost — the 182 ms row's
+first candidate owner, measured or exonerated.
