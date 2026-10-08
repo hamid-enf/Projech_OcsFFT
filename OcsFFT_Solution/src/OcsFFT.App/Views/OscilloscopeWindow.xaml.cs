@@ -265,6 +265,7 @@ namespace Enf.OcsFFT.App.Views
             public long PullTimestamp;          // R282ah: the last pull's wall clock (the sub-tick anchor)
             public double PullIntervalSeconds;  // R282ah: the MEASURED pull interval (the lookahead)
             public double AcqRateHz;            // R282as: the drain's acquired rate (the meters' honest clock)
+            public long PullGeneration;         // R282at-B5: the worker's monotonic publish counter — the composition hook coalesces to the newest unseen one
         }
         private volatile DrainStats _drainStatsPublished = new DrainStats
         {
@@ -306,6 +307,29 @@ namespace Enf.OcsFFT.App.Views
         private long _uiSecAnchor;   // R282at part B: the UI-side census second (rmax/smax rotate here, on the UI thread)
         private double _viewAdvMaxMs;   // R282at-B4 census: adv= — the sub-tick advance's own max (the blank's honest measure, capped at W/8)
         private double _secDoneAdvMaxMs;
+        // R282at-B5 (the pull-owned rewrite — agent 3's F-18/F-19, the
+        // round's root cause): the worker's publish carries a monotonic
+        // PULL GENERATION; the composition hook consumes the newest UNSEEN
+        // generation once per pass — the series rewrite becomes pull-owned
+        // IN FACT (the old Background-timer path ran it at a measured
+        // 9.1/s against 57.5 pulls/s, so the viewport overhung its own
+        // series by median 110 ms / max 1442 ms while the span budgeted
+        // 48 ms of slide — the whole visible band past the last drawn
+        // point: his «زیر 200ms/div هیچی دیده نمی‌شه»).
+        private long _drainPullGen;            // the worker's own counter (one per publish)
+        private long _lastSeenPullGen;         // the UI's consumed watermark
+        private double _drawnSpanRightSeconds = double.NaN;   // B5: the axis rides the DRAWN edge — never ahead of its own pixels
+        // R282at-B5 census: utk= (the UI tick's own MAX — the EMA hides
+        // one-offs), pmax= (the composition pin path — the only
+        // uninstrumented per-frame UI work), srs= (the SERIES' staleness:
+        // the mirror's newest minus the drawn span's right — the rewrite
+        // cadence's own number).
+        private double _uiTickMaxMs;
+        private double _secDoneUiTickMaxMs;
+        private double _pinPathMaxMs;
+        private double _secDonePinPathMaxMs;
+        private double _seriesStalenessMaxMs;
+        private double _secDoneSeriesStalenessMs;
         private long _secDoneCapSum;
         private long _drainSecAnchor;
         private bool _drainSecOpen;
@@ -2890,6 +2914,15 @@ namespace Enf.OcsFFT.App.Views
             _secDoneStatMax = 0;
             _viewAdvMaxMs = 0;   // R282at-B4: the advance meter starts the run clean
             _secDoneAdvMaxMs = 0;
+            _drainPullGen = 0;   // R282at-B5: the generation re-arms with the run (the reset's own publish carries 0 == the watermark)
+            _lastSeenPullGen = 0;
+            _drawnSpanRightSeconds = double.NaN;   // B5: no drawn edge until the first rewrite
+            _uiTickMaxMs = 0;   // R282at-B5: the new meters start the run clean
+            _secDoneUiTickMaxMs = 0;
+            _pinPathMaxMs = 0;
+            _secDonePinPathMaxMs = 0;
+            _seriesStalenessMaxMs = 0;
+            _secDoneSeriesStalenessMs = 0;
             _uiSecAnchor = 0;
             // R282at A5: the structural snapshot starts the run clean too
             // (the census must never print the previous run's second) and
@@ -5725,6 +5758,7 @@ namespace Enf.OcsFFT.App.Views
             double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
                 / System.Diagnostics.Stopwatch.Frequency;
             _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
+            if (ms > _uiTickMaxMs) _uiTickMaxMs = ms;   // R282at-B5 census utk=: the UI half's own MAX (the EMA hides one-offs — agent 3 F-15)
             long uiSecNow = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_uiSecAnchor == 0)
             {
@@ -5739,9 +5773,15 @@ namespace Enf.OcsFFT.App.Views
                     _secDoneReadMax = _secReadMax;
                     _secDoneStatMax = _secStatMax;
                     _secDoneAdvMaxMs = _viewAdvMaxMs;   // R282at-B4: adv= rides the UI's own second
+                    _secDoneUiTickMaxMs = _uiTickMaxMs;   // R282at-B5: utk=
+                    _secDonePinPathMaxMs = _pinPathMaxMs;   // R282at-B5: pmax=
+                    _secDoneSeriesStalenessMs = _seriesStalenessMaxMs;   // R282at-B5: srs=
                     _secReadMax = 0;
                     _secStatMax = 0;
                     _viewAdvMaxMs = 0;
+                    _uiTickMaxMs = 0;
+                    _pinPathMaxMs = 0;
+                    _seriesStalenessMaxMs = 0;
                     _uiSecAnchor = uiSecNow;
                 }
             }
@@ -6554,6 +6594,7 @@ namespace Enf.OcsFFT.App.Views
                 double wms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
                     / System.Diagnostics.Stopwatch.Frequency;
                 if (wms > _secTickMax) _secTickMax = wms;   // R251g: the census's tmax
+                _drainPullGen++;   // R282at-B5: one generation per WORKER publish (the UI's reset publish carries the run's 0 — no phantom rewrite)
                 // R282at A5: publish the block — the last COMPLETED second's
                 // accounting plus the live pulled totals (cloned). One
                 // reference swap; the readers grab one pointer.
@@ -6665,6 +6706,7 @@ namespace Enf.OcsFFT.App.Views
                 pub.PullTimestamp = _drainPullTimestamp;
                 pub.PullIntervalSeconds = _drainPullIntervalSeconds;
                 pub.AcqRateHz = _drainAcqRateHz;
+                pub.PullGeneration = _drainPullGen;
                 _drainStatsSpare = _drainStatsPublished;
                 _drainStatsPublished = pub;   // the volatile release — every field above is stable
             }
@@ -7444,7 +7486,17 @@ namespace Enf.OcsFFT.App.Views
                 && redrawWidth == _pullSpanWidthSeconds
                 && _sincFactor == _pullSpanSincFactor
                 && _activeSampleRate == _pullSpanRate);
-            bool spanRefresh = seriesRewrite || !spanFresh;   // this frame rewrites the series
+            // R282at-B5 (the pull-owned rewrite): this pass consumes the
+            // newest UNSEEN pull generation ONCE — coalesced (a stalled
+            // frame absorbs every missed generation into ONE rewrite; at
+            // most one rewrite per pass, never one per pull, never a
+            // worker-to-UI dispatch — agent 1 F-7's law). The draw already
+            // runs per frame (pin ~= fps, rnd ~= fps), so the rewrite
+            // changes the content, not the render count — the R282ah
+            // storm's own arithmetic, respected.
+            bool newPull = liveStats.PullGeneration != _lastSeenPullGen;
+            if (newPull) _lastSeenPullGen = liveStats.PullGeneration;
+            bool spanRefresh = seriesRewrite || !spanFresh || newPull;   // this frame rewrites the series
             if (spanRefresh)
             {
                 for (int ch = 0; ch < _sources.Length; ch++)
@@ -7473,20 +7525,27 @@ namespace Enf.OcsFFT.App.Views
                 _pullSpanOffsetSeconds = _liveViewOffsetSeconds;
                 _pullSpanSincFactor = _sincFactor;
                 _pullSpanRate = _activeSampleRate;
+                // R282at-B5: remember the DRAWN edge — the axis' own anchor
+                // from here on (the pin basis below): the axis never
+                // outruns its pixels, and the honest wire-lag (the pull +
+                // frame quantum) shows in xq instead of a blank strip.
+                double edgeNow;
+                if (TryGetLiveEdgeX(out edgeNow))
+                {
+                    _drawnSpanRightSeconds = edgeNow + 1.0 / _activeSampleRate;
+                }
             }
-            // R67/R282f: the axis pins to the SAME right edge — the quake
-            // sampler reads it before the re-pin, per frame now
+            // R67/R282f: the axis pins to the SAME right edge — and the
+            // quake sampler reads AFTER the re-pin (R282at-B5, agent 1
+            // F-3: the pre-pin read latched the PREVIOUS pass's stale
+            // range for the whole census second — an observation artifact,
+            // not a display fault; at a run start it also latched the
+            // PREVIOUS RUN's range against the re-zeroed grid — the
+            // +9.9..34 s one-frame maxima, agent 3 F-4/F-6. Both die with
+            // the move: the census reports the axis the user SEES).
             double latestX;
             if (TryGetLiveEdgeX(out latestX))
             {
-                double qA, qB;
-                if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
-                {
-                    double lagMs = 1000.0 * (qB - latestX);
-                    if (lagMs < _axisLagMinMs) _axisLagMinMs = lagMs;
-                    if (lagMs > _axisLagMaxMs) _axisLagMaxMs = lagMs;
-                    _axisLagSamples++;
-                }
                 double followWidth = redrawWidth;
                 if (_liveViewOffsetSeconds > 0
                     && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
@@ -7506,8 +7565,16 @@ namespace Enf.OcsFFT.App.Views
                 UpdateViewBadge();
                 // R282ae: right is computed AFTER the cleanup and the cap —
                 // the axis never pins on a pre-cleanup offset
-                double right = latestX + 1.0 / _activeSampleRate
-                    - liveOffset;
+                // R282at-B5: the basis is the DRAWN edge (the span's own
+                // right at its last rewrite), not the mirror's newest —
+                // the axis never outruns its pixels. Continuity survives
+                // by construction: at each consumed pull BOTH the drawn
+                // edge and sincePull move by the same quantum. Until the
+                // run's first rewrite the old mirror basis holds.
+                double right = !double.IsNaN(_drawnSpanRightSeconds)
+                    ? _drawnSpanRightSeconds - liveOffset
+                    : latestX + 1.0 / _activeSampleRate
+                        - liveOffset;
                 // R282ai: THE PIN GUARD — a re-pin that moves the axis less
                 // than a quarter sample does not touch it: every no-op pin
                 // would schedule a render, and a render-scheduled pass
@@ -7557,6 +7624,29 @@ namespace Enf.OcsFFT.App.Views
                     _lastPinnedWidth = followWidth;
                     _lastPinTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
                     _viewPinCount++;
+                }
+                // R282at-B5: the quake sampler reads AFTER the pin — the
+                // census reports the axis the user SEES this frame, never
+                // the previous pass's stale range (agent 1 F-3).
+                double qA, qB;
+                if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
+                {
+                    double lagMs = 1000.0 * (qB - latestX);
+                    if (lagMs < _axisLagMinMs) _axisLagMinMs = lagMs;
+                    if (lagMs > _axisLagMaxMs) _axisLagMaxMs = lagMs;
+                    _axisLagSamples++;
+                }
+                // R282at-B5 census srs=: the SERIES' own staleness — the
+                // mirror's newest minus the drawn span's right. The
+                // rewrite cadence's own number (agent 3 measured it
+                // offline at median 110 ms / max 1442 ms; the generation
+                // law bounds it by the pull + frame quantum).
+                if (!double.IsNaN(_drawnSpanRightSeconds))
+                {
+                    double srsMs = 1000.0 * (latestX + 1.0 / _activeSampleRate
+                        - _drawnSpanRightSeconds);
+                    if (srsMs < 0) srsMs = 0;
+                    if (srsMs > _seriesStalenessMaxMs) _seriesStalenessMaxMs = srsMs;
                 }
             }
         }
@@ -7667,7 +7757,13 @@ namespace Enf.OcsFFT.App.Views
             // false — the series belongs to the pull; the R282ah bench's
             // per-frame full rewrite put the draw pipeline at ~49% of
             // this thread and starved the data tick to 0.6/s)
+            // R282at-B5 census pmax=: the composition pin path — the only
+            // per-frame UI work that had NO instrument (agent 3 F-15).
+            long pin0 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_running) RenderRollingLiveView(false);
+            double pinMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - pin0)
+                / System.Diagnostics.Stopwatch.Frequency;
+            if (pinMs > _pinPathMaxMs) _pinPathMaxMs = pinMs;
         }
 
         // ==================================================================
@@ -8972,6 +9068,14 @@ namespace Enf.OcsFFT.App.Views
                             ? " adv=" + _secDoneAdvMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at-B4: the blank's honest measure (<= W/8 by the cap)
                             + " xdrift=" + drawnSpreadMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                             : "")
+                        // R282at-B5: the round's own instruments — the UI
+                        // tick's max (utk), the composition pin path (pmax),
+                        // and the SERIES' staleness (srs: the rewrite
+                        // cadence's own number, bounded by the pull + frame
+                        // quantum under the generation law)
+                        + " utk=" + _secDoneUiTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                        + " pmax=" + _secDonePinPathMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " srs=" + _secDoneSeriesStalenessMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                         // R282f: the quake's own numbers (his «زلزله مانند»
                         // — the whole chart racing on X): the per-tick
                         // axis-right-edge minus newest-sample lag, min..max

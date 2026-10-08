@@ -80,7 +80,15 @@ namespace Enf.OcsFFT.App
             // seen), transitions land in the log.
             _freezeWatchdog.FrozenStarted += OnUiFreezeStarted;
             _freezeWatchdog.FrozenEnded += OnUiFreezeEnded;
-            _uiHeartbeatTimer = new System.Windows.Threading.DispatcherTimer
+            // R282at-B5 (agent 3 F-14): the heartbeat rode the DEFAULT
+            // priority (Background — the same class the starved data tick
+            // documented), so a busy-but-healthy 57 fps UI starved the
+            // HEARTBEAT itself and the watchdog declared 2-4 s "freezes"
+            // with knob handlers and censuses running inside the window.
+            // Normal priority: above the render queue, trivial cost, and
+            // the freeze family reports REAL unresponsiveness only.
+            _uiHeartbeatTimer = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Normal)
             {
                 Interval = TimeSpan.FromMilliseconds(250)
             };

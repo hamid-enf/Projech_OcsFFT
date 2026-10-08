@@ -46,9 +46,11 @@ namespace Enf.OcsFFT.Core.Signals
     public static class ScopeAcquisition
     {
         /// <summary>Peak Detect: the highest and lowest of each
-        /// consecutive pair — 2 points per pair, so the interval rate
-        /// halves and a 1-sample glitch between grid points can never
-        /// hide again. An odd trailing sample is dropped (pairs only).</summary>
+        /// consecutive pair — 2 points per pair, so the point count (and
+        /// the interval rate — R282as's law: two extrema per pair ride the
+        /// FULL rate; only HighRes halves) is preserved and a 1-sample
+        /// glitch between grid points can never hide again. An odd
+        /// trailing sample is dropped (pairs only).</summary>
         public static double[] PeakDetect(double[] chunk)
         {
             if (chunk == null) throw new ArgumentNullException("chunk");
@@ -91,9 +93,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// the holders reset after N, so a cycle is exactly N
         /// acquisitions deep. The output is the peak-detect DRAW law:
         /// two points per pair (the envelope min, then the envelope max)
-        /// — 400 in, 200 pairs, 400 out — and the interval rate halves
-        /// honestly. A chunk-length change restarts the cycle (the honest
-        /// reset, the Averager's law).</summary>
+        /// — 400 in, 200 pairs, 400 out — the interval rate is PRESERVED
+        /// (R282as's law: two extrema per pair ride the full rate; only
+        /// HighRes halves). A chunk-length change restarts the cycle (the
+        /// honest reset, the Averager's law).</summary>
         public sealed class Envelope
         {
             private readonly int _n;
