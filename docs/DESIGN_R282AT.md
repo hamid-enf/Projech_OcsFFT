@@ -1204,3 +1204,89 @@ break or symbol load, before run 2) or the 00:56:08 FEEE itself
 the crash moment; absent = a pre-death snapshot, still useful as a
 baseline); (2) whether run 1's abrupt end was also an FEEE; (3) the
 renderer stayed GPU all night — the SOFTWARE arm of B28 never ran.
+
+
+### PART B13 addendum 2 — card B29 executed: the GC names its poisoner's street
+
+The dump interrogated offline (the 886-line transcript, preserved as
+docs/logs/bench-2026-10-09-r282at-B13-dump-transcript-886lines.log;
+dump taken at 00:59:04, process frozen at the 00:56:08 death, uptime
+8:01 — the dump caught THE death itself).
+
+**The complete causal chain (every frame symbolized):**
+
+```
+OnDatagram.cs:1205  (rawChannels[i] = new short[count] — the receive thread)
+  → clr!JIT_NewArr1 → GCHeap::Alloc → try_allocate_more_space
+  → GarbageCollectGeneration → gc1 (an ephemeral GC)
+  → clr!WKS::gc_heap::plan_phase+0xf9e   ← DEATH
+      mov eax, dword ptr [rdx]   with rdx = 0x4064EAAF1CB89D6A
+```
+
+rdx is NOT a heap pointer — the GC heap lives at 0x2cc_xxxxxxxx
+(rdi/r14/r15 all carry it); rdx is EIGHT BYTES OF OUR OWN DATA the GC
+read as an object's method-table pointer and dereferenced.
+
+**!verifyheap names the victim:** object 0x000002cc188aa008 has an
+invalid method table; last good object 0x000002cc188a9df0 — and the
+distance is EXACTLY 536 bytes (== one double[66] or one short[264]
+object, header included). The corrupted object sits precisely at the
+generation-0 start boundary (!eeheap: gen0 starts at 0x2cc188aa008).
+
+**The payload, decoded:** 0x4064EAAF1CB89D6A = 167.334 as a double
+(a TIME value — the run died at t~171 s; a sample from a few seconds
+into the buffer, or an x-axis anchor a few seconds before the Run
+start line) or 3.577 as float32 (a VOLTAGE sample). Either way: our
+sample data, planted in the method-table slot. NOT ASCII — which
+alone acquits the logger (a string-writer corruptor would plant text
+bytes).
+
+**The machine's facts (from the same transcript):** Windows 10 19045
+(22H2), 8 logical procs, uptime 3d23h; workstation GC, 1 heap; LOH =
+4 segments ~360 MB (the fixed FIFO arrays + mirror — bounded, as
+designed); total GC heap 390 MB — matches mem=; no pressure.
+NTGLOBALFLAG=0 (PageHeap off in this session). And: CLR version
+**4.8.9310.0 = .NET Framework 4.8.1 RTM, Aug 2022** (NET481REL1LAST_C)
+— four years of cumulative servicing NOT installed on this machine.
+
+**The three suspicions, tried by number:**
+
+1. **Our logging — ACQUITTED.** The 130-line audit: pure BCL
+   (File.AppendAllText under lock(Gate)), zero DllImport/unsafe/
+   Marshal/GCHandle — verifiable, bounds-checked code is physically
+   incapable of writing a GC object header. No death stack in the
+   whole hunt ever ran inside Log.* (six death frames to date:
+   two allocations, one native resampler, one annotation layout,
+   one text-formatting walk, one GC walk). And the poison payload
+   is binary float/time data, not log ASCII. Logging is the canary's
+   food, never the poison.
+2. **The .NET version — ELEVATED to a fact, demoted as a theory.**
+   The machine runs the unserviced 4.8.1 RTM CLR — a real, cheap,
+   standard test (install the latest 4.8.1 cumulative, rerun). But
+   the signature — our data planted INTO a header slot — is the
+   signature of an out-of-bounds WRITER, not of a GC logic bug: a GC
+   bug crashes on its own bookkeeping; it does not insert sample
+   values into object headers. The CLR is the crime scene, not yet
+   the criminal. The decisive version test (a net8 target build —
+   SciChart 8 supports it) is a heavy later round.
+3. **64-bit library incompatibility — PRIME SUSPECT.** The only
+   component in this process that WRITES into our managed arrays
+   from native code is SciChart's embedded VXccelEngine2D (2,529
+   DllImports; the resampling kernels run in BOTH renderer arms —
+   which is exactly why GPU and SOFTWARE died alike) and it is
+   busiest exactly during knob churn. An x64-specific overrun in a
+   resampling kernel (writing resampled output past a pinned array's
+   end) fits every observation: the data payload, the gen0-boundary
+   victim, the deaths clustering at allocations and GC walks, and
+   the A/B equivalence.
+
+**The differential matrix (card B30):** (a) the dump follow-up —
+!dumpobj the last good object (its TYPE + size 536?) and dq the
+corruption neighborhood (ascending times = the x column; oscillating
+volts = the y column) — names the victim array's owner; (b) the
+latest .NET 4.8.1 CU + the same churn bench (if it still dies on a
+serviced CLR, suspicion 2 dies as the poisoner); (c) an x86 build of
+the same bench (x86 native DLLs ship alongside; if x86 survives
+where x64 died, a 64-bit-native overrun is convicted); (d) next
+product round: agent 1's ladder step 2, SetEnableExtremeResamplers
+(false) — kills the native kernels outright (~15 lines).
