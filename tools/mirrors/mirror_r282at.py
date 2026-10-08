@@ -22,8 +22,10 @@ pins AT the edge, the blank ahead is the honest pull latency, the
 retired law's full-interval hide gone — by arithmetic), M12 the
 readout round + the crash #3 anatomy (the meter-window memo + the
 adaptive throttle; the 64-line bench: the flip verified live, rmax/gen2
-named, the third FEEE death mid-run without the rapid-churn signature).
-12/12 = green."""
+named, the third FEEE death mid-run without the rapid-churn signature), M13
+the window law round (the W/8 advance cap + the fold's screen budget +
+the adv= meter; the 134-line bench's ser/dmax evidence).
+13/13 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -283,12 +285,13 @@ def check_m6():
     except Exception as ex:
         return check("M6", False, "import failed: %r" % (ex,))
     for tok in ("def check_r282at_b2_shift", "check_r282at_b2_shift),",
-                "def check_r282at_b3_readout", "check_r282at_b3_readout),"):
+                "def check_r282at_b3_readout", "check_r282at_b3_readout),",
+                "def check_r282at_b4_window_law", "check_r282at_b4_window_law),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 202:
-        return check("M6", False, "the registry must carry 202 checks (B3's #202 landed), got %d" % n)
-    check("M6", True, "the registry carries 202 checks")
+    if n != 203:
+        return check("M6", False, "the registry must carry 203 checks (B4's #203 landed), got %d" % n)
+    check("M6", True, "the registry carries 203 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -823,12 +826,61 @@ def check_m12():
           "flip=%s readout=%s gen2=%s abrupt=%s calm=%s xdrift_tail=%s"
           % (flip_live, readout_heavy, gen2_heavy, abrupt, calm, xdrift_tail))
 
+
+
+# ---------------------------------------------------------------------
+def check_m13():
+    """B4 — the window law round, mirrored: the cap's tokens + the budget
+    cap + the adv= meter + the 134-line bench's evidence (the undecimated
+    series, the draw cost, no crash)."""
+    scope = read(os.path.join("OcsFFT_Solution", "src", "OcsFFT.App",
+                              "Views", "OscilloscopeWindow.xaml.cs"))
+    rlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private void ")[0]
+
+    ok_tokens = ("double advCap = windowWidthNow / 8.0;" in rlv
+                 and "if (subTickAdvance > advCap) subTickAdvance = advCap;" in rlv
+                 and "if (spanBudget > 8192) spanBudget = 8192;" in rlv
+                 and '" adv=" + _secDoneAdvMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"' in scope
+                 and "private double _viewAdvMaxMs;" in scope)
+    L = 0.017
+    def blank_old(W): return min(L, W) / W
+    def blank_new(W): return min(L, W / 8.0) / W
+    ok_math = (blank_old(0.002) >= 0.89 and blank_new(0.002) <= 0.125 + 1e-9
+               and blank_old(2.0) <= 0.009 and blank_new(2.0) <= 0.009)
+    check("M13a: the window law — the advance capped at W/8 (the blank at "
+          "2 ms: %.0f%% -> %.1f%%; at 2 s: %.1f%% unchanged) and the fold's "
+          "budget capped at the screen's own 8192 buckets",
+          ok_tokens and ok_math,
+          "tokens=%s math=%s" % (ok_tokens, ok_math))
+
+    import re as _re
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-B3-134lines.log"))
+    lines = bench.rstrip("\r\n").splitlines()
+    cens = [l for l in lines if "census build" in l]
+    ser_vals = [float(m.group(1)) for m in (_re.search(r"ser=([\d.]+) k/ch", l) for l in cens) if m]
+    dmax_vals = [float(m.group(1)) for m in (_re.search(r"dmax=([\d.]+)ms", l) for l in cens) if m]
+    # this session ended CLEANLY (his report: no crash) — the healthy
+    # case is the exit marker PRESENT at the tail (the abrupt-death class
+    # is its absence + mid-run cutoff)
+    ok_bench = (len(cens) >= 20
+                and any(v >= 200.0 for v in ser_vals)
+                and any(v >= 200.0 for v in dmax_vals)
+                and any("exited cleanly" in l for l in lines[-5:]))
+    check("M13b: the 134-line bench — the fold's waste named (ser max %.0f "
+          "k pts/ch, the undecimated series) and the draw cost (dmax max "
+          "%.0f ms at the 1 s window); no crash this session (the FEEE "
+          "watch stands); the cap's verdict lands in the NEXT bench "
+          "(ser <= 16.4k, adv= <= W/8, dmax at the 1 s window)",
+          ok_bench, "cens=%d ser_max=%.0f dmax_max=%.0f" % (
+              len(cens), max(ser_vals) if ser_vals else 0, max(dmax_vals) if dmax_vals else 0))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 12/12 PASS")
+    print("R282at MIRROR: 13/13 PASS")

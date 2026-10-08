@@ -9171,6 +9171,93 @@ def check_r282ag_round():
 
 
 
+
+def check_r282at_b4_window_law():
+    """R282at-B4 — the three-agent verdict on his 134-line bench («زیر
+    200ms/div هیچی دیده نمی‌شه، بالای 200ms/div سیگنال فشرده»): (1) the
+    B2 advance let the viewport lead the data edge by up to lookahead
+    (~17 ms) — blank = 17ms/W: 89% of the window at W=2 ms, 0.85% at
+    W=2 s (his exact boundary); the cap bounds the blank at W/8 and the
+    newest pins AT the edge at every rung. (2) The fold's budget was
+    PPR(1M) x span/W — no decimation: ser=209.6k pts/ch at the 1 s
+    window, dmax up to 286 ms; the screen's own budget (8192 buckets)
+    restores the R71 canon (nothing hides between two points). (3) The
+    census gains adv= — the advance's own max, the blank's honest
+    measure, verifiable by number."""
+    problems = []
+
+    def pins(tokens, label):
+        for token in tokens:
+            if token not in scope:
+                problems.append("%s lost a pin (missing %r)" % (label, token))
+
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B4 scope read failed: " + str(ex)]
+
+    rlv = scope.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private void ")[0]
+
+    # (1) the advance cap
+    pins([
+        "double advCap = windowWidthNow / 8.0;",
+        "if (subTickAdvance > advCap) subTickAdvance = advCap;",
+        "if (subTickAdvance < 0) subTickAdvance = 0;",
+        "double subTickAdvance = Math.Min(sincePull, lookahead);",
+        "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
+    ], "the W/8 advance cap (the blank's law)")
+    # the cap must sit between the min and the liveOffset fold
+    if not (rlv.find("double subTickAdvance = Math.Min(sincePull, lookahead);")
+            < rlv.find("double advCap = windowWidthNow / 8.0;")
+            < rlv.find("double liveOffset = _liveViewOffsetSeconds - subTickAdvance;")):
+        problems.append("the cap must clamp the advance BEFORE the offset fold")
+
+    # (2) the fold's screen budget
+    pins([
+        "if (spanBudget > 8192) spanBudget = 8192;",
+        "int spanBudget = (int)Math.Ceiling(",
+    ], "the fold's screen budget (the R71 canon)")
+    if not (rlv.find("if (spanBudget > 8192) spanBudget = 8192;")
+            < rlv.find("ScopeChart.RenderStreamWindow(ch, spanWidth,")):
+        problems.append("the budget cap must precede the render call")
+
+    # (3) the adv= census meter
+    pins([
+        "private double _viewAdvMaxMs;",
+        "private double _secDoneAdvMaxMs;",
+        "if (1000.0 * subTickAdvance > _viewAdvMaxMs) _viewAdvMaxMs = 1000.0 * subTickAdvance;",
+        "_secDoneAdvMaxMs = _viewAdvMaxMs;",
+        '" adv=" + _secDoneAdvMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"',
+        "_viewAdvMaxMs = 0;   // R282at-B4: the advance meter starts the run clean",
+    ], "the adv= census meter")
+
+    # the arithmetic: the blank law across rungs + the budget law
+    L = 0.017   # the measured pull interval
+    def blank_old(W):
+        return min(L, W) / W          # the uncapped flip: up to L of the window blank
+    def blank_new(W):
+        return min(L, W / 8.0) / W    # the capped law
+    rungs = [0.002, 0.02, 0.2, 0.5, 1.0, 2.0, 20.0]
+    if not (blank_old(0.002) >= 0.89 and blank_new(0.002) <= 0.125 + 1e-9
+            and blank_new(2.0) <= max(L / 2.0, 0.125) + 1e-9
+            and all(blank_new(W) <= blank_old(W) + 1e-12 for W in rungs)):
+        problems.append("the blank model broke (old 2ms %.2f, new 2ms %.2f, new 2s %.3f)"
+                        % (blank_old(0.002), blank_new(0.002), blank_new(2.0)))
+    # the budget: the series holds <= 16384 pts/ch whatever the window
+    def pts(windowSamples, ppr=1000000, cap=8192):
+        budget = min(int(ppr * 1.048), cap)
+        stride = max(1, -(-int(windowSamples) // budget))   # ceil
+        buckets = min(budget, -(-int(windowSamples) // stride))
+        return 2 * buckets
+    # the ceil-of-ceil rounding loses a few buckets to stride quantization —
+    # the law is the BOUND: <= 16384 pts whatever the window, and the small
+    # window (stride 1) keeps every sample as a pair
+    if not (pts(104800) <= 16384 and pts(104800) >= 16000
+            and pts(5000) == 10000 and pts(2000000) <= 16384):
+        problems.append("the budget model broke (1s %d, 50ms %d, 20s %d)" % (pts(104800), pts(5000), pts(2000000)))
+    return problems
+
 def check_r282at_b3_readout():
     """R282at-B3 — the readout round (his 64-line bench convicted it): the
     meter window was copied out of the ring 3-4x PER READOUT REFRESH (the
@@ -15546,7 +15633,8 @@ def check_r282at_a_round():
                       "def check_m7", "def check_m8", "def check_m9",
                       "def check_m10",
                       "def check_m11",
-                      "def check_m12"):   # R282at-B3: M12 = the readout memo + the adaptive throttle + the crash #3 anatomy
+                      "def check_m12",
+                      "def check_m13"):   # R282at-B4: M13 = the W/8 advance cap + the fold's screen budget + the adv= meter
             if token not in body:
                 problems.append("the R282at mirror must carry " + token)
         # the bench verdict (his 29e05e8, 491 lines): the preservation
@@ -15932,6 +16020,7 @@ CHECKS.extend([
     ("R282at part B the drain worker (the thread round): the pull/transform/publish half of the stream tick moves to its own dedicated thread — the generation is the retire signal (STOP bumps it, never waits; the gates ride the head, every slice loop, the math block and the publish, so a stale chunk is dropped in the feed), the join is TeardownDevice's own (the background chain, BEFORE the device stop — never the UI path, never after DetachPump), a queued start can never stack a second worker (the new worker joins the retiree first), every control the drain body reads rides the frozen DrainInputs snapshot published at run start + each UI tick head (the sliders, the X offsets, the show toggles, the math line's scale, the XY pair, the display mode — never a WPF read off the UI thread), the live-pull anchor + the acquired rate cross via the census block (the torn-double fields retire), AcquisitionStats + the mirror-grow seam take their leaf gates (the asks execute on the writer's arm at the chunk boundary), rmax/smax stay UI-measured and UI-rotated, and the UI half of the tick keeps the render, the single's perform, the cursors and the readout throttle", check_r282at_part_b_worker),
     ("R282at-B2 the <200 ms/div back-shift fix (his live bench: time/div >= 200 ms read correct, below it the signal sat back — the window parked up to a full pull interval BEHIND the newest sample; his pre-B bench closed to the edge (xq max >= 0) in every one of its 393 census lines, the worker round's measured interval + publish phase parked it at -1..-16 ms permanently — down to -465 ms through the freeze gaps at 200 us/div, invisible at the 2 s windows and a whole window back at 20 ms): the sub-tick law flips to the ADVANCE — the axis rides the wall clock FROM the pull, capped at the next pull's expected landing; the newest sample pins exactly AT the right edge when it lands, the strip ahead is the honest blank (nothing has landed there yet), the R282ah time-driven motion survives (the «بریده بریده» fix is untouched), and the newest data is never hidden — every frame every trace alert on screen", check_r282at_b2_shift),
     ("R282at-B3 the readout round (his 64-line bench: rmax 97-161 ms + gen2=2/s at the 5 s window, the render gaps that parked the axis xq min -229..-442 == fmax 168-231, fps 11-21 — the meter window was copied out of the ring 3-4x per 66 ms refresh, 12-16 MB of LOH churn at vis 500k/ch): ONE memoized window per channel per refresh (the stamp bumps at every refresh owner — the throttled tick, the cursor move, the DMM channel change, the logged row), the whole-window gate's redundant copy dies (Analyze is a pure pass), and the throttle ADAPTS to its own measured cost (next due = max(66, 3x the last read), capped at 2 s) — the values identical, the cadence honest under its own weight; the user's cursor moves stay immediate", check_r282at_b3_readout),
+    ("R282at-B4 the window law round (the three-agent verdict on his 134-line bench — «زیر 200ms/div هیچی دیده نمی‌شه، بالای 200ms/div سیگنال فشرده»): the B2 advance led the viewport up to one pull interval PAST the data edge — the blank was 17ms/W (89% of the window at 2 ms, 0.85% at 2 s: his exact boundary); the cap bounds it at W/8 and the newest sample pins AT the right edge at every rung; the fold's budget was PPR(1M) x span/W — NO decimation, ser=209.6k pts/ch at the 1 s window with dmax up to 286 ms — the screen's own budget (8192 buckets, >= 4 pairs/px at any width <= 2048) restores the R71 canon (nothing hides between two points); the census gains adv= (the blank's honest measure, verifiable by number)", check_r282at_b4_window_law),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
@@ -15944,6 +16033,8 @@ CHECKS.extend([
     ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),
     ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),
     ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),
+
+
 
 
 

@@ -563,3 +563,62 @@ single-digit ms, gen2 <= 1/s, fps >= 35, tick <= 40 ms; at the small
 windows the xq minima bounded by fmax (the flip's honest blank) with
 the maxima positive. The crash watch: any death's log tail goes to the
 FEEE file — anatomy first, cause never guessed.
+
+## PART B4 — the window law round (the three agents, his 710142f bench, 134 lines)
+
+His verdict: below 200 ms/div nothing shows; at >= 200 ms/div the
+signal shows "compressed". No crash this session (clean exit). The
+three-agent audit (the R282as pattern — read-only, findings by
+file:line, triaged):
+
+**Agent 1 — the window geometry (the verdict: the B2 flip overshoots).**
+The advance lets the viewport lead the data edge by up to one pull
+interval (~17 ms measured): the blank strip = 17ms/W. At W=2 ms that is
+89% of the window blank; at W=200 ms, 8.5%; at W=2 s, 0.85% — his exact
+«below 200 ms/div nothing shows» boundary (where the blank drops under
+a percent). The «compressed» at the big rungs is the CONSEQUENCE, not a
+second bug: the small windows being blank forces the retreat to 2 s
+windows, where a 50 Hz tone is inherently a dense band. THE FIX: the
+advance is capped at W/8 — the honest blank never exceeds 12.5% of the
+window, decaying with the rung; at the small windows the newest sample
+pins AT the right edge (the pull quantum itself: nothing has landed
+beyond it). The mid-rung smoothness (W >= 136 ms > 8 x L) is unchanged.
+
+**Agent 2 — the fold's budget (the verdict: no decimation at all).**
+RenderStreamWindow's grid is honest (per-epoch true Xs, the epsilon
+law, the honest NaN holes — no compression mechanism there). But the
+budget was `ScopeMaxPointsPerRender(1M) x span/W` — at every rung the
+stride collapses to 1 and the series holds EVERY window sample as a
+min/max pair: his census ser=209.6k pts/ch at the 1 s window (2.1M
+samples/s of pair churn into SciChart), and the chart paid dmax up to
+286 ms drawing them EVERY frame (fps 13-25; the gaps that park the
+axis, xq min -319). THE FIX: the fold's bucket ceiling is the SCREEN's
+own budget — 8192 buckets (16384 pts, >= 4 pairs/px at any width <=
+2048). The R71 canon survives by construction (a min/max pair per
+bucket — nothing hides between two points); the profile's
+ScopeMaxPointsPerRender stays the ceiling for the static paths, never
+the live fold's target. Expected: ser <= 16.4k pts/ch at any window, a
+~13x cut in the series the GPU draws each frame.
+
+**Agent 3 — the cadence/census (the verdict: pinned, not claimed).**
+The xq minima track fmax (the axis parks for the whole render gap: the
+draw cost is the gap's engine at the big windows — agent 2's fix cuts
+it); the one-frame +17.6 s xq artifact at the 500 ms rung is the
+series-rebuild class (the axis pinned against a momentarily-empty
+drawn window — census noise, both benches' unlock transitions carry
+it); the freeze family (2.0-15.3 s, several BEFORE any run) stays the
+native/system territory the FEEE anatomy owns. The census gains
+**adv=** — the advance's own max ms per second, the blank's honest
+measure: the next bench verifies the cap by number (adv <= W/8, and
+adv <= ~17 ms always).
+
+**The adaptive drain cadence stays the declared next step** (the
+pull quantum shrinks with the window: L <= W/8 by construction instead
+of by the render's mercy) — B4's cap restores visibility first; the
+cadence round owns the smallest rungs' step smoothness.
+
+**The next bench's acceptance.** The timebase sweep: the signal visible
+at EVERY rung (the newest AT the right edge); adv= <= W/8 and <= 17 ms;
+ser <= 16.4k pts/ch at any window; dmax at the 1 s window down from
+286 ms (the GPU's share named honestly if it stays high — the native
+territory); fps at the 1 s window >= 35.
