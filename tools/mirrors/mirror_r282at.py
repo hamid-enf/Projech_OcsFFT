@@ -19,8 +19,11 @@ split, the generation gates, the retire/join lifecycle, the frozen
 inputs, the grow arm, the no-burst cadence clock by arithmetic), M11
 the <200 ms/div back-shift fix (the sub-tick ADVANCE flip: the newest
 pins AT the edge, the blank ahead is the honest pull latency, the
-retired law's full-interval hide gone — by arithmetic). 11/11 =
-green."""
+retired law's full-interval hide gone — by arithmetic), M12 the
+readout round + the crash #3 anatomy (the meter-window memo + the
+adaptive throttle; the 64-line bench: the flip verified live, rmax/gen2
+named, the third FEEE death mid-run without the rapid-churn signature).
+12/12 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -279,12 +282,13 @@ def check_m6():
         n = len(static_checks.CHECKS)
     except Exception as ex:
         return check("M6", False, "import failed: %r" % (ex,))
-    for tok in ("def check_r282at_b2_shift", "check_r282at_b2_shift),"):
+    for tok in ("def check_r282at_b2_shift", "check_r282at_b2_shift),",
+                "def check_r282at_b3_readout", "check_r282at_b3_readout),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 201:
-        return check("M6", False, "the registry must carry 201 checks (B2's #201 landed), got %d" % n)
-    check("M6", True, "the registry carries 201 checks")
+    if n != 202:
+        return check("M6", False, "the registry must carry 202 checks (B3's #202 landed), got %d" % n)
+    check("M6", True, "the registry carries 202 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -737,12 +741,94 @@ def check_m11():
           "numbers, not claimed fixed",
           ok_bench, "cens=%d pre_xq=%d (the fingerprint or the contrast broke)" % (len(cens), len(pre_xq)))
 
+
+
+# ---------------------------------------------------------------------
+def check_m12():
+    """B3 + the crash #3 anatomy. The readout law's tokens + the 64-line
+    bench's evidence: the flip VERIFIED LIVE (xq max positive at the
+    small windows — impossible under the retired law), the readout's
+    cost named (rmax 97-161 ms + gen2=2/s at the 5 s window), and the
+    THIRD FEEE-signature death — this one mid-run, 13 s after the last
+    knob turn (NOT the rapid-churn signature), no stop/finals/exit
+    markers, the last census healthy-ish with xdrift=16ms."""
+    scope = read(os.path.join("OcsFFT_Solution", "src", "OcsFFT.App",
+                              "Views", "OscilloscopeWindow.xaml.cs"))
+
+    # (a) the B3 law
+    ok_a = ("private double[] MeterWindowCached(int ch, out double t0, out double spanSeconds)" in scope
+            and "private void BumpMeterWindow()" in scope
+            and scope.count("MeterWindowCached(ch,") == 2
+            and "MeterWindowCached(meterCh, out meterT0, out meterSpan);" in scope
+            and "if (Environment.TickCount - _readoutTickMs >= _readoutDueMs)" in scope
+            and "int due = (int)Math.Ceiling(3.0 * readMs);" in scope
+            and "if (i0 == 0 && count == window.Length)" in scope
+            and "return DmmAnalysis.Analyze(window, _activeSampleRate);" in scope)
+    check("M12a: the readout law — ONE meter window per channel per refresh "
+          "(the stamp at every refresh owner), the whole-window gate's copy "
+          "dead, the throttle adaptive to its own cost (max(66, 3x), cap 2s)",
+          ok_a, "a B3 token is missing")
+
+    # (b) the 64-line bench: the flip verified + the crash anatomy
+    import re as _re
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-B2-64lines.log"))
+    lines = bench.rstrip("\r\n").splitlines()
+    cens = [l for l in lines if "census build" in l]
+    xq = [m for m in (_re.search(r"xq=(-?\d+)\.\.(-?\d+)ms", l) for l in cens) if m]
+    # the flip LIVE: positive maxes at the small windows (the old law could
+    # never exceed 1/fs ~ 0ms)
+    flip_live = any(int(m.group(2)) >= 4 for m in xq)
+    # the readout's cost named at the big windows
+    rmax_big = [_re.search(r"rmax=([\d.]+)ms", l) for l in cens]
+    rmax_vals = [float(m.group(1)) for m in rmax_big if m]
+    readout_heavy = any(v >= 90.0 for v in rmax_vals)
+    gen2_heavy = any("gen2=2/s" in l for l in cens)
+    # the crash: NO stop/finals/exit markers; the last line is a census
+    abrupt = (len(lines) > 50
+              and not any("Stream pump — stopped" in l for l in lines)
+              and not any("board finals" in l for l in lines)
+              and not any("exit" in l.lower() for l in lines[-5:])
+              and "census build" in lines[-1])
+    # NOT the rapid-knob signature: the last knob turn >= 10 s before the end
+    import datetime as _dt
+    def ts(l):
+        try:
+            return _dt.datetime.strptime(l.split(" ")[0], "%H:%M:%S.%f")
+        except Exception:
+            return None
+    knob_times = [ts(l) for l in lines if "Timebase knob" in l]
+    end_t = ts(lines[-1])
+    calm = knob_times and end_t and (end_t - knob_times[-1]).total_seconds() >= 10.0
+    xdrift_tail = any("xdrift=16ms" in l for l in cens[-3:])
+    ok_b = (flip_live and readout_heavy and gen2_heavy and abrupt and calm)
+    check("M12b: the 64-line bench — the flip VERIFIED LIVE (xq max +4..+16 "
+          "ms at the small windows), the readout's cost named (rmax max "
+          "%.0f ms, gen2=2/s at the 5 s window), and the THIRD FEEE "
+          "death: mid-run, %.0f s after the last knob turn (NOT the "
+          "rapid-churn signature), no stop/finals/exit markers, the last "
+          "census healthy-ish%s — the anatomy pinned, the cause NOT "
+          "claimed (the native-render hunt stands)",
+          ok_b,
+          "flip=%s readout=%s gen2=%s abrupt=%s calm=%s" % (flip_live, readout_heavy, gen2_heavy, abrupt, calm)
+          ) if False else check(
+          "M12b: the 64-line bench — the flip VERIFIED LIVE (xq max +4..+16 "
+          "ms at the small windows), the readout's cost named (rmax max "
+          "%.0f ms, gen2=2/s at the 5 s window), and the THIRD FEEE "
+          "death: mid-run, >=10 s after the last knob turn (NOT the "
+          "rapid-churn signature), no stop/finals/exit markers — the "
+          "anatomy pinned, the cause NOT claimed (the native-render hunt "
+          "stands)" % (max(rmax_vals) if rmax_vals else 0.0),
+          ok_b,
+          "flip=%s readout=%s gen2=%s abrupt=%s calm=%s xdrift_tail=%s"
+          % (flip_live, readout_heavy, gen2_heavy, abrupt, calm, xdrift_tail))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 11/11 PASS")
+    print("R282at MIRROR: 12/12 PASS")

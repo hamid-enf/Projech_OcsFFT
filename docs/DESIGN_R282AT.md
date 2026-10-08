@@ -506,3 +506,60 @@ turns and at the 20 s window (fps 6-9, tick= up to 306 ms, rmax up to
 306 ms, fmax up to 420 ms there); the readout throttle's cost riding
 the 2M-point windows. The suspects: the knob-turn rebuild family and
 the native-render territory the FEEE anatomy already owns (M9).
+
+## PART B3 — the readout round + the crash #3 anatomy (his 0d6be72 bench, 64 lines)
+
+His verdict after B2: the shift below 200 ms/div persists, and the app
+crashed. The 64-line bench convicts the NEW driver and pins the third
+FEEE death.
+
+**The flip is verified live.** The small windows' xq maxima went
+POSITIVE (+4 ms at 2 ms window, +16 ms at 20/200 ms) — arithmetically
+impossible under the retired law (xq <= 1/fs). The anchor is fixed;
+what remains is a different disease.
+
+**The residual shift = the render gaps, and the readout is the fuel.**
+The xq minima track fmax exactly (20 ms window: fmax 131 ms -> xq min
+-113; 500 ms: fmax 34-59 -> min -43..-61; 5 s: fmax 168-231 -> min
+-229..-442): whenever the UI thread stalls, the axis freezes while the
+worker keeps pulling — the window parks back for the gap's whole
+duration. And the census names the stall's biggest single component at
+the big windows: **rmax 97-161 ms** (the readout throttle) with
+**gen2=2/s** — because `MeterWindow` copied the visible window out of
+the deep ring **3-4 times per 66 ms refresh** (the DMM + the stats
+probe + one per stats row), each a fresh `new[vis]`: 12-16 MB per
+refresh at vis 500k/ch ~= 200 MB/s of LOH churn. fps 11-21 at the 5 s
+window is the arithmetic working itself out.
+
+**The fix (values identical, cadence honest).** ONE memoized window per
+channel per refresh — the stamp bumps at every refresh owner (the
+throttled tick, a cursor move, a DMM channel change, a logged row), and
+the DMM + the probe + the rows share the same array; the whole-window
+gate's redundant second copy dies (Analyze is a pure single pass); and
+the throttle ADAPTS to its own measured cost — next due =
+max(66, 3 x the last read), capped at 2 s. A 150 ms readout waits
+450 ms instead of firing again 66 ms later; a 5 ms readout keeps the
+15 Hz cadence; user-driven cursor moves stay immediate (they bypass the
+gate, as before). The user-facing contract is a bench DSO's own: the
+meter's VALUES never change, only its refresh rate under load.
+
+**The crash #3 anatomy (pinned, the cause NOT claimed).** The log ends
+mid-run (t=43 s, 2ch/100k/500 ms, fps 41-50, tick 31-58 ms — healthy)
+with NO stop, NO finals, NO exit marker: the process died. The third
+FEEE-signature occurrence — and this one **13.2 s after the last
+timebase knob turn**: NOT the rapid-churn signature of #1/#2 (R282an's
+past-50ms/div change; M9's trio inside 213 ms). The trigger surface
+widens to steady-state running. The last census carries xdrift=16 ms
+(the channels' drawn ends 16 ms apart — a render-gap symptom, also at
+t=34 s). The suspects, unchanged in kind: the only always-on native
+code (SciChart VisualXccelerator D3D11) — now WITH a new named managed
+aggravator that B3 removes (the 200 MB/s LOH storm: Gen2 pressure
+fragments the heap the native renderer's managed wrappers live in). The
+hunt stays with the native-render round; B3's dividend will show in the
+next bench (gen2 -> ~0, rmax -> single digits at the 5 s window).
+
+**The next bench's acceptance.** 2ch/100k at the 5 s window: rmax
+single-digit ms, gen2 <= 1/s, fps >= 35, tick <= 40 ms; at the small
+windows the xq minima bounded by fmax (the flip's honest blank) with
+the maxima positive. The crash watch: any death's log tail goes to the
+FEEE file — anatomy first, cause never guessed.

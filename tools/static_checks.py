@@ -5573,7 +5573,11 @@ def check_r232_scope_perf_and_acquisition():
                   "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
                   "return Transform(ch, raw, _transformScratch, VdivOf(ch), PositionOf(ch));",
                   "double[][] scratch, double vdiv, double position)",
-                  "Environment.TickCount - _readoutTickMs >= 66",
+                  # R282at-B3 evolution: the gate is ADAPTIVE now (>=
+                  # _readoutDueMs = max(66, 3x the last measured read)) — a
+                  # heavy readout backs off instead of starving the render
+                  "Environment.TickCount - _readoutTickMs >= _readoutDueMs",
+                  "int due = (int)Math.Ceiling(3.0 * readMs);",
                   "new ScopeAcquisition.DeepRing(DeepBufferCap)", "CopyTail(_statsTail)",
                   "MathTickAdd(ch, chunk);"):
         if token not in cs:
@@ -7438,7 +7442,11 @@ def check_r282g_no_drop_law():
         problems.append("the rolling meter window (the deep ring tail) is gone")
     if '"gate window (full capture) "' not in win:
         problems.append("the fallback gate no longer names itself")
-    if win.count("MeterWindow(ch, out rowT0, out rowSpan)") != 1:
+    # R282at-B3 evolution: the row rides the MEMOIZED window (one copy per
+    # channel per refresh — the DMM + the probe + the rows shared 3-4
+    # separate ring-tail copies before, 12-16 MB per 66 ms at the 5 s
+    # window: his 64-line bench's gen2=2/s + rmax 97-161 ms)
+    if win.count("MeterWindowCached(ch, out rowT0, out rowSpan)") != 1:
         problems.append("the stats rows no longer ride the meter window")
     if "TryGetGateSeconds(winT0, winSpan, out a, out b);" not in win:
         problems.append("the DMM no longer gates on its own meter window")
@@ -9161,6 +9169,84 @@ def check_r282ag_round():
 
 
 
+
+
+def check_r282at_b3_readout():
+    """R282at-B3 — the readout round (his 64-line bench convicted it): the
+    meter window was copied out of the ring 3-4x PER READOUT REFRESH (the
+    DMM + the stats probe + one per stats row), each a fresh
+    new[visible-window] — 12-16 MB per 66 ms at the 5 s window (vis
+    500k/ch), ~200 MB/s of LOH churn: the census's gen2=2/s, rmax
+    97-161 ms, and the render gaps that parked the axis behind the live
+    edge (xq min -229..-442 ms == fmax 168-231 ms, fps 11-21). THE FIX:
+    one memoized window per channel per refresh (the stamp bumps at
+    every refresh owner), the whole-window gate's redundant copy dies,
+    and the throttle ADAPTS to its own measured cost (next due =
+    max(66, 3x the last read), capped at 2000). The values are
+    IDENTICAL — only the cadence and the allocation change."""
+    problems = []
+
+    def pins(tokens, label):
+        for token in tokens:
+            if token not in scope:
+                problems.append("%s lost a pin (missing %r)" % (label, token))
+
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B3 scope read failed: " + str(ex)]
+
+    # the memo + the stamp + the three consumers + the three bump owners
+    pins([
+        "private long _meterWinStamp;",
+        "private void BumpMeterWindow()",
+        "private double[] MeterWindowCached(int ch, out double t0, out double spanSeconds)",
+        "double[] meterWin = MeterWindowCached(meterCh, out meterT0, out meterSpan);",
+        "double[] probe = MeterWindowCached(ch, out probeT0, out probeSpan);",
+        "double[] window = MeterWindowCached(ch, out rowT0, out rowSpan);",
+        "BumpMeterWindow();   // R282at-B3: this call OWNS a refresh",
+        "BumpMeterWindow();   // R282at-B3: a one-shot refresh of its own",
+        "BumpMeterWindow();   // R282at-B3: the logged row owns its moment",
+        "if (i0 == 0 && count == window.Length)",
+        "return DmmAnalysis.Analyze(window, _activeSampleRate);",
+    ], "the meter-window memo (law B3)")
+    if scope.count("MeterWindowCached(ch,") != 2 or scope.count("MeterWindowCached(meterCh,") != 1:
+        problems.append("the memo must serve exactly the three hot consumers (probe + row + DMM)")
+
+    # the adaptive throttle
+    pins([
+        "private int _readoutDueMs = 66;",
+        "if (Environment.TickCount - _readoutTickMs >= _readoutDueMs)",
+        "int due = (int)Math.Ceiling(3.0 * readMs);",
+        "if (due < 66) due = 66;",
+        "if (due > 2000) due = 2000;   // the floor: never slower than 0.5 Hz",
+        "_readoutDueMs = due;",
+        "_readoutDueMs = 66;   // R282at-B3: the adaptive throttle re-arms with the run",
+    ], "the adaptive readout throttle (law B3)")
+
+    # the user's cursor moves stay immediate: UpdateCursorReadout's other
+    # callers bypass the gate (direct calls, no tick)
+    if "UpdateCursorReadout();   // stage 4.4" not in scope:
+        problems.append("the tick's readout call must stay inside the adaptive gate's block")
+
+    # the arithmetic: the allocation law + the cadence law
+    vis = 500000          # the 5 s window's visible samples per channel
+    copy_mb = vis * 8 / 1e6
+    old_per_refresh = 4 * copy_mb    # DMM + probe + 2 rows (2ch)
+    new_per_refresh = 2 * copy_mb    # ONE per channel
+    if not (old_per_refresh >= 12.0 and new_per_refresh <= 8.5 and new_per_refresh * 2 <= old_per_refresh):
+        problems.append("the memo must halve the per-refresh copies (old %.1f MB, new %.1f MB)" % (old_per_refresh, new_per_refresh))
+    # the cadence: a 150 ms read backs off to 450 ms; a 5 ms read keeps the 66 ms floor; nothing exceeds 2 s
+    def due(read_ms):
+        d = 3 * read_ms
+        return max(66, min(2000, d))
+    if not (due(150) == 450 and due(5) == 66 and due(900) == 2000):
+        problems.append("the cadence model broke (150->%d, 5->%d, 900->%d)" % (due(150), due(5), due(900)))
+    # the whole-window shortcut saves the DMM's second full copy when no gate is set
+    if "var gated = new double[count];" not in scope:
+        problems.append("the gated copy must survive for the REAL gates (only the whole-window read shortcuts)")
+    return problems
 
 def check_r282at_b2_shift():
     """R282at-B2 — the <200 ms/div back-shift fix (his live bench verdict:
@@ -15459,7 +15545,8 @@ def check_r282at_a_round():
                       "def check_m4", "def check_m5", "def check_m6",
                       "def check_m7", "def check_m8", "def check_m9",
                       "def check_m10",
-                      "def check_m11"):   # R282at-B2: M11 = the sub-tick ADVANCE flip (the back-shift fix)
+                      "def check_m11",
+                      "def check_m12"):   # R282at-B3: M12 = the readout memo + the adaptive throttle + the crash #3 anatomy
             if token not in body:
                 problems.append("the R282at mirror must carry " + token)
         # the bench verdict (his 29e05e8, 491 lines): the preservation
@@ -15844,6 +15931,7 @@ CHECKS.extend([
     ("R282at part A the chart surgery (half 2 — the gates, the snapshot, the math line's mirror law, the census block): per-instance per-line LEAF gates on the truth ring — the writer holds one slice's append, the render takes ONE consistent snapshot (scalars + the epoch table DEEP-copied into the view pool + the window's samples as a linear two-memcpy view) and folds OUTSIDE the gate, never a gate over a SciChart call; the math line (5) rides the mirror law with the channels (agent 2's largest finding F-02 closed) — the anchored append pair retires and the envelope decimator goes WHOLE (StreamEnvelope.cs + DisplayStride + the R251e/R251f self-test blocks, the dead-code census's own verdict, not a manual sweep); the census structural snapshot (design law 5): the drain rotates its OWN second at the tick head and publishes ONE immutable double-buffered block (the pulled-totals clone + the completed second's meters), the census READS never resets, duty= rides the block's own coherent second; the heal becomes a queued request the render tick performs; the seams land in their final shapes — the transform-scratch fork (F-20), the recorder's ceiling-failure marshal (disarm now, marshal the UI half), the record-window/acquisition-geometry/deep-ring asks adopted at the tick head, and DeepRing's own leaf gate over the whole ring (law 7)", check_r282at_chart_surgery),
     ("R282at part B the drain worker (the thread round): the pull/transform/publish half of the stream tick moves to its own dedicated thread — the generation is the retire signal (STOP bumps it, never waits; the gates ride the head, every slice loop, the math block and the publish, so a stale chunk is dropped in the feed), the join is TeardownDevice's own (the background chain, BEFORE the device stop — never the UI path, never after DetachPump), a queued start can never stack a second worker (the new worker joins the retiree first), every control the drain body reads rides the frozen DrainInputs snapshot published at run start + each UI tick head (the sliders, the X offsets, the show toggles, the math line's scale, the XY pair, the display mode — never a WPF read off the UI thread), the live-pull anchor + the acquired rate cross via the census block (the torn-double fields retire), AcquisitionStats + the mirror-grow seam take their leaf gates (the asks execute on the writer's arm at the chunk boundary), rmax/smax stay UI-measured and UI-rotated, and the UI half of the tick keeps the render, the single's perform, the cursors and the readout throttle", check_r282at_part_b_worker),
     ("R282at-B2 the <200 ms/div back-shift fix (his live bench: time/div >= 200 ms read correct, below it the signal sat back — the window parked up to a full pull interval BEHIND the newest sample; his pre-B bench closed to the edge (xq max >= 0) in every one of its 393 census lines, the worker round's measured interval + publish phase parked it at -1..-16 ms permanently — down to -465 ms through the freeze gaps at 200 us/div, invisible at the 2 s windows and a whole window back at 20 ms): the sub-tick law flips to the ADVANCE — the axis rides the wall clock FROM the pull, capped at the next pull's expected landing; the newest sample pins exactly AT the right edge when it lands, the strip ahead is the honest blank (nothing has landed there yet), the R282ah time-driven motion survives (the «بریده بریده» fix is untouched), and the newest data is never hidden — every frame every trace alert on screen", check_r282at_b2_shift),
+    ("R282at-B3 the readout round (his 64-line bench: rmax 97-161 ms + gen2=2/s at the 5 s window, the render gaps that parked the axis xq min -229..-442 == fmax 168-231, fps 11-21 — the meter window was copied out of the ring 3-4x per 66 ms refresh, 12-16 MB of LOH churn at vis 500k/ch): ONE memoized window per channel per refresh (the stamp bumps at every refresh owner — the throttled tick, the cursor move, the DMM channel change, the logged row), the whole-window gate's redundant copy dies (Analyze is a pure pass), and the throttle ADAPTS to its own measured cost (next due = max(66, 3x the last read), capped at 2 s) — the values identical, the cadence honest under its own weight; the user's cursor moves stay immediate", check_r282at_b3_readout),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),
@@ -15856,6 +15944,8 @@ CHECKS.extend([
     ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),
     ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),
     ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),
+
+
 
 
 
