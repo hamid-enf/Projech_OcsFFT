@@ -9354,7 +9354,7 @@ def check_r282at_b5_pull_owned():
                   "- _drawnSpanRightSeconds);",
                   "if (srsMs > _seriesStalenessMaxMs) _seriesStalenessMaxMs = srsMs;",
                   "_secDoneSeriesStalenessMs = _seriesStalenessMaxMs;",
-                  "_uiTickMaxMs = 0;\n                    _pinPathMaxMs = 0;\n                    _seriesStalenessMaxMs = 0;",
+                  "_uiTickMaxMs = 0;\n                    _uiTickFires = 0;   // R282at-B6: tf= rotates with the second\n                    _pinPathMaxMs = 0;\n                    _seriesStalenessMaxMs = 0;",
                   ):
         if token not in scope:
             problems.append("the census meters lost a pin (missing %r)" % token)
@@ -9364,12 +9364,15 @@ def check_r282at_b5_pull_owned():
     i_pm = scope.find("if (pinMs > _pinPathMaxMs) _pinPathMaxMs = pinMs;")
     if not (0 <= i_p0 < i_call < i_pm):
         problems.append("pmax must brace the composition call itself (pin0 .. the call .. the meter)")
-    # the print order: utk= pmax= srs= — the round's instruments in one place
+    # the print order: utk= tf= pmax= srs= — the round's instruments in
+    # one place (R282at-B6: tf= — the tick's survival count — rides
+    # beside its cost meter utk=)
     i_utk = scope.find('+ " utk="')
+    i_tf = scope.find('+ " tf="')
     i_pmax = scope.find('+ " pmax="')
     i_srs = scope.find('+ " srs="')
-    if not (0 <= i_utk < i_pmax < i_srs):
-        problems.append("the census order must read utk= pmax= srs=")
+    if not (0 <= i_utk < i_tf < i_pmax < i_srs):
+        problems.append("the census order must read utk= tf= pmax= srs=")
 
     # (6) the run resets — the generation re-arms with the run, the
     # drawn edge starts NaN, the three meters start clean
@@ -9419,6 +9422,117 @@ def check_r282at_b5_pull_owned():
     rwr_healthy = min(1.0 / frame, pulls_per_second)
     if not (rwr_healthy > 0.9 * pulls_per_second):
         problems.append("a healthy frame rate must consume pulls at the pull rate (rwr=%.1f vs pulls=%.1f)" % (rwr_healthy, pulls_per_second))
+    return problems
+
+def check_r282at_b6_priority_law():
+    """R282at-B6 — THE PRIORITY LAW (his 229-line bench's verdict on B5:
+    the pull-owned rewrite works — rwr = every pass, 91-140/s, srs = the
+    pull + frame quantum, the drain at wire rate — but the rewrite moved
+    into the composition hook's Render-priority lane, and a WPF
+    Dispatcher runs Background items ONLY when the Render queue empties.
+    The per-pass append keeps a render permanently queued, so every
+    Background timer on the live path starved to ZERO fires for whole
+    runs: the UI tick (utk=0, tick=-1.0 for 104 straight seconds at a
+    healthy 49 fps — his position/V-div knobs and the readout
+    «ریل تایم کار نمیکرد» / «محاسبات خراب شده»), the status timer (the
+    census printed 7 lines in ~475 run-seconds = 0.015 Hz), the FFT
+    live timer (five sessions, every one frames=0 — «اجرا شد ولی کار
+    خاصی انجام نداد»). THE PROOF OF THE FIX lives in the same log: the
+    Normal-priority heartbeat (B5's own instrument) held its cadence
+    through the very same starved seconds — not one freeze warning in
+    run 1's 84 s while Background got zero slots. Normal preempts the
+    queued Render items; Background waits for an empty queue that never
+    comes. THE LAWS: the tick rides Normal and its rewrite call RETIRES
+    (the generation law owns the rewrite — a Normal tick forcing one
+    every TickIntervalMs would be a 60+/s storm, the R282ah
+    arithmetic); the status/census, DMM and FFT live timers ride
+    Normal; census tf= names the tick's own survival (utk measures
+    cost, tf measures life)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    try:
+        scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+        fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R282at-B6 read failed: " + str(ex)]
+
+    # (1) the three live-path timers ride Normal — the Background default
+    # is the starvation class this bench convicted
+    for token in ("_streamTimer = new DispatcherTimer(DispatcherPriority.Normal)",
+                  "_statusTimer = new DispatcherTimer(DispatcherPriority.Normal)",
+                  "_dmmTimer = new DispatcherTimer(DispatcherPriority.Normal)"):
+        if token not in scope:
+            problems.append("a live-path timer still rides below Normal (missing %r)" % token)
+    if "DispatcherPriority.Background)" in scope:
+        problems.append("no live-path timer may ride Background — the starved class (DispatcherPriority.Background) is retired")
+
+    # (2) the tick's rewrite call is RETIRED — the generation law owns the
+    # rewrite; the tick keeps its own duties and counts its own survival
+    tick = scope.split("private void OnStreamTick(")[1].split("\n        private ")[0]
+    if "RenderRollingLiveView" in tick:
+        problems.append("the tick must NOT call RenderRollingLiveView — the hook's generation consume is the only rewrite")
+    for token in ("_uiTickFires++;   // R282at-B6 census tf=",
+                  "PublishDrainInputs();   // R282at part B (law 2)"):
+        if token not in tick:
+            problems.append("the tick lost a pin (missing %r)" % token)
+    if "the tick's REWRITE call is RETIRED" not in tick:
+        problems.append("the retirement's why must ride the tick (the R282ah arithmetic)")
+
+    # (3) the composition hook keeps the pin (and the generation consume
+    # inside RenderRollingLiveView stays the ONLY rewrite)
+    if "if (_running) RenderRollingLiveView(false);" not in scope:
+        problems.append("the composition hook must call RenderRollingLiveView(false)")
+
+    # (4) the tf= meter — the survival number, wired like its siblings
+    for token in ("private long _uiTickFires;",
+                  "private long _secDoneUiTickFires;",
+                  "_uiTickFires = 0;   // R282at-B6: the survival meter starts the run clean",
+                  "_secDoneUiTickFires = _uiTickFires;   // R282at-B6: tf=",
+                  "_uiTickFires = 0;   // R282at-B6: tf= rotates with the second",
+                  '+ " tf=" + _secDoneUiTickFires.ToString(CultureInfo.InvariantCulture)'):
+        if token not in scope:
+            problems.append("the tf= meter lost a pin (missing %r)" % token)
+
+    # (5) the FFT live timer rides Normal — frames=0 dies with the class
+    for token in ("Priority = System.Windows.Threading.DispatcherPriority.Normal,",
+                  "every one frames=0"):
+        if token not in fft:
+            problems.append("the FFT live timer lost a pin (missing %r)" % token)
+
+    # (6) the arithmetic — the starvation switch is the REWRITE CADENCE:
+    # a Background item fires only when the Render queue empties; each
+    # rewrite-append queues the next render, so the queue can drain only
+    # when a rewrite interval outlasts the render service. B4's 9.1
+    # rewrites/s left ~110 ms drains — the tick lived; B5's every-pass
+    # rewrite (46-70/s, 14-22 ms intervals against a ~20 ms service)
+    # left none — the tick died at a HEALTHY 49 fps. A Normal item
+    # preempts the queued Render work: it waits at most one service
+    # quantum, whatever the cadence — the heartbeat's 84 s at cadence
+    # through the starved seconds is the log's own proof.
+    def fires_per_minute(priority, rewrite_interval_ms, service_ms,
+                         tick_ms=16.0, horizon_ms=60000.0):
+        if priority == "Normal":
+            return horizon_ms / tick_ms          # preempts the queue — cadence holds
+        gap = rewrite_interval_ms - service_ms   # the Background item's only window
+        if gap <= 0:
+            return 0.0
+        return horizon_ms / max(rewrite_interval_ms, tick_ms) * min(1.0, gap / tick_ms)
+    b4_bg = fires_per_minute("Background", 110.0, 20.0)   # the timer-owned rewrite
+    b5_bg = fires_per_minute("Background", 18.0, 20.0)    # the pull-owned rewrite
+    b5_normal = fires_per_minute("Normal", 18.0, 20.0)    # B6's law
+    if not (b4_bg > 300.0):
+        problems.append("the B4 cadence must leave the tick alive (%.0f fires/min)" % b4_bg)
+    if not (b5_bg < 1.0):
+        problems.append("the B5 cadence must starve the Background tick (%.1f fires/min — his bench: 0)" % b5_bg)
+    if not (b5_normal > 3000.0):
+        problems.append("Normal must hold the tick's cadence under the same load (%.0f fires/min)" % b5_normal)
+    # the retired tick-rewrite storm, by arithmetic: at Normal the tick
+    # would force a rewrite every TickIntervalMs=16 — 62/s of rewrites on
+    # top of the hook's pull-rate cadence, a second rewrite engine the
+    # R282ah arithmetic forbids
+    forced = 1000.0 / 16.0
+    if not (forced > 60.0):
+        problems.append("the retired call at Normal would storm (%.0f forced/s)" % forced)
     return problems
 
 def check_r282at_b3_readout():
@@ -9683,16 +9797,21 @@ def check_r282at_part_b_worker():
         if gone in scope:
             problems.append("the plain live-pull field must be GONE (a torn double cross-thread): %r" % gone)
 
-    # ---- the UI half keeps the render/readout; rmax/smax rotate there ---
+    # ---- the UI half keeps the readout/cursors/single; rmax/smax rotate
+    # there. R282at-B6 evolution: the render LEFT the tick with the
+    # priority law (the generation consume owns the rewrite — the hook's
+    # pass is the only one; the tick counts its own survival instead)
     tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
     drain = scope.split("private void RunDrainTick(")[1].split("\n        private void ")[0]
-    for token in ("PublishDrainInputs();", "RenderRollingLiveView(true);",
+    for token in ("PublishDrainInputs();", "_uiTickFires++;",
                   "Stop(\"Single (rolling): one window captured",
                   "if (DisplayMode == 1) RenderXy();",
                   "UpdateCursorReadout();",
                   "_uiSecAnchor"):
         if token not in tick:
             problems.append("the UI half of the tick must carry %r" % token)
+    if "RenderRollingLiveView" in tick:
+        problems.append("the tick must NOT call RenderRollingLiveView (B6: the hook's consume is the only rewrite)")
     if "_uiSecAnchor = 0;" not in scope:
         problems.append("the run-start reset must re-arm the UI census second")
     if '" rmax=" + _secDoneReadMax' not in scope:
@@ -9931,8 +10050,8 @@ def check_r282ah_round():
         problems.append("the UI tick must not anchor the pull — the drain worker owns the anchor (part B's split)")
     if "ScopeChart.RenderStreamWindow" in tick:
         problems.append("the tick must not render directly anymore — the rewrite lives in RenderRollingLiveView (the pull-owned law; the tick anchors + calls)")
-    if "RenderRollingLiveView(true);" not in tick:
-        problems.append("the tick must still call RenderRollingLiveView(true) once — the REWRITE call (the fresh-data guarantee even when composition is quiet)")
+    if "RenderRollingLiveView" in tick:
+        problems.append("the tick must NOT call RenderRollingLiveView (R282at-B6: the generation consume owns the rewrite — a Normal-priority tick forcing one per TickIntervalMs would storm; when composition is quiet the display is unseen, and its resume consumes the missed generations coalesced in ONE rewrite)")
     if "if (_running) RenderRollingLiveView(false);" not in scope:
         problems.append("the composition hook must call RenderRollingLiveView(false) — the frame owns ONLY the viewport pin (R282ai)")
     if scope.count("RenderRollingLiveView();") != 0:
@@ -10054,11 +10173,16 @@ def check_r282ai_round():
         if token not in rrlv and token not in scope:
             problems.append("the pin guard lost a pin (missing %r)" % token)
 
-    # (4) the call split — the tick REWRITES, the frame only PINS, and the
-    # parameterless call is retired (every caller names its side)
+    # (4) the call split — the frame OWNS the rewrite (R282at-B5: the
+    # generation consume) and the viewport pin; the parameterless call
+    # is retired (every caller names its side). R282at-B6 evolution:
+    # the tick's REWRITE call retired with the priority law — at
+    # Normal priority a per-TickIntervalMs forced rewrite would be a
+    # 60+/s storm against the hook's pull-rate cadence (the R282ah
+    # arithmetic); the generation law's consume is the ONLY rewrite.
     tick = scope.split("private void OnStreamTick(")[1].split("\n        private ")[0]
-    if "RenderRollingLiveView(true);" not in tick:
-        problems.append("the tick must call RenderRollingLiveView(true) — the pull owns the rewrite")
+    if "RenderRollingLiveView" in tick:
+        problems.append("the tick must NOT rewrite — the generation law owns it (the hook's consume is the only rewrite)")
     if "if (_running) RenderRollingLiveView(false);" not in scope:
         problems.append("the composition hook must call RenderRollingLiveView(false) — the frame owns ONLY the viewport pin")
     if scope.count("RenderRollingLiveView();") != 0:
@@ -16195,6 +16319,7 @@ CHECKS.extend([
     ("R282at-B3 the readout round (his 64-line bench: rmax 97-161 ms + gen2=2/s at the 5 s window, the render gaps that parked the axis xq min -229..-442 == fmax 168-231, fps 11-21 — the meter window was copied out of the ring 3-4x per 66 ms refresh, 12-16 MB of LOH churn at vis 500k/ch): ONE memoized window per channel per refresh (the stamp bumps at every refresh owner — the throttled tick, the cursor move, the DMM channel change, the logged row), the whole-window gate's redundant copy dies (Analyze is a pure pass), and the throttle ADAPTS to its own measured cost (next due = max(66, 3x the last read), capped at 2 s) — the values identical, the cadence honest under its own weight; the user's cursor moves stay immediate", check_r282at_b3_readout),
     ("R282at-B4 the window law round (the three-agent verdict on his 134-line bench — «زیر 200ms/div هیچی دیده نمی‌شه، بالای 200ms/div سیگنال فشرده»): the B2 advance led the viewport up to one pull interval PAST the data edge — the blank was 17ms/W (89% of the window at 2 ms, 0.85% at 2 s: his exact boundary); the cap bounds it at W/8 and the newest sample pins AT the right edge at every rung; the fold's budget was PPR(1M) x span/W — NO decimation, ser=209.6k pts/ch at the 1 s window with dmax up to 286 ms — the screen's own budget (8192 buckets, >= 4 pairs/px at any width <= 2048) restores the R71 canon (nothing hides between two points); the census gains adv= (the blank's honest measure, verifiable by number)", check_r282at_b4_window_law),
     ("R282at-B5 the pull-owned rewrite, THE REAL ONE (agent 3's root verdict on the 196-line bench: rwr median 9.1/s against 57.5 pulls/s — the rewrite was TIMER-owned; the series' Δ behind the mirror ran median 110 ms / p95 1000 ms / max 1442 ms, 23/49 rows Δ > W — «زیر 200ms/div هیچی دیده نمی‌شه»): the worker bumps a monotonic PullGeneration once per publish, the composition hook consumes the newest UNSEEN generation in its pass — coalesced, at most one rewrite per pass, no worker-to-UI dispatch; the axis pins on the DRAWN edge (the span's own right, the mirror edge as the pre-first-rewrite fallback) so it never outruns its pixels and continuity holds by construction (each consumed pull moves the drawn edge and sincePull by the same quantum); the quake sampler reads AFTER the re-pin (agent 1 F-3: the +9.9..34 s one-frame maxima were the sampler latching the previous pass's — the previous RUN's — range, 6/6 runs, residuals 43-112 ms); the census gains utk= (the UI tick's own max — the EMA hid one-offs), pmax= (the composition pin path — the one per-frame path with no instrument), srs= (the series' staleness, bounded by the pull + frame quantum); the heartbeat rides Normal priority (agent 3 F-14: Background starved the freeze meter at 57 fps). ACCEPTANCE: rwr ≈ the pull rate, srs ≈ pull + frame quantum, the +9..34 s maxima dead, xq ~0..+quantum, everything visible below 200 ms/div", check_r282at_b5_pull_owned),
+    ("R282at-B6 the priority law (his 229-line bench's verdict on B5: the pull-owned rewrite WORKS — rwr = every pass 91-140/s, srs = the pull + frame quantum, the drain at wire rate — but it lives in the composition hook's Render-priority lane, and a WPF Dispatcher runs Background items only when the Render queue empties; the per-pass append keeps a render permanently queued, so every Background timer on the live path starved to ZERO fires — the UI tick (utk=0, tick=-1.0 for 104 s at a healthy 49 fps: his position/V-div knobs «ریل تایم کار نمیکرد» and «محاسبات خراب شده»), the census (7 lines in ~475 run-seconds), the FFT live (five sessions, every one frames=0); the Normal-priority heartbeat held its cadence through the very same seconds — the proof of the fix in the log itself): the tick rides Normal and its rewrite call RETIRES (the generation law owns the rewrite — a Normal tick forcing one every TickIntervalMs would be a 60+/s storm, the R282ah arithmetic); the status/census, DMM and FFT live timers ride Normal; census tf= names the tick's own survival count (utk measures cost, tf measures life)", check_r282at_b6_priority_law),
     ("R282aq the analyzer GC-diet round (the >1 MS/s round, part 2 — the phase-0 discovery: the FFT compute has run on a worker since R71, the tax is the per-frame multi-MB allocations' Gen2/LOH storms per the R258/R282j diagnosis; the census at block N: windowed N + re-clone N + im N + result F/A/D 1.5N + editor 2N + originalDb 0.5N + the DUPLICATE measurement 1.5N = 8.5N doubles = 8.9 MB at 131072, per frame, all LOH); four kills, every output bit-identical: the duplicate measurement (the R258 'measures once' promise, finally cashed — m aliases result), the dead windowed clone (re IS the windowed frame), the kernel cache (built by Value itself, keyed by the EFFECTIVE parametric values null-wp=8.6/0.5, lock-guarded, MRU-6 — no more per-sample cos/Bessel on the live path), and the borrow ctor (the live editor's read-only originals by reference, working copies exactly Half+1); after: 5.0N = 5.2 MB at 131072 (-41%) and one full metric pass gone from every frame", check_r282aq_round),
     ("R282ap the stuck-heal round (the >1 MS/s round, part 1 — his OOM bench's death run: at t=252 with NO logged user action the drain pull collapsed to 26k/ch = 2.6% of wire and stuck=1 stood for 55 straight censuses, +0.951 s/s into the 2 GiB rung; the mechanism pinned by R282an: the R282ag skew-shrink's clean pull of a shrunk want (skew 3.7k on a 4096 slice -> want 396) hit the R282ac guard that compared against the FULL SLICE, broke the rotation BEFORE the bookkeeping, and the bookkeeping was the one thing that heals the skew — the stuck state fed itself forever); the law this round: both guards name the WANT, the defensive break processes and counts what left the ring before it breaks (pulled samples never again die uncounted), and the stuck episode's start and heal name themselves in the log once per episode with the numbers the census only summarizes", check_r282ap_round),
     ("R282an the crash-anatomy round (his FEEE bench: the ~1.9 MS/s single-channel run died natively at 12:24:07 — FatalExecutionEngineError 0xc0000005 at the DataAvailable dispatch, an MDA that only fires under the debugger, on a path that is 100% managed with zero unsafe surface — the corruption was born elsewhere (the only always-on native code is SciChart\u2019s VisualXccelerator D3D11) and surfaced at the busiest allocator; the log between the pump line and the 12:24:41 restart is EMPTY — no census, no finals, no exit, the run\u2019s config unrecoverable; and 34 s later the orphaned session answered the next START with status 0x03 while the blind STOP\u2019s 150 ms patience missed the draining board); the law this round is LOG-ONLY — every run start now names its whole acquisition at second zero on BOTH paths (ch/dial/grid/adc-token/win/mirror/fifo/budget/decim, the R282aj knob fence\u2019s twin), and the R282ag x R282ac collision his 63.6 s-lag bench caught (the lockstep skew-shrink\u2019s short-but-clean pull trips the partial-pull break and kills the rotation — 'impossible under the gate' is false under the skew law) is PINNED PRESENT for the >1 MS/s round", check_r282an_round),

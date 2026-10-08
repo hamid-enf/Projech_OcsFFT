@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282y — THE ROLLING/RESCUE/WALL ROUND. His three benches:
 
@@ -125,12 +125,14 @@ def main():
              and "_liveViewOffsetSeconds, spanBudget," in scope
              and "_sincFactor);" in scope
              and "if (_running) RenderRollingLiveView(false);" in scope
-             and "RenderRollingLiveView(true);" in scope.split("private void OnStreamTick(")[1].split("\n        private ")[0])
+             and "RenderRollingLiveView" not in scope.split("private void OnStreamTick(")[1].split("\n        private ")[0])   # R282at-B6: the tick's rewrite call retired with the priority law — the hook's generation consume is the only rewrite
     check("A6: the REWRITE PASS, PULL-OWNED since R282ai (the frame owns "
           "only the viewport pin) — every visible channel's series redrawn "
           "STRAIGHT OUT OF THE MIRROR (the truth ring: hole-honest, true "
-          "xs) from RenderRollingLiveView, called by BOTH the tick (true — "
-          "the span rewrite) and the composition hook (false — the pin)",
+          "xs) from RenderRollingLiveView, called by the composition hook "
+          "ALONE (false — the pin pass; the B5 generation consume inside "
+          "is the rewrite; R282at-B6 retired the tick's call with the "
+          "priority law)",
           ok_a6)
 
     ok_a7 = ("_liveViewOffsetSeconds, spanBudget," in scope

@@ -27,8 +27,12 @@ the window law round (the W/8 advance cap + the fold's screen budget +
 the adv= meter; the 134-line bench's ser/dmax evidence), M14 the B5
 generation law (the pull-owned rewrite, THE REAL ONE — rwr tracks the
 pull rate, srs reads fresh at every frame, the honest pre-consume worst
-= gap + quantum; the retired tick-owned law's Δ by simulation).
-14/14 = green."""
+= gap + quantum; the retired tick-owned law's Δ by simulation), M15 the
+B6 priority law (the Render lane never drains under the per-pass
+rewrite — the Background tick starved to zero fires at a healthy 49
+fps while the Normal heartbeat held cadence; the tick rides Normal and
+its rewrite call retires, tf= names the tick's survival).
+15/15 = green."""
 import os, re, sys, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -290,12 +294,13 @@ def check_m6():
     for tok in ("def check_r282at_b2_shift", "check_r282at_b2_shift),",
                 "def check_r282at_b3_readout", "check_r282at_b3_readout),",
                 "def check_r282at_b4_window_law", "check_r282at_b4_window_law),",
-                "def check_r282at_b5_pull_owned", "check_r282at_b5_pull_owned),"):
+                "def check_r282at_b5_pull_owned", "check_r282at_b5_pull_owned),",
+                "def check_r282at_b6_priority_law", "check_r282at_b6_priority_law),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 204:
-        return check("M6", False, "the registry must carry 204 checks (B5's #204 landed), got %d" % n)
-    check("M6", True, "the registry carries 204 checks")
+    if n != 205:
+        return check("M6", False, "the registry must carry 205 checks (B6's #205 landed), got %d" % n)
+    check("M6", True, "the registry carries 205 checks")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -580,14 +585,20 @@ def check_m10():
     spawn = body_after("private void SpawnDrainWorker()")
     loop = body_after("private void DrainWorkerLoop(")
 
-    # (a) THE SPLIT — the pull belongs to the worker, the render to the UI
+    # (a) THE SPLIT — the pull belongs to the worker, the render to the
+    # UI. R282at-B6 evolution: the tick's REWRITE call retired with the
+    # priority law (the B5 generation law owns the rewrite — the
+    # composition hook's consume); the tick keeps the inputs refresh +
+    # the single's perform + the readout throttle + its own survival count
     ok_a = ("DrainSlice(" in drain and "DrainSlice(" not in tick
-            and "PublishDrainInputs();" in tick and "RenderRollingLiveView(true);" in tick
+            and "PublishDrainInputs();" in tick and "RenderRollingLiveView" not in tick
+            and "_uiTickFires++;" in tick
             and "PublishDrainStats();" in drain
             and 'Stop("Single (rolling): one window captured' in tick)
     check("M10a: THE SPLIT — the pull/transform/publish moved to RunDrainTick "
-          "(the worker), the UI tick keeps the inputs refresh + the rewrite + "
-          "the single's perform + the readout throttle",
+          "(the worker), the UI tick keeps the inputs refresh + the single's "
+          "perform + the readout throttle (R282at-B6: the rewrite retired to "
+          "the generation law — the hook's consume is the only rewrite)",
           ok_a, "the halves are mixed (DrainSlice in the tick, or the render left in the drain)")
 
     # (b) the generation gates + the retire/join lifecycle
@@ -986,12 +997,76 @@ def check_m14():
           ok, "frames=%d pulls=%d rewrites_b5=%d rewrites_ret=%d" % (
               n_frames, n_pulls, rewrites_b5, rewrites_ret))
 
+# ---------------------------------------------------------------------
+def check_m15():
+    """M15 — the B6 priority law's arithmetic (his 229-line bench: the
+    pull-owned rewrite lives in the composition hook's Render-priority
+    lane; a WPF Dispatcher runs Background items only when the Render
+    queue EMPTIES, and the per-pass append keeps a render permanently
+    queued — so every Background timer on the live path starved to
+    ZERO fires while the Normal-priority heartbeat held its cadence
+    through the very same seconds). The model: each rewrite-append
+    queues one render service (~20 ms, his g50); a Background item is
+    served only inside the gap between a service's end and the next
+    append's arrival; a Normal item preempts the queue. B4's
+    timer-owned cadence (9.1 rewrites/s) left ~110 ms drains — the
+    tick lived; B5's every-pass cadence left none — the tick died at a
+    HEALTHY 49 fps (utk=0, tick=-1.0 for 104 s); B6's Normal tick
+    fires at cadence under the same load. The retired tick-rewrite is
+    modeled too: at Normal it would force 62 rewrites/s on top of the
+    hook's pull-rate cadence — the R282ah storm arithmetic, why the
+    call retired with the law."""
+    service_ms = 20.0     # one render pass's service (his g50=20-26 ms)
+    tick_ms = 16.0        # TickIntervalMs (the profile floor)
+    horizon_ms = 60000.0
+
+    def fires_model(rewrite_interval_ms, tick_priority):
+        # the Background item's only window is the gap between the
+        # render service's end and the next append's arrival; the
+        # Normal item preempts the queued render work at its cadence
+        if tick_priority == "Normal":
+            return horizon_ms / tick_ms
+        gap = rewrite_interval_ms - service_ms
+        if gap <= 0:
+            return 0.0
+        return (horizon_ms / max(rewrite_interval_ms, tick_ms)) * min(1.0, gap / tick_ms)
+
+    b4_bg = fires_model(110.0, "Background")    # the timer-owned rewrite: 9.1/s
+    b5_bg = fires_model(18.0, "Background")     # the pull-owned rewrite: every pass
+    b6_normal = fires_model(18.0, "Normal")     # B6's law: the tick rides Normal
+    forced_at_normal = 1000.0 / tick_ms         # the retired tick-rewrite, at Normal
+
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-B5-229lines.log"))
+    lines = bench.rstrip("\r\n").splitlines()
+    cens = [l for l in lines if "census build" in l]
+    fft_dead = sum(1 for l in lines if "FFT live stop frames=0" in l)
+    # the starved bench's own numbers: the census itself printed 7 lines
+    # in ~475 run-seconds (0.015 Hz — the evidence channel went blind
+    # with the tick), and five FFT live sessions all frames=0
+    ok = (b4_bg > 300.0
+          and b5_bg < 1.0
+          and b6_normal > 3000.0
+          and forced_at_normal > 60.0
+          and 1 <= len(cens) <= 10
+          and fft_dead >= 5)
+    check("M15: the priority law by arithmetic — B4's 110 ms drains left "
+          "the Background tick alive (%.0f fires/min), B5's every-pass "
+          "append left none (%.2f fires/min — his bench: 0 for 104 s at "
+          "49 fps), Normal holds cadence under the same load (%.0f "
+          "fires/min — the heartbeat's own 84 s is the log's proof); the "
+          "retired tick-rewrite would have stormed at %.0f forced/s; the "
+          "bench itself: %d census lines in ~475 run-seconds, %d FFT "
+          "sessions all frames=0" % (
+              b4_bg, b5_bg, b6_normal, forced_at_normal, len(cens), fft_dead),
+          ok, "cens=%d fft_dead=%d" % (len(cens), fft_dead))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 14/14 PASS")
+    print("R282at MIRROR: 15/15 PASS")

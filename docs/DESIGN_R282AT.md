@@ -674,3 +674,57 @@ xq maxima dead (the sampler reads post-pin); xq from the -47..-50 ms
 floor to ~0..+quantum; the signal visible at EVERY rung below 200
 ms/div; pmax naming the pin path's honest cost — the 182 ms row's
 first candidate owner, measured or exonerated.
+
+## PART B5's LIVE VERDICT (his 229-line bench, 1fa9d00) + PART B6 — the priority law
+
+**What the bench confirmed.** The generation law works: rwr = every
+composition pass (91/s at 2ch/100k, 140/s at 2ch/1M — the rewrite
+rides the pulls, not the 9.1/s timer); srs = 33-41 ms = the pull +
+frame quantum exactly where the meters rotated; the drain at wire
+rate everywhere (pull 985-999k vs cap 3037k at 1M, lag 0.0s, drop 0)
+— his mega-sample parity verdict («تفاوت چندان احساس نمی‌شه»).
+
+**What it broke.** The rewrite moved into the composition hook's
+RENDER-priority lane — and a WPF Dispatcher runs Background-priority
+items ONLY when the Render queue empties. The per-pass append keeps a
+render permanently queued, so the queue never drains: every Background
+timer on the live path starved to ZERO fires for whole runs. The UI
+tick (utk=0, tick=-1.0 for 104 straight seconds at a HEALTHY 49 fps):
+the inputs refresh (his position/V-div knobs «ریل تایم کار نمیکرد»),
+the readout and measurements («محاسبات خراب شده»), the cursors. The
+status timer: the census printed 7 lines in ~475 run-seconds
+(0.015 Hz — the evidence channel itself went blind). The FFT live
+timer: five sessions, every one frames=0 («اجرا شد ولی کار خاصی
+انجام نداد و چیزی روی چارتش هم نبود»).
+
+**The proof of the fix lives in the same log.** The Normal-priority
+heartbeat (B5's own instrument) held its cadence through the very
+same starved seconds — not one freeze warning in run 1's 84 s while
+Background got zero slots. Normal preempts the queued Render items;
+Background waits for an empty queue that never comes.
+
+**THE B6 LAWS.** The tick rides Normal and its rewrite call RETIRES
+(the generation law owns the rewrite — a Normal tick forcing one every
+TickIntervalMs would be a 62/s storm against the hook's pull-rate
+cadence, the R282ah arithmetic). The status/census, DMM and FFT live
+timers ride Normal. Census tf= names the tick's own fire count —
+utk measures cost, tf measures life; the starved bench read utk=0
+because the tick never ran, and a cost meter can never say that.
+
+**The open numbers this bench pins (no theory, numbers only).**
+(1) The xq positive maxima +16/+23 ms EXCEED the W/8 advance cap
+(6.25/0.625 ms at those rungs) — unexplained; the negative floor
+-29..-37 ms is the drawn-edge basis's honest lag (the ring writes
+ahead of the publish, ≤ one drain tick). (2) The SAME 1M/5ms rung ran
+fps=7/dmax=262/tmax=31 at t=33 and fps=45/dmax=14/tmax=20 at t=101 —
+the transient's owner is the next hunt. (3) Two deaths: the silent
+one at 14:42:12 (51 s into a 100k run, no stop/finals/exit) and the
+FEEE under the debugger at the session's end (List\<T\>.Add,
+0xc0000005 — the 4th/5th FEEE deaths, the native-render hunt's
+numbers).
+
+**The next bench's acceptance.** tf ≈ the tick's cadence (≥ 50/s at
+the rungs that starved); the FFT live frames > 0; the census one line
+per second at every rung; the readout/panels/knobs real-time at every
+rung; utk naming the tick's honest cost; srs ≈ pull + frame quantum
+(everywhere now, not just the small rungs); rwr ≈ pull × channels.
