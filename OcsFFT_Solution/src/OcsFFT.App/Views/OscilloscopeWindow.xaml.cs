@@ -349,6 +349,15 @@ namespace Enf.OcsFFT.App.Views
         // sickness and queues; the RENDER tick performs the rebuild — the
         // ~2 MB/event heal never runs inside the census's own second
         private bool[] _healRequests;
+        // R282at-B11 (the rejoin round): the per-channel STALL flags — a
+        // channel whose pull plateaued while the run is live (his channel
+        // off/on verdict: the frozen trace walked off the live edge for
+        // 14-20 s at exactly +1000 ms/s and the heal never fired, because
+        // the old gate skipped stalled channels outright). The stall now
+        // hides the frozen series past the sick threshold (nothing stale
+        // on a live screen) and ARMS the instant heal: the first live
+        // pull after the plateau rebuilds the channel in ONE census.
+        private bool[] _stalledLines;
         // R282at part B (law 5): the WORKER-OWNED live-pull trio — written
         // by the drain worker, published through the block only. The old
         // plain fields were UI-thread-only; read cross-thread they are a
@@ -2991,6 +3000,7 @@ namespace Enf.OcsFFT.App.Views
             _pullSpanSlideSeconds = double.NaN;   // R282at-B7: no span yet
             _lastSpanRewriteTimestamp = 0;   // R282at-B7: the first pull of the run rewrites immediately
             _censusWireGapBase = 0;   // R282at-B8: the wire burst WARN's base re-arms with the run
+            _stalledLines = null;   // R282at-B11: the stall flags re-arm with the run (SyncChannelVisibility restores the lines at every run start)
             _lastPinnedRight = double.NaN;   // R282ai: the pin guard starts honest — the first pin always lands
             _lastPinnedWidth = double.NaN;
             _lastFrameRight = double.NaN;
@@ -9025,6 +9035,7 @@ namespace Enf.OcsFFT.App.Views
                     // mirror (the trace returns at its true grid) and the
                     // census prints heal= so the bench sees every recovery.
                     int renderHeals = 0;
+                    int stallHides = 0, stallRejoins = 0;   // R282at-B11: the stall's own numbers (frozen lines hidden / rejoins healed this second)
                     if (DisplayMode == 0 && !_viewLocked && !_triggerMode)
                     {
                         double liveEdgeX;
@@ -9054,7 +9065,51 @@ namespace Enf.OcsFFT.App.Views
                                     _healPulledBase[hh] = stats.PulledTotal[hh];
                                 }
                             }
-                            if (stats.PulledTotal[ch] <= _healPulledBase[ch]) continue;   // R282at A5: the block's totals
+                            if (stats.PulledTotal[ch] <= _healPulledBase[ch])
+                            {
+                                // R282at-B11 (the stall law): this channel's pull is
+                                // plateaued while the run is live. The old gate's bare
+                                // `continue` left its series FROZEN on screen — the
+                                // B10b bench's +1000 ms/s xdrift for 14-20 s, his
+                                // «رقابت کانال‌ها، محور از لبه فاصله می‌گیره» eyes.
+                                // The law: past the sick threshold the frozen line
+                                // LEAVES the live view (the eye's own law and the
+                                // run-start sync restore it), and the stall ARMS the
+                                // instant heal for the rejoin.
+                                if (_stalledLines == null || _stalledLines.Length != _sources.Length)
+                                {
+                                    _stalledLines = new bool[_sources.Length];
+                                }
+                                _stalledLines[ch] = true;
+                                double staleLatest, staleSpan;
+                                if (haveLive && followWidth > 0
+                                    && ScopeChart.TryGetDrawnWindow(ch, out staleLatest, out staleSpan)
+                                    && liveEdgeX - staleLatest > 0.75 * followWidth)
+                                {
+                                    ScopeChart.SetLineVisible(ch, false);   // nothing stale on a live screen — the frozen series leaves until it pulls again
+                                    stallHides++;
+                                }
+                                continue;
+                            }
+                            if (_stalledLines != null && ch < _stalledLines.Length && _stalledLines[ch])
+                            {
+                                // R282at-B11 (the instant rejoin): the first live pull
+                                // after the plateau — the rebuild lands NOW (one
+                                // census, aligned to the run's own live edge — not
+                                // one 0.75-width drift later), and the eye's own law
+                                // owns the visibility again.
+                                _stalledLines[ch] = false;
+                                if (_healRequests == null || _healRequests.Length != _sources.Length)
+                                {
+                                    _healRequests = new bool[_sources.Length];
+                                }
+                                _healRequests[ch] = true;
+                                renderHeals++;
+                                ScopeChart.SetLineVisible(ch,
+                                    _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch]);
+                                stallRejoins++;
+                            }
+                            // R282at A5: the block's totals gate the sick check below (live pulls only)
                             double chLatest, chSpan;
                             bool drawnOk = ScopeChart.TryGetDrawnWindow(ch,
                                 out chLatest, out chSpan);
@@ -9257,6 +9312,10 @@ namespace Enf.OcsFFT.App.Views
                             ? (LiveBacklog() / _activeSampleRate).ToString("0.0", CultureInfo.InvariantCulture)
                             : "0.0") + "s"
                         + " heal=" + renderHeals.ToString(CultureInfo.InvariantCulture)
+                        + (stallHides > 0 || stallRejoins > 0
+                            ? " stall=" + stallHides.ToString(CultureInfo.InvariantCulture)
+                              + "/" + stallRejoins.ToString(CultureInfo.InvariantCulture)   // R282at-B11: the stall's own record (frozen lines hidden / rejoins healed this second)
+                            : "")
                         // R282ag (his standing ask — «هر پارامتری که شک
                         // داری توی لاگ بذارش که با حدس و گمان نری»): the
                         // full-diagnostic bracket. tk= the ACTUAL tick
