@@ -82,7 +82,7 @@ def m1_start_fence():
                          ('_activeSampleRate', "the effective grid"),
                          ('_rollingWindowSeconds', "the window"),
                          ('RollingMirrorTarget()', "the mirror target"),
-                         ('RollingRenderFifoTarget()', "the fifo target"),
+                         ('SimpleLineChart.RenderFifoMaxCapacity', "the fixed fifo ceiling (B13: FIFO-ONCE)"),
                          ('StreamDrain.PointsPerTick(', "the drain budget")):
         if field not in body:
             problems.append("the rolling start line lost %s" % label)

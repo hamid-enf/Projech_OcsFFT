@@ -1049,3 +1049,94 @@ corrupted object (its address and method table = the overrun victim's
 type = the criminal's neighborhood). If the heap reads VALID at the
 stop, the cheap hardware falsifier is Windows Memory Diagnostic —
 every software suspect that survived needs RAM to be honest.
+
+
+## PART B13 — the three-agent heap hunt: the verdicts, FIFO-ONCE, and the census-driven purge
+
+The three agent reports landed (Agent_reports_v4.txt, plus agent 1's
+full contract walk in its sandbox). Three stacks, one law: every
+detonation sits on a plain allocation, and the receive thread — the
+process's highest-rate allocator — is the canary, not the criminal.
+
+**Agent 1 (the SciChart contract).** The "no array P/Invoke in our
+source" alibi is DEAD: SciChart.Data.dll itself carries 2,529
+DllImport entries into its embedded native module VXccelEngine2D
+(100 × ArrayOperations*, 306 × Resampl*), loaded by
+Charting2DNativeDllsLoader.InitNativeLibs. The C++ resampling
+kernels run in BOTH renderer arms — which is exactly why GPU and
+SOFTWARE crashed alike. Two global levers exist for a later rung
+(PerformanceHelper.SetEnableExtremeResamplers and
+ExtremeResamplersFactory.AccelerationMode). **F-12 (fix-today):**
+ApplyStreamDistributionLaw's `ContainsNaN = false` was a LIE —
+RenderStreamWindow writes REAL NaN pairs for empty buckets (lines
+~770/773), and the native side ships separate NaN and non-NaN paths;
+the declaration steers kernel selection. One word, fixed this round.
+
+**Agent 2 (the WinDbg route + the signature correction).**
+RetargetRenderFifo is GROWTH-ONLY — and the B12b death's last knob
+was a DESCEND (5s → 2s), which requested NO new growth. The "last
+knob = fresh swap" signature is therefore WRONG; the B12/B12b
+readings are conditional (the killer was an OLDER swap, or the
+resampling defect itself on an unchanged series). The definitive
+instrument is the WinDbg store route (card B26, already updated):
+`winget install --id Microsoft.WinDbg -e` → F6 attach → `.loadby sos
+clr` before the crash → `!verifyheap` + `k` after. The full
+interpretation matrix lives in the report.
+
+**Agent 3 (the mitigation verdict).** FIFO-ONCE ADOPTED: every run
+starts its render series ONCE at the fixed 2,097,152-point ceiling
+(~32 MiB per line, ~64 MiB at 2ch — paid once per run against an
+observed 1.5 GB peak) and NEVER swaps a series mid-run. This kills
+both remaining suspects on our side at once: the R104c swap class
+(a fresh XyDataSeries per growing rung while the stateful resampler's
+cached geometry — FifoSize, LastFifoStartIndex, RenderableSeriesHash —
+outlives the arrays it describes) and the retarget's LOH barrage
+(33.5 MB per line per rung, 128× over-allocated for the 16,384 points
+the budget law actually appends). SuspendUpdates is batching, not a
+resampler sync primitive — rejected as a "fix". Mirror debounce:
+REJECTED (delaying a wide-window retention ask can overwrite history
+before it is retained). The mirror's own grow-in-place law (R282aj)
+is untouched — only the RENDER fifo lost its adaptive law.
+
+**The product patch (r282at_b13_fifo_once.py, 11 steps).**
+SimpleLineChart: BeginFixedFifoStream(int fifoCapacity) — the fixed
+entry (BeginStream(fifoCapacity, RenderFifoMaxCapacity)); F-12's
+`ContainsNaN = true`; the SetLineVisible redundant-write guard (the
+B11 re-sync and the run-start sync both landed on IsVisible writes).
+OscilloscopeWindow: both run-start sites call BeginFixedFifoStream
+(RollingMirrorTarget()); the RetargetRenderFifo call is GONE from
+EnsureRollingRetention; the knob print and the run-start print read
+`pts fixed` (the bench's readout of the fixed ceiling).
+
+**The census-driven purge (the round's own law bit back — twice).**
+With the last caller dead, the R282u/v/w census flagged
+RetargetRenderFifo as never-called — so the METHOD died too, and with
+it the whole retarget machinery: the `_renderFifoFixed` flag (its only
+read was the deleted guard), the `_renderFifoRetarget` per-line swap
+flags (EnsureStreamSeries keeps its R104c per-line FALLBACK, now the
+plain null branch), and — found by the write-only sweep — `PlotWidth`,
+whose last caller was the deleted pixel law
+(RollingRenderFifoTarget). No dead machinery stays behind.
+
+**The tool evolution.** static_checks: #211 (the B13 product pins +
+the dead-machinery purge assertions) — 211 checks total; the evolved
+pins: law-8's BeginStream order (→ BeginFixedFifoStream), the R282aj
+slice check (the fixed entry's body, the per-line fallback, the
+IsVisible guard), the A2 gate-law list (the dead Volatile carrier
+dropped), the B7 span-law callers (the mirror target alone — the fifo
+target died), the R251h distribution law (ContainsNaN = true, F-12),
+the fifo prints. mirror_r282at: M22 (a–e) + M6 → 211; mirror_r282aj:
+J8's tokens (plus TWO zombie tokens found alive outside the battery
+since A2 — the bool[]/int[] shape — now fixed); mirror_r282an: the
+run-start field pair. The zombie sweep: no other orphan mirror pins
+any changed token. numpy reinstalled after the sandbox reset.
+
+**Acceptance (open).** Card B28 — agent 3's bench: 100 churn units ×
+3 fresh sessions (GPU, GPU, SOFTWARE), zero deaths → p < 0.0033 per
+unit (one-sided 95%). Card B26 stands (!verifyheap at the next FEEE,
+whoever dies first). If B28 passes and a death STILL comes later,
+agent 1's 7-rung ladder is next: (1) the render thread's stamp in
+Chart.Rendered, (2) SetEnableExtremeResamplers(false), (3) the
+retarget clamp — steps 1–3 are ~15 lines each and separate "our
+lifecycle is wrong" from "SciChart's resampler is broken" from
+"neither".

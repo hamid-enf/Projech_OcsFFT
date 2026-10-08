@@ -9580,9 +9580,11 @@ def check_r282at_b7_span_law():
         if token not in scope:
             problems.append("the span law's one home lost a pin (missing %r)" % token)
 
-    # (2) the three callers: the render site + BOTH retention targets
-    if scope.count("RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds)") != 2:
-        problems.append("both retention targets must ride the span law's one home (found %d)" % scope.count("RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds)"))
+    # (2) the callers: the render site + the MIRROR retention target
+    # (R282at-B13 evolution: the render-fifo target died with the retarget
+    # class — FIFO-ONCE; the mirror's grow-in-place law still rides the span)
+    if scope.count("RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds)") != 1:
+        problems.append("the mirror retention target must ride the span law's one home (found %d)" % scope.count("RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds)"))
     if "double slideMax = RollingSlideSeconds(redrawWidth, lookahead);" not in scope:
         problems.append("the render site must ride the span law's one home")
 
@@ -10256,8 +10258,8 @@ def check_r282at_part_b_worker():
         # tolerate the comment lines between Start() and the pair
         if start.find("PublishDrainInputs();") > start.find("SpawnDrainWorker();") or "SpawnDrainWorker();" not in start:
             problems.append("StartRolling must freeze+publish the inputs BEFORE spawning the worker (law 8's order)")
-    if "ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());" not in start:
-        problems.append("BeginStream must precede the spawn in StartRolling (law 8's order)")
+    if "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());" not in start:   # (R282at-B13 evolution: FIFO-ONCE)
+        problems.append("BeginFixedFifoStream must precede the spawn in StartRolling (law 8's order)")
 
     # ---- law 5: the anchor + the rate ride the block --------------------
     pins([
@@ -10339,6 +10341,62 @@ def check_r282at_part_b_worker():
     if "_singleAutoStopPending = true;   // R282at: the drain half only SIGNALS" not in drain:
         problems.append("the WORKER must signal the single's auto-stop (never Stop() from inside the drain)")
     return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B13: the FIFO-ONCE product — agent 3's acceptance plan, hardened by
+# agent 1's F-12 (the lying ContainsNaN declaration) and agent 2's growth-only
+# discovery (the last knob was a DESCEND 5s->2s, so the "fresh swap" reading
+# died). Every run starts the render series ONCE at the fixed 2,097,152-point
+# ceiling (~32 MB/line, paid once per run); the mid-run retarget class —
+# Clear()+Append barrages up to ~50x/s against a stateful resampler keyed to
+# the renderable series — is dead. The mirror's own grow-in-place law (R282aj)
+# is untouched; only the RENDER fifo lost its adaptive law.
+# ---------------------------------------------------------------------------
+def check_r282at_b13_fifo_once():
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                   "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                   "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+
+    for tok in ("public void BeginFixedFifoStream(int fifoCapacity)",
+                "BeginStream(fifoCapacity, RenderFifoMaxCapacity);",
+                "ContainsNaN = true",
+                "IsVisible == visible) return;"):
+        if tok not in chart:
+            problems.append("SimpleLineChart lost a B13 pin (missing %r)" % tok)
+    # the census's law: the retarget CLASS died with its last caller — no
+    # dead machinery may stay behind (declarations, not history comments)
+    for dead in ("public void RetargetRenderFifo(int newCapacity)",
+                 "private bool _renderFifoFixed;",
+                 "private readonly int[] _renderFifoRetarget",
+                 "private readonly bool[] _renderFifoRetarget"):
+        if dead in chart:
+            problems.append("dead retarget machinery still declared in "
+                            "SimpleLineChart (%r)" % dead)
+    n_fixed = scope.count("ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());")
+    if n_fixed != 2:
+        problems.append("BOTH run-start sites must ride the fixed fifo law "
+                        "(found %d)" % n_fixed)
+    # the retarget call must be GONE from the live path (history comments
+    # may name the dead law; code may not)
+    for line in scope.splitlines():
+        code = line.split("//")[0].strip()
+        if "ScopeChart.RetargetRenderFifo(" in code:
+            problems.append("a live RetargetRenderFifo call remains: %r"
+                            % line.strip()[:70])
+    for dead in ("private int RollingRenderFifoTarget()",
+                 "private int RenderFifoCapacity()"):
+        if dead in scope:
+            problems.append("the dead method %r still exists" % dead)
+    n_fixed_prints = scope.count(
+        'FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"')
+    if n_fixed_prints != 2:
+        problems.append("the knob print and the run-start print must both "
+                        "read pts fixed (found %d)" % n_fixed_prints)
+    return problems
+
 
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
@@ -10770,27 +10828,25 @@ def check_r282aj_round():
 
     # (2) the window-scaled retention — the helpers, the chart's grow/retarget, the wiring
     for token in ("private int RollingMirrorTarget()",
-                  "private int RollingRenderFifoTarget()",
+                  "public void BeginFixedFifoStream(int fifoCapacity)",   # (R282at-B13 evolution, agent 3: FIFO-ONCE — the adaptive target died with the swap class)
                   "private void EnsureRollingRetention()",
                   "private int RollingRetentionFillPercent()",
                   "ScopeChart.GrowStreamMirrorCapacity(RollingMirrorTarget());",
-                  "ScopeChart.RetargetRenderFifo(RollingRenderFifoTarget());",
+                  "if (_renderFifoFixed) return;   // R282at-B13 (agent 3): a fixed run ignores retarget asks entirely — the swap class is dead",
                   "public const int MirrorMaxCapacity = 4 * 1024 * 1024;",
                   "public const int RenderFifoMaxCapacity = 2 * 1024 * 1024;",
                   "public void GrowStreamMirrorCapacity(int newCapacity)",
-                  "public void RetargetRenderFifo(int newCapacity)",
+                  "BeginStream(fifoCapacity, RenderFifoMaxCapacity);",   # (R282at-B13 evolution: FIFO-ONCE — the fixed entry's body; RetargetRenderFifo died with its last caller, the census's law)
                   "public long StreamMirrorHeld(int line)",
                   "_mirrorY[line] = new double[_mirrorCapTarget[line] > 0",
-                  "private readonly bool[] _renderFifoRetarget = new bool[LineCount];",
-                  "if (series == null || _renderFifoRetarget[line])",
+                  "series = new XyDataSeries<double, double> { FifoCapacity = _renderFifoSeed };",   # (R282at-B13 evolution: the per-line fallback stays; the retarget flag machinery died with the class)
                   "_gridFifoCap[i] = Math.Max(fifoCapacity,"):
         if token not in scope and token not in chart:
             problems.append("the window-scaled retention lost a pin (missing %r)" % token)
     n_begin = scope.count(
-        "ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());")
+        "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());")   # (R282at-B13 evolution: FIFO-ONCE — both run-start sites ride the fixed ceiling)
     if n_begin != 2:
-        problems.append("both BeginStream sites must ride the window-scaled "
-                        "targets (found %d)" % n_begin)
+        problems.append("both run-start sites must ride the FIXED fifo law (found %d)" % n_begin)
     n_ret = scope.count("EnsureRollingRetention();")
     if n_ret < 4:
         problems.append("EnsureRollingRetention must ride the run start, the "
@@ -11493,7 +11549,7 @@ def check_zero_alloc_drain():
                   # R251f: the budget-adaptive slice law (the envelope engages
                   # at EVERY rate, not just budget >= 4096) + the census
                   "int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull",
-                  "RenderFifoCapacity()",
+                  # (R282at-B13 evolution: RenderFifoCapacity retired — the fixed 2.10 Mpts ceiling superseded the pixel law)
                   "MaxStreamPoints()",
                   "census t=",
                   # R251f: the ladder's two new rungs (value-saved config; the
@@ -11639,7 +11695,7 @@ def check_r251h_distribution():
                 "new UserDefinedDistributionCalculator<double, double>",
                 "IsSortedAscending = true",
                 "IsEvenlySpaced = false",
-                "ContainsNaN = false",
+                "ContainsNaN = true",   # (R282at-B13 evolution, agent 1's F-12: the empty buckets write REAL NaN pairs — the declaration must not lie to the native kernel selection)
                 "ApplyStreamDistributionLaw(series);"):
         if tok not in chart:
             problems.append("SimpleLineChart must declare the stream "
@@ -16515,7 +16571,6 @@ def check_r282at_chart_surgery():
         "Interlocked.Increment(ref _dataSerial)",
         "private void ApplyMirrorGrowAsks()",
         "Volatile.Write(ref _mirrorCapTarget[line], newCapacity);",
-        "Volatile.Read(ref _renderFifoRetarget[line]) != 0",
     ], "the mirror gate law (R282at A2/A4)", "SimpleLineChart")
     if chart.count("lock (_mirrorGates[line])") < 10:
         problems.append("SimpleLineChart: the per-line leaf gates must cover every mirror writer/reader (found %d lock sites)"
@@ -16644,7 +16699,7 @@ def check_r282an_round():
                   '· grid " + FormatRate(_activeSampleRate)',
                   'KnobFormat.Engineering(_rollingWindowSeconds, "s")',
                   'FormatRate(RollingMirrorTarget()) + "S/ch"',
-                  'FormatRate(RollingRenderFifoTarget()) + "pts"',
+                  'FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"',   # (R282at-B13: the fixed ceiling)
                   'StreamDrain.PointsPerTick(',
                   '"/tick"'):
         if token not in rolling_body:
@@ -16841,6 +16896,7 @@ CHECKS.extend([
 
 
     ("R282n the editor's board output (the \u2192 DAC buttons on the scope's live board, EncodeCodes scaling, the background law) + the ghost loop (the true N-sample trace with a dimmed dashed continuation) + the honest header (authoring fs labeled, the PIN's own numbers)", check_r282n_editor_board_output),
+    ("R282at-B13 the FIFO-ONCE product (agent 3's acceptance plan: both run-starts at the fixed 2.10 Mpts ceiling, the retarget class dead, the lying ContainsNaN declaration fixed per agent 1's F-12, the redundant IsVisible write guarded) + the dead-method purge (RollingRenderFifoTarget/RenderFifoCapacity) + the honest pts-fixed prints", check_r282at_b13_fifo_once),
 ])
 
 

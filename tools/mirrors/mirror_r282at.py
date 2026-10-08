@@ -310,9 +310,12 @@ def check_m6():
                 "def check_r282at_b11_rejoin_law", "check_r282at_b11_rejoin_law),"):
         if tok not in sc:
             return check("M6", False, "missing: " + tok)
-    if n != 210:
-        return check("M6", False, "the registry must carry 210 checks (B11's #210 landed), got %d" % n)
-    check("M6", True, "the registry carries 210 checks")
+    if "def check_r282at_b13_fifo_once" not in sc or \
+            "check_r282at_b13_fifo_once)," not in sc:
+        return check("M6", False, "missing: the B13 FIFO-ONCE check (#211)")
+    if n != 211:
+        return check("M6", False, "the registry must carry 211 checks (B13's #211 landed), got %d" % n)
+    check("M6", True, "the registry carries 211 checks (B13's FIFO-ONCE #211 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1445,12 +1448,55 @@ def check_m21():
           "B10b freeze read 14139 ms; the 14 s class is DEAD)",
           ok_d, "rows=%d" % len(stall))
 
+def check_m22():
+    """M22 — the B13 FIFO-ONCE product (the three agents' synthesis):
+    agent 3's acceptance plan (both run-starts at the FIXED 2.10 Mpts
+    ceiling, the retarget class dead), agent 1's F-12 (the honest
+    ContainsNaN declaration), and the dead-method purge."""
+    chart = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    scope = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok_a = all(tok in chart for tok in (
+        "public void BeginFixedFifoStream(int fifoCapacity)",
+        "BeginStream(fifoCapacity, RenderFifoMaxCapacity);",
+        "ContainsNaN = true",
+        "IsVisible == visible) return;"))
+    ok_a = ok_a and all(dead not in chart for dead in (
+        "public void RetargetRenderFifo(int newCapacity)",
+        "private bool _renderFifoFixed;",
+        "private readonly int[] _renderFifoRetarget"))
+    check("M22a: the chart's B13 pins — BeginFixedFifoStream riding the "
+          "fixed 2.10 Mpts ceiling, F-12's honest ContainsNaN, the IsVisible "
+          "redundant-write guard, and NO dead retarget machinery left "
+          "behind", ok_a,
+          "a pin is missing (or dead machinery remains) in SimpleLineChart")
+    n_begin = scope.count("ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());")
+    ok_b = n_begin == 2
+    check("M22b: BOTH run-start sites ride the fixed fifo law (found %d)" % n_begin,
+          ok_b, "the fixed law must own both construction sites")
+    live_ret = [l.strip()[:70] for l in scope.splitlines()
+                if "ScopeChart.RetargetRenderFifo(" in l.split("//")[0]]
+    ok_c = not live_ret
+    check("M22c: NO live RetargetRenderFifo call remains (the swap class is "
+          "dead; history comments may name it)", ok_c,
+          "live call: %r" % (live_ret[:2],))
+    dead = [d for d in ("private int RollingRenderFifoTarget()",
+                        "private int RenderFifoCapacity()") if d in scope]
+    ok_d = not dead
+    check("M22d: the dead methods are purged (RollingRenderFifoTarget / "
+          "RenderFifoCapacity)", ok_d, "still present: %r" % (dead,))
+    n_print = scope.count(
+        'FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"')
+    ok_e = n_print == 2
+    check("M22e: the knob print AND the run-start print read pts fixed "
+          "(found %d) — the bench's readout of the fixed ceiling" % n_print,
+          ok_e, "both prints must name the fixed ceiling")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 21/21 PASS")
+    print("R282at MIRROR: 22/22 PASS")

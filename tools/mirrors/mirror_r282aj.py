@@ -399,12 +399,10 @@ if "private void RenderRollingLiveView(bool seriesRewrite)" in scope:
         .split("\n        private ")[0]
 ok_j8 = all(tok in scope for tok in (
     "private int RollingMirrorTarget()",
-    "private int RollingRenderFifoTarget()",
     "private void EnsureRollingRetention()",
     "private int RollingRetentionFillPercent()",
     "ScopeChart.GrowStreamMirrorCapacity(RollingMirrorTarget());",
-    "ScopeChart.RetargetRenderFifo(RollingRenderFifoTarget());",
-    "ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());",
+    "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());",
     "private int _sdivLogIndex = -1;",
     'Log.Info("Timebase knob -> "',
     '+ " mir=" + RollingRetentionFillPercent().ToString(CultureInfo.InvariantCulture) + "%"'))
@@ -412,11 +410,12 @@ ok_j8 = ok_j8 and all(tok in chart for tok in (
     "public const int MirrorMaxCapacity = 4 * 1024 * 1024;",
     "public const int RenderFifoMaxCapacity = 2 * 1024 * 1024;",
     "public void GrowStreamMirrorCapacity(int newCapacity)",
-    "public void RetargetRenderFifo(int newCapacity)",
+    "BeginStream(fifoCapacity, RenderFifoMaxCapacity);",   # (R282at-B13: FIFO-ONCE — the fixed entry's body; the retarget class died with its last caller)
+    "public void BeginFixedFifoStream(int fifoCapacity)",   # (R282at-B13: FIFO-ONCE)
+    "if (_lines[line].IsVisible == visible) return;",   # (R282at-B13: the redundant-write guard)
     "public long StreamMirrorHeld(int line)",
     "_mirrorY[line] = new double[_mirrorCapTarget[line] > 0",
-    "private readonly bool[] _renderFifoRetarget = new bool[LineCount];",
-    "if (series == null || _renderFifoRetarget[line])",
+    "series = new XyDataSeries<double, double> { FifoCapacity = _renderFifoSeed };",   # (R282at-B13 evolution: the per-line fallback stays; the retarget flag machinery died with the class)
     "_gridFifoCap[i] = Math.Max(fifoCapacity,"))
 ok_j8 = ok_j8 and all(tok in rrlv for tok in (
     "double pinFloorMotion = followWidth / 10.0;",
@@ -424,7 +423,7 @@ ok_j8 = ok_j8 and all(tok in rrlv for tok in (
     "bool cadencePin = sincePinMs >= 15.625",
     "&& (spanRefresh || cadencePin"))
 ok_j8 = ok_j8 and scope.count(
-    "ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget());") == 2 \
+    "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());") == 2 \
     and scope.count("EnsureRollingRetention();") >= 4
 check("J8 the wiring: the helpers, both BeginStream sites, the four "
       "EnsureRollingRetention call sites (run start, knob, zoom-out, mode "
