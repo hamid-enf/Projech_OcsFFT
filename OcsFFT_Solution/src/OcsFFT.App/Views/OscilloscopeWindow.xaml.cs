@@ -373,6 +373,8 @@ namespace Enf.OcsFFT.App.Views
         private double _pullSpanOffsetSeconds = double.NaN;  // R282ai: the history offset of that span
         private int _pullSpanSincFactor = -1;       // R282ai: the sinc factor of that span
         private double _pullSpanRate = double.NaN;  // R282ai: the sample rate of that span
+        private double _pullSpanSlideSeconds = double.NaN;   // R282at-B7: the slide of that span (the measured pull interval rides the identity — an interval change rebuilds)
+        private long _lastSpanRewriteTimestamp;    // R282at-B7: the slow-sweep cadence's own clock (0 = due now)
         private double _lastPinnedRight = double.NaN;   // R282ai: the pin guard — a no-op re-pin must not invalidate (a storm's fuel)
         private double _lastPinnedWidth = double.NaN;   // R282ai: the guard's width half (a zoom re-pins even at the same right)
         private double _lastFrameRight = double.NaN;    // R282ai: the PREVIOUS PASS's right — the jump escape reads the per-pass delta (a storm's accumulated slide is not a jump)
@@ -2971,6 +2973,8 @@ namespace Enf.OcsFFT.App.Views
             _pullSpanOffsetSeconds = double.NaN;
             _pullSpanSincFactor = -1;
             _pullSpanRate = double.NaN;
+            _pullSpanSlideSeconds = double.NaN;   // R282at-B7: no span yet
+            _lastSpanRewriteTimestamp = 0;   // R282at-B7: the first pull of the run rewrites immediately
             _lastPinnedRight = double.NaN;   // R282ai: the pin guard starts honest — the first pin always lands
             _lastPinnedWidth = double.NaN;
             _lastFrameRight = double.NaN;
@@ -7470,7 +7474,14 @@ namespace Enf.OcsFFT.App.Views
             double windowWidthNow = !double.IsNaN(_liveViewWidthSeconds)
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (windowWidthNow <= 0) windowWidthNow = _rollingWindowSeconds;
-            double subTickAdvance = Math.Min(sincePull, lookahead);   // 0 at the pull (the newest AT the edge), one interval at the latest
+            // R282at-B7 (the slow-sweep continuity): the advance's ceiling is
+            // the REWRITE QUANTUM — max(the pull interval, W/10) — so the axis
+            // sweeps the whole quantum and the consumed rewrite lands
+            // exactly where the sweep arrived (the drawn edge and sincePull
+            // move by the same quantum: continuous by construction, the B5
+            // argument one level up). At the fast rungs W/10 < the interval
+            // and the law is IDENTICAL to B2's.
+            double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));   // 0 at the pull (the newest AT the edge), the quantum at the latest
             // R282at-B4 (the three-agent verdict, his 134-line bench: the
             // blank was 17ms/W — 89% of the window at 2 ms, his exact
             // «زیر 200ms/div هیچی دیده نمی‌شه» boundary): the advance is
@@ -7504,7 +7515,15 @@ namespace Enf.OcsFFT.App.Views
             double redrawWidth = !double.IsNaN(_liveViewWidthSeconds)
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (redrawWidth <= 0) redrawWidth = _rollingWindowSeconds;
-            double slideMax = 3.0 * TickIntervalMs / 1000.0;
+            // R282at-B7 (THE SPAN LAW — his 352-line bench's triangle): the
+            // 48 ms fossil slide starved the window's bucket share (at
+            // W=20 µs the span was 2400x the window: ser=4 k, vis=20 — one
+            // min/max pair for two cycles of his 100 kHz ARB = the
+            // triangle). The slide is the axis's own reach between
+            // rewrites — min(W/8, the rewrite quantum) — and the span rides
+            // the window's scale: stride-1 folds at the small rungs, the
+            // walk cut 95% at the mid rungs, the big rungs unchanged.
+            double slideMax = RollingSlideSeconds(redrawWidth, lookahead);
             double spanWidth = redrawWidth + slideMax
                 + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0);
             int spanBudget = (int)Math.Ceiling(
@@ -7524,7 +7543,8 @@ namespace Enf.OcsFFT.App.Views
             bool spanFresh = (_liveViewOffsetSeconds == _pullSpanOffsetSeconds
                 && redrawWidth == _pullSpanWidthSeconds
                 && _sincFactor == _pullSpanSincFactor
-                && _activeSampleRate == _pullSpanRate);
+                && _activeSampleRate == _pullSpanRate
+                && slideMax == _pullSpanSlideSeconds);   // R282at-B7: the measured interval rides the identity
             // R282at-B5 (the pull-owned rewrite): this pass consumes the
             // newest UNSEEN pull generation ONCE — coalesced (a stalled
             // frame absorbs every missed generation into ONE rewrite; at
@@ -7535,7 +7555,20 @@ namespace Enf.OcsFFT.App.Views
             // storm's own arithmetic, respected.
             bool newPull = liveStats.PullGeneration != _lastSeenPullGen;
             if (newPull) _lastSeenPullGen = liveStats.PullGeneration;
-            bool spanRefresh = seriesRewrite || !spanFresh || newPull;   // this frame rewrites the series
+            // R282at-B7 (THE SLOW-SWEEP CADENCE — the 1 s rung's drowning:
+            // pmax=21.9 ms x 50 rewrites/s = 110% of the UI thread walking
+            // the whole 1.05 s span per pull): a slow sweep STEPS — every
+            // DSO's own law, the R282aj label floor's twin. The quantum is
+            // max(the pull interval, W/10); the watermark still consumes
+            // EVERY pull (the generation law intact — only the rewrite
+            // defers), and srs= names the honest staleness (<= the quantum:
+            // a tenth of a division, invisible at the rungs it applies to).
+            long rewriteNow = System.Diagnostics.Stopwatch.GetTimestamp();
+            double rewriteQuantum = Math.Max(lookahead, redrawWidth / 10.0);
+            bool rewriteDue = newPull && (_lastSpanRewriteTimestamp == 0
+                || (rewriteNow - _lastSpanRewriteTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency
+                    >= rewriteQuantum);
+            bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;   // this frame rewrites the series
             if (spanRefresh)
             {
                 for (int ch = 0; ch < _sources.Length; ch++)
@@ -7564,6 +7597,8 @@ namespace Enf.OcsFFT.App.Views
                 _pullSpanOffsetSeconds = _liveViewOffsetSeconds;
                 _pullSpanSincFactor = _sincFactor;
                 _pullSpanRate = _activeSampleRate;
+                _pullSpanSlideSeconds = slideMax;   // R282at-B7: the span's own identity
+                _lastSpanRewriteTimestamp = rewriteNow;   // R282at-B7: the cadence's clock anchors at the rewrite
                 // R282at-B5: remember the DRAWN edge — the axis' own anchor
                 // from here on (the pin basis below): the axis never
                 // outruns its pixels, and the honest wire-lag (the pull +
@@ -7699,6 +7734,25 @@ namespace Enf.OcsFFT.App.Views
         /// At his 25 kS/s bench a 10 s window asks 264k — the old 131072
         /// ring left the left half of the screen empty; at 2 MS/s the
         /// ceiling bites and mir= names the honest shortfall.</summary>
+        /// <summary>R282at-B7 (THE SPAN LAW — one law, one home): the slide
+        /// the span must carry = the axis's own reach between rewrites,
+        /// min(W/8, the rewrite quantum max(the pull interval, W/10)). The
+        /// 48 ms fossil (3 x the 16 ms tick, the timer-owned era's number)
+        /// starved the small windows' bucket share — at W=20 µs the span
+        /// was 2400x the window and the fold gave the window 0.83 buckets
+        /// (his census: ser=4 k/ch, vis=20 — one min/max pair for two
+        /// cycles of his 100 kHz ARB = the triangle). The reach rides the
+        /// window's own scale now: stride-1 folds at the small rungs, the
+        /// walk cut ~95% at the mid rungs, the big rungs unchanged. The
+        /// 0.048 floor mirrors the label-stability floor's own clamp.</summary>
+        private double RollingSlideSeconds(double widthSeconds, double lookaheadSeconds)
+        {
+            if (widthSeconds <= 0) return 3.0 * TickIntervalMs / 1000.0;   // no window yet — the conservative pre-run shape
+            if (lookaheadSeconds <= 0) lookaheadSeconds = TickIntervalMs / 1000.0;
+            double reach = Math.Max(Math.Max(lookaheadSeconds, 0.048), widthSeconds / 10.0);
+            return Math.Min(widthSeconds / 8.0, reach);
+        }
+
         private int RollingMirrorTarget()
         {
             if (_activeSampleRate <= 0) return SimpleLineChart.StreamMirrorCapacity;
@@ -7706,7 +7760,7 @@ namespace Enf.OcsFFT.App.Views
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (width <= 0) width = _rollingWindowSeconds;
             if (width <= 0) return SimpleLineChart.StreamMirrorCapacity;
-            double spanSeconds = width + 3.0 * TickIntervalMs / 1000.0 + 1.0 / _activeSampleRate;
+            double spanSeconds = width + RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds) + 1.0 / _activeSampleRate;   // R282at-B7: the span law's one home
             long target = (long)Math.Ceiling(_activeSampleRate * spanSeconds * 1.05) + 64;
             if (target < SimpleLineChart.StreamMirrorCapacity) target = SimpleLineChart.StreamMirrorCapacity;
             if (target > SimpleLineChart.MirrorMaxCapacity) target = SimpleLineChart.MirrorMaxCapacity;
@@ -7734,7 +7788,7 @@ namespace Enf.OcsFFT.App.Views
                     ? _liveViewWidthSeconds : _rollingWindowSeconds;
                 if (width > 0)
                 {
-                    double spanSeconds = width + 3.0 * TickIntervalMs / 1000.0 + 1.0 / _activeSampleRate;
+                    double spanSeconds = width + RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds) + 1.0 / _activeSampleRate;   // R282at-B7: the span law's one home
                     long spanSamples = (long)Math.Ceiling(_activeSampleRate * spanSeconds);
                     long spanBudget = (long)Math.Ceiling(
                         _profile.ScopeMaxPointsPerRender * spanSeconds / width);
