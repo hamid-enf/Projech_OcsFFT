@@ -1,0 +1,510 @@
+
+
+
+
+
+I took PROMPT 1 — the SciChart Contract Auditor. The report is open in your viewer: docs/agent-reports-r282at-b13-agent1-scichart-contract.md (395 lines). No product code was touched — read-only, as instructed.
+
+Method. I didn't audit from memory or the doc site. Every API claim is resolved from the repo's own pinned SDK (libs/SciChart/.../net462/) two ways: the shipped XML docs, and a CLI metadata walk I wrote for this (tools/climeta.py + tools/scichart_contract.py) that reads each member's declaring type and accessibility bits. Assembly table confirms 8.0.0.27737 on all four DLLs.
+
+Two corrections to the dossier
+1. The "no native P/Invoke with array marshaling" elimination is wrong. SciChart.Data.dll declares 2,529 DllImport entry points — 2,528 into a native module VXccelEngine2D (100 are ArrayOperations*, 306 are Resampl*). That native DLL isn't a file you can see: it's embedded as a managed manifest resource (SciChart.Data.Resources.x64.VXccelEngine2D.dll) and extracted/loaded by the public Charting2DNativeDllsLoader.InitNativeLibs. The C++ resampling kernels (CategoryMaxResamplingMethod, CategoryMaxFifoResamplingMethod) live inside it as native RTTI — I confirmed they are not managed fields. So native, un-bounds-checked resampling runs in both arms of your A/B. That also explains why a constant faulting address across days looks like a native image, not JIT code.
+
+2. Two public A/B levers exist and we never touch them: PerformanceHelper.SetEnableExtremeResamplers ("tries to apply C++ Resampling") and ExtremeResamplersFactory.Instance.AccelerationMode. Both public, verified.
+
+Headline findings
+Off-thread access: clean. I walked every thread. The drain worker touches only the mirror ring; ClearLine(5) is marshalled; the trigger loop's DisplayTriggered is inside BeginInvoke. TryGetDrawnWindow touches nothing SciChart — mirror scalars under the gate.
+SuspendUpdates / SyncRoot: zero occurrences in the whole solution, yet both are public and SciChart documents SyncRoot as what it locks for bulk updates.
+The R104c swap uses the wrong route. FifoCapacity is a public settable property — the documented in-place resize. We build a new series and reassign instead, while the resampler's cache (FifoSize, LastFifoStartIndex, RenderableSeriesHash) is keyed to the renderable series, not the DataSeries.
+The retarget is a LOH storm at the crash signature. Every knob step calls EnsureRollingRetention(); each growing rung swaps in FifoCapacity up to 2,097,152 → 33.5 MB of fresh LOH per line — to hold 16,384 points (128× over-allocated, because the FIFO is sized from a budget the render path clamps to 8192).
+F-12, fix today: the stream series declares ContainsNaN = false while RenderStreamWindow deliberately writes double.NaN for every empty bucket. The native side ships separate NaN and non-NaN kernels. One word.
+Verdict on the swap-under-walk hypothesis: plausible, and the leading OUR-side candidate — but not as a race. SciChart documents every draw entry point as UI-thread, and I found no off-thread SciChart access. The mechanism is stale state and pointer lifetime: a stateful, FIFO-aware, native-backed resampler whose cached geometry outlives the arrays it describes, hit by Clear()+Append() (a "manual update" by SciChart's own HasManualYUpdates) up to ~50×/s, with a multi-hundred-MB LOH burst maximising GC exactly when the deaths cluster.
+
+§4 ends with a 7-rung confirmation ladder, cheapest first. Rungs 1–3 are ~15 lines total and mutually independent: (1) stamp the thread id in the Chart.Rendered handler you already subscribe to; (2) switch the C++ resamplers off; (3) clamp RollingRenderFifoTarget() to a constant so the retarget becomes a no-op. Between them they separate "our lifecycle is wrong" from "SciChart's resampler is defective" from "neither" — I'd run those three in one evening before committing to any fix.
+
+Two scratch files (tools/climeta.py, tools/scichart_contract.py) are the only non-report artifacts; delete them freely, every number reproduces from the DLLs.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+R282at-B13 — Report 2: Heap Forensics Chair
+Scope: Read-only investigation of the supplied dossier, repository code, and recorded benches. No files changed, no builds run, no branch switched. Inspected checkout: 7e87e1f, on the session branch arena/6296b217-projech-ocsfft.
+
+Executive finding
+We do not yet know exactly what is corrupted—or whether the primary defect is an overwritten GC object. The evidence establishes a fatal CLR failure associated with an access violation. Heap corruption is a strong working hypothesis, not a completed diagnosis.
+
+The shortest useful next step is:
+
+Reproduce under x64 WinDbg with first-chance access violations enabled; save a full dump immediately; capture the actual faulting instruction, registers, native stack, and SOS heap verification before continuing.
+
+Do not spend another crash attempting to make an ordinary VS2022 Immediate window accept legacy SOS commands.
+
+Four corrections matter:
+
+A repeated instruction address identifies a repeated failure location, not the damaged object or corrupting writer.
+!verifyheap can identify an invalid object/reference, but a destroyed method-table pointer may make the object’s type unrecoverable directly.
+A clean heap verification does not narrow the cause to “CLR or hardware.”
+The renderer A/B excludes VisualXccelerator being necessary for the failure. It does not exclude SciChart’s shared data/resampling code, WPF composition, or every graphics-driver interaction.
+1. What the evidence does—and does not—establish
+The receive-thread canary hypothesis
+This is plausible and worth retaining, with narrower wording:
+
+Frequent allocation makes the receive thread a likely detector of latent corruption. Its managed allocation source line is not evidence that it performed the corrupting write.
+
+EnfDevice.cs contains the described bounds-checked allocation/copy sequence and the new double[raw.Length] in EmitFrame. Nothing in those statements ordinarily permits an out-of-bounds native write.
+
+However:
+
+An allocation can enter GC and expose a bad reference created earlier.
+It can also expose damaged allocation-context metadata, a bad stack root, invalid runtime state, or a runtime defect.
+A source frame selected by VS is not the native instruction that faulted.
+The resampler stop is not itself evidence that every death was an allocation failure.
+Microsoft describes the FEEE MDA as reporting fatal CLR corruption, most often from data corruption, and reports a CLR function address, thread ID, and error code. It does not identify the original writer. 1
+
+The repeated 0xf63b1b5e
+The supplied logs contain that MDA value, but not the register dump/module mapping needed to establish:
+
+The actual x64 instruction pointer.
+Whether the displayed value is complete.
+Its owning module and module-relative offset.
+Whether it is an allocation helper, GC traversal instruction, or fatal-error reporting location.
+Do not label it “mscorlib’s NGEN’d allocator” yet. The CLR and GC implementation are principally native runtime code; NGEN-generated managed code and runtime allocation helpers are distinct things.
+
+Record the full address as module + offset + binary version, not just the repeated hexadecimal value. Shared image mappings within a boot can explain address stability without identifying the cause.
+
+An important repository finding: the last knob need not retarget anything
+The current code says:
+
+RetargetRenderFifo, SimpleLineChart.xaml.cs:1115, is growth-only: newCapacity <= _renderFifoSeed returns immediately.
+Mirror capacity is also growth-only.
+The knob log prints RollingRenderFifoTarget(), not proof that an actual series replacement occurred.
+The log is emitted after EnsureRollingRetention().
+In B12b:
+
+At 22:51:10.982, the target already reaches 2.10 Mpts.
+At 22:51:10.990, the mirror target reaches 4.19 MS/ch.
+No subsequent run restart is recorded.
+The final line at 22:51:52.044 moves down from a 5-second window to a 2-second window.
+Under normal execution of those earlier requests, that final knob change requests neither new FIFO growth nor mirror growth.
+
+Consequence: the last-knob signature supports investigation of the window-change/rewrite/resampling boundary, but does not prove that a fresh series swap immediately preceded this death. A corruption from an earlier swap remains possible; so does a defect in the ensuing resampling path with an unchanged series.
+
+2. Resolve the Visual Studio toolchain fight
+Why the two errors occurred
+Immediate window CS1525: the input was being parsed as a C# expression, not as a native debugger-extension command.
+Command Window “Command .load is not valid”: that window processes Visual Studio commands, not arbitrary WinDbg commands.
+Neither is a heap diagnostic result.
+
+The legacy Visual Studio procedure
+On an installation that supports the old integration:
+
+Stop debugging.
+Tools → Options → Debugging → General → Use Managed Compatibility Mode.
+Enable native/unmanaged code debugging in the application’s debug settings. For Attach to Process, explicitly select both Managed (.NET Framework) and Native.
+Start a new debugging session.
+At the FEEE break, select the faulting thread.
+Open Debug → Windows → Immediate, usually Ctrl+Alt+I—not Command Window.
+Try:
+text
+
+.load sos
+For this x64 process, the full-path fallback is:
+
+text
+
+.load "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\SOS.dll"
+The historical native-debugging requirement and Immediate-window procedure are documented; compatibility mode was a workaround in older Visual Studio versions. 7 8
+
+The VS2022 correction
+“Check Managed Compatibility Mode” is not a dependable VS2022 instruction. Its absence in VS2022 is documented in user reports, and legacy recipes must not be presented as guaranteed working instructions for that product. 1
+
+If that checkbox is absent—or Immediate still returns CS1525—stop this route and use WinDbg. A quoted DLL path cannot fix the wrong command interpreter.
+
+If already stopped at an important crash in VS, first use Debug → Save Dump As, selecting a dump with heap if offered. Do not terminate the process merely to change tools.
+
+3. Exact x64 WinDbg capture procedure
+These commands run on the user’s Windows machine. They do not require a source change.
+
+A. Locate the debugger
+In Command Prompt:
+
+bat
+
+where /r "C:\Program Files (x86)\Windows Kits" windbg.exe
+Choose the x64 debugger, commonly:
+
+text
+
+C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\windbg.exe
+If none is installed, install the Windows SDK’s Debugging Tools for Windows component.
+
+Create a capture folder outside the repository:
+
+bat
+
+mkdir C:\OcsFFT-Crash
+Allow several GB of free space. Full dumps can contain samples, configuration, and secrets; share them privately.
+
+B. Attach before reproducing
+Launch OcsFFT normally, without VS attached.
+Start x64 WinDbg, elevated only if required by the target’s privileges.
+File → Attach to a Process.
+Select Enf.OcsFFT.App.exe.
+Use a normal invasive attach—not a noninvasive inspection.
+At the initial debugger stop, enter:
+text
+
+.logopen /t C:\OcsFFT-Crash\B13-windbg.txt
+.symfix C:\OcsFFT-Crash\symbols
+.reload
+sxe av
+sxe c0000374
+sxe c0000409
+sxd clr
+.loadby sos clr
+.chain
+lmvm clr
+!eeversion
+g
+Meaning:
+
+sxe av: stop on first-chance access violations, before CLR handling can obscure the original failure.
+sxe c0000374: stop on Windows heap-corruption exceptions.
+sxe c0000409: stop on this fail-fast/security-check exception code; the code alone does not prove a stack-buffer overrun.
+sxd clr: ordinary managed exceptions break at second chance, avoiding the expected socket/IO exception noise during restarts.
+For a short follow-up that needs every managed exception, use:
+
+text
+
+sxe clr
+It is noisier and is not a substitute for sxe av. WinDbg documents first-/second-chance filters and the av/clr event aliases. 1
+
+Do not use sxe 80131506 as the main trap: the recorded process exit HRESULT is not necessarily an exception dispatched under that code.
+
+C. SOS loading fallback
+The requested spelling works when the extension search path resolves it:
+
+text
+
+.load sos
+For .NET Framework, prefer runtime-adjacent loading:
+
+text
+
+.loadby sos clr
+Or:
+
+text
+
+.load "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\SOS.dll"
+Verify with:
+
+text
+
+.chain
+!help
+Use the SOS/DAC matching the installed runtime actually executing the process, not a DLL selected solely because the project targets net472. Microsoft documents both the Framework64 path and .loadby sos clr. 1
+
+If DAC loading fails, preserve the error and try:
+
+text
+
+.cordll -ve -u -l
+A DAC/version error means analysis setup failed, not “heap corrupt” or “heap healthy.”
+
+D. At the relevant AV/FEEE stop: do not continue
+First preserve the process:
+
+text
+
+.dump /ma C:\OcsFFT-Crash\B13-first-stop.dmp
+.lastevent
+.exr -1
+r
+k
+Then run the requested SOS sequence:
+
+text
+
+!verifyheap
+!clrstack
+!eeheap -gc
+!pe
+Capture the additional native and all-thread evidence:
+
+text
+
+!analyze -v
+.ecxr
+r
+kv
+ln @rip
+lm a @rip
+ub @rip
+u @rip L20
+dps @rsp L80
+!teb
+!gle
+!threads
+~* kv
+~*e !clrstack
+lm
+lmvm clr
+!eeversion
+.logclose
+Notes:
+
+.ecxr selects the saved exception context when available, especially in a crash dump. If unavailable at the live stop, retain the original r/k capture; do not discard it.
+If analysis selected a reporting thread, return to the exception thread before interpreting !clrstack, !pe, !teb, or !gle.
+Some CLR first-chance AVs may be handled intentionally. Capture and inspect before deciding. For a demonstrably expected exception, gn passes it to the application as unhandled by the debugger. Do not use gh to suppress an unexplained AV.
+A failing !clrstack on a native-only thread is not itself evidence of stack corruption.
+Do not evaluate application properties or call application methods at the fatal stop.
+4. Interpretation matrix
+Command/result	What it establishes	Next action
+.load/.chain succeeds	An extension loaded—not necessarily the correct one.	Confirm runtime, SOS/DAC compatibility and useful command output.
+!verifyheap: invalid method table/object size/bad member	Evidence of structural inconsistency, provided the heap is traversable and tooling matches.	Preserve bad address and last-good-object address; inspect surrounding objects and memory.
+!verifyheap: no errors	No checked structural inconsistency was found in the traversed heap.	Analyze native exception, GC/runtime metadata, stack roots, handles and native allocations. Do not clear SciChart/native code.
+!verifyheap: GC state not valid for traversal	Verification is inconclusive; objects may be moving or metadata temporarily inconsistent.	Keep dump and GC stack; obtain an earlier first-chance stop or another capture.
+!verifyheap: memory unreadable/DAC errors	Could be missing dump memory, tooling mismatch, or actual corruption.	Resolve those alternatives before interpreting it.
+!clrstack: allocator caller	Identifies the managed operation exposing the failure.	Use the native stack/instruction to identify what that allocation or GC accessed.
+!clrstack: resampling caller	Identifies a relevant execution path, not the original writer.	Inspect native/JIT frames and series/column ownership.
+!eeheap -gc	GC heap/segment ranges and sizes.	Locate the suspect address in SOH/LOH—or establish that it is outside the managed heap. It is not a correctness test.
+!pe: exception object found	Shows that managed exception’s type/message/stack.	Correlate with .exr -1; it may be secondary or previously recorded.
+!pe: none	There may be no managed exception object on this thread.	Continue native analysis; a native AV need not have one.
+Heap verification can report misleading inconsistencies if stopped while GC is moving objects. Microsoft’s managed-corruption example explicitly warns about this. 2
+
+If a bad object is found
+Substitute addresses printed by SOS:
+
+text
+
+!do BAD_OBJECT
+!do LAST_GOOD_OBJECT
+!verifyobj LAST_GOOD_OBJECT
+dq BAD_OBJECT-20 L20
+For an intact candidate array/object:
+
+text
+
+!gcroot OBJECT_ADDRESS
+!da -start 0 -length 16 ARRAY_ADDRESS
+Interpretation:
+
+A destroyed method-table pointer often prevents !do BAD_OBJECT from naming its type.
+An earlier object’s damaged length can make the walker invent an incorrect next-object boundary.
+The last-good object is particularly interesting for a contiguous overrun, but is not automatically the writer.
+!gcroot identifies current ownership/reachability, not who last wrote the memory.
+Adjacent objects may be unrelated. A stale pointer can write far from the object that supplied it.
+The correct inference is:
+
+Damaged-object neighborhood → candidate ownership and lifetime investigation, not damaged-object type → guilty function.
+
+Likely types in this object graph
+Prioritize:
+
+System.Double[] — SciChart X/Y backing storage, mirror rings, window scratch, snapshots, heal arrays, converted analog frames. Array type alone cannot distinguish them.
+System.Int16[], System.Int16[][], System.Byte[] — receive buffers, parsed channels, datagrams.
+SciChart series/column/resampling objects — XyDataSeries<double,double> and the actual internal types reported by SOS.
+Reference-bearing arrays and containers — channel arrays, frame collections, mirror epoch arrays/lists, event payloads.
+WPF/annotation/automation objects — possible victims, but their appearance does not convict layout or automation.
+Repository detail: PendingFrame is a struct, not a standalone class allocation. Expect it in locals or PendingFrame[] backing a List<PendingFrame>, unless boxed.
+
+If the managed heap verifies cleanly
+Still investigate:
+
+Damaged thread allocation pointers/limits.
+Invalid stack roots or GC reporting metadata.
+Stale GC handles or native pointers to moved/unpinned arrays.
+Freed native resampling storage.
+Corrupt native stacks/function pointers.
+Logically wrong but structurally valid series state.
+Use the exception record’s read/write/execute classification and target address, then the instruction’s operands:
+
+text
+
+!address TARGET_ADDRESS
+!heap -p -a TARGET_ADDRESS
+The latter is useful when the address belongs to a PageHeap-tracked native allocation.
+
+!teb gives thread/stack boundaries and context. !gle reports the thread’s Win32 last-error state; it can be stale and is not an explanation for an AV. kv and dps @rsp L80 are substantially more useful for establishing the failing native operation and possible interop path.
+
+5. From detector to corrupting writer
+First priority: one complete first-chance capture
+That capture should answer:
+
+Which instruction failed?
+What address was it accessing?
+Was the target a managed object, native allocation, stack location, or invalid pointer?
+Which runtime and third-party versions were loaded?
+Was GC active?
+Is any damaged object identifiable?
+That is a much stronger discriminator than another FPS/memory census.
+
+Second priority: instrument the identified memory boundary
+If evidence points to a native buffer, use PageHeap/Application Verifier and inspect the allocation history.
+
+PageHeap is not a universal GC-buffer-overrun trap. Full PageHeap guards Windows heap allocations; it does not place guards around every object inside CLR GC segments. Its failure to catch B12 does not locate or clear the writer.
+
+If evidence identifies a particular mutable field/header, a hardware write breakpoint can catch the writing instruction:
+
+text
+
+ba w8 FIELD_ADDRESS
+g
+This requires care:
+
+The address must belong to the current run.
+A GC move invalidates a watchpoint on the old address.
+GC may legitimately update the watched location.
+The damaged address from yesterday’s dump must not be reused.
+A breakpoint on a correctly identified nonmoving native field is often more practical.
+Third priority: narrow the transition without altering product behavior
+On a bounded replay/synthetic reproduction, compare heap state around:
+
+Series creation/replacement.
+Clear.
+Append.
+Resampling.
+Retirement/finalization of the previous series.
+Separate channel-only, knob-only, and combined churn. B12b already makes “knob equals fresh swap” too coarse an assumption.
+
+Debugger stops and heap walks can stall ingestion and cause UDP loss. Therefore:
+
+These are forensic test runs, not production no-loss acceptance runs. Use replay where possible; do not add per-tick heap verification, allocations, sleeps, or freeze-for-navigation behavior to the live product.
+
+6. Can pure managed C# corrupt the GC heap?
+Memory-safe managed operations cannot ordinarily overwrite arbitrary GC memory, assuming a correct runtime and hardware.
+
+Array bounds checks, type checks, managed references and GC tracking prevent that. Ordinary races can produce wrong values, broken application invariants and exceptions without granting arbitrary-write capability.
+
+But “written in C#” and “no unsafe in our source” are insufficient whole-process guarantees:
+
+Managed code calls runtime/native implementations.
+Dependencies may contain unsafe IL, P/Invoke, pointers or native buffers.
+Pointer-capable APIs do not always require an unsafe block at the call site.
+Interop can retain an invalid pointer or callback.
+Safe application code can violate a dependency’s concurrency/lifetime contract and expose unsafe implementation behavior.
+JIT/GC/runtime bugs can break the memory-safety guarantees themselves.
+The audited stream path is unlikely to be a direct arbitrary-memory writer. It is not automatically exonerated as a trigger for a dependency contract violation.
+
+Ranked investigation priorities
+Rank	Suspect	Evidence-based reason
+1	SciChart shared data/resampling/lifetime boundary, including our usage of that boundary	Common to both renderers; one stop is inside resampling; window/series churn changes capacities, lifetimes and resampling inputs. Still no proof of an unsafe writer.
+2	CLR/JIT/GC or interop boundary failure	FEEE and repeated runtime failure location fit; actual installed CLR version and native fault must be captured. A CLR frame is often the detector, not the defect.
+3	WPF/MILCore and native components still participating in both modes	Software SciChart rendering does not mean the process has no native composition/rendering path. Annotation/automation stops alone are weak attribution.
+4	Other loaded native modules, profilers/injections and driver interactions	Require a module inventory. “Ffta absent” eliminates that DLL, not every native participant.
+5	Hardware/firmware instability	Possible, but the recipe specificity currently makes software the stronger working direction.
+The x64 memory observations defeat the proposed 32-bit 2-GiB wall explanation. They do not establish perfect GC correctness or rule out every resource failure.
+
+7. Hardware and Windows Memory Diagnostic
+How much does gaming stability count?
+It is useful negative evidence against gross platform instability, but not a RAM certificate.
+
+Games and this workload differ in:
+
+Physical pages touched and allocation patterns.
+Data patterns and access order.
+CPU/cache/memory-controller behavior.
+Timing and thermal conditions.
+A rarely exercised DRAM fault can spare games. Conversely, repeatedly reaching this failure under a specific restart/window recipe is more naturally explained by a software state, lifetime, or concurrency defect.
+
+Neither a repeated virtual instruction address nor a damaged managed object identifies a faulty physical RAM location.
+
+What a “20-minute memory test” adds
+A positive result adds substantial evidence of memory-subsystem instability. A negative result adds only limited reassurance.
+
+It cannot:
+
+Identify the corrupting software instruction.
+Exonerate unsafe/native code.
+Guarantee detection of intermittent or pattern-sensitive faults.
+Guarantee completion in 20 minutes on this machine.
+Run mdsched.exe, schedule the reboot, and inspect Event Viewer → Windows Logs → System → MemoryDiagnostics-Results afterward. The diagnostic offers different test mixes and pass counts; record what actually completed. 1
+
+If it reports errors, consider RAM, memory controller, motherboard and memory settings—not just “replace this DIMM.” Repeat under stock settings before making a component diagnosis.
+
+When it is worth the user’s time
+After preserving the first useful dump, unless there are already hardware warning signs.
+
+Promote hardware testing sooner if:
+
+Unrelated applications also fail.
+WHEA reports hardware errors.
+Memory overclocking/undervolting is enabled.
+Captures show inconsistent corruption across unrelated regions.
+The same replay repeatedly fails on this machine but survives comparable runs elsewhere.
+A clean !verifyheap alone is not a reason to abandon software forensics and send the user to RAM testing.
+
+Return package for the one-round triage
+Bring back, together:
+
+Full first-chance dump, stored outside Git.
+Complete WinDbg transcript.
+.exr -1, full registers, disassembly, module-relative fault location and native stacks.
+!verifyheap, !clrstack, !eeheap -gc, !pe, including warnings/errors.
+CLR/SOS versions and loaded-module list.
+Matching bench log, renderer mode, run identity and last knob time.
+Any bad-object/last-good-object inspection.
+Memory-test result only if performed, with test configuration.
+Bottom line: retain the receive-thread-canary hypothesis, but remove the unearned convictions. Capture the original native AV, identify the accessed memory, and then instrument that memory’s writer/lifetime. The current evidence does not yet identify an exact corrupted structure—and the B12b growth-only finding means the mitigation must not assume that every fatal knob change creates a new series.
+
+
+
+
+
+
+
+
+
+
+
+Changes
+Added SimpleLineChart.BeginFixedFifoStream(...).
+The oscilloscope now creates each live render series with the fixed 2,097,152-point FIFO ceiling.
+Removed oscilloscope calls to RetargetRenderFifo; fixed runs ignore retarget requests entirely.
+Preserved the existing adaptive behavior for other SimpleLineChart hosts.
+Added redundant IsVisible transition suppression to reduce B11 visibility churn.
+Kept mirror retention adaptive and grow-in-place; mirror growth remains immediate/coalesced at the single-writer boundary.
+Added the complete mitigation analysis and acceptance plan:
+docs/HEAP_MITIGATION_R282AT_B13.md
+Conclusions
+FIFO-ONCE: adopted. At 2,097,152 points, two double columns consume approximately 32 MiB per active line; two channels are about 64 MiB.
+SuspendUpdates: batching only; not a documented resampler synchronization primitive.
+Composition-hook swap: not sufficient to prove safety if resampling is asynchronous; eliminating the swap is safer.
+Knob debounce: not applied to mirror growth because delaying a wide-window retention request could overwrite history before it is retained.
+B11 visibility/heal: secondary churn, not the primary R104c class; repeated visibility writes are now suppressed and heal requests remain coalesced.
+Acceptance bench
+The report specifies 300 churn units × 3 fresh sessions, with GPU and software renderer coverage, requiring:
+
+zero native deaths/unhandled exceptions;
+zero drops/overflow/unexpected wire gaps;
+fixed fifo=2.10 Mpts throughout each run;
+healthy steady-state GC and bounded memory;
+no navigation freeze and immediate timebase-label response.
+Zero deaths over 900 units gives an approximate one-sided 95% upper bound of p < 0.0033 per churn unit.
+
+Validation completed:
+
+C# syntax parsing passed for both modified files.
+git diff --check passed.
+No .NET Framework/MSBuild toolchain is available in this Linux sandbox, so a Windows WPF build still needs to be run on the target environment.
+Commits pushed:
+
+2a3d703 — R282at-B13: freeze oscilloscope render FIFO
+93fa143 — R282at-B13: clarify fixed FIFO census
+
+
