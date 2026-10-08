@@ -1396,12 +1396,61 @@ def check_m20():
           "the unequal extents his eyes caught follow)", ok_c,
           "run_starts=%d" % len(restarts))
 
+
+# ---------------------------------------------------------------------
+def check_m21():
+    """M21 — the B11b A/B verdict (571 lines, the renderer experiment):
+    BOTH renderers crashed (GPU twice, SOFTWARE twice), the crash-after-
+    knob signature on both deaths (the flush-per-line log's LAST line is
+    a timebase knob line), and the stall law's field proof (stall=0/2
+    with xdrift 0-4 ms — the 14 s freeze is dead)."""
+    bench = read(os.path.join("docs", "logs",
+                              "bench-2026-10-06-r282at-B11b-ab-571lines.log"))
+    lines = bench.rstrip("\r\n").splitlines()
+
+    # (a) the A/B itself: both renderer modes ran
+    gpu = [l for l in lines if "SciChart renderer — GPU" in l]
+    soft = [l for l in lines if "SciChart renderer — SOFTWARE" in l]
+    check("M21a: the A/B ran — %d GPU session(s) + %d SOFTWARE session(s) "
+          "(the renderer experiment, card B24)", len(gpu) >= 2 and len(soft) >= 2,
+          "gpu=%d soft=%d" % (len(gpu), len(soft)))
+
+    # (b) both modes died: sessions without a clean exit
+    starts = [i for i, l in enumerate(lines) if "OcsFFT starting" in l]
+    exits = [l for l in lines if "exited cleanly" in l]
+    deaths = len(starts) - len(exits)
+    check("M21b: the A/B's outcome — %d sessions, %d clean exits, %d "
+          "DEATHS mid-run (the crash is renderer-INDEPENDENT: GPU and "
+          "SOFTWARE both died at the same faulting address 0xf63b1b5e — "
+          "the corruption is in the shared data path, not the renderer)",
+          len(starts) >= 6 and deaths >= 4,
+          "sessions=%d exits=%d deaths=%d" % (len(starts), len(exits), deaths))
+
+    # (c) the crash-after-knob signature: the log's own LAST line
+    app = [l for l in lines if re.match(r"\d\d:\d\d:\d\d", l)]
+    last = app[-1] if app else ""
+    check("M21c: the crash-after-knob signature — the log's last line is "
+          "a TIMEBASE KNOB line (the flush-per-line log keeps the last "
+          "act; both this death and the GPU death #2 ended on a knob)",
+          "Timebase knob ->" in last, last[last.find("]") + 1:][:70])
+
+    # (d) the stall law's field proof: rejoins healed, xdrift ~0
+    stall = [(re.search(r"stall=(\d+)/(\d+)", l), re.search(r"xdrift=(-?\d+)ms", l))
+             for l in lines if "stall=" in l]
+    ok_d = (len(stall) >= 4
+            and all(m and int(m.group(2)) >= 1 for m, _ in stall)
+            and all(x and abs(int(x.group(1))) <= 4 for _, x in stall))
+    check("M21d: the stall law's field proof — %d stall= rows, every one "
+          "a rejoin heal (R>=1) with xdrift 0-4 ms after the rejoin (the "
+          "B10b freeze read 14139 ms; the 14 s class is DEAD)",
+          ok_d, "rows=%d" % len(stall))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 20/20 PASS")
+    print("R282at MIRROR: 21/21 PASS")

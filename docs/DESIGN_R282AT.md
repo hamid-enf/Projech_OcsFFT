@@ -959,3 +959,53 @@ corruption is the render engine's own under the churn. THE A/B TEST
 (card B24) decides the default: the same crash recipe on the GPU
 renderer vs the software renderer — a GPU-only crash convicts
 VisualXccelerator on this iGPU class; the numbers, not taste.
+
+## PART B11b — the A/B verdict: the renderer is exonerated
+
+The user ran the crash recipe on BOTH renderers (card B24). The verdict,
+from the 571-line log's own lines:
+
+**BOTH DIED.** GPU: two deaths (sessions 1-2). SOFTWARE
+(VisualXccelerator disabled by config, the startup line names it): two
+deaths (sessions 4 and 6). The debugger caught the same
+FatalExecutionEngineError 0xc0000005 at the SAME address 0xf63b1b5e in
+both modes, on different threads, detonating at innocent allocations on
+the receive thread (`new short[count]`, `new double[raw.Length]`,
+PendingFrame construction) and once inside a UI Automation peer. The
+renderer theory is DEAD — the corruption is in the path both renderers
+share.
+
+**The stable address across restarts and renderer modes** (0xf63b1b5e)
+is the signature of a CORRUPTED GC HEAP, not a random overrun: the
+fault lands inside the CLR's own allocator/GC code (NGEN'd, fixed
+base) when it walks a poisoned structure — any thread's next
+allocation can be the detonator, which is why the receive thread (the
+highest allocation rate in the process) is the usual victim while the
+crime happened elsewhere.
+
+**The audit that cleared us (static, this round):** our entire path is
+managed and bounds-checked (no unsafe anywhere in App/Transport/Core
+on the stream path); the mirror ring is lock-guarded managed code
+written by the drain worker while SciChart series writes are
+UI-thread-only (the chart's own law, verified at the source); the only
+native-capable assemblies on the path are SciChart's own
+(Charting/Data/Drawing — their data series internals), plus the CLR
+itself. Enf.Ffta.dll is ABSENT (the user's check). The process is x64
+at stable memory (mem= 822-1513 MB through the whole churn).
+
+**The crash-after-knob signature, twice more:** both final deaths have
+a TIMEBASE KNOB line as the literal last log line (flush-per-line) —
+the corruption window rides the knob's retarget churn (the mirror
+grow, the render FIFO's R104c series swap at 2M pts, the span gate
+refresh) at the big windows.
+
+**The field proof of B11 (the rejoin law):** six stall=0/2 rows across
+the session — every channel toggle healed in one census with xdrift
+0-4 ms after the rejoin (the B10b freeze read 14139 ms; the 14-second
+class is dead in the field).
+
+**The next instrument (card B25, the industry standard):** PageHeap
+via gflags — the process traps AT THE CORRUPTING WRITE with the guilty
+stack, turning "detonation site ≠ crime site" into a name. Fallback:
+!verifyheap at the FEEE moment documents the first corrupted GC
+object. The numbers, not taste.
