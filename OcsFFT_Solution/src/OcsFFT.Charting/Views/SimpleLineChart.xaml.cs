@@ -12,6 +12,7 @@
 // =====================================================================
 
 using System;
+using System.Globalization;
 using System.Threading;   // R282at A2: Interlocked/Volatile (the counters law)
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -1151,6 +1152,31 @@ namespace Enf.OcsFFT.Charting.Views
         /// against the shipped SciChart build: IsVisible lives on
         /// BaseRenderableSeries (get/set in the DLL's metadata), inherited
         /// by every FastLineRenderableSeries here.</summary>
+        /// <summary>R282at-B14 (the B30-a dump verdict): the chart's
+        /// automation peer is SUPPRESSED — return null and the UIA tree
+        /// prunes the ENTIRE chart subtree. The dump put the corruption
+        /// boundary inside the automation neighborhood (a dead
+        /// AutomationPeer[64], then 24 zeroed bytes where an object head
+        /// should be, then a live MARKED AutomationPeer[128] carrying the
+        /// SAME children — a UIA walk rebuilding children lists 64->128
+        /// DURING the run, in gen0, while the bench churned). WPF builds
+        /// peers ONLY when an automation client asks — so every ask this
+        /// counter logs is a live UIA walk of our tree: the detector and
+        /// the mitigation in one. Returning null is WPF's own documented
+        /// shape (FrameworkElement's default IS null — only Control
+        /// subclasses fabricate peers); an instrument chart's plot area
+        /// has no accessibility semantics worth a crashing process.</summary>
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer()
+        {
+            long ask = Interlocked.Increment(ref _automationPeerAsks);
+            if (ask == 1 || ask == 10 || ask == 100 || ask % 1000 == 0)
+            {
+                Core.Log.Info("automation peer ask #" + ask.ToString(CultureInfo.InvariantCulture)
+                    + " for the chart — suppressed (R282at-B14: the UIA walk detector)");
+            }
+            return null;   // R282at-B14: no peer, no subtree walk, no children arrays
+        }
+
         public void SetLineVisible(int line, bool visible)
         {
             CheckLine(line);
@@ -2884,6 +2910,7 @@ namespace Enf.OcsFFT.Charting.Views
         // an off/on toggle (which forces RedrawOverview) showed the new
         // frame. Every data mutation bumps this; the signature folds it in.
         private long _dataSerial;   // R282at A2: Interlocked — the overview's repaint signature reads it cross-thread
+        private static long _automationPeerAsks;   // R282at-B14: every UIA peer ask for a chart, counted process-wide (the walk detector)
         private readonly int[] _gridFifoCap = new int[LineCount];        // stream: visible = newest min(total, cap)
         private int _renderFifoSeed = 100000;   // R251f: the render series' capacity seed (the law cap after BeginStream)
         private readonly int[] _mirrorCapTarget = new int[LineCount];   // R282aj: the ring's own capacity ask (0 = the MirrorCapacity default; R282at A4: the ASK's carrier — Volatile)   // R282at-B13: _renderFifoFixed/_renderFifoRetarget died with the retarget class (the census's law: no dead machinery)
