@@ -1290,3 +1290,63 @@ the same bench (x86 native DLLs ship alongside; if x86 survives
 where x64 died, a 64-bit-native overrun is convicted); (d) next
 product round: agent 1's ladder step 2, SetEnableExtremeResamplers
 (false) — kills the native kernels outright (~15 lines).
+
+
+## PART B14 — the B30-a followup: the crime scene is inside the automation neighborhood
+
+The dump followup (preserved as docs/logs/bench-2026-10-09-r282at-B30a-
+dump-followup-65lines.log) answers with bytes, and two of addendum 2's
+readings must be CORRECTED — the numbers changed them.
+
+**The memory at the boundary, decoded:**
+
+```
+a9df0: AutomationPeer[64]   MT 00007ffa`ad47d6f0 (CLEAN, unmarked = dead)
+       64 peer pointers, all healthy heap refs          -> ends at aa008
+aa008: 24 bytes: 00 00 00 00 | 00 00 00 00 | 00 00 00 00
+       (an object head whose METHOD TABLE SLOT IS ZERO — verifyheap's
+        "invalid method table"; nothing here parses)
+aa020: AutomationPeer[128]  MT 00007ffa`ad47d6f1 = ad47d6f0|1 (MARKED
+       = live, mid-planning) — and its first elements are THE SAME peer
+       pointers as the dead [64]: the children list, GROWN 64->128
+```
+
+**Correction 1:** the poison payload (0x4064EAAF1CB89D6A = 167.334 s /
+3.577 V) is NOT planted at aa008 — that slot is ZERO. The payload lived
+in rdx, a register, at the fault — 3.8 MB past this boundary, deep
+inside the receive thread's allocation context (0x2cc1890a7e0..
+0x2cc18eb8018; rdi = 0x2cc18c5fae8). The tight story: the GC's
+plan_phase walk desynced at the unparseable 24 bytes, then marched
+misaligned through the ephemeral segment until it swallowed one of our
+sample doubles as a "method table pointer" and dereferenced it.
+
+**Correction 2:** a resampler overrun writes FLOAT VALUES past an
+array's end — it does not write ZEROS. The 24 zeroed bytes at the
+desync site weaken suspicion 3 AT THIS SITE. What they fit: a
+memset-style zeroing writer, or the GC's own plan-phase plug/gap
+bookkeeping (!verifyheap itself warns it "may incorrectly complain of
+heap consistency errors" mid-plan — and plan_phase is stop-the-world,
+so every managed writer was frozen; the bytes were written before the
+suspension, or by the collector itself).
+
+**The UIA triple signal.** (1) The B12-era UI-thread detonation ran
+inside an Automation peer. (2) UIAutomationCore.dll + UIAutomation
+Provider + TSF/MSCTF/tiptsf/textinputframework all loaded in the death
+session. (3) The corruption boundary now sits BETWEEN two automation
+children arrays — one dead, one live-marked, the same children,
+capacity doubled mid-run: a UI Automation client was actively walking
+and re-enumerating our UI's children DURING the churn bench. WPF
+builds peers only when a client asks; nobody in this repo ever
+overrides OnCreateAutomationPeer — the walk found us unguarded.
+
+**The product round (B14):** SimpleLineChart now overrides
+OnCreateAutomationPeer — an Interlocked counter logs ask #1/#10/#100/
+every 1000th ("the UIA walk detector") and returns null (Framework
+Element's own default shape — only Control subclasses fabricate
+peers): no peer, no subtree walk, no children arrays. The detector and
+the mitigation in one ~15-line override. If the next bench logs ZERO
+asks, the walk never reached the chart; if asks > 0 and the deaths
+stop, the walk is convicted; if asks > 0 and it still dies, the walk
+was present but innocent — and the CU/x86 arms (B30-b/c, the pre-state
+recorded: CLR 4.8.9310.0 built by NET481REL1LAST_C, unserviced since
+Aug 2022) carry the verdict.

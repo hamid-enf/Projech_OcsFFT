@@ -313,9 +313,12 @@ def check_m6():
     if "def check_r282at_b13_fifo_once" not in sc or \
             "check_r282at_b13_fifo_once)," not in sc:
         return check("M6", False, "missing: the B13 FIFO-ONCE check (#211)")
-    if n != 211:
-        return check("M6", False, "the registry must carry 211 checks (B13's #211 landed), got %d" % n)
-    check("M6", True, "the registry carries 211 checks (B13's FIFO-ONCE #211 landed)")
+    if "def check_r282at_b14_peer_suppression" not in sc or \
+            "check_r282at_b14_peer_suppression)," not in sc:
+        return check("M6", False, "missing: the B14 peer-suppression check (#212)")
+    if n != 212:
+        return check("M6", False, "the registry must carry 212 checks (B14's #212 landed), got %d" % n)
+    check("M6", True, "the registry carries 212 checks (B14's peer suppression #212 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1491,12 +1494,28 @@ def check_m22():
           "(found %d) — the bench's readout of the fixed ceiling" % n_print,
           ok_e, "both prints must name the fixed ceiling")
 
+def check_m23():
+    """M23 — the B14 UIA walk detector + the chart's peer suppression
+    (the B30-a dump verdict: the corruption boundary sits inside the
+    automation neighborhood)."""
+    chart = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    ok = all(tok in chart for tok in (
+        "private static long _automationPeerAsks;",
+        "protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer()",
+        "Interlocked.Increment(ref _automationPeerAsks)",
+        "automation peer ask #",
+        "return null;   // R282at-B14: no peer, no subtree walk, no children arrays"))
+    ok = ok and "ask % 1000 == 0" in chart   # the throttled log
+    check("M23: the chart's peer is suppressed and every UIA ask is "
+          "counted+logged (the walk detector)", ok,
+          "a B14 pin is missing in SimpleLineChart")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 22/22 PASS")
+    print("R282at MIRROR: 23/23 PASS")

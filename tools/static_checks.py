@@ -10398,6 +10398,37 @@ def check_r282at_b13_fifo_once():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# R282at-B14: the UIA walk detector + the chart's peer suppression — the
+# B30-a dump put the corruption boundary INSIDE the automation neighborhood
+# (a dead AutomationPeer[64], 24 zeroed bytes where an object head should
+# be, then a live MARKED AutomationPeer[128] carrying the SAME children —
+# a UIA walk rebuilding children lists 64->128 DURING the run). WPF builds
+# peers only when an automation client asks: every logged ask is a live
+# walk. Returning null is WPF's own shape (FrameworkElement's default IS
+# null) — the detector and the mitigation in one.
+# ---------------------------------------------------------------------------
+def check_r282at_b14_peer_suppression():
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                   "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    for tok in ("private static long _automationPeerAsks;",
+                "protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer()",
+                "Interlocked.Increment(ref _automationPeerAsks)",
+                "automation peer ask #",
+                "suppressed (R282at-B14: the UIA walk detector)",
+                "return null;   // R282at-B14: no peer, no subtree walk, no children arrays"):
+        if tok not in chart:
+            problems.append("SimpleLineChart lost a B14 pin (missing %r)" % tok)
+    # the ask log must be THROTTLED (bounded noise) and culture-stable
+    if "ask % 1000 == 0" not in chart:
+        problems.append("the peer-ask log must stay throttled (1/10/100/1000s)")
+    if "ToString(CultureInfo.InvariantCulture)" not in chart.split("OnCreateAutomationPeer")[1].split("public void SetLineVisible")[0]:
+        problems.append("the peer-ask counter must print culture-stable")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -16897,6 +16928,7 @@ CHECKS.extend([
 
     ("R282n the editor's board output (the \u2192 DAC buttons on the scope's live board, EncodeCodes scaling, the background law) + the ghost loop (the true N-sample trace with a dimmed dashed continuation) + the honest header (authoring fs labeled, the PIN's own numbers)", check_r282n_editor_board_output),
     ("R282at-B13 the FIFO-ONCE product (agent 3's acceptance plan: both run-starts at the fixed 2.10 Mpts ceiling, the retarget class dead, the lying ContainsNaN declaration fixed per agent 1's F-12, the redundant IsVisible write guarded) + the dead-method purge (RollingRenderFifoTarget/RenderFifoCapacity) + the honest pts-fixed prints", check_r282at_b13_fifo_once),
+    ("R282at-B14 the UIA walk detector + the chart's peer suppression (the B30-a dump verdict: the corruption boundary sits inside the automation neighborhood — a dead AutomationPeer[64], 24 zeroed bytes, a live marked AutomationPeer[128] with the same children; every logged peer ask = a live UIA walk, and the null peer prunes the whole chart subtree)", check_r282at_b14_peer_suppression),
 ])
 
 
