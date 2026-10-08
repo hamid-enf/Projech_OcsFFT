@@ -33,6 +33,13 @@ namespace Enf.OcsFFT.Charting
         private long _pointsInWindow;
         private long _lastFrameTicks;
         private double _maxGapMs;
+        // R282at-B9 (the swallow fix): the run's worst gap EVER, latched.
+        // The B8 bench's t=34 freeze (2052 ms, real) never showed in any
+        // census fmax= — the stalled window publishes only on the next
+        // Frame(), and no census sampled it (rows read 60/52 ms). The
+        // biggest event must never be invisible again: fgap= carries it
+        // for the whole run.
+        private double _maxGapEverMs;
 
         // R253-c (the frame-gap distribution — the FPS forensics round):
         // the per-second AVERAGE and even fmax describe a second with two
@@ -71,6 +78,12 @@ namespace Enf.OcsFFT.Charting
         /// healthy; fmax in the hundreds = the dip's depth, per second,
         /// in the census log.</summary>
         public double MaxGapMs { get { lock (_gate) { return _maxGapMsPub; } } }
+
+        /// <summary>R282at-B9: the run's worst inter-frame gap EVER, ms —
+        /// latched across windows (see _maxGapEverMs). The census prints
+        /// it as fgap=; a real freeze can no longer land in a window no
+        /// census samples.</summary>
+        public double MaxGapEverMs { get { lock (_gate) { return _maxGapEverMs; } } }
 
         /// <summary>R253-c: the median inter-frame gap in the last
         /// completed window, ms — the distribution's center of mass.</summary>
@@ -112,6 +125,7 @@ namespace Enf.OcsFFT.Charting
                 _pointsInWindow = 0;
                 _lastFrameTicks = 0;
                 _maxGapMs = 0;
+                _maxGapEverMs = 0;   // R282at-B9: the latch re-arms with the run
                 _gapCount = 0;
                 _fps = 0;
                 _maxGapMsPub = 0;
@@ -134,6 +148,7 @@ namespace Enf.OcsFFT.Charting
             {
                 double gapMs = 1000.0 * (now - _lastFrameTicks) / Stopwatch.Frequency;
                 if (gapMs > _maxGapMs) _maxGapMs = gapMs;
+                if (gapMs > _maxGapEverMs) _maxGapEverMs = gapMs;   // R282at-B9: the latch
                 _gapRing[_gapCount < GapRingSize ? _gapCount : GapRingSize - 1] = gapMs;
                 if (_gapCount < GapRingSize) _gapCount++;
             }

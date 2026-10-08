@@ -739,6 +739,7 @@ namespace Enf.OcsFFT.App.Views
                 + " block=" + EffectiveLiveBlock().ToString(CultureInfo.InvariantCulture)
                 + " intervalMs=" + LiveIntervalMs(EffectiveLiveBlock()).ToString(CultureInfo.InvariantCulture)
                 + " src=" + (header.Mode ?? "?") + "@" + FormatRate(header.SampleRateHz) + "S/s");
+            ScopeTapHub.ResetLiveTickMax();   // R282at-B9: the cost meter arms with the session
             HintText.Text = "Live · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(header.SampleRateHz)
                 + "S/s — analyzing the newest block as it arrives"
@@ -785,6 +786,7 @@ namespace Enf.OcsFFT.App.Views
         /// backlog can never exceed one analysis).</summary>
         private void OnLiveTick(object sender, EventArgs e)
         {
+            Enf.OcsFFT.Core.UiStallTrail.Mark("fft");   // R282at-B9: the FFT tick's street, on the trail
             if (!_liveRunning) return;
             if (_analyzing)
             {
@@ -861,8 +863,14 @@ namespace Enf.OcsFFT.App.Views
                         _liveTimer.Interval = TimeSpan.FromMilliseconds(interval);
                     }
                 }
+                // R282at-B9: the tick's own cost, numbered — the B8 tax
+                // (fps 44->32 with fft=1) gets its owner or its alibi
+                long ra0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 RunAnalysis();
+                ScopeTapHub.RecordLiveTickMs(1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - ra0)
+                    / System.Diagnostics.Stopwatch.Frequency);
             }
+            Enf.OcsFFT.Core.UiStallTrail.Mark("fft-end");   // R282at-B9
         }
 
         private string _liveStateKey = "";   // R269: the last announced live state (a state changes once)
@@ -981,7 +989,8 @@ namespace Enf.OcsFFT.App.Views
                 // R282ak: the session's own close-out (the frames that
                 // actually ran vs the ticks the busy worker coalesced)
                 Log.Info("FFT live stop frames=" + _liveFrameCount.ToString(CultureInfo.InvariantCulture)
-                    + " skipped=" + _liveSkippedTicks.ToString(CultureInfo.InvariantCulture));
+                    + " skipped=" + _liveSkippedTicks.ToString(CultureInfo.InvariantCulture)
+                    + " tickmax=" + ScopeTapHub.LiveTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms");   // R282at-B9: the session's own worst tick
             }
             if (_liveTap != null)
             {

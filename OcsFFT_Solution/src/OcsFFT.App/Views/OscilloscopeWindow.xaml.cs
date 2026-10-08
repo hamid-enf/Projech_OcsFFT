@@ -883,6 +883,7 @@ namespace Enf.OcsFFT.App.Views
             // the captured buffer can be inspected; fit / LIVE resumes it.
             ScopeChart.UserViewChanged += delegate
             {
+                Enf.OcsFFT.Core.UiStallTrail.Mark("view");   // R282at-B9: the zoom/pan street (the B8 pre-run freeze's 2.17 s sat here — the log line landed mid-gap, the handler's tail ran on)
                 if (_running && !_triggerMode && DisplayMode == 0)
                 {
                     // R282f (his verdict — freeze-on-nav «دیتا رو کاملا
@@ -1560,6 +1561,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnTimebaseKnobChanged()
         {
             if (SdivSlider == null) return;   // during InitializeComponent
+            Enf.OcsFFT.Core.UiStallTrail.Mark("knob");   // R282at-B9: the knob's own street — the next mark names its completion
             UpdateTimebaseReadout();
             _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy (the slider is UI-thread-only; the INDEX is the thread-safe shape)
             _rollingWindowSeconds = 10.0 * TimebaseSeconds;
@@ -7866,6 +7868,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCompositionFrame(object sender, EventArgs e)
         {
+            Enf.OcsFFT.Core.UiStallTrail.Mark("frame");   // R282at-B9: the frame's street, on the trail (before the dam — the coalesced skip leaves its own shape)
             if (_inCompositionPass) return;   // R282at-B8 (agent 1's dam): single-flight — a re-entrant Rendering callback coalesces into the pass already running
             _inCompositionPass = true;
             try
@@ -7890,6 +7893,7 @@ namespace Enf.OcsFFT.App.Views
             finally
             {
                 _inCompositionPass = false;   // R282at-B8: the dam clears only on the way out
+                Enf.OcsFFT.Core.UiStallTrail.Mark("frame-end");   // R282at-B9
             }
         }
 
@@ -8062,7 +8066,9 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnStatusTick(object sender, EventArgs e)
         {
+            Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick");   // R282at-B9: the census/status timer's own beat (the t=33 skip class — the timer starves inside a long handler)
             UpdateStatus();
+            Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick-end");
         }
 
         /// <summary>R180/R256: the file path honours the coupling — and
@@ -9136,6 +9142,7 @@ namespace Enf.OcsFFT.App.Views
                         + "/g95=" + _fps.GapP95Ms.ToString("F0", CultureInfo.InvariantCulture)
                         + "/g99=" + _fps.GapP99Ms.ToString("F0", CultureInfo.InvariantCulture)
                         + "ms gN=" + _fps.BigGapCount.ToString(CultureInfo.InvariantCulture)
+                        + " fgap=" + _fps.MaxGapEverMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at-B9: the run's worst gap EVER, latched — the B8 t=34 freeze (2052 ms) never showed in fmax= (the stalled window published between censuses); the biggest event can never be swallowed again
                         + " upd=" + ScopeChart.TakeAppendCount().ToString(CultureInfo.InvariantCulture)
                         + " rnd=" + ScopeChart.TakeRenderCount().ToString(CultureInfo.InvariantCulture)
                         // R282ai (the render-budget split — the R282ah
@@ -9265,6 +9272,9 @@ namespace Enf.OcsFFT.App.Views
                         + " sinc=" + _sincFactor.ToString(CultureInfo.InvariantCulture)
                         + " fft=" + (ScopeTapHub.HasSubscribers
                             ? "1" : "0")
+                        + (ScopeTapHub.HasSubscribers
+                            ? " fftms=" + ScopeTapHub.LiveTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at-B9: the FFT live tick's own worst cost (the B8 tax: fps 44->32 with fft=1) — owned or alibied
+                            : "")
                         + " drop=" + FormatRate(dropRate) + "S/s"
                         + " wire=" + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
                         + (censusBoard != null

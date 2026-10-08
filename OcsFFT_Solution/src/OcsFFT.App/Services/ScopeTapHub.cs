@@ -183,6 +183,38 @@ namespace Enf.OcsFFT.App.Services
             get { return Volatile.Read(ref _subscribers) > 0; }
         }
 
+        private static long _liveTickMaxMs;
+
+        /// <summary>R282at-B9: the FFT live tick's own cost ceiling — the
+        /// B8 bench's tax was NUMBERED, not owned: fft=1 read fps median
+        /// 32 / gN median 5 against 44 / 0 with it off (119 rows, both
+        /// ladders), for a 4096-point block at 250 ms. RecordLiveTickMs
+        /// carries the tick's RunAnalysis cost; the scope's census prints
+        /// it as fftms=. Arms at a live session start.</summary>
+        public static void RecordLiveTickMs(double ms)
+        {
+            long val = (long)ms;
+            long cur;
+            do
+            {
+                cur = _liveTickMaxMs;
+                if (val <= cur) return;
+            }
+            while (System.Threading.Interlocked.CompareExchange(ref _liveTickMaxMs, val, cur) != cur);
+        }
+
+        /// <summary>The live tick's worst cost, ms, since the live start.</summary>
+        public static double LiveTickMaxMs
+        {
+            get { return Volatile.Read(ref _liveTickMaxMs); }
+        }
+
+        /// <summary>Arms the meter at a live session start.</summary>
+        public static void ResetLiveTickMax()
+        {
+            Volatile.Write(ref _liveTickMaxMs, 0);
+        }
+
         /// <summary>A subscription handle. Dispose releases it — the scope
         /// stops copying the moment the last handle dies.</summary>
         public sealed class Tap : IDisposable

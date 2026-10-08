@@ -322,12 +322,17 @@ namespace Enf.OcsFFT.App
         private void OnUiHeartbeatTick(object sender, EventArgs e)
         {
             _freezeWatchdog.Heartbeat();
+            // R282at-B9: the dispatcher's own liveness rides the trail —
+            // a "freeze" with beats missing but frames flowing names the
+            // dispatcher-priority class, not a block.
+            Enf.OcsFFT.Core.UiStallTrail.Mark("beat");
         }
 
         private void OnUiFreezeStarted(object sender, UiFreezeEventArgs e)
         {
             Log.Warn("UI freeze detected — no UI heartbeat for "
-                + e.DurationMs.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " ms.");
+                + e.DurationMs.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)
+                + " ms. trail: " + Enf.OcsFFT.Core.UiStallTrail.LastMarks());   // R282at-B9: the stall names its street
         }
 
         private void OnUiFreezeEnded(object sender, UiFreezeEventArgs e)
