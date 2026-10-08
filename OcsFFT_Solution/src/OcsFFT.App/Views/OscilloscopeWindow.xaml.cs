@@ -336,6 +336,12 @@ namespace Enf.OcsFFT.App.Views
         // cost meter can never say that).
         private long _uiTickFires;
         private long _secDoneUiTickFires;
+        // R282at-B8 (agent 1's dam): the composition hook's single-flight
+        // flag — a re-entrant Rendering callback returns instead of
+        // stacking a second pass inside the first.
+        private bool _inCompositionPass;
+        // R282at-B8: the wire burst WARN's own base (the second's gap delta)
+        private int _censusWireGapBase;
         private long _secDoneCapSum;
         private long _drainSecAnchor;
         private bool _drainSecOpen;
@@ -2975,6 +2981,7 @@ namespace Enf.OcsFFT.App.Views
             _pullSpanRate = double.NaN;
             _pullSpanSlideSeconds = double.NaN;   // R282at-B7: no span yet
             _lastSpanRewriteTimestamp = 0;   // R282at-B7: the first pull of the run rewrites immediately
+            _censusWireGapBase = 0;   // R282at-B8: the wire burst WARN's base re-arms with the run
             _lastPinnedRight = double.NaN;   // R282ai: the pin guard starts honest — the first pin always lands
             _lastPinnedWidth = double.NaN;
             _lastFrameRight = double.NaN;
@@ -7493,6 +7500,25 @@ namespace Enf.OcsFFT.App.Views
             if (subTickAdvance > advCap) subTickAdvance = advCap;
             if (subTickAdvance < 0) subTickAdvance = 0;
             if (1000.0 * subTickAdvance > _viewAdvMaxMs) _viewAdvMaxMs = 1000.0 * subTickAdvance;   // B4 census: adv=
+            // R282at-B8 (agent 1's canonicalization): the offset is
+            // normalized and capped BEFORE the span law reads it — the
+            // old order wrote the span identity FIRST and mutated the
+            // offset AFTER it (the sub-sample snap + the history cap), so
+            // the next pass compared against a stale identity and rewrote
+            // for nothing. One canonical form, one identity.
+            if (_liveViewOffsetSeconds > 0 && _activeSampleRate > 0
+                && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
+            {
+                _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
+            }
+            // R282ae (the offset cap, self-healing): the retained span
+            // moves with the rate — the cap rides every frame, so the
+            // window always intersects what the mirror still holds
+            double historyCap = LiveHistorySpanSeconds();
+            if (_liveViewOffsetSeconds > historyCap)
+            {
+                _liveViewOffsetSeconds = historyCap;
+            }
             double liveOffset = _liveViewOffsetSeconds - subTickAdvance;
             // R282y/R282ab/R282ac/R282ai: every visible channel's series
             // rewritten STRAIGHT OUT OF THE MIRROR RING (the truth ring —
@@ -7544,7 +7570,16 @@ namespace Enf.OcsFFT.App.Views
                 && redrawWidth == _pullSpanWidthSeconds
                 && _sincFactor == _pullSpanSincFactor
                 && _activeSampleRate == _pullSpanRate
-                && slideMax == _pullSpanSlideSeconds);   // R282at-B7: the measured interval rides the identity
+                // R282at-B8 (agents 1+2): the slide rides an EPSILON — the
+                // measured pull interval flutters 17..31 ms and a stalled
+                // drain swings it past the clamp at the big rungs; the
+                // exact == broke spanFresh for nothing and every pass
+                // walked the whole span (the 1 s rung's second owner:
+                // pmax 86-106 ms x rwr). The 12.5% tolerance is the span's
+                // own coverage margin; a genuine law change (width, rate,
+                // sinc, offset) still rebuilds.
+                && (double.IsNaN(_pullSpanSlideSeconds)
+                    || Math.Abs(slideMax - _pullSpanSlideSeconds) <= 0.125 * _pullSpanSlideSeconds));
             // R282at-B5 (the pull-owned rewrite): this pass consumes the
             // newest UNSEEN pull generation ONCE — coalesced (a stalled
             // frame absorbs every missed generation into ONE rewrite; at
@@ -7621,21 +7656,11 @@ namespace Enf.OcsFFT.App.Views
             if (TryGetLiveEdgeX(out latestX))
             {
                 double followWidth = redrawWidth;
-                if (_liveViewOffsetSeconds > 0
-                    && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
-                {
-                    _liveViewOffsetSeconds = 0;   // a sub-sample lag is noise, not history
-                    liveOffset = -subTickAdvance;
-                }
-                // R282ae (the offset cap, self-healing): the retained span
-                // moves with the rate — the cap rides every frame now, so
-                // the window always intersects what the mirror still holds
-                double historyCap = LiveHistorySpanSeconds();
-                if (_liveViewOffsetSeconds > historyCap)
-                {
-                    _liveViewOffsetSeconds = historyCap;
-                    liveOffset = _liveViewOffsetSeconds - subTickAdvance;
-                }
+                // R282at-B8: the offset's canonicalization (the sub-sample
+                // snap + the history cap) moved ABOVE the span law — the
+                // span identity and the axis now read the same canonical
+                // form (the old post-identity mutations broke spanFresh
+                // for nothing, agent 1).
                 UpdateViewBadge();
                 // R282ae: right is computed AFTER the cleanup and the cap —
                 // the axis never pins on a pre-cleanup offset
@@ -7841,6 +7866,10 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCompositionFrame(object sender, EventArgs e)
         {
+            if (_inCompositionPass) return;   // R282at-B8 (agent 1's dam): single-flight — a re-entrant Rendering callback coalesces into the pass already running
+            _inCompositionPass = true;
+            try
+            {
             _fps.Frame();
             // R282ah (the time-driven window): every render frame, the
             // rolling live view repositions — the sub-tick lag advances
@@ -7857,6 +7886,11 @@ namespace Enf.OcsFFT.App.Views
             double pinMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - pin0)
                 / System.Diagnostics.Stopwatch.Frequency;
             if (pinMs > _pinPathMaxMs) _pinPathMaxMs = pinMs;
+            }
+            finally
+            {
+                _inCompositionPass = false;   // R282at-B8: the dam clears only on the way out
+            }
         }
 
         // ==================================================================
@@ -9072,6 +9106,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.Id
                         + " t=" + ((now - _runStartTickMs) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
+                        + "s cint=" + seconds.ToString("0.00", CultureInfo.InvariantCulture)   // R282at-B8 (agent 1): the census's own TRUE interval — upd/rnd/pin/rwr are read-and-reset totals; a stretched second must never read as a burst (his B7 log: upd=544 over cint=5.75 = 47.3/s, not a storm)
                         + "s cfg=" + _enabledCount.ToString(CultureInfo.InvariantCulture) + "ch/"
                         + (_activeSampleRate / 1000.0).ToString("0", CultureInfo.InvariantCulture) + "k/"
                         + (_rollingWindowSeconds * 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + "ms"
@@ -9158,7 +9193,7 @@ namespace Enf.OcsFFT.App.Views
                         // exonerated by lock/drop/wire/pull; this is the
                         // trace-placement spread, the shift's own number.
                         + (drawnWindows >= 2
-                            ? " adv=" + _secDoneAdvMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at-B4: the blank's honest measure (<= W/8 by the cap)
+                            ? " adv=" + _secDoneAdvMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at-B4: the blank's honest measure (<= W/8 by the cap; B8: F1 — agent 3's 0.75 ms question needs the decimal)
                             + " xdrift=" + drawnSpreadMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                             : "")
                         // R282at-B5: the round's own instruments — the UI
@@ -9257,6 +9292,16 @@ namespace Enf.OcsFFT.App.Views
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen1=" + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s";
+                    // R282at-B8 (agent 3's wire): a second that GAINED dseq
+                    // gaps says so at WARN — the census row counts, the WARN
+                    // is the prominence (his B7 run: 28 gaps clustered in
+                    // two stalled seconds, ~12,045 samples/ch each)
+                    if (wireGaps > _censusWireGapBase)
+                    {
+                        Log.Warn("wire gap burst — " + (wireGaps - _censusWireGapBase).ToString(CultureInfo.InvariantCulture)
+                            + " new dseq gap(s) this second (the host receive path under a stall, or the link; the census row carries the second's own fmax)");
+                    }
+                    _censusWireGapBase = wireGaps;
                     // R282: the rx= bases advance with the second (the
                     // drop-base law — the next line's delta is this second's)
                     if (censusBoard != null)
@@ -10572,7 +10617,7 @@ namespace Enf.OcsFFT.App.Views
             // there is one, else the rolling ring's newest visible window
             // (a live rolling run left the meter at "—" before).
             double winT0, winSpan;
-            double[] window = MeterWindow(ch, out winT0, out winSpan);
+            double[] window = MeterWindowCached(ch, out winT0, out winSpan);   // R282at-B8 (agent 2): the B3 memo's own law — this call was the third 8 MB ring copy per refresh
             if (window == null || window.Length == 0) return null;
             double a, b;
             TryGetGateSeconds(winT0, winSpan, out a, out b);

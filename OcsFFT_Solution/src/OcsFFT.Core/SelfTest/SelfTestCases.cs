@@ -11827,7 +11827,7 @@ namespace Enf.OcsFFT.Core
                 new double[] { 3, 1, 4, 1, 5, 9, 2, 6 }, 0, 7);
             SelfTest.Check(s.Count == 8 && s.Min == 1 && s.Max == 9
                 && Near(s.Mean, 3.875) && s.Mean == 3.875
-                && s.Median == 3.5
+                && MeasurementMath.Median(new double[] { 3, 1, 4, 1, 5, 9, 2, 6 }, 0, 7) == 3.5   // R282at-B8: the median's own method (the sort left the live path)
                 && Near(s.Rms, 4.650268809434569)
                 && Near(s.StdDev, 2.5708704751503917)
                 && Near(s.AcRms, 2.5708704751503917),
@@ -11842,7 +11842,7 @@ namespace Enf.OcsFFT.Core
             MeasurementStats ss = MeasurementMath.Statistics(sine, 0, 999);
             SelfTest.Check(Near(ss.Rms, 1.0606601717798212) && Near(ss.StdDev, 1.0606601717798212)
                 && Near(ss.AcRms, 1.0606601717798212)
-                && Math.Abs(ss.Mean) < 1e-12 && Math.Abs(ss.Median) < 1e-12,
+                && Math.Abs(ss.Mean) < 1e-12 && Math.Abs(MeasurementMath.Median(sine, 0, 999)) < 1e-12,
                 "statistics: 10 exact cycles of a 1.5 V sine -> RMS = StdDev = AC-RMS = 1.5/sqrt(2) = 1.0606601717…, mean = median = 0",
                 "rms " + ss.Rms.ToString("R", CultureInfo.InvariantCulture));
 

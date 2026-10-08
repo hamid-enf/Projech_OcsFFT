@@ -56,7 +56,6 @@ namespace Enf.OcsFFT.Core.Signals
         public double Min;
         public double Max;
         public double StdDev;
-        public double Median;
         public double Rms;
         public double AcRms;
     }
@@ -136,14 +135,30 @@ namespace Enf.OcsFFT.Core.Signals
             result.StdDev = Math.Sqrt(variance);
             result.Rms = Math.Sqrt(sumSquares / result.Count);
             result.AcRms = Math.Sqrt(Math.Max(0.0, result.Rms * result.Rms - result.Mean * result.Mean));
-
-            var segment = new double[result.Count];
-            Array.Copy(x, i0, segment, 0, result.Count);
-            Array.Sort(segment);
-            result.Median = (result.Count % 2 == 1)
-                ? segment[result.Count / 2]
-                : (segment[result.Count / 2 - 1] + segment[result.Count / 2]) / 2.0;
+            // R282at-B8 (agent 2's 270 ms): the median's sort is GONE from
+            // the live path — the stats panel never displayed it (the cells
+            // are n/mean/min/max/sigma/RMS) and the sort was ~90% of the
+            // big-rung read: a fresh n-double copy + Array.Sort, 110-140 ms
+            // per channel at n=1M, twice per refresh (the n·log n model
+            // reproduces both independent benches). The median moved to its
+            // own on-demand method; the field retired with it.
             return result;
+        }
+
+        /// <summary>R282at-B8: the median on demand — a fresh copy plus a
+        /// sort is O(n log n), so it never rides the live read path again
+        /// (the panel never showed it; SelfTest keeps the arithmetic
+        /// honest here).</summary>
+        public static double Median(double[] x, int i0, int i1)
+        {
+            if (x == null) throw new ArgumentNullException("x");
+            CheckGate(i0, i1, x.Length);
+            var segment = new double[i1 - i0 + 1];
+            Array.Copy(x, i0, segment, 0, segment.Length);
+            Array.Sort(segment);
+            return (segment.Length % 2 == 1)
+                ? segment[segment.Length / 2]
+                : (segment[segment.Length / 2 - 1] + segment[segment.Length / 2]) / 2.0;
         }
 
         /// <summary>Trapezoidal integral of x over the gate, in V*s. A single-sample gate integrates to 0.</summary>
