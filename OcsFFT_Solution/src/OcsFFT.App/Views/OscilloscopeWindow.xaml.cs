@@ -612,6 +612,15 @@ namespace Enf.OcsFFT.App.Views
         private bool[] _chanVisible;
         private double[] _statsTail = new double[4096];
         private int _readoutTickMs;   // the live readout throttle (66 ms = ~15 Hz)
+        private int _readoutDueMs = 66;   // R282at-B3: the ADAPTIVE due interval (max(66, 3x the last measured read) — a heavy readout backs off instead of starving the render)
+        // R282at-B3 (the meter-window memo): ONE ring-tail copy per channel
+        // per readout refresh — the refresh's owner bumps the stamp; the
+        // DMM + the stats probe + the stats rows share the same array.
+        private long _meterWinStamp;
+        private long[] _meterWinCacheStamp;
+        private double[][] _meterWinCache;
+        private double[] _meterWinCacheT0;
+        private double[] _meterWinCacheSpan;
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
         private readonly double[][] _deepWindow = new double[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
@@ -2796,6 +2805,7 @@ namespace Enf.OcsFFT.App.Views
                 for (int ch = 0; ch < _envelopes.Length; ch++) _envelopes[ch].Reset();   // R235: a fresh envelope cycle
             }
             _readoutTickMs = 0;   // R232: the first live tick refreshes the readout immediately
+            _readoutDueMs = 66;   // R282at-B3: the adaptive throttle re-arms with the run
             // R251b (the drain law): the pull budget is RATE-AWARE and
             // CHANNEL-COUNT-INDEPENDENT — the old law divided the render
             // allowance by the enabled channels, and at three ENF channels
@@ -5683,7 +5693,7 @@ namespace Enf.OcsFFT.App.Views
             // ~15 Hz on the live path (the 250 Hz StringBuilder + WPF text
             // churn was real UI time; user-driven cursor moves stay immediate
             // — they call UpdateCursorReadout directly)
-            if (Environment.TickCount - _readoutTickMs >= 66)
+            if (Environment.TickCount - _readoutTickMs >= _readoutDueMs)
             {
                 long read0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 UpdateCursorReadout();   // stage 4.4: values track the live stream
@@ -5692,6 +5702,16 @@ namespace Enf.OcsFFT.App.Views
                     / System.Diagnostics.Stopwatch.Frequency;
                 if (readMs > _secReadMax) _secReadMax = readMs;
                 _readoutTickMs = Environment.TickCount;
+                // R282at-B3 (the adaptive throttle — the 64-line bench's
+                // rmax=97-161ms at the 5s window was the render-gap fuel):
+                // a read that cost T ms waits 3xT before the next — the
+                // values are IDENTICAL, only the cadence backs off under
+                // its own weight (a bench DSO's meter law). User-driven
+                // cursor moves stay immediate (they bypass this gate).
+                int due = (int)Math.Ceiling(3.0 * readMs);
+                if (due < 66) due = 66;
+                if (due > 2000) due = 2000;   // the floor: never slower than 0.5 Hz
+                _readoutDueMs = due;
             }
 
             // R69/R282at part B: the UI half's own EMA (tick= in the census
@@ -10153,7 +10173,7 @@ namespace Enf.OcsFFT.App.Views
                 ? 0 : DmmChannelCombo.SelectedIndex);
             if (meterCh > 3) meterCh = 0;
             double meterT0, meterSpan, gateA, gateB;
-            double[] meterWin = MeterWindow(meterCh, out meterT0, out meterSpan);
+            double[] meterWin = MeterWindowCached(meterCh, out meterT0, out meterSpan);   // R282at-B3: the memo (one copy per refresh)
             bool cursorGate = meterWin != null
                 && TryGetGateSeconds(meterT0, meterSpan, out gateA, out gateB);
             DmmGateText.Text = "gate "
@@ -10219,6 +10239,53 @@ namespace Enf.OcsFFT.App.Views
         /// same span the user sees) is the meter's window now — the
         /// tail's t0 sits back from the unit live edge by exactly its
         /// span.</summary>
+        /// <summary>R282at-B3: the refresh stamp's bump — every entry that
+        /// owns a readout refresh calls this BEFORE the panels read their
+        /// windows (the throttled tick, a user cursor move, a DMM channel
+        /// change, a logged row). One stamp, one copy per channel.</summary>
+        private void BumpMeterWindow()
+        {
+            _meterWinStamp++;
+        }
+
+        /// <summary>R282at-B3 (the meter-window memo): the SAME ring-tail
+        /// window for every consumer inside one refresh — the DMM, the
+        /// stats probe and the stats rows rode 3-4 separate
+        /// copy-out-of-the-ring passes before (12-16 MB per 66 ms at the
+        /// 5 s window: the census's gen2=2/s and rmax up to 161 ms, the
+        /// render gaps that parked the axis behind the live edge). The
+        /// cache holds ONE array per channel per stamp; a consumer outside
+        /// a stamped refresh simply bumps first (the one-shot paths).</summary>
+        private double[] MeterWindowCached(int ch, out double t0, out double spanSeconds)
+        {
+            int n = _deepWindow != null ? _deepWindow.Length : 0;
+            if (n > 0
+                && (_meterWinCache == null || _meterWinCache.Length != n))
+            {
+                _meterWinCache = new double[n][];
+                _meterWinCacheStamp = new long[n];
+                _meterWinCacheT0 = new double[n];
+                _meterWinCacheSpan = new double[n];
+                for (int c = 0; c < n; c++) _meterWinCacheStamp[c] = -1;
+            }
+            if (ch < 0 || ch >= n || _meterWinCache == null)
+            {
+                return MeterWindow(ch, out t0, out spanSeconds);   // out of range: the pure path
+            }
+            if (_meterWinCacheStamp[ch] != _meterWinStamp)
+            {
+                double t, s;
+                double[] w = MeterWindow(ch, out t, out s);   // the ONE copy this refresh
+                _meterWinCache[ch] = w;
+                _meterWinCacheT0[ch] = t;
+                _meterWinCacheSpan[ch] = s;
+                _meterWinCacheStamp[ch] = _meterWinStamp;
+            }
+            t0 = _meterWinCacheT0[ch];
+            spanSeconds = _meterWinCacheSpan[ch];
+            return _meterWinCache[ch];
+        }
+
         private double[] MeterWindow(int ch, out double t0, out double spanSeconds)
         {
             t0 = 0.0;
@@ -10285,6 +10352,14 @@ namespace Enf.OcsFFT.App.Views
                     a - winT0, b - winT0, out i0, out i1);
                 int count = i1 - i0 + 1;
                 if (count < 1) return null;
+                if (i0 == 0 && count == window.Length)
+                {
+                    // R282at-B3: the no-gate law's whole-window read — the
+                    // copy was the whole window again (4 MB at the 5 s
+                    // window, on top of the meter window's own copy).
+                    // Analyze is a pure single pass; the window rides as-is.
+                    return DmmAnalysis.Analyze(window, _activeSampleRate);
+                }
                 var gated = new double[count];
                 Array.Copy(window, i0, gated, 0, count);
                 return DmmAnalysis.Analyze(gated, _activeSampleRate);
@@ -10298,6 +10373,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnDmmChannelChanged(object sender, SelectionChangedEventArgs e)
         {
             if (DmmReadoutText == null) return;   // during InitializeComponent (R59b)
+            BumpMeterWindow();   // R282at-B3: a one-shot refresh of its own — fresh window, not the tick's
             UpdateDmmPanel();
         }
 
@@ -10417,6 +10493,7 @@ namespace Enf.OcsFFT.App.Views
                 StopDmmLogger();
                 return;
             }
+            BumpMeterWindow();   // R282at-B3: the logged row owns its moment — fresh window, not the tick's
             UpdateDmmPanel();   // the meter stays honest with the logged row
             DmmLogStatusText.Text = "logging — " + _dmmLogger.RowsWritten.ToString(
                 "N0", CultureInfo.InvariantCulture) + " rows, "
@@ -10454,7 +10531,7 @@ namespace Enf.OcsFFT.App.Views
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
                 double probeT0, probeSpan;
-                double[] probe = MeterWindow(ch, out probeT0, out probeSpan);
+                double[] probe = MeterWindowCached(ch, out probeT0, out probeSpan);   // R282at-B3: the memo (one copy per refresh)
                 if (probe == null || probe.Length == 0) continue;
                 cursorGate = TryGetGateSeconds(probeT0, probeSpan, out a, out b);
                 anyMeterWindow = true;
@@ -10474,7 +10551,7 @@ namespace Enf.OcsFFT.App.Views
                 // visible window (the live run's rows filled with "—"
                 // before; the data was in the ring the whole time).
                 double rowT0, rowSpan;
-                double[] window = MeterWindow(ch, out rowT0, out rowSpan);
+                double[] window = MeterWindowCached(ch, out rowT0, out rowSpan);   // R282at-B3: the memo (one copy per refresh)
                 if (window == null || window.Length == 0)
                 {
                     BlankStatsRow(ch);
@@ -11408,6 +11485,7 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateCursorReadout()
         {
             if (CursorReadoutText == null) return;
+            BumpMeterWindow();   // R282at-B3: this call OWNS a refresh — the panels below share one window per channel
             UpdateStatsPanel();   // R104: the gated statistics ride every cursor/window refresh
             UpdateDmmPanel();     // R192: the DMM face rides the same refreshes
             if (DisplayMode != 0)
