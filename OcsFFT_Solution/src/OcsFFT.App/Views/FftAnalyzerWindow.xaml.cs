@@ -711,6 +711,14 @@ namespace Enf.OcsFFT.App.Views
             AnalyzeButton.IsEnabled = true;
             _liveTimer = new System.Windows.Threading.DispatcherTimer
             {
+                // R282at-B6 (his 229-line bench: five FFT live sessions,
+                // every one frames=0): the DispatcherTimer default is
+                // Background, and a WPF Dispatcher runs Background items
+                // only when the Render queue empties — under the per-pull
+                // rewrite it never does. The live FFT rides Normal: the
+                // Normal-priority heartbeat's own survival through the
+                // same starved seconds is the proof.
+                Priority = System.Windows.Threading.DispatcherPriority.Normal,
                 // R258: the CADENCE follows the block size (the scope's
                 // sweep-time law): a small block refreshes 4x a second, a
                 // 131072-point block sweeps once a second — the big block's

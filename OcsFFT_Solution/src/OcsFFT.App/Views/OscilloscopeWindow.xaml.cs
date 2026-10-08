@@ -330,6 +330,12 @@ namespace Enf.OcsFFT.App.Views
         private double _secDonePinPathMaxMs;
         private double _seriesStalenessMaxMs;
         private double _secDoneSeriesStalenessMs;
+        // R282at-B6 census tf=: the UI tick's own FIRE COUNT per second —
+        // the survival number (utk measures the tick's cost, tf its life:
+        // the starved benches read utk=0 because the tick never ran, and a
+        // cost meter can never say that).
+        private long _uiTickFires;
+        private long _secDoneUiTickFires;
         private long _secDoneCapSum;
         private long _drainSecAnchor;
         private bool _drainSecOpen;
@@ -1066,14 +1072,27 @@ namespace Enf.OcsFFT.App.Views
                 _trendRing[ch] = new ScopeAcquisition.DeepRing(512);   // R236: the Vpp trend
             }
 
-            _streamTimer = new DispatcherTimer(DispatcherPriority.Background)
+            // R282at-B6 (the priority law — his 229-line bench): B5's
+            // pull-owned rewrite appends on EVERY composition pass, so the
+            // Render-priority queue never drains — and a WPF Dispatcher
+            // runs Background items only when it empties. The tick starved
+            // to ZERO fires for whole runs (utk=0, tick=-1.0 at a healthy
+            // 49 fps) while the Normal-priority heartbeat held its cadence
+            // through the very same seconds — Normal preempts the queued
+            // Render items; that proof is this law.
+            _streamTimer = new DispatcherTimer(DispatcherPriority.Normal)
             {
                 // R251g: the demand law — see TickIntervalMs
                 Interval = TimeSpan.FromMilliseconds(TickIntervalMs)
             };
             _streamTimer.Tick += OnStreamTick;
 
-            _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            // R282at-B6: the census is the bench's evidence channel — at
+            // Background (the default) it printed 7 lines in ~475
+            // run-seconds under the per-pull rewrite (0.015 Hz); Normal
+            // keeps the second honest.
+            _statusTimer = new DispatcherTimer(DispatcherPriority.Normal)
+            { Interval = TimeSpan.FromMilliseconds(500) };
             _statusTimer.Tick += OnStatusTick;
             _statusTimer.Start();
 
@@ -1082,7 +1101,7 @@ namespace Enf.OcsFFT.App.Views
             // setting it in markup fires SelectionChanged during
             // InitializeComponent).
             DmmChannelCombo.SelectedIndex = 0;
-            _dmmTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _dmmTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };   // R282at-B6: the Background default starves under the render load
             _dmmTimer.Tick += OnDmmLogTick;
 
             CompositionTarget.Rendering += OnCompositionFrame;
@@ -2919,6 +2938,8 @@ namespace Enf.OcsFFT.App.Views
             _drawnSpanRightSeconds = double.NaN;   // B5: no drawn edge until the first rewrite
             _uiTickMaxMs = 0;   // R282at-B5: the new meters start the run clean
             _secDoneUiTickMaxMs = 0;
+            _uiTickFires = 0;   // R282at-B6: the survival meter starts the run clean
+            _secDoneUiTickFires = 0;
             _pinPathMaxMs = 0;
             _secDonePinPathMaxMs = 0;
             _seriesStalenessMaxMs = 0;
@@ -5709,9 +5730,19 @@ namespace Enf.OcsFFT.App.Views
         private void OnStreamTick(object sender, EventArgs e)
         {
             if (!_running || _triggerMode) return;
+            _uiTickFires++;   // R282at-B6 census tf=: the tick's own SURVIVAL count (utk measures cost, tf measures life — the starved bench read utk=0 for whole runs because the tick never ran)
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             PublishDrainInputs();   // R282at part B (law 2): the frozen snapshot refreshes at the tick head — the worker's next tick sees every knob
-            RenderRollingLiveView(true);   // R282ai: the tick's call REWRITES (new data landed — the worker published the anchor)
+            // R282at-B6: the tick's REWRITE call is RETIRED — the B5
+            // generation law owns the rewrite (the composition hook
+            // consumes the newest unseen pull once per pass, coalesced).
+            // The retired call was the timer-owned rewrite's last shadow:
+            // at Normal priority it would force a full rewrite every
+            // TickIntervalMs — a 60+/s storm against the hook's own
+            // pull-rate cadence (the R282ah arithmetic). The tick keeps
+            // its own duties: the inputs refresh, the single's perform,
+            // XY/persistence, the cursors, the readout throttle, the
+            // census second.
 
             // R282at (the self-join law, agent 3 F-08): the worker SIGNALS
             // the single's auto-stop from its own half; the UI half
@@ -5774,12 +5805,14 @@ namespace Enf.OcsFFT.App.Views
                     _secDoneStatMax = _secStatMax;
                     _secDoneAdvMaxMs = _viewAdvMaxMs;   // R282at-B4: adv= rides the UI's own second
                     _secDoneUiTickMaxMs = _uiTickMaxMs;   // R282at-B5: utk=
+                    _secDoneUiTickFires = _uiTickFires;   // R282at-B6: tf=
                     _secDonePinPathMaxMs = _pinPathMaxMs;   // R282at-B5: pmax=
                     _secDoneSeriesStalenessMs = _seriesStalenessMaxMs;   // R282at-B5: srs=
                     _secReadMax = 0;
                     _secStatMax = 0;
                     _viewAdvMaxMs = 0;
                     _uiTickMaxMs = 0;
+                    _uiTickFires = 0;   // R282at-B6: tf= rotates with the second
                     _pinPathMaxMs = 0;
                     _seriesStalenessMaxMs = 0;
                     _uiSecAnchor = uiSecNow;
@@ -9074,6 +9107,7 @@ namespace Enf.OcsFFT.App.Views
                         // cadence's own number, bounded by the pull + frame
                         // quantum under the generation law)
                         + " utk=" + _secDoneUiTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                        + " tf=" + _secDoneUiTickFires.ToString(CultureInfo.InvariantCulture)
                         + " pmax=" + _secDonePinPathMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " srs=" + _secDoneSeriesStalenessMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                         // R282f: the quake's own numbers (his «زلزله مانند»
