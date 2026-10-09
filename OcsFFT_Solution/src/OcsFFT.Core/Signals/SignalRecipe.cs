@@ -864,6 +864,13 @@ namespace Enf.OcsFFT.Core.Signals
             if (RuntEveryNPulses > 0
                 && (RuntAmplitudeFraction < 0 || RuntAmplitudeFraction > 1))
                 return "Imperfection runt fraction must be within 0..1.";
+            // R282at-B25 (the audit's find — the silent bypass closed LOUDLY):
+            // the IQ pair bypasses the factory wrap (CreatePair's own
+            // orthonormal law), so imperfections on an IQ recipe would be
+            // silently ignored — refuse them instead.
+            if (Kind == SignalRecipeKind.Iq
+                && (NoiseSigmaVolts > 0 || DroopPercentPerSecond > 0 || RuntEveryNPulses > 0))
+                return "Imperfections are not available on the IQ kind (the pair must stay orthonormal).";
             double nyquist = SampleRateHz / 2;
 
             // R165 (G9): channel B - a dual-output overlay valid for EVERY

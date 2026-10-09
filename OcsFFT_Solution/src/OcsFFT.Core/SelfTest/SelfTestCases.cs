@@ -31595,7 +31595,7 @@ steps:
             recipe.Tones = new System.Collections.Generic.List<ToneRecipe>();
             recipe.Tones.Add(new ToneRecipe { FrequencyHz = 10, Amplitude = 0 });   // a silent tone: the DC is the signal
             recipe.NoiseSigmaVolts = 0.1;
-            ISampleSource wrapped = SignalRecipe.Create(recipe);
+            ISampleSource wrapped = SignalFactory.Create(recipe)   // R282at-B25: the REAL class (his CS0117 — the test had the wrong name; the wrap itself was always here);
             double[] w = wrapped.Generate(4000);
             double wStd = Std(w);
             SelfTest.Check(wStd > 0.08 && wStd < 0.12,
@@ -31603,7 +31603,7 @@ steps:
                 "the recipe wiring is off");
 
             recipe.NoiseSigmaVolts = 0;
-            ISampleSource clean = SignalRecipe.Create(recipe);
+            ISampleSource clean = SignalFactory.Create(recipe)   // R282at-B25: the REAL class (his CS0117 — the test had the wrong name; the wrap itself was always here);
             double[] c = clean.Generate(100);
             SelfTest.Check(Std(c) == 0.0 && c[0] == 1.0,
                 "zero imperfections -> the plain source, untouched", "the wrapper engaged anyway");
