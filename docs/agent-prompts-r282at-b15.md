@@ -273,3 +273,70 @@ analysis, the NaN/native notes with citations, and the ranked list.
   round with its own static/mirror pins).
 - End with: (a) your top candidate for the visible span offset,
   (b) the single cheapest next number that would kill or confirm it.
+
+
+---
+
+## D7 — THE CLEAN-EXE SESSION (arrived after the wave was armed — DECISIVE, read first)
+
+The user ran the never-run control (card B31 session 1): the app
+launched directly from bin\Debug\net472\Enf.OcsFFT.App.exe, NO
+debugger (zero attach markers in the log), on the touchscreen machine.
+Preserved: docs/logs/bench-2026-10-09-r282at-B32-cleanexe-death-353lines.log.
+
+**Verdict 1 — debugger-independence PROVEN.** The process died the
+same death on the clean EXE: run 2 (2ch/100kS/s, win 5 s at start)
+under a rapid timebase ladder (30 knob turns in 48 s, bouncing
+500 µs <-> 10 s/div) — last line 11:23:44.329 (knob -> 100 ms/div,
+t=99 s, mem=1060/822 MB), no finals, no teardown, NO freeze WARNs in
+run 2 at all, and ZERO wire-gap bursts in run 2 (run 1 at 1 MS/s had
+~100+). The death came with a CALM receive path and no warnings. The
+VS/WinDbg tooling theory is dead; the poison lives in the process.
+
+**Verdict 2 — the UIA walk is REAL, CONTINUOUS, and debugger-free.**
+The B14 detector fired 8 throttled lines: ask #1 at 11:20:00.5, #10 at
++0.6 s, #100 at +10 s, #1000 at +24 s, #2000 at +95 s, #3000/#4000/
+#5000 through run 2 — **5,000 chart peer asks in 220 s = 22.7 asks/s
+sustained**, through idle, frozen view, and both runs. Yet the chart
+is fenced (null peer) and it STILL died — so either the walk on OTHER
+controls' peers carries the poison, or the walk is innocent. The
+dump's AutomationPeer[64->128] arrays belonged to some OTHER subtree
+(the chart's peer was never created by B14's build).
+
+**Verdict 3 — the user's rate A/B confirms the rate-dependent law.**
+At 1 MS/s the ~1 s start-offset shows (divergence ~5-6 s); at
+100 kS/s he saw NO drift (the mirror cap holds 4.19 M samples = 4.19 s
+at 1 MS/s but 41.9 s at 100 kS/s). Agent 1's mirror-cap candidate is
+now the one to beat. Note also run 2's transient: xe=0/100ms and
+xdrift=100ms at t=1-6 s healing to 0 by t=10 s (a rung-transition
+END-difference that heals — different from the persistent START
+difference the user sees at 1 MS/s).
+
+**New mysteries for the wave:**
+
+- **ep=7/1 and 9/1** — CH1's mirror carried 7-9 EPOCHS vs CH2's 1,
+  acquired in run 2's FIRST 10 s with ZERO wire-gap WARNs (the WARN
+  counts wire-level dseq gaps; the epochs say CH1's stream holed
+  anyway), then **ep reset to 1/1 at ~t=50-54 s** — exactly when the
+  first knob turn of run 2 landed (11:22:56.373 = t=50.6 s). What
+  resets an epoch table on a knob? (GrowStreamMirrorCapacity?
+  A series rebuild? Find it.) CH2 never holed. Why does CH1 alone?
+- **xq= extreme negatives at the big rungs**: xq=-464..110551 ms at
+  t=1 s (the axis right edge 110 s behind the live edge at RUN START),
+  -1872..11, -2801..-1809 (t=29 s, 50 s window), -2490..-1530 (t=63 s,
+  100 s window). The axis falls SECONDS behind the live edge at the
+  rungs where the window (100 s at 100 kS/s = 10 M samples) exceeds
+  what the 4.19 M mirror can hold. Read what xq= measures and whether
+  this is the honest "not enough history yet" or a placement defect.
+- **mem peaked 1443/1213 MB** at t=54 s (the highest observed yet;
+  run 2 grew the mirror to 4.19 M/ch) then dropped to 793/325 by
+  t=59 s. The death came at 1060/822. Bounded, but the peak is new
+  territory — worth a growth law check.
+- Run 1 (1 MS/s, the user's offset session, 500 ms/div with pos-x
+  +100 ms on CH1): ~100+ wire-gap bursts, asks throughout, no death
+  in run 1 — the death came in run 2 at 100 kS/s under the ladder.
+
+Agent assignments unchanged; D7 feeds agent 1 (the epoch/xq/mirror
+laws), agent 2 (the numbers above are your head start — verify and
+extend them from the log), agent 3 (the calm-wire death + the asks
+while fenced).

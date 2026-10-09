@@ -1415,3 +1415,24 @@ xq=-992 verdict; the 5-6 s constant hunt), agent 3 the crash adjacency
 (the churn paths' allocation ledger against the dump's dead walk).
 Card B32 arms the user's own next observation with the census
 snapshot at the moment the offset shows.
+
+
+### PART B15 addendum — the clean-EXE bench: three verdicts at once
+
+The user ran the never-run control (B31 session 1) plus the B32 rate
+A/B, and the log (docs/logs/bench-2026-10-09-r282at-B32-cleanexe-
+death-353lines.log) delivers: (1) **debugger-independence PROVEN** —
+the clean EXE died mid-ladder at 100 kS/s (t=99 s, last act knob ->
+100 ms/div), no freezes, no wire gaps in run 2, a calm-wire death; the
+VS/WinDbg tooling theory is dead. (2) **The UIA walk is real** — the
+B14 detector counted 5,000 chart peer asks in 220 s (22.7/s sustained,
+debugger-free, through idle and both runs); yet the chart is fenced
+(null) and it still died — the walk's innocence is now an open
+question with a number on it. (3) **The rate A/B confirms the
+mirror-cap law** — the ~1 s start-offset shows at 1 MS/s (divergence
+~5-6 s vs the 4.19 s cap) and NOT at 100 kS/s (41.9 s cap); agent 1's
+prime candidate. New mysteries registered for the wave (D7 in the
+prompts file): CH1's 7-9 mirror epochs vs CH2's 1 in the first 10 s
+with zero wire WARNs, the ep reset exactly at run 2's first knob turn,
+xq= seconds-behind at the rungs where the window exceeds the mirror's
+hold, and the 1443/1213 MB memory peak.
