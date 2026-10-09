@@ -389,6 +389,7 @@ namespace Enf.OcsFFT.App.Views
         private volatile DrainInputs _drainInputs;
         private DrainInputs _drainIn;
         private double _pullSpanWidthSeconds = double.NaN;   // R282ai: the width the rendered span covers (the fast-path state gate)
+        private double _renderFenceSpanSeconds = double.NaN;   // R282at-B26: the crash fence's window memory (the first render after a change announces itself)
         private double _pullSpanOffsetSeconds = double.NaN;  // R282ai: the history offset of that span
         private int _pullSpanSincFactor = -1;       // R282ai: the sinc factor of that span
         private double _pullSpanRate = double.NaN;  // R282ai: the sample rate of that span
@@ -7760,6 +7761,21 @@ namespace Enf.OcsFFT.App.Views
                 || (rewriteNow - _lastSpanRewriteTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency
                     >= rewriteQuantum);
             bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;   // this frame rewrites the series
+            // R282at-B26 (the B25c log's verdict — BOTH deaths ended the
+            // log at a knob line, zero managed trace, the last census
+            // PRISTINE: gc=4/0/0, mem=414/153MB, xe=0, ep=1/1): the
+            // sub-second fence. The FIRST render at a new window announces
+            // itself, and its completion — the next hard death names its
+            // half (inside the fold/append, or at/after the axis push into
+            // the native render pass). One pair per knob turn; nothing per
+            // steady tick.
+            bool renderFence = spanWidth != _renderFenceSpanSeconds;
+            if (renderFence)
+            {
+                _renderFenceSpanSeconds = spanWidth;
+                Log.Info("render fence: BEGIN — the first render at the new window ("
+                    + KnobFormat.Engineering(spanWidth, "s") + "); the DONE line names survival");
+            }
             if (spanRefresh)
             {
                 // R282at-B16 (agent 1's S1): ONE pass, ONE anchor — the
@@ -7894,6 +7910,13 @@ namespace Enf.OcsFFT.App.Views
                     _lastPinnedWidth = followWidth;
                     _lastPinTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
                     _viewPinCount++;
+                }
+                if (renderFence)
+                {
+                    Log.Info("render fence: DONE — fold + append + axis pin survived (window "
+                        + KnobFormat.Engineering(spanWidth, "s") + ", x ["
+                        + (right - followWidth).ToString("0.###", CultureInfo.InvariantCulture)
+                        + " .. " + right.ToString("0.###", CultureInfo.InvariantCulture) + "]");
                 }
                 // R282at-B5: the quake sampler reads AFTER the pin — the
                 // census reports the axis the user SEES this frame, never
