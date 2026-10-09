@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282ab — THE MIRROR-WALK ROUND. His ONE standing bench (this
 round's only focus): «هنوزم این مشکل عقب افتادگی سیگنال یک سیگنال دو روی
@@ -65,7 +65,7 @@ def main():
     # (R282ai evolution: the call renders THE SPAN — window + the whole
     # reachable slide, at the static history offset, pull-owned)
     ok_a2 = ("ScopeChart.RenderStreamWindow(ch, spanWidth," in scope
-             and "_liveViewOffsetSeconds, spanBudget," in scope
+             and "_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,"   # (R282at-B17 evolution: the X-position rides the window) in scope
              and "_sincFactor);" in scope
              and "CopyMirrorWindow" not in scope
              and "SetStreamWindow" not in scope)

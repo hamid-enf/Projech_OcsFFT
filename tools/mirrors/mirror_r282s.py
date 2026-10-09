@@ -52,8 +52,8 @@ def law_a_heal_api():
     # R282at A2 evolution: the rebuild walks the SNAPSHOT's pool (the
     # epoch's own true x, outside the gate) — the same law, the new shape
     check("A2: it rebuilds from the MIRROR ring at the SAME offset "
-          "(the ReanchorStream law, delta = 0 — the counters untouched; "
-          "epoch-aware)",
+          "(the retired re-anchor's law, delta = 0 — the counters untouched; "
+          "epoch-aware; R282at-B17: the display X-position rides the window)",
           "xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;" in chart
           and "_streamPosition[line] +=" in chart)
     check("A3: a non-coherent mirror grid is named honestly (no fake "

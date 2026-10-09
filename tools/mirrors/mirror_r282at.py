@@ -322,9 +322,12 @@ def check_m6():
     if "def check_r282at_b18_ladder_cut" not in sc or \
             "check_r282at_b18_ladder_cut)," not in sc:
         return check("M6", False, "missing: the B18 ladder-cut check (#214)")
-    if n != 214:
-        return check("M6", False, "the registry must carry 214 checks (B18's #214 landed), got %d" % n)
-    check("M6", True, "the registry carries 214 checks (B18's ladder cut #214 landed)")
+    if "def check_r282at_b17_xpos_window_law" not in sc or \
+            "check_r282at_b17_xpos_window_law)," not in sc:
+        return check("M6", False, "missing: the B17 window-law check (#215)")
+    if n != 215:
+        return check("M6", False, "the registry must carry 215 checks (B17's #215 landed), got %d" % n)
+    check("M6", True, "the registry carries 215 checks (B17's X-position window law #215 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1528,7 +1531,7 @@ def check_m24():
         "public double StreamOldestX(int line)",
         "Monitor.Enter(_mirrorGates[i])",
         "_passAnchorsValid && _passAnchorTotal[line] > 1",
-        "right = _passAnchorX[line] - Math.Max(0.0, endOffsetSeconds);"))
+        "right = _passAnchorX[line] - endOffsetSeconds;"))   # (R282at-B17: un-clamped)
     check("M24a: the pass law's chart pins — Begin/End, the all-gates "
           "snapshot, the pass anchor owning the right edge", ok_a,
           "a B16 pin is missing in SimpleLineChart")
@@ -1547,12 +1550,32 @@ def check_m24():
           "coverage/hole number) ride the census line", ok_c,
           "a meter is missing in OscilloscopeWindow")
 
+def check_m25():
+    """M25 — the B17 law: the X-position rides the window, not the data
+    (the 67 MB rebuild class dead; the deskew stays on the data t0)."""
+    chart = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    scope = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok_a = ("public void ReanchorStream(" not in chart
+            and "private readonly double[] _streamTOffset" not in chart
+            and "right = _passAnchorX[line] - endOffsetSeconds;" in chart
+            and "Math.Max(0.0, endOffsetSeconds)" not in chart)
+    check("M25a: the re-anchor machinery is GONE and the window edge is "
+          "un-clamped (a window may sit ahead of the live edge)", ok_a,
+          "the retired law's machinery or the old clamp remains")
+    ok_b = ("_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget," in scope
+            and "_liveViewOffsetSeconds - MathXPosSeconds(), spanBudget," in scope
+            and "_pullSpanOffsetSeconds = double.NaN;" in scope
+            and "double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;" in chart)
+    check("M25b: the placements (channels + math) ride the window and the "
+          "deskew keeps riding the data's own t0", ok_b,
+          "a B17 pin is missing")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 24/24 PASS")
+    print("R282at MIRROR: 25/25 PASS")

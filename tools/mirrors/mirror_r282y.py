@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282y — THE ROLLING/RESCUE/WALL ROUND. His three benches:
 
@@ -122,7 +122,7 @@ def main():
     ok_a6 = ("if (!_running || DisplayMode != 0 || _viewLocked) return;" in scope
              and "private void RenderRollingLiveView(bool seriesRewrite)" in scope
              and "ScopeChart.RenderStreamWindow(ch, spanWidth," in scope
-             and "_liveViewOffsetSeconds, spanBudget," in scope
+             and "_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,"   # (R282at-B17 evolution: the X-position rides the window) in scope
              and "_sincFactor);" in scope
              and "if (_running) RenderRollingLiveView(false);" in scope
              and "RenderRollingLiveView" not in scope.split("private void OnStreamTick(")[1].split("\n        private ")[0])   # R282at-B6: the tick's rewrite call retired with the priority law — the hook's generation consume is the only rewrite
@@ -135,7 +135,7 @@ def main():
           "priority law)",
           ok_a6)
 
-    ok_a7 = ("_liveViewOffsetSeconds, spanBudget," in scope
+    ok_a7 = ("_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget," in scope
              and "endOffsetSeconds" in chart)
     check("A7: the history offset rides the WALK (the mirror window's right "
           "edge = newest − endOffset; the scrolled-back region is the ring's "

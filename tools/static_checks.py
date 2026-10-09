@@ -10458,7 +10458,7 @@ def check_r282at_b16_one_pass_one_anchor():
                 "Monitor.Enter(_mirrorGates[i])",
                 "Monitor.Exit(_mirrorGates[i])",
                 "_passAnchorsValid && _passAnchorTotal[line] > 1",
-                "right = _passAnchorX[line] - Math.Max(0.0, endOffsetSeconds);",
+                "right = _passAnchorX[line] - endOffsetSeconds;",   # (R282at-B17 evolution: un-clamped — the X-position may place the window ahead of the live edge)
                 "private readonly double[] _passAnchorX = new double[LineCount];"):
         if tok not in chart:
             problems.append("SimpleLineChart lost a B16 pin (missing %r)" % tok)
@@ -10514,6 +10514,47 @@ def check_r282at_b18_ladder_cut():
         problems.append('the s/div slider must stop at index 18 (Maximum="18")')
     if "R282at-B18 (HIS OWN REVERSAL" not in scope:
         problems.append("the reversal's own comment must stay (the history law)")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B17: THE X-POSITION RIDES THE WINDOW, NOT THE DATA (the B15 wave's
+# dangerous find, killed). The retired law: every Pos-X slider step ran
+# series.Clear + EVERY epoch's X0 moved + a full-series rebuild from the
+# mirror (67 MB per step at a full 4.19 M ring, truncated to the 2.1 M
+# render buffer) through a snapshot race that could append an un-moved
+# epoch beside the moved ones — breaking the IsSortedAscending contract
+# the distribution law declares. The new law: the position is a pure view
+# placement — the render pass places each line's window at
+# (view - XPosSeconds(ch)); the deskew still rides the data's own t0.
+# ---------------------------------------------------------------------------
+def check_r282at_b17_xpos_window_law():
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                   "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                   "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    # the dead machinery must be GONE (declarations, not history comments)
+    for dead in ("public void ReanchorStream(", "private readonly double[] _streamTOffset"):
+        if dead in chart:
+            problems.append("the retired re-anchor machinery still exists (%r)" % dead)
+    # the un-clamped edges (a window may sit AHEAD of the live edge)
+    for tok in ("right = xNewest - endOffsetSeconds;",
+                "right = _passAnchorX[line] - endOffsetSeconds;"):
+        if tok not in chart:
+            problems.append("the window-offset law lost its edge (missing %r)" % tok)
+    if "Math.Max(0.0, endOffsetSeconds)" in chart:
+        problems.append("the old endOffset clamp still lives — the X-position "
+                        "needs the window ahead of the live edge")
+    # the window placements + the identity break
+    for tok in ("_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,",
+                "_liveViewOffsetSeconds - MathXPosSeconds(), spanBudget,",
+                "_pullSpanOffsetSeconds = double.NaN;"):
+        if tok not in scope:
+            problems.append("OscilloscopeWindow lost a B17 pin (missing %r)" % tok)
+    # the deskew stays on the data time (the physical correction)
+    if "double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;" not in chart:
+        problems.append("the deskew must keep riding the data's own t0")
     return problems
 
 CHECKS = [
@@ -10683,7 +10724,7 @@ def check_r282ah_round():
                   # pre-B it brushed ..0 ms every cycle).
                   "double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));",
                   "double liveOffset = _liveViewOffsetSeconds - subTickAdvance;",
-                  "_liveViewOffsetSeconds, spanBudget,",
+                  "_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,",
                   "if (_running) RenderRollingLiveView(false);",
                   "_drainPullTimestamp = pullNow;",
                   "double right = latestX + 1.0 / _activeSampleRate",
@@ -10815,7 +10856,7 @@ def check_r282ai_round():
                   # own scale; the watermark still consumes every pull)
                   "bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;   // this frame rewrites the series",
                   "ScopeChart.RenderStreamWindow(ch, spanWidth,",
-                  "_liveViewOffsetSeconds, spanBudget,",
+                  "_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,",
                   "_sincFactor);",
                   "_seriesRewriteCount++;"):
         if token not in rrlv:
@@ -12699,10 +12740,10 @@ def check_r267_ergonomics_round():
         deck; the acquisition row he likes keeps its own shape.
     (3) THE POSITION PAIR («دو تا سلکتور … به چپ یا راست یا بالا یا
         پایین»): the vertical Position already existed; the X half joins
-        it — Pos X (div) per channel, live in ROLLING (ReanchorStream
-        rebuilds the line on its own mirror — the naive append would land
-        unsorted, the R251e crash class) and in the triggered windows
-        (the t0 shifts).
+        it — Pos X (div) per channel, live in ROLLING (R282at-B17: the
+        position rides the render's WINDOW offset, view - XPosSeconds;
+        the retired ReanchorStream's 67 MB rebuild and its snapshot race
+        are dead) and in the triggered windows (the t0 shifts).
     (4) THE EXTERNAL FRONT END («1000 وولته … تقسیم ولتاژ … شیفت ولتاژ
         … ADC ما که نمی‌تونه منفی اندازه‌گیری کنه … Offset خیلی دقیق»):
         per-channel Scale (×, any positive factor) + Offset (V, full
@@ -12730,10 +12771,9 @@ def check_r267_ergonomics_round():
 
     chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("SimpleLineChart.xaml.cs", chart_code,
-        ["public void ReanchorStream(int line, double tOffsetSeconds)",
-         "public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)",
-         "_streamTOffset[line] = tSkewSeconds;"],
-        "the mid-run re-anchor + the per-line styling (the position pair + the before overlay)")
+        ["public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)",
+         "double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;"],
+        "the deskew-on-the-data-time (the B17 law's surviving half) + the per-line styling (the position pair + the before overlay)")
 
     chan = read_text(os.path.join(core, "Signals", "ScopeChannel.cs")).decode("utf-8-sig", errors="replace")
     pins("ScopeChannel.cs", chan,
@@ -12762,8 +12802,8 @@ def check_r267_ergonomics_round():
     scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml.cs", scope_code,
         ["private double XPosSeconds(int ch)",
-         "ScopeChart.ReanchorStream(ch,",
-         "_chanSkew[ch] + XPosSeconds(ch)",
+         "_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,",   # (R282at-B17 evolution: the position rides the window)
+         "_pullSpanOffsetSeconds = double.NaN;",   # (R282at-B17: the span-identity break — the next pass re-places every line)
          "_chanCfg[ch].Configure(probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true,",
          "v = raw × probe × scale + offset",
          'config["ch1.scale"]',
@@ -12853,12 +12893,13 @@ def check_r268_pair_single_round():
 
     chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("SimpleLineChart.xaml.cs", chart_code,
-        # R282at A3 evolution: the anchored append pair is RETIRED — the
-        # display offset rides ReanchorStream/_streamTOffset exactly as
-        # before, and the anchor itself is FeedStreamMirror's wireStartIndex
+        # R282at A3 evolution: the anchored append pair is RETIRED — and
+        # R282at-B17 retired the re-anchor too: the display offset rides
+        # the render's window (view - xpos), the anchor itself is
+        # FeedStreamMirror's wireStartIndex
         ["public void FeedStreamMirror(int line, double[] samples,",
          "double tSkewSeconds, long wireStartIndex)",
-         "_streamTOffset[line] = tOffsetSeconds;",
+         "right = _passAnchorX[line] - endOffsetSeconds;",   # (R282at-B17: the un-clamped pass anchor — a window may sit ahead of the live edge)
          "_lastEnvelopeRedraw = DateTime.MinValue;",
          "if (OverviewCanvas.ActualWidth <= 0 || OverviewCanvas.ActualHeight <= 0)"],
         "the anchored display offset + the first-check overview law")
@@ -12876,7 +12917,7 @@ def check_r268_pair_single_round():
         ["return _position[ch].Value * VdivOf(ch);",
          "return MathPosition.Value * MathVdivOf();",
          "private double MathXPosSeconds()",
-         "ScopeChart.ReanchorStream(5, MathXPosSeconds());",
+         "_liveViewOffsetSeconds - MathXPosSeconds(), spanBudget,",   # (R282at-B17 evolution: the math line's own window offset)
          "ScopeChart.FeedStreamMirror(5, mathView, mathRate,",
          "_lastWindowT0 + MathXPosSeconds(),",
          "THE FRESH-SLATE LAW",
@@ -17022,6 +17063,7 @@ CHECKS.extend([
     ("R282at-B14 the UIA walk detector + the chart's peer suppression (the B30-a dump verdict: the corruption boundary sits inside the automation neighborhood — a dead AutomationPeer[64], 24 zeroed bytes, a live marked AutomationPeer[128] with the same children; every logged peer ask = a live UIA walk, and the null peer prunes the whole chart subtree)", check_r282at_b14_peer_suppression),
     ("R282at-B16 one pass, one anchor (agent 1's S1 killed at its source: the pass snapshots every line's newest-sample X at one instant, the folds anchor to it; xs= the S1 witness, xo= agent 3's coverage/hole number)", check_r282at_b16_one_pass_one_anchor),
     ("R282at-B18 the ladder cut (HIS reversal of R282aj's long rungs: 19 rungs 1 us .. 1 s, the 1 Hz argument, the over-cap death domain removed, the slider at Maximum=18)", check_r282at_b18_ladder_cut),
+    ("R282at-B17 the X-position rides the window, not the data (the 67 MB-per-step rebuild, the truncation, the snapshot race and the broken IsSortedAscending contract all dead; the position is a pure view placement, the deskew stays on the data's own t0)", check_r282at_b17_xpos_window_law),
 ])
 
 

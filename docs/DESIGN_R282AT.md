@@ -1584,3 +1584,48 @@ Open acceptance cards stay parked with the hunt: B26/B29/B30 (the
 dump matrix), B34 (the killer-ladder bench, superseded by events),
 B31 session 2. DeepRing, the ARB triangle, and the survive-x10 stay
 in the queue as product work.
+
+
+## PART B19 — the B17 registration lands: THE X-POSITION RIDES THE WINDOW, NOT THE DATA
+
+The B15 wave's dangerous find, killed at its source. The old law
+(ReanchorStream, born R267 as a correctness fix for the append-era
+"unsorted X" crash class) had become the most expensive control in the
+app: EVERY Pos-X slider step ran series.Clear + EVERY epoch's X0 moved
+under the gate + a full-series rebuild from the mirror — 67 MB per
+step at a full 4.19 M ring (two new double[n] per epoch), truncated to
+the 2.1 M render FIFO, through a snapshot race that could append an
+un-moved epoch beside the moved ones — breaking the very
+IsSortedAscending contract the distribution law declares. The reason
+it existed died with R282ac/A3: the render is a full per-pass rewrite
+now, so a placement change never touches the data at all.
+
+**The new law:** a position change invalidates the span identity
+(_pullSpanOffsetSeconds = NaN); the next render pass places each
+line's window at (view − XPosSeconds(ch)) — channels and the math
+line alike — and rewrites it budget-bounded like every other placement
+change. The render's endOffset clamp is GONE (a window may sit AHEAD
+of the live edge: the honest blank, the fold clamps to the data
+anyway). A positive position draws the line's window that much NEWER —
+the trace shifts right, exactly the old visual, minus the lie of data
+pretending to run past "now".
+
+**The correctness win beyond the cost win:** the deskew stays on the
+data's own t0 (FeedStreamMirror — the physical correction), so
+cross-channel cursor measurements read both channels at the same
+DATA-time; the old law baked the display position into the data grid,
+displacing every measurement by the position it was curing. The heal
+(RebuildStreamFromMirror) needs no offset arithmetic at all now. And
+the knob quirk ("a channel with nonzero X-position never re-anchored
+on the knob") is gone — there is nothing to re-anchor.
+
+Dead with the class: ReanchorStream, _streamTOffset (all three
+remembered-offset writes), and the endOffset clamps. The battery
+followed: static #215 (215/215), mirror M25 (25/25), and the evolved
+pins in five old rounds (R267's Pos-X battery, A3's display-offset
+token, B16's clamped pass anchor, R282y/ab/ah/ai's render-call shapes
+— the B17 law changed the call every round since R282y had pinned).
+
+Card B35 is the acceptance bench: the Pos-X sweep (the old death
+march — dozens of slider steps mid-run), the relative-alignment check,
+and the churn regression.
