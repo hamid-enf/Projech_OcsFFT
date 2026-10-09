@@ -1891,3 +1891,64 @@ UI case + self-tests), the OVERVIEW strip and the DEEP-MEMORY ring.
 round): 1) SCPI-over-TCP 5025 · 2) Setup & Hold trigger · 3) the
 simulator's fault-injection knobs · 4) phosphor color grading ·
 5) dual-timebase zoom · 6) the scriptable decoder + packet filter.**
+
+
+## PART B24 — his order «هر کدوم که بدرد میخوره پیاده‌اش کن» + «کد مرده ایجاد نشود»
+
+The three features the V4-ideas verdict judged worth building — each
+wired END-TO-END (Core engine -> UI surface -> living self-test),
+because a feature without its wiring is exactly the dead code he
+forbade.
+
+**(1) SCPI over TCP, port 5025** (`Core/Automation/ScpiTcpServer.cs`).
+The report's best idea: the ENGINE, parser and command table already
+existed — the missing 10% was the IEEE 488.2 transport. A pure pipe:
+line in -> the SAME ScpiEngine the console speaks (marshalled to the
+UI) -> one response line for queries, nothing for commands. The laws:
+LOOPBACK-ONLY (an automation socket, never a LAN service), one named
+log line per executed command (the wire-console forensics law), every
+client thread background (the server can never keep the process
+alive), Stop() deterministic. The Tools toggle persists via the
+`scpi.server` marker (the diag.trace law); the first command
+MATERIALIZES the scope window if none exists — a cold-started
+automation host still finds its instrument. **MATLAB, Python (PyVISA),
+LabVIEW — and his own acceptance benches are now scripts.**
+
+**(2) The fault injection** (`Core/Signals/FaultInjection.cs`). The
+report's HAL idea reduced to its useful 20%: NoiseSigma (extra
+Gaussian σ, on EVERY recipe kind — the recipe's own NoiseRms only
+rides the tone-mix kinds), DroopPercentPerSecond (the sagging
+supply), RuntEveryNPulses + fraction (the pulse that never fully
+crosses — an adaptive-midpoint hysteresis detector, documented for
+two-level signals). The chain order is fixed: droop -> runt -> noise
+(the physical order). DETERMINISTIC (a seeded LCG; Reset replays) —
+a poisoned bench is a REPRODUCIBLE bench. Wired into SignalRecipe
+(Create wraps every kind; ToDict/FromDict ride; Validate guards),
+the Signal Lab editor (four shared boxes), and three self-test
+families (the sigma lands, the droop is linear, every-3rd-pulse is
+the runt, chunking invariance, the recipe wrap).
+
+**(3) The Setup & Hold trigger** (`Core/Signals/SetupHoldTrigger.cs`).
+The report's ONE genuinely new trigger — zero hits in the tree
+before. The trigger channel is the CLOCK, a second data channel is
+chosen beside it: a data transition inside (c − setup, c] is a SETUP
+violation (fires at the clock sample); inside (c, c + hold] a HOLD
+violation (fires at the data sample). One conviction per clock edge;
+a new edge supersedes any open window; chunking-invariant. The
+capture loop feeds the PAIR (SetData before every clock sample —
+the adapter's own contract). Type 11 in the trigger combo, the
+family name registered, the file-replay path refuses HONESTLY (a
+single-channel replay cannot carry a two-channel trigger). Seven
+self-test laws (clean never fires; setup fires at the edge; hold at
+the data sample; outside both windows is legal; the adapter; Reset;
+the constructor's refusals).
+
+**Not built, with reasons:** phosphor color grading, dual-timebase
+zoom, the scriptable decoder + packet table — visual/product rounds
+that need HIS eyes and his bench (cards, not code, until he calls
+them). The AVX/SIMD chapter stays moot (net472 has no AVX to ban or
+add); the timed-GC watchdog stays rejected (the meter landed in
+B23a instead).
+
+Battery: static **220/220** (new #220 pins every wire of all three
+features), mirror **30/30** (M30 mirrors them).

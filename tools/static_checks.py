@@ -10856,6 +10856,107 @@ def check_r282at_b23_build_and_batch():
         problems.append("the fold's rewrite must be ONE suspended batch (Clear + the diag mark + Append)")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B24 — HIS ORDER «هر کدوم که بدرد میخوره پیاده‌اش کن» + «کد مرده
+# ایجاد نشود»: the three features the V4-ideas round judged worth
+# building, each pinned END-TO-END (Core engine -> UI surface -> living
+# self-test) so none of them can rot into dead code:
+#   (1) SCPI over TCP 5025 — the report's best idea; the engine existed,
+#       the IEEE 488.2 transport is new (loopback-only, one log line per
+#       command, commands answer nothing);
+#   (2) the simulator's fault injection — noise sigma / droop %/s /
+#       every-N-th-pulse runts, wrapping EVERY SignalRecipe kind;
+#   (3) the Setup & Hold trigger — the report's one genuinely new
+#       trigger (clock = the trigger channel, data = a second channel,
+#       violations fire at the committing sample).
+# ---------------------------------------------------------------------------
+def check_r282at_b24_the_useful_ideas():
+    problems = []
+    core = SOLUTION
+    # (1) SCPI over TCP
+    server_path = os.path.join(core, "src", "OcsFFT.Core", "Automation", "ScpiTcpServer.cs")
+    if not os.path.exists(server_path):
+        return ["Core/Automation/ScpiTcpServer.cs must exist (the V4 report's best idea)"]
+    server = read_text(server_path).decode("utf-8-sig")
+    for tok in ("public const int DefaultPort = 5025;",
+                "IPAddress.Loopback",
+                "public bool Start(int port)",
+                "public void Stop()"):
+        if tok not in server:
+            problems.append("the SCPI TCP transport lost a law (missing %r)" % tok)
+    mw = read_text(os.path.join(core, "src", "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig")
+    mwx = read_text(os.path.join(core, "src", "OcsFFT.App", "MainWindow.xaml")).decode("utf-8-sig")
+    for tok in ('x:Name="ScpiServerItem"', "Click=\"OnToggleScpiServer\""):
+        if tok not in mwx:
+            problems.append("the Tools menu lost the SCPI server toggle (%r)" % tok)
+    for tok in ("private void OnToggleScpiServer",
+                "private string ExecuteScpiOnOwner",
+                '"scpi.server"',
+                "new ScpiEngine(scope.CreateScpiInstrument())"):
+        if tok not in mw:
+            problems.append("the SCPI server wiring lost a pin (missing %r)" % tok)
+    # (2) fault injection
+    fi_path = os.path.join(core, "src", "OcsFFT.Core", "Signals", "FaultInjection.cs")
+    if not os.path.exists(fi_path):
+        return problems + ["Core/Signals/FaultInjection.cs must exist (the fault injection)"]
+    fi = read_text(fi_path).decode("utf-8-sig")
+    for tok in ("public sealed class FaultInjectionSource : ISampleSource",
+                "private double NextGaussian()",
+                "public void Reset()"):
+        if tok not in fi:
+            problems.append("the fault injection lost a law (missing %r)" % tok)
+    sr = read_text(os.path.join(core, "src", "OcsFFT.Core", "Signals", "SignalRecipe.cs")).decode("utf-8-sig")
+    for tok in ("public double NoiseSigmaVolts;",
+                "public double DroopPercentPerSecond;",
+                "public int RuntEveryNPulses;",
+                "imperfection_noise_sigma_v",
+                "imperfection_droop_pct_per_s",
+                "private static ISampleSource CreateInner(SignalRecipe recipe)",
+                "new FaultInjectionSource(source,"):
+        if tok not in sr:
+            problems.append("the recipe's imperfection wiring lost a pin (missing %r)" % tok)
+    slx = read_text(os.path.join(core, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml")).decode("utf-8-sig")
+    sl = read_text(os.path.join(core, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ('x:Name="ImperNoiseBox"', 'x:Name="ImperDroopBox"',
+                'x:Name="ImperRuntBox"', 'x:Name="ImperRuntFracBox"',
+                "FAULT INJECTION"):
+        if tok not in slx:
+            problems.append("the Signal Lab lost an imperfection box (%r)" % tok)
+    for tok in ("recipe.NoiseSigmaVolts = Parse(ImperNoiseBox.Text",
+                "ImperNoiseBox.Text = Num(recipe.NoiseSigmaVolts);"):
+        if tok not in sl:
+            problems.append("the Signal Lab read/fill lost a pin (missing %r)" % tok)
+    # (3) setup & hold
+    sh_path = os.path.join(core, "src", "OcsFFT.Core", "Signals", "SetupHoldTrigger.cs")
+    if not os.path.exists(sh_path):
+        return problems + ["Core/Signals/SetupHoldTrigger.cs must exist (the one new trigger)"]
+    sh = read_text(sh_path).decode("utf-8-sig")
+    for tok in ("public sealed class SetupHoldTrigger",
+                "public sealed class SetupHoldFeed : IStreamTrigger",
+                "public void SetData(double data)"):
+        if tok not in sh:
+            problems.append("the setup&hold engine lost a law (missing %r)" % tok)
+    owx = read_text(os.path.join(core, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+    ow = read_text(os.path.join(core, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ('Content="Setup &amp; hold"', 'x:Name="SetupHoldTrigPanel"',
+                'x:Name="ShSetupBox"', 'x:Name="ShHoldBox"', 'x:Name="ShDataChannelCombo"'):
+        if tok not in owx:
+            problems.append("the trigger UI lost a setup&hold pin (%r)" % tok)
+    for tok in ("case 11: return \"setup&hold\";",
+                "_setupHoldFeed = null;   // R282at-B24: only case 11 leaves it non-null",
+                "_setupHoldFeed.SetData(dataChunk != null && i < dataChunk.Length",
+                "new SetupHoldFeed(new SetupHoldTrigger(",
+                "not available on a single-channel file replay"):
+        if tok not in ow:
+            problems.append("the setup&hold wiring lost a pin (missing %r)" % tok)
+    # the living tests (his no-dead-code law: every feature carries its test)
+    ss = read_text(os.path.join(core, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig")
+    for tok in ("ScpiTcpTests.Run", "FaultInjectionTests.Run", "SetupHoldTests.Run"):
+        if tok not in ss:
+            problems.append("a B24 feature lost its living self-test (missing %r)" % tok)
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17375,6 +17476,7 @@ CHECKS.extend([
     ("R282at-B21 the audit's second wave (the staging byte-ceiling law — the 2 GiB rung death class; the pump + drain thread-fault law — no naked long-lived thread; the B17 completion — the feed carries the skew only, the X-position is pure view)", check_r282at_b21_audit_wave2),
     ("R282at-B22 HIS OWN ORDER: the runtime diagnostics system (ScopeDiag — the lock-free preallocated ring under a persisted debug option; the array sites and the thread seams watched; every fault dumps the tail; the census carries the interval) + the fourth report's three verified fixes (the gated overview, the NaN-blind guards, the wire anchor at gap boundaries)", check_r282at_b22_diag_system),
     ("R282at-B23 the build errors cleared (the prune mark inside its branch, the LicenseManager once-guard) + the V4 report judged (the SuspendUpdates batch law landed; the other three bugs verified absent; the timed-GC watchdog rejected)", check_r282at_b23_build_and_batch),
+    ("R282at-B24 the useful ideas built (SCPI over TCP 5025 + the fault injection + the setup&hold trigger), each pinned end-to-end — his no-dead-code law", check_r282at_b24_the_useful_ideas),
 ])
 
 

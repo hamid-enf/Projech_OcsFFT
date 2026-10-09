@@ -337,9 +337,12 @@ def check_m6():
     if "def check_r282at_b23_build_and_batch" not in sc or \
             "check_r282at_b23_build_and_batch)," not in sc:
         return check("M6", False, "missing: the B23 build-and-batch check (#219)")
-    if n != 219:
-        return check("M6", False, "the registry must carry 219 checks (B23's #219 landed), got %d" % n)
-    check("M6", True, "the registry carries 219 checks (B23's build-and-batch #219 landed)")
+    if "def check_r282at_b24_the_useful_ideas" not in sc or \
+            "check_r282at_b24_the_useful_ideas)," not in sc:
+        return check("M6", False, "missing: the B24 useful-ideas check (#220)")
+    if n != 220:
+        return check("M6", False, "the registry must carry 220 checks (B24's #220 landed), got %d" % n)
+    check("M6", True, "the registry carries 220 checks (B24's useful-ideas #220 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1691,12 +1694,45 @@ def check_m29():
           "meter — gen0/1/2 deltas on every census line, a GC-only second "
           "prints too)", ok_d, "the GC meter is unwired")
 
+def check_m30():
+    """M30 — the B24 law: the useful ideas, wired end-to-end."""
+    server = read("OcsFFT_Solution/src/OcsFFT.Core/Automation/ScpiTcpServer.cs")
+    ok_a = ("public const int DefaultPort = 5025;" in server
+            and "IPAddress.Loopback" in server)
+    check("M30a: the SCPI TCP transport (loopback-only, port 5025)", ok_a,
+          "the transport drifted")
+    mw = read("OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs")
+    ok_b = ("ExecuteScpiOnOwner" in mw and '"scpi.server"' in mw
+            and "new ScpiEngine(scope.CreateScpiInstrument())" in mw)
+    check("M30b: the server speaks the SAME engine, persisted by the marker",
+          ok_b, "the wiring broke")
+    fi = read("OcsFFT_Solution/src/OcsFFT.Core/Signals/FaultInjection.cs")
+    sr = read("OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalRecipe.cs")
+    ok_c = ("public sealed class FaultInjectionSource : ISampleSource" in fi
+            and "private static ISampleSource CreateInner(SignalRecipe recipe)" in sr
+            and "new FaultInjectionSource(source," in sr
+            and "imperfection_noise_sigma_v" in sr)
+    check("M30c: the fault injection wraps EVERY recipe kind", ok_c,
+          "the recipe wiring broke")
+    sh = read("OcsFFT_Solution/src/OcsFFT.Core/Signals/SetupHoldTrigger.cs")
+    ow = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok_d = ("public sealed class SetupHoldFeed : IStreamTrigger" in sh
+            and "case 11: return \"setup&hold\";" in ow
+            and "_setupHoldFeed.SetData(dataChunk != null && i < dataChunk.Length" in ow)
+    check("M30d: setup&hold — the engine, the family name, the pair feeding",
+          ok_d, "the trigger wiring broke")
+    ss = read("OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs")
+    ok_e = ("ScpiTcpTests.Run" in ss and "FaultInjectionTests.Run" in ss
+            and "SetupHoldTests.Run" in ss)
+    check("M30e: every B24 feature carries its living self-test (no dead code)",
+          ok_e, "a feature lost its test")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 29/29 PASS")
+    print("R282at MIRROR: 30/30 PASS")
