@@ -164,6 +164,7 @@ namespace Enf.OcsFFT.Licensing
         {
             lock (Gate)
             {
+                if (_initialised) return;   // R282at-B23 (his no-dead-code law, the CS0414 verdict): the once-contract the doc comment always promised — the write-only field GUARDS now; the runtime swap paths (ApplyProvider/SetDevUnlockAll) own every later change
                 _provider = provider ?? new FreeDefaultProvider();
                 _devUnlockAll = devUnlockAll;
                 _current = SafeLoad(_provider);

@@ -279,10 +279,13 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _lines[line].DataSeries = series;   // reattach if another mode stole the line
             }
-            series.Clear();
-            if (xs.Length > 0)
+            using (series.SuspendUpdates())   // R282at-B23: the batch law, uniformly (the parametric pair lands as ONE update)
             {
-                series.Append(xs, ys);
+                series.Clear();
+                if (xs.Length > 0)
+                {
+                    series.Append(xs, ys);
+                }
             }
             _streaming = false;
             InvalidateMirror(line);   // parametric: no uniform grid — cursor lookups read "—"
@@ -368,38 +371,44 @@ namespace Enf.OcsFFT.Charting.Views
             CheckLine(line);
             if (!_streaming) return;
             var series = EnsureStreamSeries(line);
-            series.Clear();
-            // R282at A2: the heal takes ONE full-span snapshot under the
-            // line's leaf gate (the ~2 MB/event walk was the render
-            // contract's own heal — it stays UI), then rebuilds OUTSIDE:
-            // the epoch walks and the SciChart Appends never touch the
-            // gate.
-            MirrorView view = View(line);
-            if (!TrySnapshotMirrorAll(line, view))
+            // R282at-B23 (the batch law, on the heal): Clear + every epoch
+            // Append land as ONE update — and the `using` releases the
+            // suspend on ANY exit, the early return included.
+            using (series.SuspendUpdates())
             {
-                return;   // no coherent mirror grid: nothing to rebuild from
-                          // (the next append restarts the ring honestly)
-            }
-            MirrorEpoch[] pool = view.EpochPool;
-            double[] snap = view.Samples;
-            long gLo = view.gLo;
-            for (int ei = 0; ei < view.EpochCount; ei++)
-            {
-                MirrorEpoch ep = pool[ei];
-                long eLo = Math.Max(ep.Start, gLo);
-                long eHi = Math.Min((ei + 1 < view.EpochCount ? pool[ei + 1].Start : view.Total) - 1,
-                    view.Total - 1);
-                if (eHi < eLo) continue;
-                int n = (int)(eHi - eLo + 1);
-                var xs = new double[n];
-                var ys = new double[n];
-                for (int j = 0; j < n; j++)
+                series.Clear();
+                // R282at A2: the heal takes ONE full-span snapshot under the
+                // line's leaf gate (the ~2 MB/event walk was the render
+                // contract's own heal — it stays UI), then rebuilds OUTSIDE:
+                // the epoch walks and the SciChart Appends never touch the
+                // gate.
+                MirrorView view = View(line);
+                if (!TrySnapshotMirrorAll(line, view))
                 {
-                    long g = eLo + j;
-                    xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;   // the epoch's own true x (the offset already inside — the skew law)
-                    ys[j] = snap[g - gLo];
+                    return;   // no coherent mirror grid: nothing to rebuild from
+                              // (the next append restarts the ring honestly)
                 }
-                series.Append(xs, ys);
+                MirrorEpoch[] pool = view.EpochPool;
+                double[] snap = view.Samples;
+                long gLo = view.gLo;
+                for (int ei = 0; ei < view.EpochCount; ei++)
+                {
+                    MirrorEpoch ep = pool[ei];
+                    long eLo = Math.Max(ep.Start, gLo);
+                    long eHi = Math.Min((ei + 1 < view.EpochCount ? pool[ei + 1].Start : view.Total) - 1,
+                        view.Total - 1);
+                    if (eHi < eLo) continue;
+                    int n = (int)(eHi - eLo + 1);
+                    var xs = new double[n];
+                    var ys = new double[n];
+                    for (int j = 0; j < n; j++)
+                    {
+                        long g = eLo + j;
+                        xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;   // the epoch's own true x (the offset already inside — the skew law)
+                        ys[j] = snap[g - gLo];
+                    }
+                    series.Append(xs, ys);
+                }
             }
         }
 
@@ -812,10 +821,19 @@ namespace Enf.OcsFFT.Charting.Views
                 w++;
             }
             var series = EnsureStreamSeries(line);
-            series.Clear();
-            if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
-                Core.ScopeDiag.SiteRenderAppend, line, pts, buckets);   // R282at-B22: the per-rewrite census (the audit's own ask)
-            series.Append(x, y);   // w == pts by construction (2 points per bucket, NaN pairs included)
+            // R282at-B23 (the V4 report's one real, applicable find — SciChart's
+            // own batch law): Clear + Append inside ONE SuspendUpdates scope =
+            // ONE atomic update and ONE invalidation per line per pass, and a
+            // concurrent render can never observe the cleared-empty intermediate
+            // state. The bare pair paid two invalidations × every line × every
+            // pass for the whole project's life.
+            using (series.SuspendUpdates())
+            {
+                series.Clear();
+                if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                    Core.ScopeDiag.SiteRenderAppend, line, pts, buckets);   // R282at-B22: the per-rewrite census (the audit's own ask)
+                series.Append(x, y);   // w == pts by construction (2 points per bucket, NaN pairs included)
+            }
         }
 
         // R282at A2: the per-line snapshot view (see the MirrorView class
@@ -1179,7 +1197,10 @@ namespace Enf.OcsFFT.Charting.Views
                 var series = _lines[i].DataSeries as XyDataSeries<double, double>;
                 if (series != null && series.FifoCapacity == RenderFifoMaxCapacity)
                 {
-                    series.Clear();   // the points die; the FIFO object stays — no swap, no native-side state to outlive anything
+                    using (series.SuspendUpdates())   // R282at-B23: the batch law, uniformly
+                    {
+                        series.Clear();   // the points die; the FIFO object stays — no swap, no native-side state to outlive anything
+                    }
                 }
                 else
                 {
@@ -3224,9 +3245,9 @@ namespace Enf.OcsFFT.Charting.Views
                     {
                         _mirrorHead[line] = (int)((_mirrorHead[line] + drop) % evictRing.Length);
                     }
+                    if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                        Core.ScopeDiag.SitePruneEvict, line, drop, epochs.Count);   // R282at-B22: the force-evict, watched (R282at-B23: INSIDE the branch — `drop` lives here; the build caught the scope slip)
                 }
-                if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
-                    Core.ScopeDiag.SitePruneEvict, line, drop, epochs.Count);   // R282at-B22: the force-evict, watched
                 epochs.RemoveAt(0);
             }
         }
