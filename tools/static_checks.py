@@ -10429,6 +10429,60 @@ def check_r282at_b14_peer_suppression():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# R282at-B16: one pass, one anchor — agent 1's S1 (the sequential-snapshot
+# skew) dies at its source. The B15 wave's verdict: each line's window was
+# anchored to its OWN newest sample at ITS render moment; the lines render
+# one after another (CH1 first) and while CH1's fold ran (~119 ms at
+# 1 MS/s x 500 ms/div) the drain kept feeding CH2 — CH2 anchored one
+# CH1-fold later, CH1 drew 100-122 ms behind at both ends: his «یک‌دهم تا
+# یک‌پونزده» offset, the ~28 ms/s growth to the 4.19 s ring cap, invisible
+# at 100 kS/s. The pass law: BeginStreamRenderPass snapshots EVERY line's
+# newest-sample X at one instant (all leaf gates held, ascending — the A2
+# leaf law forbids inversion); every fold in the pass anchors to that; the
+# xs= meter latches the spread at EndStreamRenderPass; xo= names agent 3's
+# coverage/hole law (the hidden channel's stretched start).
+# ---------------------------------------------------------------------------
+def check_r282at_b16_one_pass_one_anchor():
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                   "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                   "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ("public void BeginStreamRenderPass()",
+                "public void EndStreamRenderPass()",
+                "public double StreamPassAnchorSpreadSeconds()",
+                "public bool StreamPassEverRan()",
+                "public double StreamOldestX(int line)",
+                "Monitor.Enter(_mirrorGates[i])",
+                "Monitor.Exit(_mirrorGates[i])",
+                "_passAnchorsValid && _passAnchorTotal[line] > 1",
+                "right = _passAnchorX[line] - Math.Max(0.0, endOffsetSeconds);",
+                "private readonly double[] _passAnchorX = new double[LineCount];"):
+        if tok not in chart:
+            problems.append("SimpleLineChart lost a B16 pin (missing %r)" % tok)
+    # the pass must wrap the rewrite loop, End in a finally (exception-safe)
+    for tok in ("ScopeChart.BeginStreamRenderPass();",
+                "ScopeChart.EndStreamRenderPass();",
+                "finally",
+                "private string BuildCensusXs()",
+                "private string BuildCensusXo()",
+                '+ BuildCensusXs() + BuildCensusXo()',
+                '" xs=" +',
+                '" xo=" +'):
+        if tok not in scope:
+            problems.append("OscilloscopeWindow lost a B16 pin (missing %r)" % tok)
+    i_begin = scope.index("ScopeChart.BeginStreamRenderPass();")
+    i_end = scope.index("ScopeChart.EndStreamRenderPass();")
+    i_finally = scope.rindex("finally", i_begin, i_end)
+    if not (i_begin < i_finally < i_end):
+        problems.append("EndStreamRenderPass must ride a finally inside the pass")
+    if scope.index("ScopeChart.RenderStreamWindow(ch, spanWidth,") > i_end:
+        problems.append("the rewrite loop must run INSIDE the pass (Begin before it)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -16929,6 +16983,7 @@ CHECKS.extend([
     ("R282n the editor's board output (the \u2192 DAC buttons on the scope's live board, EncodeCodes scaling, the background law) + the ghost loop (the true N-sample trace with a dimmed dashed continuation) + the honest header (authoring fs labeled, the PIN's own numbers)", check_r282n_editor_board_output),
     ("R282at-B13 the FIFO-ONCE product (agent 3's acceptance plan: both run-starts at the fixed 2.10 Mpts ceiling, the retarget class dead, the lying ContainsNaN declaration fixed per agent 1's F-12, the redundant IsVisible write guarded) + the dead-method purge (RollingRenderFifoTarget/RenderFifoCapacity) + the honest pts-fixed prints", check_r282at_b13_fifo_once),
     ("R282at-B14 the UIA walk detector + the chart's peer suppression (the B30-a dump verdict: the corruption boundary sits inside the automation neighborhood — a dead AutomationPeer[64], 24 zeroed bytes, a live marked AutomationPeer[128] with the same children; every logged peer ask = a live UIA walk, and the null peer prunes the whole chart subtree)", check_r282at_b14_peer_suppression),
+    ("R282at-B16 one pass, one anchor (agent 1's S1 killed at its source: the pass snapshots every line's newest-sample X at one instant, the folds anchor to it; xs= the S1 witness, xo= agent 3's coverage/hole number)", check_r282at_b16_one_pass_one_anchor),
 ])
 
 

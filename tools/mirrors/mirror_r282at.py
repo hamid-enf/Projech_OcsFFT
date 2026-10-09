@@ -316,9 +316,12 @@ def check_m6():
     if "def check_r282at_b14_peer_suppression" not in sc or \
             "check_r282at_b14_peer_suppression)," not in sc:
         return check("M6", False, "missing: the B14 peer-suppression check (#212)")
-    if n != 212:
-        return check("M6", False, "the registry must carry 212 checks (B14's #212 landed), got %d" % n)
-    check("M6", True, "the registry carries 212 checks (B14's peer suppression #212 landed)")
+    if "def check_r282at_b16_one_pass_one_anchor" not in sc or \
+            "check_r282at_b16_one_pass_one_anchor)," not in sc:
+        return check("M6", False, "missing: the B16 pass-law check (#213)")
+    if n != 213:
+        return check("M6", False, "the registry must carry 213 checks (B16's #213 landed), got %d" % n)
+    check("M6", True, "the registry carries 213 checks (B16's one-pass-one-anchor #213 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1510,12 +1513,43 @@ def check_m23():
           "counted+logged (the walk detector)", ok,
           "a B14 pin is missing in SimpleLineChart")
 
+def check_m24():
+    """M24 — the B16 pass law: one pass, one anchor (agent 1's S1 dead
+    at its source) + the wave's two meters (xs= the anchor spread, xo=
+    the oldest-held-X spread)."""
+    chart = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    scope = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok_a = all(tok in chart for tok in (
+        "public void BeginStreamRenderPass()",
+        "public void EndStreamRenderPass()",
+        "public double StreamOldestX(int line)",
+        "Monitor.Enter(_mirrorGates[i])",
+        "_passAnchorsValid && _passAnchorTotal[line] > 1",
+        "right = _passAnchorX[line] - Math.Max(0.0, endOffsetSeconds);"))
+    check("M24a: the pass law's chart pins — Begin/End, the all-gates "
+          "snapshot, the pass anchor owning the right edge", ok_a,
+          "a B16 pin is missing in SimpleLineChart")
+    ok_b = ("ScopeChart.BeginStreamRenderPass();" in scope
+            and "ScopeChart.EndStreamRenderPass();" in scope
+            and 'finally' in scope[scope.index("ScopeChart.BeginStreamRenderPass();"):
+                                    scope.index("ScopeChart.EndStreamRenderPass();")]
+            and scope.index("ScopeChart.RenderStreamWindow(ch, spanWidth,")
+                < scope.index("ScopeChart.EndStreamRenderPass();"))
+    check("M24b: the rewrite loop rides INSIDE the pass, End in a "
+          "finally", ok_b, "the pass wrap is broken in OscilloscopeWindow")
+    ok_c = ("private string BuildCensusXs()" in scope
+            and "private string BuildCensusXo()" in scope
+            and "+ BuildCensusXs() + BuildCensusXo()" in scope)
+    check("M24c: the wave's meters — xs= (the S1 witness) and xo= (the "
+          "coverage/hole number) ride the census line", ok_c,
+          "a meter is missing in OscilloscopeWindow")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 23/23 PASS")
+    print("R282at MIRROR: 24/24 PASS")

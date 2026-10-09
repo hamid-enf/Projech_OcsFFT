@@ -1436,3 +1436,77 @@ prompts file): CH1's 7-9 mirror epochs vs CH2's 1 in the first 10 s
 with zero wire WARNs, the ep reset exactly at run 2's first knob turn,
 xq= seconds-behind at the rungs where the window exceeds the mirror's
 hold, and the 1443/1213 MB memory peak.
+
+
+## PART B16 — the wave's verdict: S1, the sequential-snapshot skew — one pass, one anchor
+
+The three B15 reports (Agent_reports_v5.txt) converged, and agent 1's
+S1 fits EVERY number the user ever gave: each line's window was
+anchored to its OWN newest sample at ITS render moment
+(SimpleLineChart ~589: right = xNewest − endOffset, xNewest from the
+line's own gate snapshot); the lines render one after another (CH1
+first, OscilloscopeWindow ~7605), and while CH1's fold ran — median
+262.2 ms per both-line pass at 1 MS/s x 500 ms/div, a fit of 28.6 ns
+per held sample + ~23.5 ms per pass that held at five other rungs —
+the drain kept feeding CH2, so CH2 anchored one CH1-fold later. CH1
+drew 100-122 ms behind at BOTH ends: his «یک‌دهم تا یک‌پونزده» offset,
+growing ~28 ms/s from start and leveling at the 4.19 s ring cap (his
+5-6 s divergence), ~16 ms and invisible at 100 kS/s (his «دریفت خاصی
+مشاهده نشده»), and partially cancelled by his own +100 ms X-position
+(which then over-corrected ~84 ms at 100 kS/s — why he removed it).
+
+**Why no meter ever saw it:** xe=, xdrift=, xq=, ep=, mir= all read
+the MIRROR (the stored samples), never where each drawn trace was
+anchored. The mirrors stayed aligned (xe=0/0) while the anchors
+skewed — the D2 gap, but deeper than drafted: agent 1 also corrected
+D2 itself (TryGetDrawnWindow's span is a sample-count horizon that
+ignores holes — a span= meter on it would have read equal and missed
+S1 too).
+
+**The law (landed this round): ONE PASS, ONE ANCHOR.**
+BeginStreamRenderPass holds every line's leaf gate at once (ascending
+— the A2 leaf law forbids inversion) and captures every line's
+newest-sample X at a single instant; every RenderStreamWindow in the
+pass anchors its right edge to that captured X (the live xNewest
+stays the fallback outside a pass — the other hosts' law unchanged);
+EndStreamRenderPass (in a finally) latches the xs= meter: the pass's
+anchor spread over the visible lines. Before the fix it would read
+100-122 ms at the offset setting; now it is ~0 by construction.
+
+**The wave's other verdicts, entered into the record:**
+
+- Agent 2: the B12b xq=-992..-111 outlier was the rewrite cadence
+  catching up a 9.8 s deficit (srs=9814ms in the same row) — NOT the
+  offset's family. ser/vis are run-level worst-of scalars, not
+  per-channel. The 22 rows with xdrift>4 ms all sit at windows that
+  exceed the 4.19 M mirror cap — the window-exceeds-mirror law, not a
+  placement defect.
+- Agent 3: SciChart documents containsNaN=true as the SAFE side (B13's
+  F-12 was right); IsSortedAscending=true is the aggressive flag. The
+  ep 7→1 drop was ring eviction, not a knob reset. The wire holes on
+  the ENF board never reach the epoch table — EnfDevice stamps frames
+  with the host's own emitted count (lost datagrams stitched shut,
+  3.30% of run 1's samples). The last act before death was a
+  timebase-knob line in 4 of 5 deaths (n=5, a lead only).
+- Agent 1's dossier corrections: CH1's ep=7-9 was FOUR X-position
+  slider steps, each creating 2 epochs through a snapshot race; run
+  2's xe=0/100 carryover was CH1's +0.2 div setting; the xq negatives
+  are the designed one-division axis freeze; the memory peak was GC
+  timing (the +59 MB managed floor matching the 57.9 MB ring growth).
+
+**The second law (registered, NOT landed): the coverage/hole law +
+the X-position rebuild.** Agent 3's mechanism, confirmed by agent 1 in
+run 2: a hidden channel's plateau leaves a hole inside its ring; its
+coverage stretches by the hole length; with the window beyond the
+coverage the drawn START clips at the older edge while the END follows
+the live edge (CH2 hidden ~9 s started 8.4-9.4 s early at the 100 s
+window). The xo= meter (the visible lines' oldest-held-X spread,
+StreamOldestX) now names it with a number. And agent 1's dangerous
+find, handed to the next round (B17): the X-position rebuild path —
+2 epochs per slider step through a snapshot race, a ghost chunk, a
+full-trace rebuild that truncates to the 2.097 M render buffer,
+allocates ~67 MB per step, writes up to 4.19 M points through native
+code, and BREAKS the sorted-data contract we declare
+(IsSortedAscending=true — the aggressive flag) — the strongest
+crash-adjacent lead the hunt has ever held. B17 takes it with its own
+agent pass.
