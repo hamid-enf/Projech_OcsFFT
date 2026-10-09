@@ -1339,6 +1339,14 @@ and re-enumerating our UI's children DURING the churn bench. WPF
 builds peers only when a client asks; nobody in this repo ever
 overrides OnCreateAutomationPeer — the walk found us unguarded.
 
+**The third leg, by testimony:** the user confirms a UIA-capable
+always-on client (a remote-access/screen family tool) was running
+during the crashing bench — and only merely-open during the offline
+dump session. The triple signal is complete: the B12-era peer death,
+the automation DLLs loaded, the corruption boundary between the
+automation children arrays, and a live client present in the session
+that died.
+
 **The product round (B14):** SimpleLineChart now overrides
 OnCreateAutomationPeer — an Interlocked counter logs ask #1/#10/#100/
 every 1000th ("the UIA walk detector") and returns null (Framework
