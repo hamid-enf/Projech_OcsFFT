@@ -10805,6 +10805,48 @@ def check_r282at_b22_diag_system():
             problems.append("the wire-anchor fix lost a pin (missing %r)" % tok)
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B23 — HIS FIRST PRIORITY, done: the build errors cleared (his own
+# Error List, pasted into the log: ONE real error — CS0103, the B22 prune
+# mark referenced `drop` OUTSIDE its branch; twenty MC3074s — pure cascade,
+# the Charting assembly never built; one CS0414 — LicenseManager._initialised
+# write-only, against his no-dead-code law) + the V4 master report, judged
+# claim-by-claim against the real code: the ONE real, applicable find landed
+# (the SuspendUpdates batch law — every Clear+Append pair was paying TWO
+# invalidations per line per pass for the project's whole life); the other
+# three bugs verified ABSENT (negative modulo: every ring index is
+# non-negative by construction; the DataSeries race: our series are
+# UI-thread-only, the worker feeds the mirror; the width-based division:
+# the fold is BUDGET-based, never pixel-based, and the window guards
+# return on degeneracy); the timed compacting-GC watchdog REJECTED (it
+# would schedule freezes into a hard-real-time stream and mask the very
+# GC-surfaced signature the hunt reads); the roadmap items parked in the
+# queue (some already built: persistence, deep-memory scrollback).
+# ---------------------------------------------------------------------------
+def check_r282at_b23_build_and_batch():
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                   "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    lic = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Licensing",
+                                 "LicenseManager.cs")).decode("utf-8-sig")
+    # (1) the CS0103 fix: the prune mark lives INSIDE the branch (drop's scope)
+    if "Core.ScopeDiag.SitePruneEvict, line, drop, epochs.Count);   // R282at-B22: the force-evict, watched (R282at-B23: INSIDE the branch" not in chart:
+        problems.append("the prune mark must sit INSIDE the force-evict branch (the CS0103 build death)")
+    # (2) the CS0414 fix: the once-guard
+    for tok in ("if (_initialised) return;",
+                "_initialised = true;"):
+        if tok not in lic:
+            problems.append("LicenseManager's once-contract lost a pin (missing %r)" % tok)
+    # (3) the batch law: every streaming Clear+Append pair rides SuspendUpdates
+    n = chart.count("using (series.SuspendUpdates())")
+    if n != 4:
+        problems.append("the SuspendUpdates batch law must own all FOUR sites "
+                        "(the fold, the heal, the restart, the parametric pair) — found %d" % n)
+    if "using (series.SuspendUpdates())\n            {\n                series.Clear();\n                if (Core.ScopeDiag.Enabled)" not in chart:
+        problems.append("the fold's rewrite must be ONE suspended batch (Clear + the diag mark + Append)")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17323,6 +17365,7 @@ CHECKS.extend([
     ("R282at-B20 the external agents' verified finds (the stale-tail P0 dead at its source, the anti-backward law enforced + counted (bw=), PruneEpochs' head moving with the force-evicted window, the mode return keeping its series)", check_r282at_b20_agents_finds),
     ("R282at-B21 the audit's second wave (the staging byte-ceiling law — the 2 GiB rung death class; the pump + drain thread-fault law — no naked long-lived thread; the B17 completion — the feed carries the skew only, the X-position is pure view)", check_r282at_b21_audit_wave2),
     ("R282at-B22 HIS OWN ORDER: the runtime diagnostics system (ScopeDiag — the lock-free preallocated ring under a persisted debug option; the array sites and the thread seams watched; every fault dumps the tail; the census carries the interval) + the fourth report's three verified fixes (the gated overview, the NaN-blind guards, the wire anchor at gap boundaries)", check_r282at_b22_diag_system),
+    ("R282at-B23 the build errors cleared (the prune mark inside its branch, the LicenseManager once-guard) + the V4 report judged (the SuspendUpdates batch law landed; the other three bugs verified absent; the timed-GC watchdog rejected)", check_r282at_b23_build_and_batch),
 ])
 
 

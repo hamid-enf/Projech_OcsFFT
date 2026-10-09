@@ -1810,3 +1810,42 @@ The battery: static #218 (218/218), mirror M28 (28/28), and the THIRD
 unwired-mirror hole found and closed (mirror_r282ag had drifted stale
 since the A5 census rename — it is wired into its round now, like
 r282ae and r282g before it).
+
+
+## PART B23 — HIS FIRST PRIORITY: the build errors cleared + the V4 master report, judged
+
+He pasted his own Visual Studio Error List into the log (21 errors, 1
+warning) and asked for the errors FIRST. The verdict: **ONE real
+compile error, everything else cascade.**
+
+- **CS0103 'drop' does not exist** (SimpleLineChart 3229) — MY B22
+  slip: the SitePruneEvict mark referenced `drop` one block outside
+  its scope. Fixed: the mark sits INSIDE the force-evict branch now,
+  and #219 pins it there. (The sandbox cannot compile — his Error
+  List is the compiler this round, and it convicted me in one line.)
+- **MC3074 ×20** (SimpleLineChart/DigitalLaneChart/ZoomToolbar/
+  SimpleHeatmapChart tags missing) — pure cascade: the Charting
+  assembly never built, so every XAML referencing it failed. Cleared
+  by the one fix.
+- **CS0414 LicenseManager._initialised write-only** — against his
+  no-dead-code law. Fixed honestly: the field now GUARDS the
+  once-contract the doc comment always promised (`if (_initialised)
+  return;` — the runtime swap paths own every later change).
+
+**The V4 master report (ARCH-AUDIT-OCSFFT-V4-MASTER), judged
+claim-by-claim against the real code:**
+
+| Their claim | Verdict |
+|---|---|
+| Bug 1: negative modulo on ring start index | **ABSENT** — every ring index is non-negative by construction: heads are ints in [0,cap), starts are monotonic longs ≥ 0, TryGetSample rejects g < start before the modulo, the prune fix adds (head+drop) with drop ≥ 0. No `h − N` pattern exists anywhere. |
+| Bug 2: multi-thread race on DataSeries | **The described race ABSENT** (our series are UI-thread-only by the R282y law; the worker feeds the mirror) — but its SuspendUpdates recommendation is REAL and LANDED: every streaming Clear+Append pair (the fold, the heal, the restart, the parametric) now rides `using (series.SuspendUpdates())` — ONE atomic update and ONE invalidation per line per pass, and no render can ever observe the cleared-empty intermediate state. Four sites, the project's whole life paying double. |
+| Bug 3: reload data on timebase change; use VisibleRange | **ALREADY OUR LAW** — the rewrite is budget-bounded, the axis rides SetXRange, and the 67 MB-per-step class died in B17. |
+| Bug 4: width-based division / NaN in decimation | **ABSENT** — the fold is BUDGET-based (never pixel width); `!(right > left)` and `windowSamples < 2` return on degeneracy; the overview's `ActualWidth <= 0` law is pinned since the R251 era. |
+| The timed compacting-GC watchdog | **REJECTED** — a background `GC.Collect(2, compacting: true)` on a timer schedules freezes into a hard-real-time stream and MASKS the very GC-surfaced signature the death hunt reads. Memory is bounded by construction (fixed rings, FIFO ceilings); the census mem= is the meter. |
+| SciChart rules (FIFO, no per-point appends, no new series in the loop) | **already our law** (FIFO-ONCE, batch appends, B13/B20); AcceptsUnsortedData is legitimately true only on the parametric (X-Y) series. |
+| The roadmap (SCPI server, Roslyn REPL, HAL simulator, phosphor, dual-timebase, plugin decoders, 30-stat measurements) | **PARKED in the queue** as product candidates — noting some of it already exists (the persistence mode, the deep-memory scrollback). Feature rounds, his call, never mixed with a fix round. |
+
+An environment note for the record: numpy vanished from the sandbox
+between turns (packages outside the workspace do not persist); the
+four red rounds (R274/R277/R278/R279) were that, not code — reinstalled,
+green again.

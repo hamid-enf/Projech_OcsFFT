@@ -1,0 +1,493 @@
+Severity	Code	Description	Project	File	Line	Suppression State	Details
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 80 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\FilterDesignerWindow.xaml	80		
+Error (active)	MC3074	The tag 'ZoomToolbar' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 325 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml	325		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 83 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\ImpedanceAnalyzerWindow.xaml	83		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 632 Position 22.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\FftAnalyzerWindow.xaml	632		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 60 Position 10.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\MeasurementSuiteWindow.xaml	60		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 58 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\CorrelationWindow.xaml	58		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 52 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\FraAnalyzerWindow.xaml	52		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 44 Position 10.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\MixedSignalWindow.xaml	44		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 431 Position 26.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\ArbWaveEditorWindow.xaml	431		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 30 Position 10.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\DashboardWindow.xaml	30		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 127 Position 22.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\AudioAnalyzerWindow.xaml	127		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 113 Position 22.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\PowerProfilerWindow.xaml	113		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 1119 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\SignalLabWindow.xaml	1119		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 106 Position 26.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\ModulationAnalyzerWindow.xaml	106		
+Error (active)	MC3074	The tag 'SimpleHeatmapChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 55 Position 14.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\EyeJitterWindow.xaml	55		
+Error (active)	MC3074	The tag 'SimpleHeatmapChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 45 Position 14.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\ScalogramWindow.xaml	45		
+Error (active)	MC3074	The tag 'SimpleHeatmapChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 283 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\SpectrogramWindow.xaml	283		
+Error (active)	MC3074	The tag 'SimpleHeatmapChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 1247 Position 14.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\OscilloscopeWindow.xaml	1247		
+Error (active)	MC3074	The tag 'DigitalLaneChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 182 Position 14.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\DigitalScopeWindow.xaml	182		
+Error (active)	MC3074	The tag 'DigitalLaneChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 117 Position 10.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\PatternOutWindow.xaml	117		
+Error (active)	CS0103	The name 'drop' does not exist in the current context	OcsFFT.Charting	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Charting\Views\SimpleLineChart.xaml.cs	3229		
+Warning (active)	CS0414	The field 'LicenseManager._initialised' is assigned but its value is never used	OcsFFT.Licensing	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Licensing\LicenseManager.cs	154		
+
+
+
+
+سند جامع دیباگ ممیزی، معماری فنی، ایمن‌سازی و برنامه ارتقاء پروژه OcsFFT
+شناسه سند: ARCH-AUDIT-OCSFFT-V4-MASTER
+نسخه: 4.0.0-PROD (Master Engineering Report)
+هدف: ارائه‌ی گزارش کامل، بدون ابهام، خط‌به‌خط و ساختاریافته شامل ممیزی باگ‌ها، کدهای اصلاحی، تحلیل تخصصی SciChart، ایمن‌سازی سخت‌افزاری CPU/GPU، تحلیل آسیب‌پذیری‌ها، و نقشه راه ارتقاء تمام ماژول‌های پروژه OcsFFT برای ایجنت توسعه‌دهنده.
+فرمت: سورس استاندارد Markdown (.md)
+بخش اول: دیباگ ممیزی کامل و کدهای اصلاحی (Audit Debugging & Code Fixes)
+این بخش تمامی سناریوهای خرابی، ریشه‌های فنی کرش در زمان تغییر Time/Division و کدهای اصلاحی دفاعی (Defensive Code) آماده‌ی پیاده‌سازی را پوشش می‌دهد.
+
+
+
++-----------------------------------------------------------------------------------+
+|                               HARDWARE CAPTURE THREAD                             |
+|    (Native Data Buffering / High-Frequency RingBuffer Ingestion)                  |
++-----------------------------------------------------------------------------------+
+                                          │
+                                          ▼
++-----------------------------------------------------------------------------------+
+|                        LOCK-FREE SNAPSHOT & BOUNDS GUARD                          |
+|    - RingBuffer Modulo Adjustment (Negative Index Guard)                          |
+|    - Dynamic NaN / Infinity Sanitization                                          |
+|    - Zero-Allocation Renting via System.Buffers.ArrayPool<T>                      |
++-----------------------------------------------------------------------------------+
+                                          │
+                                          ▼
++-----------------------------------------------------------------------------------+
+|                              SCICHART RENDER THREAD                               |
+|    - Synchronized Append via lock (dataSeries.SyncRoot)                           |
+|    - Zero-Copy Range Shift via XAxis.VisibleRange Modification                    |
+|    - Frame Rate Throttling (Cap at 60 FPS / GPU TDR Prevention)                  |
++-----------------------------------------------------------------------------------+
+
+
+۱.۱. باگ شماره ۱: خطای ریاضی اندیس منفی در بافر حلقوی (Negative Modulo Defect)
+ریشه خطای فنی:
+در زمان تغییر مقیاس زمانی (Time/Division) به مقادیر بالاتر، تعداد نمونه‌های درخواستی ($N$) بر اساس فرمول زیر افزایش می‌یابد:
+$$N = f_s \times t_{\text{div}} \times D$$
+(که در آن $f_s$ نرخ نمونه‌برداری، $t_{\text{div}}$ مقدار سلکتور Time/Division و $D$ تعداد خانه/Division‌های افقی چارت است).
+کد رندرینگ تلاش می‌کند اندیس شروع را محاسبه کند:
+$$\text{startIndex} = (h - N) \pmod{C}$$
+(که $h$ اندیس نوشتن جاری یا head و $C$ ظرفیت بافر است).
+در زبان C#، عملگر % برای مقادیر $h < N$ خروجی منفی برمی‌گرداند (به عنوان مثال $-50 \pmod{2000} = -50$). دسترسی به buffer[-50] صریحاً استثنای IndexOutOfRangeException صادر کرده و باعث کرش آنی برنامه می‌شود.
+کد استاندارد و ایمن جهت جایگزینی:
+
+
+
+C#
+namespace OcsFFT.Core.Buffers
+{
+    public static class SafeRingBufferIndexer
+    {
+        /// <summary>
+        /// اندیس شروع بافر حلقوی را بدون خطر منفی شدن محاسبه می‌کند.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int CalculateStartIndex(int headIndex, int requestedSamples, int bufferCapacity)
+        {
+            if (bufferCapacity <= 0) return 0;
+            
+            // جلوگیری از درخواست نمونه بیشتر از ظرفیت کل بافر
+            int clampedRequested = Math.Min(requestedSamples, bufferCapacity);
+            
+            int rawStartIndex = (headIndex - clampedRequested) % bufferCapacity;
+            
+            // اصلاح عدد منفی در C#
+            if (rawStartIndex < 0)
+            {
+                rawStartIndex += bufferCapacity;
+            }
+            
+            return rawStartIndex;
+        }
+    }
+}
+
+
+۱.۲. باگ شماره ۲: تداخل نخ‌ها در ویرایش SciChart DataSeries (Multi-Thread Race Condition)
+ریشه خطای فنی:
+کلاس‌های XyDataSeries<T, U> در SciChart به‌صورت داخلی Thread-Safe نیستند. اگر نخ دریافت داده (Capture Thread) در حال درج نقاط جدید باشد و هم‌زمان نخ UI بر اثر تغییر Time/Division اقدام به پاکسازی (Clear) یا بازنویسی کند، خطاهای تصادفی نظیر InvalidOperationException یا NullReferenceException در لایه‌ی Native صادر می‌شود.
+کد استاندارد و ایمن جهت جایگزینی:
+
+
+
+C#
+using SciChart.Charting.Model.DataSeries;
+
+namespace OcsFFT.Charting.Services
+{
+    public class SafeSciChartUpdater
+    {
+        public void UpdateDataSeriesSafe<TX, TY>(
+            IXyDataSeries<TX, TY> dataSeries, 
+            TX[] xValues, 
+            TY[] yValues, 
+            int count) 
+            where TX : IComparable 
+            where TY : IComparable
+        {
+            if (dataSeries == null || xValues == null || yValues == null || count <= 0) return;
+
+            // ۱. قفل‌گذاری روی شیء SyncRoot داخلی SciChart برای جلوگیری از تداخل با نخ رندر DirectX
+            lock (dataSeries.SyncRoot)
+            {
+                // ۲. غیرفعال‌سازی موقت رندرینگ تا پایان عملیات دسته‌ای جهت جلوگیری از UI Freeze
+                using (dataSeries.SuspendUpdates())
+                {
+                    dataSeries.Clear();
+                    dataSeries.Append(xValues.Take(count), yValues.Take(count));
+                } // با خروج از Using، رندرینگ به‌صورت Atomic فعال می‌شود.
+            }
+        }
+    }
+}
+
+
+۱.۳. باگ شماره ۳: تخصیص حافظه غیرضروری به جای تغییر VisibleRange
+ریشه خطای فنی:
+پاک کردن داده‌های داخل SciChart و بارگذاری مجدد آن‌ها در زمان تغییر Time/Division باعث پر شدن حافظه LOH (Large Object Heap) و شلیک متوالی Garbage Collector Gen 2 می‌شود که منجر به Freezeهای چند ثانیه‌ای و کرش نرم‌افزار تحت فشار می‌گردد.
+کد استاندارد و ایمن جهت جایگزینی:
+
+
+
+C#
+using SciChart.Charting.Visuals.Axes;
+using SciChart.Data.Model;
+
+namespace OcsFFT.Charting.Extensions
+{
+    public static class ChartAxisExtensions
+    {
+        public static void ApplyTimeDivisionZeroAlloc(this IAxis xAxis, double timePerDiv, int totalDivisions = 10)
+        {
+            if (xAxis == null) return;
+
+            double totalTimeSpan = timePerDiv * totalDivisions;
+
+            // انتقال تغییر بازه به Dispatcher اصلی UI بدون دست زدن به داده‌های DataSeries
+            System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                double currentMax = xAxis.VisibleRange?.MaxAsDouble ?? totalTimeSpan;
+                double newMin = currentMax - totalTimeSpan;
+
+                if (newMin < 0) newMin = 0;
+
+                // تغییر صرفاً در لایه Viewport
+                xAxis.VisibleRange = new DoubleRange(newMin, currentMax);
+            });
+        }
+    }
+}
+
+
+۱.۴. باگ شماره ۴: تقسیم بر صفر و مقادیر NaN/Infinity در الگوریتم‌های فشرده‌سازی (Decimation)
+ریشه خطای فنی:
+در زمان Minimize شدن یا تغییر سایز پنجره چارت، عرض پیکسل چارت به سمت صفر می‌رود. تقسیم بر صفر در محاسبات samplesPerPixel اعداد NaN یا Infinity تولید کرده و رندر DirectX در SciChart را دچار Panic می‌کند.
+کد استاندارد و ایمن جهت جایگزینی:
+
+
+
+C#
+namespace OcsFFT.Core.Processing
+{
+    public static class SafeResampler
+    {
+        public static void MinMaxDownsampleSafe(
+            ReadOnlySpan<float> rawInput, 
+            Span<float> outputMin, 
+            Span<float> outputMax, 
+            int chartPixelWidth)
+        {
+            if (rawInput.IsEmpty || chartPixelWidth <= 0) return;
+
+            // گارد ایمنی تقسیم بر صفر
+            int samplesPerPixel = Math.Max(1, rawInput.Length / chartPixelWidth);
+
+            for (int pixel = 0; pixel < chartPixelWidth; pixel++)
+            {
+                int startIndex = pixel * samplesPerPixel;
+                if (startIndex >= rawInput.Length) break;
+
+                int length = Math.Min(samplesPerPixel, rawInput.Length - startIndex);
+                ReadOnlySpan<float> chunk = rawInput.Slice(startIndex, length);
+
+                float min = float.MaxValue;
+                float max = float.MinValue;
+
+                for (int i = 0; i < chunk.Length; i++)
+                {
+                    float val = chunk[i];
+
+                    // گارد ایمنی در برابر مقادیر شناور نامعتبر
+                    if (float.IsNaN(val) || float.IsInfinity(val))
+                    {
+                        val = 0.0f;
+                    }
+
+                    if (val < min) min = val;
+                    if (val > max) max = val;
+                }
+
+                outputMin[pixel] = (min == float.MaxValue) ? 0.0f : min;
+                outputMax[pixel] = (max == float.MinValue) ? 0.0f : max;
+            }
+        }
+    }
+}
+
+
+بخش دوم: تحلیل تخصصی کتابخانه SciChart و تنظیمات کارایی (SciChart Performance Architecture)
+با وجود توانایی رندر ۱۰ میلیون نقطه در SciChart، رعایت نکردن اصول زیر منجر به کرش‌های لحظه‌ای خواهد شد:
+
+
+
++-----------------------------------------------------------------------------------+
+|                                 SCICHART RULES                                    |
++-----------------------------------------------------------------------------------+
+| ❌ NEVER create 'new XyDataSeries()' inside the Data Capture Loop.                |
+| ❌ NEVER call 'DataSeries.Append()' for single points in high-speed modes.        |
+| ✔️ ALWAYS use 'XyFifoDataSeries<T, U>' with a fixed 'FifoCapacity'.               |
+| ✔️ ALWAYS wrap batch writes in 'using (dataSeries.SuspendUpdates())'.             |
+| ✔️ ALWAYS assign 'RenderPriority = RenderPriority.Low' under extreme load.        |
++-----------------------------------------------------------------------------------+
+
+
+الگوی پیکربندی ایمن FIFO DataSeries:
+
+
+
+C#
+public IXyDataSeries<double, double> CreateScopeDataSeries(int capacity)
+{
+    var dataSeries = new XyFifoDataSeries<double, double>(capacity)
+    {
+        FifoCapacity = capacity,
+        AcceptsUnsortedData = false // افزایش چشمگیر کارایی رندرینگ DirectX
+    };
+    return dataSeries;
+}
+
+
+بخش سوم: شتاب‌دهی سخت‌افزاری و تحلیل خطرات امنیتی (Hardware Acceleration Safety Audit)
+پاسخ به دغدغه ایمنی: استفاده از دستورالعمل‌های برداری (SIMD/AVX) و شتاب‌دهی GPU در صورت عدم رعایت گاردها می‌تواند باعث خطای سخت‌افزاری (Hardware Fault)، داغ شدن غیرعادی پردازنده و کرش سیستم‌عامل شود.
+جدول مخاطرات سخت‌افزاری و راهکارهای مهار:
+نوع شتاب‌دهی
+آسیب و خطر احتمالی
+علت فنی سطح پایین
+راهکار مهندسی و پیاده‌سازی امن
+AVX / SIMD
+خطای Unaligned Memory Fault
+دسترسی دستورات برداری به آدرس‌های حافظه‌ای که تراز (Aligned) ۳۲ بایتی ندارند.
+استفاده از متدهای Safe Unaligned یا Vector<T> استاندارد دات‌نت.
+AVX-512
+افت فرکانس پردازنده (CPU Downclocking)
+مصرف توان بالا در دستورات ۵۱۲ بیتی باعث کاهش فرکانس کل هسته‌های CPU می‌شود.
+قدغن کردن AVX-512 و محدود کردن پردازش برداری به AVX2 / SSE2.
+GPU / DirectX
+خطای TDR (Timeout Detection & Recovery)
+اشغال بودن پردازنده گرافیکی بیش از ۲ ثانیه که باعث ریست درایور گرافیک توسط ویندوز می‌شود.
+محدود کردن نرخ فریم چارت به ۶۰ FPS و عدم ارسال فریم تکراری.
+
+پیاده‌سازی کامل و امن پردازش برداری (AVX2/SIMD) با الگوی Fallback:
+
+
+
+C#
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
+namespace OcsFFT.Core.Math
+{
+    public static class SafeVectorMath
+    {
+        /// <summary>
+        /// محاسبات سریع Min/Max با دستورات برداری CPU و قابلیت Fallback ایمن
+        /// </summary>
+        public static (float Min, float Max) GetBoundsVectorized(ReadOnlySpan<float> data)
+        {
+            if (data.IsEmpty) return (0.0f, 0.0f);
+
+            // ۱. بررسی پشتیبانی سخت‌افزاری پردازنده هدف در زمان اجرا (Dynamic Runtime Check)
+            if (!Vector.IsHardwareAccelerated || data.Length < Vector<float>.Count)
+            {
+                return GetBoundsScalar(data);
+            }
+
+            int simdLength = Vector<float>.Count;
+            var vMin = new Vector<float>(float.MaxValue);
+            var vMax = new Vector<float>(float.MinValue);
+
+            int i = 0;
+            int vectorableLength = data.Length - (data.Length % simdLength);
+
+            // ۲. حلقه اصلی برداری - کاملاً تراز و ایمن
+            for (; i < vectorableLength; i += simdLength)
+            {
+                var vData = new Vector<float>(data.Slice(i, simdLength));
+                vMin = Vector.Min(vMin, vData);
+                vMax = Vector.Max(vMax, vData);
+            }
+
+            // ۳. کاهش برداری به مقدار اسکالر (Horizontal Reduction)
+            float min = float.MaxValue;
+            float max = float.MinValue;
+            for (int j = 0; j < simdLength; j++)
+            {
+                if (vMin[j] < min) min = vMin[j];
+                if (vMax[j] > max) max = vMax[j];
+            }
+
+            // ۴. پردازش باقیمانده داده‌ها به‌صورت اسکالر
+            for (; i < data.Length; i++)
+            {
+                float val = data[i];
+                if (val < min) min = val;
+                if (val > max) max = val;
+            }
+
+            return (min, max);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static (float Min, float Max) GetBoundsScalar(ReadOnlySpan<float> data)
+        {
+            float min = float.MaxValue;
+            float max = float.MinValue;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float val = data[i];
+                if (val < min) min = val;
+                if (val > max) max = val;
+            }
+            return (min == float.MaxValue ? 0f : min, max == float.MinValue ? 0f : max);
+        }
+    }
+}
+
+
+بخش چهارم: نقشه راه جامع ارتقاء پروژه به تفکیک تمام ماژول‌ها (Project Upgrade Roadmap)
+
+
+
++-----------------------------------------------------------------------------------+
+|                                  OcsFFT ECOSYSTEM                                 |
++-----------------------------------------------------------------------------------+
+                                          │
+    ┌─────────────────┬───────────────────┼───────────────────┬─────────────────┐
+    ▼                 ▼                   ▼                   ▼                 ▼
+┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐
+│ OcsFFT.Core   │ │ OcsFFT.Chart  │ │ Oscilloscope  │ │ Decoders      │ │ Automation    │
+│ Zero-Alloc    │ │ SciChart Ext  │ │ Smart Trigger │ │ Custom Plugin │ │ SCPI & Roslyn │
+└───────────────┘ └───────────────┘ └───────────────┘ └───────────────┘ └───────────────┘
+
+
+۴.۱. ماژول هسته پردازشی (OcsFFT.Core)
+پیاده‌سازی لایه شبیه‌ساز سخت‌افزار (Synthetic Hardware Engine / HAL): ساخت یک لایه شبیه‌ساز واقعی با قابلیت تزریق نویز حرارتی، افت ولتاژ، پالس‌های Runt و فریم‌های معیوب CAN/SPI برای تست کامل نرم‌افزار بدون نیاز به سخت‌افزار واقعی.
+خط لوله Zero-Copy با System.IO.Pipelines: لغو انتقال داده بر پایه Copied Arrays و پیاده‌سازی خط‌لوله مستقیم داده‌ها از کارت نمونه‌برداری به حافظه Unmanaged.
+۴.۲. ماژول تصویرسازی (OcsFFT.Charting)
+حالت شب‌تابی دیجیتال (Digital Phosphor / Persistence Mode): نگاشت فرکانس تکرار سیگنال روی طیف رنگی (رنگ گرم برای نقاط با تکرار بالا، رنگ سرد برای نویزهای نادر).
+نمایش دوگانه زمان (Dual-Timebase Split Zoom): نمایش هم‌زمان کل حافظه عمیق (Deep Memory View) در قسمت بالا و نمای Zoom با Time/Division مستقل در قسمت پایین.
+۴.۳. ماژول اسیلوسکوپ و آنالایزر (OscilloscopeWindow & LogicAnalyzerWindow)
+موتور تریگر پیشرفته (Advanced Trigger Engine):
+Runt Trigger: شناسایی پالس‌هایی که از آستانه منطقی کامل عبور نکرده‌اند.
+Setup & Hold Violation Trigger: تشخیص خطای زمان‌بندی خط داده نسبت به کلاک.
+اندازه‌گیری ۳۰‌گانه آماری: پیاده‌سازی اندازه‌گیری‌های $V_{pp}$، $V_{\text{rms}}$، Rise/Fall Time، Jitter و Overshoot به‌صورت زنده با جدول آماری (Mean, Min, Max, StdDev).
+۴.۴. ماژول رمزگشایی پروتکل‌ها (Protocol Decoders)
+معماری پلاگین‌نویسی Dynamic C#/Python Decoders: امکان افزودن رمزگشای پروتکل‌های سفارشی بدون نیاز به کامپایل مجدد برنامه.
+جدول جستجوی زنده پکت‌ها (Live Packet Table & Filter): افزودن جدول جستجو بر اساس Address، Data یا Error Flags.
+۴.۵. اتوماسیون و اسکریپت‌نویسی (Automation & Scripting)
+سرور SCPI over TCP/IP (پورت ۵۰۲۵): پشتیبانی کامل از استاندارد IEEE 488.2 جهت اتصال مستقیم نرم‌افزار به MATLAB، Python (PyVISA) و LabVIEW.
+محیط اسکریپت‌نویسی C# REPL (مبتنی بر Roslyn): قابلیت نوشتن اسکریپت‌های تست Pass/Fail زنده توسط کاربر.
+بخش پنجم: سامانه پایش سلامتی خودکار (Self-Diagnostic Health Watchdog)
+کلاس زیر جهت جلوگیری از نشت حافظه و پایش کارایی سیستم باید در هسته اصلی برنامه ادغام شود:
+
+
+
+C#
+using System.Diagnostics;
+using System.Threading;
+
+namespace OcsFFT.Core.Diagnostics
+{
+    public sealed class SystemHealthWatchdog
+    {
+        private static readonly Lazy<SystemHealthWatchdog> _instance = 
+            new Lazy<SystemHealthWatchdog>(() => new SystemHealthWatchdog());
+        
+        public static SystemHealthWatchdog Instance => _instance.Value;
+
+        private readonly Timer _watchdogTimer;
+        private const long MemoryThresholdBytes = 1_800_000_000; // 1.8 GB Limit
+
+        private SystemHealthWatchdog()
+        {
+            _watchdogTimer = new Timer(ExecuteHealthCheck, null, 3000, 3000);
+        }
+
+        private void ExecuteHealthCheck(object? state)
+        {
+            long currentMemory = GC.GetTotalMemory(forceFullCollection: false);
+
+            if (currentMemory > MemoryThresholdBytes)
+            {
+                Debug.WriteLine("[Watchdog Warning] High memory pressure detected. Triggering Compact GC...");
+                
+                // آزادسازی حافظه LOH به‌صورت غیرهمزمان بدون Freeze کردن UI
+                GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
+            }
+        }
+    }
+}
+
+
+بخش ششم: منابع، مراجع آموزشی و استانداردهای کلیدی برای ایجنت مقصد (Curated Reference Guide)
+جهت تسلط کامل ایجنت توسعه‌دهنده بر مفاهیم پیشرفته‌ی این سند، منابع زیر صریحاً معرفی می‌شوند:
+۱. منابع مدیریت حافظه دات‌نت و برنامه‌نویسی کم‌تاخیر (Low-Latency C#)
+کتاب مرجع: Pro .NET Memory Management نوشته Konrad Kokosa (فصل‌های مرتبط با LOH, Large Object Allocation و Garbage Collector Internals).
+کتاب مرجع: Concurrent Programming in .NET نوشته Riccardo Terrell (الگوهای Lock-Free Synchronization و Memory Barriers).
+۲. مستندات رسمی SciChart (SciChart SDK High-Performance Guidelines)
+راهنمای رسم برنامه‌های زنده: SciChart Documentation - High Performance Real-Time Charts
+راهنمای Thread-Safety: SciChart Documentation - Multi-Threading Best Practices
+۳. مراجع شتاب‌دهی سخت‌افزاری و ایمنی پردازنده (SIMD & Intrinsics)
+راهنمای دستورالعمل‌های برداری اینتل: Intel Intrinsics Guide (AVX2 & Unaligned Memory Access Rules)
+مستندات مایکروسافت دات‌نت: Microsoft Docs - Hardware Intrinsics & Vector in .NET
+۴. استانداردهای ارتباطی و اتوماسیون آزمایشگاهی
+استاندارد SCPI: Standard Commands for Programmable Instruments (SCPI Consortium - IEEE 488.2)
+بخش هفتم: چک‌لیست نهایی و اولویت‌بندی اجرا (Executive Implementation Checklist)
+اولویت
+ماژول
+اقدام لازم
+وضعیت
+حیاتی
+OcsFFT.Core
+جایگزینی فرمول محاسبه اندیس بافر با SafeRingBufferIndexer.CalculateStartIndex.
+🟩 آماده پیاده‌سازی
+حیاتی
+OcsFFT.Charting
+اعمال lock (dataSeries.SyncRoot) و dataSeries.SuspendUpdates() در تمام تغییرات SciChart.
+🟩 آماده پیاده‌سازی
+حیاتی
+OcsFFT.App
+تغییر سلکتور Time/Division از طریق XAxis.VisibleRange و حذف پاکسازی دستی DataSeries.
+🟩 آماده پیاده‌سازی
+متوسط
+OcsFFT.Core
+جاگذاری الگوریتم SafeResampler.MinMaxDownsampleSafe جهت مهار تقسیم بر صفر و مقادیر NaN.
+🟩 آماده پیاده‌سازی
+متوسط
+OcsFFT.Core
+پیاده‌سازی پردازش برداری SIMD با الگوی SafeVectorMath و Fallback اسکالر.
+🟦 برنامه‌ریزی‌شده
+بلندمدت
+Diagnostics
+فعال‌سازی کلاس SystemHealthWatchdog در فرایند اصلی نرم‌افزار.
+🟦 برنامه‌ریزی‌شده
+بلندمدت
+Automation
+راه اندازی Listener SCPI over TCP/IP روی پورت ۵۰۲۵ جهت اتوماسیون با MATLAB/Python.
+🟦 برنامه‌ریزی‌شده
+
+
+
+
+
+
+
+
+

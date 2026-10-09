@@ -334,9 +334,12 @@ def check_m6():
     if "def check_r282at_b22_diag_system" not in sc or \
             "check_r282at_b22_diag_system)," not in sc:
         return check("M6", False, "missing: the B22 diag-system check (#218)")
-    if n != 218:
-        return check("M6", False, "the registry must carry 218 checks (B22's #218 landed), got %d" % n)
-    check("M6", True, "the registry carries 218 checks (B22's diagnostics order #218 landed)")
+    if "def check_r282at_b23_build_and_batch" not in sc or \
+            "check_r282at_b23_build_and_batch)," not in sc:
+        return check("M6", False, "missing: the B23 build-and-batch check (#219)")
+    if n != 219:
+        return check("M6", False, "the registry must carry 219 checks (B23's #219 landed), got %d" % n)
+    check("M6", True, "the registry carries 219 checks (B23's build-and-batch #219 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1665,12 +1668,27 @@ def check_m28():
           "NaN-blind guards, the wire anchor riding to the feed with its "
           "discrepancy meter", ok_c, "a fix pin is missing")
 
+def check_m29():
+    """M29 — the B23 law: the build cleared + the batch law."""
+    chart = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    lic = read("OcsFFT_Solution/src/OcsFFT.Licensing/LicenseManager.cs")
+    ok_a = ("Core.ScopeDiag.SitePruneEvict, line, drop, epochs.Count);   // R282at-B22: the force-evict, watched (R282at-B23: INSIDE the branch" in chart)
+    check("M29a: the prune mark sits INSIDE its branch (the CS0103 build "
+          "death, fixed)", ok_a, "the mark drifted out of drop's scope again")
+    ok_b = ("if (_initialised) return;" in lic and "_initialised = true;" in lic)
+    check("M29b: the LicenseManager once-guard (the CS0414 write-only field "
+          "guards now)", ok_b, "the once-contract is unwired")
+    ok_c = (chart.count("using (series.SuspendUpdates())") == 4)
+    check("M29c: the SuspendUpdates batch law owns all four sites (the fold, "
+          "the heal, the restart, the parametric pair)", ok_c,
+          "found %d sites" % chart.count("using (series.SuspendUpdates())"))
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 28/28 PASS")
+    print("R282at MIRROR: 29/29 PASS")
