@@ -1151,6 +1151,56 @@ namespace Enf.OcsFFT.Charting.Views
             BeginStream(fifoCapacity, RenderFifoMaxCapacity);
         }
 
+        /// <summary>R282at-B20 (the external agents' find): the mid-run
+        /// restart that KEEPS its series. The X-Y/Persistence → Y-T return
+        /// used BeginFixedFifoStream — a FRESH XyDataSeries for every line
+        /// while the run was LIVE, the very swap shape the R104c class
+        /// named and B13's FIFO-ONCE law declared dead. The capacity law
+        /// was honored (the fixed 2.10 Mpts ceiling) but the OBJECTS were
+        /// swapped mid-run. This shape keeps the live series objects,
+        /// clears their points, and resets the mirror grid under the
+        /// gates — the fresh scrollback the mode return wants, with zero
+        /// mid-run construction. A line not yet carrying a stream series
+        /// at the fixed ceiling constructs one exactly as BeginStream
+        /// does.</summary>
+        public void RestartStreamKeepingSeries(int fifoCapacity)
+        {
+            if (fifoCapacity < 100) fifoCapacity = 100;
+            _renderFifoSeed = RenderFifoMaxCapacity;
+            for (int i = 0; i < LineCount; i++)
+            {
+                _streamPosition[i] = 0;
+                var series = _lines[i].DataSeries as XyDataSeries<double, double>;
+                if (series != null && series.FifoCapacity == RenderFifoMaxCapacity)
+                {
+                    series.Clear();   // the points die; the FIFO object stays — no swap, no native-side state to outlive anything
+                }
+                else
+                {
+                    series = new XyDataSeries<double, double>
+                    {
+                        FifoCapacity = RenderFifoMaxCapacity
+                    };
+                    ApplyStreamDistributionLaw(series);
+                    _lines[i].DataSeries = series;
+                }
+                lock (_mirrorGates[i])
+                {
+                    _gridUniform[i] = false;   // the grid restarts at the next feed
+                    _gridLinear[i] = false;
+                    _gridTotal[i] = 0;
+                    _gridFifoCap[i] = Math.Max(fifoCapacity,
+                        _mirrorY[i] != null ? _mirrorY[i].Length : 0);   // the R282aj law, same as BeginStream: a grown ring keeps its depth
+                    _mirrorCount[i] = 0;
+                    _mirrorHead[i] = 0;
+                    _mirrorStart[i] = 0;
+                    if (_mirrorEpochs[i] != null) _mirrorEpochs[i].Clear();
+                }
+            }
+            _streaming = true;
+            UpdateNavRegion();
+        }
+
         /// <summary>R282at-B16 (agent 3's cheapest number): the line's
         /// OLDEST held mirror X — the coverage start. A hole inside the
         /// ring (a hidden channel's plateau, a feed gap) stretches that
@@ -1220,7 +1270,10 @@ namespace Enf.OcsFFT.Charting.Views
         /// by every FastLineRenderableSeries here.</summary>
         /// <summary>R282at-B14 (the B30-a dump verdict): the chart's
         /// automation peer is SUPPRESSED — return null and the UIA tree
-        /// prunes the ENTIRE chart subtree. The dump put the corruption
+        /// walk prunes this element's subtree (R282at-B20 honesty: a child
+        /// Control — the chart's own surface — can still fabricate its own
+        /// peer through non-tree routes such as element-from-point; the
+        /// detector below counts THIS element's asks, not the surface's). The dump put the corruption
         /// boundary inside the automation neighborhood (a dead
         /// AutomationPeer[64], then 24 zeroed bytes where an object head
         /// should be, then a live MARKED AutomationPeer[128] carrying the
@@ -2976,6 +3029,7 @@ namespace Enf.OcsFFT.Charting.Views
         // an off/on toggle (which forces RedrawOverview) showed the new
         // frame. Every data mutation bumps this; the signature folds it in.
         private long _dataSerial;   // R282at A2: Interlocked — the overview's repaint signature reads it cross-thread
+        private long _backwardChunkDrops;   // R282at-B20: chunks whose x0 landed BACKWARD (dropped + counted — the census prints bw=; Interlocked — the census reads cross-thread)
         private static long _automationPeerAsks;   // R282at-B14: every UIA peer ask for a chart, counted process-wide (the walk detector)
         private readonly long[] _passAnchorTotal = new long[LineCount];   // R282at-B16: the render pass's captured head totals (0 = no anchor)
         private readonly double[] _passAnchorX = new double[LineCount];   // R282at-B16: the pass anchor — every line's newest-sample X at ONE instant (S1 dies here)
@@ -3124,6 +3178,20 @@ namespace Enf.OcsFFT.Charting.Views
                     long drop = oldestEnd - _mirrorStart[line];
                     _mirrorCount[line] -= (int)drop;
                     _mirrorStart[line] = oldestEnd;
+                    // R282at-B20 (the external agents' find — simulated
+                    // 315-of-320 samples misread before the fix): the
+                    // force-evict advanced start/count WITHOUT moving
+                    // head, so every head-based read (the snapshot's
+                    // slotLo walk, the cursor's TryGetSample) mislabelled
+                    // by the dropped span, and the next not-full append
+                    // wrote at (head+count) — INSIDE the still-held span.
+                    // The head moves with the window: the oldest held
+                    // sample stays at the head slot.
+                    double[] evictRing = _mirrorY[line];
+                    if (evictRing != null && evictRing.Length > 0)
+                    {
+                        _mirrorHead[line] = (int)((_mirrorHead[line] + drop) % evictRing.Length);
+                    }
                 }
                 epochs.RemoveAt(0);
             }
@@ -3226,6 +3294,26 @@ namespace Enf.OcsFFT.Charting.Views
                 if (dx > 0 && (Math.Abs(x0 - predictedNext) > tol
                         || dx != last.Dx))
                 {
+                    if (x0 < predictedNext - tol)
+                    {
+                        // R282at-B20 (the external agents' P0 find, the
+                        // enforcement half): a BACKWARD chunk — x0 before
+                        // the newest epoch's end — can never append. The
+                        // epoch table would carry an epoch whose X range
+                        // overlaps its predecessor, every epoch-walking
+                        // consumer (the render fold, the heal) would emit
+                        // descending X, and the IsSortedAscending contract
+                        // we DECLARE to the native resampler would be a
+                        // lie. The chunk is DROPPED and COUNTED (bw= in
+                        // the census) — the anti-backward law is ENFORCED
+                        // now, not just declared. The P0's own writer (the
+                        // stale-tail partial) is fixed at its source in
+                        // the drain; this guard is the depth behind it:
+                        // even a device clock that runs backwards cannot
+                        // corrupt the series.
+                        Interlocked.Increment(ref _backwardChunkDrops);
+                        return;
+                    }
                     // R280 → R282ac (his «چشمک» bench): a hole — or a rate
                     // change — opens a NEW EPOCH at the burst's own true
                     // x0, and the pre-hole history STAYS. The R280 law
@@ -3373,6 +3461,15 @@ namespace Enf.OcsFFT.Charting.Views
                 List<MirrorEpoch> epochs = _mirrorEpochs[line];
                 return epochs != null ? epochs.Count : 0;
             }
+        }
+
+        /// <summary>R282at-B20: the anti-backward guard's counter — how
+        /// many chunks arrived with an x0 BEFORE the newest epoch's end
+        /// and were dropped. Zero is the law holding; any nonzero is a
+        /// wire-clock bug upstream (the census prints bw=).</summary>
+        public long StreamBackwardChunkDrops()
+        {
+            return Interlocked.Read(ref _backwardChunkDrops);
         }
 
         public bool TryGetDrawnWindow(int line, out double latestX, out double visibleSpanSeconds)

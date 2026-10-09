@@ -220,7 +220,6 @@ namespace Enf.OcsFFT.App.Views
         /// the LOH only reclaims in Gen2 — the periodic GC freezes that
         /// made the render FPS see-saw.</summary>
         private double[][] _drainSlice;
-        private double[][] _drainPartial;   // R282ae: the hole-partial's reused slice copy (a dropping wire must not buy a fresh LOH array per gap)
         private long _lastTickStart;               // R282af: the elapsed law's clock (0 = a fresh run)
         private double _tickElapsedMs;             // R282af: the CLAMPED elapsed this tick's budget and box rode
         private int _drainTickBudget;              // R282af: the elapsed-aware budget (>= the nominal _pointsPerTick)
@@ -1452,32 +1451,25 @@ namespace Enf.OcsFFT.App.Views
             return result;
         }
 
-        /// <summary>R282ae (the hole-partial scratch): the R282ac segment
-        /// pull's short return pays ONE trimmed copy per hole — on a
-        /// dropping wire that is a slice-sized (158 KB at the drain-law
-        /// budget — LOH) allocation per gap, per channel, back on the GC
-        /// freeze cycle the R251c zero-alloc law exists to prevent. The
-        /// copy rides one reused per-channel buffer instead,
-        /// capacity-checked against the live slice law (the slice length
-        /// adapts to the rate; the buffer follows it).</summary>
-        private double[] PartialSlice(int ch, int count)
+        /// <summary>R282ae → R282at-B20 (the external agents' P0, fixed
+        /// at its source): the hole partial's EXACT trim. R282ae's reused
+        /// per-channel buffer returned an array as long as the SLICE with
+        /// only `count` fresh samples in front — and every consumer down
+        /// the pipeline is Length-based (ProcessAcquiredChunk's generated,
+        /// TryGetWireStart's EmitWireIndex subtraction, the decimator, the
+        /// front end, the recorder, the tap): the stale tail rode every
+        /// wire hole as fresh data, the wireStart landed (slice − got)
+        /// samples EARLY, and the mirror opened a BACKWARD epoch — the
+        /// IsSortedAscending lie, and the one writer class the whole hunt
+        /// never excluded. The exact allocation is back: one per hole per
+        /// channel (the steady slice stays zero-alloc — the R251c law
+        /// owns the common path; a hole is the rare event that may
+        /// pay).</summary>
+        private double[] ExactSlice(int ch, int count)
         {
-            if (_drainPartial == null || _drainPartial.Length != _sources.Length)
-            {
-                double[][] grown = new double[_sources.Length][];
-                if (_drainPartial != null)
-                {
-                    Array.Copy(_drainPartial, grown,
-                        Math.Min(_drainPartial.Length, grown.Length));
-                }
-                _drainPartial = grown;
-            }
-            if (_drainPartial[ch] == null || _drainPartial[ch].Length < count)
-            {
-                _drainPartial[ch] = new double[Math.Max(count, _drainRoundSliceLen)];
-            }
-            Array.Copy(_drainSlice[ch], _drainPartial[ch], count);
-            return _drainPartial[ch];
+            double[] trimmed = new double[count];
+            Array.Copy(_drainSlice[ch], trimmed, count);
+            return trimmed;
         }
 
         private bool AutoScaleY
@@ -6278,7 +6270,7 @@ namespace Enf.OcsFFT.App.Views
                     if (fairGot != fairWant && !fairHole)
                     {
                         double[] fairGuard = ProcessAcquiredChunk(fairCh,
-                            PartialSlice(fairCh, fairGot));
+                            ExactSlice(fairCh, fairGot));
                         if (fairGuard.Length > 0) _drainRoundProgress[fairCh] = true;
                         _drainRoundBudget[fairCh] -= fairGot;
                         _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
@@ -6287,7 +6279,7 @@ namespace Enf.OcsFFT.App.Views
                     double[] fairAcquired = ProcessAcquiredChunk(fairCh,
                         fairGot == fairWant
                             ? _drainSlice[fairCh]
-                            : PartialSlice(fairCh, fairGot),
+                            : ExactSlice(fairCh, fairGot),
                         fairHole);   // R282as: the hole-capped pull drops the partial group
                     if (fairAcquired.Length > 0) _drainRoundProgress[fairCh] = true;
                     _drainRoundBudget[fairCh] -= fairGot;
@@ -6412,7 +6404,7 @@ namespace Enf.OcsFFT.App.Views
                         if (got != wantLen && !roundHole)
                         {
                             double[] roundGuard = ProcessAcquiredChunk(roundCh,
-                                PartialSlice(roundCh, got));
+                                ExactSlice(roundCh, got));
                             if (roundGuard.Length > 0) _drainRoundProgress[roundCh] = true;
                             _drainRoundBudget[roundCh] -= got;
                             _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
@@ -6422,7 +6414,7 @@ namespace Enf.OcsFFT.App.Views
                         double[] roundAcquired = ProcessAcquiredChunk(roundCh,
                             got == wantLen
                                 ? _drainSlice[roundCh]
-                                : PartialSlice(roundCh, got),
+                                : ExactSlice(roundCh, got),
                             roundHole);   // R282as: the hole-capped pull drops the partial group
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
                         _drainRoundBudget[roundCh] -= got;
@@ -7127,6 +7119,11 @@ namespace Enf.OcsFFT.App.Views
                 if (sb.Length > " ep=".Length) sb.Append('/');
                 sb.Append(ScopeChart.StreamEpochCount(ch).ToString(
                     CultureInfo.InvariantCulture));
+            }
+            if (sb.Length > " ep=".Length)
+            {
+                sb.Append(" bw=").Append(ScopeChart.StreamBackwardChunkDrops().ToString(
+                    CultureInfo.InvariantCulture));   // R282at-B20: backward chunks dropped (0 = the anti-backward law holding)
             }
             return sb.Length > " ep=".Length ? sb.ToString() : "";
         }
@@ -9698,7 +9695,11 @@ namespace Enf.OcsFFT.App.Views
                 // Returning to Y-T mid-run: restart the rolling trace cleanly.
                 // R282aj: the same window-scaled retention as a fresh run.
                 EnsureRollingRetention();
-                ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());   // R66 scrollback (mirror) + R282at-B13 (agent 3): FIFO-ONCE — the render series ride the fixed 2.10 Mpts ceiling, the retarget class is dead
+                // R282at-B20 (the external agents' find): NO fresh series
+                // mid-run — the restart KEEPS the live FIFO objects (the
+                // R104c swap class stays dead on this path too; FIFO-ONCE
+                // whole), clears their points, and resets the mirror grid.
+                ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
                 ApplyGraticule();
             }
         }
