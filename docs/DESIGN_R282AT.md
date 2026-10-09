@@ -1549,3 +1549,38 @@ IsSortedAscending contract — and the knob never re-anchors a channel
 whose X-position is nonzero. His own lock intuition («مشکل لاک توی
 جای ساده») points here: the race window is the drain's publish vs the
 UI's epoch mutation. This is the next product round.
+
+
+## PART B17 closeout — the hunt is PARKED by his order; the record stands
+
+His call, recorded verbatim in spirit: «یک هفته است درگیر این شدیم،
+ارورهای الکی... به کار اصلی بریم، از این مباحث عبور کنیم.» The
+hunt stops here. The final two deaths (docs/logs/bench-2026-10-09-
+r282at-B34-two-more-deaths-253lines.log, the post-B18 build) carry two
+NEW canary frames — `_items = new T[capacity]` (List<T> growth) and
+`bucket[] newBuckets = new bucket[newsize]` (Hashtable rehash, the WPF
+resource/property tables' own collection) — the same fault address
+(clr!WKS::gc_heap::plan_phase+0xf9e, the stable NGEN base). Plain BCL
+collection growth on a poisoned heap; the canary law held to the last
+day. The deaths persisted through every one of our fixes — the
+corruption's own writer lives below our code (the unserviced 4.8.1
+RTM CLR + the native graph), and the two no-effort levers stay parked
+with it: the .NET 4.8.1 cumulative update (B30-b, a one-command
+install) and the x86 probe (B30-c).
+
+**What the week bought — all landed, all staying:** the S1 offset fix
+(his live-visible X misalignment, dead by measurement: xs= 0ms), the
+coverage meter (xo=), FIFO-ONCE (bounded memory, the swap class dead),
+the honest ContainsNaN declaration, the peer fence + walk detector
+(22.7 asks/s measured), the UIA/TSF identification, the ladder cut
+(his own 1 Hz argument), the pass law (one anchor per pass), two new
+census meters, and the dump forensics that named the death street
+three levels deep (plan_phase -> the desynced walk -> the automation
+neighborhood). The B17 registration (the X-position rebuild race)
+stands as ORDINARY next work — a correctness item in its own right,
+not a hunt card.
+
+Open acceptance cards stay parked with the hunt: B26/B29/B30 (the
+dump matrix), B34 (the killer-ladder bench, superseded by events),
+B31 session 2. DeepRing, the ARB triangle, and the survive-x10 stay
+in the queue as product work.
