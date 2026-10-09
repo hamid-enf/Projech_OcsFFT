@@ -219,6 +219,16 @@ namespace Enf.OcsFFT.Core.Devices
         /// staging GROWS — an over-long pass or a full ring never drops on
         /// a wall (his data-integrity law); only the absolute array
         /// ceiling keeps the newest, counted.</summary>
+        // R282at-B21 (the outside audit's CM-1, with the arithmetic it
+        // proved): THE BYTE-CEILING LAW. A double[268,435,456] is
+        // 2,147,483,648 bytes — 57 bytes past the .NET Framework
+        // single-array ceiling — so the rung AFTER 1<<27 was an
+        // OutOfMemoryException ("Array dimensions exceeded supported
+        // range") on a thread that had no catch: his 13:32:49 death, 0.7 s
+        // after buf= crossed 133.55 M. 1<<27 (1 GiB) is the LAST
+        // power-of-two rung that allocates.
+        private const int MaxStagingElements = 1 << 27;
+
         private void AppendCore(double[] values, int count)
         {
             // R282g (his data-integrity law — «هیچ دیتایی رو نریزی دور ...
@@ -238,21 +248,25 @@ namespace Enf.OcsFFT.Core.Devices
                 int oldCap = _staging.Length;   // R282ao: the fence names the rung being left
                 int newCap = oldCap;
                 long ceilingDropped = 0;   // R282ao: this growth's tail-loss (0 until the absolute ceiling)
-                while (buffered + n > newCap)
+                // R282at-B21: the ladder stops at the BYTE ceiling (the last
+                // allocatable rung), not int.MaxValue-1 ELEMENTS — a 16 EiB
+                // fantasy the 2 GiB allocation death reached first. His
+                // no-drop law holds through the honest 1 GiB depth (a
+                // staging that deep is a dead UI, not a stall); past it the
+                // ceiling branch below — keep the NEWEST, counted, never
+                // silent — finally engages. The death alternative loses
+                // EVERYTHING: the anti-law.
+                while (buffered + n > newCap && newCap < MaxStagingElements)
                 {
-                    newCap = (int)Math.Min((long)newCap * 2, int.MaxValue - 1);
-                    if (buffered + n <= newCap) break;
-                    if (newCap >= int.MaxValue - 1)
-                    {
-                        newCap = int.MaxValue - 1;
-                        break;
-                    }
+                    int doubled = newCap * 2;
+                    newCap = doubled < 0 || doubled > MaxStagingElements
+                        ? MaxStagingElements : doubled;
                 }
                 if (buffered + n > newCap)
                 {
                     // The absolute ceiling of a single array: keep the
                     // NEWEST (the tail) — the last resort, counted, never
-                    // silent (a 2 GB staging depth is a dead UI, not a
+                    // silent (a 1 GiB staging depth is a dead UI, not a
                     // stall).
                     long drop = buffered + n - newCap;
                     _drained += drop;
@@ -261,7 +275,41 @@ namespace Enf.OcsFFT.Core.Devices
                     AdvanceWire(_drained);   // R282ac: the oldest left — the ledger crosses with it
                     buffered = _appended - _drained;
                 }
-                var grown = new double[newCap];
+                double[] grown;
+                try
+                {
+                    grown = new double[newCap];
+                }
+                catch (OutOfMemoryException)
+                {
+                    // R282at-B21: even a LEGAL rung can fail (a fragmented
+                    // LOH, system pressure). Keep the CURRENT ring and
+                    // ceiling-drop to fit it — counted, named outside the
+                    // gate; the pump thread must never die. The copy below
+                    // writes into the OLD ring, which now has room.
+                    long drop = buffered + n - oldCap;
+                    if (drop > 0)
+                    {
+                        _drained += drop;
+                        _overflowDropped += drop;
+                        AdvanceWire(_drained);   // R282ac: the oldest left — the ledger crosses with it
+                    }
+                    _growthNotice = "Stream pump — staging growth FAILED (OutOfMemory at "
+                        + newCap.ToString("#,0", CultureInfo.InvariantCulture)
+                        + " samples/ch); holding the "
+                        + oldCap.ToString("#,0", CultureInfo.InvariantCulture)
+                        + " ring, ceiling-dropped "
+                        + Math.Max(0, drop).ToString("#,0", CultureInfo.InvariantCulture)
+                        + " oldest (R282at-B21).";
+                    int cap2 = _staging.Length;
+                    int write2 = (int)(_appended % cap2);
+                    int first3 = Math.Min(n, cap2 - write2);
+                    Array.Copy(values, 0, _staging, write2, first3);
+                    if (first3 < n) Array.Copy(values, first3, _staging, 0, n - first3);
+                    _appended += n;
+                    _totalAppended += n;
+                    return;
+                }
                 int read = (int)(_drained % _staging.Length);
                 int first = Math.Min((int)buffered, _staging.Length - read);
                 Array.Copy(_staging, read, grown, 0, first);
@@ -543,13 +591,24 @@ namespace Enf.OcsFFT.Core.Devices
         /// core, immune to every stall the UI thread can suffer.</summary>
         private void Run()
         {
-            while (!_stop)
+            try
             {
-                for (int i = 0; i < _stages.Count; i++)
+                while (!_stop)
                 {
-                    _stages[i].PumpOnce();
+                    for (int i = 0; i < _stages.Count; i++)
+                    {
+                        _stages[i].PumpOnce();
+                    }
+                    Thread.Sleep(1);
                 }
-                Thread.Sleep(1);
+            }
+            catch (Exception pumpEx)
+            {
+                // R282at-B21 (the outside audit's F-07): this thread had NO
+                // catch — any fault (the 2 GiB growth OOM among them) was an
+                // unhandled thread exception: a silent process death. It
+                // names itself and disarms; the app lives.
+                Log.Error("Stream pump — thread fault (pump disarmed)", pumpEx);
             }
         }
 

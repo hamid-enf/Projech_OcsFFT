@@ -294,11 +294,10 @@ namespace Enf.OcsFFT.App.Views
         {
             public double[] Vdiv;            // per channel (the V/div slider)
             public double[] Position;        // per channel (the position slider)
-            public double[] XOffsetSeconds;  // per channel (the channel's X position + the skew)
+            public double[] XOffsetSeconds;  // per channel (the physical deskew ONLY — R282at-B21: the X-position rides the render's window, never the data time)
             public bool[] Visible;           // per channel (the show toggle)
             public double MathVdiv;          // the math line's own V/div (R261)
             public double MathPosition;      // the math line's own position
-            public double MathXPosSeconds;   // the math line's X position
             public int XyX;                  // the XY pair's X channel (DisplayMode 1)
             public int XyY;                  // the XY pair's Y channel (DisplayMode 2)
             public int DisplayMode;          // the display combo (a WPF read — the worker never touches the control)
@@ -384,6 +383,7 @@ namespace Enf.OcsFFT.App.Views
         // full fence — STRONGER than the volatile ++ it replaces; the
         // increments stay UI-thread-only).
         private int _drainGeneration;
+        private int _drainTickFaultStreak;   // R282at-B21 (the audit's F-07): consecutive RunDrainTick faults — 10 straight names the run dead, ORDERLY (the app lives)
         // R282at part B (law 2): the frozen inputs + the worker's tick-head
         // snapshot of them (a plain field — the worker is the only reader).
         private volatile DrainInputs _drainInputs;
@@ -1390,7 +1390,6 @@ namespace Enf.OcsFFT.App.Views
                 Visible = new bool[n],
                 MathVdiv = MathVdivOf(),
                 MathPosition = MathPositionOf(),
-                MathXPosSeconds = MathXPosSeconds(),
                 XyX = SelectedXyXChannel(),
                 XyY = SelectedXyYChannel(),
                 DisplayMode = DisplayMode,
@@ -1400,8 +1399,7 @@ namespace Enf.OcsFFT.App.Views
                 di.Vdiv[ch] = VdivOf(ch);
                 di.Position[ch] = PositionOf(ch);
                 di.XOffsetSeconds[ch] =
-                    (_chanSkew != null && ch < _chanSkew.Length ? _chanSkew[ch] : 0.0)
-                    + XPosSeconds(ch);
+                    _chanSkew != null && ch < _chanSkew.Length ? _chanSkew[ch] : 0.0;   // R282at-B21: the SKEW ONLY (the physical deskew) — the X-position rides the render's window offset (the B17 law completed; the old bake made the slider a no-op: the data carried +xpos while the window carried -xpos)
                 di.Visible[ch] = _chanVisible[ch];
             }
             _drainInputs = di;   // the volatile release — every field above is stable
@@ -6586,7 +6584,7 @@ namespace Enf.OcsFFT.App.Views
                         // retired with the append paths — the last
                         // chart-series write just left the drain path.
                         ScopeChart.FeedStreamMirror(5, mathView, mathRate,
-                            mathIn != null ? mathIn.MathXPosSeconds : MathXPosSeconds(), mathAnchor);
+                            0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window (view - MathXPosSeconds), never the data time
                     }
                     _mathFailStreak = 0;
                 }
@@ -6721,7 +6719,38 @@ namespace Enf.OcsFFT.App.Views
                             continue;
                         }
                     }
-                    RunDrainTick(myGen);
+                    try
+                    {
+                        RunDrainTick(myGen);
+                        if (_drainTickFaultStreak != 0) _drainTickFaultStreak = 0;
+                    }
+                    catch (Exception drainEx)
+                    {
+                        // R282at-B21 (the outside audit's F-07): this loop had
+                        // try/finally with NO catch — one exception in the
+                        // ~800-line tick (slice arithmetic, decimators, the
+                        // expression evaluator, the recorder, the rings, the
+                        // mirror feed) was an unhandled thread exception: a
+                        // SILENT process death, the class several deaths in
+                        // the record wore. The tick names itself with its own
+                        // geometry now; ten straight faults stop the run
+                        // ORDERLY through the UI's own Stop — the app lives,
+                        // the log carries the named tick.
+                        _drainTickFaultStreak++;
+                        Core.Log.Error("Drain tick fault #" + _drainTickFaultStreak.ToString(
+                            CultureInfo.InvariantCulture) + " (rate "
+                            + (_activeSampleRate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)
+                            + " kS/s, gen " + myGen.ToString(CultureInfo.InvariantCulture) + ")", drainEx);
+                        if (_drainTickFaultStreak >= 10)
+                        {
+                            string why = drainEx.Message;
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                Stop("drain worker: 10 straight tick faults — " + why);
+                            }));
+                            return;
+                        }
+                    }
                     nextTick += intervalTicks;
                     if (nextTick <= now)
                     {
@@ -7402,7 +7431,7 @@ namespace Enf.OcsFFT.App.Views
                     if (_acquireMode == AcquireMode.HighRes) wireStart /= 2;
                 }
                 double xOffset = di != null ? di.XOffsetSeconds[ch]
-                    : _chanSkew[ch] + XPosSeconds(ch);
+                    : _chanSkew[ch];   // R282at-B21: the skew only — the X-position is pure view (the B17 law completed)
                 if (haveWireStart)
                 {
                     ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);
