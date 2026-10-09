@@ -10990,6 +10990,43 @@ def check_r282at_b24_the_useful_ideas():
             problems.append("a B24 feature lost its living self-test (missing %r)" % tok)
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B26 — his crash log's verdict: BOTH deaths ended the log at a
+# timebase-knob line, <=1 s later, with ZERO managed trace (no census, no
+# FAULT DUMP, no stop) and the LAST census PRISTINE (gc=4/0/0 — the B23a
+# GC meter's first real acquittal; mem=414/153MB; xe=0; ep=1/1). The
+# killer is a HARD NATIVE death on the render path after a window change
+# (the DirectX/VisualXccelerator stack the prime suspect, a stack overflow
+# the understudy). The in-memory ring dies with the process, so the hunt
+# gets its sub-second fence: the FIRST render at a new window announces
+# BEGIN and DONE in the write-through log — the next death names its half.
+# The 1M nemesis did NOT reproduce this build (session 2 ran the full
+# scenario 11+ s, alive at log end).
+# ---------------------------------------------------------------------------
+def check_r282at_b26_crash_fence():
+    problems = []
+    ow_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                           "OscilloscopeWindow.xaml.cs")
+    ow = read_text(ow_path).decode("utf-8-sig")
+    for tok in ("private double _renderFenceSpanSeconds = double.NaN;",
+                "bool renderFence = spanWidth != _renderFenceSpanSeconds;",
+                '"render fence: BEGIN',
+                '"render fence: DONE',
+                "fold + append + axis pin survived"):
+        if tok not in ow:
+            problems.append("the sub-second crash fence lost a pin (missing %r)" % tok)
+    # the fence must ride the REAL render tick (the spanRefresh block, not a cold path)
+    if ow.index("bool renderFence = spanWidth") < ow.index("bool spanRefresh = seriesRewrite"):
+        problems.append("the fence must sit AFTER the spanRefresh computation (the live render tick)")
+    # the experiment the verdict demands is already a setting (the GPU-stack trial by software renderer)
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "App.xaml.cs")).decode("utf-8-sig")
+    dlg = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Dialogs",
+                                 "SettingsDialog.xaml.cs")).decode("utf-8-sig")
+    if "Config.Performance.SoftwareRender" not in app or "SoftwareRenderCheck" not in dlg:
+        problems.append("the software-render experiment must stay available (Settings -> Performance)")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17510,6 +17547,7 @@ CHECKS.extend([
     ("R282at-B22 HIS OWN ORDER: the runtime diagnostics system (ScopeDiag — the lock-free preallocated ring under a persisted debug option; the array sites and the thread seams watched; every fault dumps the tail; the census carries the interval) + the fourth report's three verified fixes (the gated overview, the NaN-blind guards, the wire anchor at gap boundaries)", check_r282at_b22_diag_system),
     ("R282at-B23 the build errors cleared (the prune mark inside its branch, the LicenseManager once-guard) + the V4 report judged (the SuspendUpdates batch law landed; the other three bugs verified absent; the timed-GC watchdog rejected)", check_r282at_b23_build_and_batch),
     ("R282at-B24 the useful ideas built (SCPI over TCP 5025 + the fault injection + the setup&hold trigger), each pinned end-to-end — his no-dead-code law", check_r282at_b24_the_useful_ideas),
+    ("R282at-B26 the sub-second crash fence (the knob death's BEGIN/DONE pair) + the software-render experiment stays available", check_r282at_b26_crash_fence),
 ])
 
 

@@ -2039,3 +2039,51 @@ setup&hold trigger — were all acquitted: 2858 checks passed. Pins:
 #220 carries the no-BOM law, the real mnemonic, the droop samples
 and the Reset law's own stream; M30h mirrors them. The suite total
 now reads 2862.
+
+
+## PART B26 — his crash log: TWO hard deaths, both at a timebase knob, zero managed trace — and the GC meter's first acquittal
+
+His log (191 lines, archived) carries two sessions and a verdict
+bigger than the crash itself:
+
+**SESSION 1** (dial 100k, small windows): the ladder climbed
+500 µs -> 10 ms/div; at 22:25:38.011 the knob line for 10 ms/div
+printed — and NOTHING followed. No census for t=22 s (due ~0.9 s
+later), no FAULT DUMP, no stop, no error. The next line is the new
+process 8.5 s later. **SESSION 2** (the full 1M scenario): the run
+SURVIVED dial 1M, mirror 2.31 MS/ch, 11+ seconds (the old nemesis
+died at t≈17 s — no acquittal yet, but no reproduction either),
+wire-gap bursts and fps 6-8 degraded-but-alive — and the log ends
+0.3 s after another knob line (10 ms -> 5 ms/div at 1M). Both
+deaths: **<=1 s after a timebase knob turn.**
+
+**What the diagnostics he built ACQUITTED (the last census before
+death, t=21 s):** gc=**4/0/0** — no GC storm (the B23a meter's first
+real verdict), mem=414/153MB (no memory wall), xe=0/0ms, ep=1/1,
+lag=0.0s, heal=0, drop=0. Every managed metric pristine. The B22
+dump paths never fired (no pump catch, no UI-unhandled, no
+domain-unhandled) — a managed exception would have logged. The
+census timer itself died with the process.
+
+**The verdict:** a HARD NATIVE death on the render path after a
+window change — the DirectX/VisualXccelerator stack the prime
+suspect (an AV there kills the process with zero managed trace; the
+startup log itself says "GPU (VisualXccelerator) / DirectX 11 /
+force-wait for GPU — on"), a stack overflow the understudy. The
+in-memory ring dies with the process, so the hunt gets the
+**sub-second fence**: the FIRST render at a new window now writes
+`render fence: BEGIN` before the fold and `render fence: DONE` after
+the axis pin (one pair per knob turn, nothing per steady tick,
+flush-per-line) — the next death names its half: inside the
+fold/append, or at/after the axis push into the native render pass.
+
+**Card B41** carries the three acts his machine can do that this
+sandbox cannot: the Event Viewer's own record of the native death
+(Application log, Event ID 1000: the exception code — 0xC0000005 AV
+vs 0xC00000FD stack overflow — and the faulting module), the
+SOFTWARE-RENDER trial (the setting already exists — if the ladder
+survives on the software renderer, the GPU stack is convicted BY
+EXPERIMENT), and WER LocalDumps for a real minidump.
+
+Battery: static **221/221** (#221 — the fence + the experiment's
+availability), mirror **31/31** (M31).

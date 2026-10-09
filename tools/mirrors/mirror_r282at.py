@@ -340,9 +340,12 @@ def check_m6():
     if "def check_r282at_b24_the_useful_ideas" not in sc or \
             "check_r282at_b24_the_useful_ideas)," not in sc:
         return check("M6", False, "missing: the B24 useful-ideas check (#220)")
-    if n != 220:
-        return check("M6", False, "the registry must carry 220 checks (B24's #220 landed), got %d" % n)
-    check("M6", True, "the registry carries 220 checks (B24's useful-ideas #220 landed)")
+    if "def check_r282at_b26_crash_fence" not in sc or \
+            "check_r282at_b26_crash_fence)," not in sc:
+        return check("M6", False, "missing: the B26 crash-fence check (#221)")
+    if n != 221:
+        return check("M6", False, "the registry must carry 221 checks (B26's #221 landed), got %d" % n)
+    check("M6", True, "the registry carries 221 checks (B26's crash-fence #221 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1743,12 +1746,23 @@ def check_m30():
     check("M30h: the wire is bare UTF-8 (no BOM) + the test speaks the real mnemonic + the droop samples + the Reset law's own stream (his console's four verdicts)",
           ok_h, "one of the four console verdicts regressed")
 
+def check_m31():
+    """M31 — the B26 law: the sub-second crash fence."""
+    ow = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok = ("private double _renderFenceSpanSeconds = double.NaN;" in ow
+          and "bool renderFence = spanWidth != _renderFenceSpanSeconds;" in ow
+          and '"render fence: BEGIN' in ow
+          and '"render fence: DONE' in ow)
+    check("M31: the render fence (BEGIN/DONE around the first render at a "
+          "new window — the next hard death names its half)", ok,
+          "the fence is unwired")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 30/30 PASS")
+    print("R282at MIRROR: 31/31 PASS")
