@@ -3583,4 +3583,20 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
     }
+
+    /// <summary>R282at-B29 (the z.ai P0-a, on our own B30-a dump evidence):
+    /// the SURFACE's own automation peer, suppressed. The B14 parent-side
+    /// null was honest about its hole — a child Control fabricates its own
+    /// peer through non-tree routes (element-from-point), and the log
+    /// carried ~66 asks/s from a live UIA client. The dump put the
+    /// corruption boundary inside the automation neighborhood. The child
+    /// now overrides the peer away exactly like its parent; the ask counter
+    /// still counts, so the patch's effect is measurable in the next log.</summary>
+    public sealed class QuietSciChartSurface : SciChart.Charting.Visuals.SciChartSurface
+    {
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer()
+        {
+            return null;   // the plot area has no accessibility semantics worth a crashing process
+        }
+    }
 }

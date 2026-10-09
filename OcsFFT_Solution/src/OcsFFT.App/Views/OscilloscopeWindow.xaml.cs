@@ -809,6 +809,7 @@ namespace Enf.OcsFFT.App.Views
         }
         // R67: debounced re-arm when the timebase knob turns in Triggered mode.
         private readonly DispatcherTimer _rearmTimer = new DispatcherTimer();
+        private readonly DispatcherTimer _timebaseSettleTimer = new DispatcherTimer();   // R282at-B29: the knob's settle debounce — the 5-retargets-in-171ms storm dies by design
 
         /// <summary>R181: the main waveform chart. Created in code-behind
         /// (the R78/R79 namescope lesson: a UserControl is a XAML
@@ -887,6 +888,37 @@ namespace Enf.OcsFFT.App.Views
             // fixed at collector construction). Plain trigger runs need no
             // re-arm: the window recomputes from the cached knob before
             // every capture (RefreshTriggerWindow).
+            _timebaseSettleTimer.Interval = TimeSpan.FromMilliseconds(120);   // R282at-B29 (z.ai P1-b = the D6 law, early): the knob applies ONCE on settle
+            _timebaseSettleTimer.Tick += delegate
+            {
+                _timebaseSettleTimer.Stop();
+                if (!_running || _triggerMode) return;
+                // the settled application: retention + the fence + the knob's
+                // own log line + the record-window publish — ONE per settle
+                EnsureRollingRetention();
+                if (_sdivIndex != _sdivLogIndex)
+                {
+                    _sdivLogIndex = _sdivIndex;
+                    if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                        Core.ScopeDiag.SiteKnob,
+                        (long)Math.Round(SdivSlider.Value),
+                        (long)Math.Max(2, (double)_rollingWindowSeconds * _activeSampleRate),
+                        RollingMirrorTarget());
+                    Log.Info("Timebase settled -> "
+                        + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
+                        + KnobFormat.Engineering(_rollingWindowSeconds, "s")
+                        + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
+                        + " · render fifo=" + FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"
+                        + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
+                        + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
+                        + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86") + ")");
+                }
+                if (_activeSampleRate > 0 && _measurements != null)
+                {
+                    _recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
+                    _recordWindowPendingValid = true;
+                }
+            };
             _rearmTimer.Interval = TimeSpan.FromMilliseconds(400);
             _rearmTimer.Tick += delegate
             {
@@ -1633,61 +1665,20 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ConfigHint.Text = "Timebase " + KnobFormat.Engineering(TimebaseSeconds, "s")
                         + "/div \u2014 live.";
-                    // R282aj: the mid-run knob grows the retention IN PLACE —
-                    // the mirror copies its history forward (nothing dropped,
-                    // the R282g law), the render FIFO retargets per line at
-                    // the NEXT rewrite (the R104c-armored swap), and the span
-                    // gate (spanFresh) refreshes the span for the new width.
-                    EnsureRollingRetention();
-                    if (_sdivIndex != _sdivLogIndex)
-                    {
-                        _sdivLogIndex = _sdivIndex;
-                        // R282aj (the crash fence — his «یهو پرید رفت» after a
-                        // timebase change: the process died natively, ZERO
-                        // managed trace, so the knob's every rung change now
-                        // lands in the log — the next death names its last
-                        // act; the logger already writes flush-per-line)
-                        if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
-                            Core.ScopeDiag.SiteKnob,
-                            (long)Math.Round(SdivSlider.Value),
-                            (long)Math.Max(2, (double)_rollingWindowSeconds * _activeSampleRate),
-                            RollingMirrorTarget());   // R282at-B22: the knob's step — rung, window samples, mirror target — in the ring before anything else moves
-                        Log.Info("Timebase knob -> "
-                            + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
-                            + KnobFormat.Engineering(_rollingWindowSeconds, "s")
-                            + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
-                            + " · render fifo=" + FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"   // R282at-B13: the fixed ceiling (FIFO-ONCE)
-                            // R282at-B10: the retarget's own memory state — the
-                            // deaths clustered at the big-window retargets, and
-                            // this line is the last act the log keeps when the
-                            // process dies natively (flush-per-line)
-                            + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
-                            + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
-                            + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86") + ")");
-                    }
-                    // R275: the measurement record's window IS the visible
-                    // window — a live s/div change moves both together (the
-                    // record restarts and rebuilds within one window, what a
-                    // bench scope does when you change s/div in roll mode;
-                    // SetRecordWindow is a no-op when the value did not
-                    // change, so a drag never churns it). Thread-safe by
-                    // construction: the drain (OnStreamTick, a
-                    // DispatcherTimer) and this handler both ride the UI
-                    // thread — the record is never touched from two threads.
-                    if (_activeSampleRate > 0 && _measurements != null)
-                    {
-                        // R282at A6 (the record-window seam): the knob no
-                        // longer re-arms the record windows in place — it
-                        // PUBLISHES the window; the drain's tick head
-                        // applies it at the slice boundary (one coherent
-                        // moment, every channel together). Post-move the
-                        // worker owns the apply; the knob never touches a
-                        // ring the drain is walking. Same value, one tick
-                        // later — the R275 law unchanged (SetRecordWindow
-                        // is a no-op when the value did not change).
-                        _recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
-                        _recordWindowPendingValid = true;
-                    }
+                    // R282at-B29 (the settle law): during the drag only the
+                    // readout and the window fields move; the retention ask,
+                    // the knob log + fence mark and the record-window publish
+                    // apply ONCE, 120 ms after the last rung — five retargets
+                    // in 171 ms (his death logs) bought nothing but the LOH
+                    // storm. The window itself re-renders immediately; only
+                    // the mirror's retention waits out the drag.
+                    _timebaseSettleTimer.Stop();
+                    _timebaseSettleTimer.Start();
+                    // R282at-B29: everything heavy (the retention ask, the
+                    // SiteKnob fence mark, the knob log line, the record-
+                    // window publish — the R275/A6 laws, unchanged in shape)
+                    // moved to the settle tick above: ONE application per
+                    // settled knob gesture, never five in 171 ms.
                 }
             }
             else
