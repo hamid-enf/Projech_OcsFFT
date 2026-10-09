@@ -343,9 +343,12 @@ def check_m6():
     if "def check_r282at_b26_crash_fence" not in sc or \
             "check_r282at_b26_crash_fence)," not in sc:
         return check("M6", False, "missing: the B26 crash-fence check (#221)")
-    if n != 221:
-        return check("M6", False, "the registry must carry 221 checks (B26's #221 landed), got %d" % n)
-    check("M6", True, "the registry carries 221 checks (B26's crash-fence #221 landed)")
+    if "def check_r282at_b27_live_edge_and_coverage" not in sc or \
+            "check_r282at_b27_live_edge_and_coverage)," not in sc:
+        return check("M6", False, "missing: the B27 live-edge-and-coverage check (#222)")
+    if n != 222:
+        return check("M6", False, "the registry must carry 222 checks (B27's #222 landed), got %d" % n)
+    check("M6", True, "the registry carries 222 checks (B27's live-edge-and-coverage #222 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1757,12 +1760,25 @@ def check_m31():
           "new window — the next hard death names its half)", ok,
           "the fence is unwired")
 
+def check_m32():
+    """M32 — the B27 law: the live-edge clamp + the coverage meter."""
+    ow = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ch = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    ok_a = ("if (liveOffset <= 0 && _activeSampleRate > 0" in ow
+            and "right = latestX + 1.0 / _activeSampleRate;" in ow)
+    check("M32a: the live-follow axis never leads the live edge by more "
+          "than one sample (the blank-ahead clamp)", ok_a, "the clamp is unwired")
+    ok_b = ("TryGetDrawnCoverage" in ch and "BuildCensusCoverage" in ow
+            and "cov=" in ow and "if (bHas[b]) filled++;" in ch)
+    check("M32b: the cov= meter (the filled-bucket fraction — the number "
+          "that sees the thin trace)", ok_b, "the coverage meter is unwired")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 31/31 PASS")
+    print("R282at MIRROR: 32/32 PASS")

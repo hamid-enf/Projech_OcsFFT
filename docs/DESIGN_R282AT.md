@@ -2087,3 +2087,75 @@ EXPERIMENT), and WER LocalDumps for a real minidump.
 
 Battery: static **221/221** (#221 — the fence + the experiment's
 availability), mirror **31/31** (M31).
+
+
+## PART B27 — his 2 ms/div verdict, the freeze question answered, and the last-round declaration
+
+### (1) «یک دهم سیگنال رو روی چارت می‌بینم» — his own census convicted it
+
+The xq minima in his log: **-55 ms on a 20 ms window** (2.75 windows
+ahead) and -61/-186/-422/-449/**-943 ms** on the big rungs — the axis
+racing PAST the newest data, the trace a sliver at the left of a
+mostly-blank chart. The mechanism: the axis basis is the DRAWN-edge
+latch (`_drawnSpanRightSeconds`), refreshed only at rewrites — a
+retention retarget mid-ladder (every knob turn resizes the mirror)
+left the latch a whole window ahead of the fresh edge. Steady small
+windows were healthy (xq=0..3 ms) — the blank bites exactly when he
+LIVES, on the knob.
+
+**THE FIX (the DSO's own law):** in a live-follow view the axis
+never leads the live edge by more than ONE SAMPLE — the clamp sits
+at the pin's `right` computation; the B5 behind-law (never beyond
+the pixels) is untouched. **THE METER:** `cov=` in the census — the
+filled-bucket fraction of the window per channel (1.0 = full
+coverage; his view reads ~0.10). The number that sees what the eyes
+see, independent of what the axis believes — the next log names the
+thin trace numerically or acquits the series entirely.
+
+### (2) The freeze question — answered from his own log
+
+«قبل از معماری جدید فریز نمی‌شد، چرا الان فریز میشه؟» The log's
+answer: **the freezes are NOT in the rolling path.** Rolling at
+100k/2ch reads fmax 50-140 ms, g95 ~50-79 ms — healthy. The two
+freezes per session sit at: (a) **startup** (~1.9 s, once, before
+any run, empty trail — first-frame/theme/GPU-surface init; on a VM
+with D3D→Metal translation this is plausibly surface+shader setup),
+and (b) **the zoom moment** (~2.2 s) — and both freeze windows
+contain `automation peer ask #1/#10` INSIDE them: a UIA walker (the
+VM's integration tools — Parallels clipboard/accessibility sync)
+crawling the visual tree. The B14 suppressor keeps OUR peer cost
+near zero; it cannot stop the walker's own crawl through WPF's UIA
+core. Mitigation is environmental: disable the VM's Windows-app
+sharing/accessibility sync, or the software-render trial (below)
+which shrinks the surface the walker triggers rendering through.
+
+### (3) The Gemini report — judged
+
+RIGHT and useful: the **VM context** (Windows on a MacBook — the
+DirectX→Metal translation layer is now the prime suspect for the
+B26 native death, and the software-render trial graduates from
+"an experiment" to THE decisive experiment); the Event Viewer
+recommendation (= card B41); the UIA noise (real, quantified above).
+WRONG (his own log refutes): the "SCPI server streaming 100kS/s" —
+the SCPI server was IDLE (the log's SCPI lines are the self-test's
+own loopback); the data rides the UDP pump (rx≈415 kB/s). The
+config.json try/catch — already the law (the WARN lines ARE the
+fallback working). SuspendUpdates — landed in B23. Thread
+separation — already the architecture (worker feeds the mirror; the
+UI renders; the census's tk/yld numbers are the proof).
+
+### (4) His declaration — recorded
+
+«این دیگه آخرین تسته، آخرین دیباگه؛ بعد از این روی معماری جدید از
+اول کار می‌کنیم.» RECORDED as the plan of record: this is the last
+debug round on this architecture; the next major effort is the
+from-scratch rebuild, HIS call. What the rebuild inherits — the
+real spec is not the code, it is: the 222-check static battery, the
+2866-check self-test, the census (every meter his logs have ever
+convicted a bug with: xq, xs, srs, gc, mem, xe, ep, and now cov),
+the ScopeDiag ring + fault dumps, the render fence, and
+docs/DESIGN_R282AT.md's law ledger. The meters were built for
+exactly this handover.
+
+Battery: static **222/222** (#222 — the clamp + the cov= meter),
+mirror **32/32** (M32).

@@ -11027,6 +11027,46 @@ def check_r282at_b26_crash_fence():
         problems.append("the software-render experiment must stay available (Settings -> Performance)")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B27 — his 2 ms/div verdict («یک دهم سیگنال رو روی چارت می‌بینم»)
+# + the freeze question + the Gemini/VM context. His own census convicted
+# the blank-ahead: the xq minima dived to -55 ms on a 20 ms window and
+# -943 ms on the big rungs — the axis racing PAST the newest data (the
+# drawn-edge latch only refreshes at rewrites; a retention retarget
+# mid-ladder left it a whole window ahead). Two laws landed: (1) THE AXIS
+# CLAMP — in a live-follow view the axis never leads the live edge by
+# more than one sample (the DSO's own law; the B5 behind-law untouched);
+# (2) THE COVERAGE METER — cov= in the census, the filled-bucket fraction
+# of the window per channel, the number that sees what the eyes see
+# independent of what the axis believes.
+# ---------------------------------------------------------------------------
+def check_r282at_b27_live_edge_and_coverage():
+    problems = []
+    ow = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    ch = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    # (1) the clamp
+    for tok in ("if (liveOffset <= 0 && _activeSampleRate > 0",
+                "&& right > latestX + 1.0 / _activeSampleRate)",
+                "right = latestX + 1.0 / _activeSampleRate;",
+                "the lead collapses",
+                "xq=-55..-943 ms"):
+        if tok not in ow:
+            problems.append("the live-edge axis clamp lost a pin (missing %r)" % tok)
+    # (2) the coverage meter
+    for tok in ("private readonly double[] _lastDrawnCoverage",
+                "if (bHas[b]) filled++;",
+                "public bool TryGetDrawnCoverage(int line, out double fraction)",
+                "private string BuildCensusCoverage()",
+                "BuildCensusCoverage()   // R282at-B27"):
+        if tok not in ch and tok not in ow:
+            problems.append("the coverage meter lost a pin (missing %r)" % tok)
+    if "cov=" not in ow:
+        problems.append("the census must carry cov= (the thin-trace meter)")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17548,6 +17588,7 @@ CHECKS.extend([
     ("R282at-B23 the build errors cleared (the prune mark inside its branch, the LicenseManager once-guard) + the V4 report judged (the SuspendUpdates batch law landed; the other three bugs verified absent; the timed-GC watchdog rejected)", check_r282at_b23_build_and_batch),
     ("R282at-B24 the useful ideas built (SCPI over TCP 5025 + the fault injection + the setup&hold trigger), each pinned end-to-end — his no-dead-code law", check_r282at_b24_the_useful_ideas),
     ("R282at-B26 the sub-second crash fence (the knob death's BEGIN/DONE pair) + the software-render experiment stays available", check_r282at_b26_crash_fence),
+    ("R282at-B27 the live-edge axis clamp (the blank-ahead his census convicted) + the cov= coverage meter", check_r282at_b27_live_edge_and_coverage),
 ])
 
 
