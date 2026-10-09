@@ -21,6 +21,7 @@ using Ellipse = System.Windows.Shapes.Ellipse;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Automation;
 using Enf.OcsFFT.Core.Signals.Decoders;
 using Enf.OcsFFT.Licensing;
 using Enf.OcsFFT.Transport;
@@ -84,6 +85,20 @@ namespace Enf.OcsFFT.App
                 }
             }
             catch (Exception) { }   // the marker is best-effort; the menu toggle still owns the session
+
+            // R282at-B24: the SCPI server restores its armed state the same
+            // way — an automation host (Python/MATLAB) survives our restarts
+            // too. The listener arms even before any scope window exists:
+            // the first command materialises the scope (below).
+            try
+            {
+                if (File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scpi.server")))
+                {
+                    StartScpiServer();
+                    if (ScpiServerItem != null) ScpiServerItem.IsChecked = true;
+                }
+            }
+            catch (Exception) { }   // best-effort, same law
 
             // ---- send history (owned by the active profile) ----
             _history = new SendHistory(_config.Commands.HistoryLimit);
@@ -826,6 +841,89 @@ namespace Enf.OcsFFT.App
             }
         }
 
+        // R282at-B24 (the V4 report's best idea — the engine existed, the
+        // transport did not): one checkbox, persisted by the scpi.server
+        // marker beside the exe (the diag.trace law). Loopback only — an
+        // automation socket, never a LAN service.
+        private void OnToggleScpiServer(object sender, RoutedEventArgs e)
+        {
+            MenuItem item = sender as MenuItem;
+            bool on = item != null && item.IsChecked;
+            string marker = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scpi.server");
+            if (on)
+            {
+                if (!StartScpiServer() && item != null)
+                {
+                    item.IsChecked = false;   // the port refused — the checkbox tells the truth
+                }
+                else
+                {
+                    try { File.WriteAllText(marker, "on"); }
+                    catch (Exception) { }
+                }
+            }
+            else
+            {
+                StopScpiServer();
+                try { File.Delete(marker); }
+                catch (Exception) { }
+            }
+        }
+
+        private bool StartScpiServer()
+        {
+            if (_scpiServer != null && _scpiServer.IsRunning) return true;
+            _scpiServer = new Enf.OcsFFT.Core.Automation.ScpiTcpServer(ExecuteScpiOnOwner);
+            return _scpiServer.Start(Enf.OcsFFT.Core.Automation.ScpiTcpServer.DefaultPort);
+        }
+
+        private void StopScpiServer()
+        {
+            if (_scpiServer != null)
+            {
+                _scpiServer.Dispose();
+                _scpiServer = null;
+            }
+            _scpiServerEngine = null;
+            _scpiServerScope = null;
+        }
+
+        /// <summary>One command, marshalled to the UI thread, spoken by the
+        /// SAME engine the console speaks. Follows the active scope window
+        /// (the console's own per-window law); when no scope exists yet the
+        /// FIRST command materialises it — a scripted bench that connects
+        /// after a cold start still finds its instrument.</summary>
+        private string ExecuteScpiOnOwner(string line)
+        {
+            string result = null;
+            Dispatcher.Invoke(new Action(delegate
+            {
+                Enf.OcsFFT.App.Views.OscilloscopeWindow scope = ActiveScopeWindow();
+                if (scope == null)
+                {
+                    ShowInstrument(WorkbenchInstruments.Oscilloscope);
+                    scope = ActiveScopeWindow();
+                }
+                if (scope == null) return;   // no instrument to talk to — the wire stays silent
+                if (!ReferenceEquals(scope, _scpiServerScope))
+                {
+                    _scpiServerScope = scope;
+                    _scpiServerEngine = new ScpiEngine(scope.CreateScpiInstrument());
+                    Log.Info("SCPI server — bound to the active scope window");
+                }
+                result = _scpiServerEngine.Execute(line);
+            }));
+            return result;
+        }
+
+        private Enf.OcsFFT.App.Views.OscilloscopeWindow ActiveScopeWindow()
+        {
+            Window window;
+            if (!_instrumentWindows.TryGetValue(WorkbenchInstruments.Oscilloscope, out window))
+                return null;
+            return window as Enf.OcsFFT.App.Views.OscilloscopeWindow;
+        }
+
         private void OnCopyCensus(object sender, RoutedEventArgs e)
         {
             // R251i: the one-click M->N record — the oscilloscope's last
@@ -1115,6 +1213,9 @@ namespace Enf.OcsFFT.App
         }
 
         private ScpiConsoleWindow _scpiConsole;
+        private Enf.OcsFFT.Core.Automation.ScpiTcpServer _scpiServer;   // R282at-B24: the IEEE 488.2 transport
+        private Enf.OcsFFT.Core.Automation.ScpiEngine _scpiServerEngine;   // bound to ONE scope window (the console's own law)
+        private Enf.OcsFFT.App.Views.OscilloscopeWindow _scpiServerScope;
         private ScriptLabWindow _scriptLab;
         private Window _scriptLabScope;
         private Window _scpiConsoleScope;

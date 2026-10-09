@@ -344,6 +344,9 @@ namespace Enf.OcsFFT.Core
             RunCase("Devices/stream bridge (R115)", DeviceBridgeTests.Run);
             RunCase("Devices/stream pump (R251m)", StreamPumpTests.Run);
             RunCase("Devices/ADC sampling-time table (R278)", AdcSampleTimeTests.Run);
+            RunCase("Automation/SCPI over TCP (R282at-B24)", ScpiTcpTests.Run);
+            RunCase("Signal Lab/fault injection (R282at-B24)", FaultInjectionTests.Run);
+            RunCase("Oscilloscope/setup & hold trigger (R282at-B24)", SetupHoldTests.Run);
             RunCase("Education/lab template + grader (E4.4)", EducationTests.Run);
             RunCase("Education/lab report card (E4.4)", LabReportTests.Run);
             RunCase("The dock layout store (R180)", DockLayoutTests.Run);

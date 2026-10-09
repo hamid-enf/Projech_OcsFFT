@@ -938,6 +938,7 @@
                         <ComboBoxItem Content="Fall time" />
                         <ComboBoxItem Content="A→B (time)" />
                         <ComboBoxItem Content="A→N×B (events)" />
+                        <ComboBoxItem Content="Setup &amp; hold" />
                     </ComboBox>
                     <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="CH1" />
@@ -1060,6 +1061,26 @@
                                ToolTip="The Nth B event after the arm fires (N = 1 is edge-then-edge — the delay-by-events trigger). The LATEST A re-arms and restarts the count." />
                     <TextBox x:Name="CmbEventsBox" Width="48" Text="2"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="× B" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+                <!-- R282at-B24 (the V4 report's one new trigger): the setup & hold
+                     panel — the trigger channel is the CLOCK, the data channel is
+                     chosen here. Violations fire at the committing sample. -->
+                <StackPanel x:Name="SetupHoldTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Data:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="The DATA channel. The trigger channel (the selector beside the trigger type) is the CLOCK. A data transition inside (clock − setup, clock] is a SETUP violation (fires at the clock sample); inside (clock, clock + hold] a HOLD violation (fires at the data sample)." />
+                    <ComboBox x:Name="ShDataChannelCombo" MinWidth="64" Margin="0,0,10,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                        <ComboBoxItem Content="CH1" />
+                        <ComboBoxItem Content="CH2" />
+                    </ComboBox>
+                    <TextBlock Text="Data level:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox x:Name="ShDataLevelBox" Width="56" Text="0.5"  TextChanged="OnAcquisitionConfigChanged"/>
+                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,10,0" />
+                    <TextBlock Text="Setup:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox x:Name="ShSetupBox" Width="60" Text="0.000001"  TextChanged="OnAcquisitionConfigChanged"/>
+                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,10,0" />
+                    <TextBlock Text="Hold:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox x:Name="ShHoldBox" Width="60" Text="0.000001"  TextChanged="OnAcquisitionConfigChanged"/>
+                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
                                 <StackPanel x:Name="HoldoffTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="Holdoff:" VerticalAlignment="Center" Margin="0,0,6,0"

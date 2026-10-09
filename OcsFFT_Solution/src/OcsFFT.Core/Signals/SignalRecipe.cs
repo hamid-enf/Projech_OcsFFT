@@ -388,6 +388,17 @@ namespace Enf.OcsFFT.Core.Signals
         // Sequence (R159)
         public List<SequenceStepRecipe> Steps;
 
+        // R282at-B24 (his order — the V4 report's HAL idea, the useful
+        // 20%): the channel's IMPERFECTIONS. Applied by Create to EVERY
+        // kind (unlike NoiseRms, which only the tone-mix kinds carry) —
+        // a bench can poison the stream on purpose and watch the guards
+        // eat it. Deterministic: the seeded LCG replays byte-identically.
+        public double NoiseSigmaVolts;       // extra Gaussian σ per sample (0 = off)
+        public double DroopPercentPerSecond; // linear amplitude decay (0 = off; 100 = gone in 1 s)
+        public int RuntEveryNPulses;         // 0 = off; every N-th high pulse at the fraction
+        public double RuntAmplitudeFraction; // 0..1 of the pulse's own excursion
+        public int ImperfectionSeed;         // 0 = the fixed default seed
+
         // Burst (R159)
         public double BurstDurationSec;
         public double BurstPeriodSec;
@@ -488,6 +499,11 @@ namespace Enf.OcsFFT.Core.Signals
                 { "kind", Kind.ConfigValue() },
                 { "sample_rate_hz", SampleRateHz },
                 { "seed", Seed },
+                { "imperfection_noise_sigma_v", NoiseSigmaVolts },
+                { "imperfection_droop_pct_per_s", DroopPercentPerSecond },
+                { "imperfection_runt_every", RuntEveryNPulses },
+                { "imperfection_runt_fraction", RuntAmplitudeFraction },
+                { "imperfection_seed", ImperfectionSeed },
                 { "dc_offset", DcOffset },
                 { "noise_rms", NoiseRms },
                 { "tones", tones },
@@ -618,6 +634,11 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.Kind = SignalRecipeKindExtensions.Coerce(Dicts.Get(dict, "kind"), SignalRecipeKind.Tones);
             recipe.SampleRateHz = Dicts.AsDouble(dict, "sample_rate_hz", 48000);
             recipe.Seed = Dicts.AsInt(dict, "seed", 1);
+            recipe.NoiseSigmaVolts = Dicts.AsDouble(dict, "imperfection_noise_sigma_v", 0);
+            recipe.DroopPercentPerSecond = Dicts.AsDouble(dict, "imperfection_droop_pct_per_s", 0);
+            recipe.RuntEveryNPulses = Dicts.AsInt(dict, "imperfection_runt_every", 0);
+            recipe.RuntAmplitudeFraction = Dicts.AsDouble(dict, "imperfection_runt_fraction", 0.4);
+            recipe.ImperfectionSeed = Dicts.AsInt(dict, "imperfection_seed", 0);
             recipe.DcOffset = Dicts.AsDouble(dict, "dc_offset", 0);
             recipe.NoiseRms = Dicts.AsDouble(dict, "noise_rms", 0);
             recipe.SweepStartHz = Dicts.AsDouble(dict, "sweep_start_hz", 0);
@@ -836,6 +857,13 @@ namespace Enf.OcsFFT.Core.Signals
         public string Validate()
         {
             if (SampleRateHz <= 0) return "Sample rate must be positive.";
+            // R282at-B24: the imperfections' own laws
+            if (NoiseSigmaVolts < 0) return "Imperfection noise sigma must be >= 0.";
+            if (DroopPercentPerSecond < 0) return "Imperfection droop must be >= 0 %/s.";
+            if (RuntEveryNPulses < 0) return "Imperfection runt period must be >= 0.";
+            if (RuntEveryNPulses > 0
+                && (RuntAmplitudeFraction < 0 || RuntAmplitudeFraction > 1))
+                return "Imperfection runt fraction must be within 0..1.";
             double nyquist = SampleRateHz / 2;
 
             // R165 (G9): channel B - a dual-output overlay valid for EVERY
@@ -1103,7 +1131,22 @@ namespace Enf.OcsFFT.Core.Signals
             if (recipe == null) throw new ArgumentNullException("recipe");
             string error = recipe.Validate();
             if (error != null) throw new InvalidOperationException("Invalid signal recipe: " + error);
+            // R282at-B24: the imperfections wrap EVERY kind uniformly — the
+            // switch below stays the pure "what the recipe is" and never
+            // learns about the poisoning.
+            ISampleSource source = CreateInner(recipe);
+            if (recipe.NoiseSigmaVolts > 0 || recipe.DroopPercentPerSecond > 0
+                || recipe.RuntEveryNPulses > 0)
+            {
+                source = new FaultInjectionSource(source, recipe.NoiseSigmaVolts,
+                    recipe.DroopPercentPerSecond, recipe.RuntEveryNPulses,
+                    recipe.RuntAmplitudeFraction, recipe.ImperfectionSeed);
+            }
+            return source;
+        }
 
+        private static ISampleSource CreateInner(SignalRecipe recipe)
+        {
             switch (recipe.Kind)
             {
                 case SignalRecipeKind.Sweep:

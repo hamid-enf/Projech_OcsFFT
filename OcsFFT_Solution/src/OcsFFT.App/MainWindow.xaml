@@ -94,6 +94,9 @@
                 <Separator />
                 <MenuItem x:Name="DiagTraceItem" Header="Runtime _debug trace (ScopeDiag)" IsCheckable="True" Click="OnToggleDiagTrace"
                           ToolTip="R282at-B22: the runtime diagnostics ring — the array sites (fill/empty/resize) and the cross-thread seams, one summary line in the census every second, a full tail dump on every fault and every stop. OFF costs one volatile read per site. Stays on across restarts (diag.trace beside the exe)." />
+
+                <MenuItem x:Name="ScpiServerItem" Header="SCPI _server (TCP 5025)" IsCheckable="True" Click="OnToggleScpiServer"
+                          ToolTip="Serve the oscilloscope over SCPI on 127.0.0.1:5025 (IEEE 488.2 line protocol).&#10;The same engine the SCPI console speaks — now reachable from MATLAB, Python (PyVISA) and LabVIEW.&#10;The choice persists (scpi.server marker beside the exe); queries answer one line, commands answer nothing."/>
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Keyboard map…" Click="OnKeyboardMap" InputGestureText="F1" />

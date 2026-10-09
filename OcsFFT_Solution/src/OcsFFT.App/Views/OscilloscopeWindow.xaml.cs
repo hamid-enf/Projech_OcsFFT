@@ -512,6 +512,13 @@ namespace Enf.OcsFFT.App.Views
         // 0 edge, 1 pulse, 2 window, 3 runt, 4 glitch, 5 timeout,
         // 6 nth, 7 rise, 8 fall, 9 A->B time, 10 A->N x B events.
         private int _trigType;
+        // R282at-B24: setup & hold (the V4 report's one new trigger)
+        private double _shSetup;
+        private double _shHold;
+        private double _shDataLevel;
+        private int _shDataChannel;
+        private SetupHoldFeed _setupHoldFeed;        // non-null only while type 11 is armed
+        private int _setupHoldDataChannel;
         private PulseCondition _pulseCondition;
         private double _pulseMin;
         private double _pulseMax;
@@ -3075,7 +3082,8 @@ namespace Enf.OcsFFT.App.Views
             // longer blocks the run).
             _trigType = Math.Max(0, TrigTypeCombo.SelectedIndex);
             bool levelType = _trigType == 0 || _trigType == 1 || _trigType == 4
-                || _trigType == 5 || _trigType == 6;
+                || _trigType == 5 || _trigType == 6
+                || _trigType == 11;   // R282at-B24: the setup&hold CLOCK level rides the main box
             if (levelType)
             {
                 _trigLevel = Parse(TrigLevelBox.Text, 0, ref error, "trigger level");
@@ -3145,6 +3153,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 _rfMin = Parse(RfMinBox.Text, 0, ref error, "rise/fall lower bound");
                 _rfMax = Parse(RfMaxBox.Text, 0.0001, ref error, "rise/fall upper bound");
+            }
+            if (_trigType == 11)
+            {
+                _shSetup = Parse(ShSetupBox.Text, 0.000001, ref error, "setup time");
+                _shHold = Parse(ShHoldBox.Text, 0.000001, ref error, "hold time");
+                _shDataLevel = Parse(ShDataLevelBox.Text, 0.5, ref error, "data level");
+                _shDataChannel = Math.Max(0, ShDataChannelCombo.SelectedIndex);
+                if (error == null && _shSetup < 0) error = "setup time must be >= 0";
+                if (error == null && _shHold < 0) error = "hold time must be >= 0";
             }
             if (_trigType == 9 || _trigType == 10)
             {
@@ -4032,6 +4049,16 @@ namespace Enf.OcsFFT.App.Views
                             EnqueueBounded(queues[ch], chunks[ch][i], windowLength);
                         }
                     }
+                    // R282at-B24: setup&hold's pair law — the DATA channel's
+                    // sample at THIS index rides beside the clock sample
+                    // (SetData BEFORE Feed: the adapter's own contract)
+                    if (_setupHoldFeed != null)
+                    {
+                        double[] dataChunk = chunks[_setupHoldDataChannel];
+                        _setupHoldFeed.SetData(dataChunk != null && i < dataChunk.Length
+                            ? dataChunk[i]
+                            : sample);
+                    }
                     if (collector.Feed(index, sample))
                     {
                         PushSegmentHistory(collector, queues, pushed, generation);
@@ -4213,6 +4240,7 @@ namespace Enf.OcsFFT.App.Views
                 case 8: return "fall";
                 case 9: return "A→B";
                 case 10: return "A→N×B";
+                case 11: return "setup&hold";
                 default: return "edge";
             }
         }
@@ -8224,6 +8252,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 switch (type)
                 {
+                    case 11:
+                        parseError = "Setup & hold is a live two-channel trigger — not available on a single-channel file replay.";
+                        return null;
                     case 1:
                         return new WaveformRuleStream(PulseWidthRule(level, edge, cond, pmin, pmax), fs, holdoff);
                     case 2:
@@ -12510,6 +12541,7 @@ namespace Enf.OcsFFT.App.Views
             ComboTrigPanel.Visibility = (type == 9 || type == 10) ? Visibility.Visible : Visibility.Collapsed;
             ComboWindowPanel.Visibility = type == 9 ? Visibility.Visible : Visibility.Collapsed;
             ComboEventsPanel.Visibility = type == 10 ? Visibility.Visible : Visibility.Collapsed;
+            SetupHoldTrigPanel.Visibility = type == 11 ? Visibility.Visible : Visibility.Collapsed;
             HoldoffTrigPanel.Visibility = (type != 0 && type != 2) ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -12644,6 +12676,7 @@ namespace Enf.OcsFFT.App.Views
         /// the unified engine grows a band kind.</summary>
         private IStreamTrigger BuildAdvancedTrigger(double sampleRateHz, double rawLevel)
         {
+            _setupHoldFeed = null;   // R282at-B24: only case 11 leaves it non-null
             switch (_trigType)
             {
                 case 1:
@@ -12688,6 +12721,24 @@ namespace Enf.OcsFFT.App.Views
                     IStreamTrigger fire = new WaveformRuleStream(
                         EdgeRule(RawLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
                     return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
+                }
+                case 11:
+                {
+                    // R282at-B24: setup & hold — the trigger channel is the
+                    // CLOCK, the data channel rides beside it. The pair
+                    // feeding lives in the capture loop (SetData before
+                    // every clock sample — SetupHoldFeed's own contract).
+                    int dataChannel = _shDataChannel;
+                    if (dataChannel < 0 || dataChannel >= _sources.Length) dataChannel = 0;
+                    if (dataChannel == _trigChannel && _sources.Length > 1)
+                    {
+                        dataChannel = 1 - _trigChannel;   // never the clock itself
+                    }
+                    _setupHoldDataChannel = dataChannel;
+                    _setupHoldFeed = new SetupHoldFeed(new SetupHoldTrigger(
+                        sampleRateHz, _shSetup, _shHold, rawLevel,
+                        RawLevel(_shDataLevel), 0, _trigEdge));
+                    return _setupHoldFeed;
                 }
                 default:
                     return null;

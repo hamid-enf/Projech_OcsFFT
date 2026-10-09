@@ -31395,4 +31395,319 @@ steps:
         }
     }
 
+
+    // ====================================================================
+    // R282at-B24 — his order «هر کدوم که بدرد میخوره پیاده‌اش کن»: the
+    // three features the V4-ideas round judged worth building, each with
+    // its own living tests (his no-dead-code law).
+    // ====================================================================
+
+    internal static class ScpiTcpTests
+    {
+        private sealed class TcpFakeInstrument : IScpiInstrument
+        {
+            public string Identity() { return "ENF,OcsFFT,Fake-01,UT-B24"; }
+            public void Clear() { }
+            public int ChannelCount { get { return 2; } }
+            public double GetSampleRate() { return 1e6; }
+            public void SetSampleRate(double hz) { }
+            public void Run() { }
+            public void Stop() { }
+            public bool IsRunning() { return false; }
+            public bool IsChannelEnabled(int channel) { return true; }
+            public void SetChannelEnabled(int channel, bool enabled) { }
+            public ScpiMeasurement Measure(int channel)
+            {
+                return new ScpiMeasurement { Rms = 1.0, Vpp = 2.0, FrequencyHz = 1000.0 };
+            }
+        }
+
+        public static void Run()
+        {
+            SelfTest.Section("Automation/SCPI over TCP (R282at-B24)");
+
+            ScpiEngine engine = new ScpiEngine(new TcpFakeInstrument());
+            using (ScpiTcpServer server = new ScpiTcpServer(engine.Execute))
+            {
+                SelfTest.Check(server.Start(0), "the server binds (port 0 = an OS-assigned port)", "Start refused");
+                SelfTest.Check(server.Port > 0, "the assigned port is reported", "port=" + server.Port);
+
+                using (System.Net.Sockets.TcpClient client = new System.Net.Sockets.TcpClient())
+                {
+                    client.Connect("127.0.0.1", server.Port);
+                    client.ReceiveTimeout = 5000;
+                    using (System.Net.Sockets.NetworkStream stream = client.GetStream())
+                    {
+                        byte[] hello = System.Text.Encoding.UTF8.GetBytes("*IDN?\n");
+                        stream.Write(hello, 0, hello.Length);
+                        stream.Flush();
+                        string idn = ReadLine(stream);
+                        SelfTest.CheckEqual("ENF,OcsFFT,Fake-01,UT-B24", idn,
+                            "*IDN? over the wire — the SAME engine the console speaks");
+
+                        // a COMMAND answers nothing (IEEE 488.2): send a
+                        // command then a query; only the query's line comes back
+                        byte[] run = System.Text.Encoding.UTF8.GetBytes("RUN\n*OPC?\n");
+                        stream.Write(run, 0, run.Length);
+                        stream.Flush();
+                        string opc = ReadLine(stream);
+                        SelfTest.CheckEqual("1", opc,
+                            "a command answers nothing; the next query answers in order");
+
+                        byte[] err = System.Text.Encoding.UTF8.GetBytes("SYSTem:ERRor?\n");
+                        stream.Write(err, 0, err.Length);
+                        stream.Flush();
+                        string e0 = ReadLine(stream);
+                        SelfTest.Check(e0 != null && e0.StartsWith("0,"),
+                            "a clean queue answers 0,\"no error\" over the wire", "got: " + e0);
+                    }
+                }
+                server.Stop();
+                SelfTest.Check(!server.IsRunning, "Stop() stops the listener");
+            }
+        }
+
+        private static string ReadLine(System.Net.Sockets.NetworkStream stream)
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            int b;
+            while ((b = stream.ReadByte()) >= 0)
+            {
+                if (b == '\n') break;
+                if (b != '\r') sb.Append((char)b);
+            }
+            return sb.ToString();
+        }
+    }
+
+    internal static class FaultInjectionTests
+    {
+        private sealed class ConstSource : ISampleSource
+        {
+            private readonly double _v;
+            public ConstSource(double v) { _v = v; }
+            public double SampleRateHz { get { return 1000.0; } }
+            public long SamplesEmitted { get { return 0; } }
+            public double[] Generate(int count)
+            {
+                double[] block = new double[count];
+                for (int i = 0; i < count; i++) block[i] = _v;
+                return block;
+            }
+            public void Reset() { }
+        }
+
+        private sealed class SquareSource : ISampleSource
+        {
+            private long _n;
+            public double SampleRateHz { get { return 1000.0; } }
+            public long SamplesEmitted { get { return _n; } }
+            public double[] Generate(int count)
+            {
+                double[] block = new double[count];
+                for (int i = 0; i < count; i++)
+                {
+                    block[i] = ((_n + i) / 50) % 2 == 0 ? 1.0 : 0.0;   // 50-sample half-period
+                }
+                _n += count;
+                return block;
+            }
+            public void Reset() { _n = 0; }
+        }
+
+        private static double Std(double[] a)
+        {
+            double mean = 0;
+            for (int i = 0; i < a.Length; i++) mean += a[i];
+            mean /= a.Length;
+            double v = 0;
+            for (int i = 0; i < a.Length; i++) v += (a[i] - mean) * (a[i] - mean);
+            return System.Math.Sqrt(v / a.Length);
+        }
+
+        public static void Run()
+        {
+            SelfTest.Section("Signal Lab/fault injection (R282at-B24)");
+
+            // (a) noise: sigma lands on the wire
+            FaultInjectionSource noisy = new FaultInjectionSource(new ConstSource(1.0),
+                0.1, 0, 0, 0.4, 7);
+            double[] n = noisy.Generate(4000);
+            double nStd = Std(n);
+            SelfTest.Check(nStd > 0.08 && nStd < 0.12,
+                "the injected noise sigma lands (0.1 V asked, " + nStd.ToString("0.000") + " measured)",
+                "sigma out of range");
+
+            // (b) droop: 50 %/s decays linearly on the elapsed time
+            FaultInjectionSource drooping = new FaultInjectionSource(new ConstSource(1.0),
+                0, 50, 0, 0.4, 7);
+            double[] d = drooping.Generate(1000);   // 1 s at 1 kS/s
+            double at02 = d[200];   // t = 0.2 s -> 1 - 0.5*0.2 = 0.9
+            double at19 = d[1900];  // t = 1.9 s -> 1 - 0.5*1.9 = 0.05
+            SelfTest.Check(System.Math.Abs(at02 - 0.9) < 0.001 && System.Math.Abs(at19 - 0.05) < 0.001,
+                "the droop is linear in time (0.2 s -> 0.9, 1.9 s -> 0.05)",
+                "at02=" + at02.ToString("0.000") + " at19=" + at19.ToString("0.000"));
+
+            // (c) runt: every 3rd high pulse rides at 0.4 of its excursion
+            FaultInjectionSource runty = new FaultInjectionSource(new SquareSource(),
+                0, 0, 3, 0.4, 7);
+            double[] r = runty.Generate(1000);   // 10 full periods, calibration eats the first
+            int runts = 0, fulls = 0;
+            for (int i = 1; i < r.Length; i++)
+            {
+                if (r[i] > r[i - 1] + 0.01)
+                {
+                    // a rising edge — measure this pulse's plateau
+                    double plateau = r[i];
+                    int j = i;
+                    while (j + 1 < r.Length && r[j + 1] > r[j] - 0.01 && r[j + 1] < r[j] + 0.01) j++;
+                    plateau = r[(i + j) / 2];
+                    if (plateau < 0.72 && plateau > 0.68) runts++;   // 0.5 + 0.5*0.4 = 0.7 (the mid-based fraction)
+                    else if (plateau > 0.95) fulls++;
+                    i = j;
+                }
+            }
+            SelfTest.Check(runts >= 2 && fulls >= 4,
+                "every 3rd pulse is the runt (0.5 + 0.5*0.4 = 0.7... the mid-based fraction)",
+                "runts=" + runts + " fulls=" + fulls);
+
+            // (d) determinism + chunking invariance
+            FaultInjectionSource a = new FaultInjectionSource(new ConstSource(1.0), 0.2, 10, 2, 0.3, 42);
+            FaultInjectionSource b = new FaultInjectionSource(new ConstSource(1.0), 0.2, 10, 2, 0.3, 42);
+            double[] one = a.Generate(600);
+            double[] many = new double[600];
+            for (int k = 0; k < 6; k++)
+            {
+                double[] piece = b.Generate(100);
+                for (int i = 0; i < 100; i++) many[k * 100 + i] = piece[i];
+            }
+            bool identical = true;
+            for (int i = 0; i < 600; i++) identical = identical && one[i] == many[i];
+            SelfTest.Check(identical,
+                "same seed + any chunking -> byte-identical streams (the reproducible bench)",
+                "chunked streams diverged");
+
+            // (e) the recipe wiring: Create wraps EVERY kind
+            SignalRecipe recipe = new SignalRecipe();
+            recipe.Kind = SignalRecipeKind.Tones;
+            recipe.SampleRateHz = 1000;
+            recipe.DcOffset = 1.0;
+            recipe.Tones = new System.Collections.Generic.List<ToneRecipe>();
+            recipe.Tones.Add(new ToneRecipe { FrequencyHz = 10, Amplitude = 0 });   // a silent tone: the DC is the signal
+            recipe.NoiseSigmaVolts = 0.1;
+            ISampleSource wrapped = SignalRecipe.Create(recipe);
+            double[] w = wrapped.Generate(4000);
+            double wStd = Std(w);
+            SelfTest.Check(wStd > 0.08 && wStd < 0.12,
+                "SignalRecipe.Create wraps any kind with the imperfections (std " + wStd.ToString("0.000") + ")",
+                "the recipe wiring is off");
+
+            recipe.NoiseSigmaVolts = 0;
+            ISampleSource clean = SignalRecipe.Create(recipe);
+            double[] c = clean.Generate(100);
+            SelfTest.Check(Std(c) == 0.0 && c[0] == 1.0,
+                "zero imperfections -> the plain source, untouched", "the wrapper engaged anyway");
+        }
+    }
+
+    internal static class SetupHoldTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Oscilloscope/setup & hold trigger (R282at-B24)");
+
+            const double fs = 1000.0;
+            // the clock: rising edges exactly at 10, 30, 50, 70, 90 (a
+            // 20-sample period, low first); the data: chosen per case
+            double[] clock = new double[100];
+            double[] data = new double[100];
+            for (int i = 0; i < 100; i++)
+            {
+                clock[i] = (i % 20 < 10) ? 0.0 : 1.0;
+            }
+
+            // (a) clean: the data stable through every window -> never fires
+            for (int i = 0; i < 100; i++) data[i] = 0.0;
+            SetupHoldTrigger clean = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising);
+            bool cleanFired = false;
+            for (int i = 0; i < 100; i++)
+            {
+                if (clean.Feed(i, clock[i], data[i]) >= 0) cleanFired = true;
+            }
+            SelfTest.Check(!cleanFired, "a stable data line never violates", "fired on a clean stream");
+
+            // (b) setup violation: the data moves 1 sample BEFORE the clock edge
+            for (int i = 0; i < 100; i++) data[i] = 0.0;
+            data[9] = 1.0; data[10] = 1.0; data[11] = 1.0;   // a transition AT 9, inside (10-2, 10]
+            SetupHoldTrigger setup = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising);
+            long setupFire = -1;
+            for (int i = 0; i < 100; i++)
+            {
+                long f = setup.Feed(i, clock[i], data[i]);
+                if (f >= 0 && setupFire < 0) setupFire = f;
+            }
+            SelfTest.Check(setupFire == 10,
+                "a data transition inside the setup window fires AT the clock sample",
+                "fire=" + setupFire);
+
+            // (c) hold violation: the data moves 2 samples AFTER the clock edge
+            for (int i = 0; i < 100; i++) data[i] = 0.0;
+            data[12] = 1.0; data[13] = 1.0;   // a transition at 12, inside (10, 10+3]
+            SetupHoldTrigger hold = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising);
+            long holdFire = -1;
+            for (int i = 0; i < 100; i++)
+            {
+                long f = hold.Feed(i, clock[i], data[i]);
+                if (f >= 0 && holdFire < 0) holdFire = f;
+            }
+            SelfTest.Check(holdFire == 12,
+                "a data transition inside the hold window fires AT the data sample",
+                "fire=" + holdFire);
+
+            // (d) outside both windows: a transition long before the edge is legal
+            for (int i = 0; i < 100; i++) data[i] = 0.0;
+            data[5] = 1.0; data[6] = 1.0;   // transition at 5, outside (8, 10] and outside any hold
+            SetupHoldTrigger far = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising);
+            bool farFired = false;
+            for (int i = 0; i < 100; i++)
+            {
+                if (far.Feed(i, clock[i], data[i]) >= 0) farFired = true;
+            }
+            SelfTest.Check(!farFired, "a transition outside both windows is legal", "fired");
+
+            // (e) the adapter's contract: SetData THEN Feed — the SAME
+            // setup-violation stream as (b), fed through the adapter
+            for (int i = 0; i < 100; i++) data[i] = 0.0;
+            data[9] = 1.0; data[10] = 1.0; data[11] = 1.0;
+            SetupHoldFeed feed = new SetupHoldFeed(new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising));
+            long adapterFire = -1;
+            for (int i = 0; i < 100; i++)
+            {
+                feed.SetData(data[i]);
+                long f = feed.Feed(i, clock[i]);
+                if (f >= 0 && adapterFire < 0) adapterFire = f;
+            }
+            SelfTest.Check(adapterFire == 10,
+                "the adapter carries the data beside the clock (the b-case through the adapter)",
+                "fire=" + adapterFire);
+
+            // (f) Reset returns to the born state (the same stream fires again)
+            setup.Reset();
+            long refire = -1;
+            for (int i = 0; i < 100; i++)
+            {
+                long f = setup.Feed(i, clock[i], data[i]);
+                if (f >= 0 && refire < 0) refire = f;
+            }
+            SelfTest.Check(refire == -1,
+                "Reset() returns to the born state (the (d) stream is legal)",
+                "state leaked across Reset");
+
+            // (g) the constructor's own laws
+            bool threw = false;
+            try { new SetupHoldTrigger(fs, -0.001, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising); }
+            catch (System.ArgumentOutOfRangeException) { threw = true; }
+            SelfTest.Check(threw, "a negative setup time is refused at construction", "accepted");
+        }
+    }
 }

@@ -420,6 +420,11 @@ namespace Enf.OcsFFT.App.Views
             if (recipe == null) return;
             KindCombo.SelectedIndex = KindToIndex(recipe.Kind);
             SampleRateBox.Text = Num(recipe.SampleRateHz);
+            // R282at-B24: the imperfections ride back into the shared rows
+            ImperNoiseBox.Text = Num(recipe.NoiseSigmaVolts);
+            ImperDroopBox.Text = Num(recipe.DroopPercentPerSecond);
+            ImperRuntBox.Text = recipe.RuntEveryNPulses.ToString(CultureInfo.InvariantCulture);
+            ImperRuntFracBox.Text = Num(recipe.RuntAmplitudeFraction);
 
             switch (recipe.Kind)
             {
@@ -708,6 +713,13 @@ namespace Enf.OcsFFT.App.Views
             recipe.Kind = SelectedKind();
 
             recipe.SampleRateHz = Parse(SampleRateBox.Text, 48000, ref error, "sample rate");
+
+            // R282at-B24: the imperfections — shared by EVERY kind (they
+            // wrap whatever the switch below builds)
+            recipe.NoiseSigmaVolts = Parse(ImperNoiseBox.Text, 0, ref error, "imperfection noise sigma");
+            recipe.DroopPercentPerSecond = Parse(ImperDroopBox.Text, 0, ref error, "imperfection droop");
+            recipe.RuntEveryNPulses = (int)Parse(ImperRuntBox.Text, 0, ref error, "imperfection runt period");
+            recipe.RuntAmplitudeFraction = Parse(ImperRuntFracBox.Text, 0.4, ref error, "imperfection runt fraction");
 
             switch (recipe.Kind)
             {
