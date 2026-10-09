@@ -1993,3 +1993,19 @@ would be a StreamSimulator hook (a future card, his call).
 
 Battery: static **220/220** (the #220 audit pins), mirror **30/30**
 (M30f).
+
+
+### PART B25b — the CS1002: the swallowed semicolon
+
+His next Error List: 28 errors, ONE root again — **my own B25 fix
+replaced `SignalRecipe.Create(recipe)` with a text ending in a
+comment, and the statements' original trailing `;` landed INSIDE the
+comment** (`... always here);`). The two lines looked complete and
+compiled to nothing — CS1002 at 31598/31606, the Core build dead,
+the CS0006/MC3074 cascade behind it. Fixed: the semicolons ride
+BEFORE the comments, and #220 + M30g pin the exact statement forms
+(`ISampleSource wrapped = SignalFactory.Create(recipe);` and the
+clean twin) so a replacement can never swallow a terminator again.
+The lesson, recorded: a text replace that ends in a comment EATS
+whatever follows on the line — the pin, not the promise, is the
+guard.

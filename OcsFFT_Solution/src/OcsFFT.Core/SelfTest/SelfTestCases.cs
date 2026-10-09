@@ -31595,15 +31595,15 @@ steps:
             recipe.Tones = new System.Collections.Generic.List<ToneRecipe>();
             recipe.Tones.Add(new ToneRecipe { FrequencyHz = 10, Amplitude = 0 });   // a silent tone: the DC is the signal
             recipe.NoiseSigmaVolts = 0.1;
-            ISampleSource wrapped = SignalFactory.Create(recipe)   // R282at-B25: the REAL class (his CS0117 — the test had the wrong name; the wrap itself was always here);
+            ISampleSource wrapped = SignalFactory.Create(recipe);   // R282at-B25: the REAL class (his CS0117 — the test had the wrong name; the wrap itself was always here)
             double[] w = wrapped.Generate(4000);
             double wStd = Std(w);
             SelfTest.Check(wStd > 0.08 && wStd < 0.12,
-                "SignalRecipe.Create wraps any kind with the imperfections (std " + wStd.ToString("0.000") + ")",
+                "SignalFactory.Create wraps any kind with the imperfections (std " + wStd.ToString("0.000") + ")",
                 "the recipe wiring is off");
 
             recipe.NoiseSigmaVolts = 0;
-            ISampleSource clean = SignalFactory.Create(recipe)   // R282at-B25: the REAL class (his CS0117 — the test had the wrong name; the wrap itself was always here);
+            ISampleSource clean = SignalFactory.Create(recipe);   // R282at-B25: the REAL class (his CS0117 — the test had the wrong name; the wrap itself was always here)
             double[] c = clean.Generate(100);
             SelfTest.Check(Std(c) == 0.0 && c[0] == 1.0,
                 "zero imperfections -> the plain source, untouched", "the wrapper engaged anyway");

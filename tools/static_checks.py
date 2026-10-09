@@ -10928,6 +10928,14 @@ def check_r282at_b24_the_useful_ideas():
                                        "SelfTestCases.cs")).decode("utf-8-sig")
     if "SignalFactory.Create(recipe)" not in cases_src:
         problems.append("the fault-injection test must call the REAL class (SignalFactory.Create — the CS0117 lesson)")
+    # R282at-B25b (his CS1002 — the swallowed semicolon): a text replacement
+    # once dropped the statement terminator INSIDE the trailing comment
+    # ('...always here);' — the line looked complete and compiled to nothing).
+    # The exact statement forms are pinned; the semicolon rides BEFORE the comment.
+    for tok in ("ISampleSource wrapped = SignalFactory.Create(recipe);",
+                "ISampleSource clean = SignalFactory.Create(recipe);"):
+        if tok not in cases_src:
+            problems.append("the fault-injection test statements must keep their semicolons BEFORE the comment (the CS1002 lesson): %r" % tok)
     slx = read_text(os.path.join(core, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml")).decode("utf-8-sig")
     sl = read_text(os.path.join(core, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
     for tok in ('x:Name="ImperNoiseBox"', 'x:Name="ImperDroopBox"',
