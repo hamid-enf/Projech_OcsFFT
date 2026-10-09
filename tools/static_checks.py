@@ -10916,6 +10916,18 @@ def check_r282at_b24_the_useful_ideas():
                 "new FaultInjectionSource(source,"):
         if tok not in sr:
             problems.append("the recipe's imperfection wiring lost a pin (missing %r)" % tok)
+    # R282at-B25 (his CS0117 — the deep-audit lesson): the factory class is
+    # SignalFactory, NOT SignalRecipe — the wrap sits in SignalFactory.Create
+    # (the real path every Lab caller rides); a test that calls the wrong
+    # class does not compile, and a text check that does not pin the class
+    # name learns nothing. The IQ bypass must refuse LOUDLY (his silent-skip
+    # law), never silently ignore.
+    if "Imperfections are not available on the IQ kind" not in sr:
+        problems.append("the IQ kind must refuse the imperfections loudly (the silent bypass is back)")
+    cases_src = read_text(os.path.join(core, "src", "OcsFFT.Core", "SelfTest",
+                                       "SelfTestCases.cs")).decode("utf-8-sig")
+    if "SignalFactory.Create(recipe)" not in cases_src:
+        problems.append("the fault-injection test must call the REAL class (SignalFactory.Create — the CS0117 lesson)")
     slx = read_text(os.path.join(core, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml")).decode("utf-8-sig")
     sl = read_text(os.path.join(core, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
     for tok in ('x:Name="ImperNoiseBox"', 'x:Name="ImperDroopBox"',

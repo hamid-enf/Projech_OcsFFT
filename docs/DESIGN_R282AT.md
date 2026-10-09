@@ -1952,3 +1952,44 @@ B23a instead).
 
 Battery: static **220/220** (new #220 pins every wire of all three
 features), mirror **30/30** (M30 mirrors them).
+
+
+## PART B25 — his order: the errors cleared + THE DEEP AUDIT («بی‌انسازی انجام داده ولی در مسیر واقعیش قرار نگرفته باشه»)
+
+His Error List: **28 errors, ONE root.** The two CS0117
+(`'SignalRecipe' does not contain a definition for 'Create'`,
+SelfTestCases 31598/31606) killed the Core build; the six CS0006
+(missing Core/Licensing/Transport DLLs) and the twenty MC3074s were
+pure cascade — nothing else was wrong.
+
+**The root, and his warning made real:** my B24 test called
+`SignalRecipe.Create(...)` — but `Create` lives on **SignalFactory**
+(SignalRecipe.cs:1092). The WRAP itself was always on the real path
+(every Lab caller rides `SignalFactory.Create`: the play, the pair,
+the AO outputs, the sweeps); only the test had the wrong class name.
+Fixed — and pinned: #220 now demands `SignalFactory.Create(` in the
+test source, so the class drift can never silently return.
+
+**The deep audit — every recent claim walked to its real path:**
+
+| The claim | The real path (verified) | Verdict |
+|---|---|---|
+| The fault-injection wrap | SignalFactory.Create ← SignalLab 1219/1320/1673/1824; CreatePair → Create ×2 (A and B); BuildChannelB round-trips the imperfection keys through ToDict/FromDict | **ON PATH** |
+| IQ + imperfections | CreatePair's IQ special case (the orthonormal law) BYPASSED the wrap — imperfections on an IQ recipe were silently ignored | **WAS A SILENT BYPASS — now REFUSES LOUDLY in Validate** (his silent-skip law) |
+| SuspendUpdates ×4 | SetParametricData (Audio/Correlation/Fft/Filter/Fra… 8+ windows); RebuildStreamFromMirror (OW 7611); RenderStreamWindow (OW 7780/7792 — the hot render path); RestartStreamKeepingSeries (OW 9810 — the rolling restart) | **ALL ON PATH** |
+| Setup & hold | 12 combo items; no range rejection; the parse block → case 11 → the pair law (SetData at 4058, Feed at 4062 — THE capture loop); file replay refuses honestly | **ON PATH** |
+| F1E (the overview gate) | SLC 2637 → 2656 → RedrawOverviewEnvelopeInner 2765; DigitalLane's overview is a DIFFERENT structure (no mirror epochs) — not the same bug class | **ON PATH** |
+| F3E (the NaN guards) | SetXRange 1730 / SetYRange 1741 — the finite-and-ordered law | **ON PATH** |
+| F1P (the wire anchor) | wireStartHint flows 7336 → 7471-7487 (hint-wins + the SiteWireAnchor mark) | **ON PATH** |
+| The GC meter | CensusField on the live census line (OW 9440) | **ON PATH** |
+| The SCPI server | ExecuteScpiOnOwner uses OnCopyCensus's own proven idiom (ShowInstrument + \_instrumentWindows) | **ON PATH** |
+
+**An honest boundary, recorded:** the fault injection poisons the
+SIGNAL LAB path (its chart, the AO outputs, record-to-capture). The
+scope's WIRE ingestion (the board, the pump, the staging ladder) is a
+different layer — the bridge from a poisoned lab signal to the scope
+is RECORD TO CAPTURE → file replay. Poisoning the WIRE stream itself
+would be a StreamSimulator hook (a future card, his call).
+
+Battery: static **220/220** (the #220 audit pins), mirror **30/30**
+(M30f).

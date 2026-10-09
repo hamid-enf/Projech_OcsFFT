@@ -1726,6 +1726,11 @@ def check_m30():
             and "SetupHoldTests.Run" in ss)
     check("M30e: every B24 feature carries its living self-test (no dead code)",
           ok_e, "a feature lost its test")
+    cases_src = read("OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    ok_f = ("SignalFactory.Create(recipe)" in cases_src
+            and "Imperfections are not available on the IQ kind" in sr)
+    check("M30f: the test calls the REAL factory class + the IQ bypass refuses loudly (his CS0117 lesson)",
+          ok_f, "the class drift or the silent bypass is back")
 
 if __name__ == "__main__":
     check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30()
