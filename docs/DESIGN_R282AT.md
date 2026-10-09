@@ -1752,3 +1752,61 @@ did not trap the write" statement is weaker than it looked).
 Their zero-code step (run ~*k in the existing B13 dump and look for
 any thread inside the VXccel range) stays OPTIONAL, his call only.
 Card B37 is the acceptance bench.
+
+
+## PART B22 — HIS OWN ORDER: the runtime diagnostics system + the fourth report's fixes
+
+He asked for it plainly («یک سیستم دیبای محور روش پیاده کنیم بفهمیم
+کراش کجاست ... یک دیباگ حرفی روی تک تک نقاطش ... که کی کجا چه مقدار
+چی بوده، مرحله به مرحله ... تحت یک آپشن دیباگ ... خصوصاً جایی که
+آرایه‌ها پر میشن خالی میشن سایز میگیرن ... یا جایی که نخ‌های موازی
+روی یک چیزی کار میکنن») — and it landed as SCOPEDEG, the runtime
+trace:
+
+**The hub** (Core/Diagnostics/ScopeDiag.cs): a preallocated lock-free
+ring of 262,144 numeric entries (site + thread + three longs +
+timestamp), armed by a volatile gate — OFF costs one volatile read per
+site, marking allocates NOTHING (a diagnostics system that pressures
+the GC would change the timings it watches). Sixteen watched sites,
+his two spotlights first class: the ARRAY sites (the staging ladder's
+growth and fallback, the mirror ring's restart and retention grow,
+the epoch table's opens, the force-evict, the hole partial's exact
+trim, the per-rewrite render census) and the SEAMS (the UI→worker
+snapshot swap, the drain tick's heartbeat, the knob's step with its
+rung/window/target, the gated overview read). The census carries
+`diag=` every second while armed — the trail a SILENT native death
+leaves in the log itself; every fault path (the drain tick catch, the
+pump catch, the UI dispatcher, the domain handler, the orderly stop)
+dumps the ring's tail with site totals. The OPTION is a checkable
+Tools-menu item persisted by a marker file beside the exe (diag.trace)
+— it stays on across the restarts a hunt needs, exactly his ask.
+
+**The fourth report's verdicts** (two reports embedded in the log —
+bench lines 1-146, reports 147+): the bench died at t≈17 s of the 1M
+run under the ladder, SILENTLY again — no B21 fault line fired, so
+neither the drain nor the pump faulted; the killer sits outside them.
+Verified and fixed this round: (1) F1E — the overview envelope read
+the mirror scalars with NO gate on a 250 ms UI timer (a torn
+multi-field read); the whole walk now rides the line's leaf gate.
+(2) F3E — SetXRange/SetYRange's `max <= min` is NaN-blind (every NaN
+comparison is false); finite-and-ordered or the honest throw. (3) F1P
+(the Persian report's own find, the arithmetic confirmed in
+DeviceStreamSource): at a pull that ends on a hole boundary,
+AdvanceWire jumps EmitWireIndex across the gap, so the reconstruction
+`EmitWireIndex - chunkLen` returned S+G where the truth is S — the
+pre-gap chunk landed G late and the hole vanished on screen
+(consistent with bw=0 forever: S+G is never backward). The pull's OWN
+wireStartIndex rides to the feed now (DrainSlice → the processor's
+hint), and when the two disagree the discrepancy — the hole's own
+length — lands in the ring as wire-anchor marks. Their other verdicts
+accepted as records: no single proven killer; the staging OOM
+historical and CLOSED by B21 (their F2 read a pre-B21 snapshot); the
+sinc cost conditional and OFF in every bench (sinc=0); the
+experiment ladder (E1-E9) parked with the hunt — and their §10's own
+ask («log per rewrite (pts, buckets, epochCount, held) on the knob
+path») is now a system, not a one-off.
+
+The battery: static #218 (218/218), mirror M28 (28/28), and the THIRD
+unwired-mirror hole found and closed (mirror_r282ag had drifted stale
+since the A5 census rename — it is wired into its round now, like
+r282ae and r282g before it).

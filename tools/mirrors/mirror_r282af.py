@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 # =========================================================================
 # mirror_r282af — the healing-ledger + elapsed-drain round's twin.
 #
@@ -179,7 +179,7 @@ ok_a6 = ("private bool LockstepSiblingCanCatchUp(int ch)" in scope
          and "long skew = _chanPulledTotal[roundCh] - rotLockMin;" in scope
          and "wantLen -= (int)Math.Min(skew," in scope
          and "fairWant -= (int)Math.Min(fairSkew," in scope
-         and "wantLen, out roundHole);" in scope
+         and "wantLen, out roundHole, out roundWire);" in scope   # (R282at-B22: the anchor rides)
          and "LockstepSiblingStarving" not in scope
          and "LockstepMaxPulled" not in scope
          and "long behindBy =" not in scope)

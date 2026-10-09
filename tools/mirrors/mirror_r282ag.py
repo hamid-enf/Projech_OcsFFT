@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 # =========================================================================
 # mirror_r282ag — the rotation-snapshot + full-diagnostic census round's
 # twin.
@@ -196,8 +196,8 @@ ok_g5 = ("long fairLockMin = LockstepMinPulled();" in scope
          and "long skew = _chanPulledTotal[roundCh] - rotLockMin;" in scope
          and "wantLen -= (int)Math.Min(skew," in scope
          and "fairWant -= (int)Math.Min(fairSkew," in scope
-         and "fairWant, out fairHole);" in scope
-         and "wantLen, out roundHole);" in scope
+         and "fairWant, out fairHole, out fairWire);" in scope   # (R282at-B22: the anchor rides)
+         and "wantLen, out roundHole, out roundWire);" in scope
          and "_chanPulledTotal[roundCh] - LockstepMinPulled() > 0" not in scope
          and "_chanPulledTotal[fairCh] - LockstepMinPulled() > 0" not in scope
          and "LockstepMaxPulled" not in scope
@@ -276,13 +276,14 @@ check("H3: the wiring pinned — the group-pending helper, the box-check "
 # -------------------------------------------------------------------------
 # I. the full-diagnostic census (his standing ask)
 # -------------------------------------------------------------------------
-ok_i1 = ('" lead=" + LockstepLeader()' in scope
-         and 'private string LockstepLeader()' in scope
-         and '" tk=" + _drainMsCount' in scope
-         and '" yld=" + _drainYieldCount' in scope
-         and '" boxs=" + _boxSpentCount' in scope
+ok_i1 = ('" lead=" + LockstepLeader(stats.PulledTotal)' in scope   # (R282at A5 evolution: the census passes the block's totals)
+         and 'private string LockstepLeader(long[] totals)' in scope
+         and '" tk=" + stats.DmsCount' in scope   # (R282at A5 evolution: the block's own counters)
+         and '" yld=" + stats.YieldCount' in scope
+         and '" boxs=" + stats.BoxSpentCount' in scope
          and 'private string BuildCensusXe()' in scope
          and 'private string BuildCensusEpochs()' in scope
+         and 'Core.ScopeDiag.CensusField()' in scope   # (R282at-B22 evolution: the diag interval rides the census line)
          and '" sinc=" + _sincFactor' in scope
          and '" fft=" + (ScopeTapHub.HasSubscribers' in scope
          and 'public int StreamEpochCount(int line)' in chart)

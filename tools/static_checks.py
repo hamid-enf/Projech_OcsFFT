@@ -5826,7 +5826,7 @@ def check_r235_vertical_channel_and_envelope():
     # next "private void" happened to sit past the acquirer); the census
     # block's new PublishDrainStats method exposed the fragility. Same
     # law, pinned on the method that carries it.
-    acq_m = scope.split("private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped)")[1].split("\n        private ")[0]
+    acq_m = scope.split("private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,")[1].split("\n        private ")[0]   # (R282at-B22 evolution: the signature grew the wire-anchor hint)
     if acq_m.index("_chanCfg[ch].Process(chunk);") > acq_m.index("ScopeAcquisition.PeakDetect(chunk);"):
         problems.append("the channel conditioning must run BEFORE the acquisition modes (the analog front end comes first)")
     # R251c: anchored on the process call itself — "AcquireMode.Envelope"
@@ -9107,7 +9107,7 @@ def check_r282af_round():
         problems.append("the live-min gate is back — the order-masking hole (his 6-second standing lock=4.0kS) reads the skew at the channel's own turn")
     for token in ("wantLen -= (int)Math.Min(skew,",
                   "fairWant -= (int)Math.Min(fairSkew,",
-                  "wantLen, out roundHole);"):
+                  "wantLen, out roundHole, out roundWire);"):   # (R282at-B22 evolution: the exact wire anchor rides)
         if token not in scope:
             problems.append("the allowance law lost a pin (missing %r)" % token)
     # the elapsed law
@@ -9153,6 +9153,17 @@ def check_r282ag_round():
     edge, ms), ep= (each channel's mirror epoch count — the hole
     history), sinc= (the factor), fft= (the live tap)."""
     problems = []
+    # R282at-B22: the round's own mirror is WIRED into the battery now — it
+    # had drifted stale silently since the A5 census rename (the third
+    # unwired-mirror hole, after r282ae and r282g)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282ag.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282ag.py is missing (the rotation-snapshot round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282ag must run clean:\n" + run.stdout.strip())
     try:
         scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                        "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
@@ -9167,8 +9178,8 @@ def check_r282ag_round():
                   "long skew = _chanPulledTotal[roundCh] - rotLockMin;",
                   "wantLen -= (int)Math.Min(skew,",
                   "fairWant -= (int)Math.Min(fairSkew,",
-                  "fairWant, out fairHole);",
-                  "wantLen, out roundHole);"):
+                  "fairWant, out fairHole, out fairWire);",   # (R282at-B22 evolution: the exact wire anchor rides)
+                  "wantLen, out roundHole, out roundWire);"):
         if token not in scope:
             problems.append("the rotation-snapshot law lost a pin (missing %r)" % token)
     if "_drainYieldCount" not in scope or scope.count("_drainYieldCount++;") != 2:
@@ -10698,6 +10709,100 @@ def check_r282at_b21_audit_wave2():
                  "MathXPosSeconds = MathXPosSeconds(),"):  # its assignment
         if dead in scope:
             problems.append("the old xpos-in-data machinery remains (%r)" % dead)
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B22 — HIS OWN ORDER, landed: the runtime diagnostics system («یک
+# سیستم دیبای محور ... یک دیباگ حرفی روی تک تک نقاطش ... که کی کجا چه
+# مقدار چی بوده»), under a debug OPTION that stays on across restarts —
+# plus the fourth report's three verified code fixes: the ungated overview
+# read (F1E: a torn multi-field read on a 250 ms UI timer, now inside the
+# line gate), the NaN-blind range guards (F3E: NaN comparisons are all
+# false, so a NaN pair sailed to the native axis), and the lost wire
+# anchor at gap boundaries (F1P: AdvanceWire jumps the index across the
+# hole at the pull's boundary, so the reconstruction returned S+G where
+# the truth is S — the pre-gap chunk landed G late and the hole vanished;
+# the pull's OWN wireStartIndex rides to the feed now, with the
+# discrepancy marked).
+# ---------------------------------------------------------------------------
+def check_r282at_b22_diag_system():
+    problems = []
+    diag_path = os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                             "Diagnostics", "ScopeDiag.cs")
+    if not os.path.exists(diag_path):
+        return ["Core/Diagnostics/ScopeDiag.cs must exist (his diagnostics order)"]
+    diag = read_text(diag_path).decode("utf-8-sig")
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                   "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                   "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "App.xaml.cs")).decode("utf-8-sig")
+    main_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                       "MainWindow.xaml")).decode("utf-8-sig")
+    main_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                     "MainWindow.xaml.cs")).decode("utf-8-sig")
+    pump = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                  "Devices", "StreamPump.cs")).decode("utf-8-sig")
+    # (1) the hub's own laws: the volatile gate, the preallocated lock-free
+    # ring, the allocation-free mark, the interval summary, the fault dump
+    for tok in ("public static volatile bool Enabled;",
+                "private const int RingCapacity = 1 << 18;",
+                "Interlocked.Increment(ref _head)",
+                "public static string IntervalSummary()",
+                "public static string CensusField()",
+                "public static void FaultDump(string reason)",
+                "public const int SiteStagingGrow = 1;",
+                "public const int SiteWireAnchor = 16;"):
+        if tok not in diag:
+            problems.append("the diag hub lost a law (missing %r)" % tok)
+    # (2) his two spotlights are covered: the array sites + the seams
+    for tok in ("Core.ScopeDiag.SiteMirrorRestart",     # the ring realloc
+                "Core.ScopeDiag.SiteEpochOpen",          # the epoch table
+                "Core.ScopeDiag.SitePruneEvict",         # the force-evict
+                "Core.ScopeDiag.SiteMirrorGrow",         # the retention grow
+                "Core.ScopeDiag.SiteExactSlice",         # the hole trim
+                "Core.ScopeDiag.SiteRenderAppend",       # the per-rewrite census
+                "ScopeDiag.SiteStagingGrow",              # the staging ladder (the pump lives IN Core — no prefix)
+                "Core.ScopeDiag.SiteDrainPublish",       # the UI->worker swap
+                "Core.ScopeDiag.SiteDrainTick",          # the worker heartbeat
+                "Core.ScopeDiag.SiteKnob",               # the knob's step
+                "Core.ScopeDiag.SiteOverviewRead"):      # the gated overview
+        if tok not in chart and tok not in scope and tok not in pump:
+            problems.append("a watched site lost its mark (missing %r)" % tok)
+    # (3) the OPTION: checkable, persisted, restored at startup
+    for tok in ('x:Name="DiagTraceItem"', 'IsCheckable="True"', "OnToggleDiagTrace"):
+        if tok not in main_xaml:
+            problems.append("the debug OPTION must live in the Tools menu (missing %r)" % tok)
+    for tok in ("private void OnToggleDiagTrace(object sender, RoutedEventArgs e)",
+                '"diag.trace"',
+                "Enf.OcsFFT.Core.ScopeDiag.Enable();",
+                "Enf.OcsFFT.Core.ScopeDiag.Disable();"):
+        if tok not in main_cs:
+            problems.append("the toggle's law lost a pin (missing %r)" % tok)
+    # (4) every fault path dumps the ring; the census carries the interval
+    for tok in ('ScopeDiag.FaultDump("UI unhandled exception',
+                'ScopeDiag.FaultDump("domain unhandled (terminating)',
+                'Core.ScopeDiag.FaultDump("drain tick fault #',
+                'Core.ScopeDiag.FaultDump("run stop: " + reason);',
+                'ScopeDiag.FaultDump("stream pump thread fault',
+                "+ Core.ScopeDiag.CensusField()"):
+        if tok not in app and tok not in scope and tok not in pump:
+            problems.append("a fault path lost its dump (missing %r)" % tok)
+    # (5) the fourth report's three verified fixes
+    if "lock (_mirrorGates[line])" not in chart.split("private void RedrawOverviewEnvelopeInner()")[1][:2600]:
+        problems.append("the overview walk must ride the line gate (F1E: the torn read)")
+    for tok in ("if (double.IsNaN(min) || double.IsNaN(max)",
+                "double.IsInfinity(min) || double.IsInfinity(max)"):
+        if tok not in chart:
+            problems.append("the range guards must be NaN-blind no more (missing %r)" % tok)
+    for tok in ("out long wireStart)",                    # DrainSlice carries it
+                "long wireStartHint = -1",                 # the feed's hint
+                "wireStart = wireStartHint;",              # the truth wins
+                "Core.ScopeDiag.SiteWireAnchor"):          # the discrepancy meter
+        if tok not in scope:
+            problems.append("the wire-anchor fix lost a pin (missing %r)" % tok)
     return problems
 
 CHECKS = [
@@ -16582,8 +16687,8 @@ def check_r282as_round():
                   "ProcessAcquiredChunk(ch, chunk, false);"):
         if token not in scope:
             problems.append("the wire-clock unit law must carry '" + token + "'")
-    for token in ("? _drainSlice[fairCh]\n                            : ExactSlice(fairCh, fairGot),\n                        fairHole);",
-                  "? _drainSlice[roundCh]\n                                : ExactSlice(roundCh, got),\n                            roundHole);"):
+    for token in ("? _drainSlice[fairCh]\n                            : ExactSlice(fairCh, fairGot),\n                        fairHole, fairWire);",   # (R282at-B22 evolution: the anchor rides)
+                  "? _drainSlice[roundCh]\n                                : ExactSlice(roundCh, got),\n                            roundHole, roundWire);"):
         if token.replace("\n", "\n") not in scope:
             problems.append("both drain mains must pass their hole flag to the chunk processor")
 
@@ -17217,6 +17322,7 @@ CHECKS.extend([
     ("R282at-B17 the X-position rides the window, not the data (the 67 MB-per-step rebuild, the truncation, the snapshot race and the broken IsSortedAscending contract all dead; the position is a pure view placement, the deskew stays on the data's own t0)", check_r282at_b17_xpos_window_law),
     ("R282at-B20 the external agents' verified finds (the stale-tail P0 dead at its source, the anti-backward law enforced + counted (bw=), PruneEpochs' head moving with the force-evicted window, the mode return keeping its series)", check_r282at_b20_agents_finds),
     ("R282at-B21 the audit's second wave (the staging byte-ceiling law — the 2 GiB rung death class; the pump + drain thread-fault law — no naked long-lived thread; the B17 completion — the feed carries the skew only, the X-position is pure view)", check_r282at_b21_audit_wave2),
+    ("R282at-B22 HIS OWN ORDER: the runtime diagnostics system (ScopeDiag — the lock-free preallocated ring under a persisted debug option; the array sites and the thread seams watched; every fault dumps the tail; the census carries the interval) + the fourth report's three verified fixes (the gated overview, the NaN-blind guards, the wire anchor at gap boundaries)", check_r282at_b22_diag_system),
 ])
 
 

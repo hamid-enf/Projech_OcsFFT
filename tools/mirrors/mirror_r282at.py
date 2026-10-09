@@ -331,9 +331,12 @@ def check_m6():
     if "def check_r282at_b21_audit_wave2" not in sc or \
             "check_r282at_b21_audit_wave2)," not in sc:
         return check("M6", False, "missing: the B21 audit-wave2 check (#217)")
-    if n != 217:
-        return check("M6", False, "the registry must carry 217 checks (B21's #217 landed), got %d" % n)
-    check("M6", True, "the registry carries 217 checks (B21's audit-wave2 #217 landed)")
+    if "def check_r282at_b22_diag_system" not in sc or \
+            "check_r282at_b22_diag_system)," not in sc:
+        return check("M6", False, "missing: the B22 diag-system check (#218)")
+    if n != 218:
+        return check("M6", False, "the registry must carry 218 checks (B22's #218 landed), got %d" % n)
+    check("M6", True, "the registry carries 218 checks (B22's diagnostics order #218 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -656,7 +659,7 @@ def check_m10():
     # drain's worker-side code spans RunDrainTick AND the pipeline body
     # (ProcessAcquiredChunk) + the transform fork — all three are scanned
     # WPF-free (comments stripped, the marshal block cut).
-    pac = body_after("private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped)")
+    pac = body_after("private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,")   # (R282at-B22 evolution: the signature grew the wire-anchor hint)
     worker_code = "\n".join(line.split("//")[0] for line in (drain + "\n" + pac).split("\n"))
     # cut EVERY marshal block (the math-off marshal + the recorder's
     # ceiling-failure marshal — A6's two legal UI crossings)
@@ -1630,12 +1633,44 @@ def check_m27():
           "X-position is pure view (the math line: zero)", ok_c,
           "a B21 completion pin is missing")
 
+def check_m28():
+    """M28 — the B22 law: his diagnostics order + the fourth report's fixes."""
+    diag = read("OcsFFT_Solution/src/OcsFFT.Core/Diagnostics/ScopeDiag.cs")
+    chart = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    scope = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    main_xaml = read("OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml")
+    main_cs = read("OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs")
+    ok_a = ("public static volatile bool Enabled;" in diag
+            and "Interlocked.Increment(ref _head)" in diag
+            and "public static void FaultDump(string reason)" in diag
+            and "public static string CensusField()" in diag
+            and 'IsCheckable="True"' in main_xaml
+            and '"diag.trace"' in main_cs)
+    check("M28a: the hub (the volatile gate, the lock-free ring, the fault "
+          "dump) + the persisted option (the checkable menu item, the "
+          "marker file)", ok_a, "a B22 hub pin is missing")
+    ok_b = ("Core.ScopeDiag.SiteRenderAppend" in chart
+            and "Core.ScopeDiag.SiteMirrorGrow" in chart
+            and "Core.ScopeDiag.SiteDrainTick" in scope
+            and "Core.ScopeDiag.SiteKnob" in scope
+            and "+ Core.ScopeDiag.CensusField()" in scope)
+    check("M28b: his two spotlights watched (the array sites + the seams) "
+          "and the census carries the interval", ok_b, "a watched site is missing")
+    ok_c = ("lock (_mirrorGates[line])" in chart.split("private void RedrawOverviewEnvelopeInner()")[1][:2600]
+            and "if (double.IsNaN(min) || double.IsNaN(max)" in chart
+            and "out long wireStart)" in scope
+            and "wireStart = wireStartHint;" in scope
+            and "Core.ScopeDiag.SiteWireAnchor" in scope)
+    check("M28c: the fourth report's fixes — the gated overview, the "
+          "NaN-blind guards, the wire anchor riding to the feed with its "
+          "discrepancy meter", ok_c, "a fix pin is missing")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 27/27 PASS")
+    print("R282at MIRROR: 28/28 PASS")
