@@ -1,0 +1,83 @@
+Per the contract, I'm audit-only — no product code changes. The report is in docs/reports/. The work/ directory has the parsing scripts (not part of the deliverable). Let me present the report:
+
+The report is delivered. Here's the summary of what the forensic numbers establish:
+
+Q1 (B13 drawn-END inequality beyond 4ms): No. 89% of the 945-line B13 death bench sits at xdrift ≤ 4ms. The 22 rows with xdrift > 4ms are ALL at windows that exceed the 4.19M mirror cap (10s/20s/100s at 1MS/s) — the window-exceeds-mirror law in action, not a placement defect.
+
+Q2 (B12b xq=-992..-111ms outlier): Not the same family as the user's offset. The xq definition (verified at OscilloscopeWindow.xaml.cs:7725-7735) is 1000 * (axisRight - liveEdgeX). The -992..-111 spike at t=26s is the rewrite cadence catching up after a 9.8s deficit (matches srs=9814ms in the same row). The user's offset is a per-channel START/span spread; the B12b anomaly is a single-clock render-cadence deficit. They share magnitude (≈1s) but not cause. The xdrift=0 in 15/16 of the same seconds is exactly the predicted signature if the bug is a START gap (D2).
+
+Q3 (ser/vis per-channel): Both are run-level scalars, not per-channel. ser is MaxStreamPoints() (worst-of across all lines, SimpleLineChart.xaml.cs:992-1001). vis is _activeSampleRate * _rollingWindowSeconds. The bench cannot tell you which channel has more drawn points. The user's blind spot is real.
+
+Q4 (5-6s constants): MirrorMaxCapacity = 4.194s of history at 1MS/s is the single closest constant. At 100kS/s the same cap = 41.94s — past the band, explaining the user's "no drift at 100kS/s". The B11 sick threshold (7.5s at 10s/div) is in-band but needs a sibling stall to fire.
+
+Q5 (stall ledger): 7 stall= rows across all four logs. The B32 run-2 t=2s row shows xe=0/100ms xdrift=100ms — the exact +100ms xdrift the user's XPosSeconds is canceling on screen.
+
+Top candidate: per-channel START-of-drawn-window mismatch following the mirror's first wrap at 4.194s. The I3 verdict (16ms skew equal on both channels) measured END lag, not START shift — the current symptom is a per-channel START, invisible to xe=/xdrift=/xq= by construction.
+
+Cheapest next number: a per-channel xs=ch0start/ch1start and xlen=ch0span/ch1span field in the census, read at the same gate as xe=/xdrift=/ep=. One line of census work; confirms or kills the candidate in the next bench.
+
+The report (docs/reports/r282at-agent2-forensic-numbers.md) carries the full tables, the 22-row xdrift>4ms enumeration, the B12b row-by-row timeline, and the could-not-verify section. Audit-only — no product code touched.
+
+
+
+The report is committed and pushed to the session branch (52d9c7f). I'll open it for you.
+
+Agent 3's report is at docs/agent-reports-r282at-b15-agent3.md (committed as 52d9c7f on arena/cb6d7f39-projech-ocsfft). It is audit only: no product code changed, and the patches are text-only.
+
+(a) Top candidate for the visible span offset. A true hole on one line that is still inside that line's mirror ring. The ring is capped by sample count (4,194,304 per line), not by time. A hidden channel or a feed plateau leaves a gap, and the new epoch is placed at the true time. That line's time coverage grows by the hole length. Once the window is longer than coverage, that line's START is clipped at its own oldest sample, while the END follows its newest sample. The offset then equals the hole length, and it lasts while the hole stays in the ring (4.19 s at 1 MS/s, 41.9 s at 100 kS/s). This fits START-only, ends tracking, a constant offset, the 5–6 s appearance, and partial cancellation by CH1's +100 ms. The B32 run-2 record predicts CH2 starts about 8.4 s earlier than CH1 from t≈77 s at a 100 s window. That is not verified, because no census field measures START.
+
+(b) Cheapest next number. The oldest held mirror X for each line (MirrorX(line, _mirrorStart[line])), read while the START offset is visible. Prediction: CH1 − CH2 ≈ −1 s, if CH1 had a hole inside the ring. If the two values agree within about 10 ms, the coverage route is dead and the offset lies in the fold geometry.
+
+Other findings
+
+Crash frame. The fault is a GC triggered by EnfDevice.cs:1205 on the receive thread. The corrupted header is the first object of gen0, right after a dead AutomationPeer[64]. The writer is not identified.
+Last act before death. In four of five deaths, the last log line is a timebase-knob line. That is n=5 with no control, so it is a lead only.
+Native volume. Every rolling rewrite emits 16,384 pairs per line, so divergence does not change native call volume by itself. The divergence-coupled native work is the X-position rebuild, which can write up to 4.19 M points per changed line.
+Public contract. SciChart documents containsNaN = true as the safe side. The sorted flag we declare is the aggressive one, and I found no public statement on NaN within FIFO series.
+Dossier premises that do not hold. The ep 7→1 drop is ring retention, not a reset on the knob turn. Per-line pair counts are equal by construction, except one un-folded transient. The rwr rate depends on the window.
+Could not verify (listed in §9 of the report): the native writer, the UIA client's identity, the X-position steps and the CH2 gap cause (neither is logged), and whether any backward epoch jump reached a raw append. The user's Persian wording of the offset was not in the files I read, so the offset magnitude is taken from the dossier.
+
+
+
+I wrote the Agent 1 span-audit report and committed it alone as 919f256, with no product code changed. The cause of the CH1/CH2 offset is not where the dossier looked: it is not a mirror-cap clip and not a span difference. CH1's whole trace is drawn about 0.10–0.12 s behind CH2, at both its start and its end. That is a prediction from the existing log, not yet measured directly.
+
+(a) Top candidate (S1, the "sequential snapshot skew"):
+
+Mechanism: each line's window is anchored to its own newest sample at the moment that line is rendered (SimpleLineChart.xaml.cs:589–591). The lines render one after another, CH1 first (OscilloscopeWindow.xaml.cs:7605–7616). Each render copies and processes every held sample, while the drain worker keeps feeding CH2. So CH2 is anchored one CH1-render later.
+Size: in run 1 (1 MS/s, 500 ms/div, X-pos still 0), one pass rewriting both lines took a median 262.2 ms (pmax=, n=19). That puts CH1's render at about 119 ms, so CH1 is drawn 100–122 ms behind. That matches the user's «یک‌دهم تا یک‌پونزده» and his own 100 ms fix. Fitting pmax across rungs gives 28.6 ns per held sample (plus about 23.5 ms per pass); the fit holds at five other rungs.
+Fit to the four tests and D7: the offset is constant once the ring caps at 4,194,304 samples. It grows about 28 ms per second from a start and levels off near 4.2 s, which is his "aligned at first, then drift". It needs no toggle. The +100 ms helps at 1 MS/s, but over-corrects by about 84 ms at 100 kS/s, which is why he removed it in run 2. At 100 kS/s the offset is about 16 ms, too small to see.
+Why no meter caught it: xe, xdrift, xq, ep and mir all read the stored sample buffer (the mirror), never where each drawn trace was anchored. The mirrors stayed aligned: xe=0/0 13 times, 4/0 or 0/4 6 times.
+Limit: if the user's offset is really about 1 s, this cause is ruled out. It cannot exceed about 120 ms at that setting.
+(b) Cheapest next number: xs=. This is the gap between CH1's and CH2's anchors in the same render pass, one value per line that the code already computes at SimpleLineChart.xaml.cs:590. It confirms S1 if it reads 100–122 ms at 1 MS/s and 500 ms/div. It kills S1 if it reads 8 ms or less while the user still sees the offset.
+
+Corrections to the dossier:
+
+TryGetDrawnWindow: it does not return the drawn span (D2). It returns a sample-count horizon that ignores holes, and in run 2 it overstated the held span about 7×. A span= meter built on it would read equal and miss S1.
+D7's "first knob at t=50.6 s": run 2's first knob turn was at t=12.6 s.
+CH1's ep=7–9: four single steps of CH1's X-position slider, each creating 2 epochs through a snapshot race. They are not wire holes.
+The ep reset to 1/1 at t=50–51 s: natural ring eviction 41.9 s later, matching the census at both seconds.
+Run 2's xe=0/100 at the start: CH1's +0.2 div setting carried over from run 1, not a transition wobble.
+Wire holes on the ENF board: they never reach the epoch table. EnfDevice.cs:1178/1213 stamps frames with the host's own emitted count, so lost datagrams are stitched shut. That is 3.30% of samples in run 1.
+xq big negatives: these are the designed one-division axis freeze, not missing history.
+The memory peak: it is garbage-collection timing, not retained growth. The managed floor's +59 MB matches the ring growth exactly (57.9 MB).
+Secondary per-line mechanisms:
+
+Holes: a hidden channel's gap makes its trace start earlier with the ends aligned. This happened in run 2: CH2 was hidden about 9 s, then started 8.4–9.4 s earlier than CH1.
+X-position snapshot race: each slider step creates 2 epochs and a temporary ghost chunk.
+Timebase knob: it never re-anchors a channel whose X-position is nonzero.
+Full rebuilds: re-anchoring after an X-position step rebuilds the whole trace. That truncates it to the render buffer's 2,097,152 points, allocates 67 MB each time, and breaks the sorted-data contract (handed to Agent 3).
+The report has the algebra, the ranked table, the onset arithmetic at both rates, the meter spec and decision table, six text-only patches, and a "could not verify" list. That list includes when the user actually looked during run 1 and an unlocated 55 MB/s allocation source.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
