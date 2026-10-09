@@ -86,16 +86,21 @@ namespace Enf.OcsFFT.App.Views
         private static readonly double[] SdivLadderValues =
         {
             1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
-            1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0,
-            // R282aj (his «بیشتر از یک ثانیه در نظر بگی پهنای بافر ایکس
-            // هم میشه بیشتر کن» order): the LONG RUNGS — a strip-chart
-            // window of 20/50/100 s, with the retention scaled to FILL it
-            // (RollingMirrorTarget/RollingRenderFifoTarget below — the old
-            // one-size caps left the left half of a 10 s window empty at
-            // his 25 kS/s bench: the render FIFO ~8x plot = 25 k points =
-            // 1 s, the mirror 131072 = 5.2 s). The ladder's own law (the
-            // 1-2-5 decades, window = 10 x rung) is untouched.
-            2.0, 5.0, 10.0
+            1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0
+            // R282at-B18 (HIS OWN REVERSAL of R282aj's long rungs): the
+            // 2/5/10 s/div rungs are CUT. His reasoning: the lowest
+            // frequency worth measuring is 1 Hz, and a 1 s/div window
+            // (10 s of strip) already holds ten full 1 Hz cycles — the
+            // history is enough, the higher rungs served no measurement.
+            // The evidence agreed: EVERY 100 kS/s death (B33's two, the
+            // clean-EXE death) came during rapid ladders through the big
+            // rungs, where the window (20-100 s = 2-10 M samples) exceeds
+            // the 4.19 M mirror ring — the over-cap domain. The ladder's
+            // own law (the 1-2-5 decades, window = 10 x rung) is
+            // untouched; the top rung is 1.0 s = a 10 s window. History:
+            // R282aj added these rungs by his order; B18 removes them by
+            // his order — both directions are his call, and both are
+            // recorded here.
         };
 
         /// <summary>The current timebase in seconds (slider index -> ladder rung).</summary>
