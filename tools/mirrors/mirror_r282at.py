@@ -1735,6 +1735,13 @@ def check_m30():
             and "ISampleSource clean = SignalFactory.Create(recipe);" in cases_src)
     check("M30g: the test statements keep their semicolons before the comments (his CS1002 — the swallowed terminator)",
           ok_g, "a replacement swallowed a statement terminator again")
+    server_src = read("OcsFFT_Solution/src/OcsFFT.Core/Automation/ScpiTcpServer.cs")
+    ok_h = ("new System.Text.UTF8Encoding(false)" in server_src
+            and "ACQuire:RUN" in cases_src
+            and "drooping.Generate(2000)" in cases_src
+            and "re-arm the LEGAL (d) stream" in cases_src)
+    check("M30h: the wire is bare UTF-8 (no BOM) + the test speaks the real mnemonic + the droop samples + the Reset law's own stream (his console's four verdicts)",
+          ok_h, "one of the four console verdicts regressed")
 
 if __name__ == "__main__":
     check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30()

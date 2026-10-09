@@ -10879,12 +10879,27 @@ def check_r282at_b24_the_useful_ideas():
     if not os.path.exists(server_path):
         return ["Core/Automation/ScpiTcpServer.cs must exist (the V4 report's best idea)"]
     server = read_text(server_path).decode("utf-8-sig")
+    cases_src = read_text(os.path.join(core, "src", "OcsFFT.Core", "SelfTest",
+                                       "SelfTestCases.cs")).decode("utf-8-sig")
     for tok in ("public const int DefaultPort = 5025;",
                 "IPAddress.Loopback",
                 "public bool Start(int port)",
                 "public void Stop()"):
         if tok not in server:
             problems.append("the SCPI TCP transport lost a law (missing %r)" % tok)
+    # R282at-B25c (his console's four verdicts — one REAL product bug): the
+    # wire must carry NO BOM (Encoding.UTF8's preamble polluted the first
+    # response a real client reads); the test must speak the engine's REAL
+    # mnemonic (ACQuire:RUN, not RUN); the droop probe needs the samples it
+    # reads; the Reset law re-arms its own legal stream.
+    if "new System.Text.UTF8Encoding(false)" not in server:
+        problems.append("the wire must be bare UTF-8 — no BOM preamble (his console caught the ï»¿ pollution)")
+    if "ACQuire:RUN" not in cases_src:
+        problems.append("the wire test must use the engine's real mnemonic (ACQuire:RUN)")
+    if "drooping.Generate(2000)" not in cases_src:
+        problems.append("the droop test must generate the samples its 1.9 s probe reads (the IndexOutOfRange)")
+    if "re-arm the LEGAL (d) stream" not in cases_src:
+        problems.append("the Reset law must re-arm its own legal stream (the false leak)")
     mw = read_text(os.path.join(core, "src", "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig")
     mwx = read_text(os.path.join(core, "src", "OcsFFT.App", "MainWindow.xaml")).decode("utf-8-sig")
     for tok in ('x:Name="ScpiServerItem"', "Click=\"OnToggleScpiServer\""):
@@ -10924,8 +10939,6 @@ def check_r282at_b24_the_useful_ideas():
     # law), never silently ignore.
     if "Imperfections are not available on the IQ kind" not in sr:
         problems.append("the IQ kind must refuse the imperfections loudly (the silent bypass is back)")
-    cases_src = read_text(os.path.join(core, "src", "OcsFFT.Core", "SelfTest",
-                                       "SelfTestCases.cs")).decode("utf-8-sig")
     if "SignalFactory.Create(recipe)" not in cases_src:
         problems.append("the fault-injection test must call the REAL class (SignalFactory.Create — the CS0117 lesson)")
     # R282at-B25b (his CS1002 — the swallowed semicolon): a text replacement

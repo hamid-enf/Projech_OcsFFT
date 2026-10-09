@@ -2009,3 +2009,33 @@ clean twin) so a replacement can never swallow a terminator again.
 The lesson, recorded: a text replace that ends in a comment EATS
 whatever follows on the line — the pin, not the promise, is the
 guard.
+
+
+### PART B25c — his console ran the suite: 2858/4 — the four verdicts
+
+His console executed the living self-test (the loop the no-dead-code
+law exists for) and convicted FOUR failures — three test bugs of
+mine, and **one REAL product bug my text checks could never see**:
+
+1. **THE WIRE CARRIED A BOM (REAL — his catch):** the *IDN? response
+   arrived as `ï»¿ENF,...`. `Encoding.UTF8` carries a BOM preamble
+   and StreamWriter writes it before the first line — three garbage
+   bytes polluting the FIRST response a real client (PyVISA, MATLAB)
+   ever reads. Fixed: the wire is bare UTF-8
+   (`WireEncoding = new UTF8Encoding(false)`). The living test earned
+   its keep: no grep could have found this.
+2. **`RUN` is not a mnemonic** — the engine speaks `ACQuire:RUN`; a
+   bare RUN queues -113 (his console proved it with the error text).
+   The test now speaks the engine's real language.
+3. **The droop probe read d[1900] out of a 1000-sample block** —
+   IndexOutOfRange at 31546. Generate(2000): the 1.9 s probe needs
+   the samples it reads.
+4. **The Reset law fed the WRONG stream** — `data` still held case
+   (e)'s VIOLATION stream, so the "leak" was the test's own fault.
+   The law re-arms its own legal (d) stream explicitly.
+
+The engines themselves — the transport, the fault injection, the
+setup&hold trigger — were all acquitted: 2858 checks passed. Pins:
+#220 carries the no-BOM law, the real mnemonic, the droop samples
+and the Reset law's own stream; M30h mirrors them. The suite total
+now reads 2862.
