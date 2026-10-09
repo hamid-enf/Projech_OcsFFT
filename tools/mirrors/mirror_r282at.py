@@ -346,9 +346,12 @@ def check_m6():
     if "def check_r282at_b27_live_edge_and_coverage" not in sc or \
             "check_r282at_b27_live_edge_and_coverage)," not in sc:
         return check("M6", False, "missing: the B27 live-edge-and-coverage check (#222)")
-    if n != 222:
-        return check("M6", False, "the registry must carry 222 checks (B27's #222 landed), got %d" % n)
-    check("M6", True, "the registry carries 222 checks (B27's live-edge-and-coverage #222 landed)")
+    if "def check_r282at_b28_nextgen_arch" not in sc or \
+            "check_r282at_b28_nextgen_arch)," not in sc:
+        return check("M6", False, "missing: the B28 nextgen-arch check (#223)")
+    if n != 223:
+        return check("M6", False, "the registry must carry 223 checks (B28's #223 landed), got %d" % n)
+    check("M6", True, "the registry carries 223 checks (B28's nextgen-arch #223 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1773,12 +1776,22 @@ def check_m32():
     check("M32b: the cov= meter (the filled-bucket fraction — the number "
           "that sees the thin trace)", ok_b, "the coverage meter is unwired")
 
+def check_m33():
+    """M33 — the B28 law: the next-gen architecture document."""
+    doc = read("docs/ARCH_NEXTGEN_ANALOG.md")
+    ok = ("D1 — سه فرایند" in doc and "D5 — رندر: immediate-mode" in doc
+          and "Tektronix" in doc and "MinMaxLTTB" in doc
+          and "آزمون‌های تصمیم" in doc and "یخ‌زده" in doc)
+    check("M33: the from-scratch architecture document — the ten decisions, "
+          "the standards, the experiments, the frozen wire", ok,
+          "the architecture document drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 32/32 PASS")
+    print("R282at MIRROR: 33/33 PASS")

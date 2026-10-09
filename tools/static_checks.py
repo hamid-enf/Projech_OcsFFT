@@ -11067,6 +11067,43 @@ def check_r282at_b27_live_edge_and_coverage():
         problems.append("the census must carry cov= (the thin-trace meter)")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B28 — the fence's first verdict (the death sits INSIDE the native
+# render after a completed managed tick; the rapid double-turn is the
+# trigger signature) + HIS ORDER: the from-scratch architecture, answered
+# by docs/ARCH_NEXTGEN_ANALOG.md — the ten decisions, the keep-list, the
+# decision experiments, the phase plan. The document is pinned so its
+# laws cannot silently drift (the rebuild inherits THIS, not vibes).
+# ---------------------------------------------------------------------------
+def check_r282at_b28_nextgen_arch():
+    problems = []
+    doc_path = os.path.join(ROOT, "docs", "ARCH_NEXTGEN_ANALOG.md")
+    if not os.path.exists(doc_path):
+        return ["docs/ARCH_NEXTGEN_ANALOG.md must exist (his from-scratch order)"]
+    doc = read_text(doc_path).decode("utf-8-sig")
+    # the ten decisions
+    for tok in ("D1 — سه فرایند", "D2 — یک حلقهٔ SPSC", "D3 — معدن داده: هرم",
+                "D4 — اندازه‌گیری روی حلقهٔ خام", "D5 — رندر: immediate-mode",
+                "D6 — کنترل: ماشین حالت", "D7 — زمان: ساعتِ شمارش-نمونه",
+                "D8 — حافظه: پیش‌تخصیص مطلق", "D9 — telemetry کلاس-یک",
+                "D10 — تست‌پذیری"):
+        if tok not in doc:
+            problems.append("the architecture document lost a decision (missing %r)" % tok)
+    # the standards it stands on
+    for tok in ("Tektronix", "MinMaxLTTB", "gp_lttb", "LMAX", "Chromium"):
+        if tok not in doc:
+            problems.append("the architecture document lost a standard reference (%r)" % tok)
+    # the non-negotiables + the keep-list + the experiments
+    for tok in ("اصول غیرقابل‌مذاکره", "چه چیزی دست‌نخورده می‌ماند",
+                "آزمون‌های تصمیم", "نقشهٔ اجرا"):
+        if tok not in doc:
+            problems.append("the architecture document lost a section (%r)" % tok)
+    # the wire protocol freeze (his board)
+    if "پروتکل سیم" not in doc or "یخ‌زده" not in doc:
+        problems.append("the wire-protocol freeze must stay explicit (his board)")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17589,6 +17626,7 @@ CHECKS.extend([
     ("R282at-B24 the useful ideas built (SCPI over TCP 5025 + the fault injection + the setup&hold trigger), each pinned end-to-end — his no-dead-code law", check_r282at_b24_the_useful_ideas),
     ("R282at-B26 the sub-second crash fence (the knob death's BEGIN/DONE pair) + the software-render experiment stays available", check_r282at_b26_crash_fence),
     ("R282at-B27 the live-edge axis clamp (the blank-ahead his census convicted) + the cov= coverage meter", check_r282at_b27_live_edge_and_coverage),
+    ("R282at-B28 the from-scratch architecture document (the ten decisions on standards, the keep-list, the experiments, the phases) + the fence's first verdict recorded", check_r282at_b28_nextgen_arch),
 ])
 
 

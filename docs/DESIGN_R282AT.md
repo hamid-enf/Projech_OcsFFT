@@ -2159,3 +2159,40 @@ exactly this handover.
 
 Battery: static **222/222** (#222 — the clamp + the cov= meter),
 mirror **32/32** (M32).
+
+
+## PART B28 — the fence's first verdict + his order: the from-scratch architecture
+
+His new log (633 lines, one session, archived): **cov= works** — 103
+census lines at 100/100% (the B27 clamp returned the full trace; a
+few 42-89% transients exactly at the rungs' first second), and **THE
+FENCE CONVICTED**: every knob turn rode `render fence: BEGIN -> DONE`
+(managed fold + append + axis pin survived), and the log ends right
+AFTER the third DONE — at 23:28:45.447, following TWO knob turns 8 ms
+apart (2 ms then 5 ms). The verdict: the death sits INSIDE the
+native render execution that follows our completed UI tick — the
+SciChart/VisualXccelerator -> DirectX11 -> (VM) Metal path rendering
+back-to-back series rebuilds + axis re-ranges. The rapid-double-turn
+is the trigger signature across all three deaths. GC, memory, managed
+exceptions, coverage: all acquitted by the meters he now owns. The
+decisive acts stay B41-3/4 (Event Viewer ID 1000 + the
+software-render trial).
+
+**HIS ORDER** — the from-scratch architecture question («از ورودی تا
+نمایشگر… چه معماریی؟… روش‌های استاندارد برای حداکثر پایداری و
+دقت») — is answered by **docs/ARCH_NEXTGEN_ANALOG.md**: the ten
+decisions (the process triad with an MMF ring so a render death never
+kills acquisition; the SPSC lock-free ring with versioned immutable
+snapshots; the ingest-time min/max pyramid — the fold dies; gap-aware
+LTTB; measurements on RAW data only, the Tektronix law; an
+own-software-raster default render with GPU/SciChart as an optional
+ISOLATED backend; the command-bus state machine with debounced
+timebase application — the rapid-double-turn trigger dies by design;
+the sample-count clock; signed byte budgets; host-resident telemetry)
++ the keep-list + the four decision experiments + the five-phase
+plan, each on standards (Chromium GPU process, LMAX single-writer,
+mip-map/MinMaxLTTB, gp_lttb, Tek display processing). This is the
+handover the meters were built for.
+
+Battery: static **223/223** (#223 — the architecture document's law
+pins), mirror **33/33** (M33).
