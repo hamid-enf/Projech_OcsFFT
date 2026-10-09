@@ -11104,6 +11104,58 @@ def check_r282at_b28_nextgen_arch():
         problems.append("the wire-protocol freeze must stay explicit (his board)")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B29 — his road-ahead order + the z.ai review, verified and
+# integrated. Landed on the current line while the rebuild is designed:
+# (1) QuietSciChartSurface — the child surface's automation peer is
+#     suppressed too (the B30-a dump put the corruption boundary inside
+#     the automation neighborhood; B14's parent-only null was honest
+#     about this exact hole);
+# (2) the knob SETTLE law — one heavy application per settled gesture
+#     (the five-retargets-in-171ms LOH storm dead by design; the window
+#     itself still redraws instantly);
+# (3) the discipline instruments: docs/TASK_LEDGER.md (his own warning
+#     that task management was a crash cause) + the ARCH v2.0 addendum
+#     (the debug-from-zero doctrine + the researched .NET 10 decision).
+# ---------------------------------------------------------------------------
+def check_r282at_b29_zai_and_settle():
+    problems = []
+    ch = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    chx = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                 "Views", "SimpleLineChart.xaml")).decode("utf-8-sig")
+    ow = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ("public sealed class QuietSciChartSurface : SciChart.Charting.Visuals.SciChartSurface",
+                "protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer()"):
+        if tok not in ch:
+            problems.append("the quiet surface lost a pin (missing %r)" % tok)
+    for tok in ("<views:QuietSciChartSurface Grid.Row=\"0\" x:Name=\"Chart\"",
+                "</views:QuietSciChartSurface>"):
+        if tok not in chx:
+            problems.append("the quiet surface lost a XAML pin (missing %r)" % tok)
+    for tok in ("_timebaseSettleTimer.Interval = TimeSpan.FromMilliseconds(120);",
+                "Timebase settled -> ",
+                "EnsureRollingRetention();",
+                "never five in 171 ms"):
+        if tok not in ow:
+            problems.append("the knob settle law lost a pin (missing %r)" % tok)
+    ledger_path = os.path.join(ROOT, "docs", "TASK_LEDGER.md")
+    if not os.path.exists(ledger_path):
+        problems.append("docs/TASK_LEDGER.md must exist (the task discipline he ordered)")
+    else:
+        ledger = read_text(ledger_path).decode("utf-8-sig")
+        for tok in ("رفتار مورد انتظار", "T-1", "T-8", "net10.0-windows"):
+            if tok not in ledger:
+                problems.append("the task ledger lost a pin (missing %r)" % tok)
+    arch = read_text(os.path.join(ROOT, "docs", "ARCH_NEXTGEN_ANALOG.md")).decode("utf-8-sig")
+    for tok in ("افزودهٔ v2.0", "net10.0-windows", "دیباگ‌محور از لحظهٔ صفر",
+                "۱۴ نوامبر ۲۰۲۸"):
+        if tok not in arch:
+            problems.append("the architecture v2.0 addendum lost a pin (missing %r)" % tok)
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17627,6 +17679,7 @@ CHECKS.extend([
     ("R282at-B26 the sub-second crash fence (the knob death's BEGIN/DONE pair) + the software-render experiment stays available", check_r282at_b26_crash_fence),
     ("R282at-B27 the live-edge axis clamp (the blank-ahead his census convicted) + the cov= coverage meter", check_r282at_b27_live_edge_and_coverage),
     ("R282at-B28 the from-scratch architecture document (the ten decisions on standards, the keep-list, the experiments, the phases) + the fence's first verdict recorded", check_r282at_b28_nextgen_arch),
+    ("R282at-B29 the z.ai review landed (the quiet surface + the knob settle law) + the discipline instruments (the task ledger, the ARCH v2.0 addendum, the researched .NET 10 decision)", check_r282at_b29_zai_and_settle),
 ])
 
 

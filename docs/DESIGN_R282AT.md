@@ -2196,3 +2196,51 @@ handover the meters were built for.
 
 Battery: static **223/223** (#223 — the architecture document's law
 pins), mirror **33/33** (M33).
+
+
+## PART B29 — his road-ahead order + the z.ai review, verified and integrated
+
+**The z.ai document (584 lines, archived)** — judged by the standing
+law (every external report verified against the code before
+acceptance): **its best external review yet, and its top hypothesis
+is now a live rival to the B26 GPU verdict.**
+
+- VERIFIED (all four anchors check out verbatim): the B30-a dump
+  verdict comment (the corruption boundary INSIDE the automation
+  neighborhood — a dead AutomationPeer[64] + 24 zeroed bytes where an
+  object header should be + a live MARKED AutomationPeer[128] with
+  the same children); the honesty admission that the SURFACE CHILD
+  still fabricates peers (element-from-point) while our counter only
+  counts the parent; the per-line File.AppendAllText logger (the
+  mid-line truncation forensics); the live swap branch in
+  RestartStreamKeepingSeries.
+- Its H1 (UIA storm + GC heap corruption, ~66 asks/s from a real
+  client — on his VM, the integration tools) is the ONLY hypothesis
+  with direct dump evidence; its H4 demotion of my GPU verdict is
+  fair (our own A/B was a PERFORMANCE instrument, not a crash A/B).
+  THE HONEST POSITION: H1 and the GPU/Metal path both stand open;
+  the WER dump + Event Viewer (B41/B43) discriminate between them.
+- **LANDED NOW (its P0-a and P1-b — cheap, verified, and they serve
+  the hunt while the rebuild is designed):** (1) QuietSciChartSurface
+  — the child surface's peer is suppressed exactly like the parent's
+  (the admitted hole in B14's mitigation is closed; the ask counter
+  keeps the effect measurable); (2) the knob SETTLE law — one heavy
+  application (retention ask + SiteKnob fence + the log line + the
+  record-window publish) per settled gesture, 120 ms after the last
+  rung; the window itself still redraws instantly. The
+  five-retargets-in-171-ms LOH storm dies by design.
+
+**The .NET target (his suggestion, researched):** .NET 8 AND 9 both
+end support November 10, 2026 — one month away; .NET 10 LTS runs to
+November 14, 2028. The decision is net10.0-windows (Phase 0), which
+also un-moots the SIMD chapter (real AVX2 with scalar fallback on
+modern JIT). ARCH_NEXTGEN_ANALOG.md carries the v2.0 addendum: the
+debug-from-zero doctrine (no code without a meter, deterministic
+replay, edge contracts on day one, structural skepticism, an
+acceptance card with numbers for every behavior change), the task
+ledger (docs/TASK_LEDGER.md — his own warning that task management
+itself was a crash cause, made into an instrument), and the phase
+gates -1..4.
+
+Battery: static **224/224** (#224 — the quiet surface + the settle
+law + the ledger), mirror **34/34** (M34).

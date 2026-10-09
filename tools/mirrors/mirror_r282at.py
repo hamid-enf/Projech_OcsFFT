@@ -349,9 +349,12 @@ def check_m6():
     if "def check_r282at_b28_nextgen_arch" not in sc or \
             "check_r282at_b28_nextgen_arch)," not in sc:
         return check("M6", False, "missing: the B28 nextgen-arch check (#223)")
-    if n != 223:
-        return check("M6", False, "the registry must carry 223 checks (B28's #223 landed), got %d" % n)
-    check("M6", True, "the registry carries 223 checks (B28's nextgen-arch #223 landed)")
+    if "def check_r282at_b29_zai_and_settle" not in sc or \
+            "check_r282at_b29_zai_and_settle)," not in sc:
+        return check("M6", False, "missing: the B29 zai-and-settle check (#224)")
+    if n != 224:
+        return check("M6", False, "the registry must carry 224 checks (B29's #224 landed), got %d" % n)
+    check("M6", True, "the registry carries 224 checks (B29's zai-and-settle #224 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1786,12 +1789,25 @@ def check_m33():
           "the standards, the experiments, the frozen wire", ok,
           "the architecture document drifted")
 
+def check_m34():
+    """M34 — the B29 law: the z.ai pair + the discipline instruments."""
+    ch = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    ow = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok_a = ("QuietSciChartSurface" in ch and "_timebaseSettleTimer" in ow
+            and "Timebase settled -> " in ow)
+    check("M34a: the quiet surface + the knob settle law (the z.ai pair)",
+          ok_a, "one of the pair regressed")
+    import os
+    ok_b = os.path.exists("docs/TASK_LEDGER.md") and os.path.exists("docs/ARCH_NEXTGEN_ANALOG.md")
+    check("M34b: the discipline instruments (the task ledger + the ARCH doc)",
+          ok_b, "an instrument vanished")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 33/33 PASS")
+    print("R282at MIRROR: 34/34 PASS")
