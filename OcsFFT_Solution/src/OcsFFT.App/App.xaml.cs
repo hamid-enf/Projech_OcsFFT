@@ -279,6 +279,7 @@ namespace Enf.OcsFFT.App
         private void OnDispatcherUnhandledException(object sender,
             System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
         {
+            ScopeDiag.FaultDump("UI unhandled exception — " + e.Exception.GetType().Name);   // R282at-B22: the ring's tail rides the UI fault too
             Log.Error("Unhandled UI exception", e.Exception);
             MessageBox.Show(
                 "An unexpected error occurred:\n\n" + e.Exception.Message +
@@ -294,6 +295,7 @@ namespace Enf.OcsFFT.App
         {
             Exception ex = e.ExceptionObject as Exception
                 ?? new Exception(Convert.ToString(e.ExceptionObject));
+            ScopeDiag.FaultDump("domain unhandled (terminating) — the last trail");   // R282at-B22: the last chance to name the moment
             Log.Error("Unhandled non-UI exception (terminating: " + e.IsTerminating + ")", ex);
             try
             {

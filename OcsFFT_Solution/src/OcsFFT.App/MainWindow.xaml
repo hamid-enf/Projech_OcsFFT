@@ -91,6 +91,9 @@
                 <MenuItem Header="Copy performance _census (last 64 s)" Click="OnCopyCensus"
                           ToolTip="R251i: the per-second flow census of the oscilloscope's rolling run — fps, the worst frame gap (fmax), every phase's worst cost (tmax/rmax/smax/ovmax), the pull rate, buf/ser/vis and the GC rates — onto the clipboard, ready to paste. Each line carries its build id." />
                 <MenuItem Header="Open _config folder" Click="OnOpenConfigFolder" />
+                <Separator />
+                <MenuItem x:Name="DiagTraceItem" Header="Runtime _debug trace (ScopeDiag)" IsCheckable="True" Click="OnToggleDiagTrace"
+                          ToolTip="R282at-B22: the runtime diagnostics ring — the array sites (fill/empty/resize) and the cross-thread seams, one summary line in the census every second, a full tail dump on every fault and every stop. OFF costs one volatile read per site. Stays on across restarts (diag.trace beside the exe)." />
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Keyboard map…" Click="OnKeyboardMap" InputGestureText="F1" />

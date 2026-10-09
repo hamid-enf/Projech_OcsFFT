@@ -345,6 +345,8 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
             _streaming = true;
+            if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                Core.ScopeDiag.SiteStreamStart, fifoCapacity, renderFifoCapacity, 0);   // R282at-B22: fresh series (the construction law)
             UpdateNavRegion();
         }
 
@@ -811,6 +813,8 @@ namespace Enf.OcsFFT.Charting.Views
             }
             var series = EnsureStreamSeries(line);
             series.Clear();
+            if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                Core.ScopeDiag.SiteRenderAppend, line, pts, buckets);   // R282at-B22: the per-rewrite census (the audit's own ask)
             series.Append(x, y);   // w == pts by construction (2 points per bucket, NaN pairs included)
         }
 
@@ -1128,6 +1132,8 @@ namespace Enf.OcsFFT.Charting.Views
                         }
                     }
                     _mirrorY[line] = grown;
+                    if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                        Core.ScopeDiag.SiteMirrorGrow, line, old.Length, newCapacity);   // R282at-B22: the retention grow, watched
                     _mirrorHead[line] = 0;   // the oldest sample now sits at slot 0 — the (g - start) reads land on the copy
                     _gridFifoCap[line] = newCapacity;   // the visible horizon IS the retention
                 }
@@ -1198,6 +1204,8 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
             _streaming = true;
+            if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                Core.ScopeDiag.SiteStreamStart, fifoCapacity, RenderFifoMaxCapacity, 1);   // R282at-B22: the series-KEEPING restart (c=1)
             UpdateNavRegion();
         }
 
@@ -1694,14 +1702,24 @@ namespace Enf.OcsFFT.Charting.Views
         /// </summary>
         public void SetXRange(double min, double max)
         {
-            if (max <= min) throw new ArgumentOutOfRangeException("max");
+            // R282at-B22 (the audit's F3): `max <= min` is NaN-BLIND (every
+            // NaN comparison is false) — a NaN/Infinity pair sailed through
+            // to the axis and the native side behind it. Finite and ordered,
+            // or the honest throw.
+            if (double.IsNaN(min) || double.IsNaN(max)
+                || double.IsInfinity(min) || double.IsInfinity(max)
+                || max <= min)
+                throw new ArgumentOutOfRangeException("max",
+                    "the X range must be finite and ordered — NaN/Infinity are the native axis's poison");
             PushXRange(min, max);
         }
 
         /// <summary>Pin the Y axis to a fixed range (turn Y auto-range off first).</summary>
         public void SetYRange(double min, double max)
         {
-            if (max <= min) throw new ArgumentOutOfRangeException("max");
+            if (double.IsNaN(min) || double.IsNaN(max)   // R282at-B22: the same finite-and-ordered law
+                || double.IsInfinity(min) || double.IsInfinity(max)
+                || max <= min) throw new ArgumentOutOfRangeException("max");
             ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
         }
 
@@ -2739,61 +2757,75 @@ namespace Enf.OcsFFT.Charting.Views
 
             for (int line = 0; line < LineCount; line++)
             {
-                if (_lines[line].DataSeries == null || !_gridUniform[line]) continue;
-                long total = _gridTotal[line];
-                if (total < 2) continue;
-                double dx = _gridDx[line];
-                if (dx <= 0) continue;
-                long visibleLo = _gridFifoCap[line] > 0
-                    ? total - Math.Min(total, _gridFifoCap[line])
-                    : 0;
-                long first = Math.Max(visibleLo, _mirrorStart[line]);
-                long last = total - 1;
-                if (last < first) continue;
-                // R68 FPS: sample the mirror with a stride (<= ~8k reads per
-                // line). The overview is a NAVIGATION aid, not a measurement
-                // — a sampled envelope at 68 px is visually identical.
-                long stride = Math.Max(1, (last - first) / 8192);
-
-                // pass 1: per-line vertical extent (each channel normalizes
-                // into its own thumbnail scale, like a per-channel monitor)
+                // R282at-B22 (the audit's F1, fixed): this read rode NO
+                // gate while the drain worker mutated the same scalars and
+                // the ring — a torn multi-field read on a 250 ms UI timer.
+                // The whole per-line walk now rides the line's leaf gate
+                // (two strided passes = tens of microseconds; the leaf-hold
+                // law holds), and the canvas draw stays outside as ever.
                 double lineMin = double.PositiveInfinity;
                 double lineMax = double.NegativeInfinity;
-                for (long g = first; g <= last; g += stride)
+                bool drawable = false;
+                lock (_mirrorGates[line])
                 {
-                    double v;
-                    if (!TryGetSample(line, g, out v)) continue;
-                    if (v < lineMin) lineMin = v;
-                    if (v > lineMax) lineMax = v;
+                    if (_lines[line].DataSeries == null || !_gridUniform[line]) continue;
+                    long total = _gridTotal[line];
+                    if (total < 2) continue;
+                    double dx = _gridDx[line];
+                    if (dx <= 0) continue;
+                    long visibleLo = _gridFifoCap[line] > 0
+                        ? total - Math.Min(total, _gridFifoCap[line])
+                        : 0;
+                    long first = Math.Max(visibleLo, _mirrorStart[line]);
+                    long last = total - 1;
+                    if (last < first) continue;
+                    // R68 FPS: sample the mirror with a stride (<= ~8k reads per
+                    // line). The overview is a NAVIGATION aid, not a measurement
+                    // — a sampled envelope at 68 px is visually identical.
+                    long stride = Math.Max(1, (last - first) / 8192);
+                    if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                        Core.ScopeDiag.SiteOverviewRead, line, total, _mirrorStart[line]);
+
+                    // pass 1: per-line vertical extent (each channel normalizes
+                    // into its own thumbnail scale, like a per-channel monitor)
+                    for (long g = first; g <= last; g += stride)
+                    {
+                        double v;
+                        if (!TryGetSample(line, g, out v)) continue;
+                        if (v < lineMin) lineMin = v;
+                        if (v > lineMax) lineMax = v;
+                    }
+                    if (lineMin > lineMax) continue;
+
+                    // pass 2: per-column min/max envelope (same stride)
+                    for (int c = 0; c < columns; c++) colHas[c] = false;
+                    for (long g = first; g <= last; g += stride)
+                    {
+                        double v;
+                        if (!TryGetSample(line, g, out v)) continue;
+                        double x = MirrorX(line, g);   // R282ac: the sample's own epoch
+                        int col = (int)Math.Floor((x - _navX.Base) / _navX.Span * columns);
+                        if (col < 0) col = 0;
+                        if (col >= columns) col = columns - 1;
+                        if (!colHas[col])
+                        {
+                            colHas[col] = true;
+                            colMin[col] = v;
+                            colMax[col] = v;
+                        }
+                        else
+                        {
+                            if (v < colMin[col]) colMin[col] = v;
+                            if (v > colMax[col]) colMax[col] = v;
+                        }
+                    }
+                    drawable = true;
                 }
-                if (lineMin > lineMax) continue;
+                if (!drawable) continue;
                 if (lineMax - lineMin <= 0)
                 {
                     lineMin -= 0.5;
                     lineMax += 0.5;
-                }
-
-                // pass 2: per-column min/max envelope (same stride)
-                for (int c = 0; c < columns; c++) colHas[c] = false;
-                for (long g = first; g <= last; g += stride)
-                {
-                    double v;
-                    if (!TryGetSample(line, g, out v)) continue;
-                    double x = MirrorX(line, g);   // R282ac: the sample's own epoch
-                    int col = (int)Math.Floor((x - _navX.Base) / _navX.Span * columns);
-                    if (col < 0) col = 0;
-                    if (col >= columns) col = columns - 1;
-                    if (!colHas[col])
-                    {
-                        colHas[col] = true;
-                        colMin[col] = v;
-                        colMax[col] = v;
-                    }
-                    else
-                    {
-                        if (v < colMin[col]) colMin[col] = v;
-                        if (v > colMax[col]) colMax[col] = v;
-                    }
                 }
                 AddEnvelopePath(canvas, colHas, colMin, colMax, lineMin, lineMax,
                     OverviewLineColors[line], h);
@@ -3193,6 +3225,8 @@ namespace Enf.OcsFFT.Charting.Views
                         _mirrorHead[line] = (int)((_mirrorHead[line] + drop) % evictRing.Length);
                     }
                 }
+                if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                    Core.ScopeDiag.SitePruneEvict, line, drop, epochs.Count);   // R282at-B22: the force-evict, watched
                 epochs.RemoveAt(0);
             }
         }
@@ -3269,6 +3303,8 @@ namespace Enf.OcsFFT.Charting.Views
                 List<MirrorEpoch> fresh = Epochs(line);
                 fresh.Clear();
                 fresh.Add(new MirrorEpoch { Start = 0, X0 = x0, Dx = dx });
+                if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                    Core.ScopeDiag.SiteMirrorRestart, line, _mirrorY[line].Length, 0);   // R282at-B22: the array realloc, watched
             }
             else
             {
@@ -3312,6 +3348,8 @@ namespace Enf.OcsFFT.Charting.Views
                         // even a device clock that runs backwards cannot
                         // corrupt the series.
                         Interlocked.Increment(ref _backwardChunkDrops);
+                        if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                            Core.ScopeDiag.SiteEpochBackward, line, _backwardChunkDrops, 0);   // R282at-B22: the guard fired — named in the ring
                         return;
                     }
                     // R280 → R282ac (his «چشمک» bench): a hole — or a rate
@@ -3333,6 +3371,8 @@ namespace Enf.OcsFFT.Charting.Views
                         X0 = x0,
                         Dx = dx
                     });
+                    if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                        Core.ScopeDiag.SiteEpochOpen, line, epochs.Count, _gridTotal[line]);   // R282at-B22: a hole/rate change opened an epoch
                     _gridX0[line] = x0;   // the newest epoch owns the compat fields
                     _gridDx[line] = dx;
                     PruneEpochs(line);

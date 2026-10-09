@@ -301,6 +301,8 @@ namespace Enf.OcsFFT.Core.Devices
                         + " ring, ceiling-dropped "
                         + Math.Max(0, drop).ToString("#,0", CultureInfo.InvariantCulture)
                         + " oldest (R282at-B21).";
+                    if (ScopeDiag.Enabled) ScopeDiag.Mark(
+                        ScopeDiag.SiteStagingFallback, newCap, oldCap, Math.Max(0, drop));   // R282at-B22: the fallback, watched
                     int cap2 = _staging.Length;
                     int write2 = (int)(_appended % cap2);
                     int first3 = Math.Min(n, cap2 - write2);
@@ -352,6 +354,8 @@ namespace Enf.OcsFFT.Core.Devices
                     + "; ceiling-dropped "
                     + ceilingDropped.ToString("#,0", CultureInfo.InvariantCulture)
                     + "; R282g).";
+                if (ScopeDiag.Enabled) ScopeDiag.Mark(
+                    ScopeDiag.SiteStagingGrow, oldCap, newCap, buffered);   // R282at-B22: the array-growth king, watched
             }
             int capacity = _staging.Length;
             int write = (int)(_appended % capacity);
@@ -608,6 +612,7 @@ namespace Enf.OcsFFT.Core.Devices
                 // catch — any fault (the 2 GiB growth OOM among them) was an
                 // unhandled thread exception: a silent process death. It
                 // names itself and disarms; the app lives.
+                ScopeDiag.FaultDump("stream pump thread fault — " + pumpEx.GetType().Name);   // R282at-B22: the ring's tail rides the fault
                 Log.Error("Stream pump — thread fault (pump disarmed)", pumpEx);
             }
         }

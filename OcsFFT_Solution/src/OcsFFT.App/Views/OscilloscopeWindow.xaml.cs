@@ -1403,6 +1403,13 @@ namespace Enf.OcsFFT.App.Views
                 di.Visible[ch] = _chanVisible[ch];
             }
             _drainInputs = di;   // the volatile release — every field above is stable
+            if (Core.ScopeDiag.Enabled)
+            {
+                long visBits = 0;
+                for (int ch = 0; ch < n; ch++) if (di.Visible[ch]) visBits |= 1L << ch;
+                Core.ScopeDiag.Mark(Core.ScopeDiag.SiteDrainPublish,
+                    di.DisplayMode, visBits, 0);   // R282at-B22: the UI->worker snapshot swap, watched
+            }
         }
 
         /// <summary>R282at A6 (agent 1 F-20, the scratch fork): the drain's
@@ -1467,6 +1474,8 @@ namespace Enf.OcsFFT.App.Views
         {
             double[] trimmed = new double[count];
             Array.Copy(_drainSlice[ch], trimmed, count);
+            if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                Core.ScopeDiag.SiteExactSlice, ch, count, _drainRoundSliceLen);   // R282at-B22: the hole partial's trim, watched
             return trimmed;
         }
 
@@ -1630,6 +1639,11 @@ namespace Enf.OcsFFT.App.Views
                         // managed trace, so the knob's every rung change now
                         // lands in the log — the next death names its last
                         // act; the logger already writes flush-per-line)
+                        if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                            Core.ScopeDiag.SiteKnob,
+                            (long)Math.Round(SdivSlider.Value),
+                            (long)Math.Max(2, (double)_rollingWindowSeconds * _activeSampleRate),
+                            RollingMirrorTarget());   // R282at-B22: the knob's step — rung, window samples, mirror target — in the ring before anything else moves
                         Log.Info("Timebase knob -> "
                             + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
                             + KnobFormat.Engineering(_rollingWindowSeconds, "s")
@@ -5714,6 +5728,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void Stop(string reason)
         {
+            Core.ScopeDiag.FaultDump("run stop: " + reason);   // R282at-B22: the ring's tail + site totals on every orderly stop (his law: the trace's history must be visible, not only on faults)
             // R282at part B (law 8): the drain's RETIRE SIGNAL — bump the
             // generation and NEVER wait. The worker's loop condition + the
             // per-slice gates stop it within one slice; the join is
@@ -5879,6 +5894,8 @@ namespace Enf.OcsFFT.App.Views
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _drainIn = _drainInputs;   // R282at part B (law 2): ONE reference read per tick — the frozen snapshot owns every control the body below reads
+            if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                Core.ScopeDiag.SiteDrainTick, myGen, _drainTickBudget, 0);   // R282at-B22: the worker's own heartbeat, in the ring
             ScopeChart.ExecuteMirrorGrowAsks();   // R282at part B (law 4): the grow asks execute HERE — the mirror's writer, at its own chunk boundary (never concurrent with its appends)
             // R282af (the elapsed law — his 60 s bench: lag=0.4 ->
             // 26.8 s while g95=100..650 ms): the budget and the box
@@ -6239,8 +6256,9 @@ namespace Enf.OcsFFT.App.Views
                     // is pulled — the BufferedCount gate leaves the
                     // sub-slice tail in the ring, untouched.
                     bool fairHole;
+                    long fairWire;   // R282at-B22: the segment's own true start rides to the feed
                     int fairGot = DrainSlice(fairSource, _drainSlice[fairCh],
-                        fairWant, out fairHole);
+                        fairWant, out fairHole, out fairWire);
                     if (fairGot <= 0) break;   // paranoia — impossible under the gate
                     // R282ac: a short return with data still buffered is a
                     // WIRE HOLE's honest partial (the segment ended; the
@@ -6268,7 +6286,7 @@ namespace Enf.OcsFFT.App.Views
                     if (fairGot != fairWant && !fairHole)
                     {
                         double[] fairGuard = ProcessAcquiredChunk(fairCh,
-                            ExactSlice(fairCh, fairGot));
+                            ExactSlice(fairCh, fairGot), false, fairWire);
                         if (fairGuard.Length > 0) _drainRoundProgress[fairCh] = true;
                         _drainRoundBudget[fairCh] -= fairGot;
                         _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
@@ -6278,7 +6296,7 @@ namespace Enf.OcsFFT.App.Views
                         fairGot == fairWant
                             ? _drainSlice[fairCh]
                             : ExactSlice(fairCh, fairGot),
-                        fairHole);   // R282as: the hole-capped pull drops the partial group
+                        fairHole, fairWire);   // R282as: the hole-capped pull drops the partial group — R282at-B22: the exact anchor rides
                     if (fairAcquired.Length > 0) _drainRoundProgress[fairCh] = true;
                     _drainRoundBudget[fairCh] -= fairGot;
                     _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
@@ -6383,8 +6401,9 @@ namespace Enf.OcsFFT.App.Views
                             break;
                         }
                         bool roundHole;
+                        long roundWire;   // R282at-B22: the segment's own true start rides to the feed
                         int got = DrainSlice(roundSource, _drainSlice[roundCh],
-                            wantLen, out roundHole);
+                            wantLen, out roundHole, out roundWire);
                         if (got <= 0)
                         {
                             _drainRoundHead = r;   // paranoia — same courtesy
@@ -6402,7 +6421,7 @@ namespace Enf.OcsFFT.App.Views
                         if (got != wantLen && !roundHole)
                         {
                             double[] roundGuard = ProcessAcquiredChunk(roundCh,
-                                ExactSlice(roundCh, got));
+                                ExactSlice(roundCh, got), false, roundWire);
                             if (roundGuard.Length > 0) _drainRoundProgress[roundCh] = true;
                             _drainRoundBudget[roundCh] -= got;
                             _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
@@ -6413,7 +6432,7 @@ namespace Enf.OcsFFT.App.Views
                             got == wantLen
                                 ? _drainSlice[roundCh]
                                 : ExactSlice(roundCh, got),
-                            roundHole);   // R282as: the hole-capped pull drops the partial group
+                            roundHole, roundWire);   // R282as: the hole-capped pull drops the partial group — R282at-B22: the exact anchor rides
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
                         _drainRoundBudget[roundCh] -= got;
                         _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
@@ -6737,6 +6756,8 @@ namespace Enf.OcsFFT.App.Views
                         // ORDERLY through the UI's own Stop — the app lives,
                         // the log carries the named tick.
                         _drainTickFaultStreak++;
+                        Core.ScopeDiag.FaultDump("drain tick fault #" + _drainTickFaultStreak.ToString(
+                            CultureInfo.InvariantCulture) + " — " + drainEx.GetType().Name);   // R282at-B22: the ring's tail rides every named fault
                         Core.Log.Error("Drain tick fault #" + _drainTickFaultStreak.ToString(
                             CultureInfo.InvariantCulture) + " (rate "
                             + (_activeSampleRate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)
@@ -6874,13 +6895,20 @@ namespace Enf.OcsFFT.App.Views
         /// (the CS1503 the first build paid for typing the parameter
         /// wide).</summary>
         private static int DrainSlice(IBufferedSampleSource source, double[] slice,
-            int sliceLen, out bool holeCapped)
+            int sliceLen, out bool holeCapped, out long wireStart)
         {
+            // R282at-B22 (the audit's F1, fixed): the segment's OWN start —
+            // the source set it BEFORE consuming — now travels with the
+            // chunk to the mirror feed. The old reconstruction
+            // (EmitWireIndex - chunkLen) is a hole-blind guess: AdvanceWire
+            // jumps the index ACROSS a hole at the pull's boundary, so a
+            // boundary-ending pull reconstructed S+G instead of S — the
+            // pre-gap chunk landed G late and the hole vanished on screen.
             holeCapped = false;
+            wireStart = 0;
             DeviceStreamSource dss = source as DeviceStreamSource;
             if (dss != null)
             {
-                long wireStart;
                 int got = dss.GenerateIntoSegments(slice, sliceLen, out wireStart);
                 holeCapped = got > 0 && got < sliceLen && dss.BufferedCount > 0;
                 return got;
@@ -6888,7 +6916,6 @@ namespace Enf.OcsFFT.App.Views
             PumpedSampleSource pss = source as PumpedSampleSource;
             if (pss != null)
             {
-                long wireStart;
                 int got = pss.GenerateIntoSegments(slice, sliceLen, out wireStart);
                 holeCapped = got > 0 && got < sliceLen && pss.BufferedCount > 0;
                 return got;
@@ -7277,7 +7304,8 @@ namespace Enf.OcsFFT.App.Views
         /// hole, so the decimator's partial group is honestly dropped
         /// (averaging across a hole would fabricate a sample; the post-hole
         /// stream starts fresh groups, exactly like the mirror's epochs).</summary>
-        private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped)
+        private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,
+            long wireStartHint = -1)
         {
             int generated = chunk.Length;   // the source's real output (FPS honesty)
             // R270: the low-rate path — the raw slice becomes the effective
@@ -7410,8 +7438,27 @@ namespace Enf.OcsFFT.App.Views
                 // the PRE-reshape length — the old view.Length under-
                 // advanced HighRes' start by half a chunk, opening a fresh
                 // epoch on every pull).
-                long wireStart;
+                long wireStart = 0;   // R177b: initialized at the declaration (the hint below re-assigns inside a bare if)
                 bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
+                if (wireStartHint >= 0)
+                {
+                    // R282at-B22 (the audit's F1, fixed at the feed): the
+                    // pull's OWN wireStartIndex is the truth; the
+                    // reconstruction above is hole-blind at a pull boundary
+                    // (AdvanceWire already jumped the index across the gap,
+                    // so it returns S+G where the truth is S). The hint
+                    // wins — and when the two disagree, the discrepancy
+                    // (the hole's own length) lands in the diag ring with
+                    // numbers: the bug's magnitude, visible.
+                    if (haveWireStart && wireStartHint != wireStart
+                        && Core.ScopeDiag.Enabled)
+                    {
+                        Core.ScopeDiag.Mark(Core.ScopeDiag.SiteWireAnchor,
+                            ch, wireStartHint, wireStart);
+                    }
+                    wireStart = wireStartHint;
+                    haveWireStart = true;
+                }
                 if (haveWireStart)
                 {
                     // R282as (his bench verdict, the exactly-2x round):
@@ -9390,6 +9437,7 @@ namespace Enf.OcsFFT.App.Views
                         + " boxs=" + stats.BoxSpentCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
                         + BuildCensusXe()
                         + BuildCensusEpochs()
+                        + Core.ScopeDiag.CensusField()   // R282at-B22: the diag interval's own line — the trail a silent native death leaves in the log
                         + " sinc=" + _sincFactor.ToString(CultureInfo.InvariantCulture)
                         + " fft=" + (ScopeTapHub.HasSubscribers
                             ? "1" : "0")

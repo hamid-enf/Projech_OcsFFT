@@ -71,6 +71,20 @@ namespace Enf.OcsFFT.App
             // fa-IR retired by ENF directive); theme swaps re-merge it.
             LanguageHelper.Reapply();
 
+            // R282at-B22 (his order — the debug OPTION that stays on): the
+            // runtime trace restores its armed state at startup from the
+            // marker beside the exe; a crash-repro session never has to
+            // remember to re-arm it.
+            try
+            {
+                if (File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "diag.trace")))
+                {
+                    Enf.OcsFFT.Core.ScopeDiag.Enable();
+                    if (DiagTraceItem != null) DiagTraceItem.IsChecked = true;
+                }
+            }
+            catch (Exception) { }   // the marker is best-effort; the menu toggle still owns the session
+
             // ---- send history (owned by the active profile) ----
             _history = new SendHistory(_config.Commands.HistoryLimit);
 
@@ -787,6 +801,29 @@ namespace Enf.OcsFFT.App
         private void OnOpenLogs(object sender, RoutedEventArgs e)
         {
             OpenFolderInExplorer(AppPaths.LogDir());
+        }
+
+        // R282at-B22 (his order: «تحت یک آپشن دیباگ مثلاً وجود داشته باشه …
+        // تیکش که فعال باشه … فعال بمونن»): the debug OPTION — one checkbox,
+        // persisted by a marker file beside the exe so it survives the
+        // restarts a crash hunt always needs.
+        private void OnToggleDiagTrace(object sender, RoutedEventArgs e)
+        {
+            MenuItem item = sender as MenuItem;
+            bool on = item != null && item.IsChecked;
+            string marker = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "diag.trace");
+            if (on)
+            {
+                Enf.OcsFFT.Core.ScopeDiag.Enable();
+                try { File.WriteAllText(marker, "on"); }
+                catch (Exception) { }   // read-only install: the session toggle still works
+            }
+            else
+            {
+                Enf.OcsFFT.Core.ScopeDiag.Disable();
+                try { File.Delete(marker); }
+                catch (Exception) { }
+            }
         }
 
         private void OnCopyCensus(object sender, RoutedEventArgs e)
