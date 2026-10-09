@@ -1339,13 +1339,25 @@ and re-enumerating our UI's children DURING the churn bench. WPF
 builds peers only when a client asks; nobody in this repo ever
 overrides OnCreateAutomationPeer — the walk found us unguarded.
 
-**The third leg, by testimony:** the user confirms a UIA-capable
-always-on client (a remote-access/screen family tool) was running
-during the crashing bench — and only merely-open during the offline
-dump session. The triple signal is complete: the B12-era peer death,
-the automation DLLs loaded, the corruption boundary between the
-automation children arrays, and a live client present in the session
-that died.
+**A testimony CORRECTED (the record must stay honest):** the earlier
+"third leg" — a UIA-capable always-on client present in the crashing
+bench — was this agent's MISREADING of the user's answer. What the
+user actually said: Visual Studio was open AND ATTACHED during the
+crashing bench, and merely open during the offline dump session. The
+user explicitly denies any remote-access tool or screen reader ever
+running. The UIA evidence is therefore back to the physical legs
+alone: the B12-era peer death, the automation DLLs loaded, and the
+corruption boundary between the automation children arrays. Who built
+the peers is OPEN — the repo itself never references UIA (the only
+reference is B14's own override), the self-test harness drives no UIA,
+and no client tool was running. The remaining candidates: an OS-side
+walk (touch/pen input stack, input services) or the attached
+debugger's own tooling (VS's XAML UI tools inject into the target
+while attached — and EVERY known death in the whole hunt happened
+under an attached debugger: VS for the 00:49 death that popped the
+FEEE MDA with the text-engine frame, WinDbg for the 00:56 death the
+dump captured). No clean-EXE bench exists in the entire history —
+that control was never run.
 
 **The product round (B14):** SimpleLineChart now overrides
 OnCreateAutomationPeer — an Interlocked counter logs ask #1/#10/#100/
