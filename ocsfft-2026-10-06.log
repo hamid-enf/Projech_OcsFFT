@@ -1,500 +1,488 @@
-16:27:45.120 [INFO ] OcsFFT starting. build R282. Edition: PRO (dev-unlocked) · source: dev
-16:27:45.131 [INFO ] SciChart runtime licence — source: file: D:\Projech_OcsFFT\git4\libs\SciChart\RuntimeLicense.txt | length: 652 | sha256: b6546ed7fb19dbd5
-16:27:45.324 [INFO ] SciChart renderer — GPU (VisualXccelerator).
-16:27:46.043 [INFO ] SciChart engine backend — GPU (DirectX 11).
-16:27:46.043 [INFO ] SciChart engine force-wait for GPU — on.
-16:27:46.043 [INFO ] SciChart anti-aliasing — fullscreen off · series smoothing off.
-16:27:46.043 [INFO ] SciChart chart frame cap — unlimited.
-16:27:46.289 [INFO ] Performance profile applied: Frame tick 8 ms · console drain 1.00 MB/frame · charts 60 FPS @ 1 M points · worker AboveNormal
-16:27:46.294 [INFO ] Hardware: 8 logical processors · 31.9 GB RAM
-16:27:46.588 [WARN ] UI freeze detected — no UI heartbeat for 1620 ms. trail: empty (no marks yet)
-16:27:47.104 [WARN ] UI freeze ended — unresponsive for 1936 ms.
-16:28:04.633 [WARN ] Config read failed for C:\Users\HAMSHAHRI\AppData\Local\Temp\ocsfft-tests-047aebe4\config.json: Invalid object passed in, ':' or '}' expected. (8): { this is not json !!!
-16:28:04.644 [WARN ] Config read failed for C:\Users\HAMSHAHRI\AppData\Local\Temp\ocsfft-tests-047aebe4\config.json: Invalid object passed in, ':' or '}' expected. (10): { broken again
-16:28:06.164 [INFO ] Stream pump — staging grew: 8 -> 32 samples/ch (undrained 0; ceiling-dropped 0; R282g).
-16:28:06.164 [INFO ] Stream pump — staging grew: 8 -> 16 samples/ch (undrained 0; ceiling-dropped 0; R282g).
-16:28:07.704 [INFO ] Self-test: passed 2847, failed 0
-16:28:41.144 [INFO ] View: frozen (user zoom/pan) — the capture is held for inspection; press Fit or the LIVE badge to resume.
-16:28:41.264 [INFO ] automation peer ask #1 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:28:41.864 [INFO ] automation peer ask #10 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:28:51.039 [INFO ] automation peer ask #100 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:28:54.994 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
-16:28:54.998 [INFO ] Run start (rolling): 2 ch · dial 100.0 k · grid 100.0 k adc=16b/8.5c/RAW · win 2 ms · mirror 131.1 kS/ch · fifo 2.10 Mpts fixed · budget 4800/tick
-16:28:56.449 [INFO ] census build=R282 t=1s cint=1.38s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=21 fmax=140ms g50=40/g95=92/g99=140ms gN=3 fgap=140ms upd=56 rnd=33 pin=28 rwr=56 dmax=238.3ms tick=1.9ms tmax=10.7ms dms=1.0/10.2ms rmax=7.5ms smax=23.8ms ovmax=1.2ms pull=104k/104kS/s cap=258kS/s meas=0.65V/2.587/2.594/0Hz/0.0%,2.95V/0.887/1.614/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=9ms tf=13 pmax=67.5ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=22ms duty=0.65 buf=1.6 k lag=0.0s heal=0 tk=64 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=358/132MB
-16:28:57.530 [INFO ] census build=R282 t=2s cint=1.09s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=21 fmax=83ms g50=44/g95=79/g99=83ms gN=4 fgap=140ms upd=48 rnd=24 pin=24 rwr=48 dmax=16.0ms tick=0.5ms tmax=2.3ms dms=0.9/2.3ms rmax=0.2ms smax=13.3ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=0.86V/1.492/1.513/0Hz/0.0%,2.96V/0.888/1.618/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=15 pmax=51.4ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=17ms duty=0.14 buf=2.3 k lag=0.0s heal=2 stall=0/2 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.3 kB/s ovf=0 ser=456 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=357/132MB
-16:28:58.650 [INFO ] census build=R282 t=4s cint=1.11s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=20 fmax=201ms g50=41/g95=64/g99=201ms gN=2 fgap=201ms upd=44 rnd=22 pin=22 rwr=44 dmax=21.7ms tick=0.2ms tmax=2.7ms dms=0.8/2.7ms rmax=0.5ms smax=4.8ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.87V/1.492/1.512/0Hz/0.0%,2.96V/0.890/1.620/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=12 pmax=46.9ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=22ms duty=0.17 buf=1.5 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/415.7 kB/s ovf=0 ser=456 /ch vis=200 /ch mir=100% gen0=4/s gen1=1/s gen2=0/s mem=353/139MB
-16:28:59.705 [INFO ] census build=R282 t=5s cint=1.06s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=23 fmax=58ms g50=42/g95=54/g99=58ms gN=5 fgap=201ms upd=50 rnd=25 pin=25 rwr=50 dmax=7.1ms tick=0.2ms tmax=1.6ms dms=0.8/1.6ms rmax=0.4ms smax=7.2ms ovmax=0.0ms pull=99k/99kS/s cap=256kS/s meas=0.37V/2.909/2.911/0Hz/0.0%,2.99V/0.890/1.619/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=15 pmax=25.2ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=23ms duty=0.10 buf=1.9 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/415.5 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=352/140MB
-16:29:00.741 [INFO ] census build=R282 t=6s cint=1.03s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=67ms g50=41/g95=56/g99=67ms gN=2 fgap=201ms upd=48 rnd=24 pin=24 rwr=48 dmax=6.9ms tick=0.1ms tmax=2.2ms dms=0.8/2.2ms rmax=0.3ms smax=6.0ms ovmax=0.0ms pull=101k/101kS/s cap=253kS/s meas=0.36V/2.909/2.911/0Hz/0.0%,2.99V/0.887/1.616/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=13 pmax=28.1ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=24ms duty=0.14 buf=1.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/415.4 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=352/142MB
-16:29:01.780 [INFO ] census build=R282 t=7s cint=1.05s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=23 fmax=78ms g50=41/g95=62/g99=78ms gN=4 fgap=201ms upd=46 rnd=23 pin=23 rwr=46 dmax=9.0ms tick=0.1ms tmax=1.5ms dms=0.8/1.5ms rmax=0.3ms smax=4.7ms ovmax=0.0ms pull=99k/99kS/s cap=258kS/s meas=0.50V/1.100/1.110/0Hz/0.0%,2.99V/0.894/1.626/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=14 pmax=26.7ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=20ms duty=0.09 buf=1.1 k lag=0.0s heal=0 tk=64 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=578dg/411.8 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=4/s gen1=0/s gen2=0/s mem=357/140MB
-16:29:02.829 [INFO ] census build=R282 t=8s cint=1.05s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=108ms g50=41/g95=62/g99=108ms gN=2 fgap=201ms upd=50 rnd=25 pin=25 rwr=50 dmax=7.3ms tick=0.5ms tmax=1.8ms dms=0.8/1.8ms rmax=0.3ms smax=4.9ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.51V/1.097/1.107/0Hz/0.0%,2.99V/0.893/1.625/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=15 pmax=24.5ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=18ms duty=0.11 buf=1.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=589dg/418.7 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=357/142MB
-16:29:03.932 [INFO ] census build=R282 t=9s cint=1.09s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=54ms g50=40/g95=50/g99=54ms gN=1 fgap=201ms upd=54 rnd=27 pin=27 rwr=54 dmax=8.2ms tick=0.2ms tmax=2.4ms dms=0.8/2.4ms rmax=3.8ms smax=4.7ms ovmax=0.0ms pull=98k/98kS/s cap=256kS/s meas=0.08V/-1.358/1.358/0Hz/0.0%,3.02V/0.899/1.636/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=4ms tf=14 pmax=23.1ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=17ms duty=0.15 buf=3.6 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.5 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=4/s gen1=0/s gen2=0/s mem=357/140MB
-16:29:04.997 [INFO ] census build=R282 t=10s cint=1.08s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=58ms g50=40/g95=56/g99=58ms gN=3 fgap=201ms upd=52 rnd=26 pin=26 rwr=52 dmax=8.6ms tick=0.2ms tmax=1.6ms dms=0.8/1.6ms rmax=0.3ms smax=4.9ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.52V/1.096/1.106/0Hz/0.0%,3.02V/0.902/1.642/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=14 pmax=26.4ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=24ms duty=0.10 buf=1.6 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=578dg/411.3 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=357/142MB
-16:29:06.017 [INFO ] census build=R282 t=11s cint=1.02s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=71ms g50=40/g95=51/g99=71ms gN=2 fgap=201ms upd=48 rnd=24 pin=24 rwr=48 dmax=9.2ms tick=0.2ms tmax=1.6ms dms=0.8/1.5ms rmax=0.4ms smax=4.9ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.50V/1.100/1.109/0Hz/0.0%,3.02V/0.904/1.645/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=13 pmax=26.0ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=17ms duty=0.10 buf=1.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=586dg/417.2 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=4/s gen1=0/s gen2=0/s mem=357/139MB
-16:29:07.085 [INFO ] census build=R282 t=12s cint=1.06s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=51ms g50=40/g95=47/g99=51ms gN=1 fgap=201ms upd=52 rnd=26 pin=26 rwr=52 dmax=7.2ms tick=0.2ms tmax=4.0ms dms=0.8/4.0ms rmax=0.3ms smax=4.9ms ovmax=0.0ms pull=99k/99kS/s cap=256kS/s meas=0.80V/-0.422/0.483/0Hz/0.0%,3.03V/0.903/1.644/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=14 pmax=24.0ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=18ms duty=0.25 buf=331  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/415.5 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=357/141MB
-16:29:07.725 [INFO ] automation peer ask #1000 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:29:08.167 [INFO ] census build=R282 t=13s cint=1.08s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=23 fmax=68ms g50=40/g95=67/g99=68ms gN=3 fgap=201ms upd=52 rnd=26 pin=26 rwr=52 dmax=9.9ms tick=0.2ms tmax=1.9ms dms=0.8/1.9ms rmax=0.5ms smax=6.1ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=0.81V/-0.416/0.478/0Hz/0.0%,3.01V/0.904/1.645/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=16ms utk=1ms tf=13 pmax=23.8ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=18ms duty=0.12 buf=1.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.0 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=4/s gen1=0/s gen2=0/s mem=354/139MB
-16:29:08.340 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=354/141MB · proc=x64)
-16:29:08.516 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=354/140MB · proc=x64)
-16:29:09.150 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=353/140MB · proc=x64)
-16:29:09.171 [INFO ] census build=R282 t=14s cint=1.02s cfg=2ch/100k/20ms mode=roll adc=16b/8.5c/RAW fps=23 fmax=79ms g50=40/g95=53/g99=79ms gN=3 fgap=201ms upd=44 rnd=22 pin=22 rwr=44 dmax=17.6ms tick=0.2ms tmax=1.7ms dms=0.8/1.7ms rmax=0.3ms smax=4.9ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.77V/-0.189/1.005/50Hz/50.0%,3.04V/0.903/1.644/1000Hz/30.0% lock=0 S adv=1.3ms xdrift=0ms xs=0ms utk=0ms tf=15 pmax=27.4ms srs=0ms xq=0..1ms xw=10ms box=0.5 etk=18ms duty=0.11 buf=1.4 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=578dg/411.5 kB/s ovf=0 ser=2.3 k/ch vis=2.0 k/ch mir=100% gen0=3/s gen1=1/s gen2=0/s mem=353/140MB
-16:29:09.728 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=353/144MB · proc=x64)
-16:29:10.180 [INFO ] census build=R282 t=15s cint=1.00s cfg=2ch/100k/50ms mode=roll adc=16b/8.5c/RAW fps=23 fmax=78ms g50=43/g95=50/g99=78ms gN=2 fgap=201ms upd=46 rnd=23 pin=23 rwr=46 dmax=12.6ms tick=0.3ms tmax=2.1ms dms=0.8/2.1ms rmax=0.4ms smax=5.0ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=2.78V/0.142/0.976/50Hz/50.0%,3.04V/0.903/1.644/1000Hz/30.0% lock=0 S adv=2.5ms xdrift=0ms xs=0ms utk=0ms tf=13 pmax=26.4ms srs=0ms xq=1..6ms xw=50ms box=0.5 etk=18ms duty=0.13 buf=1.4 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=589dg/418.8 kB/s ovf=0 ser=11.3 k/ch vis=5.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=355/140MB
-16:29:10.409 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=355/143MB · proc=x64)
-16:29:11.273 [INFO ] census build=R282 t=16s cint=1.09s cfg=2ch/100k/100ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=68ms g50=43/g95=63/g99=68ms gN=2 fgap=201ms upd=46 rnd=23 pin=23 rwr=46 dmax=10.8ms tick=0.5ms tmax=3.8ms dms=0.8/3.8ms rmax=0.7ms smax=5.6ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.78V/-0.006/0.978/50Hz/50.0%,3.13V/0.906/1.646/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=13 pmax=26.2ms srs=0ms xq=1..13ms xw=100ms box=0.5 etk=17ms duty=0.24 buf=1.5 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=579dg/412.4 kB/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=358/144MB
-16:29:12.156 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=358/145MB · proc=x64)
-16:29:12.301 [INFO ] census build=R282 t=17s cint=1.03s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=21 fmax=93ms g50=44/g95=60/g99=93ms gN=4 fgap=201ms upd=46 rnd=23 pin=23 rwr=46 dmax=11.1ms tick=0.6ms tmax=2.0ms dms=0.7/2.0ms rmax=1.0ms smax=5.3ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.78V/-0.062/0.982/50Hz/50.0%,3.13V/0.905/1.647/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=14 pmax=28.3ms srs=0ms xq=2..14ms xw=200ms box=0.5 etk=18ms duty=0.13 buf=1.9 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/414.0 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=4/s gen1=0/s gen2=0/s mem=358/144MB
-16:29:13.371 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=367/148MB · proc=x64)
-16:29:13.377 [INFO ] census build=R282 t=18s cint=1.08s cfg=2ch/100k/500ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=56ms g50=45/g95=51/g99=56ms gN=3 fgap=201ms upd=44 rnd=22 pin=22 rwr=44 dmax=10.1ms tick=1.0ms tmax=6.2ms dms=0.8/6.2ms rmax=1.2ms smax=5.1ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=2.78V/0.012/0.978/50Hz/50.0%,3.15V/0.910/1.656/1000Hz/30.0% lock=0 S adv=14.9ms xdrift=0ms xs=0ms utk=1ms tf=13 pmax=27.8ms srs=0ms xq=0..16ms xw=200ms box=0.5 etk=17ms duty=0.39 buf=1.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=587dg/417.4 kB/s ovf=0 ser=15.0 k/ch vis=50.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=367/148MB
-16:29:13.383 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=367/148MB · proc=x64)
-16:29:13.389 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=231.1 kS/ch · render fifo=2.10 Mpts fixed · mem=367/148MB · proc=x64)
-16:29:13.397 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=577.6 kS/ch · render fifo=2.10 Mpts fixed · mem=367/148MB · proc=x64)
-16:29:13.513 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=388/171MB · proc=x64)
-16:29:13.831 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=231.1 kS/ch · render fifo=2.10 Mpts fixed · mem=388/177MB · proc=x64)
-16:29:14.116 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=577.6 kS/ch · render fifo=2.10 Mpts fixed · mem=400/185MB · proc=x64)
-16:29:14.388 [INFO ] census build=R282 t=19s cint=1.02s cfg=2ch/100k/5000ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=97ms g50=45/g95=75/g99=97ms gN=5 fgap=201ms upd=14 rnd=16 pin=15 rwr=14 dmax=13.2ms tick=6.9ms tmax=3.8ms dms=0.8/3.8ms rmax=33.8ms smax=5.4ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.78V/0.000/0.980/50Hz/50.0%,3.16V/0.910/1.657/1000Hz/30.0% lock=0 S adv=15.7ms xdrift=0ms xs=0ms utk=34ms tf=15 pmax=33.2ms srs=80ms xq=-226..14ms xw=5000ms box=0.5 etk=17ms duty=0.24 buf=1.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/413.7 kB/s ovf=0 ser=16.2 k/ch vis=500.0 k/ch mir=46% gen0=2/s gen1=0/s gen2=0/s mem=416/203MB
-16:29:14.732 [INFO ] Timebase knob -> 1 s/div (window 10 s · mirror<=1.16 MS/ch · render fifo=2.10 Mpts fixed · mem=440/225MB · proc=x64)
-16:29:15.396 [INFO ] census build=R282 t=20s cint=1.00s cfg=2ch/100k/10000ms mode=roll adc=16b/8.5c/RAW fps=33 fmax=87ms g50=27/g95=64/g99=87ms gN=5 fgap=201ms upd=4 rnd=2 pin=2 rwr=4 dmax=7.4ms tick=9.3ms tmax=11.1ms dms=1.0/11.1ms rmax=58.7ms smax=5.2ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=2.78V/-0.007/0.974/50Hz/50.0%,3.16V/0.910/1.657/1000Hz/30.0% lock=0 S adv=15.1ms xdrift=0ms xs=0ms utk=59ms tf=27 pmax=55.0ms srs=464ms xq=-590..2ms xw=10000ms box=0.5 etk=18ms duty=0.70 buf=1.6 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.1 kB/s ovf=0 ser=16.3 k/ch vis=1.00 M/ch mir=33% gen0=3/s gen1=2/s gen2=1/s mem=443/215MB
-16:29:16.457 [INFO ] census build=R282 t=21s cint=1.06s cfg=2ch/100k/10000ms mode=roll adc=16b/8.5c/RAW fps=31 fmax=136ms g50=18/g95=83/g99=136ms gN=7 fgap=201ms upd=2 rnd=3 pin=1 rwr=2 dmax=11.6ms tick=12.5ms tmax=1.7ms dms=0.8/1.7ms rmax=64.4ms smax=5.4ms ovmax=0.0ms pull=99k/99kS/s cap=256kS/s meas=2.78V/-0.005/0.976/50Hz/50.0%,3.16V/0.910/1.657/1000Hz/30.0% lock=0 S adv=15.8ms xdrift=0ms xs=0ms utk=64ms tf=27 pmax=63.9ms srs=944ms xq=-942..0ms xw=10000ms box=0.5 etk=17ms duty=0.11 buf=2.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.8 kB/s ovf=0 ser=16.3 k/ch vis=1.00 M/ch mir=43% gen0=2/s gen1=0/s gen2=0/s mem=506/276MB
-16:29:17.381 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=577.6 kS/ch · render fifo=2.10 Mpts fixed · mem=556/323MB · proc=x64)
-16:29:17.469 [INFO ] census build=R282 t=22s cint=1.02s cfg=2ch/100k/5000ms mode=roll adc=16b/8.5c/RAW fps=36 fmax=149ms g50=16/g95=118/g99=149ms gN=3 fgap=201ms upd=4 rnd=3 pin=2 rwr=4 dmax=12.3ms tick=11.2ms tmax=13.6ms dms=1.2/13.6ms rmax=77.6ms smax=5.2ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.78V/-0.044/0.979/50Hz/50.0%,3.06V/0.908/1.652/1000Hz/30.0% lock=0 S adv=15.3ms xdrift=0ms xs=0ms utk=78ms tf=32 pmax=46.5ms srs=864ms xq=-864..17ms xw=5000ms box=0.5 etk=17ms duty=0.86 buf=859  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/413.7 kB/s ovf=0 ser=16.2 k/ch vis=500.0 k/ch mir=100% gen0=1/s gen1=0/s gen2=0/s mem=572/341MB
-16:29:17.537 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=231.1 kS/ch · render fifo=2.10 Mpts fixed · mem=572/338MB · proc=x64)
-16:29:17.601 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=572/340MB · proc=x64)
-16:29:18.228 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=570/350MB · proc=x64)
-16:29:18.458 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=570/350MB · proc=x64)
-16:29:18.515 [INFO ] census build=R282 t=23s cint=1.05s cfg=2ch/100k/10ms mode=roll adc=16b/8.5c/RAW fps=30 fmax=120ms g50=16/g95=113/g99=120ms gN=8 fgap=201ms upd=26 rnd=29 pin=28 rwr=26 dmax=10.8ms tick=3.3ms tmax=5.0ms dms=0.8/5.0ms rmax=79.5ms smax=5.1ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=2.70V/-0.273/0.976/50Hz/50.0%,3.04V/0.907/1.650/1000Hz/30.0% lock=0 S adv=17.0ms xdrift=0ms xs=0ms utk=79ms tf=22 pmax=56.7ms srs=576ms xq=-95..14ms xw=10ms box=0.5 etk=18ms duty=0.32 buf=1.4 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/413.9 kB/s ovf=0 ser=2.3 k/ch vis=1.0 k/ch mir=100% gen0=5/s gen1=1/s gen2=0/s mem=570/351MB
-16:29:19.047 [INFO ] Timebase knob -> 200 µs/div (window 2 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=572/348MB · proc=x64)
-16:29:19.614 [INFO ] census build=R282 t=25s cint=1.09s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=31 fmax=98ms g50=25/g95=59/g99=98ms gN=6 fgap=201ms upd=50 rnd=25 pin=25 rwr=50 dmax=9.7ms tick=0.9ms tmax=1.6ms dms=0.8/1.6ms rmax=5.3ms smax=6.5ms ovmax=0.0ms pull=98k/98kS/s cap=255kS/s meas=0.81V/-0.416/0.478/0Hz/0.0%,3.02V/0.907/1.651/1000Hz/30.0% lock=0 S adv=13.6ms xdrift=0ms xs=0ms utk=5ms tf=15 pmax=28.9ms srs=64ms xq=0..1ms xw=2ms box=0.5 etk=18ms duty=0.10 buf=2.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.2 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=572/352MB
-16:29:20.233 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=572/349MB · proc=x64)
-16:29:20.708 [INFO ] census build=R282 t=26s cint=1.09s cfg=2ch/100k/50ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=58ms g50=41/g95=52/g99=58ms gN=3 fgap=201ms upd=52 rnd=26 pin=26 rwr=52 dmax=8.4ms tick=0.4ms tmax=2.3ms dms=0.8/2.3ms rmax=0.3ms smax=5.5ms ovmax=0.0ms pull=102k/102kS/s cap=255kS/s meas=2.78V/-0.054/0.976/50Hz/50.0%,3.07V/0.910/1.656/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=13 pmax=23.6ms srs=0ms xq=0..6ms xw=50ms box=0.5 etk=18ms duty=0.14 buf=1.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/413.2 kB/s ovf=0 ser=11.3 k/ch vis=5.0 k/ch mir=100% gen0=4/s gen1=0/s gen2=0/s mem=571/352MB
-16:29:20.843 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=572/355MB · proc=x64)
-16:29:21.479 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=571/351MB · proc=x64)
-16:29:21.581 [INFO ] Timebase knob -> 1 s/div (window 10 s · mirror<=1.16 MS/ch · render fifo=2.10 Mpts fixed · mem=573/354MB · proc=x64)
-16:29:21.748 [INFO ] census build=R282 t=27s cint=1.05s cfg=2ch/100k/10000ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=52ms g50=42/g95=48/g99=52ms gN=1 fgap=201ms upd=38 rnd=19 pin=19 rwr=38 dmax=11.3ms tick=7.3ms tmax=2.0ms dms=0.8/2.0ms rmax=1.3ms smax=5.7ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.78V/0.000/0.976/50Hz/50.0%,3.07V/0.911/1.657/1000Hz/30.0% lock=0 S adv=15.8ms xdrift=0ms xs=0ms utk=1ms tf=13 pmax=26.2ms srs=0ms xq=1..16ms xw=10000ms box=0.5 etk=17ms duty=0.13 buf=1.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/414.5 kB/s ovf=0 ser=16.3 k/ch vis=1.00 M/ch mir=96% gen0=3/s gen1=1/s gen2=0/s mem=588/371MB
-16:29:22.220 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=577.6 kS/ch · render fifo=2.10 Mpts fixed · mem=604/385MB · proc=x64)
-16:29:22.345 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=231.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/188MB · proc=x64)
-16:29:22.413 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/190MB · proc=x64)
-16:29:22.628 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/192MB · proc=x64)
-16:29:22.707 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/194MB · proc=x64)
-16:29:22.714 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/194MB · proc=x64)
-16:29:22.720 [INFO ] Timebase knob -> 100 µs/div (window 1 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/194MB · proc=x64)
-16:29:22.727 [INFO ] Timebase knob -> 10 µs/div (window 100 µs · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/195MB · proc=x64)
-16:29:22.734 [INFO ] Timebase knob -> 1 µs/div (window 10 µs · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/195MB · proc=x64)
-16:29:22.831 [INFO ] census build=R282 t=28s cint=1.08s cfg=2ch/100k/0.01ms mode=roll adc=16b/8.5c/RAW fps=34 fmax=114ms g50=19/g95=82/g99=114ms gN=7 fgap=201ms upd=14 rnd=13 pin=13 rwr=14 dmax=11.7ms tick=3.4ms tmax=2.3ms dms=0.8/2.3ms rmax=63.1ms smax=5.4ms ovmax=0.0ms pull=99k/99kS/s cap=256kS/s meas=0.00V/1.318/1.318/50Hz/50.0%,0.00V/0.003/0.003/1000Hz/30.0% lock=0 S adv=13.8ms xdrift=0ms xs=0ms utk=63ms tf=20 pmax=76.6ms srs=496ms xq=-538..15ms xw=0ms box=0.5 etk=18ms duty=0.15 buf=529  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.7 kB/s ovf=0 ser=8 /ch vis=1 /ch mir=100% gen0=4/s gen1=2/s gen2=1/s mem=601/192MB
-16:29:23.329 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=603/194MB · proc=x64)
-16:29:23.336 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=577.6 kS/ch · render fifo=2.10 Mpts fixed · mem=603/194MB · proc=x64)
-16:29:23.342 [INFO ] Timebase knob -> 1 s/div (window 10 s · mirror<=1.16 MS/ch · render fifo=2.10 Mpts fixed · mem=603/195MB · proc=x64)
-16:29:23.525 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=603/241MB · proc=x64)
-16:29:23.886 [INFO ] census build=R282 t=29s cint=1.05s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=103ms g50=42/g95=80/g99=103ms gN=4 fgap=201ms upd=40 rnd=20 pin=20 rwr=40 dmax=9.5ms tick=5.3ms tmax=1.4ms dms=0.7/1.4ms rmax=27.6ms smax=5.6ms ovmax=0.0ms pull=102k/102kS/s cap=256kS/s meas=2.78V/-0.016/0.974/50Hz/50.0%,3.07V/0.910/1.658/1000Hz/30.0% lock=0 S adv=15.6ms xdrift=0ms xs=0ms utk=28ms tf=16 pmax=58.8ms srs=544ms xq=-78..16ms xw=200ms box=0.5 etk=18ms duty=0.09 buf=497  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.7 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=603/246MB
-16:29:24.570 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=603/248MB · proc=x64)
-16:29:24.664 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=601/246MB · proc=x64)
-16:29:24.950 [INFO ] census build=R282 t=30s cint=1.08s cfg=2ch/100k/10ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=68ms g50=43/g95=53/g99=68ms gN=2 fgap=201ms upd=48 rnd=24 pin=24 rwr=48 dmax=8.4ms tick=1.6ms tmax=2.0ms dms=0.7/2.0ms rmax=54.5ms smax=5.3ms ovmax=0.0ms pull=98k/98kS/s cap=255kS/s meas=2.70V/-0.270/0.976/50Hz/50.0%,3.07V/0.911/1.658/1000Hz/30.0% lock=0 S adv=16.2ms xdrift=0ms xs=0ms utk=54ms tf=12 pmax=81.9ms srs=80ms xq=1..15ms xw=10ms box=0.5 etk=19ms duty=0.13 buf=1.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/412.7 kB/s ovf=0 ser=2.3 k/ch vis=1.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=601/250MB
-16:29:25.238 [INFO ] automation peer ask #2000 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:29:25.998 [INFO ] census build=R282 t=31s cint=1.05s cfg=2ch/100k/10ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=69ms g50=42/g95=48/g99=69ms gN=1 fgap=201ms upd=48 rnd=24 pin=24 rwr=48 dmax=8.1ms tick=0.6ms tmax=1.7ms dms=0.8/1.7ms rmax=1.6ms smax=5.5ms ovmax=0.0ms pull=99k/99kS/s cap=256kS/s meas=2.19V/0.712/0.976/50Hz/50.0%,3.07V/0.911/1.658/1000Hz/30.0% lock=0 S adv=15.1ms xdrift=0ms xs=0ms utk=2ms tf=13 pmax=23.5ms srs=0ms xq=1..1ms xw=10ms box=0.5 etk=18ms duty=0.11 buf=956  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/415.2 kB/s ovf=0 ser=2.3 k/ch vis=1.0 k/ch mir=100% gen0=4/s gen1=1/s gen2=0/s mem=601/244MB
-16:29:27.075 [INFO ] census build=R282 t=32s cint=1.06s cfg=2ch/100k/10ms mode=roll adc=16b/8.5c/RAW fps=23 fmax=70ms g50=41/g95=54/g99=70ms gN=3 fgap=201ms upd=52 rnd=26 pin=26 rwr=52 dmax=8.9ms tick=0.3ms tmax=1.7ms dms=0.8/1.7ms rmax=0.4ms smax=5.7ms ovmax=0.0ms pull=102k/102kS/s cap=256kS/s meas=2.71V/-0.273/0.976/50Hz/50.0%,3.07V/0.911/1.658/1000Hz/30.0% lock=0 S adv=1.3ms xdrift=0ms xs=0ms utk=0ms tf=13 pmax=22.4ms srs=0ms xq=1..1ms xw=10ms box=0.5 etk=18ms duty=0.11 buf=1.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=587dg/418.5 kB/s ovf=0 ser=2.3 k/ch vis=1.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=602/246MB
-16:29:27.082 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=602/246MB · proc=x64)
-16:29:34.159 [INFO ] OcsFFT starting. build R282. Edition: PRO (dev-unlocked) · source: dev
-16:29:34.164 [INFO ] SciChart runtime licence — source: file: D:\Projech_OcsFFT\git4\libs\SciChart\RuntimeLicense.txt | length: 652 | sha256: b6546ed7fb19dbd5
-16:29:34.341 [INFO ] SciChart renderer — GPU (VisualXccelerator).
-16:29:35.024 [INFO ] SciChart engine backend — GPU (DirectX 11).
-16:29:35.031 [INFO ] SciChart engine force-wait for GPU — on.
-16:29:35.033 [INFO ] SciChart anti-aliasing — fullscreen off · series smoothing off.
-16:29:35.033 [INFO ] SciChart chart frame cap — unlimited.
-16:29:35.264 [INFO ] Performance profile applied: Frame tick 8 ms · console drain 1.00 MB/frame · charts 60 FPS @ 1 M points · worker AboveNormal
-16:29:35.274 [INFO ] Hardware: 8 logical processors · 31.9 GB RAM
-16:29:41.064 [INFO ] View: frozen (user zoom/pan) — the capture is held for inspection; press Fit or the LIVE badge to resume.
-16:29:41.223 [INFO ] automation peer ask #1 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:29:41.767 [INFO ] automation peer ask #10 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:29:50.296 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
-16:29:50.302 [INFO ] Run start (rolling): 2 ch · dial 1.00 M · grid 1.00 M adc=16b/8.5c/RAW · win 2 ms · mirror 131.1 kS/ch · fifo 2.10 Mpts fixed · budget 48000/tick
-16:29:50.679 [INFO ] automation peer ask #100 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:29:51.588 [WARN ] wire gap burst — 3 new dseq gap(s) this second (the host receive path under a stall, or the link; the census row carries the second's own fmax)
-16:29:51.591 [INFO ] census build=R282 t=1s cint=1.22s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=21 fmax=148ms g50=44/g95=86/g99=148ms gN=6 fgap=148ms upd=44 rnd=27 pin=21 rwr=44 dmax=221.7ms tick=3.0ms tmax=62.3ms dms=12.1/62.3ms rmax=12.0ms smax=16.7ms ovmax=1.2ms pull=1.03M/1.03MS/s cap=2944kS/s meas=0.83V/1.173/1.197/0Hz/0.0%,3.07V/0.916/1.667/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=13ms tf=15 pmax=67.0ms srs=37ms xq=-37..0ms xw=2ms box=0.5 etk=48ms duty=3.24 buf=7.4 k lag=0.0s heal=0 tk=52 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=3g rx=0dg/0 B/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=9/s gen1=1/s gen2=1/s mem=326/130MB
-16:29:52.817 [WARN ] wire gap burst — 3 new dseq gap(s) this second (the host receive path under a stall, or the link; the census row carries the second's own fmax)
-16:29:52.819 [INFO ] census build=R282 t=2s cint=1.24s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=23 fmax=68ms g50=42/g95=59/g99=68ms gN=2 fgap=216ms upd=48 rnd=24 pin=24 rwr=48 dmax=12.0ms tick=0.9ms tmax=33.1ms dms=9.0/33.1ms rmax=0.4ms smax=17.7ms ovmax=0.0ms pull=958k/958kS/s cap=3146kS/s meas=0.87V/1.727/1.746/0Hz/0.0%,3.08V/0.917/1.670/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=4ms xs=0ms xo=4ms utk=0ms tf=13 pmax=25.7ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=33ms duty=2.06 buf=8.9 k lag=0.0s heal=3 stall=0/2 tk=62 yld=0 boxs=0 xe=4/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=6g rx=5499dg/4.04 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=11/s gen1=1/s gen2=0/s mem=326/130MB
-16:29:53.941 [INFO ] census build=R282 t=4s cint=1.13s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=18 fmax=216ms g50=44/g95=216/g99=216ms gN=3 fgap=216ms upd=48 rnd=24 pin=24 rwr=48 dmax=10.0ms tick=0.4ms tmax=37.1ms dms=9.0/37.1ms rmax=0.4ms smax=10.5ms ovmax=0.0ms pull=1.00M/1.00MS/s cap=3060kS/s meas=0.81V/1.168/1.192/0Hz/0.0%,3.08V/0.917/1.669/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=11 pmax=62.3ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=37ms duty=2.19 buf=2.8 k lag=0.0s heal=0 tk=59 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=6g rx=5680dg/4.17 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=1/s gen2=0/s mem=332/136MB
-16:29:55.061 [INFO ] census build=R282 t=5s cint=1.13s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=21 fmax=68ms g50=44/g95=59/g99=68ms gN=7 fgap=216ms upd=46 rnd=23 pin=23 rwr=46 dmax=8.7ms tick=0.2ms tmax=32.2ms dms=8.9/32.2ms rmax=0.4ms smax=6.6ms ovmax=0.0ms pull=1.01M/1.01MS/s cap=3108kS/s meas=0.51V/0.535/0.555/0Hz/0.0%,3.08V/0.917/1.669/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=15 pmax=27.9ms srs=33ms xq=-61..0ms xw=2ms box=0.5 etk=32ms duty=1.96 buf=11.7 k lag=0.0s heal=0 tk=61 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=6g rx=5632dg/4.14 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=0/s gen2=0/s mem=334/136MB
-16:29:56.101 [WARN ] wire gap burst — 1 new dseq gap(s) this second (the host receive path under a stall, or the link; the census row carries the second's own fmax)
-16:29:56.104 [INFO ] census build=R282 t=6s cint=1.03s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=145ms g50=41/g95=56/g99=145ms gN=4 fgap=216ms upd=42 rnd=21 pin=21 rwr=42 dmax=10.1ms tick=0.2ms tmax=35.0ms dms=9.2/35.0ms rmax=0.4ms smax=5.9ms ovmax=0.0ms pull=973k/973kS/s cap=3145kS/s meas=0.21V/1.322/1.323/0Hz/0.0%,3.09V/0.918/1.671/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=15 pmax=25.7ms srs=61ms xq=-53..0ms xw=2ms box=0.5 etk=35ms duty=2.13 buf=11.8 k lag=0.0s heal=0 tk=61 yld=1 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=7g rx=5601dg/4.12 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=0/s gen2=0/s mem=336/138MB
-16:29:57.174 [INFO ] census build=R282 t=7s cint=1.08s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=26 fmax=56ms g50=42/g95=55/g99=56ms gN=2 fgap=216ms upd=48 rnd=24 pin=24 rwr=48 dmax=10.1ms tick=0.2ms tmax=33.6ms dms=9.5/33.6ms rmax=0.4ms smax=11.1ms ovmax=0.0ms pull=1.03M/1.03MS/s cap=2932kS/s meas=0.82V/0.125/0.276/0Hz/0.0%,3.08V/0.917/1.670/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=4ms utk=0ms tf=15 pmax=26.0ms srs=53ms xq=0..0ms xw=2ms box=0.5 etk=34ms duty=1.95 buf=4.1 k lag=0.0s heal=0 tk=58 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=7g rx=5618dg/4.13 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=0/s gen2=0/s mem=334/137MB
-16:29:58.210 [INFO ] census build=R282 t=8s cint=1.03s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=66ms g50=45/g95=55/g99=66ms gN=3 fgap=216ms upd=46 rnd=23 pin=23 rwr=46 dmax=11.0ms tick=0.3ms tmax=34.8ms dms=9.3/34.8ms rmax=0.5ms smax=6.4ms ovmax=0.0ms pull=997k/997kS/s cap=3101kS/s meas=0.27V/1.293/1.296/0Hz/0.0%,3.10V/0.920/1.675/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=4ms utk=1ms tf=14 pmax=25.7ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=35ms duty=2.09 buf=4.9 k lag=0.0s heal=0 tk=60 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=7g rx=5658dg/4.19 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=0/s gen2=0/s mem=334/138MB
-16:29:59.311 [INFO ] census build=R282 t=9s cint=1.11s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=96ms g50=43/g95=48/g99=96ms gN=1 fgap=216ms upd=50 rnd=25 pin=25 rwr=50 dmax=10.3ms tick=0.2ms tmax=32.7ms dms=8.7/32.7ms rmax=0.5ms smax=7.2ms ovmax=0.0ms pull=993k/993kS/s cap=3094kS/s meas=0.34V/1.250/1.254/0Hz/0.0%,3.09V/0.917/1.670/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=13 pmax=25.2ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=33ms duty=2.03 buf=11.2 k lag=0.0s heal=0 tk=62 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=7g rx=5600dg/4.12 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=0/s gen2=0/s mem=335/138MB
-16:30:00.431 [INFO ] census build=R282 t=10s cint=1.11s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=23 fmax=59ms g50=42/g95=57/g99=59ms gN=2 fgap=216ms upd=50 rnd=25 pin=25 rwr=50 dmax=9.7ms tick=0.2ms tmax=27.0ms dms=8.3/27.0ms rmax=0.5ms smax=7.2ms ovmax=0.0ms pull=1.01M/1.01MS/s cap=3115kS/s meas=0.70V/0.772/0.798/0Hz/0.0%,3.09V/0.918/1.671/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=1ms tf=15 pmax=26.3ms srs=0ms xq=-33..0ms xw=2ms box=0.5 etk=27ms duty=1.70 buf=13.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=7g rx=5694dg/4.19 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=0/s gen2=0/s mem=335/138MB
-16:30:01.513 [INFO ] census build=R282 t=11s cint=1.09s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=24 fmax=55ms g50=43/g95=49/g99=55ms gN=1 fgap=216ms upd=48 rnd=24 pin=24 rwr=48 dmax=9.9ms tick=0.2ms tmax=36.6ms dms=8.8/36.6ms rmax=0.5ms smax=6.1ms ovmax=0.0ms pull=996k/996kS/s cap=3074kS/s meas=0.76V/-0.601/0.641/0Hz/0.0%,3.08V/0.917/1.670/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=1ms tf=16 pmax=26.1ms srs=33ms xq=0..0ms xw=2ms box=0.5 etk=37ms duty=2.27 buf=7.6 k lag=0.0s heal=0 tk=62 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=7g rx=5585dg/4.11 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=0/s gen2=0/s mem=335/138MB
-16:30:02.537 [INFO ] census build=R282 t=12s cint=1.02s cfg=2ch/1000k/2ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=79ms g50=44/g95=59/g99=79ms gN=3 fgap=216ms upd=44 rnd=22 pin=22 rwr=44 dmax=9.7ms tick=0.6ms tmax=36.6ms dms=8.8/36.6ms rmax=0.5ms smax=5.9ms ovmax=0.0ms pull=964k/964kS/s cap=3074kS/s meas=0.15V/-1.343/1.344/0Hz/0.0%,3.08V/0.918/1.671/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=4ms xs=4ms xo=4ms utk=0ms tf=13 pmax=27.8ms srs=0ms xq=-28..0ms xw=2ms box=0.5 etk=37ms duty=2.27 buf=1.4 k lag=0.0s heal=1 tk=62 yld=0 boxs=0 xe=0/4ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=7g rx=5653dg/4.16 MB/s ovf=0 ser=4.5 k/ch vis=2.0 k/ch mir=100% gen0=10/s gen1=0/s gen2=0/s mem=330/139MB
-16:30:02.781 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=332/142MB · proc=x64)
-16:30:03.363 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=333/138MB · proc=x64)
-16:30:03.603 [INFO ] census build=R282 t=13s cint=1.06s cfg=2ch/1000k/10ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=69ms g50=46/g95=53/g99=69ms gN=5 fgap=216ms upd=46 rnd=23 pin=23 rwr=46 dmax=9.2ms tick=0.6ms tmax=27.7ms dms=9.1/27.7ms rmax=3.6ms smax=6.3ms ovmax=0.0ms pull=1.01M/1.01MS/s cap=3196kS/s meas=2.49V/-0.548/0.978/0Hz/0.0%,3.09V/0.897/1.652/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=4ms xs=4ms xo=4ms utk=4ms tf=14 pmax=36.3ms srs=29ms xq=0..1ms xw=10ms box=0.5 etk=28ms duty=1.72 buf=13.4 k lag=0.0s heal=0 tk=62 yld=0 boxs=0 xe=4/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=7g rx=5695dg/4.19 MB/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=9/s gen1=1/s gen2=0/s mem=333/139MB
-16:30:04.353 [INFO ] automation peer ask #1000 for the chart — suppressed (R282at-B14: the UIA walk detector)
-16:30:04.669 [WARN ] wire gap burst — 1 new dseq gap(s) this second (the host receive path under a stall, or the link; the census row carries the second's own fmax)
-16:30:04.672 [INFO ] census build=R282 t=14s cint=1.08s cfg=2ch/1000k/10ms mode=roll adc=16b/8.5c/RAW fps=22 fmax=65ms g50=44/g95=58/g99=65ms gN=5 fgap=216ms upd=46 rnd=23 pin=23 rwr=46 dmax=10.0ms tick=0.7ms tmax=27.1ms dms=6.7/27.1ms rmax=2.6ms smax=6.5ms ovmax=0.0ms pull=1.01M/1.01MS/s cap=3033kS/s meas=1.90V/0.805/0.967/50Hz/50.0%,3.10V/0.908/1.662/1000Hz/30.0% lock=0 S adv=1.3ms xdrift=0ms xs=0ms utk=3ms tf=13 pmax=26.9ms srs=0ms xq=0..1ms xw=10ms box=0.5 etk=27ms duty=1.71 buf=7.4 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=8g rx=5543dg/4.07 MB/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=8/s gen1=0/s gen2=0/s mem=337/145MB
-16:30:05.690 [INFO ] census build=R282 t=15s cint=1.02s cfg=2ch/1000k/10ms mode=roll adc=16b/8.5c/RAW fps=21 fmax=75ms g50=46/g95=59/g99=75ms gN=5 fgap=216ms upd=42 rnd=21 pin=21 rwr=42 dmax=9.9ms tick=1.0ms tmax=27.4ms dms=7.3/27.4ms rmax=4.0ms smax=7.9ms ovmax=0.0ms pull=996k/996kS/s cap=3063kS/s meas=2.76V/-0.084/0.987/50Hz/50.2%,3.09V/0.961/1.711/1000Hz/30.0% lock=0 S adv=1.3ms xdrift=4ms xs=0ms xo=4ms utk=4ms tf=14 pmax=26.8ms srs=0ms xq=0..1ms xw=10ms box=0.5 etk=27ms duty=1.72 buf=10.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/4ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=8g rx=5625dg/4.14 MB/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=9/s gen1=2/s gen2=0/s mem=345/144MB
-16:30:05.869 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=345/143MB · proc=x64)
-16:30:06.440 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=339/136MB · proc=x64)
-16:30:06.844 [INFO ] census build=R282 t=16s cint=1.16s cfg=2ch/1000k/50ms mode=roll adc=16b/8.5c/RAW fps=21 fmax=68ms g50=46/g95=67/g99=68ms gN=6 fgap=216ms upd=48 rnd=24 pin=24 rwr=48 dmax=10.0ms tick=1.5ms tmax=21.5ms dms=6.6/21.5ms rmax=4.6ms smax=6.0ms ovmax=0.0ms pull=999k/999kS/s cap=2944kS/s meas=2.78V/-0.060/0.977/50Hz/50.0%,3.10V/0.915/1.669/1000Hz/30.0% lock=0 S adv=2.5ms xdrift=0ms xs=0ms utk=5ms tf=15 pmax=28.2ms srs=0ms xq=0..6ms xw=50ms box=0.5 etk=21ms duty=1.35 buf=2.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 bw=0 sinc=0 fft=0 drop=0 S/s wire=8g rx=5641dg/4.14 MB/s ovf=0 ser=16.1 k/ch vis=50.0 k/ch mir=100% gen0=11/s gen1=3/s gen2=1/s mem=339/138MB
-16:30:07.046 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=341/141MB · proc=x64)
-
-
-
-
-
-# گزارش تحویل بررسی کرش اسیلوسکوپ
-
-**تاریخ بررسی:** ۹ اکتبر ۲۰۲۶ (UTC)  
-**دامنه:** مسیر ورود نمونه تا نمایش اسیلوسکوپ؛ تمرکز ویژه بر تغییر `s/div` در حالت rolling.  
-**روش:** خواندن ایستای سورس فعلی، گزارش‌های طراحی و لاگ‌ها/ترنسکریپت‌های باقی‌مانده. سورس محصول تغییر نکرده است.  
-**محدودیت مهم:** در این محیط `dotnet` و ابزار Windows/WPF/.NET Framework موجود نیست؛ برنامه ساخته یا اجرا نشده و هیچ کرشی در این محیط بازتولید نشده است.
-
-## خلاصهٔ اجرایی
-
-1. **یک علت واحد و قطعی برای همهٔ مرگ‌های گزارش‌شده پیدا نشد.** شواهد دست‌کم دو خانوادهٔ متفاوت را نشان می‌دهند و نباید با هم یکی گرفته شوند:
-   - یک **کرش تاریخیِ کاملاً مشخص از نوع `OutOfMemoryException`** در نخ StreamPump، به‌علت رشد بی‌حد staging تا تلاش برای ساخت یک `double[]` دوگیگابایتی. سورس فعلی هنوز همان قانون رشد را دارد؛ اما این امضا با مرگ B35 در حدود ۴۰ ثانیه (که `buf` و `lag` نزدیک صفر بودند) جور درنمی‌آید.
-   - یک **مرگ native/CLR با کد `0xc0000005` در GC** که محل تشخیص آن در `clr!WKS::gc_heap::plan_phase` بوده است. این محل می‌گوید GC هنگام تخصیص به دادهٔ ناسازگار برخورد کرده؛ به‌تنهایی نشان نمی‌دهد کدام کد قبلاً خرابی حافظه را نوشته است.
-2. **یافتهٔ ایستای جدید در سورس فعلی:** در مرز یک wire-gap، drain مقدار دقیق `wireStartIndex` را از منبع می‌گیرد اما دور می‌اندازد و بعد از جلو رفتن ledger، start را از `EmitWireIndex - chunkLength` بازسازی می‌کند. اگر pull دقیقاً به مرز gap برسد، chunk پیش از gap به‌اندازهٔ طول gap روی محور X جلو می‌افتد. این یک باگ قطعیِ هم‌ترازی/epoch است؛ **اثباتی برای overwrite، خرابی heap یا علت کرش نیست**.
-3. **تعویض timebase در کد فعلی، drain را دوباره نمی‌سازد و FIFO نمودار را عوض نمی‌کند.** در حالت rolling، knob عرض پنجره و retention آینه را تغییر می‌دهد؛ آینه سقف ۴٬۱۹۴٬۳۰۴ نمونه برای هر خط دارد و FIFO رسم روی ۲٬۰۹۷٬۱۵۲ نقطه ثابت است. رشد آینه می‌تواند یک تخصیص و کپی بزرگ و محدود ایجاد کند، اما رشد نامحدودِ هر بار چرخاندن knob نیست.
-4. لاگ‌های B32–B35 برای تعیین «آخرین عمل» مفیدند، اما بیشترشان **فاقد exception/stack نهایی** هستند و نسخه‌های پیش از اصلاحات B20 بوده‌اند. B35 در 100 kS/s جارو را گذراند؛ در 1 MS/s حدود t=40s تمام شد و در انتها `buf` حدود ۸٫۳k و `lag=0` بود؛ لاگ به‌تنهایی علت پایان را ثابت نمی‌کند. برای تأیید سورس فعلی، کارت B36 در `docs/MANUAL_TESTS.md` هنوز آزمون مرجع است.
+Severity	Code	Description	Project	File	Line	Suppression State	Details
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 80 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\FilterDesignerWindow.xaml	80		
+Error (active)	MC3074	The tag 'ZoomToolbar' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 325 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml	325		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 83 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\ImpedanceAnalyzerWindow.xaml	83		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 632 Position 22.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\FftAnalyzerWindow.xaml	632		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 60 Position 10.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\MeasurementSuiteWindow.xaml	60		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 58 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\CorrelationWindow.xaml	58		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 52 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\FraAnalyzerWindow.xaml	52		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 44 Position 10.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\MixedSignalWindow.xaml	44		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 431 Position 26.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\ArbWaveEditorWindow.xaml	431		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 30 Position 10.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\DashboardWindow.xaml	30		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 127 Position 22.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\AudioAnalyzerWindow.xaml	127		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 113 Position 22.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\PowerProfilerWindow.xaml	113		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 1119 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\SignalLabWindow.xaml	1119		
+Error (active)	MC3074	The tag 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 106 Position 26.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\ModulationAnalyzerWindow.xaml	106		
+Error (active)	MC3074	The tag 'SimpleHeatmapChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 55 Position 14.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\EyeJitterWindow.xaml	55		
+Error (active)	MC3074	The tag 'SimpleHeatmapChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 45 Position 14.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\ScalogramWindow.xaml	45		
+Error (active)	MC3074	The tag 'SimpleHeatmapChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 283 Position 18.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\SpectrogramWindow.xaml	283		
+Error (active)	MC3074	The tag 'SimpleHeatmapChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 1247 Position 14.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\OscilloscopeWindow.xaml	1247		
+Error (active)	MC3074	The tag 'DigitalLaneChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 182 Position 14.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\DigitalScopeWindow.xaml	182		
+Error (active)	MC3074	The tag 'DigitalLaneChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'. Line 117 Position 10.	OcsFFT.App	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\PatternOutWindow.xaml	117		
+Error (active)	CS0103	The name 'drop' does not exist in the current context	OcsFFT.Charting	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Charting\Views\SimpleLineChart.xaml.cs	3229		
+Warning (active)	CS0414	The field 'LicenseManager._initialised' is assigned but its value is never used	OcsFFT.Licensing	D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Licensing\LicenseManager.cs	154		
+
+
+
+
+سند جامع دیباگ ممیزی، معماری فنی، ایمن‌سازی و برنامه ارتقاء پروژه OcsFFT
+شناسه سند: ARCH-AUDIT-OCSFFT-V4-MASTER
+نسخه: 4.0.0-PROD (Master Engineering Report)
+هدف: ارائه‌ی گزارش کامل، بدون ابهام، خط‌به‌خط و ساختاریافته شامل ممیزی باگ‌ها، کدهای اصلاحی، تحلیل تخصصی SciChart، ایمن‌سازی سخت‌افزاری CPU/GPU، تحلیل آسیب‌پذیری‌ها، و نقشه راه ارتقاء تمام ماژول‌های پروژه OcsFFT برای ایجنت توسعه‌دهنده.
+فرمت: سورس استاندارد Markdown (.md)
+بخش اول: دیباگ ممیزی کامل و کدهای اصلاحی (Audit Debugging & Code Fixes)
+این بخش تمامی سناریوهای خرابی، ریشه‌های فنی کرش در زمان تغییر Time/Division و کدهای اصلاحی دفاعی (Defensive Code) آماده‌ی پیاده‌سازی را پوشش می‌دهد.
+
+
+
++-----------------------------------------------------------------------------------+
+|                               HARDWARE CAPTURE THREAD                             |
+|    (Native Data Buffering / High-Frequency RingBuffer Ingestion)                  |
++-----------------------------------------------------------------------------------+
+                                          │
+                                          ▼
++-----------------------------------------------------------------------------------+
+|                        LOCK-FREE SNAPSHOT & BOUNDS GUARD                          |
+|    - RingBuffer Modulo Adjustment (Negative Index Guard)                          |
+|    - Dynamic NaN / Infinity Sanitization                                          |
+|    - Zero-Allocation Renting via System.Buffers.ArrayPool<T>                      |
++-----------------------------------------------------------------------------------+
+                                          │
+                                          ▼
++-----------------------------------------------------------------------------------+
+|                              SCICHART RENDER THREAD                               |
+|    - Synchronized Append via lock (dataSeries.SyncRoot)                           |
+|    - Zero-Copy Range Shift via XAxis.VisibleRange Modification                    |
+|    - Frame Rate Throttling (Cap at 60 FPS / GPU TDR Prevention)                  |
++-----------------------------------------------------------------------------------+
+
+
+۱.۱. باگ شماره ۱: خطای ریاضی اندیس منفی در بافر حلقوی (Negative Modulo Defect)
+ریشه خطای فنی:
+در زمان تغییر مقیاس زمانی (Time/Division) به مقادیر بالاتر، تعداد نمونه‌های درخواستی ($N$) بر اساس فرمول زیر افزایش می‌یابد:
+$$N = f_s \times t_{\text{div}} \times D$$
+(که در آن $f_s$ نرخ نمونه‌برداری، $t_{\text{div}}$ مقدار سلکتور Time/Division و $D$ تعداد خانه/Division‌های افقی چارت است).
+کد رندرینگ تلاش می‌کند اندیس شروع را محاسبه کند:
+$$\text{startIndex} = (h - N) \pmod{C}$$
+(که $h$ اندیس نوشتن جاری یا head و $C$ ظرفیت بافر است).
+در زبان C#، عملگر % برای مقادیر $h < N$ خروجی منفی برمی‌گرداند (به عنوان مثال $-50 \pmod{2000} = -50$). دسترسی به buffer[-50] صریحاً استثنای IndexOutOfRangeException صادر کرده و باعث کرش آنی برنامه می‌شود.
+کد استاندارد و ایمن جهت جایگزینی:
+
+
+
+C#
+namespace OcsFFT.Core.Buffers
+{
+    public static class SafeRingBufferIndexer
+    {
+        /// <summary>
+        /// اندیس شروع بافر حلقوی را بدون خطر منفی شدن محاسبه می‌کند.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int CalculateStartIndex(int headIndex, int requestedSamples, int bufferCapacity)
+        {
+            if (bufferCapacity <= 0) return 0;
+            
+            // جلوگیری از درخواست نمونه بیشتر از ظرفیت کل بافر
+            int clampedRequested = Math.Min(requestedSamples, bufferCapacity);
+            
+            int rawStartIndex = (headIndex - clampedRequested) % bufferCapacity;
+            
+            // اصلاح عدد منفی در C#
+            if (rawStartIndex < 0)
+            {
+                rawStartIndex += bufferCapacity;
+            }
+            
+            return rawStartIndex;
+        }
+    }
+}
+
 
-## مسیر داده: دستگاه تا پیکسل
+۱.۲. باگ شماره ۲: تداخل نخ‌ها در ویرایش SciChart DataSeries (Multi-Thread Race Condition)
+ریشه خطای فنی:
+کلاس‌های XyDataSeries<T, U> در SciChart به‌صورت داخلی Thread-Safe نیستند. اگر نخ دریافت داده (Capture Thread) در حال درج نقاط جدید باشد و هم‌زمان نخ UI بر اثر تغییر Time/Division اقدام به پاکسازی (Clear) یا بازنویسی کند، خطاهای تصادفی نظیر InvalidOperationException یا NullReferenceException در لایه‌ی Native صادر می‌شود.
+کد استاندارد و ایمن جهت جایگزینی:
+
+
+
+C#
+using SciChart.Charting.Model.DataSeries;
+
+namespace OcsFFT.Charting.Services
+{
+    public class SafeSciChartUpdater
+    {
+        public void UpdateDataSeriesSafe<TX, TY>(
+            IXyDataSeries<TX, TY> dataSeries, 
+            TX[] xValues, 
+            TY[] yValues, 
+            int count) 
+            where TX : IComparable 
+            where TY : IComparable
+        {
+            if (dataSeries == null || xValues == null || yValues == null || count <= 0) return;
+
+            // ۱. قفل‌گذاری روی شیء SyncRoot داخلی SciChart برای جلوگیری از تداخل با نخ رندر DirectX
+            lock (dataSeries.SyncRoot)
+            {
+                // ۲. غیرفعال‌سازی موقت رندرینگ تا پایان عملیات دسته‌ای جهت جلوگیری از UI Freeze
+                using (dataSeries.SuspendUpdates())
+                {
+                    dataSeries.Clear();
+                    dataSeries.Append(xValues.Take(count), yValues.Take(count));
+                } // با خروج از Using، رندرینگ به‌صورت Atomic فعال می‌شود.
+            }
+        }
+    }
+}
 
-| مرحله | کد و نخ | بافرها/رفتار مهم |
-|---|---|---|
-| دریافت UDP و decode | `EnfDevice.ReceiveLoop` (`EnfDevice.cs:133–167`) و `OnDatagram` (`:1080–1293`)، نخ دریافت | هر datagram به فریم‌های دستگاه تبدیل می‌شود؛ مسیر فریم برای `short[]` و سپس `double[]` ولتاژ آرایه می‌سازد. این تخصیص‌ها می‌توانند GC را فعال کنند، اما در مسیر بازرسی‌شده نوشتن `unsafe` یا نوشتن بیرون از آرایه دیده نشد. خطاهای handler در `ReceiveLoop` مهار می‌شوند؛ این با نخ‌های pump/drain فرق دارد. |
-| مرز دستگاه/حفره‌ها | `DeviceStreamSource.OnFrame` (`DeviceStreamSource.cs:155–249`) | ring ثابت از نوع `double[]` با ظرفیت پیش‌فرض `1<<18` = 262,144 نمونه/کانال؛ قفل `_gate`؛ gap و overflow در شمارنده‌ها/ledger ثبت می‌شوند. pull قطعه‌ای در `:322–354` علاوه بر داده، `wireStartIndex` دقیق برمی‌گرداند. |
-| staging میان دستگاه و مصرف‌کننده | `OscilloscopeWindow.AttachPump` (`OscilloscopeWindow.xaml.cs:5312–5336`)، `PumpedSampleSource` و `StreamPump` | staging از `1<<20` = 1,048,576 نمونه/کانال شروع می‌شود. نخ pump با cadence حدود ۱ ms نمونه‌ها را جابه‌جا می‌کند. اگر مصرف‌کننده عقب بماند، `AppendCore` ظرفیت را دوبرابر می‌کند؛ این staging برخلاف ring نمودار سقف امنِ بایتی ندارد (جز سقف عددی `int`). |
-| drain و پردازش | `DrainWorkerLoop` (`OscilloscopeWindow.xaml.cs:6696–6737`) و `RunDrainTick` (`:5879` به بعد)، نخ اختصاصی `AboveNormal` | pullها rate-based هستند؛ `_pointsPerTick` از نرخ نمونه/فاصلهٔ tick می‌آید، نه از `s/div` (`:2898–2908`, `:5954–5960`). داده از decimator و acquisition mode می‌گذرد و به اندازه‌گیری، recorder/tap و mirror می‌رسد (`ProcessAcquiredChunk`, `:7251–7414`). |
-| آینهٔ حقیقت نمودار | `SimpleLineChart.FeedStreamMirror` و `MirrorAppendLocked` (`SimpleLineChart.xaml.cs:415–493`, `:3242–3359`) | هر خط ring و epochهای جدا دارد؛ نوشتن/گرفتن snapshot با قفل همان خط هماهنگ است. ظرفیت پیش‌فرض 131,072 و سقف `MirrorMaxCapacity` برابر 4,194,304 نمونه/خط (`:2224–2228`) است. |
-| رندر WPF/SciChart | `RenderRollingLiveView` (`OscilloscopeWindow.xaml.cs:7494` به بعد) → `RenderStreamWindow` (`SimpleLineChart.xaml.cs:565–815`) | UI از ring snapshot می‌گیرد، خارج از قفل fold می‌کند و `series.Clear/Append` را در مسیر UI انجام می‌دهد. بودجهٔ fold حداکثر 8,192 bucket است؛ FIFO رسم ثابت 2,097,152 نقطه/خط (`SimpleLineChart.xaml.cs:2229–2232`). در صورت فعال‌بودن sinc، resample کامل epoch پیش از fold انجام می‌شود. |
 
-## یافته‌ها در سورس فعلی
+۱.۳. باگ شماره ۳: تخصیص حافظه غیرضروری به جای تغییر VisibleRange
+ریشه خطای فنی:
+پاک کردن داده‌های داخل SciChart و بارگذاری مجدد آن‌ها در زمان تغییر Time/Division باعث پر شدن حافظه LOH (Large Object Heap) و شلیک متوالی Garbage Collector Gen 2 می‌شود که منجر به Freezeهای چند ثانیه‌ای و کرش نرم‌افزار تحت فشار می‌گردد.
+کد استاندارد و ایمن جهت جایگزینی:
+
+
+
+C#
+using SciChart.Charting.Visuals.Axes;
+using SciChart.Data.Model;
+
+namespace OcsFFT.Charting.Extensions
+{
+    public static class ChartAxisExtensions
+    {
+        public static void ApplyTimeDivisionZeroAlloc(this IAxis xAxis, double timePerDiv, int totalDivisions = 10)
+        {
+            if (xAxis == null) return;
 
-### F1 — از دست‌رفتن لنگر دقیق در مرز gap
+            double totalTimeSpan = timePerDiv * totalDivisions;
+
+            // انتقال تغییر بازه به Dispatcher اصلی UI بدون دست زدن به داده‌های DataSeries
+            System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                double currentMax = xAxis.VisibleRange?.MaxAsDouble ?? totalTimeSpan;
+                double newMin = currentMax - totalTimeSpan;
 
-**اطمینان:** بالا (از نظر ایستای کد) · **اثر:** محور X/نمایش و churn مربوط به epoch · **ارتباط با heap-crash:** پایین/اثبات‌نشده.
+                if (newMin < 0) newMin = 0;
+
+                // تغییر صرفاً در لایه Viewport
+                xAxis.VisibleRange = new DoubleRange(newMin, currentMax);
+            });
+        }
+    }
+}
+
+
+۱.۴. باگ شماره ۴: تقسیم بر صفر و مقادیر NaN/Infinity در الگوریتم‌های فشرده‌سازی (Decimation)
+ریشه خطای فنی:
+در زمان Minimize شدن یا تغییر سایز پنجره چارت، عرض پیکسل چارت به سمت صفر می‌رود. تقسیم بر صفر در محاسبات samplesPerPixel اعداد NaN یا Infinity تولید کرده و رندر DirectX در SciChart را دچار Panic می‌کند.
+کد استاندارد و ایمن جهت جایگزینی:
+
+
+
+C#
+namespace OcsFFT.Core.Processing
+{
+    public static class SafeResampler
+    {
+        public static void MinMaxDownsampleSafe(
+            ReadOnlySpan<float> rawInput, 
+            Span<float> outputMin, 
+            Span<float> outputMax, 
+            int chartPixelWidth)
+        {
+            if (rawInput.IsEmpty || chartPixelWidth <= 0) return;
+
+            // گارد ایمنی تقسیم بر صفر
+            int samplesPerPixel = Math.Max(1, rawInput.Length / chartPixelWidth);
+
+            for (int pixel = 0; pixel < chartPixelWidth; pixel++)
+            {
+                int startIndex = pixel * samplesPerPixel;
+                if (startIndex >= rawInput.Length) break;
+
+                int length = Math.Min(samplesPerPixel, rawInput.Length - startIndex);
+                ReadOnlySpan<float> chunk = rawInput.Slice(startIndex, length);
+
+                float min = float.MaxValue;
+                float max = float.MinValue;
+
+                for (int i = 0; i < chunk.Length; i++)
+                {
+                    float val = chunk[i];
+
+                    // گارد ایمنی در برابر مقادیر شناور نامعتبر
+                    if (float.IsNaN(val) || float.IsInfinity(val))
+                    {
+                        val = 0.0f;
+                    }
+
+                    if (val < min) min = val;
+                    if (val > max) max = val;
+                }
+
+                outputMin[pixel] = (min == float.MaxValue) ? 0.0f : min;
+                outputMax[pixel] = (max == float.MinValue) ? 0.0f : max;
+            }
+        }
+    }
+}
+
+
+بخش دوم: تحلیل تخصصی کتابخانه SciChart و تنظیمات کارایی (SciChart Performance Architecture)
+با وجود توانایی رندر ۱۰ میلیون نقطه در SciChart، رعایت نکردن اصول زیر منجر به کرش‌های لحظه‌ای خواهد شد:
+
+
+
++-----------------------------------------------------------------------------------+
+|                                 SCICHART RULES                                    |
++-----------------------------------------------------------------------------------+
+| ❌ NEVER create 'new XyDataSeries()' inside the Data Capture Loop.                |
+| ❌ NEVER call 'DataSeries.Append()' for single points in high-speed modes.        |
+| ✔️ ALWAYS use 'XyFifoDataSeries<T, U>' with a fixed 'FifoCapacity'.               |
+| ✔️ ALWAYS wrap batch writes in 'using (dataSeries.SuspendUpdates())'.             |
+| ✔️ ALWAYS assign 'RenderPriority = RenderPriority.Low' under extreme load.        |
++-----------------------------------------------------------------------------------+
+
+
+الگوی پیکربندی ایمن FIFO DataSeries:
+
+
+
+C#
+public IXyDataSeries<double, double> CreateScopeDataSeries(int capacity)
+{
+    var dataSeries = new XyFifoDataSeries<double, double>(capacity)
+    {
+        FifoCapacity = capacity,
+        AcceptsUnsortedData = false // افزایش چشمگیر کارایی رندرینگ DirectX
+    };
+    return dataSeries;
+}
+
+
+بخش سوم: شتاب‌دهی سخت‌افزاری و تحلیل خطرات امنیتی (Hardware Acceleration Safety Audit)
+پاسخ به دغدغه ایمنی: استفاده از دستورالعمل‌های برداری (SIMD/AVX) و شتاب‌دهی GPU در صورت عدم رعایت گاردها می‌تواند باعث خطای سخت‌افزاری (Hardware Fault)، داغ شدن غیرعادی پردازنده و کرش سیستم‌عامل شود.
+جدول مخاطرات سخت‌افزاری و راهکارهای مهار:
+نوع شتاب‌دهی
+آسیب و خطر احتمالی
+علت فنی سطح پایین
+راهکار مهندسی و پیاده‌سازی امن
+AVX / SIMD
+خطای Unaligned Memory Fault
+دسترسی دستورات برداری به آدرس‌های حافظه‌ای که تراز (Aligned) ۳۲ بایتی ندارند.
+استفاده از متدهای Safe Unaligned یا Vector<T> استاندارد دات‌نت.
+AVX-512
+افت فرکانس پردازنده (CPU Downclocking)
+مصرف توان بالا در دستورات ۵۱۲ بیتی باعث کاهش فرکانس کل هسته‌های CPU می‌شود.
+قدغن کردن AVX-512 و محدود کردن پردازش برداری به AVX2 / SSE2.
+GPU / DirectX
+خطای TDR (Timeout Detection & Recovery)
+اشغال بودن پردازنده گرافیکی بیش از ۲ ثانیه که باعث ریست درایور گرافیک توسط ویندوز می‌شود.
+محدود کردن نرخ فریم چارت به ۶۰ FPS و عدم ارسال فریم تکراری.
+
+پیاده‌سازی کامل و امن پردازش برداری (AVX2/SIMD) با الگوی Fallback:
+
+
+
+C#
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
+namespace OcsFFT.Core.Math
+{
+    public static class SafeVectorMath
+    {
+        /// <summary>
+        /// محاسبات سریع Min/Max با دستورات برداری CPU و قابلیت Fallback ایمن
+        /// </summary>
+        public static (float Min, float Max) GetBoundsVectorized(ReadOnlySpan<float> data)
+        {
+            if (data.IsEmpty) return (0.0f, 0.0f);
+
+            // ۱. بررسی پشتیبانی سخت‌افزاری پردازنده هدف در زمان اجرا (Dynamic Runtime Check)
+            if (!Vector.IsHardwareAccelerated || data.Length < Vector<float>.Count)
+            {
+                return GetBoundsScalar(data);
+            }
+
+            int simdLength = Vector<float>.Count;
+            var vMin = new Vector<float>(float.MaxValue);
+            var vMax = new Vector<float>(float.MinValue);
+
+            int i = 0;
+            int vectorableLength = data.Length - (data.Length % simdLength);
+
+            // ۲. حلقه اصلی برداری - کاملاً تراز و ایمن
+            for (; i < vectorableLength; i += simdLength)
+            {
+                var vData = new Vector<float>(data.Slice(i, simdLength));
+                vMin = Vector.Min(vMin, vData);
+                vMax = Vector.Max(vMax, vData);
+            }
+
+            // ۳. کاهش برداری به مقدار اسکالر (Horizontal Reduction)
+            float min = float.MaxValue;
+            float max = float.MinValue;
+            for (int j = 0; j < simdLength; j++)
+            {
+                if (vMin[j] < min) min = vMin[j];
+                if (vMax[j] > max) max = vMax[j];
+            }
+
+            // ۴. پردازش باقیمانده داده‌ها به‌صورت اسکالر
+            for (; i < data.Length; i++)
+            {
+                float val = data[i];
+                if (val < min) min = val;
+                if (val > max) max = val;
+            }
+
+            return (min, max);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static (float Min, float Max) GetBoundsScalar(ReadOnlySpan<float> data)
+        {
+            float min = float.MaxValue;
+            float max = float.MinValue;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float val = data[i];
+                if (val < min) min = val;
+                if (val > max) max = val;
+            }
+            return (min == float.MaxValue ? 0f : min, max == float.MinValue ? 0f : max);
+        }
+    }
+}
+
+
+بخش چهارم: نقشه راه جامع ارتقاء پروژه به تفکیک تمام ماژول‌ها (Project Upgrade Roadmap)
+
+
+
++-----------------------------------------------------------------------------------+
+|                                  OcsFFT ECOSYSTEM                                 |
++-----------------------------------------------------------------------------------+
+                                          │
+    ┌─────────────────┬───────────────────┼───────────────────┬─────────────────┐
+    ▼                 ▼                   ▼                   ▼                 ▼
+┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐
+│ OcsFFT.Core   │ │ OcsFFT.Chart  │ │ Oscilloscope  │ │ Decoders      │ │ Automation    │
+│ Zero-Alloc    │ │ SciChart Ext  │ │ Smart Trigger │ │ Custom Plugin │ │ SCPI & Roslyn │
+└───────────────┘ └───────────────┘ └───────────────┘ └───────────────┘ └───────────────┘
+
+
+۴.۱. ماژول هسته پردازشی (OcsFFT.Core)
+پیاده‌سازی لایه شبیه‌ساز سخت‌افزار (Synthetic Hardware Engine / HAL): ساخت یک لایه شبیه‌ساز واقعی با قابلیت تزریق نویز حرارتی، افت ولتاژ، پالس‌های Runt و فریم‌های معیوب CAN/SPI برای تست کامل نرم‌افزار بدون نیاز به سخت‌افزار واقعی.
+خط لوله Zero-Copy با System.IO.Pipelines: لغو انتقال داده بر پایه Copied Arrays و پیاده‌سازی خط‌لوله مستقیم داده‌ها از کارت نمونه‌برداری به حافظه Unmanaged.
+۴.۲. ماژول تصویرسازی (OcsFFT.Charting)
+حالت شب‌تابی دیجیتال (Digital Phosphor / Persistence Mode): نگاشت فرکانس تکرار سیگنال روی طیف رنگی (رنگ گرم برای نقاط با تکرار بالا، رنگ سرد برای نویزهای نادر).
+نمایش دوگانه زمان (Dual-Timebase Split Zoom): نمایش هم‌زمان کل حافظه عمیق (Deep Memory View) در قسمت بالا و نمای Zoom با Time/Division مستقل در قسمت پایین.
+۴.۳. ماژول اسیلوسکوپ و آنالایزر (OscilloscopeWindow & LogicAnalyzerWindow)
+موتور تریگر پیشرفته (Advanced Trigger Engine):
+Runt Trigger: شناسایی پالس‌هایی که از آستانه منطقی کامل عبور نکرده‌اند.
+Setup & Hold Violation Trigger: تشخیص خطای زمان‌بندی خط داده نسبت به کلاک.
+اندازه‌گیری ۳۰‌گانه آماری: پیاده‌سازی اندازه‌گیری‌های $V_{pp}$، $V_{\text{rms}}$، Rise/Fall Time، Jitter و Overshoot به‌صورت زنده با جدول آماری (Mean, Min, Max, StdDev).
+۴.۴. ماژول رمزگشایی پروتکل‌ها (Protocol Decoders)
+معماری پلاگین‌نویسی Dynamic C#/Python Decoders: امکان افزودن رمزگشای پروتکل‌های سفارشی بدون نیاز به کامپایل مجدد برنامه.
+جدول جستجوی زنده پکت‌ها (Live Packet Table & Filter): افزودن جدول جستجو بر اساس Address، Data یا Error Flags.
+۴.۵. اتوماسیون و اسکریپت‌نویسی (Automation & Scripting)
+سرور SCPI over TCP/IP (پورت ۵۰۲۵): پشتیبانی کامل از استاندارد IEEE 488.2 جهت اتصال مستقیم نرم‌افزار به MATLAB، Python (PyVISA) و LabVIEW.
+محیط اسکریپت‌نویسی C# REPL (مبتنی بر Roslyn): قابلیت نوشتن اسکریپت‌های تست Pass/Fail زنده توسط کاربر.
+بخش پنجم: سامانه پایش سلامتی خودکار (Self-Diagnostic Health Watchdog)
+کلاس زیر جهت جلوگیری از نشت حافظه و پایش کارایی سیستم باید در هسته اصلی برنامه ادغام شود:
+
+
+
+C#
+using System.Diagnostics;
+using System.Threading;
+
+namespace OcsFFT.Core.Diagnostics
+{
+    public sealed class SystemHealthWatchdog
+    {
+        private static readonly Lazy<SystemHealthWatchdog> _instance = 
+            new Lazy<SystemHealthWatchdog>(() => new SystemHealthWatchdog());
+        
+        public static SystemHealthWatchdog Instance => _instance.Value;
+
+        private readonly Timer _watchdogTimer;
+        private const long MemoryThresholdBytes = 1_800_000_000; // 1.8 GB Limit
+
+        private SystemHealthWatchdog()
+        {
+            _watchdogTimer = new Timer(ExecuteHealthCheck, null, 3000, 3000);
+        }
+
+        private void ExecuteHealthCheck(object? state)
+        {
+            long currentMemory = GC.GetTotalMemory(forceFullCollection: false);
+
+            if (currentMemory > MemoryThresholdBytes)
+            {
+                Debug.WriteLine("[Watchdog Warning] High memory pressure detected. Triggering Compact GC...");
+                
+                // آزادسازی حافظه LOH به‌صورت غیرهمزمان بدون Freeze کردن UI
+                GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
+            }
+        }
+    }
+}
+
+
+بخش ششم: منابع، مراجع آموزشی و استانداردهای کلیدی برای ایجنت مقصد (Curated Reference Guide)
+جهت تسلط کامل ایجنت توسعه‌دهنده بر مفاهیم پیشرفته‌ی این سند، منابع زیر صریحاً معرفی می‌شوند:
+۱. منابع مدیریت حافظه دات‌نت و برنامه‌نویسی کم‌تاخیر (Low-Latency C#)
+کتاب مرجع: Pro .NET Memory Management نوشته Konrad Kokosa (فصل‌های مرتبط با LOH, Large Object Allocation و Garbage Collector Internals).
+کتاب مرجع: Concurrent Programming in .NET نوشته Riccardo Terrell (الگوهای Lock-Free Synchronization و Memory Barriers).
+۲. مستندات رسمی SciChart (SciChart SDK High-Performance Guidelines)
+راهنمای رسم برنامه‌های زنده: SciChart Documentation - High Performance Real-Time Charts
+راهنمای Thread-Safety: SciChart Documentation - Multi-Threading Best Practices
+۳. مراجع شتاب‌دهی سخت‌افزاری و ایمنی پردازنده (SIMD & Intrinsics)
+راهنمای دستورالعمل‌های برداری اینتل: Intel Intrinsics Guide (AVX2 & Unaligned Memory Access Rules)
+مستندات مایکروسافت دات‌نت: Microsoft Docs - Hardware Intrinsics & Vector in .NET
+۴. استانداردهای ارتباطی و اتوماسیون آزمایشگاهی
+استاندارد SCPI: Standard Commands for Programmable Instruments (SCPI Consortium - IEEE 488.2)
+بخش هفتم: چک‌لیست نهایی و اولویت‌بندی اجرا (Executive Implementation Checklist)
+اولویت
+ماژول
+اقدام لازم
+وضعیت
+حیاتی
+OcsFFT.Core
+جایگزینی فرمول محاسبه اندیس بافر با SafeRingBufferIndexer.CalculateStartIndex.
+🟩 آماده پیاده‌سازی
+حیاتی
+OcsFFT.Charting
+اعمال lock (dataSeries.SyncRoot) و dataSeries.SuspendUpdates() در تمام تغییرات SciChart.
+🟩 آماده پیاده‌سازی
+حیاتی
+OcsFFT.App
+تغییر سلکتور Time/Division از طریق XAxis.VisibleRange و حذف پاکسازی دستی DataSeries.
+🟩 آماده پیاده‌سازی
+متوسط
+OcsFFT.Core
+جاگذاری الگوریتم SafeResampler.MinMaxDownsampleSafe جهت مهار تقسیم بر صفر و مقادیر NaN.
+🟩 آماده پیاده‌سازی
+متوسط
+OcsFFT.Core
+پیاده‌سازی پردازش برداری SIMD با الگوی SafeVectorMath و Fallback اسکالر.
+🟦 برنامه‌ریزی‌شده
+بلندمدت
+Diagnostics
+فعال‌سازی کلاس SystemHealthWatchdog در فرایند اصلی نرم‌افزار.
+🟦 برنامه‌ریزی‌شده
+بلندمدت
+Automation
+راه اندازی Listener SCPI over TCP/IP روی پورت ۵۰۲۵ جهت اتوماسیون با MATLAB/Python.
+🟦 برنامه‌ریزی‌شده
 
-- `DrainSlice` مقدار `wireStart` را از هر دو `GenerateIntoSegments` می‌گیرد، اما آن را استفاده نمی‌کند (`OscilloscopeWindow.xaml.cs:6847–6865`).
-- خود منبع start دقیق را پیش از مصرف در `wireStartIndex` می‌گذارد، سپس پس از مصرف `AdvanceWire` را اجرا می‌کند (`DeviceStreamSource.cs:322–354`; در staging: `StreamPump.cs:387–419`).
-- اگر پایان pull روی boundary بیفتد، `AdvanceWire` همان‌جا `_emitWire` را از span پیش از gap به `bWire`، یعنی start پس از gap، می‌پراند (`DeviceStreamSource.cs:362–378`; `StreamPump.cs:423–440`). این امر هم برای pull کوتاهِ محدودشده به gap و هم برای pullی که طولش دقیقاً برابر span پیش از gap است ممکن است رخ دهد.
-- سپس `TryGetWireStart` از مقدار جلو‌رفته `EmitWireIndex` طول chunk را کم می‌کند (`OscilloscopeWindow.xaml.cs:6885–6910`). اگر start واقعی `S`، طول chunk برابر `N` و طول gap برابر `G` باشد، مقدار فعلی پس از boundary برابر است با:
-
-  `EmitWireIndex = S + N + G`  →  بازسازی فعلی: `S + G`، درحالی‌که start درست `S` است.
-
-  بنابراین دادهٔ پیش از gap به‌اندازهٔ `G` روی محور X جابه‌جا می‌شود و محلِ دیده‌شدن gap/epoch نادرست می‌شود. گارد anti-backward در B20 (`SimpleLineChart.xaml.cs:3299–3315`) الزاماً این مورد را نمی‌بیند، چون خطا رو به جلو است، نه عقب.
-- اصلاح B20 برای `ExactSlice` از مصرف tail قدیمیِ بافر مشترک در partial pull جلوگیری می‌کند؛ اما حفظ طول درستِ chunk، **لنگر wire درست را جایگزین نمی‌کند**. این دو مسئله جدا هستند.
-- پیشنهاد برای مرحلهٔ بعد: `wireStartIndex` خروجی `DrainSlice` را تا feed نهایی mirror حمل کنید، سپس همان تبدیل واحد فعلی برای decimation/HighRes را روی آن اعمال کنید. آزمون قطعی باید pull را عمداً طوری تنظیم کند که انتهای pull دقیقاً روی مرز gap باشد و start/end epochهای pre/post را با indexهای شناخته‌شده مقایسه کند. در این بررسی تغییری اعمال نشده است.
-
-### F2 — مسیر کرش OOM تاریخی و باقیماندهٔ سقف نامناسب staging
-
-**اطمینان:** بسیار بالا برای رخداد تاریخی؛ **تطبیق با کرش سریعِ timebase:** ضعیف مگر آنکه `buf`/staging رشد کند.
-
-- `PumpedSampleSource.AppendCore` در `StreamPump.cs:222–315` ظرفیت را دوبرابر می‌کند (`:241–264`) و `new double[newCap]` می‌سازد. رشد به سقف تعداد عنصر نزدیک `int.MaxValue` محدود شده، نه سقف بایتیِ یک آرایهٔ .NET Framework. تلاش برای پلهٔ 268,435,456 عنصر یعنی 2,147,483,648 بایت فقط برای payload آرایه.
-- `StreamPump.Run` حلقهٔ `PumpOnce` را بدون `catch` سطح بالا اجرا می‌کند (`StreamPump.cs:544–554`). نخ drain نیز در `DrainWorkerLoop` فقط `try/finally` دارد و exception را نمی‌گیرد (`OscilloscopeWindow.xaml.cs:6696–6737`). `App.xaml.cs:293–310` exception نخ پس‌زمینه را log می‌کند، اما وقتی `IsTerminating=true` باشد جلوی پایان process را نمی‌گیرد.
-- سابقهٔ قطعی: لاگ `docs/logs/bench-2026-10-06-r282ao-443lines.log` در 13:32:48 مقدار `buf=133.55 M` برای 2ch/1M/s ثبت می‌کند و در 13:32:49 `Unhandled non-UI exception (terminating: True) | OutOfMemoryException: Array dimensions exceeded supported range.` را دارد. `docs/MANUAL_TESTS.md` و `docs/SESSION_LOG.md` جزئیات را ثبت کرده‌اند: رشد staging در حضور debt تا رینگ 128 Mi، سپس تلاش برای آرایهٔ 2 GiB؛ RAM آزاد گزارش شده بود. زنجیرهٔ آن بنچ شامل throughput debt تحت FFT و stuck/lockstep collapse بود؛ این علت برای **آن رخداد** مستند است.
-- این قانون grow-only هنوز در سورس فعلی حضور دارد؛ پس اگر `buf` همچنان رشد کند، خطر OOM حل‌شده محسوب نمی‌شود. اما این رخداد حدود چند دقیقه طول کشید و انتظار می‌رود پیش از آن `buf` و خطوط رشد staging صعود کنند. B35 با `buf` چند هزار و `lag=0` در انتهای لاگ با آن امضا تطبیق ندارد. knob به‌تنهایی staging را بزرگ نمی‌کند؛ فقط اگر کار پردازشی/رندر باعث شود مصرف‌کننده از ورودی عقب بماند، بدهی می‌تواند بزرگ شود.
-
-### F3 — هزینهٔ بزرگ ولی bounded هنگام تغییر timebase
-
-**اطمینان:** بالا که تخصیص رخ می‌دهد؛ **تعبیر به‌عنوان علت کرش:** فرضیه.
-
-- `OnTimebaseKnobChanged` عرض پنجره را `10 × s/div` می‌گیرد، `_displayWindowSamples` را به‌روز می‌کند و `EnsureRollingRetention` را صدا می‌زند (`OscilloscopeWindow.xaml.cs:1582–1669`). در rolling این مسیر FIFO رندر را عوض نمی‌کند؛ شروع run از `BeginFixedFifoStream` استفاده می‌کند (`:2914–2918`).
-- `RollingMirrorTarget` از window/slide نرخ‌محور می‌سازد اما hard-cap آن 4,194,304 نمونه است (`OscilloscopeWindow.xaml.cs:7848–7859`). تغییر به rung بزرگ‌تر می‌تواند ring جدید allocate کند و history را کپی کند (`SimpleLineChart.xaml.cs:1049–1135`); ring کوچک نمی‌شود، پس پس از یک بار رفتن به retention بزرگ‌تر، high-water تا runهای بعدی باقی می‌ماند. در سقف، هر `double[]` آینه 32 MiB/خط است؛ رشد آن bounded است، ولی در لحظهٔ swap آرایهٔ قبلی و جدید هم‌زمان زنده‌اند.
-- 1 s/div آخرین rung فعلی است؛ window برابر 10 s است (`OscilloscopeWindow.xaml.cs:85–104`, XAML:67–69). پس در 100 kS/s حدود 1M نمونه جا می‌شود؛ در 1 MS/s درخواست از سقف 4.19M بیشتر است و view صادقانه under-fill می‌شود. این سقف‌ها نسبت به rungهای 2/5/10 s قبلی خطر را محدود می‌کنند، نه اینکه آن را به صفر برسانند.
-- `RunningMeasurements.SetRecordWindow` پنجره را به 1M clamp می‌کند و برای مقادیر بالاتر از 8,192 نمونه از ring خلاصه‌های 1,024تایی استفاده می‌کند (`RunningMeasurements.cs:230–236, 490–524`). در نتیجه تغییر knob این قسمت را هر بار به آرایهٔ چندمیلیونی تبدیل نمی‌کند؛ این ساختار به‌تنهایی مظنون اصلی OOM نیست.
-
-### F4 — sinc اختیاری می‌تواند هزینهٔ CPU/حافظه را جهشی کند
-
-**اطمینان:** بالا برای هزینهٔ کد؛ **شرط:** کاربر باید sinc x2/x4/x8 را فعال کند.
-
-- پیش‌فرض `SincCombo` برابر index 0 / Off است (XAML:139؛ map در `OscilloscopeWindow.xaml.cs:2131–2140`). B35 نیز `sinc=0` دارد؛ پس sinc توضیح آن run نیست.
-- وقتی روشن است، `RenderStreamWindow` هر epoch قابل‌نمایش را کامل resample می‌کند و بعد fold می‌کند (`SimpleLineChart.xaml.cs:732–755`). `SincReconstruct.Resample` scratch را با headroom نگه می‌دارد؛ kernel تا 24 tap برای هر نقطه می‌گردد و داخل tapها `Sin/Cos` دارد (`ScopeAnalysis.cs:22–109`). این محاسبه روی مسیر render/UI قرار دارد.
-- بدترین کران تقریبی در 4,194,304 ورودی و x8: حدود 33.55M نقطهٔ dense و scratch حدود 41.94M `double`، یعنی ~320 MiB؛ با run scratch حدود ~40 MiB دیگر، حدود **360 MiB/خط** فقط برای دو scratch اصلی. دو خط می‌توانند حدود 720 MiB scratch نگه دارند، جدا از mirror/snapshot/FIFO. این یک ریسک جدیِ مشروط برای GC و UI stall است، نه اثبات corruption؛ معمولاً sinc برای zoom بالا به‌کار می‌رود که span کوچک‌تر است.
-
-### F5 — دو race/ownership نکتهٔ کم‌اطمینان؛ نه crash finding
-
-- knob مقدار `_recordWindowPending` و پرچم volatile آن را جدا می‌نویسد؛ drain برای هر کانال مقدار scalar را دوباره می‌خواند و پس از loop پرچم را پاک می‌کند (`OscilloscopeWindow.xaml.cs:1668–1669`, `:5973–5979`). در drag سریع ممکن است دو کانال windowهای متفاوت بگیرند یا worker پرچمِ update تازه را پاک کند. اثر محتمل، ناهماهنگی record/measurement است؛ شاهدی برای خرابی heap نداریم.
-- `TeardownDevice` روی worker drain حداکثر 2 s `Join` می‌کند و سپس `_drainWorker=null` می‌گذارد بی‌آنکه نتیجهٔ Join را بررسی کند (`OscilloscopeWindow.xaml.cs:5440–5454`). successor هم retiree را 2 s join می‌کند (`:6696–6704`). این موضوع stop/rebuild و ownership را سزاوار بررسی می‌کند، اما نسبت به knob در run جاری شاهد علّی در لاگ نداریم.
-
-## شواهد تاریخی و معنای درست آن‌ها
-
-| شاهد | آنچه واقعاً نشان می‌دهد | آنچه ثابت نمی‌کند |
-|---|---|---|
-| B13 dump؛ `docs/logs/bench-2026-10-09-r282at-B13-dump-transcript-886lines.log` | access violation در `clr!WKS::gc_heap::plan_phase` هنگام allocation از مسیر `EnfDevice.OnDatagram`. این محلِ تشخیص/GC است، نه آدرس writerِ خرابی. | اینکه `OnDatagram` خودش خارج از آرایه نوشته یا اینکه هر پیغام SOS در `!verifyheap/!dumpheap` فسادِ پیش از GC را ثابت می‌کند. ترنسکریپت هشدار می‌دهد heap در plan phase است؛ بررسی consistency در آن لحظه می‌تواند نتیجهٔ گمراه‌کننده بدهد. |
-| B30a / UIA و B32 | آرایه‌های `AutomationPeer[64]` مرده و `AutomationPeer[128]` زنده، و شمار زیادی درخواست peer ثبت شده‌اند. در B32 حدود 5,000 درخواست طی ~220 s ثبت شده، درحالی‌که peer خود chart به `null` سرکوب می‌شود. B32 نیز به‌عنوان مرگ بدون debugger گزارش شده است. | اینکه UI Automation عامل نوشتنِ خراب‌کننده است. سرکوب peer خود chart، بقیهٔ درخت WPF/UIA را نمی‌بندد؛ و B32 فایل stack/exception نهایی ندارد. |
-| B33 / مرگ‌های 100 kS/s | هر دو موردِ گزارش‌شده هنگام جاروهای سریع از rungهای بزرگ قدیمی بودند؛ بازهٔ windowها 20–100 s (حدود 2–10M نمونه در 100 kS/s) بود و rungهای بالاتر از حدود 41.9 s از سقف آینهٔ 4.19M عبور می‌کردند. run مشابه در 1 MS/s churn را تحمل کرد. همین همبستگی دلیل بریدن rungهای بالاتر از 1 s/div در B18 شد. | اینکه over-cap علت نوشتن خراب بوده یا کاهش ladder به‌تنهایی کرش را درمان کرده است. |
-| B34 پس از B18 | مرگ‌های دیگری با ladder کوتاه‌شده ثبت شد؛ پس حذف 2/5/10 s/div همهٔ مرگ‌ها را حل نکرد. Dump canaryها هنوز تخصیص‌های BCL/WPF را نشان می‌دادند، نه لزوماً writer اصلی. | اینکه خودِ BCL یا WPF عامل قطعی بوده است. |
-| B35، فایل `bench-2026-10-09-r282at-B35-postB17-1M-death-207lines.log` | 100 kS/s جارو را گذراند؛ 1 MS/s run در حدود t=40 s پایان یافت و گزارش طراحی آن را هم‌زمان با wire-gap churn می‌داند. در tail، `sinc=0`, `buf≈8.3k`, `lag=0` است. | علت پایان process: فایل log به‌تنهایی exception/stack نهایی ندارد؛ این داده با OOM staging جور نیست و چون pre-B20 است، آزمون سورس فعلی هم نیست. |
-| B20 و آزمون B36 | اصلاحات تاریخی: exact trim برای partial slice؛ شمارش/رد chunkهای backward (`bw=`)؛ هم‌ترازی head هنگام force-evict بیش از 64 epoch؛ نگه‌داشتن series در بازگشت XY/Persistence→Y-T. کد فعلی این اصلاحات را دارد. B36 در `docs/MANUAL_TESTS.md:2943` آزمون پذیرش سورس فعلی را تعریف می‌کند. | اینکه اجرای B35 این اصلاحات را تأیید کرده باشد؛ B35 پیش از B20 بوده و `bw=` ندارد. |
-
-## فرضیه‌هایی که هنوز باز هستند
-
-- **خرابی native/WPF/SciChart/CLR:** محتمل به‌عنوان یک خانوادهٔ جدا از OOM staging، چون fault در GC plan-phase و زنجیرهٔ chart شامل native SciChart و WPF است؛ اما dump موجود writer را نام نمی‌برد. اجرای B13 روی FIFO-ONCE هم مرد؛ پس فرضیهٔ swap/retarget قدیمیِ render FIFO به‌تنهایی کافی نیست.
-- **timebase به‌عنوان trigger، نه الزاماً علت:** تغییر rung باعث retention grow، snapshot/fold با span جدید و تغییر record window می‌شود. در buildهای پیش از B18 rungهای بزرگ با runهای 100 kS/s هم‌بسته بودند؛ در B34 مرگ پس از cut هم رخ داد. برای اثبات باید build جاری و همان schedule آزموده شود.
-- **wire-gap + باگ F1 به‌عنوان تشدیدکنندهٔ churn:** از نظر مسیر داده معقول است، به‌ویژه در B35 که gap churn گزارش شده؛ اما B35 فاقد `bw=` و pre-B20 است، پس این را نمی‌توان علت کرش معرفی کرد.
-- **UIA/heap pressure:** peer detector وجود فعالیت UIA را نشان می‌دهد، نه corruption. B32 حتی با suppression خود chart تمام نشده است؛ باید آزمون A/B واقعی و dump گرفت.
-- **allocations در `OnDatagram`:** allocationهای پرشمار می‌توانند cadence GC را افزایش دهند و stack را به CLR allocation برسانند؛ این با پیدا کردن writer خراب‌کننده یکی نیست.
-
-## برنامهٔ پیشنهادی برای ایجنت بعدی
-
-1. **اول امضای مرگ را ثبت کند، نه اینکه از آخرین knob نتیجه بگیرد.** از build فعلی و hash دقیق آن استفاده شود. در هر run آخرین census و `Timebase knob -> ... mem=...` حفظ شود؛ زمان/کد خروج، Windows Application Error/.NET Runtime event، `Unhandled non-UI exception`, و در صورت `0xc0000005` یک full user dump گرفته شود. در dump هم `.exr -1`, `!analyze -v`, stack/native modules و `!clrstack` لازم‌اند؛ SOS heap checks را با caveat مربوط به GC phase تفسیر کنید.
-2. **جداسازی علل:** دوکانالهٔ 100 kS/s و 1 MS/s با ladder فعلیِ حداکثر 1 s/div، یک بار حرکت آهسته و یک بار همان حرکت سریع؛ `sinc=0`, Y-T، بدون FFT ابتدا. بعد FFT را به‌عنوان تنها متغیر اضافه کنید. از `buf`, `lag`, `pull`, `dseq`, `bw`, `ep`, `heal`, `pmax`, `dmax/tmax`, `gen2`, `mem` و آخرین timebase استفاده شود. اگر `buf` رشد می‌کند، توقف را تا رسیدن به مرز staging آزمایش نکنید مگر با مراقبت؛ OOM امضای خودش را دارد.
-3. **اجرای B36 دقیقاً روی سورس فعلی:** 1 MS/s دوکاناله 2–3 دقیقه با wire-gap طبیعی و ladder؛ انتظار مستند: `bw=0`, `xs≈0`, epoch فقط برای gap واقعی، و سپس آزمون برگشت XY/Persistence→Y-T. run جداگانهٔ 100 kS/s برای ladder.
-4. **آزمون واحد مستقل F1:** منبع کنترل‌شده با `S`, `N`, و `G` معلوم؛ pull را طوری تنظیم کنید که هم یک بار کوتاه روی hole تمام شود و هم یک بار دقیقاً در boundary. assert کنید start دادهٔ پیش از hole برابر `S` و start دادهٔ پس از hole برابر `S+N+G` باشد. `bw=0` به‌تنهایی این باگ رو‌به‌جلو را رد نمی‌کند.
-5. **تنها پس از baseline، ریسک‌های مشروط:** اگر با `sinc=0` و FFT خاموش کرش ندارد، sinc و FFT هر کدام جداگانه روشن شوند. برای فرضیهٔ UIA، run کنترل بدون client accessibility و run با client کنترل‌شده مقایسه شود؛ شمارندهٔ peer chart به‌تنهایی کافی نیست.
-
-## حکم نهایی برای تحویل
-
-- **کرش OOM staging:** یک علت نرم‌افزاری واقعی و مستند در تاریخچه است و در کد فعلی خطر grow-only باقی مانده؛ اما برای مرگ سریع پس از timebase change باید قبل از نسبت‌دادن، رشد `buf`/staging دیده شود.
-- **مرگ CLR `0xc0000005`:** هنوز علت writer مشخص نیست. Stack در GC allocation و objectهای ناسازگارِ بررسی‌شده وسط plan phase، مدرک کافی برای متهم‌کردن `OnDatagram` یا هر آرایهٔ managed خاص نیست.
-- **timebase فعلی:** تغییرات آن هزینهٔ retention/render محدودی دارند و FIFO render دیگر در هر rung عوض نمی‌شود. هیچ مسیر مستقیمِ ثابت‌شده‌ای از knob به overwrite حافظه پیدا نشد.
-- **باگ قطعیِ قابل‌رفع:** حفظ‌نشدن `wireStartIndex` در `DrainSlice`; درستی محور زمان و epochها را در حضور gap می‌شکند، ولی در حال حاضر علت کرش شناخته‌شده نیست.
-- **وضعیت بررسی:** هیچ build/runtime/self-test اجرا نشده؛ سورس دست‌نخورده مانده است. فایل حاضر تنها artifact گزارش این بررسی است.
-
-
-
-
-
-# Oscilloscope Crash — Full-Path Debug Audit (audit-only)
-
-**Date:** 2026-10-09 · **Branch:** `arena/33ae9cb1-projech-ocsfft` @ `b40b240` (build tag lineage R282…R282at-B20)
-**Scope:** the oscilloscope crash family only — random-time deaths (seconds to tens of seconds), reported worse below 1 MSa/s, especially while turning Time/Div.
-**Contract:** AUDIT-ONLY. No product code was modified. This file is the only artifact.
-**Audience:** a second, specialist debug agent. Every claim carries its evidence class: **[PROVEN]** (dump/log/code fact), **[VERIFIED-IN-CODE]** (I read the mechanism), **[INFERRED]** (reasoning from facts), **[OPINION]** (my judgement), **[UNVERIFIED]** (could not confirm from this chair).
-
----
-
-## 0. Executive summary
-
-**فارسی:** مشکل، یک کرش خاموشِ Native است: هیچ Exception مدیریت‌شده‌ای در لاگ ثبت نمی‌شود؛ پروسه بی‌صدا می‌میرد. دامپ WinDbg نشان می‌دهد GC هنگام راه‌رفتن روی Heap به یک شیء با Method Table خراب برخورده (شیء ابتدای Gen0، درست بعد از یک آرایه AutomationPeer). یعنی **یک نویسندهٔ خارج از bounds روی GC-Heap می‌نویسد** — محتوای نوشته‌شده داده‌های نمونهٔ خودمان (ولتاژ/زمان) است. کد مدیریت‌شدهٔ خودمان طبق بررسی من `unsafe` ندارد و همه‌جا bounds-check دارد؛ پس نویسنده یا داخل **کد Native کتابخانه SciChart (VXccelEngine2D)** است، یا CLR سرویس‌نشدهٔ 4.8.1، یا (بعیدتر) مشکل RAM. همبستگی با تغییر تایم‌دیویژن واقعی است: هر چرخش knob در یک tick چند تخصیص بزرگ (رشد mirror تا ۳۳ مگابایت، بازسازی span، reshape فولد) همزمان می‌کند و دقیقاً همان لحظه GC فعال می‌شود؛ انفجارها روی allocation می‌نشینند چون GC آنجا اجرا می‌شود، نه چون allocation مقصر است. دربارهٔ «زیر یک مگا سمپل بدتر»: بخشی از شواهد (مرگ‌های ۱۰۰k در B32/B33 با پرش‌های سریع knob) آن را تأیید می‌کند و بخشی (مرگ‌های فراوان ۱M) رد می‌کند — در نسخهٔ فعلی نردبان تایم‌دیویژن (سقف ۱ ثانیه/دیو)، دامنهٔ over-cap فقط بالای ۴۱۹ kS/s وجود دارد؛ پس اگر هنوز زیر ۱M می‌میرید، مکانیزم نرخ-پایین باید چیزی جز over-cap باشد (کاندیداهای دقیق در §۶ و §۷). شش یافتهٔ جدید و مستقل از شکار قبلی در §۷ آمده (مهم‌ترین: خواندن‌های بدون قفل Overview از mirror در برابر worker — کلاس کرش Exceptionدار؛ و یک حالت مرگ جداگانهٔ ثبت‌شده: OOM رشد staging). نردبان آزمایش §۱۰ را اجرا کنید: E1 (خاموش‌کردن ریسمپلرهای Native) و E2 (آپدیت .NET) هر کدام یک‌خطی/یک‌دستوری‌اند و پرونده را قطعی می‌کنند.
-
-**EN:** The crash is a **silent native death caused by GC-heap corruption**. The B13 full dump proves it: `!verifyheap` finds an object with an invalid method table at the **gen0 start boundary**, right after a dead `AutomationPeer[64]`; the GC's `plan_phase` then swallowed one of our sample doubles as a "method-table pointer" and died at a stable NGEN address. The writer is **out-of-bounds writes onto the managed heap**; the payload is our own sample data (167.33 s as double / 3.577 V as float32). Our managed code has no `unsafe`, no `fixed`, no `GCHandle` on any stream path (verified this session) — so the writer is almost certainly **native code that writes into our arrays**: prime suspect **SciChart.Data's embedded VXccelEngine2D resamplers** (2,529 DllImports; run in BOTH renderer arms — which is why GPU and software died alike). Secondary suspects: the **unserviced .NET 4.8.1 RTM CLR (4.8.9310.0, Aug 2022)**, the **UI-Automation neighborhood** (the corruption site sits between two automation children arrays; a live UIA walk is measured in the crash benches), and **RAM** (never falsified). The Time/Div correlation is real and mechanical (§5): a knob turn concentrates mirror-growth allocations + span rebuild + fold reshape + record reshape into one tick — every detonation lands on an allocation because that is where the GC runs. The sub-1 MSa/s claim is **half-supported** by the record (§9.2) and points to a distinct, low-rate mechanism (§6.4, §7-F4). Seven new findings (§7) and a cheapest-first experiment ladder (§10) are the handover.
-
-**Top-3 actions for the next agent (cheapest, decisive):**
-1. **E1** — build with `PerformanceHelper.SetEnableExtremeResamplers(false)` at startup; run the knob-churn bench. If deaths stop → the native resampler is convicted.
-2. **E2** — install the latest .NET Framework 4.8.1 cumulative update on the bench machine; rerun. If it still dies, the CLR theory dies.
-3. **E4** — next death: WinDbg attached with `.loadby sos clr` loaded *before* the crash → `!verifyheap`, then `!dumpobj` the **last good object** (`0x…a9df0` class) and `dps` the 536-byte victim — its TYPE names the owning array and therefore the street.
-
----
-
-## 1. The crash signature (forensics — all [PROVEN] from `docs/logs/bench-2026-10-09-r282at-B13-dump-transcript-886lines.log`)
-
-```
-EnfDevice.OnDatagram(byte[])  EnfDevice.cs:1205   (rawChannels[i] = new short[count])
-  → clr!JIT_NewArr1 → GCHeap::Alloc → try_allocate_more_space
-  → GarbageCollectGeneration → gc1 (ephemeral GC)
-  → clr!WKS::gc_heap::plan_phase+0xf9e            ← AV c0000005
-      mov eax, dword ptr [rdx]   rdx = 0x4064EAAF1CB89D6A
-```
-
-| Fact | Value | Meaning |
-|---|---|---|
-| Exception | `c0000005` READ at `plan_phase+0xf9e`: `mov eax, dword ptr [rdx]` with rdx = `0x4064EAAF1CB89D6A` (the faulting read address) | GC dereferenced sample data as a pointer |
-| `!verifyheap` | object `0x2cc188aa008` invalid MT; last good `0x2cc188a9df0`; distance 536 B | one object head smashed; 536 B == `double[66]` or `short[264]` incl. header |
-| Victim position | exactly the **gen0 start** (`!eeheap`) | the smash is in the churn zone, not LOH |
-| rdx payload | `0x4064EAAF1CB89D6A` = **167.334** as double / **3.577** as float32 | our own data (time/volts) planted where an MT pointer belongs |
-| B30-a followup bytes | `a9df0: AutomationPeer[64]` (dead) → `aa008: 24 zero bytes` (headless) → `aa020: AutomationPeer[128]` (live, same children, 64→128) | corruption boundary **inside the automation neighborhood**; 24 zeroed bytes = a memset-style writer or the collector's own plug bookkeeping |
-| Detonation sites (whole hunt) | documented six death frames (DESIGN_R282AT.md §B13 add.2): **two allocations, one NATIVE RESAMPLER, one annotation layout, one text-formatting walk, one GC walk**; B34 added `List<T>._items = new T[cap]` and Hashtable `newBuckets` rehash | canary law: the **highest-allocation thread** (UDP receive, 5,600 dg/s) detonates first; the crime is elsewhere. Note the resampler frame — a death literally inside a native resampler, see §6.1 |
-| Renderer A/B (B11b) | GPU died ×2, SOFTWARE died ×2, same fault address | renderer exonerated; the writer is in the path both arms share (SciChart.Data / CLR / WPF / HW) |
-| CLR on the box | **4.8.9310.0 = .NET 4.8.1 RTM (NET481REL1LAST_C), no cumulative updates** | cheap test never run (E2) |
-| Managed-exception evidence | zero `Unhandled …` lines in every death log (checked this session) | deaths are NOT our caught/logged exception class — `App.xaml.cs:279` logs every UI exception and continues; the logs just stop |
-
-**Translation of the signature into physics [INFERRED]:** something writes 4- or 8-byte sample values a few slots past the end of a managed buffer, onto the next object's header. The GC desyncs at the unparseable head, marches misaligned, eventually reads a sample double as an MT pointer and faults. The detonation site ≠ crime site; the crime happens earlier, typically during heavy render/native activity.
-
----
-
-## 2. Architecture map — input → display (the paths this crash can live in)
-
-Threads (4 relevant):
-1. **UDP receive thread** (`UdpDatagramSource.ReceiveLoop`, EnfDevice.cs:163) — parses datagrams, emits `PendingFrame{ short[][] }` (canary thread).
-2. **Pump thread** (`PumpedSampleSource.PumpOnce`, StreamPump.cs) — moves tap → staging ring (`double[]`, geometric growth, `_gate`), segment ledger (wire holes).
-3. **Drain worker** (`OscilloscopeWindow.RunDrainTick`, OscilloscopeWindow.xaml.cs:5879) — slice pulls (`_drainSlice[ch]`, `DrainSlice`/`GenerateIntoSegments`), front end (`ScopeChannel.Process`, in-place), acquisition modes (`ScopeAcquisition.PeakDetect/HighRes/Averager/Envelope`), decimator (≤3.7 kS/s only), measurements (`RunningMeasurements.Add`, record window), deep rings (`ScopeAcquisition.DeepRing`), math queues (`MathTickAdd/EvaluateMathAligned`), tap hub, recorder; then **`FeedStreamMirror(ch, view, rate, xOffset, wireStart)`** → the mirror ring.
-4. **UI thread** — `OnStreamTick` (DispatcherTimer: inputs snapshot `PublishDrainInputs`, cursors, readouts, census), `OnCompositionFrame` (SciChart `Rendering`: `RenderRollingLiveView` → `ScopeChart.RenderStreamWindow` fold → `series.Clear(); series.Append(x,y)` → SciChart native resampler + render), overview timer (250 ms: `RedrawOverviewEnvelopeInner`), knob/controls.
-
-The truth ring (per line, `SimpleLineChart`):
-- `_mirrorY[line]` = circular `double[]` (cap `StreamMirrorCapacity=131 072` … `MirrorMaxCapacity=4 194 304`), `_mirrorHead/_mirrorStart/_mirrorCount`, invariant `total − start == count`.
-- `_mirrorEpochs[line]`: `List<MirrorEpoch{Start,X0,Dx}>` — one epoch per wire segment (holes/rate changes open new epochs; cap `MirrorEpochCap=64`, `PruneEpochs`).
-- Leaf lock `_mirrorGates[line]`; writers: drain worker (feed + grow asks); readers under gate: render snapshot (`RenderStreamWindow`), heal (`RebuildStreamFromMirror`), cursors (`TryGetDrawnWindow`, `TryGetDrawnValueAt`, `StreamOldestX`, `StreamMirrorHeld`), `BeginStreamRenderPass` (all gates, ascending).
-- Render series: `XyDataSeries<double,double>` with **`FifoCapacity = 2 097 152` fixed per run** (FIFO-ONCE, BeginFixedFifoStream at run start), `UserDefinedDistributionCalculator{IsSortedAscending=true, IsEvenlySpaced=false, ContainsNaN=true}` (`ApplyStreamDistributionLaw`, SimpleLineChart.xaml.cs:1005-1013).
-
-Constants that matter (SimpleLineChart.xaml.cs:2224-2232):
-`StreamMirrorCapacity = 131 072` · `MirrorMaxCapacity = 4 194 304` (4.19 M) · `RenderFifoMaxCapacity = 2 097 152` (2.10 M pts).
-Scope: `MinWindowSamples = 2` · `MaxWindowSamples = 2 000 000` (OscilloscopeWindow.xaml.cs:58-72). Record: `ExactWindowMax = 8 192`, `RecWindowCap = 1 000 000` (RunningMeasurements.cs:235-236).
-
----
-
-## 3. The Time/Div path, call by call ([VERIFIED-IN-CODE])
-
-`OnTimebaseKnobChanged` (OscilloscopeWindow.xaml.cs:1582) on the UI thread, every slider step:
-
-1. `_sdivIndex`, `_rollingWindowSeconds = 10 × sdiv`, `_displayWindowSamples = (int)WindowSamples(...)` (clamped [2, 2 000 000]).
-2. `EnsureRollingRetention()` (7867):
-   - `RollingMirrorTarget()` (7848): `target = ceil(rate × (W + slide + 1/rate) × 1.05) + 64`, clamp `[131 072, 4 194 304]`.
-   - `GrowStreamMirrorCapacity(target)` → per-line `Volatile.Write(_mirrorCapTarget)`.
-   - Executor: **drain worker at its next tick head** (`RunDrainTick` → `ScopeChart.ExecuteMirrorGrowAsks()`), or the UI if no worker.
-   - `ApplyMirrorGrowAsks` (SimpleLineChart.xaml.cs:1086): `new double[newCapacity]` (**up to 33.5 MB LOH per line**) + seam copy under the gate + `_mirrorHead = 0`.
-3. Log line (flush-per-line) with `mem=` — this is why so many deaths have a **Timebase knob line as the literal last log line**: the knob's allocations schedule the GC that detonates on the poisoned heap.
-4. `_recordWindowPending = ceil(rate × W)`; applied at the drain's next slice boundary (`SetRecordWindow` → at most `new double[8192]` or a summary ring — small, bounded [VERIFIED]).
-5. Next UI frames: `spanFresh` identity breaks → `RenderRollingLiveView` full rewrite: `BeginStreamRenderPass` (7 gates) → per visible line `RenderStreamWindow(ch, spanWidth, offset − XPosSeconds(ch), spanBudget, sinc)` (SimpleLineChart.xaml.cs:565):
-   - snapshot under gate (epochs deep-copy + ring slice), fold outside gate into min/max bucket pairs,
-   - `_windowX/_windowY` reallocated if `pts=2×buckets` changed (buckets ≤ 8 192),
-   - `series.Clear(); series.Append(x, y)` — **up to 16 384 points, shape changes every knob step**.
-
-Mirror-target ladder (for the rate correlation — computed from `RollingMirrorTarget`):
-
-| s/div | window | target @25 kS/s | @100 kS/s | @500 kS/s | @1 MS/s |
-|---|---|---|---|---|---|
-| ≤100 ms | ≤1 s | 131 072 (floor) | 131 072 | 131 072–1.18 M | 131 072–1.18 M |
-| 200 ms | 2 s | 131 072 | **236 k** | 1.18 M | **2.36 M** |
-| 500 ms | 5 s | **148 k** | **590 k** | **2.95 M** | **4.19 M (cap)** |
-| 1 s (top rung, B18) | 10 s | **295 k** | **1.18 M** | **cap** | **cap** |
-
-**Consequence A [INFERRED]:** at every rate, a sweep upward fires 3–5 distinct grow events (each = LOH alloc + copy + ring swap). At sub-1M the targets are rate-proportional and **never saturate** (100 kS/s tops at 1.18 M), so *every* up-down-up sweep that ends higher than the current ring refires grows; at ≥500 kS/s the 4.19 M cap makes most wide rungs no-ops once reached.
-**Consequence B (the over-cap domain) [PROVEN in code]:** visible window samples `rate × 10 s` exceed the 4.19 M ring when `rate > 419 kS/s` (B18 ladder). The B18 comment (OscilloscopeWindow.xaml.cs:90-103) records the pre-B18 fact: **every 100 kS/s death rode the removed 2/5/10 s/div rungs (20–100 s windows = 2–10 M samples against the 4.19 M ring)**. On the current ladder, over-cap exists **only above 419 kS/s** — i.e. the user's "below 1 M" domain is *outside* over-cap. If sub-1M deaths persist on the current ladder, over-cap is not their cause (§9.2).
-
----
-
-## 4. Death-log evidence (all [PROVEN] from `docs/logs/`)
-
-| Bench | Rate | Last acts | Domain |
-|---|---|---|---|
-| B32 cleanexe-death (353 ln) | **100 kS/s** | knob 500 µs → **10 s/div (mirror 4.19 M ask)** → 5 s → 100 ms → death | rapid ladder, big rungs |
-| B33 two-deaths (467 ln) | **100 kS/s** (then 1 M run) | 8 knob steps 2 ms→10 s in 186 ms; then wild bounce 100 s→0.5 ms→100 s→…→2 s | rapid ladder, big rungs; mir=83 % (over-cap) |
-| B13 fifo-death (945 ln) | 1 MS/s | sweeps with `mirror<=4.19 MS`; mem 362→708 MB churn mid-sweep; log ends blank | FIFO-ONCE build, deaths survived |
-| B34 two-more-deaths (253 ln) | 1 MS/s | `automation peer ask #4000 … suppressed`; `xq=-19055 ms` outlier; ends mid-census | UIA walk active + churn |
-| B35 postB17-1M-death (207 ln) | 1 MS/s | normal roll at 20 ms/div, heavy `wire gap burst` churn; ends mid-census | **no knob at death** — gap/epoch churn |
-| B30-a dump followup | — | corruption boundary between automation arrays | UIA neighborhood |
-| main log `ocsfft-2026-10-06.log` | 1 M & 100 k | knob lines + census; `wire gap burst` constant at 1 M | gap churn at 1 M |
-
-Cross-checks run this session: zero `Unhandled` lines in any death log (managed-exception class excluded); B32/B33 deaths are sub-1M; B13/B34/B35 are 1 M. **Both rate domains kill; the knob is the dominant last-act at ≤100 kS/s; wire-gap/epoch churn is the dominant co-factor at 1 MS/s.**
-
----
-
-## 5. Why the knob correlates with death (the honest version) [INFERRED]
-
-The knob does not write anything unsafe (§3 shows every write is gated/bounded). What it does is:
-- schedule **LOH allocations** (mirror grows, 33.5 MB class) and **rewrite storms** (span reshape, bucket/pts reshape, `Clear+Append` of a new shape into the native-resampled FIFO series) within one or two ticks;
-- force **Gen0/Gen1/Gen2 GCs** at exactly those moments (see `mem=` climbing 100→800 MB in the death logs);
-- on a poisoned heap, **the first GC after the poison dies** — and that GC is triggered by whatever allocates next (receive thread `new short[count]`, List growth, Hashtable rehash — the observed canaries).
-
-So "last log line = Timebase knob" is **the detonation schedule, not the crime** [OPINION, consistent with the canary law]. However — two knob-adjacent mechanisms ARE still real suspect surfaces, because they are the moments where native code sees rapidly changing geometry (§6.1) and where mirror/epoch state is mutated under churn (§7-F1/F2).
-
----
-
-## 6. Ranked suspects
-
-### 6.1 SciChart.Data native resampler (VXccelEngine2D) — PRIME SUSPECT
-- **[PROVEN]** SciChart.Data.dll carries 2,529 `DllImport`s (100 `ArrayOperations*`, 306 `Resampl*`) into an embedded native module; kernels run in **both** renderer arms (matches the A/B).
-- **[PROVEN]** one of the six documented death frames in the whole hunt ran **inside a native resampler** (DESIGN_R282AT.md §B13 add.2 frame list) — this suspect already has a body at the scene.
-- **[VERIFIED-IN-CODE]** We feed it, every rewrite: `Clear()` + `Append(x, y)` where x is **non-strictly ascending** (two points share every bucket's x), y carries **real NaN pairs** (empty buckets), N varies per knob step (4 … 16 384), on a FIFO series (2.10 M). Contract declared: `IsSortedAscending=true, IsEvenlySpaced=false, ContainsNaN=true`.
-- **[INFERRED]** Contract risk: any kernel that derives spacing from `x[1]-x[0]` sees **0.0** on our first pair; any kernel/index math that treats "sorted ascending" as *strict* sees ties. One zero-spacing division → inf/NaN → `(int)` truncation → a wild native index into a pinned buffer = exactly the observed "sample data in an object header".
-- **[OPINION]** The zero-spacing first-pair hypothesis is my top *specific* mechanism. It is testable without touching product code semantics: render one point per bucket (or ε-separated pairs) in a bench build and see if deaths stop (E7), or kill the kernels outright (E1).
-- Status of prior mitigations: FIFO-ONCE (series swaps gone in pure Y-T), `ContainsNaN=true`, anti-backward epochs, exact trims — **deaths continued through all of them** (B33/B34/B35). So the trigger is not (only) the old swap class.
-
-### 6.2 The unserviced CLR (4.8.1 RTM, Aug 2022) — SECOND SUSPECT, cheapest test
-- **[PROVEN]** the machine runs `4.8.9310.0` (`NET481REL1LAST_C`) with no cumulative servicing.
-- **[OPINION]** A GC-heap desync is *possible* from a CLR bug, but the "our-data-in-an-MT-slot" pattern looks like an OOB writer rather than collector bookkeeping — the CLR is the crime scene, not yet the criminal. Still: **E2 is a one-install test and must be run before any heavy theory work.**
-
-### 6.3 The UI-Automation neighborhood — THIRD SUSPECT (present at every death scene)
-- **[PROVEN]** corruption boundary sits between a dead `AutomationPeer[64]` and a live `AutomationPeer[128]` (children rebuilt 64→128 mid-run); UIAutomationCore + provider + TSF loaded; a UIA walk hit the chart ~22.7 asks/s in the benches (B14 detector), `ask #4000` even with `OnCreateAutomationPeer` returning null (a child surface can still fabricate peers — the code comment admits it).
-- **[UNVERIFIED]** who the client is. User denies screen readers/remote tools; VS was attached in *every known death bench* — **no clean-EXE control exists except B32 ("cleanexe"), which still died** — so the debugger is not required, but VS's XAML/inspect tooling remains a candidate environment factor in most sessions.
-- **[OPINION]** the 24 zeroed bytes fit a memset-style writer better than a resampler's float stores; WPF/COM UIA interop marshaling is where I would look if E1 exonerates the resampler.
-
-### 6.4 The low-rate (sub-1 MSa/s) mechanism — the user's correlation, dissected
-Facts: B32/B33 (100 kS/s) died on rapid knob ladders through big rungs; on the *current* ladder the over-cap domain is unreachable below 419 kS/s (§3). Candidate mechanisms specific to low rates [INFERRED]:
-1. **Tiny-window fold shape** — at 25–100 kS/s and fine rungs, `WindowSamples` floors at **2** → `windowSamples<2` early-outs or `buckets=2, pts=4` appends: N=4, x=[a,a,a+d,a+d]. If any kernel has an N-small edge case (N−1=1 spacing math), low rates hit it constantly while 1 MS/s almost never does (window ≥ 20 samples at the same rung). **This is my top low-rate candidate.**
-2. **Per-rung mirror-target churn** (§3 Consequence A) — grows never saturate at 100 kS/s; each upward sweep re-allocates + copies + swaps the ring.
-3. **`SetRecordWindow(1)`** reachable at 25 kS/s × ≤40 µs/div (`ceil(25e3×10e-6)=1`) — a 1-sample record window is an untested degenerate shape (managed, [VERIFIED] bounded, but never bench-stressed).
-4. Not it: decimation (only ≤3.7 kS/s), transfer-K changes, staging growth (managed, gated).
-**[OPINION]** run E8 (rate × knob matrix) *before* believing any single low-rate story; n=1 benches have lied in this hunt before.
-
-### 6.5 WPF/MILCore + SharpDX/DirectX — demoted
-GPU/software A/B both died (B11b) → not the GPU renderer. WPF core remains only via the UIA route (6.3).
-
-### 6.6 Hardware (RAM) — never falsified
-**[OPINION]** everything above assumes honest memory. One overnight MemTest86/Windows Memory Diagnostic is cheaper than any theory (E5). The "same NGEN address across boots" fact is explained by NGEN base sharing and does *not* clear RAM.
-
----
-
-## 7. NEW findings from this audit (each is real even if it turns out not to be *the* killer)
-
-**F1 — Ungated overview reads of the mirror vs the drain worker [VERIFIED-IN-CODE]. Exception-class crash vector.**
-`RedrawOverviewEnvelopeInner` (SimpleLineChart.xaml.cs:2726-2795) runs on a 250 ms DispatcherTimer and reads `_gridTotal/_gridDx/_gridFifoCap/_mirrorStart`, then per sample `TryGetSample` (3361-3376) and `MirrorX` (3143-3156) — **without taking `_mirrorGates[line]`**, while the worker mutates the same state under that gate (`MirrorAppendLocked`, `PruneEpochs`, `ApplyMirrorGrowAsks`). Torn `(start, count, head)` triples make `slot = (head + (g−start)) % Length` **negative** (C# `%` keeps the sign) → `IndexOutOfRangeException`; `MirrorX`'s index walk over `List<MirrorEpoch>` races `PruneEpochs`' `RemoveAt(0)` → `ArgumentOutOfRangeException`. In this app a UI exception is logged and swallowed (`App.xaml.cs:279`), so a firing would appear as an `Unhandled UI exception` log line + a MessageBox — **none is observed in the death logs** (checked), so this race has NOT been seen firing; it is a latent, ungated surface — the *same class of bug* the gate law exists to prevent. **Fix sketch (for the fixing agent):** take the per-line gate in `TryGetSample`/`MirrorX` callers, or reuse the `MirrorView` snapshot pattern of `RenderStreamWindow`. Cheap, safe, independent of the heap-corruption verdict.
-
-**F2 — The "swap class" is NOT fully dead: XY/Persistence ↔ Y-T still builds fresh `XyDataSeries` mid-run [VERIFIED-IN-CODE].**
-`OnDisplayModeChanged` (OscilloscopeWindow.xaml.cs:9625) calls `ScopeChart.ClearAll()` for mode≠0 — which sets `_lines[i].DataSeries = null` (SimpleLineChart.xaml.cs:1307). On return to Y-T, `RestartStreamKeepingSeries` (1166-1201) keeps the FIFO object **only if** `series.FifoCapacity == RenderFifoMaxCapacity`; after `ClearAll` it is null (or the parametric series, FifoCapacity=null) → the `else` branch **constructs a new XyDataSeries and assigns it mid-run** — the exact R104c object-swap the B13 FIFO-ONCE declared dead ("A line not yet carrying a stream series … constructs one" is the honest comment, but the *object swap* is what the native resampler's cache keys on). Additionally `SetParametricData` (246-283) *attaches* `_parametricSeries[0]` to `_lines[0]` (an `AcceptsUnsortedData=true` series). `EnsureStreamSeries` (958-986) then casts `_lines[line].DataSeries as XyDataSeries` — the cast **succeeds on the parametric series**, so any future caller of `RenderStreamWindow` outside `RenderRollingLiveView`'s DisplayMode guard would Clear+Append sorted time data into the unsorted parametric series. Guarded today by one `if (DisplayMode != 0) return;` — fragile. **Fix sketch:** give `EnsureStreamSeries` a type/role check (or keep the stream series alive detached instead of nulling it), and route the mode return through `RestartStreamKeepingSeries` even when the old series is missing.
-
-**F3 — `SetXRange` NaN fallthrough [VERIFIED-IN-CODE].** `SimpleLineChart.SetXRange` (1695): `if (max <= min) throw` is NaN-blind (`NaN <= x` is false) → a NaN/Infinity pair would flow into `PushXRange` → `axis.VisibleRange = DoubleRange(NaN, NaN)` → straight into SciChart's axis machinery. Not currently reachable from the rolling path (right-edge math is finite), but it is a one-line hole on a native boundary. Fix sketch: `if (!(max > min)) throw`.
-
-**F4 — The fold's output shape is an unusual contract input [VERIFIED-IN-CODE + INFERRED risk].** `RenderStreamWindow` writes **2 points per bucket sharing one x** (lines 801-811) with NaN pairs, then `series.Clear(); series.Append(x, y)` (813-814) while declaring `IsSortedAscending = true`. Ties are usually legal under "sorted ascending", but see §6.1: the *first pair* gives any spacing-derived index math a zero divisor. Cheap discriminating A/B without changing product law: ε-separate the pair (or append one point per bucket) in a bench build (E7).
-
-**F5 — `ApplyMirrorGrowAsks` executes on the worker but the knob can also execute it (UI) when `_drainWorker == null` [VERIFIED-IN-CODE, currently safe].** The double-executor fence relies on "the window nulls its worker only after TeardownDevice's join" (comment at SimpleLineChart.xaml.cs:1064). The re-check inside the gate (`cur != old`) makes a double execution wasteful but safe. Recording it because Stop/Run races are exactly where the next regression would land; the stop-path matrix (DESIGN §stop-path) should keep covering it.
-
-**F6 — `_epochSinc`/`_epochRun` scratch is per-line and resizes on epoch-union changes [VERIFIED-IN-CODE, managed-safe].** `SincReconstruct.Resample` (ScopeAnalysis.cs) guards `count > src.Length` and grows with headroom; no bug found — listed because it is the only non-trivial scratch on the fold path and was not in the "verified clean" list.
-
-**F7 — The staging-growth OOM is a REAL, separate, already-caught death mode [PROVEN — logged].** `bench-2026-10-06-r282ao-443lines.log:442` records `Unhandled non-UI exception (terminating: True) | OutOfMemoryException: Array dimensions exceeded supported range` at 13:32:49 — the pump's unbounded staging growth (`PumpedSampleSource.AppendCore`, StreamPump.cs:218-305; growth is unbounded **by the owner's standing order** «ما توی سیستم که مدیریت حافظه نداریم») doubled up to the 2 GB single-array byte ceiling (`134,217,728 → 268,435,456` doubles) during a UI/drain stall and killed the process. It is *logged* and therefore distinguishable from the silent native family — the death logs of the main family contain no such line. Two reasons to keep it on the list: (a) if any future "random death" log ends with that line, it is THIS; (b) each doubling is a giant LOH allocation storm (1 GB-class arrays) during exactly the knob/stall moments this crash correlates with — it amplifies GC pressure even when it doesn't fire the ceiling. **Fix sketch (product decision, not mine to make):** cap the staging depth to a declared wall (the owner previously ordered it unbounded — the cap must be HIS call) and/or drop-newest with counting instead of geometric growth past a threshold.
-
----
-
-## 8. Verified clean this session (do not re-hunt)
-
-- No `unsafe` / `fixed` / `GCHandle` / `stackalloc` anywhere in product code (repo-wide grep; only `WaveOutSpeaker` and `FftaNative` P/Invoke, both off the scope path — Ffta only in FFT windows, and absent in the death environment).
-- `MirrorAppendLocked` ring writes: index always modulo-guarded; `total = start + count` invariant holds through grow/prune/restart (checked every writer).
-- `ApplyMirrorGrowAsks` seam copy: correct ring unwrap; gated; executor-fenced.
-- `RenderStreamWindow` snapshot/fold: `nSnap ≤ held ≤ ringCap`, `eLo/eHi` clamped under the gate, `w == pts` at append — no managed OOB possible on this path.
-- `ProcessAcquiredChunk` chain (decimator ≤3.7 kS/s, `ScopeChannel.Process` in-place, `PeakDetect/HighRes/Averager/Envelope` length-checked, `ExactSlice`/`TrimTo` bounds-checked copies).
-- `StreamPump`/`PumpedSampleSource`: one lock, `Array.Copy` everywhere, growth with seam copy + ledger re-seat (checked).
-- `RunningMeasurements.SetRecordWindow`: capped, segmented above 8 192, max direct alloc 64 KB.
-- `MathTickAdd`/`EvaluateMathAligned`: geometric growth with copies; pending-cap drop is bounded.
-- Threading: no WPF control read off the UI thread (`PublishDrainInputs` snapshot, R282at part B); SciChart calls UI-thread-only; no gate held across a SciChart call; gate order is per-line leaf or all-ascending — no inversion.
-- The knob handler itself: no array writes except through the gated ask mechanism.
-
----
-
-## 9. Contradictions & what I could NOT verify
-
-**9.1 The "last act = knob" reading.** True as correlation (§4) but the mechanism is scheduling (§5). Do not chase the knob handler; chase what the knob *exercises* (native resampler geometry churn, grow allocations, epoch/overview churn).
-
-**9.2 "Worse below 1 MSa/s" — split verdict.**
-- Supporting: B32 cleanexe (100 kS/s) and both B33 deaths (100 kS/s) — 3 of the cleanest death records — are sub-1M and knob-adjacent; on the current ladder low rates get unique fold shapes (§6.4).
-- Contradicting: B13/B34/B35 died at 1 MS/s; the B20 judge already rejected one "sub-1M" claim as unsupported; the pre-B18 over-cap domain (the strongest *proven* low-rate killer) is **gone** in the current ladder.
-- **The user's testimony is data; the sample size is small and the environments differ (ladder pre/post B18, wire quality, debugger presence).** Only E8 (controlled matrix) settles it.
-
-**9.3 Not verifiable from this chair:** the native resampler's kernel selection and bounds behavior (binary in `SciChart.Data.dll`); who drives the UIA walk; whether any backward epoch ever reached `AppendStream`'s legacy path; the exact object type of the 536-byte victim (needs `!dumpobj` on the live dump — E4); RAM health.
-
-**9.4 Report-hygiene note (honesty):** previous waves contain one self-corrected misreading (the "third leg" UIA-client claim, retracted in DESIGN B14). Treat any environment claim without a logged artifact as unproven. My §7 findings are code-anchored and reproducible by reading the cited lines.
-
----
-
-## 10. Experiment ladder for the next agent (cheapest first; each rung is decisive for its theory)
-
-| # | Experiment | Cost | Decides |
-|---|---|---|---|
-| **E1** | Bench build: `PerformanceHelper.SetEnableExtremeResamplers(false)` (+ optionally `ExtremeResamplersFactory.Instance.AccelerationMode = None`) at scope startup; knob-churn bench at 100 kS/s + 1 MS/s, ≥20 min each | ~15 lines, one evening | §6.1 — deaths stop ⇒ native resampler convicted |
-| **E2** | Install latest .NET Framework 4.8.1 cumulative on the bench box; rerun same benches | one install | §6.2 — still dies ⇒ CLR theory dies |
-| **E3** | x86 build (x86 native DLLs ship in the SDK) same benches | build config | 64-bit-native overrun vs everything else |
-| **E4** | WinDbg (or procdump) **attached with `.loadby sos clr` before the crash**; at death: `!verifyheap`, `!dumpobj` the last-good object and the 536 B victim, `dps` the boundary, `!gcheapstat` | one session | names the victim TYPE = the owning array = the street |
-| **E5** | MemTest86 overnight / Windows Memory Diagnostic | zero effort | §6.6 falsifier |
-| **E6** | UIA environment isolation: close VS/inspect tools, disable touch/pen stack if present; watch the B14 `automation peer ask #` counter; compare death rate | zero code | §6.3 |
-| **E7** | Bench build: ε-separated bucket pairs (or 1 pt/bucket) in `RenderStreamWindow` (display-only) | ~5 lines | §6.1/F4 zero-spacing hypothesis |
-| **E8** | Controlled matrix: rates 25 k/100 k/500 k/1 M/2 M × knob recipes (slow sweep / fast ladder / dwell-at-top), ≥5 sessions each, clean-EXE, no debugger; count deaths + record `mir%`, grow count | one day | §9.2 — confirms or kills the low-rate correlation with numbers |
-| **E9** (if E1 convicts) | Minimize: keep kernels on but switch one series to `IsSortedAscending=false` (falls to the slow path) per line — bisects kernel family | ~10 lines | which kernel |
-
-**Instrumentation to add in the bench build only (not product):** log per rewrite `(pts, buckets, epochCount, held, mir-target, grow-exec)` on the knob path; log every `ApplyMirrorGrowAsks` allocation size; keep the census `mir=`, `bw=`, `ep=` fields under watch (bw>0 means the anti-backward guard is firing — wire-clock health).
-
----
-
-## 11. Census glossary (for reading the death logs)
-
-`cfg=2ch/rate/window` · `mode=roll` · `upd/rnd/pin/rwr` = rewrites/renders/pins/rewrite-cadence · `dmax/tick/tmax/dms` = draw & tick costs · `pull/cap` = samples pulled vs budget · `buf/lag` = staging debt · `xe=/xdrift=/xs=/xo=/xq=` = placement meters (end-drift, anchor-spread, oldest-X spread, axis lag) · `ep=a/b` = epochs per channel · `mir=` = worst-channel ring fill % (<100 = window exceeds the 4.19 M ring = over-cap) · `ser/vis` = series points / visible samples · `bw=` = backward-chunk drops · `gen0/1/2` = GC rates · `mem=private/managed MB`.
-
----
-
-## 12. Verdict (my opinion, stated plainly)
-
-1. **The killer is a native OOB writer poisoning the GC heap; the receive thread is the canary.** The evidence chain is solid (dump + canary law + A/B + payload decode).
-2. **The most probable writer is SciChart.Data's embedded resampler family, triggered by our Clear+Append rewrite pattern (duplicate-X min/max pairs + NaN + rapidly changing N), with the knob acting as the detonation schedule.** The zero-spacing first pair is the sharpest specific mechanism I can see from the managed side — and it is falsifiable in one evening (E7/E1).
-3. **The knob is not itself buggy** (its writes are gated and bounded) — but two adjacent surfaces *are* buggy or fragile and should be fixed regardless (F1 overview race, F2 mode-return swap; F3 one-liner).
-4. **The sub-1M correlation is real in the bench record for the pre-B18 ladder (over-cap) but unexplained on the current ladder; the tiny-N fold shape is the honest new candidate.** Do not accept or reject it without E8.
-5. **Before any deep theory: run E1 + E2 + E5.** Between them they either convict the resampler, convict the CLR, or force the hardware conversation. Total cost: a day.
-
-*Audit-only — no product code touched. Every number above reproduces from the cited log, dump, or file:line.*
 
 
 
