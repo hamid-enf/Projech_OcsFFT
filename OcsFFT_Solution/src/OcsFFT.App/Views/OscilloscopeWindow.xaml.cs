@@ -7032,6 +7032,43 @@ namespace Enf.OcsFFT.App.Views
                 + "+" + FormatRate(spread);
         }
 
+        /// <summary>R282at-B16 (agent 1's xs=): the last render pass's
+        /// anchor spread over the visible lines, ms — the S1 witness.
+        /// Before the fix this read 100-122 ms at 1 MS/s x 500 ms/div
+        /// (the sequential-snapshot skew); with the pass law it is ~0 by
+        /// construction. Prints on every census line while a pass has
+        /// run — absence of the field means no pass yet.</summary>
+        private string BuildCensusXs()
+        {
+            if (!ScopeChart.StreamPassEverRan()) return "";
+            double spread = ScopeChart.StreamPassAnchorSpreadSeconds();
+            return " xs=" + (1000.0 * spread).ToString("F0", CultureInfo.InvariantCulture) + "ms";
+        }
+
+        /// <summary>R282at-B16 (agent 3's xo=): the spread of the visible
+        /// lines' OLDEST held mirror X, ms — the coverage/hole witness. A
+        /// hidden channel's plateau leaves a hole inside its ring; its
+        /// coverage stretches by the hole length and its drawn START
+        /// clips at the older edge while the END follows the live edge
+        /// (run 2: CH2 hidden ~9 s started 8.4-9.4 s early at the 100 s
+        /// window). This field names that gap with a number.</summary>
+        private string BuildCensusXo()
+        {
+            if (_sources == null) return "";
+            double min = double.MaxValue, max = double.MinValue;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
+                double x = ScopeChart.StreamOldestX(ch);
+                if (double.IsNaN(x)) continue;
+                if (x < min) min = x;
+                if (x > max) max = x;
+            }
+            if (min == double.MaxValue || max <= min) return "";
+            return " xo=" + (1000.0 * (max - min)).ToString("F0", CultureInfo.InvariantCulture) + "ms";
+        }
+
         /// <summary>R282ag (the census's xe=): each channel's drawn edge
         /// behind the run's live edge, in ms, at census time — the
         /// per-channel X-lag (xq= rides the run's newest edge; this names
@@ -7604,34 +7641,49 @@ namespace Enf.OcsFFT.App.Views
             bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;   // this frame rewrites the series
             if (spanRefresh)
             {
-                for (int ch = 0; ch < _sources.Length; ch++)
+                // R282at-B16 (agent 1's S1): ONE pass, ONE anchor — the
+                // pass snapshots every line's newest-sample X at a single
+                // instant BEFORE any fold runs; every RenderStreamWindow
+                // below anchors to that shared instant, so CH1's fold
+                // duration can no longer skew CH2's edge (the 100-122 ms
+                // «یک‌دهم تا یک‌پونزده» offset). EndStreamRenderPass also
+                // latches the xs= meter.
+                ScopeChart.BeginStreamRenderPass();
+                try
                 {
-                    if (_sources[ch] == null) continue;
-                    if (_chanVisible != null && ch < _chanVisible.Length
-                        && !_chanVisible[ch]) continue;
-                    ScopeChart.RenderStreamWindow(ch, spanWidth,
-                        _liveViewOffsetSeconds, spanBudget,
-                        _sincFactor);
-                    _seriesRewriteCount++;
+                    for (int ch = 0; ch < _sources.Length; ch++)
+                    {
+                        if (_sources[ch] == null) continue;
+                        if (_chanVisible != null && ch < _chanVisible.Length
+                            && !_chanVisible[ch]) continue;
+                        ScopeChart.RenderStreamWindow(ch, spanWidth,
+                            _liveViewOffsetSeconds, spanBudget,
+                            _sincFactor);
+                        _seriesRewriteCount++;
+                    }
+                    // R282at A3: the math line rides the SAME rewrite law —
+                    // the mirror feed lands on the drain tick, the window on
+                    // the render tick. RenderStreamWindow early-returns
+                    // harmless while math's mirror carries no grid yet; the
+                    // rewrite counts in upd= exactly like a channel's.
+                    if (_mathFormula != null)
+                    {
+                        ScopeChart.RenderStreamWindow(5, spanWidth,
+                            _liveViewOffsetSeconds, spanBudget,
+                            _sincFactor);
+                        _seriesRewriteCount++;
+                    }
+                    _pullSpanWidthSeconds = redrawWidth;
+                    _pullSpanOffsetSeconds = _liveViewOffsetSeconds;
+                    _pullSpanSincFactor = _sincFactor;
+                    _pullSpanRate = _activeSampleRate;
+                    _pullSpanSlideSeconds = slideMax;   // R282at-B7: the span's own identity
+                    _lastSpanRewriteTimestamp = rewriteNow;   // R282at-B7: the cadence's clock anchors at the rewrite
                 }
-                // R282at A3: the math line rides the SAME rewrite law —
-                // the mirror feed lands on the drain tick, the window on
-                // the render tick. RenderStreamWindow early-returns
-                // harmless while math's mirror carries no grid yet; the
-                // rewrite counts in upd= exactly like a channel's.
-                if (_mathFormula != null)
+                finally
                 {
-                    ScopeChart.RenderStreamWindow(5, spanWidth,
-                        _liveViewOffsetSeconds, spanBudget,
-                        _sincFactor);
-                    _seriesRewriteCount++;
+                    ScopeChart.EndStreamRenderPass();   // R282at-B16: the anchors go stale; xs= latches
                 }
-                _pullSpanWidthSeconds = redrawWidth;
-                _pullSpanOffsetSeconds = _liveViewOffsetSeconds;
-                _pullSpanSincFactor = _sincFactor;
-                _pullSpanRate = _activeSampleRate;
-                _pullSpanSlideSeconds = slideMax;   // R282at-B7: the span's own identity
-                _lastSpanRewriteTimestamp = rewriteNow;   // R282at-B7: the cadence's clock anchors at the rewrite
                 // R282at-B5: remember the DRAWN edge — the axis' own anchor
                 // from here on (the pin basis below): the axis never
                 // outruns its pixels, and the honest wire-lag (the pull +
@@ -9214,6 +9266,14 @@ namespace Enf.OcsFFT.App.Views
                             ? " adv=" + _secDoneAdvMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at-B4: the blank's honest measure (<= W/8 by the cap; B8: F1 — agent 3's 0.75 ms question needs the decimal)
                             + " xdrift=" + drawnSpreadMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                             : "")
+                        // R282at-B16 (the B15 wave's meters): xs= the render
+                        // pass's anchor spread (agent 1's S1 witness — was
+                        // 100-122 ms at 1MS/s x 500ms/div, now ~0 by
+                        // construction); xo= the visible lines' OLDEST
+                        // held mirror X spread (agent 3's coverage number —
+                        // a hole inside the ring reads its full length
+                        // here, run 2's hidden-CH2 law).
+                        + BuildCensusXs() + BuildCensusXo()
                         // R282at-B5: the round's own instruments — the UI
                         // tick's max (utk), the composition pin path (pmax),
                         // and the SERIES' staleness (srs: the rewrite

@@ -537,6 +537,88 @@ namespace Enf.OcsFFT.Charting.Views
         /// EPOCH — it can never ring across a hole. With no hole in the
         /// window the placement is bit-identical to the retired
         /// SetStreamWindow law (the regression the mirror pins).</summary>
+        /// <summary>R282at-B16 (agent 1's S1, the sequential-snapshot
+        /// skew — the B15 wave's verdict): the render pass now snapshots
+        /// EVERY line's newest-sample X at ONE instant, and every fold in
+        /// the pass anchors to THAT. The old law anchored each line to its
+        /// own newest sample at ITS render moment: the lines render one
+        /// after another (CH1 first), and while CH1's fold ran (~119 ms at
+        /// 1 MS/s x 500 ms/div per the B32 bench's pmax fit, 28.6 ns per
+        /// held sample) the drain kept feeding CH2 — so CH2 anchored one
+        /// CH1-fold later and CH1 drew 100-122 ms behind at BOTH ends:
+        /// his «یک‌دهم تا یک‌پونزده» offset, growing ~28 ms/s to the 4.19 s
+        /// ring cap (the 5-6 s divergence), invisible at 100 kS/s (~16 ms),
+        /// and partially cancelled by his own +100 ms X-position. One pass,
+        /// one anchor — the skew dies at its source.</summary>
+        public void BeginStreamRenderPass()
+        {
+            // hold every line's leaf gate at once, ascending order (the
+            // A2 leaf law: no writer ever holds two gates, so no
+            // inversion is possible) — one instant for ALL heads
+            for (int i = 0; i < LineCount; i++) Monitor.Enter(_mirrorGates[i]);
+            try
+            {
+                for (int i = 0; i < LineCount; i++)
+                {
+                    long total = _gridTotal[i];
+                    List<MirrorEpoch> epochs = _mirrorEpochs[i];
+                    if (total < 2 || epochs == null || epochs.Count == 0)
+                    {
+                        _passAnchorTotal[i] = 0;
+                        continue;
+                    }
+                    MirrorEpoch newest = epochs[epochs.Count - 1];
+                    if (newest.Dx <= 0)
+                    {
+                        _passAnchorTotal[i] = 0;
+                        continue;
+                    }
+                    _passAnchorTotal[i] = total;
+                    _passAnchorX[i] = newest.X0 + (total - 1 - newest.Start) * newest.Dx;
+                }
+            }
+            finally
+            {
+                for (int i = LineCount - 1; i >= 0; i--) Monitor.Exit(_mirrorGates[i]);
+            }
+            _passAnchorsValid = true;   // UI thread only (Begin/End/Render all ride the UI)
+            _passEverRan = true;
+        }
+
+        /// <summary>R282at-B16: the pass ends — the anchors go stale and
+        /// the xs= meter latches (the spread of this pass's anchors over
+        /// the visible lines; the S1 witness: before the fix this read
+        /// 100-122 ms at 1 MS/s x 500 ms/div, after it ~0).</summary>
+        public void EndStreamRenderPass()
+        {
+            if (!_passAnchorsValid) return;
+            _passAnchorsValid = false;
+            double min = double.MaxValue, max = double.MinValue;
+            for (int i = 0; i < LineCount; i++)
+            {
+                if (!_lines[i].IsVisible || _passAnchorTotal[i] < 2) continue;
+                double x = _passAnchorX[i];
+                if (x < min) min = x;
+                if (x > max) max = x;
+            }
+            _lastPassAnchorSpreadSeconds = (min != double.MaxValue && max >= min) ? (max - min) : 0.0;
+        }
+
+        /// <summary>R282at-B16 (the xs= census source): the last render
+        /// pass's anchor spread over the visible lines, seconds.</summary>
+        public double StreamPassAnchorSpreadSeconds()
+        {
+            return _lastPassAnchorSpreadSeconds;
+        }
+
+        /// <summary>R282at-B16: has any render pass ever run? (the census's
+        /// xs= prints only once one has — before the first pass there is
+        /// no anchor to spread).</summary>
+        public bool StreamPassEverRan()
+        {
+            return _passEverRan;
+        }
+
         public void RenderStreamWindow(int line, double windowSeconds,
             double endOffsetSeconds, int budget, int sincFactor)
         {
@@ -588,6 +670,17 @@ namespace Enf.OcsFFT.Charting.Views
                 if (dx <= 0) return;
                 double xNewest = newest.X0 + (total - 1 - newest.Start) * dx;
                 right = xNewest - Math.Max(0.0, endOffsetSeconds);
+                // R282at-B16: the PASS anchor owns the right edge inside a
+                // pass (one instant for every line — see BeginStreamRender
+                // Pass). The live xNewest stays the fallback for callers
+                // outside a pass (the other hosts' law unchanged). A line
+                // whose live total somehow fell below the captured one
+                // (a reset mid-pass) falls back to its own edge too.
+                if (_passAnchorsValid && _passAnchorTotal[line] > 1
+                    && total >= _passAnchorTotal[line])
+                {
+                    right = _passAnchorX[line] - Math.Max(0.0, endOffsetSeconds);
+                }
                 left = right - Math.Max(0.0, windowSeconds);
                 if (!(right > left)) return;   // no window (or an FP hair) — nothing to draw
                 // the fold grid: the sinc path folds the RESAMPLED points
@@ -1114,6 +1207,37 @@ namespace Enf.OcsFFT.Charting.Views
         public void BeginFixedFifoStream(int fifoCapacity)
         {
             BeginStream(fifoCapacity, RenderFifoMaxCapacity);
+        }
+
+        /// <summary>R282at-B16 (agent 3's cheapest number): the line's
+        /// OLDEST held mirror X — the coverage start. A hole inside the
+        /// ring (a hidden channel's plateau, a feed gap) stretches that
+        /// line's time coverage by the hole length; once the window asks
+        /// for more than the coverage holds, the drawn START clips here
+        /// while the END follows the live edge — the offset equals the
+        /// hole length (run 2's CH2: hidden ~9 s, then starting 8.4-9.4 s
+        /// early at the 100 s window). The census's xo= reads the spread
+        /// of these across the visible lines.</summary>
+        public double StreamOldestX(int line)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                if (_mirrorCount[line] < 1) return double.NaN;
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                if (epochs == null || epochs.Count == 0) return double.NaN;
+                long ringStart = _mirrorStart[line];
+                for (int i = 0; i < epochs.Count; i++)
+                {
+                    MirrorEpoch ep = epochs[i];
+                    long eLast = (i + 1 < epochs.Count ? epochs[i + 1].Start : _gridTotal[line]) - 1;
+                    if (eLast < ringStart) continue;   // fully evicted epoch
+                    if (ep.Dx <= 0) return double.NaN;
+                    long idx = ep.Start >= ringStart ? ep.Start : ringStart;
+                    return ep.X0 + (idx - ep.Start) * ep.Dx;
+                }
+                return double.NaN;
+            }
         }
 
         /// <summary>R282aj: the truth ring's held count (the census's
@@ -2911,6 +3035,11 @@ namespace Enf.OcsFFT.Charting.Views
         // frame. Every data mutation bumps this; the signature folds it in.
         private long _dataSerial;   // R282at A2: Interlocked — the overview's repaint signature reads it cross-thread
         private static long _automationPeerAsks;   // R282at-B14: every UIA peer ask for a chart, counted process-wide (the walk detector)
+        private readonly long[] _passAnchorTotal = new long[LineCount];   // R282at-B16: the render pass's captured head totals (0 = no anchor)
+        private readonly double[] _passAnchorX = new double[LineCount];   // R282at-B16: the pass anchor — every line's newest-sample X at ONE instant (S1 dies here)
+        private bool _passAnchorsValid;   // R282at-B16: UI-thread pass state (Begin/End/Render all ride the UI)
+        private double _lastPassAnchorSpreadSeconds;   // R282at-B16: the xs= census source (latched at EndStreamRenderPass)
+        private bool _passEverRan;   // R282at-B16: the census's xs= gate (printed only after the first pass)
         private readonly int[] _gridFifoCap = new int[LineCount];        // stream: visible = newest min(total, cap)
         private int _renderFifoSeed = 100000;   // R251f: the render series' capacity seed (the law cap after BeginStream)
         private readonly int[] _mirrorCapTarget = new int[LineCount];   // R282aj: the ring's own capacity ask (0 = the MirrorCapacity default; R282at A4: the ASK's carrier — Volatile)   // R282at-B13: _renderFifoFixed/_renderFifoRetarget died with the retarget class (the census's law: no dead machinery)
