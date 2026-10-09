@@ -1682,6 +1682,14 @@ def check_m29():
     check("M29c: the SuspendUpdates batch law owns all four sites (the fold, "
           "the heal, the restart, the parametric pair)", ok_c,
           "found %d sites" % chart.count("using (series.SuspendUpdates())"))
+    diag = read("OcsFFT_Solution/src/OcsFFT.Core/Diagnostics/ScopeDiag.cs")
+    ok_d = ("private static int _gcBase0, _gcBase1, _gcBase2;" in diag
+            and "int d0 = GC.CollectionCount(0) - _gcBase0; _gcBase0 += d0;" in diag
+            and "if (total == 0 && d0 == 0 && d1 == 0 && d2 == 0) return null;" in diag
+            and 'sb.Append(" gc=")' in diag)
+    check("M29d: the census GC meter (the watchdog idea transmuted into the "
+          "meter — gen0/1/2 deltas on every census line, a GC-only second "
+          "prints too)", ok_d, "the GC meter is unwired")
 
 if __name__ == "__main__":
     check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29()

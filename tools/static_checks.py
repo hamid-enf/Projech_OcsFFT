@@ -10839,6 +10839,15 @@ def check_r282at_b23_build_and_batch():
         if tok not in lic:
             problems.append("LicenseManager's once-contract lost a pin (missing %r)" % tok)
     # (3) the batch law: every streaming Clear+Append pair rides SuspendUpdates
+    diag_path = os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                             "Diagnostics", "ScopeDiag.cs")
+    diag = read_text(diag_path).decode("utf-8-sig")
+    for tok in ("private static int _gcBase0, _gcBase1, _gcBase2;",
+                "int d0 = GC.CollectionCount(0) - _gcBase0; _gcBase0 += d0;",
+                "if (total == 0 && d0 == 0 && d1 == 0 && d2 == 0) return null;",
+                'sb.Append(" gc=")'):
+        if tok not in diag:
+            problems.append("the census GC meter lost a pin (missing %r)" % tok)
     n = chart.count("using (series.SuspendUpdates())")
     if n != 4:
         problems.append("the SuspendUpdates batch law must own all FOUR sites "

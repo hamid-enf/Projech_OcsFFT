@@ -1849,3 +1849,45 @@ An environment note for the record: numpy vanished from the sandbox
 between turns (packages outside the workspace do not persist); the
 four red rounds (R274/R277/R278/R279) were that, not code — reinstalled,
 green again.
+
+
+### PART B23a — his question «در رابطه با ایده هاش؟»: the ideas, judged against the codebase
+
+The V4 report's roadmap was written without reading our code. The
+verified inventory first (every claim grepped, this round):
+
+**Already built — the report did not know:** the SCPI ENGINE
+(Core/Automation/ScpiEngine.cs — parser, command table, the console
+window, and ScriptHost driving the SAME engine), the IN-APP SCRIPT
+HOST (C# compiled at runtime via the in-box CSharpCodeProvider —
+their "Roslyn REPL" exists in the zero-NuGet form our standing rule
+demands), SEVEN wire decoders (CAN, CAN-FD, I2C, I2S, DMX, JTAG +
+IDecoder), the SIMULATOR (SimulationBackend + StreamSimulator — every
+bench we run is already synthetic), the PERSISTENCE display mode
+(Stage 4.5: Y-T · X-Y · persistence, with the decay combo), the
+MEASUREMENT SUITE (MeasurementSuite/MeasurementMath: rise/fall,
+widths, duty, rms, mean, stddev, percentiles, parameterized
+thresholds), the RUNT TRIGGER (RuntTrigger + the unified engine + the
+UI case + self-tests), the OVERVIEW strip and the DEEP-MEMORY ring.
+
+| Their idea | Verdict |
+|---|---|
+| HAL simulator w/ fault injection (noise, droop, runt pulses, bad CAN/SPI frames) | **GOOD — the best bench idea.** The simulator exists; the fault-injection KNOBS are the missing 20% and would multiply every future bench (poison the stream on purpose, watch the guards eat it). Queue: 3rd. |
+| Zero-copy System.IO.Pipelines + unmanaged memory | **REJECTED (for now).** We are already pooled/rent/capacity-lawed end to end; Pipelines on net472 is a NuGet for a need no profile has named — «بدون عدد نه نظریه». |
+| Digital phosphor (persistence w/ hit-frequency color grading) | **HALF EXISTS** (persistence + decay); the warm/cold intensity grading is the real upgrade — a per-pixel accumulation pass. Queue: 4th. |
+| Dual-timebase split zoom (deep view + independent zoom) | **GOOD.** The overview strip exists; making it a second interactive timebase maps cleanly onto the fold (two windows, two budgets). Queue: 5th. |
+| Runt trigger | **ALREADY BUILT.** |
+| Setup & Hold violation trigger | **THE ONE NEW TRIGGER** (zero hits in the tree). Needs the clocked pair the LA mode + decoders already provide. Queue: 2nd. |
+| 30-stat live measurements (Mean/Min/Max/StdDev) | **LARGELY BUILT** (MeasurementSuiteWindow); the gap vs their list is a coverage card, not a build. |
+| Dynamic plugin decoders (C#/Python, no recompile) | **C#-scriptable decoder = plausible** on the existing ScriptHost rails. Python = a bundled binary — against the standing rule. Queue: 6th. |
+| Live packet table & filter | Decoder outputs exist; the filterable table is an upgrade round. Rides with 6th. |
+| **SCPI over TCP/IP port 5025** (MATLAB / PyVISA / LabVIEW) | **THE BEST IDEA IN THE REPORT.** The engine, command table and parser all exist — the missing 10% is a TcpListener speaking IEEE 488.2 to the SAME engine. And it composes with OUR discipline: his acceptance benches (B38-class) become SCRIPTABLE from Python. Queue: 1st. |
+| Roslyn REPL | **REDUNDANT** (ScriptHost) + the NuGet cascade we forbade. |
+| AVX2 / AVX-512 vectorization | **MOOT — the tree targets net472.** The Framework JIT emits at most SSE2; there is no AVX2/512 to ban or to add. (Their "unaligned memory fault" is also wrong on x86 — unaligned vector loads are legal, slow at worst.) The SafeVectorMath SHAPE is correct if we ever move TFM; parked until a profile names a hot scalar loop. |
+| GPU TDR / 60 FPS cap | Our render is timer-driven and budget-bounded (and B23 halved the invalidations); SciChart schedules its own loop. No action. |
+| The timed compacting-GC watchdog | **REJECTED as designed** (scheduled freezes; masks the GC-surfaced signature the hunt reads). Its one honest kernel LANDED instead: the **census GC meter** — `diag=N ... gc=g0/g1/g2` (per-interval Gen0/1/2 collection deltas, and a GC-only second prints its line too — a silent death inside a Gen2 storm now leaves a number, not silence). |
+
+**The product queue (his call, one at a time, never inside a fix
+round): 1) SCPI-over-TCP 5025 · 2) Setup & Hold trigger · 3) the
+simulator's fault-injection knobs · 4) phosphor color grading ·
+5) dual-timebase zoom · 6) the scriptable decoder + packet filter.**
