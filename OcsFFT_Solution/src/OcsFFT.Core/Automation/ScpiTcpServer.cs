@@ -51,6 +51,15 @@ namespace Enf.OcsFFT.Core.Automation
         /// vendor speaks plain TCP here).</summary>
         public const int DefaultPort = 5025;
 
+        /// <summary>R282at-B25c (HIS CONSOLE CAUGHT IT — the *IDN? response
+        /// arrived as ï»¿ENF,...): Encoding.UTF8 carries a BOM PREAMBLE and
+        /// StreamWriter writes it before the first line — three garbage
+        /// bytes on the wire that pollute the first response a real client
+        /// (PyVISA, MATLAB) ever reads. The wire is bare UTF-8, no
+        /// preamble.</summary>
+        private static readonly System.Text.Encoding WireEncoding =
+            new System.Text.UTF8Encoding(false);
+
         private readonly Func<string, string> _execute;
         private TcpListener _listener;
         private Thread _acceptThread;
@@ -163,9 +172,9 @@ namespace Enf.OcsFFT.Core.Automation
             try
             {
                 using (NetworkStream stream = client.GetStream())
-                using (StreamReader reader = new StreamReader(stream, Encoding.UTF8,
+                using (StreamReader reader = new StreamReader(stream, WireEncoding,
                     false, 4096, true))
-                using (StreamWriter writer = new StreamWriter(stream, Encoding.UTF8,
+                using (StreamWriter writer = new StreamWriter(stream, WireEncoding,
                     4096, true))
                 {
                     writer.NewLine = "\n";

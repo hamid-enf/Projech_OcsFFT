@@ -31447,7 +31447,9 @@ steps:
 
                         // a COMMAND answers nothing (IEEE 488.2): send a
                         // command then a query; only the query's line comes back
-                        byte[] run = System.Text.Encoding.UTF8.GetBytes("RUN\n*OPC?\n");
+                        // (R282at-B25c: the engine's real mnemonic is ACQuire:RUN —
+                        // a bare RUN queues -113, his console proved it)
+                        byte[] run = System.Text.Encoding.UTF8.GetBytes("ACQuire:RUN\n*OPC?\n");
                         stream.Write(run, 0, run.Length);
                         stream.Flush();
                         string opc = ReadLine(stream);
@@ -31541,7 +31543,7 @@ steps:
             // (b) droop: 50 %/s decays linearly on the elapsed time
             FaultInjectionSource drooping = new FaultInjectionSource(new ConstSource(1.0),
                 0, 50, 0, 0.4, 7);
-            double[] d = drooping.Generate(1000);   // 1 s at 1 kS/s
+            double[] d = drooping.Generate(2000);   // 2 s at 1 kS/s (R282at-B25c: the 1.9 s probe needs them — 1000 threw IndexOutOfRange on his console)
             double at02 = d[200];   // t = 0.2 s -> 1 - 0.5*0.2 = 0.9
             double at19 = d[1900];  // t = 1.9 s -> 1 - 0.5*1.9 = 0.05
             SelfTest.Check(System.Math.Abs(at02 - 0.9) < 0.001 && System.Math.Abs(at19 - 0.05) < 0.001,
@@ -31691,7 +31693,11 @@ steps:
                 "the adapter carries the data beside the clock (the b-case through the adapter)",
                 "fire=" + adapterFire);
 
-            // (f) Reset returns to the born state (the same stream fires again)
+            // (f) Reset returns to the born state (R282at-B25c: `data` still
+            // held the (e) VIOLATION stream — re-arm the LEGAL (d) stream
+            // explicitly, or the refire is the test's own fault, not a leak)
+            for (int i = 0; i < 100; i++) data[i] = 0.0;
+            data[5] = 1.0; data[6] = 1.0;
             setup.Reset();
             long refire = -1;
             for (int i = 0; i < 100; i++)
