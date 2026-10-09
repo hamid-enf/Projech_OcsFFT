@@ -83,6 +83,7 @@ namespace Enf.OcsFFT.Core
         private static long _enableTs;
         private static readonly long[] _siteTotals = new long[SiteCount];
         private static readonly long[] _siteSnapshot = new long[SiteCount];   // IntervalSummary's baseline
+    private static int _gcBase0, _gcBase1, _gcBase2;   // R282at-B23: the census's GC deltas — the V4 watchdog idea transmuted into its one honest kernel (the METER, never the collector)
         private static bool _dumping;
 
         /// <summary>The master gate — ONE volatile read per mark when off.
@@ -101,6 +102,9 @@ namespace Enf.OcsFFT.Core
             _head = 0;
             _enableTs = Stopwatch.GetTimestamp();
             for (int i = 0; i < SiteCount; i++) { _siteTotals[i] = 0; _siteSnapshot[i] = 0; }
+            _gcBase0 = GC.CollectionCount(0);   // R282at-B23: the GC meter's baseline
+            _gcBase1 = GC.CollectionCount(1);
+            _gcBase2 = GC.CollectionCount(2);
             Enabled = true;
             Log.Info("ScopeDiag — ARMED (R282at-B22: the runtime trace; the census carries "
                 + "diag= every second, every fault dumps the ring's tail)");
@@ -146,12 +150,23 @@ namespace Enf.OcsFFT.Core
                 else if (delta > worst2) { worst3 = worst2; s3 = s2; worst2 = delta; s2 = i; }
                 else if (delta > worst3) { worst3 = delta; s3 = i; }
             }
-            if (total == 0) return null;
+            // R282at-B23 (his own law — every doubted parameter on the line):
+            // the interval's GC collection deltas, gen0/gen1/gen2. A silent
+            // death inside a Gen2 storm shows HERE even when no watched site
+            // fired — so a GC-only second prints its line too (total == 0
+            // with collections is itself evidence, not silence).
+            int d0 = GC.CollectionCount(0) - _gcBase0; _gcBase0 += d0;
+            int d1 = GC.CollectionCount(1) - _gcBase1; _gcBase1 += d1;
+            int d2 = GC.CollectionCount(2) - _gcBase2; _gcBase2 += d2;
+            if (total == 0 && d0 == 0 && d1 == 0 && d2 == 0) return null;
             StringBuilder sb = new StringBuilder(64);
             sb.Append("diag=").Append(total.ToString(CultureInfo.InvariantCulture));
             if (worst1 > 0) sb.Append(' ').Append(SiteNames[s1]).Append('=').Append(worst1);
             if (worst2 > 0) sb.Append(' ').Append(SiteNames[s2]).Append('=').Append(worst2);
             if (worst3 > 0) sb.Append(' ').Append(SiteNames[s3]).Append('=').Append(worst3);
+            sb.Append(" gc=").Append(d0.ToString(CultureInfo.InvariantCulture))
+              .Append('/').Append(d1.ToString(CultureInfo.InvariantCulture))
+              .Append('/').Append(d2.ToString(CultureInfo.InvariantCulture));
             return sb.ToString();
         }
 
