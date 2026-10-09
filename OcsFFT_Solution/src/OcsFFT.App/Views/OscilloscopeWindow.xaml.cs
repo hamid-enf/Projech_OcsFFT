@@ -7166,6 +7166,31 @@ namespace Enf.OcsFFT.App.Views
             return " xo=" + (1000.0 * (max - min)).ToString("F0", CultureInfo.InvariantCulture) + "ms";
         }
 
+        /// <summary>R282at-B27: cov= — per visible channel, the last fold's
+        /// filled-bucket fraction of the window (1.0 = full coverage; the
+        /// «یک دهم سیگنال» view reads ~0.1). The meter that sees what the
+        /// eyes see, independent of what the axis believes.</summary>
+        private string BuildCensusCoverage()
+        {
+            if (!_running || _sources == null) return "";
+            var sb = new System.Text.StringBuilder(24);
+            sb.Append(" cov=");
+            bool any = false;
+            for (int ch = 0; ch < _sources.Length && ch < 5; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
+                double fraction;
+                if (!ScopeChart.TryGetDrawnCoverage(ch, out fraction)) continue;
+                if (any) sb.Append('/');
+                sb.Append((100.0 * fraction).ToString("0", CultureInfo.InvariantCulture));
+                any = true;
+            }
+            if (!any) return "";
+            sb.Append('%');
+            return sb.ToString();
+        }
+
         /// <summary>R282ag (the census's xe=): each channel's drawn edge
         /// behind the run's live edge, in ms, at census time — the
         /// per-channel X-lag (xq= rides the run's newest edge; this names
@@ -7861,6 +7886,20 @@ namespace Enf.OcsFFT.App.Views
                     ? _drawnSpanRightSeconds - liveOffset
                     : latestX + 1.0 / _activeSampleRate
                         - liveOffset;
+                // R282at-B27 (his 2 ms/div verdict — «یک دهم سیگنال رو روی
+                // چارت می‌بینم»): in a LIVE-FOLLOW view the axis may never
+                // sit ahead of the live edge. The drawn-edge latch only
+                // refreshes at rewrites, so a retention retarget mid-ladder
+                // left it a whole window AHEAD of the fresh edge — the
+                // blank-ahead his own census caught (xq=-55..-943 ms: the
+                // window racing past the data, the trace a sliver at the
+                // left). The clamp is the DSO's own law: the lead collapses
+                // to one sample; the B5 behind-law is untouched.
+                if (liveOffset <= 0 && _activeSampleRate > 0
+                    && right > latestX + 1.0 / _activeSampleRate)
+                {
+                    right = latestX + 1.0 / _activeSampleRate;
+                }
                 // R282ai: THE PIN GUARD — a re-pin that moves the axis less
                 // than a quarter sample does not touch it: every no-op pin
                 // would schedule a render, and a render-scheduled pass
@@ -9490,6 +9529,7 @@ namespace Enf.OcsFFT.App.Views
                         + " yld=" + stats.YieldCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
                         + " boxs=" + stats.BoxSpentCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
                         + BuildCensusXe()
+                        + BuildCensusCoverage()   // R282at-B27: cov= — the filled fraction the eyes actually see
                         + BuildCensusEpochs()
                         + Core.ScopeDiag.CensusField()   // R282at-B22: the diag interval's own line — the trail a silent native death leaves in the log
                         + " sinc=" + _sincFactor.ToString(CultureInfo.InvariantCulture)

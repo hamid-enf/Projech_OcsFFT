@@ -810,8 +810,10 @@ namespace Enf.OcsFFT.Charting.Views
             }
             if (!any) return;   // nothing in the window — the last drawn frame stands (the m<2 law)
             int w = 0;
+            int filled = 0;
             for (int b = 0; b < buckets; b++)
             {
+                if (bHas[b]) filled++;
                 double xb = left + b * bucketSpan;
                 x[w] = xb;
                 y[w] = bHas[b] ? bMin[b] : double.NaN;   // the absent bucket — the honest hole
@@ -819,6 +821,13 @@ namespace Enf.OcsFFT.Charting.Views
                 x[w] = xb;
                 y[w] = bHas[b] ? bMax[b] : double.NaN;
                 w++;
+            }
+            // R282at-B27: the coverage the EYES see — the filled fraction of
+            // the window's own bucket grid (a tenth of the signal reads 0.10
+            // here, whatever the axis believes). [-1] guards the math lines.
+            if (line >= 0 && line < _lastDrawnCoverage.Length)
+            {
+                _lastDrawnCoverage[line] = buckets > 0 ? (double)filled / buckets : 0.0;
             }
             var series = EnsureStreamSeries(line);
             // R282at-B23 (the V4 report's one real, applicable find — SciChart's
@@ -1721,6 +1730,17 @@ namespace Enf.OcsFFT.Charting.Views
         /// windowing), not from the user, so it never counts as a user view
         /// change. Auto-range is switched off so the range is deterministic.
         /// </summary>
+        /// <summary>R282at-B27: the last fold's filled-bucket fraction for
+        /// one line (1.0 = the window is fully covered; 0.1 = the thin
+        /// trace his eyes reported). The census carries it as cov=.</summary>
+        public bool TryGetDrawnCoverage(int line, out double fraction)
+        {
+            fraction = 0.0;
+            if (line < 0 || line >= _lastDrawnCoverage.Length) return false;
+            fraction = _lastDrawnCoverage[line];
+            return true;
+        }
+
         public void SetXRange(double min, double max)
         {
             // R282at-B22 (the audit's F3): `max <= min` is NaN-BLIND (every
@@ -3165,6 +3185,7 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly List<MirrorEpoch>[] _mirrorEpochs = new List<MirrorEpoch>[LineCount];
         private readonly double[][] _bucketMin = new double[LineCount][];
         private readonly double[][] _bucketMax = new double[LineCount][];
+        private readonly double[] _lastDrawnCoverage = new double[LineCount];   // R282at-B27: cov= — the filled-bucket fraction of the last fold (the thin-trace meter: "a tenth of the signal" reads cov=10%)
         private readonly bool[][] _bucketHas = new bool[LineCount][];
         private readonly double[][] _epochRun = new double[LineCount][];     // the sinc path's per-epoch run scratch
         private readonly double[][] _epochSinc = new double[LineCount][];    // the sinc resampler's own scratch
