@@ -348,79 +348,19 @@ namespace Enf.OcsFFT.Charting.Views
             UpdateNavRegion();
         }
 
-        /// <summary>R267 (his X-position order: «دو تا سلکتور دارند که مثلاً
-        /// سیگنال رو ... به چپ یا راست» — the per-channel horizontal knob,
-        /// live in ROLLING too): change one streaming line's time offset
-        /// MID-RUN. The naive route (just pass the new offset to the next
-        /// AppendStream) throws — a DECREASE lands the next chunk behind
-        /// the series' last X ("unsorted in the X-Direction", the R251e
-        /// crash class). The line's series is therefore REBUILT from its
-        /// own mirror ring at the new offset: the fresh series is sorted
-        /// by construction, the stream position counters are untouched
-        /// (the next append continues the absolute grid at the new
-        /// offset), and the mirror's grid origin shifts by the same delta
-        /// so the cursor/overview mappings stay on the moved grid.</summary>
-        public void ReanchorStream(int line, double tOffsetSeconds)
-        {
-            CheckLine(line);
-            if (!_streaming) return;
-            // the EXISTING law-carrying series (EnsureStreamSeries applied
-            // the distribution law at its construction — R251h's both-sites
-            // law stays at two); cleared and re-filled from the mirror, so
-            // the re-anchor never constructs a third untracked series.
-            var series = EnsureStreamSeries(line);
-            series.Clear();
-            // R282at A4: the O(<= MirrorEpochCap) X0 mutation rides the
-            // line's leaf gate; the series rebuild is the snapshot's own
-            // walk OUTSIDE (never a gate over a SciChart call). The move
-            // happens under the gate FIRST, the snapshot lands on the
-            // moved grid — the old MirrorX(g)+delta arithmetic, one shape.
-            lock (_mirrorGates[line])
-            {
-                double delta = tOffsetSeconds - _streamTOffset[line];
-                _streamTOffset[line] = tOffsetSeconds;
-                // R282ac: EVERY epoch's grid moves with the trace — the whole
-                // history re-anchors, holes included
-                List<MirrorEpoch> move = Epochs(line);
-                for (int ei = 0; ei < move.Count; ei++) move[ei].X0 += delta;
-                _gridX0[line] += delta;             // the mirror grid moves with the trace
-            }
-            MirrorView view = View(line);
-            if (!TrySnapshotMirrorAll(line, view)) return;
-            MirrorEpoch[] pool = view.EpochPool;
-            double[] snap = view.Samples;
-            long gLo = view.gLo;
-            for (int ei = 0; ei < view.EpochCount; ei++)
-            {
-                MirrorEpoch ep = pool[ei];
-                long eLo = Math.Max(ep.Start, gLo);
-                long eHi = Math.Min((ei + 1 < view.EpochCount ? pool[ei + 1].Start : view.Total) - 1,
-                    view.Total - 1);
-                if (eHi < eLo) continue;
-                int n = (int)(eHi - eLo + 1);
-                var xs = new double[n];
-                var ys = new double[n];
-                for (int j = 0; j < n; j++)
-                {
-                    long g = eLo + j;
-                    xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;   // the moved grid (the offset already inside)
-                    ys[j] = snap[g - gLo];
-                }
-                series.Append(xs, ys);
-            }
-        }
-
         /// <summary>R282s (his vanishing-channel bench: «چنل دو هاید شده
         /// ولی وی‌پی‌پی و فرکانسش اوکیه ... توی اوورویو هم هست» — only
         /// stop/run brought it back): the RENDER CONTRACT's heal. A
         /// streaming line's SERIES can go sick alone (a wipe without the
-        /// rebuild — ReanchorStream's gate; a state the mirror never
+        /// rebuild — the retired re-anchor's gate; a state the mirror never
         /// shared) while its meters read the drain and the overview reads
         /// the mirror. The mirror ring is the truth (every append fed
         /// it): the line is rebuilt from its own mirror at the SAME
         /// offset — the trace returns at its true grid, the stream
         /// counters are untouched, the next append continues the absolute
-        /// grid (the ReanchorStream law with the offset delta = 0).</summary>
+        /// grid (the retired re-anchor's law with the offset delta = 0;
+        /// R282at-B17: the display X-position lives in the render's window
+        /// offset now, so the heal needs no offset arithmetic at all).</summary>
         public void RebuildStreamFromMirror(int line)
         {
             CheckLine(line);
@@ -506,7 +446,10 @@ namespace Enf.OcsFFT.Charting.Views
             // Monitor is reentrant: MirrorAppend's own take nests freely.
             lock (_mirrorGates[line])
             {
-                _streamTOffset[line] = tSkewSeconds;
+                // R282at-B17: the skew rides the DATA TIME itself (the
+                // physical deskew — t0 carries it); the display X-position
+                // rides the render's window offset in the App, so nothing
+                // is remembered here anymore.
                 double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;
                 MirrorAppend(line, samples, t0, 1.0 / sampleRateHz);
                 _streamPosition[line] = wireStartIndex + samples.Length;
@@ -669,7 +612,7 @@ namespace Enf.OcsFFT.Charting.Views
                 double dx = newest.Dx;
                 if (dx <= 0) return;
                 double xNewest = newest.X0 + (total - 1 - newest.Start) * dx;
-                right = xNewest - Math.Max(0.0, endOffsetSeconds);
+                right = xNewest - endOffsetSeconds;   // R282at-B17: NO clamp — a per-line X-position may place the window AHEAD of the live edge (the honest blank; the fold clamps to the data anyway)
                 // R282at-B16: the PASS anchor owns the right edge inside a
                 // pass (one instant for every line — see BeginStreamRender
                 // Pass). The live xNewest stays the fallback for callers
@@ -679,7 +622,7 @@ namespace Enf.OcsFFT.Charting.Views
                 if (_passAnchorsValid && _passAnchorTotal[line] > 1
                     && total >= _passAnchorTotal[line])
                 {
-                    right = _passAnchorX[line] - Math.Max(0.0, endOffsetSeconds);
+                    right = _passAnchorX[line] - endOffsetSeconds;   // R282at-B17: same law — no clamp
                 }
                 left = right - Math.Max(0.0, windowSeconds);
                 if (!(right > left)) return;   // no window (or an FP hair) — nothing to draw
@@ -980,7 +923,6 @@ namespace Enf.OcsFFT.Charting.Views
             var series = EnsureStreamSeries(line);
 
             double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;   // R236: the deskew offset rides the time grid
-            _streamTOffset[line] = tSkewSeconds;   // R267: remembered for ReanchorStream (the mid-run offset change)
             double dt = 1.0 / sampleRateHz;
             double[] x = _streamScratchX[line];
             if (x == null || x.Length != samples.Length)
@@ -3047,7 +2989,6 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly int[] _mirrorHead = new int[LineCount];
         private readonly int[] _mirrorCount = new int[LineCount];
         private readonly long[] _mirrorStart = new long[LineCount];      // global index of head slot
-        private readonly double[] _streamTOffset = new double[LineCount];   // R267: the line's live time offset (skew + the X-position knob)
 
         // R282at A2 (the mirror gate law): the render's per-line snapshot
         // view — scalars + the epoch table (a DEEP-COPIED pool: Reanchor

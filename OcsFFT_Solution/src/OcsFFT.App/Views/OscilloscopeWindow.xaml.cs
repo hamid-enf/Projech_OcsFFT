@@ -1057,7 +1057,11 @@ namespace Enf.OcsFFT.App.Views
                         UpdateMathReadouts();
                         if (_running && !_triggerMode)
                         {
-                            ScopeChart.ReanchorStream(5, MathXPosSeconds());
+                            // R282at-B17: the math line's X-position rides the
+                            // window too (the render pass places line 5 at
+                            // view - MathXPosSeconds()) — no re-anchor, no
+                            // rebuild, no 67 MB.
+                            _pullSpanOffsetSeconds = double.NaN;
                         }
                         else if (!_running || _triggerMode)
                         {
@@ -1237,15 +1241,26 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>Apply a channel's X position now: in ROLLING the line
-        /// re-anchors on its own mirror ring at the new offset (the naive
-        /// next-append would land unsorted — the R251e crash class); the
-        /// static/triggered views simply re-render through the t0.</summary>
+        /// <summary>R282at-B17 (the B15 wave's dangerous find, killed):
+        /// THE X-POSITION RIDES THE WINDOW, NOT THE DATA. In ROLLING a
+        /// position change only invalidates the span identity — the next
+        /// render pass places that line's window at
+        /// (_liveViewOffsetSeconds - XPosSeconds(ch)) and rewrites it
+        /// budget-bounded, like every other placement change. The old law
+        /// (ReanchorStream: series.Clear + EVERY epoch's X0 moved + a
+        /// full-series rebuild from the mirror — 67 MB per slider step at
+        /// a full 4.19 M ring, truncated to the 2.1 M render buffer, and
+        /// a snapshot race that could append an un-moved epoch beside the
+        /// moved ones, breaking the IsSortedAscending contract we
+        /// declare) is dead. The deskew still rides the data time itself
+        /// (FeedStreamMirror's t0 — the physical correction); the
+        /// X-position is pure view. The static/triggered views re-render
+        /// through the t0 as before.</summary>
         private void ApplyXPosition(int ch)
         {
             if (_running && !_triggerMode)
             {
-                ScopeChart.ReanchorStream(ch, _chanSkew[ch] + XPosSeconds(ch));
+                _pullSpanOffsetSeconds = double.NaN;   // R282at-B17: break the span identity — the next pass rewrites every line at its own (view - xpos) offset
             }
             else
             {
@@ -7662,7 +7677,7 @@ namespace Enf.OcsFFT.App.Views
                         if (_chanVisible != null && ch < _chanVisible.Length
                             && !_chanVisible[ch]) continue;
                         ScopeChart.RenderStreamWindow(ch, spanWidth,
-                            _liveViewOffsetSeconds, spanBudget,
+                            _liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,   // R282at-B17: the X-position rides the window (a positive position draws the line's window that much NEWER — the trace shifts right, an honest blank ahead of the live edge; the deskew already rides the data's own t0)
                             _sincFactor);
                         _seriesRewriteCount++;
                     }
@@ -7674,7 +7689,7 @@ namespace Enf.OcsFFT.App.Views
                     if (_mathFormula != null)
                     {
                         ScopeChart.RenderStreamWindow(5, spanWidth,
-                            _liveViewOffsetSeconds, spanBudget,
+                            _liveViewOffsetSeconds - MathXPosSeconds(), spanBudget,   // R282at-B17: the math line's own window offset
                             _sincFactor);
                         _seriesRewriteCount++;
                     }
@@ -11773,8 +11788,8 @@ namespace Enf.OcsFFT.App.Views
 
             // R282w: the stream restart is GONE. It existed for a V/div
             // change (the FIFO held old-scaled points); with the
-            // position-first law the slider's own handler re-anchors each
-            // rolling line (ReanchorStream — the R267 law), and the rare
+            // position-first law the slider's own handler re-places each
+            // rolling line's window (the R282at-B17 law), and the rare
             // scale fallback restarts through the V/div slider's own
             // handler. Auto-set no longer buys its tidiness with a view
             // reset — his «اتو ست زدم دوباره چنل یک افتاد عقب» linked the
