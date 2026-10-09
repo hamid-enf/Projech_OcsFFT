@@ -319,9 +319,12 @@ def check_m6():
     if "def check_r282at_b16_one_pass_one_anchor" not in sc or \
             "check_r282at_b16_one_pass_one_anchor)," not in sc:
         return check("M6", False, "missing: the B16 pass-law check (#213)")
-    if n != 213:
-        return check("M6", False, "the registry must carry 213 checks (B16's #213 landed), got %d" % n)
-    check("M6", True, "the registry carries 213 checks (B16's one-pass-one-anchor #213 landed)")
+    if "def check_r282at_b18_ladder_cut" not in sc or \
+            "check_r282at_b18_ladder_cut)," not in sc:
+        return check("M6", False, "missing: the B18 ladder-cut check (#214)")
+    if n != 214:
+        return check("M6", False, "the registry must carry 214 checks (B18's #214 landed), got %d" % n)
+    check("M6", True, "the registry carries 214 checks (B18's ladder cut #214 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():

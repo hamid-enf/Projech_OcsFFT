@@ -1510,3 +1510,42 @@ code, and BREAKS the sorted-data contract we declare
 (IsSortedAscending=true — the aggressive flag) — the strongest
 crash-adjacent lead the hunt has ever held. B17 takes it with its own
 agent pass.
+
+
+## PART B17 — the B33 bench: S1 is dead, the death domain is named, and the ladder is cut (his call)
+
+The 467-line log (docs/logs/bench-2026-10-09-r282at-B33-two-deaths-
+467lines.log) delivers the B16 acceptance and the crash domain:
+
+**S1 IS DEAD.** xs= read 0 ms in 94 of 142 censuses (max 4 ms) across
+all three runs — the pass law holds (was 100-122 ms). The offset
+session (1 MS/s, 500 ms/div, no toggle, 60 s) did not crash. And the
+coverage law measured live: xo=1413 ms at the 1 MS/s 10 s-window
+dwell — agent 3's number, printing exactly as designed.
+
+**The death domain, named by repetition.** BOTH 100 kS/s deaths came
+during RAPID ladders through the big rungs: death 1 at t=26 s (eight
+knob steps 2 ms -> 10 s/div in 186 ms, then an instant drop to
+100 ms), death 2 at t~9.5 s of the coverage session (CH2 toggled at
+t=3 s — stall=0/2; then the wild bounce 100 s -> 0.5 ms -> 100 s ->
+10 s -> 50 µs -> ... -> 2 s in 9 s). At 1 MS/s the same churn lived.
+The pattern across the whole hunt now: the over-cap windows (20-100 s
+= 2-10 M samples vs the 4.19 M ring) under rapid ladder churn.
+
+**THE LADDER CUT (B18, HIS reversal of R282aj).** His reasoning: the
+lowest frequency worth measuring is 1 Hz, and 1 s/div (a 10 s strip)
+holds ten 1 Hz cycles — the 2/5/10 s rungs served no measurement. The
+evidence agreed (every 100 kS/s death lived there). Landed: the
+ladder's top rung is 1.0 s, the slider Maximum=18, the R282aj history
+comment replaced by the B18 reversal record (both directions his
+call). The over-cap domain is now unreachable below 419 kS/s.
+
+**The open round (B17, registered before the cut): the X-position
+rebuild path** — agent 1's dangerous find: 2 epochs per slider step
+through a snapshot race, a ghost chunk, a full-trace rebuild that
+truncates to the 2.097 M render buffer, allocates ~67 MB per step,
+writes up to 4.19 M points through native code, and breaks the
+IsSortedAscending contract — and the knob never re-anchors a channel
+whose X-position is nonzero. His own lock intuition («مشکل لاک توی
+جای ساده») points here: the race window is the drain's publish vs the
+UI's epoch mutation. This is the next product round.

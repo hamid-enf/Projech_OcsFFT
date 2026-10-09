@@ -82,9 +82,9 @@ ladder = []
 if ladder_match:
     body = re.sub(r"//[^\n]*", "", ladder_match.group(1))
     ladder = [float(t) for t in re.findall(r"[0-9]+(?:\.[0-9]+)?(?:e-?[0-9]+)?", body)]
-check("J1a the ladder carries 22 rungs 1 µs .. 10 s (found %d: %s)"
+check("J1a the ladder carries 19 rungs 1 µs .. 1 s (R282at-B18: HIS reversal of the long rungs; found %d: %s)"
       % (len(ladder), ["%g" % v for v in ladder]),
-      len(ladder) == 22 and ladder[0] == 1e-6 and ladder[-1] == 10.0)
+      len(ladder) == 19 and ladder[0] == 1e-6 and ladder[-1] == 1.0)
 ok_pattern = all(
     abs(ladder[i + 1] / ladder[i] - 2.0) < 1e-12
     or abs(ladder[i + 1] / ladder[i] - 2.5) < 1e-12
@@ -93,12 +93,12 @@ ok_pattern = all(
     for i in range(len(ladder) - 1))
 check("J1b the 1-2-5 decade law holds across every rung "
       "(0.5, 1.0, 2.0, 5.0, 10.0 ride the same pattern)", ok_pattern)
-check("J1c the window law: 10 x rung — the 10 s rung shows a 100 s strip "
-      "(%.0f s), the 2 s rung %.0f s"
+check("J1c the window law: 10 x rung — the top rung (1 s, B18) shows a 10 s strip "
+      "(%.0f s), the 0.2 s rung %.0f s"
       % (10.0 * ladder[-1], 10.0 * ladder[-3]),
-      10.0 * ladder[-1] == 100.0 and 10.0 * ladder[-3] == 20.0)
-check("J1d the slider reaches the last rung (Maximum=\"21\" in the XAML)",
-      'Maximum="21"' in xaml)
+      10.0 * ladder[-1] == 10.0 and 10.0 * ladder[-3] == 2.0)
+check("J1d the slider reaches the last rung (Maximum=\"18\" in the XAML — R282at-B18: the cut ladder's own top)",
+      'Maximum="18"' in xaml)
 
 print()
 print("== J2. THE RING GROWS IN PLACE (the R282g no-drop law) ==")

@@ -10483,6 +10483,39 @@ def check_r282at_b16_one_pass_one_anchor():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# R282at-B18: the ladder cut — HIS reversal of R282aj's long rungs. The
+# lowest frequency worth measuring is 1 Hz; a 1 s/div window (10 s strip)
+# holds ten 1 Hz cycles. Every 100 kS/s death (B33's two, the clean-EXE
+# death) came during rapid ladders through the 2/5/10 s rungs — the
+# over-cap domain (window 20-100 s = 2-10 M samples vs the 4.19 M ring).
+# ---------------------------------------------------------------------------
+def check_r282at_b18_ladder_cut():
+    problems = []
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+    import re as _re
+    m = _re.search(r"SdivLadderValues\s*=\s*\{(.*?)\};", scope, _re.S)
+    if not m:
+        return ["the SdivLadderValues array is gone"]
+    body = _re.sub(r"//[^\n]*", "", m.group(1))
+    ladder = [float(t) for t in _re.findall(r"[0-9]+(?:\.[0-9]+)?(?:e-?[0-9]+)?", body)]
+    if len(ladder) != 19 or ladder[0] != 1e-6 or abs(ladder[-1] - 1.0) > 1e-12:
+        problems.append("the ladder must carry 19 rungs 1 us .. 1 s (found %d, top %g)"
+                        % (len(ladder), ladder[-1] if ladder else -1))
+    for i in range(len(ladder) - 1):
+        r = ladder[i + 1] / ladder[i]
+        if not (abs(r-2.0) < 1e-12 or abs(r-2.5) < 1e-12 or abs(r-5.0) < 1e-12):
+            problems.append("the 1-2-5 decade law broke at rung %d (ratio %g)" % (i, r))
+    if 'Maximum="18"' not in xaml:
+        problems.append('the s/div slider must stop at index 18 (Maximum="18")')
+    if "R282at-B18 (HIS OWN REVERSAL" not in scope:
+        problems.append("the reversal's own comment must stay (the history law)")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -10905,11 +10938,15 @@ def check_r282aj_round():
     except Exception as ex:
         return ["R282aj xaml read failed: " + str(ex)]
 
-    # (1) the long rungs + the slider's own range
-    if "            2.0, 5.0, 10.0" not in scope:
-        problems.append("the ladder lost its long rungs (missing '2.0, 5.0, 10.0')")
-    if 'Maximum="21"' not in xaml:
-        problems.append('the s/div slider must reach index 21 (Maximum="21")')
+    # (1) R282at-B18 evolution (HIS reversal of R282aj's long rungs): the
+    # 2/5/10 s/div rungs are CUT — every 100 kS/s death came during rapid
+    # ladders through them (the over-cap domain). Top rung 1.0 s.
+    if "2.0, 5.0, 10.0" in scope:
+        problems.append("the long rungs must stay CUT (B18: found '2.0, 5.0, 10.0')")
+    if "0.1, 0.2, 0.5, 1.0\n" not in scope:
+        problems.append("the ladder must end at the 1.0 s rung (B18)")
+    if 'Maximum="18"' not in xaml:
+        problems.append('the s/div slider must stop at index 18 (Maximum="18", B18)')
 
     # (2) the window-scaled retention — the helpers, the chart's grow/retarget, the wiring
     for token in ("private int RollingMirrorTarget()",
@@ -16984,6 +17021,7 @@ CHECKS.extend([
     ("R282at-B13 the FIFO-ONCE product (agent 3's acceptance plan: both run-starts at the fixed 2.10 Mpts ceiling, the retarget class dead, the lying ContainsNaN declaration fixed per agent 1's F-12, the redundant IsVisible write guarded) + the dead-method purge (RollingRenderFifoTarget/RenderFifoCapacity) + the honest pts-fixed prints", check_r282at_b13_fifo_once),
     ("R282at-B14 the UIA walk detector + the chart's peer suppression (the B30-a dump verdict: the corruption boundary sits inside the automation neighborhood — a dead AutomationPeer[64], 24 zeroed bytes, a live marked AutomationPeer[128] with the same children; every logged peer ask = a live UIA walk, and the null peer prunes the whole chart subtree)", check_r282at_b14_peer_suppression),
     ("R282at-B16 one pass, one anchor (agent 1's S1 killed at its source: the pass snapshots every line's newest-sample X at one instant, the folds anchor to it; xs= the S1 witness, xo= agent 3's coverage/hole number)", check_r282at_b16_one_pass_one_anchor),
+    ("R282at-B18 the ladder cut (HIS reversal of R282aj's long rungs: 19 rungs 1 us .. 1 s, the 1 Hz argument, the over-cap death domain removed, the slider at Maximum=18)", check_r282at_b18_ladder_cut),
 ])
 
 
