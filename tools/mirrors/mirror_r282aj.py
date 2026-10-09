@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 # ==========================================================================
 # ENF OcsFFT — mirror_r282aj (the twin of the window-scaled retention round)
 # --------------------------------------------------------------------------
@@ -423,7 +423,8 @@ ok_j8 = ok_j8 and all(tok in rrlv for tok in (
     "bool cadencePin = sincePinMs >= 15.625",
     "&& (spanRefresh || cadencePin"))
 ok_j8 = ok_j8 and scope.count(
-    "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());") == 2 \
+    "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());") == 1 \
+    and "ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());" in scope \
     and scope.count("EnsureRollingRetention();") >= 4
 check("J8 the wiring: the helpers, both BeginStream sites, the four "
       "EnsureRollingRetention call sites (run start, knob, zoom-out, mode "

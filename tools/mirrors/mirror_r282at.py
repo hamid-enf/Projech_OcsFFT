@@ -325,9 +325,12 @@ def check_m6():
     if "def check_r282at_b17_xpos_window_law" not in sc or \
             "check_r282at_b17_xpos_window_law)," not in sc:
         return check("M6", False, "missing: the B17 window-law check (#215)")
-    if n != 215:
-        return check("M6", False, "the registry must carry 215 checks (B17's #215 landed), got %d" % n)
-    check("M6", True, "the registry carries 215 checks (B17's X-position window law #215 landed)")
+    if "def check_r282at_b20_agents_finds" not in sc or \
+            "check_r282at_b20_agents_finds)," not in sc:
+        return check("M6", False, "missing: the B20 agents-finds check (#216)")
+    if n != 216:
+        return check("M6", False, "the registry must carry 216 checks (B20's #216 landed), got %d" % n)
+    check("M6", True, "the registry carries 216 checks (B20's agents-finds #216 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1482,9 +1485,12 @@ def check_m22():
           "behind", ok_a,
           "a pin is missing (or dead machinery remains) in SimpleLineChart")
     n_begin = scope.count("ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());")
-    ok_b = n_begin == 2
-    check("M22b: BOTH run-start sites ride the fixed fifo law (found %d)" % n_begin,
-          ok_b, "the fixed law must own both construction sites")
+    ok_b = (n_begin == 1
+            and "ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());" in scope)
+    check("M22b (R282at-B20 evolution): the run-start construction site rides "
+          "the fixed fifo law and the mid-run mode return KEEPS its series "
+          "(RestartStreamKeepingSeries — no mid-run swap; found %d BeginFixed)" % n_begin,
+          ok_b, "the fixed law must own the construction site; the mode return must not swap")
     live_ret = [l.strip()[:70] for l in scope.splitlines()
                 if "ScopeChart.RetargetRenderFifo(" in l.split("//")[0]]
     ok_c = not live_ret
@@ -1570,12 +1576,37 @@ def check_m25():
           "deskew keeps riding the data's own t0", ok_b,
           "a B17 pin is missing")
 
+def check_m26():
+    """M26 — the B20 law: the external agents' verified finds landed."""
+    chart = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    scope = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok_a = ("private double[] ExactSlice(int ch, int count)" in scope
+            and "ExactSlice(fairCh, fairGot)" in scope
+            and "ExactSlice(roundCh, got)" in scope
+            and "private double[] PartialSlice(int ch, int count)" not in scope
+            and "private double[][] _drainPartial;" not in scope)
+    check("M26a: the P0's stale-tail writer is DEAD and the exact trim owns "
+          "the hole paths", ok_a, "the R282ae scratch or its calls remain")
+    ok_b = ("if (x0 < predictedNext - tol)" in chart
+            and "Interlocked.Increment(ref _backwardChunkDrops);" in chart
+            and "public long StreamBackwardChunkDrops()" in chart
+            and chart.find("epochs.Add(new MirrorEpoch",
+                           chart.find("if (x0 < predictedNext - tol)")) > chart.find("if (x0 < predictedNext - tol)") >= 0
+            and "_mirrorHead[line] = (int)((_mirrorHead[line] + drop) % evictRing.Length);" in chart)
+    check("M26b: the anti-backward guard (before the epoch open) + the bw= "
+          "counter + the prune head advance", ok_b, "a B20 pin is missing")
+    ok_c = ("public void RestartStreamKeepingSeries(int fifoCapacity)" in chart
+            and "ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());" in scope
+            and 'sb.Append(" bw=")' in scope)
+    check("M26c: the series-keeping restart on the mode return + the census "
+          "bw= meter", ok_c, "a B20 pin is missing")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 25/25 PASS")
+    print("R282at MIRROR: 26/26 PASS")

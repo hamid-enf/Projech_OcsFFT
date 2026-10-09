@@ -1629,3 +1629,61 @@ token, B16's clamped pass anchor, R282y/ab/ah/ai's render-call shapes
 Card B35 is the acceptance bench: the Pos-X sweep (the old death
 march — dozens of slider steps mid-run), the relative-alignment check,
 and the churn regression.
+
+
+## PART B20 — the external agents' reports, judged; the verified finds landed
+
+He brought two outside agents' reports for verification («اینها رو مد
+نظر قرار بده بررسیشون کن ببینیم صحت داره نداره»). The verdicts,
+each by code or by number:
+
+**TRUE (and now fixed):**
+1. THE P0 — PartialSlice's stale tail. VERIFIED in code, every link:
+   the reused buffer returned slice-length with only `count` fresh
+   (OW PartialSlice); `generated = chunk.Length` (ProcessAcquiredChunk);
+   `wireStart = EmitWireIndex - chunkLen` (TryGetWireStart) — so every
+   hole-capped pull landed (slice-got) samples EARLY, a BACKWARD x0,
+   and MirrorAppendLocked opened a backward epoch with NO guard — while
+   line 1009 declares IsSortedAscending=true «proven by construction».
+   The new log's death run (1 MS/s, ~100 dseq gaps, ep retiring in
+   0.13 s) is consistent with the P0 firing throughout it. FIXED: the
+   exact trim owns the hole paths (one allocation per hole — the
+   steady slice stays zero-alloc), plus the anti-backward guard now
+   DROPS and COUNTS backward chunks (bw= in the census) — the law is
+   enforced, not just declared.
+2. PruneEpochs' force-evict (>64 epochs). VERIFIED by faithful
+   simulation: 315 of 320 samples misread — the evict advanced
+   start/count without moving HEAD, so every head-based read
+   mislabeled by the drop and the next not-full append wrote inside
+   the held span. FIXED: the head moves with the window.
+3. The mode-return BeginStream. VERIFIED: the X-Y/Persistence → Y-T
+   return constructed a FRESH XyDataSeries for every line mid-run
+   (despite FIFO-ONCE's «NEVER retarget mid-run»). FIXED:
+   RestartStreamKeepingSeries — the points die, the FIFO objects stay.
+
+**TRUE as observation (parked with the hunt, or already our record):**
+the crash is a corrupted managed heap (the B13 dump, !verifyheap);
+EnfDevice.cs:1205 is a locator; the over-append (the heal walks the
+whole ring into the 2.1 M FIFO — by design, the FIFO keeps the
+newest); the old log's three sudden deaths with no clean exit (all
+windows 20-500 ms, mirrors 131-236 kS — over-cap explains none);
+«sub-1 MS/s» is not supported (the 1 M deaths are our own record).
+
+**PARTLY / STALE:** the heal «fires almost every second» — REFUTED by
+the new log (3 firings in 97 censuses, all at window changes; the
+0.75 threshold itself confirmed); the 33.5 MB/line timebase — the
+dead B13 retarget class, not the current build (the knob's cost today
+is the window-scaled mirror ring, bounded); the UIA claim — right
+that the suppression is per-element and a child Control could still
+fabricate a peer via non-tree routes (the B14 comment now says so
+honestly), unmeasured whether it happens.
+
+**The new bench log** (docs/logs/bench-2026-10-09-r282at-B35-postB17-
+1M-death-207lines.log): the B17 build's killer ladder at 100 kS/s
+SURVIVED its full march and stopped clean (the old death march); the
+1 MS/s regression died at t=40 s under heavy wire-gap churn — the run
+the P0 was plausibly firing in. Card B36 is the acceptance bench.
+
+The battery: static #216 (216 checks), mirror M26 (26/26), the r282ae
+mirror wired into the battery after it was found drifted stale (its
+B3/B4 pinned the R282ah-era shape — nothing ran it).

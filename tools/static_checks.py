@@ -8964,6 +8964,17 @@ def check_r282ae_round():
     and the hole-partial trim ride capacity-reused buffers (the
     zero-alloc law — LOH-class bytes per tick per gap before)."""
     problems = []
+    # R282at-B20: the round's own mirror is WIRED into the battery now — it
+    # drifted stale silently (its B3/B4 pinned the R282ah-era shape) because
+    # nothing ran it; the subprocess law the r282y/ab rounds already carry
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282ae.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282ae.py is missing (the honest-detach round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282ae must run clean:\n" + run.stdout.strip())
     try:
         scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                        "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
@@ -9005,13 +9016,17 @@ def check_r282ae_round():
     # the adopter's live edge = the NEWEST across channels (the first-channel break died)
     if "if (!haveData || latest > latestX) latestX = latest;" not in scope:
         problems.append("the adopter's live edge must be the NEWEST across channels")
-    # the hole-partial scratch
-    for token in ("private double[] PartialSlice(int ch, int count)",
-                  "PartialSlice(fairCh, fairGot)",
-                  "PartialSlice(roundCh, got)",
-                  "private double[][] _drainPartial;"):
+    # the hole partial's EXACT trim (R282at-B20: the R282ae reused buffer
+    # returned a stale tail into the Length-based pipeline — the P0)
+    for token in ("private double[] ExactSlice(int ch, int count)",
+                  "ExactSlice(fairCh, fairGot)",
+                  "ExactSlice(roundCh, got)"):
         if token not in scope:
-            problems.append("the hole-partial scratch is gone (missing %r)" % token)
+            problems.append("the hole partial's exact trim is gone (missing %r)" % token)
+    for dead in ("private double[][] _drainPartial;",
+                 "private double[] PartialSlice(int ch, int count)"):
+        if dead in scope:
+            problems.append("the R282ae stale-tail scratch still exists (%r) — the P0's writer" % dead)
     if "TrimTo(_drainSlice" in scope:
         problems.append("the drain passes must not TrimTo the reused slice (the per-hole LOH allocation is back)")
     # the sinc capacity law (Core additive + the chart's ride)
@@ -10376,9 +10391,12 @@ def check_r282at_b13_fifo_once():
             problems.append("dead retarget machinery still declared in "
                             "SimpleLineChart (%r)" % dead)
     n_fixed = scope.count("ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());")
-    if n_fixed != 2:
-        problems.append("BOTH run-start sites must ride the fixed fifo law "
-                        "(found %d)" % n_fixed)
+    if n_fixed != 1:
+        problems.append("the run-start construction site must ride the fixed "
+                        "fifo law (found %d)" % n_fixed)
+    if "ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());" not in scope:
+        problems.append("the mid-run mode return must keep its series "
+                        "(RestartStreamKeepingSeries — no mid-run swap, R282at-B20)")
     # the retarget call must be GONE from the live path (history comments
     # may name the dead law; code may not)
     for line in scope.splitlines():
@@ -10555,6 +10573,63 @@ def check_r282at_b17_xpos_window_law():
     # the deskew stays on the data time (the physical correction)
     if "double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;" not in chart:
         problems.append("the deskew must keep riding the data's own t0")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B20: the external agents' verified finds, all landed as one class —
+# (1) the P0: the hole partial's stale tail (the R282ae reused buffer fed a
+#     Length-based pipeline; the wireStart landed (slice-got) samples early;
+#     the mirror opened a BACKWARD epoch; the IsSortedAscending declaration
+#     was a lie) — the EXACT trim owns the hole paths now;
+# (2) the anti-backward guard: a backward chunk is DROPPED and COUNTED
+#     (bw= in the census) — the law is enforced, not just declared;
+# (3) PruneEpochs' force-evict moves the HEAD with the window (simulated
+#     315-of-320 samples misread before the fix);
+# (4) the X-Y/Persistence -> Y-T return keeps its series (no mid-run
+#     XyDataSeries swap — the R104c class stays dead on every path).
+# ---------------------------------------------------------------------------
+def check_r282at_b20_agents_finds():
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                   "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                   "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    # (1) the P0's writer is dead; the exact trim owns the hole paths
+    for tok in ("private double[] ExactSlice(int ch, int count)",
+                "ExactSlice(fairCh, fairGot)",
+                "ExactSlice(roundCh, got)"):
+        if tok not in scope:
+            problems.append("the exact trim lost a pin (missing %r)" % tok)
+    for dead in ("private double[] PartialSlice(int ch, int count)",
+                 "private double[][] _drainPartial;",
+                 "Math.Max(count, _drainRoundSliceLen)"):
+        if dead in scope:
+            problems.append("the stale-tail writer remains (%r)" % dead)
+    # (2) the anti-backward guard + the counter, and the guard PRECEDES the epoch open
+    for tok in ("if (x0 < predictedNext - tol)",
+                "Interlocked.Increment(ref _backwardChunkDrops);",
+                "public long StreamBackwardChunkDrops()"):
+        if tok not in chart:
+            problems.append("the anti-backward law lost a pin (missing %r)" % tok)
+    i_guard = chart.find("if (x0 < predictedNext - tol)")
+    i_open = chart.find("epochs.Add(new MirrorEpoch", i_guard) if i_guard >= 0 else -1
+    if not (0 <= i_guard < i_open):
+        problems.append("the backward guard must precede the epoch open")
+    # (3) the prune head advance
+    if "_mirrorHead[line] = (int)((_mirrorHead[line] + drop) % evictRing.Length);" not in chart:
+        problems.append("PruneEpochs' force-evict must move the head with the window")
+    # (4) the mode return keeps its series; exactly ONE construction site remains
+    for tok in ("public void RestartStreamKeepingSeries(int fifoCapacity)",
+                "series.Clear();   // the points die; the FIFO object stays",
+                "ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());"):
+        if tok not in (chart if tok.startswith("public") or tok.startswith("series") else scope):
+            problems.append("the series-keeping restart lost a pin (missing %r)" % tok)
+    if scope.count("ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());") != 1:
+        problems.append("exactly ONE BeginFixedFifoStream construction site may remain (the run start)")
+    # (5) the census meter
+    if 'sb.Append(" bw=")' not in scope:
+        problems.append("the census must print bw= (the backward-drop counter)")
     return problems
 
 CHECKS = [
@@ -11007,9 +11082,11 @@ def check_r282aj_round():
         if token not in scope and token not in chart:
             problems.append("the window-scaled retention lost a pin (missing %r)" % token)
     n_begin = scope.count(
-        "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());")   # (R282at-B13 evolution: FIFO-ONCE — both run-start sites ride the fixed ceiling)
-    if n_begin != 2:
-        problems.append("both run-start sites must ride the FIXED fifo law (found %d)" % n_begin)
+        "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());")   # (R282at-B13 evolution: FIFO-ONCE — the run-start construction site; R282at-B20: the mid-run mode return keeps its series instead)
+    if n_begin != 1:
+        problems.append("the run-start site must ride the FIXED fifo law (found %d)" % n_begin)
+    if "ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());" not in scope:
+        problems.append("the mode return must ride RestartStreamKeepingSeries (R282at-B20: no mid-run series swap)")
     n_ret = scope.count("EnsureRollingRetention();")
     if n_ret < 4:
         problems.append("EnsureRollingRetention must ride the run start, the "
@@ -11863,10 +11940,11 @@ def check_r251h_distribution():
         if tok not in chart:
             problems.append("SimpleLineChart must declare the stream "
                             "series' distribution (missing '%s')" % tok)
-    # BOTH construction sites must carry the law (BeginStream + the
-    # EnsureStreamSeries fallback)
-    if chart.count("ApplyStreamDistributionLaw(series);") != 2:
-        problems.append("the distribution law must ride BOTH stream "
+    # EVERY construction site must carry the law (BeginStream + the
+    # EnsureStreamSeries fallback + the B20 series-keeping restart's
+    # fresh-line branch — R282at-B20 evolution: the third site landed)
+    if chart.count("ApplyStreamDistributionLaw(series);") != 3:
+        problems.append("the distribution law must ride ALL THREE stream "
                         "series construction sites (found %d)"
                         % chart.count("ApplyStreamDistributionLaw(series);"))
     return problems
@@ -16431,8 +16509,8 @@ def check_r282as_round():
                   "ProcessAcquiredChunk(ch, chunk, false);"):
         if token not in scope:
             problems.append("the wire-clock unit law must carry '" + token + "'")
-    for token in ("? _drainSlice[fairCh]\n                            : PartialSlice(fairCh, fairGot),\n                        fairHole);",
-                  "? _drainSlice[roundCh]\n                                : PartialSlice(roundCh, got),\n                            roundHole);"):
+    for token in ("? _drainSlice[fairCh]\n                            : ExactSlice(fairCh, fairGot),\n                        fairHole);",
+                  "? _drainSlice[roundCh]\n                                : ExactSlice(roundCh, got),\n                            roundHole);"):
         if token.replace("\n", "\n") not in scope:
             problems.append("both drain mains must pass their hole flag to the chunk processor")
 
@@ -17064,6 +17142,7 @@ CHECKS.extend([
     ("R282at-B16 one pass, one anchor (agent 1's S1 killed at its source: the pass snapshots every line's newest-sample X at one instant, the folds anchor to it; xs= the S1 witness, xo= agent 3's coverage/hole number)", check_r282at_b16_one_pass_one_anchor),
     ("R282at-B18 the ladder cut (HIS reversal of R282aj's long rungs: 19 rungs 1 us .. 1 s, the 1 Hz argument, the over-cap death domain removed, the slider at Maximum=18)", check_r282at_b18_ladder_cut),
     ("R282at-B17 the X-position rides the window, not the data (the 67 MB-per-step rebuild, the truncation, the snapshot race and the broken IsSortedAscending contract all dead; the position is a pure view placement, the deskew stays on the data's own t0)", check_r282at_b17_xpos_window_law),
+    ("R282at-B20 the external agents' verified finds (the stale-tail P0 dead at its source, the anti-backward law enforced + counted (bw=), PruneEpochs' head moving with the force-evicted window, the mode return keeping its series)", check_r282at_b20_agents_finds),
 ])
 
 

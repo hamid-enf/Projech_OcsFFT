@@ -141,19 +141,25 @@ ok_b3 = ("private double LiveHistorySpanSeconds()" in scope
          and "double historyCap = LiveHistorySpanSeconds();" in scope
          and "if (_liveViewOffsetSeconds > historySpan)" in scope
          and "if (_liveViewOffsetSeconds > historyCap)" in scope
-         # R282at-B2 evolution: the recompute rides the ADVANCE sign (the
-         # axis leads the data edge by the honest blank, never trails)
-         and "if (_liveViewOffsetSeconds > historyCap)\n                {\n                    _liveViewOffsetSeconds = historyCap;\n                    liveOffset = _liveViewOffsetSeconds - subTickAdvance;\n                }\n                UpdateViewBadge();" in scope)
+         # R282at-B20 evolution: the render's clamp restructured in the B16
+         # pass era — liveOffset recomputes OUTSIDE the clamp (the advance
+         # sign law), and the badge refresh moved to the pass's own site
+         and "if (_liveViewOffsetSeconds > historyCap)\n            {\n                _liveViewOffsetSeconds = historyCap;\n            }\n            double liveOffset = _liveViewOffsetSeconds - subTickAdvance;" in scope
+         and "UpdateViewBadge();" in scope)
 check("B3: both cap ends pinned — LiveHistorySpanSeconds, the adopter's "
       "clamp, the rolling render's self-healing clamp (R282ah: per frame "
       "now, with the sub-tick liveOffset recompute inside), and the badge "
       "refresh that follows it",
       ok_b3)
 
+# R282at-B20 evolution: the right edge is the B16 pass ternary (the pass's
+# own drawn-span right, the live edge as fallback) — the pinned ORDER is
+# the same law (cap -> right -> SetXRange, one frame)
 i_cap = scope.find("double historyCap = LiveHistorySpanSeconds();")
-i_right = scope.find("double right = latestX + 1.0 / _activeSampleRate", i_cap)
+i_right = scope.find("double right = !double.IsNaN(_drawnSpanRightSeconds)", i_cap)
 i_set = scope.find("ScopeChart.SetXRange(right - followWidth, right);", i_cap)
 ok_b4 = (0 <= i_cap < i_right < i_set
+         and "latestX + 1.0 / _activeSampleRate" in scope
          and "a sub-sample lag is noise, not history" in scope)
 check("B4: the tick's order law — cleanup → cap → badge → right → "
       "SetXRange (right was computed BEFORE the cleanup before: the axis "
@@ -342,7 +348,7 @@ check("D4: the wiring pinned — Core's additive count-form beside the "
       ok_d4)
 
 # -------------------------------------------------------------------------
-# E. the partial-slice scratch (the per-hole LOH allocation)
+# E. the hole partial's trim (R282ae's stale-tail scratch retired by R282at-B20 — the P0)
 # -------------------------------------------------------------------------
 SLICE = 19800               # the drain-law slice budget
 
@@ -359,7 +365,8 @@ def partials_exact(pulls):
 
 
 def partials_capacity(pulls):
-    """The law: one reused per-channel buffer, capacity-checked."""
+    """The RETIRED R282ae shape: one reused per-channel buffer (it returned
+    a STALE TAIL into the Length-based pipeline — the P0's writer)."""
     buf = None
     allocs = 0
     for got in pulls:
@@ -377,24 +384,27 @@ loh_boundary = 8 * SLICE                                  # 158 400 B > 85 KB
 ok_e1 = (old_pa == 10 and old_bytes == 10 * 8 * 1000
          and new_pa == 1
          and loh_boundary > 85 * 1024)
-check("E1: the hole-partial cost, counted — 10 gaps in 100 pulls: the old "
-      "TrimTo bought 10 fresh arrays (and a full-slice partial is 158 KB — "
-      "over the 85 KB LOH threshold, per gap, per channel, on his dropping "
-      "wire); the scratch buys ONE reused buffer",
+check("E1 (R282at-B20 evolution): the hole partial's cost, counted — the "
+      "EXACT trim is the law again (the R282ae reused buffer fed a stale "
+      "tail into the Length-based pipeline — the P0's writer): 10 gaps in "
+      "100 pulls buy 10 fresh arrays (8 KB each at got=1000; a near-full-"
+      "slice partial crosses the 85 KB LOH line — the honest price of a "
+      "correct wire clock; the steady slice stays zero-alloc)",
       ok_e1,
-      "old=%d arrays (%d KB), new=%d array, full-slice partial=%d B (LOH=%s)"
+      "exact=%d arrays (%d KB), retired-stale-tail=%d array, full-slice partial=%d B (LOH=%s)"
       % (old_pa, old_bytes // 1024, new_pa, loh_boundary,
          loh_boundary > 85 * 1024))
 
-ok_e2 = ("private double[] PartialSlice(int ch, int count)" in scope
-         and "PartialSlice(fairCh, fairGot)" in scope
-         and "PartialSlice(roundCh, got)" in scope
-         and "private double[][] _drainPartial;" in scope
+ok_e2 = ("private double[] ExactSlice(int ch, int count)" in scope
+         and "ExactSlice(fairCh, fairGot)" in scope
+         and "ExactSlice(roundCh, got)" in scope
+         and "private double[][] _drainPartial;" not in scope
+         and "private double[] PartialSlice(int ch, int count)" not in scope
          and "TrimTo(_drainSlice" not in scope
          and "private static double[] TrimTo(double[] source, int count)" in scope)
-check("E2: the wiring pinned — PartialSlice on BOTH drain passes, the "
-      "per-channel field, TrimTo gone from the drain (it keeps its cold "
-      "XY caller)",
+check("E2 (R282at-B20 evolution): the wiring pinned — the EXACT trim on "
+      "BOTH drain passes, the R282ae stale-tail scratch GONE (the P0's "
+      "writer), TrimTo keeps its cold XY caller",
       ok_e2)
 
 # -------------------------------------------------------------------------
