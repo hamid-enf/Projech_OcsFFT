@@ -1370,3 +1370,48 @@ stop, the walk is convicted; if asks > 0 and it still dies, the walk
 was present but innocent — and the CU/x86 arms (B30-b/c, the pre-state
 recorded: CLR 4.8.9310.0 built by NET481REL1LAST_C, unserviced since
 Aug 2022) carry the verdict.
+
+
+## PART B15 — the user's X-timing testimony: the first live-visible symptom, and the meter gap
+
+Three answers landed: the machine HAS touchscreen/pen (the touch stack
+— wisp/penimc/tiptsf — loads every session; it explains those DLLs,
+not the UIA peers), the self-test ran clean in the death session, and
+the deaths' debugger context is confirmed (VS 00:49, WinDbg 00:56).
+The user ran the normal-mode session — and reported the first
+LIVE-VISIBLE symptom of the entire hunt:
+
+> Two same-rate channels (50 Hz vs 1 kHz), no toggles: their drawn
+> windows have UNEQUAL horizontal extents — CH1 starts earlier, the
+> offset CONSTANT while both track the live edge together; the first
+> seconds after (re)start are aligned, the divergence appears at ~5-6 s
+> and persists; moving CH1's X-position to +100 ms improved the
+> alignment. His suspicion: under timebase churn + channel toggles the
+> lengths stop equalizing, the timing breaks — and that is where the
+> crash lives.
+
+**Prior art, honored:** this street has history — R282ac fixed two
+roots of his «بیشتر چنل یک» blink (the sewn feed, the R280 wipe), the
+I3 arithmetic showed an equal 16 ms skew whose VISIBILITY differs by
+frequency, and R282c's standing rule is the wave's law: no theories
+without numbers.
+
+**The wave's first find — the meter gap:** every X-placement census
+field is END-based (xe= each channel's drawn END vs the live edge,
+xdrift= the spread of the drawn ENDS, xq= the axis right edge vs the
+live edge). TryGetDrawnWindow ALREADY returns each line's drawn
+spanSeconds — and NO census field prints it. A "same ends, different
+STARTS" symptom is invisible to the whole battery by construction —
+which reconciles the record: during the crash benches xe=0/0-4 ms and
+xdrift=0-4 ms (the ends WERE aligned) while the user's screen shows a
+~1 s start offset. Also noted: the B12b pre-death session printed
+xq=-992..-111 ms ONCE — the same order of magnitude, meaning unknown.
+
+The wave is armed (docs/agent-prompts-r282at-b15.md): agent 1 the
+span audit (the algebra of unequal lengths; the 4.19 M-sample mirror
+cap = 4.19 s at 1 MS/s, suspiciously near his 5-6 s onset), agent 2
+the forensic numbers (every span proxy in every preserved log; the
+xq=-992 verdict; the 5-6 s constant hunt), agent 3 the crash adjacency
+(the churn paths' allocation ledger against the dump's dead walk).
+Card B32 arms the user's own next observation with the census
+snapshot at the moment the offset shows.
