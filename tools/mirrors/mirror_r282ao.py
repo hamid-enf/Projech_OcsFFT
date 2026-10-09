@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # ============================================================================
 # ENF OcsFFT — tools/mirrors/mirror_r282ao.py
@@ -134,8 +134,9 @@ def m1_growth_fence():
                   "outside the gate") != 1:
         problems.append("the fence's Log.Info fire line is missing")
     # the growth law itself stays (the memory round evolves it deliberately)
-    for token in ('while (buffered + n > newCap)',
-                  'newCap = (int)Math.Min((long)newCap * 2, int.MaxValue - 1);',
+    for token in ('while (buffered + n > newCap',   # (R282at-B21 evolution: the byte-ceiling ladder)
+                  'while (buffered + n > newCap && newCap < MaxStagingElements)',
+                  'private const int MaxStagingElements = 1 << 27;',
                   'long drop = buffered + n - newCap;'):
         if token not in pump:
             problems.append("the R282g growth law lost a pinned token (%r)" % token)

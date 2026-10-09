@@ -148,7 +148,7 @@ def main():
     # (FeedStreamMirror's wireStartIndex — a gapped stream never rides its
     # own counter) and the render join beside the channels.
     ok_a8 = ("ScopeChart.FeedStreamMirror(5, mathView, mathRate," in scope
-             and "MathXPosSeconds(), mathAnchor);" in scope
+             and "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window" in scope
              and "ScopeChart.RenderStreamWindow(5, spanWidth," in scope)
     check("A8: the math line (5) rides the mirror law with the channels (its "
           "anchor is FeedStreamMirror's wireStartIndex, its render joins the "

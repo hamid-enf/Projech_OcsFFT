@@ -7382,15 +7382,28 @@ def check_r282g_no_drop_law():
     the cursor ride the same basis; the first-channel's-turn quake is
     dead)."""
     problems = []
+    # R282at-B21: the round's own mirror is WIRED into the battery now — it
+    # had drifted stale silently (D21 pinned the pre-B3 MeterWindow shape)
+    # because nothing ran it; the same subprocess law as r282y/ab/ae
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282g.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r282g.py is missing (the no-drop round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r282g must run clean:\n" + run.stdout.strip())
 
     pump = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Devices/StreamPump.cs")).decode("utf-8-sig", errors="replace")
     # the growth law replaces the drop law
     if "the staging GROWS instead of dropping" not in pump:
         problems.append("the growth law's banner comment is gone")
-    if "while (buffered + n > newCap)" not in pump:
+    if "while (buffered + n > newCap" not in pump:   # (R282at-B21 evolution: the loop header carries the byte ceiling now)
         problems.append("the geometric growth loop is gone (fixed wall drops again)")
-    if "newCap = (int)Math.Min((long)newCap * 2, int.MaxValue - 1);" not in pump:
-        problems.append("the doubling-with-ceiling law is gone")
+    if "while (buffered + n > newCap && newCap < MaxStagingElements)" not in pump:
+        problems.append("the doubling law is gone (the B21 byte-ceiling ladder)")
+    if "private const int MaxStagingElements = 1 << 27;" not in pump:
+        problems.append("the byte-ceiling const is gone (the B21 law: the last allocatable rung)")
     if "_totalAppended += n;" not in pump:
         problems.append("the monotonic PumpedSamples total is gone")
     if "_drained = 0;              // re-seat: the ring's origin moves" not in pump:
@@ -10261,7 +10274,7 @@ def check_r282at_part_b_worker():
         "double xOffset = di != null ? di.XOffsetSeconds[ch]",
         "int displayMode = di != null ? di.DisplayMode : DisplayMode;",
         "double vdiv = mathIn != null ? mathIn.MathVdiv : MathVdivOf();",
-        "mathIn != null ? mathIn.MathXPosSeconds : MathXPosSeconds(), mathAnchor);",
+        "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window",
         "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
         "double[][] scratch, double vdiv, double position)",
         "PublishDrainInputs();   // R282at part B (law 2): the frozen snapshot refreshes at the tick head",
@@ -10630,6 +10643,61 @@ def check_r282at_b20_agents_finds():
     # (5) the census meter
     if 'sb.Append(" bw=")' not in scope:
         problems.append("the census must print bw= (the backward-drop counter)")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B21: the outside audit's second wave (R282au), verified and landed —
+# (1) CM-1, the arithmetic death: the staging ladder's rung after 1<<27 is a
+#     double[268,435,456] = 2,147,483,648 bytes, 57 bytes past the .NET
+#     Framework single-array ceiling — an OOM on a catch-less thread, his
+#     13:32:49 death. The ladder stops at 1<<27 (the last allocatable rung);
+#     the ceiling branch (keep the newest, counted, never silent) finally
+#     engages; a legal-rung OOM falls back to the current ring instead of
+#     killing the thread;
+# (2) F-07: the pump thread and the drain worker had NO catch — any fault
+#     was a silent process death. Both name themselves now; the drain stops
+#     the run ORDERLY after 10 straight faults;
+# (3) the B17 law completed (the audit's F-03.2, and our own find): the
+#     drain still baked XPosSeconds into the DATA time (skew + xpos) while
+#     the render subtracted it from the window — the two cancelled and the
+#     slider was a NO-OP; every change opened a shifted epoch. The feed
+#     carries the SKEW ONLY now (the math line: zero — its position was
+#     never physical).
+# ---------------------------------------------------------------------------
+def check_r282at_b21_audit_wave2():
+    problems = []
+    pump = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                  "Devices", "StreamPump.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                   "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    # (1) the byte-ceiling law
+    for tok in ("private const int MaxStagingElements = 1 << 27;",
+                "while (buffered + n > newCap && newCap < MaxStagingElements)",
+                "catch (OutOfMemoryException)",
+                "staging growth FAILED (OutOfMemory at "):
+        if tok not in pump:
+            problems.append("the byte-ceiling law lost a pin (missing %r)" % tok)
+    if "int.MaxValue - 1" in pump:
+        problems.append("the element-ceiling fantasy is back in the pump")
+    # (2) the thread fault law
+    for tok in ('Log.Error("Stream pump — thread fault (pump disarmed)", pumpEx);',
+                'Core.Log.Error("Drain tick fault #"',
+                "Stop(\"drain worker: 10 straight tick faults — \" + why);",
+                "private int _drainTickFaultStreak;"):
+        if tok not in scope and tok not in pump:
+            problems.append("the thread-fault law lost a pin (missing %r)" % tok)
+    # (3) the B17 completion — the feed carries the SKEW ONLY
+    for tok in ("? _chanSkew[ch] : 0.0;   // R282at-B21: the SKEW ONLY",
+                ": _chanSkew[ch];   // R282at-B21: the skew only",
+                "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window"):
+        if tok not in scope:
+            problems.append("the B17 completion lost a pin (missing %r)" % tok)
+    for dead in ("? _chanSkew[ch] : 0.0)\n                    + XPosSeconds(ch);",   # the old snapshot bake (the static view's own t0 + XPosSeconds is legal and stays)
+                 "public double MathXPosSeconds;   // the math line's X position",  # the dead snapshot field
+                 "MathXPosSeconds = MathXPosSeconds(),"):  # its assignment
+        if dead in scope:
+            problems.append("the old xpos-in-data machinery remains (%r)" % dead)
     return problems
 
 CHECKS = [
@@ -11777,7 +11845,7 @@ def check_zero_alloc_drain():
                   # caller) — the density lives in RenderStreamWindow's own
                   # fold, the anchor in FeedStreamMirror's wireStartIndex
                   "ScopeChart.FeedStreamMirror(5, mathView, mathRate,",
-                  "MathXPosSeconds(), mathAnchor);",
+                  "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window",
                   "ScopeChart.RenderStreamWindow(5, spanWidth,",
                   # R282ac: the drain pulls SEGMENTS (a hole's partial is
                   # completed work), the wire clock reads the ledgers, and
@@ -15994,9 +16062,10 @@ def check_r282ao_round():
                   '"; R282g).";'):
         if token not in pump:
             problems.append("the growth notice lost a field (missing %r)" % token)
-    if pump.count("_growthNotice") != 5:
-        problems.append("the pump-thread-only handoff must stay exactly 5 touches "
-                        "(decl + compose + test + read + clear)")
+    if pump.count("_growthNotice") != 6:
+        problems.append("the pump-thread-only handoff must stay exactly 6 touches "
+                        "(decl + compose x2 + test + read + clear — the B21 OOM "
+                        "fallback composes its own notice)")
 
     # (2) the fire sits OUTSIDE the gate -- pinned by the three-line anchor:
     # AppendCore closes inside the lock, the brace closes, THEN the fire
@@ -16012,12 +16081,16 @@ def check_r282ao_round():
     # (3) the growth LAW untouched -- the ladder, the absolute ceiling, the
     # counted tail-drop all stay pinned (the memory round evolves them
     # deliberately, never silently)
-    for token in ('while (buffered + n > newCap)',
-                  'newCap = (int)Math.Min((long)newCap * 2, int.MaxValue - 1);',
+    for token in ('while (buffered + n > newCap',   # (R282at-B21 evolution: the ladder stops at the byte ceiling)
+                  'while (buffered + n > newCap && newCap < MaxStagingElements)',
+                  'private const int MaxStagingElements = 1 << 27;',
                   'long drop = buffered + n - newCap;',
                   "_drained = 0;              // re-seat: the ring's origin moves"):
         if token not in pump:
             problems.append("the R282g growth law lost a pinned token (missing %r)" % token)
+    if "int.MaxValue - 1" in pump:
+        problems.append("the old ELEMENT-ceiling fantasy (int.MaxValue - 1) is back — "
+                        "the B21 byte ceiling owns the ladder now")
 
     # (4) the platform pin -- the wall's identity: net472 without
     # gcAllowVeryLargeObjects (a single array tops at 2 GiB); the memory
@@ -16158,7 +16231,7 @@ def check_r282ap_round():
                                       "StreamPump.cs")).decode("utf-8-sig")
     except Exception as ex:
         return problems + ["R282ap pump read failed: " + str(ex)]
-    for token in ('while (buffered + n > newCap)',
+    for token in ('while (buffered + n > newCap && newCap < MaxStagingElements)',   # (R282at-B21 evolution: the byte ceiling)
                   'the staging GROWS instead of dropping',
                   'GenerateIntoSegments(_pumpSlice,'):
         if token not in pump:
@@ -16826,7 +16899,7 @@ def check_r282at_chart_surgery():
     # touches a slider or combo.
     pins(scope, [
         "ScopeChart.FeedStreamMirror(5, mathView, mathRate,",
-        "mathIn != null ? mathIn.MathXPosSeconds : MathXPosSeconds(), mathAnchor);",
+        "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window",
         "ScopeChart.RenderStreamWindow(5, spanWidth,",
         "private double[] TransformDrain(int ch, double[] raw)",
         "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
@@ -17143,6 +17216,7 @@ CHECKS.extend([
     ("R282at-B18 the ladder cut (HIS reversal of R282aj's long rungs: 19 rungs 1 us .. 1 s, the 1 Hz argument, the over-cap death domain removed, the slider at Maximum=18)", check_r282at_b18_ladder_cut),
     ("R282at-B17 the X-position rides the window, not the data (the 67 MB-per-step rebuild, the truncation, the snapshot race and the broken IsSortedAscending contract all dead; the position is a pure view placement, the deskew stays on the data's own t0)", check_r282at_b17_xpos_window_law),
     ("R282at-B20 the external agents' verified finds (the stale-tail P0 dead at its source, the anti-backward law enforced + counted (bw=), PruneEpochs' head moving with the force-evicted window, the mode return keeping its series)", check_r282at_b20_agents_finds),
+    ("R282at-B21 the audit's second wave (the staging byte-ceiling law — the 2 GiB rung death class; the pump + drain thread-fault law — no naked long-lived thread; the B17 completion — the feed carries the skew only, the X-position is pure view)", check_r282at_b21_audit_wave2),
 ])
 
 

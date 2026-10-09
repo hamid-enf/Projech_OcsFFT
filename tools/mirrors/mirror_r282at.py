@@ -328,9 +328,12 @@ def check_m6():
     if "def check_r282at_b20_agents_finds" not in sc or \
             "check_r282at_b20_agents_finds)," not in sc:
         return check("M6", False, "missing: the B20 agents-finds check (#216)")
-    if n != 216:
-        return check("M6", False, "the registry must carry 216 checks (B20's #216 landed), got %d" % n)
-    check("M6", True, "the registry carries 216 checks (B20's agents-finds #216 landed)")
+    if "def check_r282at_b21_audit_wave2" not in sc or \
+            "check_r282at_b21_audit_wave2)," not in sc:
+        return check("M6", False, "missing: the B21 audit-wave2 check (#217)")
+    if n != 217:
+        return check("M6", False, "the registry must carry 217 checks (B21's #217 landed), got %d" % n)
+    check("M6", True, "the registry carries 217 checks (B21's audit-wave2 #217 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1601,12 +1604,38 @@ def check_m26():
     check("M26c: the series-keeping restart on the mode return + the census "
           "bw= meter", ok_c, "a B20 pin is missing")
 
+def check_m27():
+    """M27 — the B21 law: the audit's second wave landed."""
+    pump = read("OcsFFT_Solution/src/OcsFFT.Core/Devices/StreamPump.cs")
+    scope = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok_a = ("private const int MaxStagingElements = 1 << 27;" in pump
+            and "while (buffered + n > newCap && newCap < MaxStagingElements)" in pump
+            and "catch (OutOfMemoryException)" in pump
+            and "int.MaxValue - 1" not in pump
+            and 'Log.Error("Stream pump — thread fault (pump disarmed)", pumpEx);' in pump)
+    check("M27a: the staging byte-ceiling law (the 2 GiB rung death class) + "
+          "the pump thread's own catch", ok_a,
+          "a B21 pump pin is missing")
+    ok_b = ('Core.Log.Error("Drain tick fault #"' in scope
+            and "private int _drainTickFaultStreak;" in scope
+            and "Stop(\"drain worker: 10 straight tick faults — \" + why);" in scope)
+    check("M27b: the drain worker's fault law (named ticks + the orderly "
+          "stop at 10)", ok_b, "a B21 drain pin is missing")
+    ok_c = ("? _chanSkew[ch] : 0.0;   // R282at-B21: the SKEW ONLY" in scope
+            and ": _chanSkew[ch];   // R282at-B21: the skew only" in scope
+            and "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window" in scope
+            and "? _chanSkew[ch] : 0.0)\n                    + XPosSeconds(ch);" not in scope
+            and "MathXPosSeconds = MathXPosSeconds()," not in scope)
+    check("M27c: the B17 completion — the feed carries the skew only, the "
+          "X-position is pure view (the math line: zero)", ok_c,
+          "a B21 completion pin is missing")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 26/26 PASS")
+    print("R282at MIRROR: 27/27 PASS")

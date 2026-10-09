@@ -1687,3 +1687,68 @@ the P0 was plausibly firing in. Card B36 is the acceptance bench.
 The battery: static #216 (216 checks), mirror M26 (26/26), the r282ae
 mirror wired into the battery after it was found drifted stale (its
 B3/B4 pinned the R282ah-era shape — nothing ran it).
+
+
+## PART B21 — the third outside report (the R282au audit), judged; the verified finds landed
+
+He brought a full from-zero audit embedded in the bench log itself
+(docs/logs/bench-2026-10-09-r282au-audit-plus-1M-death-1232lines.log —
+lines 202+ ARE the audit). The verdicts, each by code or by number:
+
+**TRUE (and landed this round):**
+1. CM-1, the arithmetic death — VERIFIED to the byte: the staging
+   ladder's rung after 1<<27 is a double[268,435,456] = 2,147,483,648
+   bytes, 57 bytes past the .NET Framework single-array ceiling; the
+   code's own R282ao comment recorded the death (13:32:49, buf= past
+   133.55 M) and admitted LOG-ONLY. The ceiling branch existed but
+   targeted int.MaxValue-1 ELEMENTS — a fantasy the allocation death
+   reached first. THE FIX: MaxStagingElements = 1<<27 (the last
+   allocatable rung); the ladder stops there; the ceiling branch
+   (keep the newest, counted, never silent) finally engages; a
+   legal-rung OOM falls back to the current ring. His no-drop law
+   holds through the honest 1 GiB depth — the death alternative
+   loses EVERYTHING, the anti-law.
+2. F-07, the naked threads — VERIFIED: the pump thread and the drain
+   worker had no catch at all; any fault was a silent process death.
+   Both name themselves now; the drain stops the run ORDERLY through
+   the UI's own Stop after 10 straight named faults. A silent death
+   is no longer possible from either thread.
+3. F-03.2 — the audit found the gap, and it was OUR OWN B17
+   incompleteness: the drain still baked XPosSeconds into the DATA
+   time (skew + xpos at the feed) while B17 subtracted it from the
+   window — the two CANCELLED: the Pos-X slider was a no-op, and
+   every change opened a shifted epoch (their knob mechanism, live).
+   The feed carries the SKEW ONLY now (the math line: zero — its
+   position was never physical). The B17 law is complete: xpos
+   exists in exactly one place, the window.
+
+**TRUE as observation (the parked hunt's own record):** CM-2 — the
+heap corruption with the UDP thread's allocation as locator only;
+their binary work (VXccelEngine2D.dll: 2,528 P/Invokes, 408 pinned
+method bodies — the only native writer inside the managed heap,
+loaded in the death session's ModLoad) names the same street our
+forensics did. Their AVX correction is accepted and recorded: the
+extreme resamplers are OPT-IN (grep over our source: zero hits) so
+the AVX kernel family may never have run — and an earlier agent's
+"global lever" A/B would have been a vacuous no-op.
+
+**The new bench, on the B20 build:** the 100k run stopped clean; the
+1M run died at t=23 s mid-ladder under heavy wire-gap churn (2-9
+gaps/s) — with bw=0 in ALL 107 censuses: the P0's backward class
+never fired; the death is the CM-2 class again, knob-correlated,
+small staging. And their GC-rate insight is recorded as a bench law:
+the death rate tracks the GC rate, not the corruption rate — any
+memory optimization lowers the death rate WITHOUT curing the writer;
+a green bench after memory work proves nothing.
+
+**F-06 (the XY/persistence ring race) — verified in reading, real,
+knob-triggered, DisplayMode 1/2 only (not this death's path):**
+registered as the NEXT round (B22). F-04 judged by-design (the FIFO
+keeps the newest; the heal fires rarely — log-verified). F-05/F-08..
+F-13 recorded. F-14's corrections accepted — including the record
+amendment that the B13 dump was taken with PageHeap OFF (any "PageHeap
+did not trap the write" statement is weaker than it looked).
+
+Their zero-code step (run ~*k in the existing B13 dump and look for
+any thread inside the VXccel range) stays OPTIONAL, his call only.
+Card B37 is the acceptance bench.

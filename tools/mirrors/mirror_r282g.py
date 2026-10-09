@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 mirror_r282g.py — the R282g round's own twin (his no-drop law + the SUM
@@ -351,8 +351,9 @@ def law_d_pins():
     check("D1 the growth loop + ceiling + re-seat + monotonic total pinned",
           all(s in pump for s in [
               "the staging GROWS instead of dropping",
-              "while (buffered + n > newCap)",
-              "int.MaxValue - 1",
+              "while (buffered + n > newCap",   # (R282at-B21 evolution: the ladder stops at the byte ceiling below)
+              "while (buffered + n > newCap && newCap < MaxStagingElements)",
+              "private const int MaxStagingElements = 1 << 27;",
               "_totalAppended += n;",
               "_drained = 0;              // re-seat: the ring's origin moves",
               "_overflowDropped += drop;"]))
@@ -428,7 +429,10 @@ def law_d_pins():
           "private bool TryGetGateSeconds(double t0, double spanSeconds," in win
           and "private double[] MeterWindow(int ch, out double t0, out double spanSeconds)" in win)
     check("D21 the stats rows + the DMM ride the meter window",
-          "MeterWindow(ch, out rowT0, out rowSpan)" in win
+          # (R282at-B21 evolution: the meter window grew its B3 memo —
+          # MeterWindowCached; the pure path keeps the old shape)
+          "MeterWindowCached(meterCh, out meterT0, out meterSpan)" in win
+          and "return MeterWindow(ch, out t0, out spanSeconds);" in win
           and "TryGetGateSeconds(winT0, winSpan, out a, out b);" in win)
     check("D22 the rolling meter reads the deep ring's visible tail",
           "ring's newest VISIBLE window" in win
