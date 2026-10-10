@@ -2855,3 +2855,35 @@ path always had (JsonDict.ReadFile and TryRead catch).
 **Card B52: re-launch the net10 exe, run the self-test, expect
 2845/2845 (0 FAIL - the Script Lab case is an honest SKIPPED
 pass). Then stage C: the death bench on the new runtime.**
+
+
+## PART B45 — 2858/2858: stage B closed clean; stage C (the death bench) begins
+
+**His B52 run: Passed 2858, Failed 0 — the FULL battery on the
+.NET 10 runtime.** (The count arithmetic closes too: the previous
+run's 2845 was check-level with the UNCAUGHT ConfigStore abort
+swallowing ~13 not-yet-run checks; the repair let them run. The
+delta vs the net472 battery is the Script Lab subchecks honestly
+collapsed into one SKIPPED.) Stage B is CLOSED: every project
+builds both ways, the app runs, and the whole logic body passes
+its own proof on the new runtime. Archived at
+docs/logs/selftest-net10-R282.44-2858of2858.md.
+
+**Stage C — the decisive experiment (card B53).** Everything is
+now controlled: same machine, same config file (both exes read
+the same one), same SciChart bits (8.0.0.27737 verified on both
+legs), same bench (the rolling max-rate churn that killed the
+net472 app in 3-7 minutes every time — B30: mark_phase, B37:
+plan_phase, both in the UDP-receive-thread allocation
+neighborhood). The ONLY variable left is the runtime. The
+prediction is on record since B30: if the death class moves with
+the runtime, the CLR 4.8 GC lineage was the killer; if it
+survives, the gardener is the interop boundary and D5/D1 go hot.
+Both answers are answers. The bench protocol: the net10 exe
+(bin/Debug/net10.0-windows - NOT the net472 one), first log line
+must read R282.45, the death config exactly as always (2ch /
+1 MS/s / 50 ms window, rolling, wire-gap bursts, same renderer
+setting as the death runs), and RUN PAST every death he has ever
+seen - 20+ minutes is 3x the longest fuse. If it dies: the usual
+evidence kit (Event Viewer + dump + log) - a .NET 10 autopsy
+would be ultimate data. If it lives: the runtime verdict.

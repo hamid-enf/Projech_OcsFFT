@@ -11986,6 +11986,44 @@ def check_r282at_b44_json_parity_repairs():
         problems.append("the stamp must be at least R282.44")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B45 — 2858/2858: stage B closed clean (the full battery on the
+# .NET 10 runtime; the count arithmetic closes - the previous run's UNCAUGHT
+# ConfigStore abort swallowed ~13 checks). Stage C begins: the decisive
+# experiment. Everything controlled - same machine, same shared config file,
+# same SciChart bits (8.0.0.27737 both legs) - only the runtime changes.
+# Card B53 = the death bench on the net10 exe (NOT net472), stale-tree
+# detector R282.45, 20+ minutes past every death he has ever seen. The
+# prediction on record since B30: death moves with the runtime -> the CLR
+# 4.8 GC lineage was the killer; survival -> the interop gardener (D5/D1).
+# ---------------------------------------------------------------------------
+def check_r282at_b45_stage_c_begins():
+    problems = []
+    if not os.path.exists(os.path.join(ROOT, "docs", "logs", "selftest-net10-R282.44-2858of2858.md")):
+        problems.append("the 2858/2858 milestone must stay archived")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B45", "2858/2858", "ONLY variable left is the runtime", "B53"):
+        if tok not in design:
+            problems.append("the B45 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B53 |")
+    if i < 0:
+        problems.append("card B53 (the stage-C death bench) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("net10.0-windows", "R282.45", "۲۰ دقیقه", "analyze-dump.bat"):
+            if tok not in row:
+                problems.append("card B53 lost a protocol pin (missing %r)" % tok)
+    migration = read_text(os.path.join(ROOT, "docs", "MIGRATION_NET10.md")).decode("utf-8-sig")
+    if "B53" not in migration or "2858/2858" not in migration:
+        problems.append("MIGRATION lost the stage-C trail")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m45 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m45 or int(m45.group(1)) < 45:
+        problems.append("the stamp must be at least R282.45 (the stage-C detector)")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18533,6 +18571,7 @@ CHECKS.extend([
     ("R282at-B42 the zip examined in full + the pull unblock (the stale-echo diagnosis and the one-time remedy)", check_r282at_b42_pull_unblock),
     ("R282at-B43 the ThemeMode endgame (WPF's new Window.ThemeMode property vs our enum - the AppTheme rename)", check_r282at_b43_apptheme_rename),
     ("R282at-B44 the app runs on .NET 10 (stage B accepted) + the two JSON parity repairs (legacy float literals, int shape)", check_r282at_b44_json_parity_repairs),
+    ("R282at-B45 2858/2858 stage B closed clean + stage C begins (the death bench on the net10 runtime)", check_r282at_b45_stage_c_begins),
 ])
 
 
