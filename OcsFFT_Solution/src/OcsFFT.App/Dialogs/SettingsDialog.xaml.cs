@@ -14,7 +14,7 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Licensing;
 // Type-name disambiguation:
 using LicenseManager = Enf.OcsFFT.Licensing.LicenseManager;
-using ThemeMode = Enf.OcsFFT.Core.ThemeMode;   // vs System.Windows.ThemeMode (new in WPF on .NET 9/10)
+using AppTheme = Enf.OcsFFT.Core.ThemeMode;   // vs System.Windows.ThemeMode (new in WPF on .NET 9/10)
 
 namespace Enf.OcsFFT.App.Dialogs
 {
@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.App.Dialogs
             FlashCheck.IsChecked = config.Commands.FlashOnSend;
 
             // ---- Appearance ----
-            ThemeCombo.SelectedIndex = config.Appearance.Theme == ThemeMode.Light ? 1 : 0;
+            ThemeCombo.SelectedIndex = config.Appearance.Theme == AppTheme.Light ? 1 : 0;
             FontBox.Text = config.Appearance.FontSize.ToString(CultureInfo.InvariantCulture);
             TouchCheck.IsChecked = config.Appearance.TouchMode;
 
@@ -161,7 +161,7 @@ namespace Enf.OcsFFT.App.Dialogs
             _config.Commands.ConfirmDelete = ConfirmDeleteCheck.IsChecked == true;
             _config.Commands.FlashOnSend = FlashCheck.IsChecked == true;
 
-            ThemeMode newTheme = ThemeCombo.SelectedIndex == 1 ? ThemeMode.Light : ThemeMode.Dark;
+            AppTheme newTheme = ThemeCombo.SelectedIndex == 1 ? AppTheme.Light : AppTheme.Dark;
             _config.Appearance.Theme = newTheme;
             _config.Appearance.FontSize = ParseDouble(FontBox.Text, _config.Appearance.FontSize, 8, 40);
             _config.Appearance.TouchMode = TouchCheck.IsChecked == true;

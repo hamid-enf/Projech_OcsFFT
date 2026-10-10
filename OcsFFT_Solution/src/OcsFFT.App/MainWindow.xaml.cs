@@ -29,7 +29,7 @@ using Microsoft.Win32;
 // Type-name disambiguation (this file needs both WPF/BCL and our namespaces):
 using LicenseManager = Enf.OcsFFT.Licensing.LicenseManager;   // vs System.ComponentModel.LicenseManager
 using ValidationError = Enf.OcsFFT.Core.ValidationError;       // vs System.Windows.Controls.ValidationError
-using ThemeMode = Enf.OcsFFT.Core.ThemeMode;                    // vs System.Windows.ThemeMode (new in WPF on .NET 9/10 - his B50 run: 2x CS0104)
+using AppTheme = Enf.OcsFFT.Core.ThemeMode;                    // vs System.Windows.ThemeMode (new in WPF on .NET 9/10 - his B50 run: 2x CS0104)
 
 namespace Enf.OcsFFT.App
 {
@@ -426,8 +426,8 @@ namespace Enf.OcsFFT.App
             MenuTimestamps.IsChecked = t.ShowTimestamp;
             MenuAutoScroll.IsChecked = t.AutoScroll;
             MenuEchoTx.IsChecked = t.EchoTx;
-            MenuThemeDark.IsChecked = _config.Appearance.Theme == ThemeMode.Dark;
-            MenuThemeLight.IsChecked = _config.Appearance.Theme == ThemeMode.Light;
+            MenuThemeDark.IsChecked = _config.Appearance.Theme == AppTheme.Dark;
+            MenuThemeLight.IsChecked = _config.Appearance.Theme == AppTheme.Light;
         }
 
         private void OnModeAscii(object sender, RoutedEventArgs e) { SetDisplayMode(DisplayMode.Ascii); }
@@ -466,10 +466,10 @@ namespace Enf.OcsFFT.App
             RefreshMenusFromConfig();
         }
 
-        private void OnThemeDark(object sender, RoutedEventArgs e) { SetTheme(ThemeMode.Dark); }
-        private void OnThemeLight(object sender, RoutedEventArgs e) { SetTheme(ThemeMode.Light); }
+        private void OnThemeDark(object sender, RoutedEventArgs e) { SetTheme(AppTheme.Dark); }
+        private void OnThemeLight(object sender, RoutedEventArgs e) { SetTheme(AppTheme.Light); }
 
-        private void SetTheme(ThemeMode theme)
+        private void SetTheme(AppTheme theme)
         {
             _config.Appearance.Theme = theme;
             ApplyTheme(theme);
@@ -484,13 +484,13 @@ namespace Enf.OcsFFT.App
             _service.ApplyProfile(profile);
         }
 
-        private void ApplyTheme(ThemeMode theme)
+        private void ApplyTheme(AppTheme theme)
         {
             var dictionaries = Application.Current.Resources.MergedDictionaries;
             dictionaries.Clear();
             dictionaries.Add(new ResourceDictionary
             {
-                Source = new Uri("Themes/" + (theme == ThemeMode.Light ? "Light" : "Dark") + ".xaml", UriKind.Relative)
+                Source = new Uri("Themes/" + (theme == AppTheme.Light ? "Light" : "Dark") + ".xaml", UriKind.Relative)
             });
             // R102: the theme swap cleared the merged dictionaries — the
             // language strings must ride along on every swap.

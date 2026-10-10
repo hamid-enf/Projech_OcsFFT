@@ -382,12 +382,12 @@ def check_m6():
     if "def check_r282at_b37_gesture_theory_retired" not in sc or \
             "check_r282at_b37_gesture_theory_retired)," not in sc:
         return check("M6", False, "missing: the B37 verdict check (#234)")
-    if "def check_r282at_b42_pull_unblock" not in sc or \
-            "check_r282at_b42_pull_unblock)," not in sc:
-        return check("M6", False, "missing: the B42 pull-unblock check (#240)")
-    if n != 240:
-        return check("M6", False, "the registry must carry 240 checks (B42's #240 landed), got %d" % n)
-    check("M6", True, "the registry carries 240 checks (B42's pull-unblock #240 landed)")
+    if "def check_r282at_b43_apptheme_rename" not in sc or \
+            "check_r282at_b43_apptheme_rename)," not in sc:
+        return check("M6", False, "missing: the B43 AppTheme check (#241)")
+    if n != 241:
+        return check("M6", False, "the registry must carry 241 checks (B43's #241 landed), got %d" % n)
+    check("M6", True, "the registry carries 241 checks (B43's AppTheme #241 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1974,7 +1974,8 @@ def check_m47():
 def check_m48():
     """M48 — the B41 law: the aliases + the inert shell."""
     mw = read("OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs")
-    ok = "using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" in mw
+    ok = ("using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" in mw
+          or "using AppTheme = Enf.OcsFFT.Core.ThemeMode;" in mw)
     sl = read("OcsFFT_Solution/src/OcsFFT.App/Views/ScriptLabWindow.xaml.cs")
     n_guards = len([l for l in sl.splitlines() if l.strip().startswith("#if !NET10_0_OR_GREATER")])
     ok2 = (n_guards >= 6 and "ScriptHost.Run" in sl)
@@ -2008,12 +2009,28 @@ def check_m50():
     check("M50: card B51's one-time pull unblock + stamp >= R282.42",
           ok and ok2, "the B42 unblock drifted")
 
+def check_m51():
+    """M51 — the B43 law: AppTheme everywhere, no bare ThemeMode."""
+    import re as _re
+    ok = True
+    for rel in ("MainWindow.xaml.cs", "Dialogs/SettingsDialog.xaml.cs"):
+        src = read("OcsFFT_Solution/src/OcsFFT.App/" + rel)
+        if "using AppTheme = Enf.OcsFFT.Core.ThemeMode;" not in src:
+            ok = False
+        if _re.search(r"(?<![.\w])ThemeMode\b", src):
+            ok = False
+    bi = read("OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs")
+    m = _re.search(r"R282\.(\d+)", bi)
+    ok2 = bool(m) and int(m.group(1)) >= 43
+    check("M51: the AppTheme rename (no bare ThemeMode tokens, stamp >= R282.43)",
+          ok and ok2, "the B43 rename drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46(); check_m47(); check_m48(); check_m49(); check_m50()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46(); check_m47(); check_m48(); check_m49(); check_m50(); check_m51()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 50/50 PASS")
+    print("R282at MIRROR: 51/51 PASS")

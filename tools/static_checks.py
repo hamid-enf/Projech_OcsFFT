@@ -11813,11 +11813,13 @@ def check_r282at_b40_migration_stage_b():
 def check_r282at_b41_app_four_answers():
     problems = []
     mw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig")
-    if "using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" not in mw:
-        problems.append("MainWindow lost the ThemeMode disambiguation alias (the CS0104 fix)")
+    if ("using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" not in mw
+            and "using AppTheme = Enf.OcsFFT.Core.ThemeMode;" not in mw):
+        problems.append("MainWindow lost the theme disambiguation (B41's alias, superseded by B43's AppTheme rename)")
     sd = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Dialogs", "SettingsDialog.xaml.cs")).decode("utf-8-sig")
-    if "using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" not in sd:
-        problems.append("SettingsDialog lost its defensive ThemeMode alias")
+    if ("using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" not in sd
+            and "using AppTheme = Enf.OcsFFT.Core.ThemeMode;" not in sd):
+        problems.append("SettingsDialog lost its defensive theme alias (B41, superseded by B43's AppTheme rename)")
     sl = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "ScriptLabWindow.xaml.cs")).decode("utf-8-sig")
     n_guards = len([l for l in sl.splitlines() if l.strip().startswith("#if !NET10_0_OR_GREATER")])
     n_endif = len([l for l in sl.splitlines() if l.strip() == "#endif"])
@@ -11901,6 +11903,41 @@ def check_r282at_b42_pull_unblock():
     m42 = re.search(r"R282\.(\d+)", buildinfo)
     if not m42 or int(m42.group(1)) < 42:
         problems.append("the stamp must be at least R282.42 (the stale-tree detector)")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B43 — the ThemeMode endgame. His post-unblock build proved both
+# B41 fixes (the Script Lab shell compiled; the signature CS0104s gone)
+# and exposed the real collision shape: .NET 10 WPF ships an INSTANCE
+# property ThemeMode on Window (its new native theming, WPF0001
+# experimental). C# name law: inside a Window-derived class the simple
+# name in an EXPRESSION binds to the inherited member BEFORE any using -
+# an alias cannot shadow inheritance. Every ThemeMode.Dark/Light
+# expression resolved to this.ThemeMode -> CS0176 + WPF0001 (+ the CS1503
+# ternary collapse). Fix: the alias renamed to AppTheme (verified unused
+# anywhere) and EVERY token in MainWindow + SettingsDialog routed through
+# it - permanent, compiler-law-proof, identical on both runtimes.
+# ---------------------------------------------------------------------------
+def check_r282at_b43_apptheme_rename():
+    problems = []
+    for rel in ("MainWindow.xaml.cs", os.path.join("Dialogs", "SettingsDialog.xaml.cs")):
+        path = os.path.join(SOLUTION, "src", "OcsFFT.App", rel)
+        src = read_text(path).decode("utf-8-sig")
+        if "using AppTheme = Enf.OcsFFT.Core.ThemeMode;" not in src:
+            problems.append(rel + " lost the AppTheme alias")
+        if re.search(r"(?<![.\w])ThemeMode\b", src):
+            problems.append(rel + " still carries a BARE ThemeMode token (the inherited-property trap)")
+        if "AppTheme.Dark" not in src or "AppTheme.Light" not in src:
+            problems.append(rel + " lost its themed expressions through AppTheme")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B43", "WPF0001", "cannot shadow an inherited", "AppTheme"):
+        if tok not in design:
+            problems.append("the B43 record lost a pin (missing %r)" % tok)
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m43 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m43 or int(m43.group(1)) < 43:
+        problems.append("the stamp must be at least R282.43")
     return problems
 
 CHECKS = [
@@ -18448,6 +18485,7 @@ CHECKS.extend([
     ("R282at-B41 the App's four answers (the ThemeMode aliases + the honest inert Script Lab shell) + the win-x86 note", check_r282at_b41_app_four_answers),
     ("R282at-B41b his net6.0.zip extracted to Lib/net6.0 (the 8.0.0.27737 twins - stage C's controlled experiment)", check_r282at_b41b_scichart_net60_in_repo),
     ("R282at-B42 the zip examined in full + the pull unblock (the stale-echo diagnosis and the one-time remedy)", check_r282at_b42_pull_unblock),
+    ("R282at-B43 the ThemeMode endgame (WPF's new Window.ThemeMode property vs our enum - the AppTheme rename)", check_r282at_b43_apptheme_rename),
 ])
 
 

@@ -2774,3 +2774,35 @@ is a one-time, lossless unblock: delete the local Lib/net6.0
 folder (identical bytes return with the pull) and pull again.
 Card B51 now carries this as step 0. The log's first line after
 the pull must read R282.42 - the stale-tree detector.
+
+
+## PART B43 — the ThemeMode endgame: WPF grew a Window property, usings lose to inheritance
+
+**His build after the unblock proved both B41 fixes** (the Script
+Lab shell compiled clean; the signature CS0104s are gone) — and
+exposed the real shape of the collision: **.NET 10 WPF ships an
+INSTANCE property `ThemeMode` on Window** (its new native theming,
+flagged WPF0001 "for evaluation purposes only"). C# name law:
+inside a class deriving from Window, the simple name `ThemeMode`
+in an EXPRESSION binds to the inherited member BEFORE any
+namespace import — a using-alias cannot shadow an inherited
+member. So every `ThemeMode.Dark/Light` expression (his 429/430/
+469/470/493 + 79/164) resolved to `this.ThemeMode` -> CS0176
+(static member on an instance) + WPF0001 (experimental property),
+and the 493 ternary collapsed the Uri overload (CS1503). One
+root cause, 17 errors.
+
+**The fix: rename the alias to `AppTheme`** (verified unused
+anywhere in the solution) and route EVERY ThemeMode token in
+MainWindow + SettingsDialog through it — type contexts AND
+expression contexts. `AppTheme` collides with nothing Window can
+ever grow; the fix is permanent, compiler-law-proof, and
+identical on both runtimes (the net472 leg sees the same code
+with zero behavior change - it is only a name). The dotted
+mentions (the alias RHS, the history comments) stay untouched.
+
+**Stage B's last known error class is closed.** His next build is
+the acceptance: the whole tree both ways, then LAUNCH the net10
+exe itself. After that, stage C - the death bench on the new
+runtime, same SciChart bits (8.0.0.27737), only the runtime
+changes.
