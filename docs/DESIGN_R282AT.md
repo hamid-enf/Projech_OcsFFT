@@ -2471,3 +2471,70 @@ the ScriptHost's in-box CodeDom compiler (does not exist on .NET
 members (all available on .NET 10 — verified at build). Staged:
 his SDK install (B45) -> Core+Transport multi-target pilot ->
 Charting+App flip -> the ladder bench on .NET 10.
+
+
+## PART B34 — his rolling-mode verdict + the Claude report: verified, adopted, and the convergence recorded
+
+**His bench observation** («سلکتور تایم دیویژن روی چارت تغییر خاصی
+اعمال نمی‌کرد در مود رولینگ، ولی در سینگل و استاپ کار می‌کرد») —
+the mode pattern is EXACTLY the B32 dwell gate's surface: single
+(trigger mode) and stopped rungs were exempt from the gate; rolling
+rungs were absorbed wholesale. The law worked as designed but felt
+dead — the owner's verdict. **B34 refinement:** the LIGHT window
+fields (sdiv index, window seconds, follow width, display samples)
+follow his hand LIVE again in every mode — the chart answers the
+knob instantly — and the dwell law now guards only the HEAVY
+application (the retention ask, the fence mark, the record-window
+publish — where the LOH storm actually lived), still rate-bounded
+at 350 ms with the same `dwell=N rungs absorbed` meter.
+
+**The Claude report** (archived: `docs/logs/external-model-report-
+2026-10-10-487lines.log` — read-only static review + log forensics
+of the OLD 22:24-22:27 era, confidence-tagged throughout):
+
+- **A CONFIRMED PREDICTION** — the strongest credibility mark: its
+  H5 said "Event Viewer would show .NET Runtime 1023/1026 or
+  Application Error 1000 with clr.dll as faulting module." That is
+  EXACTLY what B30/B31/B33 later proved (1023 + clr.dll c0000005,
+  twice at the byte-identical IP).
+- Its Phase A/B we had already done and exceeded: A-1 (Event
+  Viewer) and A-5 (WER dumps) are the B29b-B31 evidence chain (with
+  the exe-name correction it lacked); B-1 (the software-render A/B)
+  is the B32 run — which RETIRED its H1 (the SciChart-GPU path as
+  the necessary planter): the process died without the GPU draw.
+- **ADOPTED NOW:** (1) its D4 finding — the startup identity line:
+  `Host identity — Win ... · GPU name · driver · VRAM · GC · SciChart
+  build` (HostIdentity.cs via WMI + ChartingBoot.
+  DescribeLibraryVersions; failure-tolerant, logged once); (2) the
+  B34 live-window refinement above (his own verdict, which the
+  report's E5 debounce idea also pointed at).
+- **RECORDED AS LEADS (not blind changes):** C1/E1 — the 2.1M-point
+  FIFO used as a plain replace-buffer (≤16k points appended per
+  pass; the FIFO semantics never used; ~32 MB/line of native-side
+  exposure for nothing) — a candidate mitigation for the migration
+  era on SciChart v9; H2/C3/E4 — fresh arrays per pass (the reused
+  _windowX/_windowY handed to Append); E2 — resampling-mode none;
+  E3 — a NaN-free stream variant; E6 — window-level peer null; its
+  Phase D — the SCPI knob-stress harness (ledger T-9); C1/C2/C3
+  instrumentation — the crash sentinel + the MMF-backed persistent
+  trace (matches our ARCH D9); L1 — the orderly stop mislabeled as
+  ERROR FAULT DUMP.
+- **PART II CONVERGENCE (the design validation):** independently —
+  from the same evidence, without seeing ours — it reached our
+  architecture almost point for point: two processes with a
+  supervisor (D1), SPSC rings + single-writer ingestion (D2), the
+  immutable min/max pyramid built at ingest with ~13% overhead
+  (D3), measurements on raw chunks (D4/Tektronix), an owned or
+  isolated renderer with FIXED-size buffers (D5), the command/epoch
+  state machine where the knob is a viewport-only command (D6/D7),
+  gaps as first-class citizens, and budgets-as-tests (D10). Its
+  technology recommendation (stay .NET: unmanaged slabs + Span +
+  SIMD, engine discipline, own renderer later) matches our
+  migration path. **New ideas folded into the ARCH:** ETS for
+  repetitive RF; digital-phosphor via a GPU histogram texture;
+  sub-sample trigger position (trigFraction, TDC); optional
+  board-side peak-detect/boxcar default OFF; ±25% hysteresis on
+  pyramid level selection; windowed-sinc at the query output when
+  samples/pixel < 1; credit-based flow control; capability
+  negotiation on connect; the knob/zoom fuzzer as a permanent
+  harness.

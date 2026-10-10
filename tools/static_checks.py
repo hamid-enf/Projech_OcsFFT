@@ -11409,7 +11409,8 @@ def check_r282at_b32_timebase_dwell_law():
     ow = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
                                 "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
     for tok in ("_timebaseDwellTimer.Interval = TimeSpan.FromMilliseconds(350);",
-                "private void ApplyTimebaseFromKnob()",
+                "the LIGHT window fields",   # R282at-B34: the window follows his hand live again
+                "the heavy apply waits out the dwell",   # ...and only the storm-class work is gated
                 "_timebaseDwellPending = true;",
                 "_timebaseDwellDeferred++;",
                 "dwellAbsorbed",
@@ -11417,13 +11418,15 @@ def check_r282at_b32_timebase_dwell_law():
                 "the dwell restarts from THIS application"):
         if tok not in ow:
             problems.append("the dwell law lost a pin (missing %r)" % tok)
-    # the gate must guard the rolling branch only
-    if "if (_running && !_triggerMode && _timebaseDwellTimer.IsEnabled)" not in ow:
-        problems.append("the dwell gate is gone from OnTimebaseKnobChanged")
-    # the apply must read the slider LIVE (a deferred tick lands the LATEST rung)
-    gate = ow.split("private void ApplyTimebaseFromKnob()", 1)[1][:2400]
-    if "(int)Math.Round(SdivSlider.Value)" not in gate:
-        problems.append("ApplyTimebaseFromKnob must read the slider live (the latest rung lands)")
+    # the gate must live INSIDE the rolling branch (trigger mode and the stopped scope stay immediate)
+    if "if (_timebaseDwellTimer.IsEnabled)" not in ow:
+        problems.append("the dwell gate is gone from the rolling branch")
+    # the LIGHT fields must sit in the handler head — the chart answers the knob instantly
+    head = ow.split("private void OnTimebaseKnobChanged()", 1)[1][:2600]
+    for tok in ("(int)Math.Round(SdivSlider.Value)",
+                "_rollingWindowSeconds = 10.0 * TimebaseSeconds;"):
+        if tok not in head:
+            problems.append("the live window fields must sit in the handler head (missing %r)" % tok)
     design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
     for tok in ("PART B32", "the dwell law", "ACQUITTED", "dwell=N rungs absorbed"):
         if tok not in design:
@@ -11448,12 +11451,15 @@ def check_r282at_b32_timebase_dwell_law():
 def check_r282at_b33_runstart_death_and_migration():
     problems = []
     bi = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
-    if 'public const string Id = "R282.33";' not in bi:
-        problems.append("the round id must be R282.33 (the log self-attribution law)")
+    import re as _re_b33
+    _m_b33 = _re_b33.search(r'public const string Id = "R282\.(\d+)";', bi)
+    if not _m_b33 or int(_m_b33.group(1)) < 33:
+        problems.append("the round id must be R282.33 or later (the id bumps EVERY round - the log self-attribution law)")
     appcs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
                                    "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<Version>0.1.33</Version>" not in appcs:
-        problems.append("the exe version must carry the round (0.1.33) so crash records self-attribute")
+    _mv_b33 = _re_b33.search(r"<Version>0\.1\.(\d+)</Version>", appcs)
+    if not _mv_b33 or int(_mv_b33.group(1)) < 33:
+        problems.append("the exe version must carry the round (>= 0.1.33) so crash records self-attribute")
     design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
     for tok in ("PART B33", "00007FFAF642108A", "UNTESTED",
                 "the decisive experiment", "R282.33"):
@@ -11480,6 +11486,69 @@ def check_r282at_b33_runstart_death_and_migration():
         for tok in ("dotnet --list-sdks", "R282.33", "dwell=", "analyze-dump.bat"):
             if tok not in b45:
                 problems.append("card B45 lost a pin (missing %r)" % tok)
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B34 — his rolling-mode verdict + the Claude report, adopted. His
+# observation (single/stop reacted, rolling did not) was EXACTLY the B32
+# dwell gate's surface - the law worked but felt dead. The refinement: the
+# light window fields follow his hand LIVE again (the chart answers the
+# knob instantly); the dwell guards only the heavy application. From the
+# Claude report (verified, archived): its H5 prediction was CONFIRMED by
+# B30/B31/B33 (the strongest credibility mark); its D4 finding is adopted
+# as the host identity line (HostIdentity.cs + ChartingBoot.
+# DescribeLibraryVersions - the log names the GPU/driver/SciChart build it
+# dies on); its Part II independently converged on our ARCH D1-D10, and its
+# new ideas (ETS, digital phosphor, trigFraction, optional peak-detect,
+# hysteresis, sinc-at-query, credit flow, capability negotiation, the knob
+# fuzzer as T-9) are folded into the ARCH.
+# ---------------------------------------------------------------------------
+def check_r282at_b34_claude_report_and_live_window():
+    problems = []
+    ow = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ("the LIGHT window fields", "the heavy apply waits out the dwell"):
+        if tok not in ow:
+            problems.append("the live-window law lost a pin (missing %r)" % tok)
+    hi_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "HostIdentity.cs")
+    if not os.path.exists(hi_path):
+        problems.append("HostIdentity.cs must exist (the Claude report's D4 - adopted)")
+    else:
+        hi = read_text(hi_path).decode("utf-8-sig")
+        for tok in ("Win32_VideoController", "public static string Describe()"):
+            if tok not in hi:
+                problems.append("HostIdentity lost a pin (missing %r)" % tok)
+    corecs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                    "OcsFFT.Core.csproj")).decode("utf-8-sig")
+    if '"System.Management" />' not in corecs:
+        problems.append("Core must reference System.Management (the WMI identity sweep)")
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "App.xaml.cs")).decode("utf-8-sig")
+    if '"Host identity — " + Enf.OcsFFT.Core.HostIdentity.Describe()' not in app:
+        problems.append("App must log the host identity line at startup")
+    cb = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                "ChartingBoot.cs")).decode("utf-8-sig")
+    if "public static string DescribeLibraryVersions()" not in cb:
+        problems.append("ChartingBoot must expose the library versions")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B34", "CONFIRMED PREDICTION", "PART II CONVERGENCE",
+                "external-model-report"):
+        if tok not in design:
+            problems.append("the B34 record lost a pin (missing %r)" % tok)
+    arch = read_text(os.path.join(ROOT, "docs", "ARCH_NEXTGEN_ANALOG.md")).decode("utf-8-sig")
+    for tok in ("همگرایی B34", "ETS", "فسفر دیجیتال", "T-9"):
+        if tok not in arch:
+            problems.append("the ARCH lost a folded idea (missing %r)" % tok)
+    if not os.path.exists(os.path.join(ROOT, "docs", "logs",
+                                       "external-model-report-2026-10-10-487lines.log")):
+        problems.append("the Claude report must stay archived")
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B46 |" not in manual:
+        problems.append("card B46 (the live-window bench) vanished")
+    ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
+    if "| T-9 |" not in ledger:
+        problems.append("the ledger lost T-9 (the knob-stress harness)")
     return problems
 
 CHECKS = [
@@ -18013,6 +18082,7 @@ CHECKS.extend([
     ("R282at-B31 the autopsy recorded (the full death stack + !verifyheap's named damage + the safe-mode proof that narrows the planter to the GPU render path)", check_r282at_b31_the_autopsy),
     ("R282at-B32 the dwell law (his Time-Division ruling, implemented — the applied window changes at most once per 350 ms, with the absorption meter on the settle line)", check_r282at_b32_timebase_dwell_law),
     ("R282at-B33 the run-start death recorded + the build stamp (every log self-attributes) + the .NET 10 migration kickoff (the audit + the staged plan)", check_r282at_b33_runstart_death_and_migration),
+    ("R282at-B34 his rolling-mode verdict honored (the live window returns; the dwell guards only the heavy apply) + the Claude report adopted (the confirmed H5 prediction, the D4 identity line, the Part II convergence, T-9)", check_r282at_b34_claude_report_and_live_window),
 ])
 
 

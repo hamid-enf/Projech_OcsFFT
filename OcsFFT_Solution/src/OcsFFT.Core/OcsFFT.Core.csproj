@@ -18,6 +18,9 @@
   <ItemGroup>
     <!-- JavaScriptSerializer (built into .NET Framework) — zero NuGet dependencies by design. -->
     <Reference Include="System.Web.Extensions" />
+    <!-- R282at-B34: the host identity line's WMI sweep (the Claude report's
+         D4 — the startup log names the GPU/driver it runs on). -->
+    <Reference Include="System.Management" />
     <!-- R178 (E3.7): CSharpCodeProvider — the in-box runtime compiler the
          Script Lab uses (C# 5). Still zero NuGet: this is a framework
          assembly (GAC). -->

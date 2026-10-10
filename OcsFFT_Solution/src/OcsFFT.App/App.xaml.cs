@@ -166,6 +166,11 @@ namespace Enf.OcsFFT.App
             }
             Log.Info("SciChart renderer — "
                 + Enf.OcsFFT.Charting.ChartingBoot.DescribeRenderer() + ".");
+            // R282at-B34 (the Claude report's D4 — adopted): the host and
+            // library identity, once, at startup — every crash log from now
+            // on names the machine AND the chart build it died on.
+            Log.Info("Host identity — " + Enf.OcsFFT.Core.HostIdentity.Describe()
+                + " · " + Enf.OcsFFT.Charting.ChartingBoot.DescribeLibraryVersions());
             // R251n (the sharpness tax): the anti-aliasing switches — set
             // BEFORE the engine tuning (the fullscreen shutoff rides the
             // same restart) and before any chart is constructed (the

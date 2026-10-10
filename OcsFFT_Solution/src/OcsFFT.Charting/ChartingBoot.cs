@@ -218,6 +218,32 @@ namespace Enf.OcsFFT.Charting
         }
 
         /// <summary>The active renderer mode, for the startup log line.</summary>
+        /// <summary>R282at-B34 (the Claude report's D4): the charting
+        /// library's own version — the identity line names not just the
+        /// machine but the exact chart build the dying process carried
+        /// (the repo swaps SciChart DLLs by hand; the log must say which
+        /// one was live).</summary>
+        public static string DescribeLibraryVersions()
+        {
+            try
+            {
+                var scichart = typeof(SciChart.Charting.Visuals.SciChartSurface)
+                    .Assembly.GetName().Version.ToString();
+                string sharpdx = "n/a";
+                try
+                {
+                    sharpdx = typeof(SciChart.Drawing.VisualXcceleratorRasterizer)
+                        .Assembly.GetName().Version.ToString();
+                }
+                catch (Exception) { }
+                return "SciChart " + scichart + " · SciChart.Drawing " + sharpdx;
+            }
+            catch (Exception ex)
+            {
+                return "chart libraries unknown (" + ex.GetType().Name + ")";
+            }
+        }
+
         public static string DescribeRenderer()
         {
             if (!_rendererConfigured) return "GPU (VisualXccelerator, default)";

@@ -12,6 +12,8 @@
 | OcsFFT.Charting | net472 | بله | DLLهای SciChart فقط net462 در `libs/` — نسخهٔ net6.0 همان SDK را کنارش بگذار (اسناد SciChart: ‏بیلدهای net6.0 با .NET 10 سازگارند؛ ‏v8+ رسماً .NET 6 تا 10 را پشتیبانی می‌کند). |
 | OcsFFT.App | net472 | بله | مصرف JavaScriptSerializer در LogicAnalyzerWindow (همان جایگزین) + WPF که خود .NET 10 دارد. |
 
+**یادداشت B34:** ‏`HostIdentity.cs` روی net472 از `System.Management` درون‌بازی استفاده می‌کند — روی net10 همان ارجاع به پکیج NuGet ‏`System.Management` تبدیل می‌شود (مرحلهٔ B).
+
 **بدون بلوکر:** ‏csprojها از قبل SDK-style هستند (فقط TFM عوض می‌شود)؛ ‏LangVersion در 7.3 می‌ماند (متغیرِ مهاجرت فقط runtime است، نه زبان)؛ ‏هیچ BinaryFormatter / System.Configuration / WinForms / System.Drawing / Registry / WCF در سورس نیست.
 
 ## مراحل (هر مرحله = کارت پذیرش با متر)

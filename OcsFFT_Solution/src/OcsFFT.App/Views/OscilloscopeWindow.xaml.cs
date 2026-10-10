@@ -944,7 +944,12 @@ namespace Enf.OcsFFT.App.Views
                 if (_timebaseDwellPending && SdivSlider != null)
                 {
                     _timebaseDwellPending = false;
-                    ApplyTimebaseFromKnob();   // lands the LATEST rung (the slider is read live); every branch knows its own law
+                    // R282at-B34: the tick lands only the HEAVY apply — the
+                    // settle scheduling below; the window fields already
+                    // followed his hand live at every rung, and the settle
+                    // tick reads the LATEST fields, never a stale rung.
+                    _timebaseSettleTimer.Stop();
+                    _timebaseSettleTimer.Start();
                     if (_running && !_triggerMode)
                     {
                         _timebaseDwellTimer.Stop();
@@ -1664,31 +1669,15 @@ namespace Enf.OcsFFT.App.Views
             if (SdivSlider == null) return;   // during InitializeComponent
             Enf.OcsFFT.Core.UiStallTrail.Mark("knob");   // R282at-B9: the knob's own street — the next mark names its completion
             UpdateTimebaseReadout();   // the readout is ALWAYS live — his hand sees the truth instantly
-            // R282at-B32 (the dwell law): while a dwell is running, a rolling
-            // run ABSORBS the rung — the chart keeps its window, the readout
-            // above already moved, and the dwell tick lands the LATEST rung.
-            // Trigger-mode and stopped-scope rungs stay immediate (their
-            // branches are already bounded); only the rolling storm is gated.
-            if (_running && !_triggerMode && _timebaseDwellTimer.IsEnabled)
-            {
-                _timebaseDwellPending = true;   // the latest desired rung (the slider is read live at apply)
-                _timebaseDwellDeferred++;       // the meter — the settle line reports and clears it
-                return;
-            }
-            ApplyTimebaseFromKnob();
-            if (_running && !_triggerMode)
-            {
-                _timebaseDwellTimer.Stop();
-                _timebaseDwellTimer.Start();   // the dwell clock restarts from THIS application
-            }
-        }
-
-        /// <summary>R282at-B32: the dwell-gated apply — the body of the old
-        /// OnTimebaseKnobChanged, byte-for-byte unchanged. Reads the slider
-        /// LIVE, so a deferred tick always lands on the LATEST rung, never a
-        /// stale one.</summary>
-        private void ApplyTimebaseFromKnob()
-        {
+            // R282at-B34 (his bench verdict: «سلکتور تایم دیویژن روی چارت
+            // تغییر خاصی اعمال نمی‌کرد در مود رولینگ، ولی در سینگل و استاپ
+            // کار می‌کرد» — the mode pattern IS the B32 dwell gate's exact
+            // surface, so the law worked but felt dead): the LIGHT window fields
+            // follow his hand LIVE again in rolling — the chart answers the knob
+            // instantly. The dwell law now guards only the HEAVY application
+            // (the retention ask, the fence mark, the record-window publish —
+            // where the LOH storm actually lived); the window render itself
+            // never waits.
             _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy (the slider is UI-thread-only; the INDEX is the thread-safe shape)
             _rollingWindowSeconds = 10.0 * TimebaseSeconds;
             // R282f: the s/div knob owns the follow width again (a zoom's
@@ -1723,20 +1712,25 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ConfigHint.Text = "Timebase " + KnobFormat.Engineering(TimebaseSeconds, "s")
                         + "/div \u2014 live.";
-                    // R282at-B29 (the settle law): during the drag only the
-                    // readout and the window fields move; the retention ask,
-                    // the knob log + fence mark and the record-window publish
-                    // apply ONCE, 120 ms after the last rung — five retargets
-                    // in 171 ms (his death logs) bought nothing but the LOH
-                    // storm. The window itself re-renders immediately; only
-                    // the mirror's retention waits out the drag.
-                    _timebaseSettleTimer.Stop();
+                    // R282at-B34 (the dwell law, refined by his bench
+                    // verdict): while a dwell runs, the HEAVY application
+                    // waits — the retention ask, the SiteKnob fence mark,
+                    // the knob log line and the record-window publish (the
+                    // R275/A6 laws, unchanged in shape) land ONCE, bounded
+                    // by the 350 ms dwell — never five in 171 ms — and
+                    // applied 120 ms after the last rung by the settle
+                    // tick. The chart above has already followed his hand;
+                    // only the storm-class work waits.
+                    if (_timebaseDwellTimer.IsEnabled)
+                    {
+                        _timebaseDwellPending = true;   // the heavy apply waits out the dwell; the window fields above already moved
+                        _timebaseDwellDeferred++;       // the meter — the settle line reports and clears it
+                        return;
+                    }
+                    _timebaseSettleTimer.Stop();   // the heavy apply: ONE landing per settled gesture (B29), rate-bounded by the dwell (B32)
                     _timebaseSettleTimer.Start();
-                    // R282at-B29: everything heavy (the retention ask, the
-                    // SiteKnob fence mark, the knob log line, the record-
-                    // window publish — the R275/A6 laws, unchanged in shape)
-                    // moved to the settle tick above: ONE application per
-                    // settled knob gesture, never five in 171 ms.
+                    _timebaseDwellTimer.Stop();
+                    _timebaseDwellTimer.Start();   // the dwell clock restarts from THIS application
                 }
             }
             else
