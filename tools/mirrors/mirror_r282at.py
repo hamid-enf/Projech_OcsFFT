@@ -382,12 +382,12 @@ def check_m6():
     if "def check_r282at_b37_gesture_theory_retired" not in sc or \
             "check_r282at_b37_gesture_theory_retired)," not in sc:
         return check("M6", False, "missing: the B37 verdict check (#234)")
-    if "def check_r282at_b38_migration_stage_a" not in sc or \
-            "check_r282at_b38_migration_stage_a)," not in sc:
-        return check("M6", False, "missing: the B38 stage-A check (#235)")
-    if n != 235:
-        return check("M6", False, "the registry must carry 235 checks (B38's #235 landed), got %d" % n)
-    check("M6", True, "the registry carries 235 checks (B38's stage-A #235 landed)")
+    if "def check_r282at_b39_transport_serial_package" not in sc or \
+            "check_r282at_b39_transport_serial_package)," not in sc:
+        return check("M6", False, "missing: the B39 serial-package check (#236)")
+    if n != 236:
+        return check("M6", False, "the registry must carry 236 checks (B39's #236 landed), got %d" % n)
+    check("M6", True, "the registry carries 236 checks (B39's serial-package #236 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1950,12 +1950,21 @@ def check_m45():
     check("M45: the opt-in net10 multi-target + the dual JSON path + the 8048 autopsy",
           ok and ok2 and ok3, "stage A drifted")
 
+def check_m46():
+    """M46 — the B39 law: the serial package + the audited member set."""
+    cs = read("OcsFFT_Solution/src/OcsFFT.Transport/OcsFFT.Transport.csproj")
+    ok = ("System.IO.Ports" in cs and "9.0.0" in cs)
+    src = read("OcsFFT_Solution/src/OcsFFT.Transport/SerialPortTransport.cs")
+    ok2 = ("BytesToRead" in src and "Parity." in src and "Thread.Abort" not in src)
+    check("M46: the System.IO.Ports package + the audited serial members",
+          ok and ok2, "stage A's Transport fix drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 45/45 PASS")
+    print("R282at MIRROR: 46/46 PASS")

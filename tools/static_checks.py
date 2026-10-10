@@ -11710,6 +11710,44 @@ def check_r282at_b38_migration_stage_a():
         problems.append("card B48 (the stage-A acceptance) vanished or lost the build command")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B39 — stage A completes. His B48 meter: Core net472+net10.0 double
+# GREEN (the whole math/model/automation body compiled clean on the new
+# runtime), Transport net472 GREEN, Transport net10.0 = 4x CS1069
+# (SerialPort/Parity/StopBits/Handshake forwarded to the System.IO.Ports
+# assembly — in-box only on the Framework). The package (9.0.0, conditioned
+# to net10.0) lands; a preflight audit confirmed every member we use ships
+# in the package unchanged and no classic dead API hides in Transport.
+# The 6 warnings stay (SYSLIB0051 = the legacy ctor the net472 ISerializable
+# pattern needs; CA1416 = WMI Windows-only, silenced by stage B's
+# net10.0-windows TFM). Card B49 re-runs the Transport build.
+# ---------------------------------------------------------------------------
+def check_r282at_b39_transport_serial_package():
+    problems = []
+    cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "OcsFFT.Transport.csproj")).decode("utf-8-sig")
+    if "Include=\"System.IO.Ports\" Version=\"9.0.0\" Condition=\"'$(TargetFramework)' == 'net10.0'\"" not in cs:
+        problems.append("Transport lost the System.IO.Ports package (the CS1069 fix)")
+    if "Include=\"System.Management\" Version=\"9.0.0\" Condition=\"'$(TargetFramework)' == 'net10.0'\"" not in cs:
+        problems.append("Transport lost the System.Management package")
+    src = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "SerialPortTransport.cs")).decode("utf-8-sig")
+    for tok in ("BytesToRead", "DtrEnable", "RtsEnable", "DiscardInBuffer", "Parity.", "StopBits.", "Handshake."):
+        if tok not in src:
+            problems.append("SerialPortTransport drifted from the audited member set (missing %r)" % tok)
+    if "Thread.Abort" in src or "AppDomain." in src:
+        problems.append("a classic dead API crept into SerialPortTransport")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B39", "CS1069", "System.IO.Ports", "SYSLIB0051", "CA1416"):
+        if tok not in design:
+            problems.append("the B39 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B49 |" not in manual:
+        problems.append("card B49 (the Transport re-run meter) vanished")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    if '"R282.39"' not in buildinfo:
+        problems.append("the stamp must read R282.39")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18245,6 +18283,7 @@ CHECKS.extend([
     ("R282at-B35 the double-BOM build break (his compiler caught it) — HostIdentity.cs rewritten clean + the BOM check hardened against the double/garbage BOM class", check_r282at_b35_double_bom_fixed),
     ("R282at-B37 the gesture theory retired with numbers (the dwell meter worked; the death came after 2m50s of knob silence in plan_phase) — the migration is the only lever left", check_r282at_b37_gesture_theory_retired),
     ("R282at-B38 migration stage A landed (the opt-in net10 multi-target + the in-box System.Text.Json path + the ScriptHost guard) + the 8048 autopsy archived", check_r282at_b38_migration_stage_a),
+    ("R282at-B39 the Transport serial package lands (the CS1069 answer) + the B48 meter verdict recorded (Core double-green)", check_r282at_b39_transport_serial_package),
 ])
 
 

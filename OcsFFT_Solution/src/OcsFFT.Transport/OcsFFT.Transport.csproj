@@ -21,6 +21,13 @@
     <!-- SerialPort lives in System.dll on .NET Framework; WMI descriptions need System.Management. -->
     <Reference Include="System.Management" Condition="'$(TargetFramework)' == 'net472'" />
     <PackageReference Include="System.Management" Version="9.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <!-- R282at-B39: SerialPort/Parity/StopBits/Handshake are in-box on the
+         Framework but live in the System.IO.Ports package on modern .NET
+         (his B48 run: 4x CS1069 "forwarded to assembly System.IO.Ports").
+         Every member we use (ctor, IsOpen, BaudRate, BytesToRead, Dtr/Rts,
+         Read/Write, Discard buffers, the three enums, GetPortNames) ships
+         in the package unchanged. -->
+    <PackageReference Include="System.IO.Ports" Version="9.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
   </ItemGroup>
 
   <ItemGroup>

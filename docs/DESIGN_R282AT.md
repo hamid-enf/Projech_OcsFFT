@@ -2632,3 +2632,34 @@ decisive experiment, and his SDK arrived (`10.0.401` alongside
   in-box only on Framework; noted in MIGRATION_NET10.md).
 - Card B48 is the acceptance meter: his `dotnet build
   -p:EnableNet10=true` for Core and Transport, output sent back.
+
+
+## PART B39 — stage A completes: the B48 meter ran, the serial package lands
+
+**His B48 run (SDK 10.0.401):** Core net472 GREEN, Core net10.0
+GREEN (the whole math/model/automation body compiled clean on the
+new runtime — 6 warnings, zero errors), Transport net472 GREEN —
+and Transport net10.0 failed with exactly 4x CS1069:
+SerialPort/Parity/StopBits/Handshake "forwarded to assembly
+System.IO.Ports". That is not a bug — it is the expected seam:
+serial lives in-box only on the Framework; on modern .NET it ships
+as the System.IO.Ports package (the SDK facade literally points at
+it). **Fix: the package (9.0.0) conditioned to net10.0** — the
+same law as System.Management. A preflight audit of every member
+we touch (ctor, IsOpen, BaudRate, BytesToRead, DtrEnable/RtsEnable,
+Read/Write, DiscardInBuffer/DiscardOutBuffer, the three enums,
+GetPortNames) confirms all ship in the package unchanged, and no
+classic dead API (Thread.Abort / AppDomain / RegisterWaitForSingleObject)
+hides anywhere in Transport.
+
+**The 6 warnings, triaged (all stay, all benign):** SYSLIB0051 on
+Codec.cs is the legacy serialization ctor the net472 ISerializable
+pattern requires — warning-only, both runtimes accept it.
+CA1416 x5 on HostIdentity.cs flags WMI as Windows-only — TRUE and
+by design (the app is Windows-only); stage B's net10.0-windows
+TFM sets SupportedOSPlatform("windows") automatically and the
+warnings go quiet on their own.
+
+**Card B49 is the re-run meter: Transport only. Green = stage A
+accepted, stage B (Charting + App on net10.0-windows with the
+net6.0 SciChart DLLs) is next.**
