@@ -11242,7 +11242,7 @@ def check_r282at_b30_clr_death_certificate():
         problems.append("card B44 (the post-verdict twin-killer experiments) vanished")
     else:
         b44 = manual.split("| B44 |", 1)[1].split("\n", 1)[0]
-        for tok in ("software_render", "OcsFFT-Dumps", "Windows Update"):
+        for tok in ("software_render", "Windows Update", "autopsy-2026-10-10-cdb-18236.md"):
             if tok not in b44:
                 problems.append("card B44 lost a pin (missing %r)" % tok)
     return problems
@@ -11292,13 +11292,13 @@ def check_r282at_b30b_dump_analyzer_and_plain_b44():
         problems.append("card B44 vanished")
     else:
         b44 = manual.split("| B44 |", 1)[1].split("\n", 1)[0]
-        for tok in ("analyze-dump.bat", "%APPDATA%\\ENF\\OcsFFT", "config.json",
+        for tok in ("%APPDATA%\\ENF\\OcsFFT", "config.json",
                     "software_render", "SOFTWARE (VisualXccelerator disabled by config)",
                     "Windows Update", "VersionInfo.FileVersion"):
             if tok not in b44:
                 problems.append("the plain B44 lost a pin (missing %r)" % tok)
-        if b44.index("آزمون ۲") > b44.index("آزمون ۳"):
-            problems.append("B44 must keep the order: the render A/B BEFORE the Windows Update (one variable at a time)")
+        if b44.index("آزمون ۱") > b44.index("آزمون ۲"):
+            problems.append("B44 must keep the order: the render A/B BEFORE the cheap controls (one variable at a time)")
     kit = read_text(os.path.join(ROOT, "docs", "B43_CRASH_EVIDENCE_KIT.md")).decode("utf-8-sig")
     if "گام ۵" not in kit or "analyze-dump.bat" not in kit:
         problems.append("the evidence kit lost step 5 (the local dump analyzer)")
@@ -11337,6 +11337,57 @@ def check_r282at_b30c_analyzer_v2_cdbx64():
     for tok in ("cdbX64.exe", "winget install --id Microsoft.WinDbg"):
         if tok not in kit:
             problems.append("the evidence kit lost a pin (missing %r)" % tok)
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B31 — the autopsy, recorded. His local cdb run on the 1.7 GB dump
+# delivered the full death stack: OnDatagram -> JIT_NewArr1 -> allocation-
+# triggered GC -> mark_phase -> GcScanRoots -> EnumGcRefs -> Promote ->
+# find_first_object -> c0000005. !verifyheap named the damage: object
+# 0000019A58D37BA8 carries MethodTable 4062F6A4F440AF1C (four int16 values
+# in the 16-bit ADC range over a managed object header), last good object
+# 0000019A58D320C0. The narrowing: our src is 100% safe-mode (zero unsafe,
+# zero AllowUnsafeBlocks); our own native boundaries (winmm audio, the
+# self-test-only FFT bridge, timing queries) were all dormant at death
+# time — the one active heavy native path was the GPU render stack. This
+# check pins the record AND the safe-mode proof itself (a single added
+# unsafe block must turn this red so the verdict is re-examined).
+# ---------------------------------------------------------------------------
+def check_r282at_b31_the_autopsy():
+    problems = []
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B31", "find_first_object", "0000019A58D37BA8",
+                "4062F6A4F440AF1C", "0000019A58D320C0", "JIT_NewArr1",
+                "OnDatagram", "UdpDatagramSource.ReceiveLoop",
+                "ExecutionEngineException", "INVALID_POINTER_READ",
+                "PLANTER"):
+        if tok not in design:
+            problems.append("the B31 autopsy record lost a pin (missing %r)" % tok)
+    autopsy_path = os.path.join(ROOT, "docs", "logs",
+                                "autopsy-2026-10-10-cdb-18236.md")
+    if not os.path.exists(autopsy_path):
+        problems.append("the cdb autopsy output must stay archived")
+    else:
+        autopsy = read_text(autopsy_path).decode("utf-8")
+        for tok in ("find_first_object", "Could not request method table data",
+                    "Last good object", "ExecutionEngineException"):
+            if tok not in autopsy:
+                problems.append("the archived autopsy lost a pin (missing %r)" % tok)
+    # the safe-mode proof: zero unsafe in src, zero AllowUnsafeBlocks
+    for root_dir, dirs, files in os.walk(os.path.join(SOLUTION, "src")):
+        for f in files:
+            if f.endswith(".cs"):
+                t = read_text(os.path.join(root_dir, f)).decode("utf-8-sig", "replace")
+                if "unsafe" in t:
+                    problems.append("src is no longer 100%% safe-mode: %s mentions unsafe (the B31 narrowing must be re-examined!)" % f)
+            elif f.endswith(".csproj"):
+                t = read_text(os.path.join(root_dir, f)).decode("utf-8-sig", "replace")
+                if "AllowUnsafeBlocks" in t:
+                    problems.append("%s enables AllowUnsafeBlocks (the B31 narrowing must be re-examined!)" % f)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "autopsy-2026-10-10-cdb-18236.md" not in manual:
+        problems.append("the B44 card lost the autopsy archive pointer")
     return problems
 
 CHECKS = [
@@ -17867,6 +17918,7 @@ CHECKS.extend([
     ("R282at-B30 the CLR death certificate recorded (ExecutionEngineException in clr.dll, standalone, the 1 MS/s corner; the settle law's first field data; the post-verdict twin-killer experiments) + T-4 activated", check_r282at_b30_clr_death_certificate),
     ("R282at-B30b the one-click dump analyzer (analyze-dump.bat) + the plain-language B44 pinned to the real software_render switch contract", check_r282at_b30b_dump_analyzer_and_plain_b44),
     ("R282at-B30c the analyzer v2 — cdbX64.exe (the Store/winget WinDbg location) + the one-line winget install in every error card", check_r282at_b30c_analyzer_v2_cdbx64),
+    ("R282at-B31 the autopsy recorded (the full death stack + !verifyheap's named damage + the safe-mode proof that narrows the planter to the GPU render path)", check_r282at_b31_the_autopsy),
 ])
 
 

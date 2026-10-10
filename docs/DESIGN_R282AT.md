@@ -2314,3 +2314,68 @@ interop planting is confirmed), and Windows Update (his clr.dll
 4.8.9310.0 vs the latest 4.8.9xxx security build). The full dump —
 if C:\OcsFFT-Dumps caught one — names the exact CLR subsystem
 (GC vs JIT vs marshaler) and closes the planter question.
+
+
+## PART B31 — the autopsy: the heap corruption is REAL, named, and narrowed to one active suspect
+
+His local cdb run on the 1.7 GB dump (archived verbatim:
+`docs/logs/autopsy-2026-10-10-cdb-18236.md`) closed every open
+question of the B30 certificate:
+
+**The death stack (native, thread 22 = the UDP receive loop):**
+`OnDatagram → JIT_NewArr1` (an array allocation — most likely the
+`before = new int[sessionChannelBytes.Length]` snapshot at the
+method's head) `→ GCHeap::Alloc → try_allocate_more_space →
+GarbageCollectGeneration → gc1 → mark_phase → GcScanRoots →
+EnumGcRefs → GCHeap::Promote → find_first_object → AV (c0000005)`.
+Bucket: `INVALID_POINTER_READ_c0000005_clr.dll!
+WKS::gc_heap::find_first_object`. `!pe`: ExecutionEngineException,
+HResult 80131506 — exactly the B30 event-record verdict, now with
+the full stack.
+
+**The planted damage (!verifyheap walked the whole heap):**
+a live object at `0000019A58D37BA8` — a root ON the UDP thread's
+stack (a local of OnDatagram) — carries the method-table pointer
+`4062F6A4F440AF1C`. That is not a pointer; decoded little-endian it
+is four int16 values (−20684, −2880, −2460, +16482) — all inside
+our 16-bit RAW ADC range (cfg said adc=16b/RAW), or as a float pair
+(13.18, −820.7). Signal-like bytes over a managed object header.
+Honesty: any native writer's garbage can look like anything — the
+value is SUGGESTIVE, not proof. The chain's last good object:
+`0000019A58D320C0`.
+
+**The narrowing (the decisive part):**
+1. Our entire src tree is **100 % safe-mode C#** — zero `unsafe`
+   anywhere, zero `AllowUnsafeBlocks` in any csproj (grep-verified).
+   Safe code CANNOT write an object header; the CLR enforces array
+   bounds on every access.
+2. The complete inventory of native boundaries WE own (grep
+   DllImport/GCHandle/Marshal): **WaveOutSpeaker** (winmm + pinned
+   buffers — used only by the Signal Lab window; the death run was
+   the scope ladder and the log carries ZERO audio lines → dormant),
+   **FftaNative** (the native FFT bridge — called ONLY by the
+   self-test, which passed 2866/2866 at startup → dormant during
+   the run), **Performance.cs** (timing queries → read-only).
+3. Therefore the writer of the corruption was native code ACTIVE
+   in-process during the run — and exactly one heavy native path
+   was active: **the render stack (SciChart v6 VisualXccelerator →
+   DX11 → the Parallels Metal translation)**, the only component
+   that pins and walks our multi-million-point managed buffers at
+   high frequency.
+
+**The verdict, final form:** the B26/B28 family returns — not as
+the killer (B30 stands: the CLR detonated), but as the PLANTER.
+z.ai's mechanism (planted corruption + GC detonation) is CONFIRMED;
+its UIA content is weakened (no automation-neighborhood evidence in
+this dump — the victim is a transport local; the storm raged at
+~51 asks/s but its writes ride safe marshaling); its literal
+c0000374 was wrong (the truth is c0000005 inside find_first_object).
+
+**The decisive experiment is now B44 step 1:** the software-render
+A/B ×3 at the same corner. Software rendering keeps the whole draw
+path managed/CPU — no DX pinning, no Parallels translation.
+Survival ×3 convicts the DX path as the planter; then D5 (software
+raster default) graduates from architecture to immediate
+mitigation, and T-4 (net10.0-windows + the isolated optional GPU
+backend) remains the permanent fix. The cheap controls after it:
+Parallels Tools + GPU driver + Windows Update (.NET 4.8).

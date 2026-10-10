@@ -364,9 +364,12 @@ def check_m6():
     if "def check_r282at_b30c_analyzer_v2_cdbx64" not in sc or \
             "check_r282at_b30c_analyzer_v2_cdbx64)," not in sc:
         return check("M6", False, "missing: the B30c analyzer-v2 check (#228)")
-    if n != 228:
-        return check("M6", False, "the registry must carry 228 checks (B30c's #228 landed), got %d" % n)
-    check("M6", True, "the registry carries 228 checks (B30c's analyzer-v2 #228 landed)")
+    if "def check_r282at_b31_the_autopsy" not in sc or \
+            "check_r282at_b31_the_autopsy)," not in sc:
+        return check("M6", False, "missing: the B31 autopsy check (#229)")
+    if n != 229:
+        return check("M6", False, "the registry must carry 229 checks (B31's #229 landed), got %d" % n)
+    check("M6", True, "the registry carries 229 checks (B31's autopsy #229 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1843,8 +1846,8 @@ def check_m37():
         bat = open("tools/diagnostics/analyze-dump.bat", "rb").read().decode("ascii")
         ok = "!verifyheap" in bat and "!analyze -v" in bat
     manual = read("docs/MANUAL_TESTS.md")
-    ok2 = ("| B44 |" in manual and "analyze-dump.bat" in manual
-           and "software_render" in manual and "Windows Update" in manual)
+    ok2 = ("| B44 |" in manual and "software_render" in manual
+           and "Windows Update" in manual)
     check("M37: the dump analyzer + the plain-language B44 (the switch contract)",
           ok and ok2, "the evidence path drifted")
 
@@ -1856,12 +1859,22 @@ def check_m38():
     check("M38: the dump analyzer searches the Store/winget debugger (cdbX64.exe)",
           ok, "the v1 blind spot is back")
 
+def check_m39():
+    """M39 — the B31 law: the autopsy record + the safe-mode proof."""
+    design = read("docs/DESIGN_R282AT.md")
+    ok = ("PART B31" in design and "find_first_object" in design
+          and "4062F6A4F440AF1C" in design and "PLANTER" in design)
+    import os
+    ok2 = os.path.exists("docs/logs/autopsy-2026-10-10-cdb-18236.md")
+    check("M39: the autopsy verdict (B31) stays recorded + archived",
+          ok and ok2, "the record drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 38/38 PASS")
+    print("R282at MIRROR: 39/39 PASS")
