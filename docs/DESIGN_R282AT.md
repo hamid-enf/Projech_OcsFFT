@@ -3184,3 +3184,67 @@ rings had; no regression).
 **The acceptance card is B58:** hysteresis loop
 stable across gap bursts - the loop may BREAK
 (an honest NaN seam), never skew or rotate.
+
+---
+
+## PART B51 — the persistence «not responding» report: the heatmap handoff was the bisect family's blind spot
+
+**His report:** persistence mode crashed
+- and this time as a NOT RESPONDING (a UI hang,
+not the access-violation family). The attached
+log turned out to be the STALE B57 file (build
+R282.49, ends «exited cleanly», byte-identical
+to the committed copy) - the crash run's own
+log is a different, still-missing file. Asked
+for it with exact commands.
+
+**The dissection (what the code proves on its
+own):** the persistence display path ends at
+`SimpleHeatmapChart.SetData`, which builds a
+FRESH `UniformHeatmapDataSeries` and reassigns
+`Heatmap.DataSeries` on EVERY call - the
+per-tick series churn R282y retired for the
+line path, plus the B49-condemned payload class:
+256x200 = 51,200 cells (~409 KB, large-object
+heap) per display tick, 10-30x/s in his
+sessions, ON the UI thread - in the one display
+mode the budget cap forgot (the cap covers the
+fold and, since B50, the X-Y handoff only).
+Ranked suspect #2, provable but unmeasured: the
+persistence drain loop runs one FULL map Decay
+(51,200 cells) per completed window - at small
+windows/high rates that is hundreds of decays
+per display tick (bounded by the ring cap, but
+heavy UI-thread work).
+
+**The dead hypothesis, named:** the `_persistRings`
+race. The drain (a dedicated worker thread -
+`DrainWorkerLoop`) writes `AddRange` while the UI
+tick does `CopyHead`/`RemoveHead`, but DeepRing
+carries its own leaf gate (R282at A6, "this class
+also backs _persistRings") - the ring is
+cross-thread SAFE. Cleared by reading, not by
+hope.
+
+**The round's law (the instrument completion):**
+the bisect family must cover EVERY SciChart
+ingestion path. The arms now guard the heatmap
+sink itself (`SimpleHeatmapChart.SetData` - so
+persistence, spectrogram, scalogram and the eye
+diagram all ride the gate): `off` cuts the
+handoff (the map, the decay and the drain keep
+running - which SEPARATES the two suspects: off
+surviving convicts the handoff; off dying
+convicts the upstream compute), `slow` hands it
+over at most 1x/s, `drop` shows a visible 2x2
+stub (the line path's 2-point twin), and
+`budget:N` max-pools the payload to at most N
+cells (the phosphor MAX law - a pooled cell keeps
+the brightest of its cells; peaks never dim, the
+min/max fold's extremum guarantee for grids).
+The DEFAULT path is untouched - no fix lands
+before his verdict (the B46->B49 ladder, again).
+
+**The acceptance card is B59** (the persistence
+bisect, with the PowerShell kit and the
+zero-install hang dump).

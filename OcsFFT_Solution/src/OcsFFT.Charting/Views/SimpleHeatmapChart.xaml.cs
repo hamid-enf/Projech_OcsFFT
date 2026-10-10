@@ -13,6 +13,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Windows.Controls;
 using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
@@ -49,6 +50,91 @@ namespace Enf.OcsFFT.Charting.Views
         // failed and every chart tag in the App XAMLs cascaded).
         private HeatmapColorPalette _palette;
 
+        // R282at-B51 (his persistence «not responding» report): the heatmap
+        // handoff is a SciChart ingestion path too — and it was the ONE the
+        // bisect family forgot. SetData builds a FRESH
+        // UniformHeatmapDataSeries and hands SciChart the WHOLE 2D payload
+        // on EVERY call (the persistence display tick: 256x200 = 51,200
+        // cells ~ 409 KB per tick, plus the per-call series churn — the
+        // R282y disease and the B49 payload class, uncapped; the
+        // spectrogram/scalogram/eye windows ride the same sink). The arms
+        // now cover every heatmap handoff, mirroring the line path's
+        // family: off cuts the handoff (the map still computes — only
+        // SciChart is spared), slow hands it over at most once a second,
+        // drop shows a 2x2 stub (visible, honest — the line path's
+        // 2-point twin), budget:N max-pools the payload down to <= N
+        // cells (the phosphor MAX law: a pooled cell keeps the brightest
+        // of its cells — peaks never dim, the min/max fold's extremum
+        // guarantee for grids).
+        private static readonly string SinkMode =
+            Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK") ?? "";
+        private static readonly bool SinkOff =
+            string.Equals(SinkMode, "off", StringComparison.OrdinalIgnoreCase);
+        private static readonly bool SinkSlow =
+            string.Equals(SinkMode, "slow", StringComparison.OrdinalIgnoreCase);
+        private static readonly bool SinkDrop =
+            string.Equals(SinkMode, "drop", StringComparison.OrdinalIgnoreCase);
+        private static readonly int SinkBudgetCap = ParseSinkBudgetCap(SinkMode);
+        private int _lastSinkMs;               // the slow arm's 1/s gate
+        private double[,] _poolScratch;        // the budget arm's pooled grid (reused)
+
+        private static readonly double[,] SinkDropStub = { { 0.0, 1.0 }, { 1.0, 2.0 } };
+
+        private static int ParseSinkBudgetCap(string mode)
+        {
+            if (string.IsNullOrEmpty(mode)) return 0;
+            mode = mode.Trim();
+            if (!mode.StartsWith("budget:", StringComparison.OrdinalIgnoreCase)) return 0;
+            int cap;
+            if (int.TryParse(mode.Substring(7).Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out cap) && cap > 0)
+            {
+                return cap;
+            }
+            return 0;
+        }
+
+        /// <summary>R282at-B51: the budget arm's heatmap half — max-pool
+        /// the grid down to at most SinkBudgetCap cells. Identity when the
+        /// grid already fits. The scratch is reused (zero steady-state
+        /// allocation).</summary>
+        private double[,] PoolGrid(double[,] z)
+        {
+            int yBins = z.GetLength(0);
+            int xBins = z.GetLength(1);
+            int cells = yBins * xBins;
+            if (cells <= SinkBudgetCap) return z;
+            double scale = Math.Sqrt((double)SinkBudgetCap / cells);
+            int py = Math.Max(1, (int)Math.Floor(yBins * scale));
+            int px = Math.Max(1, (int)Math.Floor(xBins * scale));
+            if (_poolScratch == null || _poolScratch.GetLength(0) != py
+                || _poolScratch.GetLength(1) != px)
+            {
+                _poolScratch = new double[py, px];
+            }
+            for (int dy = 0; dy < py; dy++)
+            {
+                int y0 = dy * yBins / py;      // integer block edges — the last block absorbs the remainder
+                int y1 = Math.Max(y0 + 1, (dy + 1) * yBins / py);
+                for (int dx = 0; dx < px; dx++)
+                {
+                    int x0 = dx * xBins / px;
+                    int x1 = Math.Max(x0 + 1, (dx + 1) * xBins / px);
+                    double m = z[y0, x0];
+                    for (int y = y0; y < y1; y++)
+                    {
+                        for (int x = x0; x < x1; x++)
+                        {
+                            double v = z[y, x];
+                            if (v > m) m = v;
+                        }
+                    }
+                    _poolScratch[dy, dx] = m;
+                }
+            }
+            return _poolScratch;
+        }
+
         /// <summary>R81 (stage 7.5): a visible axis range changed (user zoom or
         /// programmatic) — zoom-linked views (the spectrum slice) follow.</summary>
         public event EventHandler ViewChanged;
@@ -57,6 +143,10 @@ namespace Enf.OcsFFT.Charting.Views
         {
             InitializeComponent();
             _palette = (HeatmapColorPalette)FindResource("SpectroPalette");
+            if (SinkOff || SinkSlow || SinkDrop || SinkBudgetCap > 0)
+            {
+                Core.Log.Info("Chart sink arms cover the HEATMAP handoffs (R282at-B51): off cuts the SciChart handoff, slow hands it over at most 1x/s, drop shows a 2x2 stub, budget:N max-pools the payload to at most N cells (peaks kept) — every SetData caller (persistence, spectrogram, scalogram, eye).");
+            }
             // R81: zoom-linked axes — both axes announce every visible-range
             // change (the echo of our own SetAxisRanges included; listeners
             // that care suppress it themselves).
@@ -146,6 +236,25 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetData(double[,] z, double xStart, double xStep, double yStart, double yStep)
         {
             if (z == null) throw new ArgumentNullException("z");
+            // R282at-B51: the bisect family guards the handoff — the whole
+            // payload-and-churn path stops at this gate (the map, the decay
+            // and the drain keep running in every mode; only what SciChart
+            // ingests changes).
+            if (SinkOff) return;
+            if (SinkDrop)
+            {
+                z = SinkDropStub;   // the visible 2x2 stub — the line path's 2-point twin
+            }
+            else if (SinkSlow)
+            {
+                int nowMs = Environment.TickCount;
+                if (_lastSinkMs != 0 && nowMs - _lastSinkMs < 1000) return;
+                _lastSinkMs = nowMs;
+            }
+            else if (SinkBudgetCap > 0)
+            {
+                z = PoolGrid(z);
+            }
             var series = new SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries
                 .UniformHeatmapDataSeries<double, double, double>(z, xStart, xStep, yStart, yStep, null);
             Heatmap.DataSeries = series;

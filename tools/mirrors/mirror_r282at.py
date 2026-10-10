@@ -388,9 +388,12 @@ def check_m6():
     if "def check_r282at_b50_xy_index_pairing" not in sc or \
             "check_r282at_b50_xy_index_pairing)," not in sc:
         return check("M6", False, "missing: the B50 X-Y verdict check (#248)")
-    if n != 248:
-        return check("M6", False, "the registry must carry 248 checks (B50's #248 landed), got %d" % n)
-    check("M6", True, "the registry carries 248 checks (B50's X-Y verdict #248 landed)")
+    if "def check_r282at_b51_heatmap_arms" not in sc or \
+            "check_r282at_b51_heatmap_arms)," not in sc:
+        return check("M6", False, "missing: the B51 heatmap-arms check (#249)")
+    if n != 249:
+        return check("M6", False, "the registry must carry 249 checks (B51's #249 landed), got %d" % n)
+    check("M6", True, "the registry carries 249 checks (B51's heatmap-arms #249 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -2127,12 +2130,25 @@ def check_m58():
     check("M58: the index-true X-Y pair (mirror feed + snapshot, stamp >= R282.50)",
           ok and ok2 and ok3 and ok4, "the B50 fix drifted")
 
+def check_m59():
+    """M59 — the B51 law: the heatmap arms."""
+    import re as _re
+    shc = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleHeatmapChart.xaml.cs")
+    ok = ("SinkOff" in shc and "PoolGrid" in shc and "SinkDropStub" in shc)
+    manual = read("docs/MANUAL_TESTS.md")
+    ok2 = "| B59 |" in manual
+    bi = read("OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs")
+    m = _re.search(r"R282\.(\d+)", bi)
+    ok3 = bool(m) and int(m.group(1)) >= 51
+    check("M59: the heatmap bisect arms (off/slow/drop/budget at the sink, stamp >= R282.51)",
+          ok and ok2 and ok3, "the B51 instruments drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46(); check_m47(); check_m48(); check_m49(); check_m50(); check_m51(); check_m52(); check_m53(); check_m54(); check_m55(); check_m56(); check_m57(); check_m58()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46(); check_m47(); check_m48(); check_m49(); check_m50(); check_m51(); check_m52(); check_m53(); check_m54(); check_m55(); check_m56(); check_m57(); check_m58(); check_m59()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 58/58 PASS")
+    print("R282at MIRROR: 59/59 PASS")

@@ -12278,6 +12278,46 @@ def check_r282at_b50_xy_index_pairing():
     return problems
 
 
+def check_r282at_b51_heatmap_arms():
+    problems = []
+    shc = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleHeatmapChart.xaml.cs")).decode("utf-8-sig")
+    # the arms must guard the heatmap sink itself (every SetData caller)
+    for tok in ("private static readonly bool SinkOff", "private static readonly bool SinkDrop",
+                "ParseSinkBudgetCap", "PoolGrid", "SinkDropStub"):
+        if tok not in shc:
+            problems.append("the heatmap sink lost an arm (missing %r)" % tok)
+    setd = shc.split("public void SetData(double[,] z,")[1].split("\n        public ")[0]
+    if "if (SinkOff) return;" not in setd:
+        problems.append("off must cut the heatmap handoff")
+    if "z = SinkDropStub;" not in setd or "z = PoolGrid(z);" not in setd:
+        problems.append("drop/budget must stub/pool the payload inside SetData")
+    if "_lastSinkMs" not in setd:
+        problems.append("slow must gate the heatmap handoff to 1x/s")
+    if "R282at-B51" not in shc:
+        problems.append("the B51 law must be named at the sink")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B51", "51,200 cells", "blind spot", "phosphor MAX law"):
+        if tok not in design:
+            problems.append("the B51 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B59 |")
+    if i < 0:
+        problems.append("card B59 (the persistence bisect) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("R282.51", "not responding", "rundll32", "OCSFFT_CHART_SINK='off'", "budget:4096"):
+            if tok not in row:
+                problems.append("card B59 lost a protocol pin (missing %r)" % tok)
+    ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
+    if "| T-14 |" not in ledger:
+        problems.append("the persistence freeze task (T-14) must live in the ledger")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m51 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m51 or int(m51.group(1)) < 51:
+        problems.append("the stamp must be at least R282.51")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18831,6 +18871,7 @@ CHECKS.extend([
     ("R282at-B48 the slow arm died too (rate-independent corruption) + the payload arm + the non-finite witness + his display reports registered", check_r282at_b48_payload_arm),
     ("R282at-B49 THE HUNT IS CLOSED (the payload is the corruptor) + the support-ready bug report + the budget safe-mode arm + the witness precision fix", check_r282at_b49_payload_verdict),
     ("R282at-B50 THE X-Y PAIR IS INDEX-TRUE (the mirror feed + TrySnapshotXyPair + the retired private rings + the B58 card)", check_r282at_b50_xy_index_pairing),
+    ("R282at-B51 THE HEATMAP ARMS (the bisect family covers the persistence/analyzer heatmap handoffs + the B59 card)", check_r282at_b51_heatmap_arms),
 ])
 
 
