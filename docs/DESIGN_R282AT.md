@@ -2749,3 +2749,28 @@ stage C stays a fair fight.
 
 **Card B51: re-run the one build command; green = run the net10
 exe itself (stage B's acceptance) and tell us what you see.**
+
+
+## PART B42 — his zip examined in full; the pull block diagnosed; B51 gains the unblock step
+
+**The examination he asked for (his uploaded net6.0.zip, now living
+at Lib/net6.0 via B41b):** 25 files - 17 DLLs + 8 XML
+documentation files (full IntelliSense: Core documents 85 types,
+Data 50, Charting 684, Drawing 53 - an ~870-type API surface).
+The SharpDX set is byte-for-byte the same file list as net462's,
+the version is EXACTLY 8.0.0.27737 (the same version his net472
+runtime reports on the identity line), and the repo's extracted
+copy checksums identical to his zip. The .NET 10 pilot rides the
+very bits his Framework app runs today.
+
+**Why his pull aborted:** his B50 step-1 manual copies sit
+UNTRACKED at Lib/net6.0 while B41b now tracks the same paths -
+git refuses to overwrite untracked files ("Please move or remove
+them before you merge"), so his tree stayed at a10e2ee (B40).
+**The 4 errors in his build are therefore STALE ECHOES, not
+regressions** - the fixes (the ThemeMode aliases + the Script Lab
+shell) live in d214f92, which his pull never reached. The remedy
+is a one-time, lossless unblock: delete the local Lib/net6.0
+folder (identical bytes return with the pull) and pull again.
+Card B51 now carries this as step 0. The log's first line after
+the pull must read R282.42 - the stale-tree detector.

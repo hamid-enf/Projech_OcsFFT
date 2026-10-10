@@ -11870,6 +11870,39 @@ def check_r282at_b41b_scichart_net60_in_repo():
             problems.append("the B36 probe types must exist in the net6.0 SciChart.Drawing.dll")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B42 — his zip examined in full (25 files, ~870 documented types,
+# the SharpDX set identical to net462, exactly 8.0.0.27737 = his net472
+# runtime) and the pull block diagnosed: his B50 manual copies are
+# untracked at Lib/net6.0 while B41b tracks the same paths, so his pull
+# aborted at a10e2ee and his build ran B40 - the 4 errors were STALE
+# ECHOES, not regressions. Card B51 now opens with the one-time,
+# lossless unblock (Remove-Item + pull; identical bytes return). The
+# stamp floor rises to 42 - the log's first line is the stale-tree
+# detector on his side.
+# ---------------------------------------------------------------------------
+def check_r282at_b42_pull_unblock():
+    problems = []
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B51 |")
+    if i < 0:
+        return ["card B51 vanished entirely"]
+    row = manual[i:manual.find("\n", i)]
+    if "Remove-Item" not in row or "net6.0" not in row:
+        problems.append("card B51 must open with the one-time unblock (Remove-Item of the local Lib/net6.0 copies)")
+    if "بی‌ضرر" not in row:
+        problems.append("the unblock step must state it is lossless (identical bytes return with the pull)")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B42", "untracked", "STALE ECHOES", "8.0.0.27737"):
+        if tok not in design:
+            problems.append("the B42 record lost a pin (missing %r)" % tok)
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m42 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m42 or int(m42.group(1)) < 42:
+        problems.append("the stamp must be at least R282.42 (the stale-tree detector)")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18414,6 +18447,7 @@ CHECKS.extend([
     ("R282at-B40 the stage-B changeset lands (Licensing/Charting/App opt-in multi-target + the per-TFM SciChart split) after stage A's acceptance", check_r282at_b40_migration_stage_b),
     ("R282at-B41 the App's four answers (the ThemeMode aliases + the honest inert Script Lab shell) + the win-x86 note", check_r282at_b41_app_four_answers),
     ("R282at-B41b his net6.0.zip extracted to Lib/net6.0 (the 8.0.0.27737 twins - stage C's controlled experiment)", check_r282at_b41b_scichart_net60_in_repo),
+    ("R282at-B42 the zip examined in full + the pull unblock (the stale-echo diagnosis and the one-time remedy)", check_r282at_b42_pull_unblock),
 ])
 
 
