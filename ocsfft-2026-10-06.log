@@ -1,1655 +1,487 @@
-14:22:20.262 [WARN ] Config read failed for C:\Users\HAMSHAHRI\AppData\Roaming\ENF\OcsFFT\config.json: Invalid object passed in, ':' or '}' expected. (1062): {
-  "schema_version": 1,
-  "serial": {
-    "port": "COM4",
-    "baud_rate": 115200,
-    "data_bits": "8",
-    "parity": "none",
-    "stop_bits": "1",
-    "flow_control": "none",
-    "read_timeout_ms": 50,
-    "write_timeout_ms": 2000,
-    "dtr": true,
-    "rts": true
-  },
-  "terminal": {
-    "show_timestamp": true,
-    "auto_scroll": true,
-    "max_buffer_bytes": 5242880,
-    "display_mode": "ascii",
-    "line_ending": "lf",
-    "echo_tx": true,
-    "hex_bytes_per_line": 16,
-    "encoding": "utf-8"
-  },
-  "appearance": {
-    "theme": "dark",
-    "font_family": "",
-    "terminal_font_family": "Consolas",
-    "font_size": 12,
-    "terminal_font_size": 12,
-    "line_spacing_percent": 118,
-    "command_button_columns": 2,
-    "window_left": 2826,
-    "window_top": -9,
-    "window_width": 839,
-    "window_height": 537,
-    "window_maximized": true,
-    "touch_mode": false
-  },
-  "commands": {
-    "history_limit": 200,
-    "confirm_delete": true,
-    "flash_on_send": true
-  },
-  "performance": {
-    "tier": "maximum",
-    "software_render": false
-    "render_directx": "auto",
-    "render_force_gpu_wait": true,
-    "render_max_fps": 0,
-    "render_fullscreen_aa": false,
-    "render_series_aa": false
-  },
-  "license": {
-    "dev_unlock_all": true
-  },
-  "enf_board": {
-    "port": "COM5",
-    "baud_rate": 1000000,
-    "udp_listen_port": 50000,
-    "vref_volts": 3.3,
-    "dest_ip": "192.168.137.1",
-    "dest_port": 50000
-  },
-  "profiles": [
-    {
-      "id": "396d50c930ce4994a5e588e89d3a6553",
-      "name": "Default",
-      "description": "",
-      "buttons": [
-        {
-          "id": "ef6c3d2d3f694ed6b77f7e277d92307d",
-          "name": "vstart",
-          "command": "vstart",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "8e8c60767f7f468595a95322c946dc66",
-          "name": "Command 2",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "1ac21e58d3264aaca26759d0d0b0daff",
-          "name": "Command 3",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "62560958efd3445692d634f8cbf097f5",
-          "name": "Command 4",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "0676791ca98e4725a18f8a768c1a159c",
-          "name": "Command 5",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "261e8d89d00243e2826b4fb6b5414e18",
-          "name": "Command 6",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "30127a55598d4580ae0c9c81956a0549",
-          "name": "Command 7",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "d2a29c32e13740d3a025cfdb5a227c42",
-          "name": "Command 8",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "3e2a6d87101344d991c56af018cb23ed",
-          "name": "Command 9",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "fdaface502f243f78109ce5249f6420f",
-          "name": "Command 10",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "cd950b6f7f5b40f58d3f1f36e0321cbc",
-          "name": "Command 11",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "8eb903c0f27a41d1a504a11ff0bf6009",
-          "name": "Command 12",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "5b7cda45ce5442ef8f801aff891e27c9",
-          "name": "Command 13",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "0cb5bcc9147e4bd79491a3ada8706e86",
-          "name": "Command 14",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "0a67dbd8948a41d9af9c66b1f7028bc9",
-          "name": "Command 15",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "10602788335849e6bcb6d330ad5f45a3",
-          "name": "Command 16",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "4af72c08b47c40e282fe9b9c2b0b75d9",
-          "name": "Command 17",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "e969b8afb68342f9b2e6ac5ff6f17914",
-          "name": "Command 18",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "fd5953de21c9404dab244a0506feff58",
-          "name": "Command 19",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        },
-        {
-          "id": "8399d299f64b4de38908aca4c810486c",
-          "name": "Command 20",
-          "command": "",
-          "line_ending": null,
-          "hex_mode": false,
-          "enabled": true,
-          "description": "",
-          "color": null,
-          "auto_send": {
-            "enabled": false,
-            "interval_ms": 1000
-          }
-        }
-      ],
-      "history": [
-        "03 01 5EBF",
-        "123456789 31",
-        "MEAS? F631 E9EF",
-        "MEAS? 65 12C0",
-        "MEAS? 65",
-        "MEAS?",
-        "b",
-        "vstop",
-        "h",
-        "t",
-        "x",
-        "d",
-        "f",
-        "s",
-        "ENF-STREAM"
-      ]
-    }
-  ],
-  "active_profile_id": "396d50c930ce4994a5e588e89d3a6553"
-}
+# OcsFFT Oscilloscope — Crash Investigation Report
 
-14:22:20.292 [WARN ] Config: The configuration file was unreadable and has been moved to C:\Users\HAMSHAHRI\AppData\Roaming\ENF\OcsFFT\quarantine\config-20261010-142220.json. Settings were restored from the automatic backup.
-14:22:20.312 [INFO ] OcsFFT starting. build R282. Edition: PRO (dev-unlocked) · source: dev
-14:22:20.322 [INFO ] SciChart runtime licence — source: file: D:\Projech_OcsFFT\git4\libs\SciChart\RuntimeLicense.txt | length: 652 | sha256: b6546ed7fb19dbd5
-14:22:20.632 [INFO ] SciChart renderer — SOFTWARE (VisualXccelerator disabled by config).
-14:22:21.207 [INFO ] SciChart engine backend — GPU (DirectX 11).
-14:22:21.207 [INFO ] SciChart engine force-wait for GPU — on.
-14:22:21.212 [INFO ] SciChart anti-aliasing — fullscreen off · series smoothing off.
-14:22:21.212 [INFO ] SciChart chart frame cap — unlimited.
-14:22:21.427 [INFO ] ScopeDiag — ARMED (R282at-B22: the runtime trace; the census carries diag= every second, every fault dumps the ring's tail)
-14:22:21.544 [INFO ] Performance profile applied: Frame tick 8 ms · console drain 1.00 MB/frame · charts 60 FPS @ 1 M points · worker AboveNormal
-14:22:21.547 [INFO ] Hardware: 8 logical processors · 31.9 GB RAM
-14:22:21.757 [WARN ] UI freeze detected — no UI heartbeat for 1592 ms. trail: empty (no marks yet)
-14:22:22.262 [WARN ] UI freeze ended — unresponsive for 1850 ms.
-14:22:42.782 [WARN ] Config read failed for C:\Users\HAMSHAHRI\AppData\Local\Temp\ocsfft-tests-fdec3d34\config.json: Invalid object passed in, ':' or '}' expected. (8): { this is not json !!!
-14:22:42.792 [WARN ] Config read failed for C:\Users\HAMSHAHRI\AppData\Local\Temp\ocsfft-tests-fdec3d34\config.json: Invalid object passed in, ':' or '}' expected. (10): { broken again
-14:22:44.372 [INFO ] Stream pump — staging grew: 8 -> 32 samples/ch (undrained 0; ceiling-dropped 0; R282g).
-14:22:44.377 [INFO ] Stream pump — staging grew: 8 -> 16 samples/ch (undrained 0; ceiling-dropped 0; R282g).
-14:22:44.717 [INFO ] SCPI server — LISTENING on 127.0.0.1:13372 (IEEE 488.2 line protocol; queries answer one line)
-14:22:44.720 [INFO ] SCPI server — client connected (1 total)
-14:22:44.721 [INFO ] SCPI: *IDN? -> ENF,OcsFFT,Fake-01,UT-B24
-14:22:44.721 [INFO ] SCPI: ACQuire:RUN
-14:22:44.721 [INFO ] SCPI: *OPC? -> 1
-14:22:44.721 [INFO ] SCPI: SYSTem:ERRor? -> 0,"No error"
-14:22:44.732 [INFO ] SCPI server — client disconnected
-14:22:44.732 [INFO ] SCPI server — stopped
-14:22:45.924 [INFO ] Self-test: passed 2866, failed 0
-14:22:52.537 [INFO ] View: frozen (user zoom/pan) — the capture is held for inspection; press Fit or the LIVE badge to resume.
-14:22:52.664 [INFO ] automation peer ask #1 for the chart — suppressed (R282at-B14: the UIA walk detector)
-14:22:52.859 [WARN ] UI freeze detected — no UI heartbeat for 1509 ms. trail: beat@28565ms -> beat@28826ms -> beat@29082ms -> beat@29335ms -> beat@29593ms -> frame@30578ms -> frame-end@30579ms -> view@30780ms
-14:22:53.177 [INFO ] automation peer ask #10 for the chart — suppressed (R282at-B14: the UIA walk detector)
-14:22:53.360 [WARN ] UI freeze ended — unresponsive for 1805 ms.
-14:23:01.555 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
-14:23:01.559 [INFO ] Run start (rolling): 2 ch · dial 100.0 k · grid 100.0 k adc=16b/8.5c/RAW · win 2 ms · mirror 131.1 kS/ch · fifo 2.10 Mpts fixed · budget 4800/tick
-14:23:01.642 [INFO ] render fence: BEGIN — the first render at the new window (2.26 ms); the DONE line names survival
-14:23:01.675 [INFO ] render fence: DONE — fold + append + axis pin survived (window 2.26 ms, x [0.094 .. 0.096]
-14:23:02.255 [INFO ] automation peer ask #100 for the chart — suppressed (R282at-B14: the UIA walk detector)
-14:23:03.134 [INFO ] census build=R282 t=2s cint=1.52s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=213ms g50=76/g95=213/g99=213ms gN=11 fgap=213ms upd=34 rnd=23 pin=17 rwr=34 dmax=136.0ms tick=3.7ms tmax=10.2ms dms=0.9/9.9ms rmax=7.4ms smax=14.7ms ovmax=1.5ms pull=102k/102kS/s cap=258kS/s meas=0.86V/1.841/1.859/0Hz/0.0%,2.91V/0.867/1.580/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=8ms tf=9 pmax=54.0ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=27ms duty=0.64 buf=1.7 k lag=0.0s heal=0 tk=64 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=143 drain-tick=94 render-append=34 drain-publish=10 gc=106/27/18 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=2/s gen1=1/s gen2=1/s mem=385/147MB
-14:23:04.291 [INFO ] census build=R282 t=3s cint=1.16s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=111ms g50=76/g95=111/g99=111ms gN=13 fgap=223ms upd=24 rnd=12 pin=12 rwr=24 dmax=93.1ms tick=1.9ms tmax=5.9ms dms=0.8/5.9ms rmax=0.4ms smax=14.4ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=0.76V/2.298/2.309/0Hz/0.0%,2.88V/0.865/1.573/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=22.5ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=17ms duty=0.37 buf=2.8 k lag=0.0s heal=2 stall=0/2 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=103 drain-tick=72 render-append=24 drain-publish=7 gc=4/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=589dg/419.2 kB/s ovf=0 ser=456 /ch vis=200 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=381/147MB
-14:23:05.429 [INFO ] census build=R282 t=4s cint=1.14s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=9 fmax=223ms g50=106/g95=223/g99=223ms gN=9 fgap=223ms upd=22 rnd=11 pin=11 rwr=22 dmax=125.5ms tick=0.7ms tmax=2.3ms dms=0.8/2.3ms rmax=0.2ms smax=5.3ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.39V/0.404/0.420/0Hz/0.0%,2.91V/0.866/1.576/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=10 pmax=49.5ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=22ms duty=0.15 buf=1.5 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=104 drain-tick=71 render-append=22 drain-publish=11 gc=2/1/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/414.4 kB/s ovf=0 ser=456 /ch vis=200 /ch mir=100% gen0=2/s gen1=1/s gen2=0/s mem=375/154MB
-14:23:06.439 [INFO ] census build=R282 t=5s cint=1.02s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=157ms g50=78/g95=157/g99=157ms gN=11 fgap=223ms upd=22 rnd=11 pin=11 rwr=22 dmax=75.6ms tick=0.3ms tmax=2.5ms dms=0.8/2.5ms rmax=0.2ms smax=5.2ms ovmax=0.0ms pull=99k/99kS/s cap=256kS/s meas=0.77V/2.298/2.309/0Hz/0.0%,2.90V/0.866/1.576/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=10 pmax=38.3ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=26ms duty=0.15 buf=1.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=95 drain-tick=63 render-append=22 drain-publish=10 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=579dg/412.2 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=375/155MB
-14:23:07.684 [INFO ] census build=R282 t=6s cint=1.25s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=127ms g50=83/g95=127/g99=127ms gN=11 fgap=223ms upd=28 rnd=14 pin=14 rwr=28 dmax=92.2ms tick=0.2ms tmax=2.3ms dms=0.8/2.3ms rmax=0.2ms smax=5.1ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=0.85V/-0.078/0.260/0Hz/0.0%,2.88V/0.865/1.574/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=10 pmax=22.1ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=18ms duty=0.14 buf=1.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=115 drain-tick=78 render-append=28 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/413.7 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=375/154MB
-14:23:08.960 [INFO ] census build=R282 t=7s cint=1.27s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=10 fmax=147ms g50=88/g95=147/g99=147ms gN=12 fgap=223ms upd=28 rnd=14 pin=14 rwr=28 dmax=112.1ms tick=0.2ms tmax=2.3ms dms=0.8/2.3ms rmax=0.2ms smax=5.2ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=0.23V/-1.312/1.314/0Hz/0.0%,2.90V/0.862/1.569/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=22.4ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=18ms duty=0.14 buf=2.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=117 drain-tick=80 render-append=28 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.8 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=372/153MB
-14:23:10.046 [INFO ] census build=R282 t=8s cint=1.09s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=142ms g50=81/g95=142/g99=142ms gN=12 fgap=223ms upd=26 rnd=13 pin=13 rwr=26 dmax=89.1ms tick=0.2ms tmax=1.6ms dms=0.8/1.6ms rmax=0.1ms smax=4.9ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.90V/0.866/1.576/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=6 pmax=22.6ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=17ms duty=0.10 buf=852  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=102 drain-tick=68 render-append=26 drain-publish=8 gc=3/1/1 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.6 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=3/s gen1=1/s gen2=1/s mem=372/148MB
-14:23:11.270 [INFO ] census build=R282 t=10s cint=1.22s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=141ms g50=83/g95=141/g99=141ms gN=12 fgap=223ms upd=28 rnd=14 pin=14 rwr=28 dmax=106.6ms tick=0.1ms tmax=2.2ms dms=0.8/2.2ms rmax=0.3ms smax=5.3ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=0.23V/-1.312/1.314/0Hz/0.0%,2.88V/0.864/1.574/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=24.1ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=17ms duty=0.14 buf=1.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=112 drain-tick=76 render-append=28 drain-publish=8 gc=3/1/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=587dg/417.1 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=2/s gen1=1/s gen2=0/s mem=372/146MB
-14:23:12.340 [INFO ] census build=R282 t=11s cint=1.08s cfg=2ch/100k/2ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=167ms g50=81/g95=167/g99=167ms gN=12 fgap=223ms upd=24 rnd=12 pin=12 rwr=24 dmax=104.9ms tick=0.1ms tmax=2.3ms dms=0.8/2.3ms rmax=0.2ms smax=5.0ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=0.31V/1.263/1.267/49Hz/50.8%,2.88V/0.864/1.572/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=23.2ms srs=0ms xq=0..0ms xw=2ms box=0.5 etk=17ms duty=0.14 buf=1.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=99 drain-tick=67 render-append=24 drain-publish=8 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=577dg/411.3 kB/s ovf=0 ser=454 /ch vis=200 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=372/148MB
-14:23:13.192 [INFO ] render fence: BEGIN — the first render at the new window (5.635 ms); the DONE line names survival
-14:23:13.216 [INFO ] render fence: DONE — fold + append + axis pin survived (window 5.635 ms, x [11.643 .. 11.648]
-14:23:13.492 [INFO ] census build=R282 t=12s cint=1.14s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=124ms g50=86/g95=124/g99=124ms gN=11 fgap=223ms upd=24 rnd=12 pin=12 rwr=24 dmax=96.2ms tick=0.1ms tmax=2.0ms dms=0.8/2.0ms rmax=0.2ms smax=5.4ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.88V/0.864/1.572/1000Hz/30.0% lock=0 S adv=0.3ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=22.5ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=18ms duty=0.12 buf=1.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=103 drain-tick=72 render-append=24 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=590dg/419.8 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=371/149MB
-14:23:14.736 [INFO ] census build=R282 t=13s cint=1.25s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=139ms g50=84/g95=139/g99=139ms gN=11 fgap=223ms upd=30 rnd=15 pin=15 rwr=30 dmax=81.8ms tick=0.1ms tmax=2.2ms dms=0.8/2.2ms rmax=0.3ms smax=5.3ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=0.30V/1.263/1.267/0Hz/0.0%,2.88V/0.865/1.573/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=26.8ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.14 buf=905  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=117 drain-tick=78 render-append=30 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/413.7 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/148MB
-14:23:15.770 [INFO ] census build=R282 t=14s cint=1.03s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=119ms g50=82/g95=119/g99=119ms gN=12 fgap=223ms upd=22 rnd=11 pin=11 rwr=22 dmax=92.7ms tick=0.1ms tmax=1.8ms dms=0.8/1.8ms rmax=0.2ms smax=5.3ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=0.86V/-0.078/0.260/50Hz/50.0%,2.88V/0.864/1.571/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=22.7ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.11 buf=767  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=95 drain-tick=65 render-append=22 drain-publish=8 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=578dg/410.8 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/149MB
-14:23:16.843 [INFO ] census build=R282 t=15s cint=1.08s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=121ms g50=79/g95=121/g99=121ms gN=13 fgap=223ms upd=26 rnd=13 pin=13 rwr=26 dmax=108.1ms tick=0.1ms tmax=2.1ms dms=0.8/2.1ms rmax=0.3ms smax=5.8ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=0.71V/-0.733/0.762/0Hz/0.0%,2.88V/0.863/1.571/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=26.5ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.13 buf=320  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=101 drain-tick=67 render-append=26 drain-publish=8 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=587dg/418.0 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=370/146MB
-14:23:18.049 [INFO ] census build=R282 t=16s cint=1.20s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=137ms g50=76/g95=137/g99=137ms gN=13 fgap=223ms upd=32 rnd=16 pin=16 rwr=32 dmax=52.7ms tick=0.2ms tmax=1.5ms dms=0.8/1.5ms rmax=0.2ms smax=6.3ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.91V/0.864/1.573/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=22.3ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.09 buf=1.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=114 drain-tick=75 render-append=32 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=586dg/416.6 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/149MB
-14:23:19.096 [INFO ] census build=R282 t=17s cint=1.05s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=157ms g50=76/g95=157/g99=157ms gN=12 fgap=223ms upd=18 rnd=9 pin=9 rwr=18 dmax=130.3ms tick=0.2ms tmax=1.6ms dms=0.7/1.6ms rmax=0.2ms smax=5.1ms ovmax=0.0ms pull=99k/99kS/s cap=256kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.88V/0.864/1.572/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=22.5ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=18ms duty=0.10 buf=174  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=91 drain-tick=66 render-append=18 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.6 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/149MB
-14:23:20.112 [INFO ] census build=R282 t=19s cint=1.02s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=10 fmax=164ms g50=84/g95=164/g99=164ms gN=10 fgap=223ms upd=20 rnd=10 pin=10 rwr=20 dmax=130.2ms tick=0.2ms tmax=2.2ms dms=0.8/2.2ms rmax=0.2ms smax=5.4ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=0.66V/0.860/0.881/0Hz/0.0%,2.88V/0.864/1.573/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=9 pmax=23.8ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=18ms duty=0.14 buf=696  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=90 drain-tick=63 render-append=20 drain-publish=7 gc=3/1/1 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.2 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=3/s gen1=1/s gen2=1/s mem=370/149MB
-14:23:21.115 [INFO ] census build=R282 t=20s cint=1.00s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=10 fmax=164ms g50=82/g95=164/g99=164ms gN=10 fgap=223ms upd=20 rnd=10 pin=10 rwr=20 dmax=103.6ms tick=0.2ms tmax=2.3ms dms=0.8/2.3ms rmax=0.3ms smax=6.6ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=0.86V/-0.078/0.260/0Hz/0.0%,2.91V/0.867/1.579/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=26.3ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=23ms duty=0.14 buf=613  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=91 drain-tick=63 render-append=20 drain-publish=8 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=586dg/416.7 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/149MB
-14:23:22.350 [INFO ] census build=R282 t=21s cint=1.24s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=10 fmax=136ms g50=78/g95=136/g99=136ms gN=11 fgap=223ms upd=32 rnd=16 pin=16 rwr=32 dmax=50.3ms tick=0.2ms tmax=1.4ms dms=0.8/1.4ms rmax=0.2ms smax=5.9ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=0.66V/0.860/0.881/0Hz/0.0%,3.02V/0.907/1.652/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=24.8ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.09 buf=853  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=117 drain-tick=77 render-append=32 drain-publish=8 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/415.0 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/148MB
-14:23:23.517 [INFO ] census build=R282 t=22s cint=1.17s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=151ms g50=80/g95=151/g99=151ms gN=12 fgap=223ms upd=24 rnd=12 pin=12 rwr=24 dmax=128.0ms tick=0.2ms tmax=1.7ms dms=0.8/1.7ms rmax=0.4ms smax=5.2ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=0.86V/-0.078/0.260/0Hz/0.0%,2.89V/0.865/1.574/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=6 pmax=27.4ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.11 buf=583  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=103 drain-tick=73 render-append=24 drain-publish=6 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/412.9 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/149MB
-14:23:24.827 [INFO ] census build=R282 t=23s cint=1.31s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=120ms g50=76/g95=120/g99=120ms gN=13 fgap=223ms upd=32 rnd=16 pin=16 rwr=32 dmax=91.5ms tick=0.2ms tmax=2.6ms dms=0.8/2.6ms rmax=0.2ms smax=5.3ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=0.66V/0.860/0.881/0Hz/0.0%,2.90V/0.866/1.574/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=6 pmax=24.8ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.17 buf=529  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=123 drain-tick=82 render-append=32 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/415.1 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/148MB
-14:23:25.909 [INFO ] census build=R282 t=24s cint=1.08s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=161ms g50=79/g95=161/g99=161ms gN=11 fgap=223ms upd=24 rnd=12 pin=12 rwr=24 dmax=125.5ms tick=0.2ms tmax=1.5ms dms=0.8/1.5ms rmax=0.2ms smax=5.2ms ovmax=0.0ms pull=98k/98kS/s cap=256kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.90V/0.867/1.576/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=27.2ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=19ms duty=0.09 buf=3.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=102 drain-tick=67 render-append=24 drain-publish=11 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=587dg/417.4 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=370/146MB
-14:23:26.412 [INFO ] automation peer ask #1000 for the chart — suppressed (R282at-B14: the UIA walk detector)
-14:23:26.929 [INFO ] census build=R282 t=25s cint=1.02s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=164ms g50=79/g95=164/g99=164ms gN=13 fgap=223ms upd=22 rnd=11 pin=11 rwr=22 dmax=129.4ms tick=0.2ms tmax=2.3ms dms=0.8/2.3ms rmax=0.3ms smax=6.0ms ovmax=0.0ms pull=102k/102kS/s cap=255kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.90V/0.868/1.579/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=11 pmax=22.6ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=18ms duty=0.14 buf=1.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=97 drain-tick=64 render-append=22 drain-publish=11 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.5 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/147MB
-14:23:28.088 [INFO ] census build=R282 t=26s cint=1.16s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=154ms g50=83/g95=154/g99=154ms gN=12 fgap=223ms upd=26 rnd=13 pin=13 rwr=26 dmax=120.7ms tick=0.2ms tmax=1.5ms dms=0.8/1.5ms rmax=0.2ms smax=0.1ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=0.86V/-0.078/0.260/0Hz/0.0%,2.92V/0.869/1.581/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=21.8ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=18ms duty=0.09 buf=1.8 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=107 drain-tick=72 render-append=26 drain-publish=9 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=586dg/416.7 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/149MB
-14:23:29.246 [INFO ] census build=R282 t=28s cint=1.16s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=98ms g50=74/g95=98/g99=98ms gN=14 fgap=223ms upd=28 rnd=14 pin=14 rwr=28 dmax=101.5ms tick=0.1ms tmax=1.9ms dms=0.8/1.9ms rmax=0.2ms smax=5.5ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.91V/0.868/1.581/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=21.9ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=19ms duty=0.12 buf=689  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=110 drain-tick=73 render-append=28 drain-publish=9 gc=4/1/1 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/415.4 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=3/s gen1=1/s gen2=1/s mem=370/147MB
-14:23:30.275 [INFO ] census build=R282 t=29s cint=1.03s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=135ms g50=82/g95=135/g99=135ms gN=11 fgap=223ms upd=24 rnd=12 pin=12 rwr=24 dmax=74.5ms tick=0.1ms tmax=3.7ms dms=0.8/3.7ms rmax=0.3ms smax=5.7ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=0.65V/0.860/0.881/0Hz/0.0%,2.89V/0.866/1.576/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=26.9ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.24 buf=1.4 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=96 drain-tick=64 render-append=24 drain-publish=8 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.3 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=370/148MB
-14:23:31.383 [INFO ] census build=R282 t=30s cint=1.11s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=109ms g50=77/g95=109/g99=109ms gN=13 fgap=223ms upd=30 rnd=15 pin=15 rwr=30 dmax=71.9ms tick=0.1ms tmax=2.2ms dms=0.8/2.2ms rmax=0.2ms smax=5.6ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=0.30V/1.263/1.267/0Hz/0.0%,2.89V/0.865/1.573/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=22.1ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.14 buf=1.6 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=107 drain-tick=69 render-append=30 drain-publish=8 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/414.6 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=374/150MB
-14:23:32.435 [INFO ] census build=R282 t=31s cint=1.06s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=14 fmax=101ms g50=68/g95=101/g99=101ms gN=15 fgap=223ms upd=30 rnd=15 pin=15 rwr=30 dmax=62.5ms tick=0.2ms tmax=1.5ms dms=0.8/1.5ms rmax=0.2ms smax=5.6ms ovmax=0.0ms pull=98k/98kS/s cap=256kS/s meas=0.30V/1.263/1.266/0Hz/0.0%,2.89V/0.865/1.574/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=22.1ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.09 buf=2.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=105 drain-tick=66 render-append=30 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=573dg/408.3 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=374/148MB
-14:23:33.545 [INFO ] census build=R282 t=32s cint=1.11s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=14 fmax=100ms g50=68/g95=100/g99=100ms gN=15 fgap=223ms upd=30 rnd=15 pin=15 rwr=30 dmax=73.9ms tick=0.2ms tmax=2.6ms dms=0.8/2.6ms rmax=0.5ms smax=6.0ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.66V/0.860/0.881/0Hz/0.0%,2.92V/0.867/1.579/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=22.5ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.17 buf=343  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=107 drain-tick=70 render-append=30 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.7 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=374/150MB
-14:23:34.696 [INFO ] census build=R282 t=33s cint=1.14s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=123ms g50=69/g95=123/g99=123ms gN=14 fgap=223ms upd=30 rnd=15 pin=15 rwr=30 dmax=89.7ms tick=0.2ms tmax=2.6ms dms=0.8/2.6ms rmax=0.3ms smax=5.8ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.89V/0.866/1.576/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=23.1ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.17 buf=1.9 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=110 drain-tick=72 render-append=30 drain-publish=8 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.4 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=374/149MB
-14:23:35.811 [INFO ] census build=R282 t=34s cint=1.13s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=14 fmax=116ms g50=67/g95=116/g99=116ms gN=14 fgap=223ms upd=30 rnd=15 pin=15 rwr=30 dmax=59.7ms tick=0.2ms tmax=1.6ms dms=0.8/1.6ms rmax=0.3ms smax=5.8ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=0.72V/-0.733/0.762/49Hz/50.9%,2.89V/0.866/1.574/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=9 pmax=22.2ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=18ms duty=0.10 buf=1.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=108 drain-tick=69 render-append=30 drain-publish=9 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=577dg/410.8 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=374/147MB
-14:23:36.943 [INFO ] census build=R282 t=35s cint=1.13s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=134ms g50=88/g95=134/g99=134ms gN=12 fgap=223ms upd=24 rnd=12 pin=12 rwr=24 dmax=103.6ms tick=0.2ms tmax=1.5ms dms=0.7/1.5ms rmax=0.2ms smax=9.6ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.90V/0.866/1.577/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=22.8ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.09 buf=1.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=101 drain-tick=71 render-append=24 drain-publish=6 gc=4/1/1 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/413.4 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=4/s gen1=1/s gen2=1/s mem=371/145MB
-14:23:38.145 [INFO ] census build=R282 t=37s cint=1.20s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=136ms g50=69/g95=136/g99=136ms gN=13 fgap=223ms upd=34 rnd=17 pin=17 rwr=34 dmax=77.7ms tick=0.2ms tmax=4.3ms dms=0.9/4.3ms rmax=0.6ms smax=5.9ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=0.23V/-1.312/1.314/0Hz/0.0%,2.89V/0.867/1.576/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=16ms utk=1ms tf=8 pmax=23.7ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.27 buf=1.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=119 drain-tick=75 render-append=34 drain-publish=10 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=591dg/420.2 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=371/145MB
-14:23:39.410 [INFO ] census build=R282 t=38s cint=1.27s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=130ms g50=71/g95=130/g99=130ms gN=13 fgap=223ms upd=32 rnd=16 pin=16 rwr=32 dmax=101.9ms tick=0.2ms tmax=1.5ms dms=0.8/1.5ms rmax=0.5ms smax=5.4ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=0.72V/-0.733/0.762/0Hz/0.0%,2.89V/0.866/1.577/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=9 pmax=22.4ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=18ms duty=0.09 buf=1.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=121 drain-tick=79 render-append=32 drain-publish=10 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.9 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=371/149MB
-14:23:40.658 [INFO ] census build=R282 t=39s cint=1.25s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=14 fmax=119ms g50=68/g95=119/g99=119ms gN=14 fgap=223ms upd=32 rnd=16 pin=16 rwr=32 dmax=87.7ms tick=0.2ms tmax=2.2ms dms=0.8/2.2ms rmax=0.2ms smax=5.5ms ovmax=0.0ms pull=100k/100kS/s cap=260kS/s meas=0.31V/1.263/1.266/0Hz/0.0%,2.90V/0.867/1.577/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=9 pmax=35.5ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=32ms duty=0.14 buf=696  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=120 drain-tick=78 render-append=32 drain-publish=10 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.3 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=371/148MB
-14:23:41.921 [INFO ] census build=R282 t=40s cint=1.27s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=137ms g50=74/g95=137/g99=137ms gN=13 fgap=223ms upd=30 rnd=15 pin=15 rwr=30 dmax=107.0ms tick=0.2ms tmax=1.7ms dms=0.8/1.7ms rmax=0.3ms smax=6.5ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=0.85V/-0.078/0.260/0Hz/0.0%,2.91V/0.868/1.582/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=24.8ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=22ms duty=0.11 buf=1.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=117 drain-tick=79 render-append=30 drain-publish=8 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/414.2 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=371/147MB
-14:23:43.078 [INFO ] census build=R282 t=41s cint=1.16s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=145ms g50=68/g95=145/g99=145ms gN=13 fgap=223ms upd=34 rnd=17 pin=17 rwr=34 dmax=41.5ms tick=0.2ms tmax=1.6ms dms=0.8/1.6ms rmax=0.2ms smax=5.2ms ovmax=0.0ms pull=98k/98kS/s cap=255kS/s meas=0.31V/1.263/1.267/49Hz/50.9%,2.89V/0.867/1.578/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=22.3ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=22ms duty=0.10 buf=3.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=115 drain-tick=72 render-append=34 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.1 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=371/146MB
-14:23:44.300 [INFO ] census build=R282 t=43s cint=1.22s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=14 fmax=90ms g50=70/g95=90/g99=90ms gN=15 fgap=223ms upd=28 rnd=14 pin=14 rwr=28 dmax=104.7ms tick=0.1ms tmax=5.1ms dms=0.9/5.1ms rmax=0.2ms smax=0.1ms ovmax=0.0ms pull=102k/102kS/s cap=255kS/s meas=0.23V/-1.312/1.314/0Hz/0.0%,2.89V/0.868/1.579/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=24.6ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=17ms duty=0.32 buf=487  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=113 drain-tick=77 render-append=28 drain-publish=8 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/415.9 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=371/148MB
-14:23:45.393 [INFO ] census build=R282 t=44s cint=1.09s cfg=2ch/100k/5ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=145ms g50=93/g95=145/g99=145ms gN=12 fgap=223ms upd=28 rnd=14 pin=14 rwr=28 dmax=90.8ms tick=0.2ms tmax=4.8ms dms=0.8/4.8ms rmax=0.3ms smax=5.6ms ovmax=0.0ms pull=99k/99kS/s cap=256kS/s meas=0.66V/0.860/0.881/0Hz/0.0%,2.92V/0.869/1.583/1000Hz/30.0% lock=0 S adv=0.6ms xdrift=0ms xs=0ms utk=0ms tf=7 pmax=24.3ms srs=0ms xq=0..0ms xw=5ms box=0.5 etk=20ms duty=0.30 buf=1.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=104 drain-tick=68 render-append=28 drain-publish=8 gc=4/1/1 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/415.0 kB/s ovf=0 ser=1.1 k/ch vis=500 /ch mir=100% gen0=4/s gen1=1/s gen2=1/s mem=372/146MB
-14:23:46.390 [ERROR] ScopeDiag FAULT DUMP — run stop: Stopped. (4191 marks since arm; site totals: staging-grow=2 mirror-restart=2 render-append=1058 stream-start=1 drain-publish=330 drain-tick=2798)
-14:23:46.395 [ERROR] ScopeDiag tail (last 256, oldest first):
-  +82.258s th31 drain-tick a=1 b=4801 c=0
-  +82.274s th31 drain-tick a=1 b=4801 c=0
-  +82.290s th31 drain-tick a=1 b=4800 c=0
-  +82.306s th31 drain-tick a=1 b=4800 c=0
-  +82.309s th1 drain-publish a=0 b=3 c=0
-  +82.316s th1 drain-publish a=0 b=3 c=0
-  +82.323s th31 drain-tick a=1 b=4804 c=0
-  +82.331s th1 render-append a=0 b=1130 c=565
-  +82.339s th31 drain-tick a=1 b=5115 c=0
-  +82.342s th1 render-append a=1 b=1130 c=565
-  +82.355s th31 drain-tick a=1 b=4800 c=0
-  +82.370s th31 drain-tick a=1 b=4800 c=0
-  +82.386s th31 drain-tick a=1 b=4800 c=0
-  +82.395s th1 render-append a=0 b=1130 c=565
-  +82.403s th31 drain-tick a=1 b=4800 c=0
-  +82.406s th1 render-append a=1 b=1130 c=565
-  +82.419s th31 drain-tick a=1 b=5107 c=0
-  +82.435s th31 drain-tick a=1 b=4803 c=0
-  +82.451s th31 drain-tick a=1 b=4800 c=0
-  +82.467s th31 drain-tick a=1 b=4803 c=0
-  +82.479s th1 drain-publish a=0 b=3 c=0
-  +82.482s th31 drain-tick a=1 b=4800 c=0
-  +82.493s th1 render-append a=0 b=1130 c=565
-  +82.498s th31 drain-tick a=1 b=4800 c=0
-  +82.504s th1 render-append a=1 b=1130 c=565
-  +82.514s th31 drain-tick a=1 b=4800 c=0
-  +82.530s th31 drain-tick a=1 b=4800 c=0
-  +82.546s th31 drain-tick a=1 b=4804 c=0
-  +82.562s th31 drain-tick a=1 b=4800 c=0
-  +82.578s th31 drain-tick a=1 b=4816 c=0
-  +82.586s th1 render-append a=0 b=1130 c=565
-  +82.594s th31 drain-tick a=1 b=4800 c=0
-  +82.597s th1 render-append a=1 b=1130 c=565
-  +82.610s th31 drain-tick a=1 b=4805 c=0
-  +82.626s th31 drain-tick a=1 b=4800 c=0
-  +82.642s th31 drain-tick a=1 b=4802 c=0
-  +82.658s th31 drain-tick a=1 b=4800 c=0
-  +82.671s th1 drain-publish a=0 b=3 c=0
-  +82.674s th31 drain-tick a=1 b=4806 c=0
-  +82.686s th1 render-append a=0 b=1130 c=565
-  +82.690s th31 drain-tick a=1 b=4801 c=0
-  +82.696s th1 render-append a=1 b=1130 c=565
-  +82.706s th31 drain-tick a=1 b=4802 c=0
-  +82.722s th31 drain-tick a=1 b=4800 c=0
-  +82.738s th31 drain-tick a=1 b=4800 c=0
-  +82.754s th31 drain-tick a=1 b=4800 c=0
-  +82.770s th31 drain-tick a=1 b=4804 c=0
-  +82.785s th1 render-append a=0 b=1130 c=565
-  +82.786s th31 drain-tick a=1 b=4802 c=0
-  +82.795s th1 render-append a=1 b=1130 c=565
-  +82.802s th31 drain-tick a=1 b=4800 c=0
-  +82.818s th31 drain-tick a=1 b=4803 c=0
-  +82.834s th31 drain-tick a=1 b=4807 c=0
-  +82.850s th31 drain-tick a=1 b=4800 c=0
-  +82.866s th31 drain-tick a=1 b=4805 c=0
-  +82.875s th1 drain-publish a=0 b=3 c=0
-  +82.882s th31 drain-tick a=1 b=4800 c=0
-  +82.891s th1 render-append a=0 b=1130 c=565
-  +82.898s th31 drain-tick a=1 b=4814 c=0
-  +82.902s th1 render-append a=1 b=1130 c=565
-  +82.914s th31 drain-tick a=1 b=4800 c=0
-  +82.930s th31 drain-tick a=1 b=4806 c=0
-  +82.946s th31 drain-tick a=1 b=4800 c=0
-  +82.954s th1 drain-publish a=0 b=3 c=0
-  +82.962s th31 drain-tick a=1 b=4806 c=0
-  +82.968s th1 render-append a=0 b=1130 c=565
-  +82.978s th1 render-append a=1 b=1130 c=565
-  +82.979s th31 drain-tick a=1 b=4803 c=0
-  +82.995s th31 drain-tick a=1 b=5097 c=0
-  +83.011s th31 drain-tick a=1 b=4800 c=0
-  +83.023s th1 drain-publish a=0 b=3 c=0
-  +83.027s th31 drain-tick a=1 b=4812 c=0
-  +83.037s th1 render-append a=0 b=1130 c=565
-  +83.043s th31 drain-tick a=1 b=4801 c=0
-  +83.048s th1 render-append a=1 b=1130 c=565
-  +83.059s th31 drain-tick a=1 b=4800 c=0
-  +83.074s th31 drain-tick a=1 b=4807 c=0
-  +83.090s th31 drain-tick a=1 b=4800 c=0
-  +83.091s th1 drain-publish a=0 b=3 c=0
-  +83.106s th31 drain-tick a=1 b=4802 c=0
-  +83.113s th1 render-append a=0 b=1130 c=565
-  +83.122s th31 drain-tick a=1 b=4800 c=0
-  +83.124s th1 render-append a=1 b=1130 c=565
-  +83.139s th31 drain-tick a=1 b=4800 c=0
-  +83.155s th31 drain-tick a=1 b=5110 c=0
-  +83.171s th31 drain-tick a=1 b=4800 c=0
-  +83.176s th1 render-append a=0 b=1130 c=565
-  +83.186s th31 drain-tick a=1 b=4826 c=0
-  +83.187s th1 render-append a=1 b=1130 c=565
-  +83.202s th31 drain-tick a=1 b=4800 c=0
-  +83.218s th31 drain-tick a=1 b=4800 c=0
-  +83.229s th1 drain-publish a=0 b=3 c=0
-  +83.234s th31 drain-tick a=1 b=4817 c=0
-  +83.243s th1 render-append a=0 b=1130 c=565
-  +83.250s th31 drain-tick a=1 b=4800 c=0
-  +83.254s th1 render-append a=1 b=1130 c=565
-  +83.266s th31 drain-tick a=1 b=4800 c=0
-  +83.283s th31 drain-tick a=1 b=4800 c=0
-  +83.299s th31 drain-tick a=1 b=5113 c=0
-  +83.308s th1 render-append a=0 b=1130 c=565
-  +83.315s th31 drain-tick a=1 b=4800 c=0
-  +83.318s th1 render-append a=1 b=1130 c=565
-  +83.331s th31 drain-tick a=1 b=4800 c=0
-  +83.347s th31 drain-tick a=1 b=4818 c=0
-  +83.362s th31 drain-tick a=1 b=4801 c=0
-  +83.363s th1 drain-publish a=0 b=3 c=0
-  +83.379s th31 drain-tick a=1 b=4800 c=0
-  +83.389s th1 render-append a=0 b=1130 c=565
-  +83.395s th31 drain-tick a=1 b=4906 c=0
-  +83.400s th1 render-append a=1 b=1130 c=565
-  +83.410s th31 drain-tick a=1 b=4800 c=0
-  +83.426s th31 drain-tick a=1 b=4800 c=0
-  +83.442s th31 drain-tick a=1 b=4800 c=0
-  +83.458s th31 drain-tick a=1 b=4802 c=0
-  +83.471s th1 render-append a=0 b=1130 c=565
-  +83.474s th31 drain-tick a=1 b=4800 c=0
-  +83.481s th1 render-append a=1 b=1130 c=565
-  +83.490s th31 drain-tick a=1 b=4800 c=0
-  +83.506s th31 drain-tick a=1 b=4801 c=0
-  +83.522s th31 drain-tick a=1 b=4805 c=0
-  +83.542s th1 render-append a=0 b=1130 c=565
-  +83.542s th31 drain-tick a=1 b=4805 c=0
-  +83.553s th1 render-append a=1 b=1130 c=565
-  +83.554s th31 drain-tick a=1 b=6038 c=0
-  +83.570s th31 drain-tick a=1 b=4800 c=0
-  +83.585s th31 drain-tick a=1 b=4800 c=0
-  +83.602s th31 drain-tick a=1 b=4800 c=0
-  +83.618s th31 drain-tick a=1 b=5100 c=0
-  +83.629s th1 render-append a=0 b=1130 c=565
-  +83.634s th31 drain-tick a=1 b=4816 c=0
-  +83.641s th1 render-append a=1 b=1130 c=565
-  +83.649s th31 drain-tick a=1 b=4800 c=0
-  +83.665s th31 drain-tick a=1 b=4800 c=0
-  +83.681s th31 drain-tick a=1 b=4800 c=0
-  +83.698s th31 drain-tick a=1 b=4813 c=0
-  +83.714s th31 drain-tick a=1 b=5096 c=0
-  +83.730s th31 drain-tick a=1 b=4800 c=0
-  +83.739s th1 drain-publish a=0 b=3 c=0
-  +83.746s th31 drain-tick a=1 b=4800 c=0
-  +83.754s th1 render-append a=0 b=1130 c=565
-  +83.762s th31 drain-tick a=1 b=4802 c=0
-  +83.764s th1 render-append a=1 b=1130 c=565
-  +83.778s th31 drain-tick a=1 b=4818 c=0
-  +83.794s th31 drain-tick a=1 b=4800 c=0
-  +83.811s th31 drain-tick a=1 b=4800 c=0
-  +83.824s th1 render-append a=0 b=1130 c=565
-  +83.826s th31 drain-tick a=1 b=5087 c=0
-  +83.835s th1 render-append a=1 b=1130 c=565
-  +83.842s th31 drain-tick a=1 b=4800 c=0
-  +83.858s th31 drain-tick a=1 b=4816 c=0
-  +83.875s th31 drain-tick a=1 b=4808 c=0
-  +83.881s th1 drain-publish a=0 b=3 c=0
-  +83.890s th31 drain-tick a=1 b=5107 c=0
-  +83.897s th1 render-append a=0 b=1130 c=565
-  +83.906s th31 drain-tick a=1 b=4800 c=0
-  +83.907s th1 render-append a=1 b=1130 c=565
-  +83.923s th31 drain-tick a=1 b=4800 c=0
-  +83.939s th31 drain-tick a=1 b=5112 c=0
-  +83.955s th31 drain-tick a=1 b=4800 c=0
-  +83.968s th1 drain-publish a=0 b=3 c=0
-  +83.970s th31 drain-tick a=1 b=4821 c=0
-  +83.984s th1 render-append a=0 b=1130 c=565
-  +83.986s th31 drain-tick a=1 b=4800 c=0
-  +83.994s th1 render-append a=1 b=1130 c=565
-  +84.002s th31 drain-tick a=1 b=4800 c=0
-  +84.018s th31 drain-tick a=1 b=4807 c=0
-  +84.034s th31 drain-tick a=1 b=4800 c=0
-  +84.050s th31 drain-tick a=1 b=4802 c=0
-  +84.050s th1 render-append a=0 b=1130 c=565
-  +84.061s th1 render-append a=1 b=1130 c=565
-  +84.065s th31 drain-tick a=1 b=4800 c=0
-  +84.081s th31 drain-tick a=1 b=4800 c=0
-  +84.097s th31 drain-tick a=1 b=4809 c=0
-  +84.103s th1 drain-publish a=0 b=3 c=0
-  +84.113s th31 drain-tick a=1 b=4802 c=0
-  +84.118s th1 render-append a=0 b=1130 c=565
-  +84.129s th1 render-append a=1 b=1130 c=565
-  +84.130s th31 drain-tick a=1 b=4801 c=0
-  +84.146s th31 drain-tick a=1 b=5105 c=0
-  +84.162s th31 drain-tick a=1 b=4800 c=0
-  +84.178s th31 drain-tick a=1 b=4800 c=0
-  +84.194s th31 drain-tick a=1 b=4802 c=0
-  +84.202s th1 drain-publish a=0 b=3 c=0
-  +84.210s th31 drain-tick a=1 b=4800 c=0
-  +84.217s th1 render-append a=0 b=1130 c=565
-  +84.231s th31 drain-tick a=1 b=4800 c=0
-  +84.231s th1 render-append a=1 b=1130 c=565
-  +84.242s th31 drain-tick a=1 b=6358 c=0
-  +84.258s th31 drain-tick a=1 b=4800 c=0
-  +84.274s th31 drain-tick a=1 b=4800 c=0
-  +84.289s th1 render-append a=0 b=1130 c=565
-  +84.290s th31 drain-tick a=1 b=4804 c=0
-  +84.299s th1 render-append a=1 b=1130 c=565
-  +84.306s th31 drain-tick a=1 b=4802 c=0
-  +84.322s th31 drain-tick a=1 b=4800 c=0
-  +84.337s th31 drain-tick a=1 b=4810 c=0
-  +84.343s th1 drain-publish a=0 b=3 c=0
-  +84.353s th31 drain-tick a=1 b=4800 c=0
-  +84.366s th1 render-append a=0 b=1130 c=565
-  +84.370s th31 drain-tick a=1 b=4809 c=0
-  +84.377s th1 render-append a=1 b=1130 c=565
-  +84.386s th31 drain-tick a=1 b=5096 c=0
-  +84.402s th31 drain-tick a=1 b=4800 c=0
-  +84.418s th31 drain-tick a=1 b=4800 c=0
-  +84.433s th1 render-append a=0 b=1130 c=565
-  +84.434s th31 drain-tick a=1 b=4808 c=0
-  +84.443s th1 render-append a=1 b=1130 c=565
-  +84.450s th31 drain-tick a=1 b=4800 c=0
-  +84.465s th31 drain-tick a=1 b=4801 c=0
-  +84.481s th31 drain-tick a=1 b=4800 c=0
-  +84.498s th31 drain-tick a=1 b=4826 c=0
-  +84.502s th1 drain-publish a=0 b=3 c=0
-  +84.514s th31 drain-tick a=1 b=5100 c=0
-  +84.517s th1 render-append a=0 b=1130 c=565
-  +84.528s th1 render-append a=1 b=1130 c=565
-  +84.530s th31 drain-tick a=1 b=4800 c=0
-  +84.546s th31 drain-tick a=1 b=4809 c=0
-  +84.562s th31 drain-tick a=1 b=4800 c=0
-  +84.578s th31 drain-tick a=1 b=4811 c=0
-  +84.586s th1 render-append a=0 b=1130 c=565
-  +84.594s th31 drain-tick a=1 b=4800 c=0
-  +84.596s th1 render-append a=1 b=1130 c=565
-  +84.610s th31 drain-tick a=1 b=4814 c=0
-  +84.626s th31 drain-tick a=1 b=4800 c=0
-  +84.642s th31 drain-tick a=1 b=4806 c=0
-  +84.658s th31 drain-tick a=1 b=4800 c=0
-  +84.664s th1 drain-publish a=0 b=3 c=0
-  +84.674s th31 drain-tick a=1 b=4800 c=0
-  +84.682s th1 render-append a=0 b=1130 c=565
-  +84.690s th31 drain-tick a=1 b=4800 c=0
-  +84.693s th1 render-append a=1 b=1130 c=565
-  +84.706s th31 drain-tick a=1 b=4811 c=0
-  +84.722s th31 drain-tick a=1 b=4800 c=0
-  +84.738s th31 drain-tick a=1 b=4810 c=0
-  +84.745s th1 render-append a=0 b=1130 c=565
-  +84.753s th31 drain-tick a=1 b=4800 c=0
-  +84.756s th1 render-append a=1 b=1130 c=565
-  +84.770s th31 drain-tick a=1 b=4800 c=0
-  +84.786s th31 drain-tick a=1 b=5113 c=0
-  +84.797s th1 drain-publish a=0 b=3 c=0
-  +84.802s th31 drain-tick a=1 b=4800 c=0
-  +84.812s th1 render-append a=0 b=1130 c=565
-  +84.818s th31 drain-tick a=1 b=4816 c=0
-  +84.822s th1 render-append a=1 b=1130 c=565
-  +84.834s th31 drain-tick a=1 b=4809 c=0
-  +84.850s th31 drain-tick a=1 b=4800 c=0
-  +84.866s th31 drain-tick a=1 b=4806 c=0
-  +84.877s th1 render-append a=0 b=1130 c=565
-  +84.882s th31 drain-tick a=1 b=4800 c=0
-  +84.887s th1 render-append a=1 b=1130 c=565
-  +84.898s th31 drain-tick a=1 b=4806 c=0
-  +84.914s th31 drain-tick a=1 b=4800 c=0
-  +84.930s th31 drain-tick a=1 b=4813 c=0
-  +84.946s th31 drain-tick a=1 b=4800 c=0
-  +84.955s th1 drain-publish a=0 b=3 c=0
-  +84.962s th31 drain-tick a=1 b=4801 c=0
-14:23:46.403 [INFO ] Stream pump — stopped: moved 8,968,956 sample(s), 2,556 staged undrained, 0 overflow-dropped.
-14:23:46.660 [INFO ] ENF board finals — produced 4485522, sent 4485522, dropped 0 (finals valid); wire: 0 dseq gap(s), 1 garbage datagram(s), 0 overflow event(s), 0 sample(s) unaccounted, 4485522 sample(s) emitted
-14:23:52.338 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
-14:23:52.341 [INFO ] Run start (rolling): 2 ch · dial 100.0 k · grid 100.0 k adc=16b/8.5c/RAW · win 100 ms · mirror 131.1 kS/ch · fifo 2.10 Mpts fixed · budget 4800/tick
-14:23:52.351 [INFO ] render fence: BEGIN — the first render at the new window (112.51 ms); the DONE line names survival
-14:23:53.509 [INFO ] census build=R282 t=1s cint=1.16s cfg=2ch/100k/100ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=139ms g50=102/g95=139/g99=139ms gN=10 fgap=139ms upd=48 rnd=36 pin=23 rwr=48 dmax=106.9ms tick=0.4ms tmax=1.3ms dms=0.6/1.3ms rmax=0.9ms smax=0.1ms ovmax=5.4ms pull=100k/100kS/s cap=256kS/s meas=2.77V/-0.044/0.972/50Hz/32.1%,2.93V/0.871/1.582/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=7 pmax=65.7ms srs=0ms xq=0..0ms xw=100ms box=0.5 etk=17ms duty=0.08 buf=1.6 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=218 drain-tick=135 render-append=46 drain-publish=16 gc=7/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=544/320MB
-14:23:54.790 [INFO ] census build=R282 t=2s cint=1.28s cfg=2ch/100k/100ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=131ms g50=70/g95=131/g99=131ms gN=14 fgap=139ms upd=32 rnd=16 pin=16 rwr=32 dmax=108.2ms tick=0.6ms tmax=1.9ms dms=0.7/1.9ms rmax=1.3ms smax=5.7ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=2.77V/-0.044/0.972/50Hz/32.1%,2.93V/0.871/1.582/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=8 pmax=25.7ms srs=0ms xq=0..0ms xw=100ms box=0.5 etk=17ms duty=0.12 buf=1.6 k lag=0.0s heal=2 stall=0/2 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=120 drain-tick=80 render-append=32 drain-publish=8 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/415.7 kB/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=546/321MB
-14:23:55.062 [INFO ] render fence: BEGIN — the first render at the new window (225.01 ms); the DONE line names survival
-14:23:55.088 [INFO ] render fence: DONE — fold + append + axis pin survived (window 225.01 ms, x [2.52 .. 2.72]
-14:23:55.895 [INFO ] census build=R282 t=4s cint=1.11s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=10 fmax=138ms g50=96/g95=138/g99=138ms gN=11 fgap=139ms upd=24 rnd=12 pin=12 rwr=24 dmax=105.3ms tick=0.9ms tmax=1.4ms dms=0.7/1.4ms rmax=1.5ms smax=5.5ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.77V/-0.052/0.980/50Hz/32.1%,2.92V/0.870/1.581/1000Hz/30.0% lock=0 S adv=14.4ms xdrift=0ms xs=0ms utk=1ms tf=7 pmax=48.8ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.09 buf=1.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=102 drain-tick=69 render-append=24 drain-publish=9 gc=2/1/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/412.5 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=1/s gen2=0/s mem=550/324MB
-14:23:55.969 [INFO ] automation peer ask #2000 for the chart — suppressed (R282at-B14: the UIA walk detector)
-14:23:56.968 [INFO ] census build=R282 t=5s cint=1.08s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=139ms g50=91/g95=139/g99=139ms gN=11 fgap=139ms upd=24 rnd=12 pin=12 rwr=24 dmax=105.5ms tick=1.2ms tmax=1.3ms dms=0.7/1.3ms rmax=1.5ms smax=5.6ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.77V/-0.006/0.965/50Hz/32.1%,2.92V/0.871/1.582/1000Hz/30.0% lock=0 S adv=14.9ms xdrift=0ms xs=0ms utk=2ms tf=7 pmax=24.2ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.08 buf=1.8 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=98 drain-tick=67 render-append=24 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/414.0 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=552/327MB
-14:23:58.175 [INFO ] census build=R282 t=6s cint=1.20s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=130ms g50=74/g95=130/g99=130ms gN=13 fgap=139ms upd=28 rnd=14 pin=14 rwr=28 dmax=110.8ms tick=1.1ms tmax=2.8ms dms=0.7/2.8ms rmax=1.7ms smax=5.5ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=2.77V/0.060/0.975/50Hz/32.1%,2.92V/0.869/1.580/1000Hz/30.0% lock=0 S adv=14.7ms xdrift=0ms xs=0ms utk=2ms tf=8 pmax=40.5ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.17 buf=874  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=112 drain-tick=76 render-append=28 drain-publish=8 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.0 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=554/327MB
-14:23:59.506 [INFO ] census build=R282 t=7s cint=1.33s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=154ms g50=76/g95=154/g99=154ms gN=12 fgap=154ms upd=32 rnd=16 pin=16 rwr=32 dmax=105.4ms tick=1.1ms tmax=1.5ms dms=0.7/1.5ms rmax=1.6ms smax=5.5ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/-0.048/0.974/50Hz/32.2%,2.92V/0.867/1.578/1000Hz/30.0% lock=0 S adv=14.6ms xdrift=0ms xs=0ms utk=2ms tf=8 pmax=26.2ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=18ms duty=0.09 buf=1.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=125 drain-tick=83 render-append=32 drain-publish=10 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.4 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=556/329MB
-14:24:00.638 [INFO ] census build=R282 t=8s cint=1.14s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=147ms g50=73/g95=147/g99=147ms gN=12 fgap=154ms upd=26 rnd=13 pin=13 rwr=26 dmax=92.0ms tick=1.2ms tmax=5.8ms dms=0.8/5.8ms rmax=1.8ms smax=5.3ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=2.77V/0.028/0.966/50Hz/32.2%,2.92V/0.871/1.581/1000Hz/30.0% lock=0 S adv=15.9ms xdrift=0ms xs=0ms utk=2ms tf=8 pmax=23.9ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=18ms duty=0.37 buf=884  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=105 drain-tick=71 render-append=26 drain-publish=8 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=579dg/412.0 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=558/332MB
-14:24:01.837 [INFO ] census build=R282 t=9s cint=1.19s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=123ms g50=83/g95=123/g99=123ms gN=12 fgap=154ms upd=28 rnd=14 pin=14 rwr=28 dmax=79.8ms tick=1.3ms tmax=2.1ms dms=0.7/2.1ms rmax=2.4ms smax=5.3ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=2.77V/-0.031/0.985/50Hz/32.2%,2.92V/0.870/1.580/1000Hz/30.0% lock=0 S adv=16.3ms xdrift=0ms xs=0ms utk=2ms tf=8 pmax=26.9ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=18ms duty=0.13 buf=928  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=112 drain-tick=75 render-append=28 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/414.3 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=560/333MB
-14:24:03.034 [INFO ] census build=R282 t=11s cint=1.20s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=162ms g50=80/g95=162/g99=162ms gN=12 fgap=162ms upd=28 rnd=14 pin=14 rwr=28 dmax=102.7ms tick=1.2ms tmax=1.8ms dms=0.7/1.8ms rmax=1.4ms smax=5.4ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/-0.048/0.984/50Hz/32.2%,2.92V/0.872/1.583/1000Hz/30.0% lock=0 S adv=15.9ms xdrift=0ms xs=0ms utk=1ms tf=8 pmax=27.7ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=20ms duty=0.12 buf=2.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=111 drain-tick=74 render-append=28 drain-publish=9 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=587dg/417.8 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=562/337MB
-14:24:04.215 [INFO ] census build=R282 t=12s cint=1.19s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=100ms g50=74/g95=100/g99=100ms gN=14 fgap=162ms upd=30 rnd=15 pin=15 rwr=30 dmax=90.1ms tick=1.2ms tmax=1.4ms dms=0.7/1.4ms rmax=1.5ms smax=5.5ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/-0.001/0.973/50Hz/32.2%,2.92V/0.871/1.583/1000Hz/30.0% lock=0 S adv=16.7ms xdrift=0ms xs=0ms utk=1ms tf=9 pmax=37.1ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=19ms duty=0.09 buf=1.9 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=113 drain-tick=74 render-append=30 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/413.4 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=565/338MB
-14:24:05.326 [INFO ] census build=R282 t=13s cint=1.11s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=126ms g50=74/g95=126/g99=126ms gN=13 fgap=162ms upd=28 rnd=14 pin=14 rwr=28 dmax=70.5ms tick=1.6ms tmax=1.3ms dms=0.7/1.3ms rmax=1.4ms smax=5.2ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=2.77V/-0.036/0.974/50Hz/32.2%,2.92V/0.872/1.583/1000Hz/30.0% lock=0 S adv=16.9ms xdrift=0ms xs=0ms utk=1ms tf=8 pmax=23.9ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.08 buf=814  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=105 drain-tick=70 render-append=28 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.1 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=567/342MB
-14:24:06.649 [INFO ] census build=R282 t=14s cint=1.31s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=105ms g50=80/g95=105/g99=105ms gN=13 fgap=162ms upd=32 rnd=16 pin=16 rwr=32 dmax=76.0ms tick=1.4ms tmax=1.3ms dms=0.7/1.3ms rmax=4.4ms smax=5.4ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/0.021/0.964/50Hz/32.2%,2.92V/0.870/1.581/1000Hz/30.0% lock=0 S adv=16.5ms xdrift=0ms xs=0ms utk=4ms tf=7 pmax=24.8ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.08 buf=1.8 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=124 drain-tick=82 render-append=32 drain-publish=10 gc=3/1/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=587dg/417.4 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=1/s gen2=0/s mem=569/343MB
-14:24:07.702 [INFO ] census build=R282 t=15s cint=1.06s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=123ms g50=79/g95=123/g99=123ms gN=12 fgap=162ms upd=24 rnd=12 pin=12 rwr=24 dmax=101.8ms tick=1.4ms tmax=1.8ms dms=0.7/1.8ms rmax=2.1ms smax=5.3ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.77V/0.071/0.986/50Hz/32.2%,2.93V/0.868/1.580/1000Hz/30.0% lock=0 S adv=15.9ms xdrift=0ms xs=0ms utk=2ms tf=9 pmax=27.5ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.11 buf=1.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=97 drain-tick=66 render-append=24 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/412.7 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=571/346MB
-14:24:08.916 [INFO ] census build=R282 t=17s cint=1.20s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=131ms g50=88/g95=131/g99=131ms gN=12 fgap=162ms upd=30 rnd=15 pin=15 rwr=30 dmax=86.1ms tick=1.3ms tmax=1.3ms dms=0.7/1.3ms rmax=1.5ms smax=0.1ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=2.77V/0.069/0.978/50Hz/32.2%,2.93V/0.869/1.581/1000Hz/30.0% lock=0 S adv=12.6ms xdrift=0ms xs=0ms utk=2ms tf=7 pmax=23.8ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.08 buf=3.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=115 drain-tick=76 render-append=30 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.4 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=573/347MB
-14:24:09.992 [INFO ] census build=R282 t=18s cint=1.08s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=104ms g50=74/g95=104/g99=104ms gN=14 fgap=162ms upd=24 rnd=12 pin=12 rwr=24 dmax=104.1ms tick=1.4ms tmax=4.3ms dms=0.7/4.3ms rmax=1.5ms smax=5.3ms ovmax=0.0ms pull=101k/101kS/s cap=255kS/s meas=2.77V/-0.015/0.980/50Hz/32.2%,2.92V/0.871/1.582/1000Hz/30.0% lock=0 S adv=15.6ms xdrift=0ms xs=0ms utk=1ms tf=7 pmax=26.2ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.27 buf=1.8 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=98 drain-tick=67 render-append=24 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/415.4 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=575/350MB
-14:24:11.158 [INFO ] census build=R282 t=19s cint=1.17s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=10 fmax=144ms g50=100/g95=144/g99=144ms gN=11 fgap=162ms upd=28 rnd=14 pin=14 rwr=28 dmax=80.7ms tick=1.2ms tmax=1.3ms dms=0.7/1.3ms rmax=1.5ms smax=5.9ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/0.019/0.977/50Hz/32.2%,2.92V/0.869/1.581/1000Hz/30.0% lock=0 S adv=14.6ms xdrift=0ms xs=0ms utk=2ms tf=11 pmax=23.5ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=18ms duty=0.08 buf=1.4 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=112 drain-tick=73 render-append=28 drain-publish=11 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=579dg/411.6 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=578/351MB
-14:24:12.394 [INFO ] census build=R282 t=20s cint=1.24s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=13 fmax=119ms g50=74/g95=119/g99=119ms gN=13 fgap=162ms upd=32 rnd=16 pin=16 rwr=32 dmax=85.4ms tick=1.4ms tmax=1.3ms dms=0.7/1.3ms rmax=2.0ms smax=8.2ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=2.77V/-0.003/0.974/50Hz/32.2%,3.02V/0.872/1.585/1000Hz/30.0% lock=0 S adv=13.5ms xdrift=0ms xs=0ms utk=2ms tf=7 pmax=23.6ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.08 buf=352  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=118 drain-tick=78 render-append=32 drain-publish=8 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/416.2 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=581/356MB
-14:24:13.601 [INFO ] census build=R282 t=21s cint=1.20s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=139ms g50=77/g95=139/g99=139ms gN=13 fgap=162ms upd=26 rnd=13 pin=13 rwr=26 dmax=104.1ms tick=1.5ms tmax=1.3ms dms=0.7/1.3ms rmax=1.9ms smax=5.3ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/-0.006/0.965/50Hz/32.2%,2.92V/0.872/1.583/1000Hz/30.0% lock=0 S adv=15.5ms xdrift=0ms xs=0ms utk=2ms tf=7 pmax=26.2ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.08 buf=1.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=110 drain-tick=75 render-append=26 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=586dg/417.2 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=583/357MB
-14:24:14.833 [INFO ] census build=R282 t=22s cint=1.23s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=9 fmax=144ms g50=90/g95=144/g99=144ms gN=10 fgap=162ms upd=26 rnd=13 pin=13 rwr=26 dmax=109.3ms tick=1.5ms tmax=2.0ms dms=0.7/2.0ms rmax=1.5ms smax=5.6ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/0.019/0.963/50Hz/32.2%,2.92V/0.869/1.580/1000Hz/30.0% lock=0 S adv=13.9ms xdrift=0ms xs=0ms utk=1ms tf=8 pmax=23.7ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=18ms duty=0.13 buf=1.2 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=110 drain-tick=77 render-append=26 drain-publish=7 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.9 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=585/360MB
-14:24:16.058 [INFO ] census build=R282 t=24s cint=1.24s cfg=2ch/100k/200ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=141ms g50=81/g95=141/g99=141ms gN=12 fgap=162ms upd=26 rnd=13 pin=13 rwr=26 dmax=110.6ms tick=1.4ms tmax=1.3ms dms=0.7/1.3ms rmax=1.5ms smax=5.3ms ovmax=0.0ms pull=100k/100kS/s cap=256kS/s meas=2.77V/-0.033/0.972/50Hz/32.2%,2.92V/0.867/1.578/1000Hz/30.0% lock=0 S adv=14.7ms xdrift=0ms xs=0ms utk=2ms tf=8 pmax=26.8ms srs=0ms xq=0..0ms xw=200ms box=0.5 etk=17ms duty=0.08 buf=420  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=111 drain-tick=77 render-append=26 drain-publish=8 gc=3/1/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=579dg/411.7 kB/s ovf=0 ser=15.0 k/ch vis=20.0 k/ch mir=100% gen0=2/s gen1=1/s gen2=0/s mem=588/360MB
-14:24:16.544 [ERROR] ScopeDiag FAULT DUMP — run stop: Stopped. (6456 marks since arm; site totals: staging-grow=2 mirror-restart=4 mirror-grow=2 render-append=1618 stream-start=2 drain-publish=502 drain-tick=4310 overview-read=16)
-14:24:16.547 [ERROR] ScopeDiag tail (last 256, oldest first):
-  +112.276s th1 render-append a=0 b=15002 c=7501
-  +112.288s th1 render-append a=1 b=15002 c=7501
-  +112.290s th26 drain-tick a=3 b=4800 c=0
-  +112.306s th26 drain-tick a=3 b=4804 c=0
-  +112.322s th26 drain-tick a=3 b=4800 c=0
-  +112.338s th26 drain-tick a=3 b=4803 c=0
-  +112.354s th26 drain-tick a=3 b=4800 c=0
-  +112.364s th1 render-append a=0 b=15002 c=7501
-  +112.371s th26 drain-tick a=3 b=4800 c=0
-  +112.376s th1 render-append a=1 b=15002 c=7501
-  +112.387s th26 drain-tick a=3 b=5107 c=0
-  +112.403s th26 drain-tick a=3 b=4800 c=0
-  +112.419s th26 drain-tick a=3 b=4800 c=0
-  +112.435s th26 drain-tick a=3 b=4801 c=0
-  +112.451s th26 drain-tick a=3 b=4800 c=0
-  +112.467s th26 drain-tick a=3 b=4807 c=0
-  +112.483s th26 drain-tick a=3 b=4800 c=0
-  +112.491s th1 drain-publish a=0 b=3 c=0
-  +112.499s th26 drain-tick a=3 b=4801 c=0
-  +112.507s th1 render-append a=0 b=15002 c=7501
-  +112.515s th26 drain-tick a=3 b=4800 c=0
-  +112.519s th1 render-append a=1 b=15002 c=7501
-  +112.531s th26 drain-tick a=3 b=4805 c=0
-  +112.547s th26 drain-tick a=3 b=4800 c=0
-  +112.563s th26 drain-tick a=3 b=4801 c=0
-  +112.579s th26 drain-tick a=3 b=4800 c=0
-  +112.595s th26 drain-tick a=3 b=4800 c=0
-  +112.611s th26 drain-tick a=3 b=4801 c=0
-  +112.627s th26 drain-tick a=3 b=4800 c=0
-  +112.644s th26 drain-tick a=3 b=4897 c=0
-  +112.644s th1 render-append a=0 b=15002 c=7501
-  +112.655s th1 render-append a=1 b=15002 c=7501
-  +112.660s th26 drain-tick a=3 b=5007 c=0
-  +112.676s th26 drain-tick a=3 b=4800 c=0
-  +112.692s th26 drain-tick a=3 b=4800 c=0
-  +112.708s th26 drain-tick a=3 b=4811 c=0
-  +112.724s th26 drain-tick a=3 b=4800 c=0
-  +112.740s th26 drain-tick a=3 b=4800 c=0
-  +112.756s th26 drain-tick a=3 b=4800 c=0
-  +112.770s th1 drain-publish a=0 b=3 c=0
-  +112.772s th26 drain-tick a=3 b=4800 c=0
-  +112.788s th1 render-append a=0 b=15002 c=7501
-  +112.788s th26 drain-tick a=3 b=4807 c=0
-  +112.800s th1 render-append a=1 b=15002 c=7501
-  +112.804s th26 drain-tick a=3 b=4800 c=0
-  +112.820s th26 drain-tick a=3 b=4800 c=0
-  +112.836s th26 drain-tick a=3 b=4800 c=0
-  +112.850s th26 drain-tick a=3 b=4804 c=0
-  +112.860s th1 render-append a=0 b=15002 c=7501
-  +112.866s th26 drain-tick a=3 b=4800 c=0
-  +112.873s th1 render-append a=1 b=15002 c=7501
-  +112.882s th26 drain-tick a=3 b=4814 c=0
-  +112.898s th26 drain-tick a=3 b=4800 c=0
-  +112.914s th26 drain-tick a=3 b=4800 c=0
-  +112.921s th1 drain-publish a=0 b=3 c=0
-  +112.930s th26 drain-tick a=3 b=4808 c=0
-  +112.945s th1 render-append a=0 b=15002 c=7501
-  +112.947s th26 drain-tick a=3 b=4800 c=0
-  +112.957s th1 render-append a=1 b=15002 c=7501
-  +112.963s th26 drain-tick a=3 b=5267 c=0
-  +112.979s th26 drain-tick a=3 b=4800 c=0
-  +112.995s th26 drain-tick a=3 b=4800 c=0
-  +113.011s th26 drain-tick a=3 b=4800 c=0
-  +113.027s th26 drain-tick a=3 b=4810 c=0
-  +113.035s th1 render-append a=0 b=15002 c=7501
-  +113.043s th26 drain-tick a=3 b=4804 c=0
-  +113.047s th1 render-append a=1 b=15002 c=7501
-  +113.059s th26 drain-tick a=3 b=4800 c=0
-  +113.075s th26 drain-tick a=3 b=4800 c=0
-  +113.091s th26 drain-tick a=3 b=4801 c=0
-  +113.103s th1 drain-publish a=0 b=3 c=0
-  +113.109s th26 drain-tick a=3 b=4802 c=0
-  +113.122s th1 render-append a=0 b=15002 c=7501
-  +113.123s th26 drain-tick a=3 b=5331 c=0
-  +113.133s th1 render-append a=1 b=15002 c=7501
-  +113.138s th26 drain-tick a=3 b=4800 c=0
-  +113.155s th26 drain-tick a=3 b=4800 c=0
-  +113.171s th26 drain-tick a=3 b=5090 c=0
-  +113.187s th26 drain-tick a=3 b=4800 c=0
-  +113.203s th26 drain-tick a=3 b=4806 c=0
-  +113.204s th1 render-append a=0 b=15002 c=7501
-  +113.216s th1 render-append a=1 b=15002 c=7501
-  +113.219s th26 drain-tick a=3 b=4800 c=0
-  +113.235s th26 drain-tick a=3 b=4801 c=0
-  +113.250s th26 drain-tick a=3 b=4800 c=0
-  +113.261s th1 drain-publish a=0 b=3 c=0
-  +113.266s th26 drain-tick a=3 b=4800 c=0
-  +113.277s th1 render-append a=0 b=15002 c=7501
-  +113.283s th26 drain-tick a=3 b=4800 c=0
-  +113.289s th1 render-append a=1 b=15002 c=7501
-  +113.299s th26 drain-tick a=3 b=5105 c=0
-  +113.315s th26 drain-tick a=3 b=4812 c=0
-  +113.331s th26 drain-tick a=3 b=4800 c=0
-  +113.344s th1 render-append a=0 b=15002 c=7501
-  +113.347s th26 drain-tick a=3 b=4802 c=0
-  +113.356s th1 render-append a=1 b=15002 c=7501
-  +113.363s th26 drain-tick a=3 b=4800 c=0
-  +113.378s th26 drain-tick a=3 b=4801 c=0
-  +113.394s th26 drain-tick a=3 b=4800 c=0
-  +113.408s th1 drain-publish a=0 b=3 c=0
-  +113.410s th26 drain-tick a=3 b=4802 c=0
-  +113.426s th1 render-append a=0 b=15002 c=7501
-  +113.426s th26 drain-tick a=3 b=4815 c=0
-  +113.437s th1 render-append a=1 b=15002 c=7501
-  +113.443s th26 drain-tick a=3 b=4800 c=0
-  +113.459s th26 drain-tick a=3 b=5098 c=0
-  +113.475s th26 drain-tick a=3 b=4800 c=0
-  +113.491s th26 drain-tick a=3 b=4800 c=0
-  +113.496s th1 render-append a=0 b=15002 c=7501
-  +113.506s th26 drain-tick a=3 b=4801 c=0
-  +113.508s th1 render-append a=1 b=15002 c=7501
-  +113.522s th26 drain-tick a=3 b=4800 c=0
-  +113.539s th26 drain-tick a=3 b=4801 c=0
-  +113.552s th1 drain-publish a=0 b=3 c=0
-  +113.554s th26 drain-tick a=3 b=5097 c=0
-  +113.565s th1 drain-publish a=0 b=3 c=0
-  +113.570s th26 drain-tick a=3 b=4800 c=0
-  +113.580s th1 render-append a=0 b=15002 c=7501
-  +113.586s th26 drain-tick a=3 b=4800 c=0
-  +113.592s th1 render-append a=1 b=15002 c=7501
-  +113.602s th26 drain-tick a=3 b=4800 c=0
-  +113.618s th26 drain-tick a=3 b=4803 c=0
-  +113.634s th26 drain-tick a=3 b=4802 c=0
-  +113.651s th26 drain-tick a=3 b=4800 c=0
-  +113.667s th26 drain-tick a=3 b=5109 c=0
-  +113.682s th26 drain-tick a=3 b=4800 c=0
-  +113.687s th1 render-append a=0 b=15002 c=7501
-  +113.698s th1 render-append a=1 b=15002 c=7501
-  +113.698s th26 drain-tick a=3 b=4800 c=0
-  +113.714s th26 drain-tick a=3 b=4800 c=0
-  +113.730s th26 drain-tick a=3 b=4808 c=0
-  +113.746s th1 drain-publish a=0 b=3 c=0
-  +113.746s th26 drain-tick a=3 b=4809 c=0
-  +113.762s th26 drain-tick a=3 b=4800 c=0
-  +113.763s th1 render-append a=0 b=15002 c=7501
-  +113.774s th1 render-append a=1 b=15002 c=7501
-  +113.778s th26 drain-tick a=3 b=4801 c=0
-  +113.794s th26 drain-tick a=3 b=4800 c=0
-  +113.811s th26 drain-tick a=3 b=4800 c=0
-  +113.827s th26 drain-tick a=3 b=5110 c=0
-  +113.834s th1 render-append a=0 b=15002 c=7501
-  +113.843s th26 drain-tick a=3 b=4800 c=0
-  +113.845s th1 render-append a=1 b=15002 c=7501
-  +113.859s th26 drain-tick a=3 b=4802 c=0
-  +113.875s th26 drain-tick a=3 b=4800 c=0
-  +113.891s th26 drain-tick a=3 b=4800 c=0
-  +113.907s th26 drain-tick a=3 b=4811 c=0
-  +113.923s th26 drain-tick a=3 b=4801 c=0
-  +113.939s th26 drain-tick a=3 b=4800 c=0
-  +113.955s th26 drain-tick a=3 b=4800 c=0
-  +113.957s th1 drain-publish a=0 b=3 c=0
-  +113.971s th26 drain-tick a=3 b=4800 c=0
-  +113.975s th1 render-append a=0 b=15002 c=7501
-  +113.986s th1 render-append a=1 b=15002 c=7501
-  +113.987s th26 drain-tick a=3 b=4808 c=0
-  +114.003s th26 drain-tick a=3 b=4803 c=0
-  +114.019s th26 drain-tick a=3 b=4800 c=0
-  +114.035s th26 drain-tick a=3 b=4800 c=0
-  +114.045s th1 render-append a=0 b=15002 c=7501
-  +114.051s th26 drain-tick a=3 b=4800 c=0
-  +114.058s th1 render-append a=1 b=15002 c=7501
-  +114.067s th26 drain-tick a=3 b=4817 c=0
-  +114.083s th26 drain-tick a=3 b=4800 c=0
-  +114.098s th26 drain-tick a=3 b=4800 c=0
-  +114.107s th1 drain-publish a=0 b=3 c=0
-  +114.114s th26 drain-tick a=3 b=4800 c=0
-  +114.123s th1 render-append a=0 b=15002 c=7501
-  +114.131s th26 drain-tick a=3 b=4951 c=0
-  +114.135s th1 render-append a=1 b=15002 c=7501
-  +114.146s th26 drain-tick a=3 b=5104 c=0
-  +114.162s th26 drain-tick a=3 b=4800 c=0
-  +114.178s th26 drain-tick a=3 b=4801 c=0
-  +114.180s th1 drain-publish a=0 b=3 c=0
-  +114.194s th26 drain-tick a=3 b=4802 c=0
-  +114.197s th1 render-append a=0 b=15002 c=7501
-  +114.208s th1 render-append a=1 b=15002 c=7501
-  +114.210s th26 drain-tick a=3 b=4800 c=0
-  +114.227s th26 drain-tick a=3 b=4814 c=0
-  +114.243s th26 drain-tick a=3 b=5100 c=0
-  +114.259s th26 drain-tick a=3 b=4800 c=0
-  +114.267s th1 render-append a=0 b=15002 c=7501
-  +114.275s th26 drain-tick a=3 b=4800 c=0
-  +114.278s th1 render-append a=1 b=15002 c=7501
-  +114.291s th26 drain-tick a=3 b=4800 c=0
-  +114.307s th26 drain-tick a=3 b=4800 c=0
-  +114.323s th26 drain-tick a=3 b=4800 c=0
-  +114.339s th26 drain-tick a=3 b=4800 c=0
-  +114.355s th26 drain-tick a=3 b=4800 c=0
-  +114.371s th26 drain-tick a=3 b=4800 c=0
-  +114.387s th26 drain-tick a=3 b=4810 c=0
-  +114.389s th1 drain-publish a=0 b=3 c=0
-  +114.403s th26 drain-tick a=3 b=4812 c=0
-  +114.405s th1 render-append a=0 b=15002 c=7501
-  +114.416s th1 render-append a=1 b=15002 c=7501
-  +114.419s th26 drain-tick a=3 b=4800 c=0
-  +114.435s th26 drain-tick a=3 b=4800 c=0
-  +114.451s th26 drain-tick a=3 b=4800 c=0
-  +114.467s th26 drain-tick a=3 b=4808 c=0
-  +114.483s th26 drain-tick a=3 b=4803 c=0
-  +114.499s th26 drain-tick a=3 b=4800 c=0
-  +114.515s th26 drain-tick a=3 b=4800 c=0
-  +114.531s th26 drain-tick a=3 b=4803 c=0
-  +114.547s th1 render-append a=0 b=15002 c=7501
-  +114.547s th26 drain-tick a=3 b=4806 c=0
-  +114.558s th1 render-append a=1 b=15002 c=7501
-  +114.563s th26 drain-tick a=3 b=4800 c=0
-  +114.579s th26 drain-tick a=3 b=4800 c=0
-  +114.595s th26 drain-tick a=3 b=4800 c=0
-  +114.611s th26 drain-tick a=3 b=4800 c=0
-  +114.626s th26 drain-tick a=3 b=4805 c=0
-  +114.633s th1 drain-publish a=0 b=3 c=0
-  +114.642s th26 drain-tick a=3 b=4800 c=0
-  +114.650s th1 render-append a=0 b=15002 c=7501
-  +114.658s th26 drain-tick a=3 b=4800 c=0
-  +114.662s th1 render-append a=1 b=15002 c=7501
-  +114.675s th26 drain-tick a=3 b=4813 c=0
-  +114.691s th26 drain-tick a=3 b=5087 c=0
-  +114.707s th26 drain-tick a=3 b=4802 c=0
-  +114.718s th1 render-append a=0 b=15002 c=7501
-  +114.723s th26 drain-tick a=3 b=4800 c=0
-  +114.730s th1 render-append a=1 b=15002 c=7501
-  +114.738s th26 drain-tick a=3 b=4801 c=0
-  +114.754s th26 drain-tick a=3 b=4800 c=0
-  +114.771s th26 drain-tick a=3 b=4800 c=0
-  +114.774s th1 drain-publish a=0 b=3 c=0
-  +114.787s th26 drain-tick a=3 b=5112 c=0
-  +114.790s th1 render-append a=0 b=15002 c=7501
-  +114.802s th1 render-append a=1 b=15002 c=7501
-  +114.803s th26 drain-tick a=3 b=4800 c=0
-  +114.818s th26 drain-tick a=3 b=4800 c=0
-  +114.834s th26 drain-tick a=3 b=4800 c=0
-  +114.850s th26 drain-tick a=3 b=4800 c=0
-  +114.861s th1 render-append a=0 b=15002 c=7501
-  +114.866s th26 drain-tick a=3 b=4800 c=0
-  +114.872s th1 render-append a=1 b=15002 c=7501
-  +114.882s th26 drain-tick a=3 b=4815 c=0
-  +114.899s th26 drain-tick a=3 b=4800 c=0
-  +114.915s th26 drain-tick a=3 b=5104 c=0
-  +114.931s th26 drain-tick a=3 b=4800 c=0
-  +114.947s th26 drain-tick a=3 b=4809 c=0
-  +114.957s th1 drain-publish a=0 b=3 c=0
-  +114.963s th26 drain-tick a=3 b=4800 c=0
-  +114.973s th1 render-append a=0 b=15002 c=7501
-  +114.978s th26 drain-tick a=3 b=4800 c=0
-  +114.985s th1 render-append a=1 b=15002 c=7501
-  +114.994s th26 drain-tick a=3 b=4800 c=0
-  +115.010s th26 drain-tick a=3 b=4800 c=0
-  +115.026s th26 drain-tick a=3 b=4809 c=0
-  +115.042s th1 render-append a=0 b=15002 c=7501
-  +115.042s th26 drain-tick a=3 b=4801 c=0
-  +115.053s th1 render-append a=1 b=15002 c=7501
-  +115.058s th26 drain-tick a=3 b=4800 c=0
-  +115.074s th26 drain-tick a=3 b=4801 c=0
-  +115.090s th26 drain-tick a=3 b=4800 c=0
-  +115.104s th1 drain-publish a=0 b=3 c=0
-  +115.106s th26 drain-tick a=3 b=4809 c=0
-14:24:16.551 [INFO ] Stream pump — stopped: moved 4,841,972 sample(s), 3,572 staged undrained, 0 overflow-dropped.
-14:24:16.805 [INFO ] ENF board finals — produced 2421727, sent 2421727, dropped 0 (finals valid); wire: 0 dseq gap(s), 1 garbage datagram(s), 0 overflow event(s), 0 sample(s) unaccounted, 2421727 sample(s) emitted
-14:24:17.085 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
-14:24:17.088 [INFO ] Run start (rolling): 2 ch · dial 100.0 k · grid 100.0 k adc=16b/8.5c/RAW · win 50 ms · mirror 131.1 kS/ch · fifo 2.10 Mpts fixed · budget 4800/tick
-14:24:17.095 [INFO ] render fence: BEGIN — the first render at the new window (56.26 ms); the DONE line names survival
-14:24:18.214 [INFO ] census build=R282 t=1s cint=1.11s cfg=2ch/100k/50ms mode=roll adc=16b/8.5c/RAW fps=14 fmax=145ms g50=69/g95=145/g99=145ms gN=14 fgap=145ms upd=42 rnd=22 pin=20 rwr=42 dmax=78.8ms tick=0.8ms tmax=1.8ms dms=0.9/1.8ms rmax=0.0ms smax=0.0ms ovmax=4.1ms pull=100k/100kS/s cap=255kS/s meas=2.77V/0.163/0.975/50Hz/40.4%,2.93V/0.868/1.581/1000Hz/30.0% lock=0 S adv=0.0ms xdrift=0ms xs=0ms utk=0ms tf=0 pmax=0.0ms srs=0ms xq=0..0ms xw=50ms box=0.5 etk=18ms duty=0.12 buf=537  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=162 drain-tick=100 render-append=40 drain-publish=13 gc=4/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=0 ser=11.3 k/ch vis=5.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=678/453MB
-14:24:19.410 [INFO ] census build=R282 t=2s cint=1.20s cfg=2ch/100k/50ms mode=roll adc=16b/8.5c/RAW fps=14 fmax=90ms g50=69/g95=90/g99=90ms gN=14 fgap=145ms upd=34 rnd=17 pin=17 rwr=34 dmax=44.5ms tick=0.5ms tmax=4.8ms dms=1.0/4.8ms rmax=0.5ms smax=0.5ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/-0.011/0.975/50Hz/40.5%,2.92V/0.869/1.581/1000Hz/30.0% lock=0 S adv=6.3ms xdrift=0ms xs=0ms utk=1ms tf=9 pmax=25.5ms srs=0ms xq=0..0ms xw=50ms box=0.5 etk=19ms duty=0.30 buf=1.7 k lag=0.0s heal=2 stall=0/2 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=118 drain-tick=74 render-append=34 drain-publish=10 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=581dg/413.4 kB/s ovf=0 ser=11.3 k/ch vis=5.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=678/455MB
-14:24:20.463 [INFO ] render fence: BEGIN — the first render at the new window (112.51 ms); the DONE line names survival
-14:24:20.489 [INFO ] render fence: DONE — fold + append + axis pin survived (window 112.51 ms, x [3.292 .. 3.392]
-14:24:20.539 [INFO ] census build=R282 t=3s cint=1.13s cfg=2ch/100k/100ms mode=roll adc=16b/8.5c/RAW fps=14 fmax=95ms g50=71/g95=95/g99=95ms gN=14 fgap=145ms upd=30 rnd=15 pin=15 rwr=30 dmax=64.9ms tick=0.5ms tmax=1.9ms dms=0.9/1.9ms rmax=0.5ms smax=5.6ms ovmax=0.0ms pull=101k/101kS/s cap=256kS/s meas=2.77V/0.163/0.975/50Hz/40.6%,2.92V/0.868/1.581/1000Hz/30.0% lock=0 S adv=6.3ms xdrift=0ms xs=0ms utk=0ms tf=8 pmax=48.2ms srs=0ms xq=0..0ms xw=100ms box=0.5 etk=17ms duty=0.12 buf=155  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=110 drain-tick=71 render-append=30 drain-publish=9 gc=3/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/412.8 kB/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=3/s gen1=0/s gen2=0/s mem=682/459MB
-14:24:21.704 [INFO ] census build=R282 t=5s cint=1.17s cfg=2ch/100k/100ms mode=roll adc=16b/8.5c/RAW fps=12 fmax=112ms g50=73/g95=112/g99=112ms gN=13 fgap=145ms upd=28 rnd=14 pin=14 rwr=28 dmax=82.6ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms pull=100k/100kS/s cap=255kS/s meas=2.77V/-0.170/0.975/50Hz/40.6%,2.92V/0.868/1.579/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=100ms box=0.5 etk=27ms duty=0.12 buf=581  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=111 drain-tick=73 render-append=28 drain-publish=10 gc=2/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/415.3 kB/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=2/s gen1=0/s gen2=0/s mem=682/461MB
-14:24:21.859 [ERROR] ScopeDiag FAULT DUMP — run stop: Stopped. (6927 marks since arm; site totals: staging-grow=2 mirror-restart=6 mirror-grow=4 render-append=1742 stream-start=3 drain-publish=542 drain-tick=4608 overview-read=20)
-14:24:21.863 [ERROR] ScopeDiag tail (last 256, oldest first):
-  +117.785s th1 render-append a=0 b=11254 c=5627
-  +117.790s th23 drain-tick a=5 b=4800 c=0
-  +117.796s th1 render-append a=1 b=11254 c=5627
-  +117.806s th23 drain-tick a=5 b=5101 c=0
-  +117.822s th23 drain-tick a=5 b=4800 c=0
-  +117.838s th23 drain-tick a=5 b=4805 c=0
-  +117.843s th1 drain-publish a=0 b=3 c=0
-  +117.854s th23 drain-tick a=5 b=4801 c=0
-  +117.859s th1 render-append a=0 b=11254 c=5627
-  +117.869s th23 drain-tick a=5 b=4800 c=0
-  +117.870s th1 render-append a=1 b=11254 c=5627
-  +117.885s th23 drain-tick a=5 b=4800 c=0
-  +117.902s th23 drain-tick a=5 b=4800 c=0
-  +117.917s th23 drain-tick a=5 b=5123 c=0
-  +117.923s th1 render-append a=0 b=11254 c=5627
-  +117.933s th23 drain-tick a=5 b=4800 c=0
-  +117.934s th1 render-append a=1 b=11254 c=5627
-  +117.950s th23 drain-tick a=5 b=4809 c=0
-  +117.966s th23 drain-tick a=5 b=5095 c=0
-  +117.981s th23 drain-tick a=5 b=4800 c=0
-  +117.986s th1 drain-publish a=0 b=3 c=0
-  +117.998s th23 drain-tick a=5 b=4800 c=0
-  +118.014s th23 drain-tick a=5 b=5101 c=0
-  +118.027s th1 render-append a=0 b=11254 c=5627
-  +118.030s th23 drain-tick a=5 b=4800 c=0
-  +118.038s th1 render-append a=1 b=11254 c=5627
-  +118.046s th23 drain-tick a=5 b=4800 c=0
-  +118.062s th23 drain-tick a=5 b=4812 c=0
-  +118.078s th23 drain-tick a=5 b=4800 c=0
-  +118.094s th23 drain-tick a=5 b=4802 c=0
-  +118.095s th1 render-append a=0 b=11254 c=5627
-  +118.106s th1 render-append a=1 b=11254 c=5627
-  +118.110s th23 drain-tick a=5 b=4800 c=0
-  +118.125s th23 drain-tick a=5 b=4805 c=0
-  +118.142s th23 drain-tick a=5 b=4800 c=0
-  +118.152s th1 drain-publish a=0 b=3 c=0
-  +118.157s th23 drain-tick a=5 b=5114 c=0
-  +118.166s th1 render-append a=0 b=11254 c=5627
-  +118.173s th23 drain-tick a=5 b=4800 c=0
-  +118.177s th1 render-append a=1 b=11254 c=5627
-  +118.190s th23 drain-tick a=5 b=4800 c=0
-  +118.206s th23 drain-tick a=5 b=5100 c=0
-  +118.222s th23 drain-tick a=5 b=4802 c=0
-  +118.235s th1 render-append a=0 b=11254 c=5627
-  +118.238s th23 drain-tick a=5 b=4801 c=0
-  +118.246s th1 render-append a=1 b=11254 c=5627
-  +118.254s th23 drain-tick a=5 b=4800 c=0
-  +118.269s th23 drain-tick a=5 b=4800 c=0
-  +118.285s th23 drain-tick a=5 b=4800 c=0
-  +118.292s th1 drain-publish a=0 b=3 c=0
-  +118.302s th23 drain-tick a=5 b=4800 c=0
-  +118.307s th1 render-append a=0 b=11254 c=5627
-  +118.318s th23 drain-tick a=5 b=5122 c=0
-  +118.321s th1 render-append a=1 b=11254 c=5627
-  +118.334s th23 drain-tick a=5 b=4800 c=0
-  +118.350s th23 drain-tick a=5 b=4800 c=0
-  +118.365s th23 drain-tick a=5 b=4802 c=0
-  +118.381s th1 render-append a=0 b=11254 c=5627
-  +118.382s th23 drain-tick a=5 b=4800 c=0
-  +118.392s th1 render-append a=1 b=11254 c=5627
-  +118.398s th23 drain-tick a=5 b=5111 c=0
-  +118.414s th23 drain-tick a=5 b=4811 c=0
-  +118.430s th23 drain-tick a=5 b=4800 c=0
-  +118.437s th1 drain-publish a=0 b=3 c=0
-  +118.446s th23 drain-tick a=5 b=4806 c=0
-  +118.451s th1 render-append a=0 b=11254 c=5627
-  +118.462s th1 render-append a=1 b=11254 c=5627
-  +118.462s th23 drain-tick a=5 b=4800 c=0
-  +118.477s th23 drain-tick a=5 b=4811 c=0
-  +118.494s th23 drain-tick a=5 b=4800 c=0
-  +118.510s th23 drain-tick a=5 b=5085 c=0
-  +118.523s th1 render-append a=0 b=11254 c=5627
-  +118.525s th23 drain-tick a=5 b=4820 c=0
-  +118.534s th1 render-append a=1 b=11254 c=5627
-  +118.542s th23 drain-tick a=5 b=4800 c=0
-  +118.557s th23 drain-tick a=5 b=5127 c=0
-  +118.573s th23 drain-tick a=5 b=4800 c=0
-  +118.581s th1 drain-publish a=0 b=3 c=0
-  +118.589s th23 drain-tick a=5 b=4804 c=0
-  +118.597s th1 render-append a=0 b=11254 c=5627
-  +118.605s th23 drain-tick a=5 b=4800 c=0
-  +118.608s th1 render-append a=1 b=11254 c=5627
-  +118.622s th23 drain-tick a=5 b=4800 c=0
-  +118.637s th23 drain-tick a=5 b=5096 c=0
-  +118.653s th23 drain-tick a=5 b=4800 c=0
-  +118.663s th1 render-append a=0 b=11254 c=5627
-  +118.670s th23 drain-tick a=5 b=4804 c=0
-  +118.674s th1 render-append a=1 b=11254 c=5627
-  +118.686s th23 drain-tick a=5 b=5099 c=0
-  +118.701s th23 drain-tick a=5 b=4800 c=0
-  +118.717s th23 drain-tick a=5 b=4800 c=0
-  +118.720s th1 drain-publish a=0 b=3 c=0
-  +118.734s th1 render-append a=0 b=11254 c=5627
-  +118.734s th23 drain-tick a=5 b=4802 c=0
-  +118.745s th1 render-append a=1 b=11254 c=5627
-  +118.749s th23 drain-tick a=5 b=5105 c=0
-  +118.765s th23 drain-tick a=5 b=4800 c=0
-  +118.782s th23 drain-tick a=5 b=4800 c=0
-  +118.798s th23 drain-tick a=5 b=5110 c=0
-  +118.814s th23 drain-tick a=5 b=4801 c=0
-  +118.817s th1 drain-publish a=0 b=3 c=0
-  +118.830s th23 drain-tick a=5 b=4800 c=0
-  +118.832s th1 render-append a=0 b=11254 c=5627
-  +118.843s th1 render-append a=1 b=11254 c=5627
-  +118.845s th23 drain-tick a=5 b=4802 c=0
-  +118.862s th23 drain-tick a=5 b=4800 c=0
-  +118.877s th23 drain-tick a=5 b=5113 c=0
-  +118.904s th1 render-append a=0 b=11254 c=5627
-  +118.904s th23 drain-tick a=5 b=4800 c=0
-  +118.910s th23 drain-tick a=5 b=8044 c=0
-  +118.915s th1 render-append a=1 b=11254 c=5627
-  +118.926s th23 drain-tick a=5 b=4800 c=0
-  +118.941s th23 drain-tick a=5 b=4800 c=0
-  +118.958s th23 drain-tick a=5 b=4800 c=0
-  +118.959s th1 drain-publish a=0 b=3 c=0
-  +118.973s th23 drain-tick a=5 b=5088 c=0
-  +118.974s th1 render-append a=0 b=11254 c=5627
-  +118.985s th1 render-append a=1 b=11254 c=5627
-  +118.990s th23 drain-tick a=5 b=4800 c=0
-  +119.005s th23 drain-tick a=5 b=5103 c=0
-  +119.021s th23 drain-tick a=5 b=4800 c=0
-  +119.038s th23 drain-tick a=5 b=4815 c=0
-  +119.049s th1 render-append a=0 b=11252 c=5626
-  +119.054s th23 drain-tick a=5 b=5108 c=0
-  +119.060s th1 render-append a=1 b=11252 c=5626
-  +119.069s th23 drain-tick a=5 b=4800 c=0
-  +119.086s th23 drain-tick a=5 b=4800 c=0
-  +119.102s th23 drain-tick a=5 b=5102 c=0
-  +119.108s th1 drain-publish a=0 b=3 c=0
-  +119.116s th1 drain-publish a=0 b=3 c=0
-  +119.118s th23 drain-tick a=5 b=4801 c=0
-  +119.130s th1 drain-publish a=0 b=3 c=0
-  +119.133s th23 drain-tick a=5 b=4800 c=0
-  +119.146s th1 render-append a=0 b=11252 c=5626
-  +119.150s th23 drain-tick a=5 b=4800 c=0
-  +119.157s th1 render-append a=1 b=11252 c=5626
-  +119.166s th23 drain-tick a=5 b=5088 c=0
-  +119.181s th23 drain-tick a=5 b=4800 c=0
-  +119.197s th23 drain-tick a=5 b=4800 c=0
-  +119.212s th1 render-append a=0 b=11252 c=5626
-  +119.213s th23 drain-tick a=5 b=4802 c=0
-  +119.223s th1 render-append a=1 b=11252 c=5626
-  +119.229s th23 drain-tick a=5 b=4800 c=0
-  +119.245s th23 drain-tick a=5 b=4800 c=0
-  +119.262s th23 drain-tick a=5 b=4800 c=0
-  +119.271s th1 drain-publish a=0 b=3 c=0
-  +119.278s th23 drain-tick a=5 b=5111 c=0
-  +119.286s th1 render-append a=0 b=11252 c=5626
-  +119.293s th23 drain-tick a=5 b=4813 c=0
-  +119.297s th1 render-append a=1 b=11252 c=5626
-  +119.309s th23 drain-tick a=5 b=4800 c=0
-  +119.325s th23 drain-tick a=5 b=4800 c=0
-  +119.342s th23 drain-tick a=5 b=4800 c=0
-  +119.353s th1 render-append a=0 b=11252 c=5626
-  +119.358s th23 drain-tick a=5 b=5122 c=0
-  +119.364s th1 render-append a=1 b=11252 c=5626
-  +119.374s th23 drain-tick a=5 b=4801 c=0
-  +119.389s th23 drain-tick a=5 b=4800 c=0
-  +119.405s th23 drain-tick a=5 b=4800 c=0
-  +119.409s th1 drain-publish a=0 b=3 c=0
-  +119.422s th23 drain-tick a=5 b=4800 c=0
-  +119.423s th1 render-append a=0 b=11252 c=5626
-  +119.435s th1 render-append a=1 b=11252 c=5626
-  +119.437s th23 drain-tick a=5 b=5121 c=0
-  +119.453s th23 drain-tick a=5 b=4800 c=0
-  +119.469s th23 drain-tick a=5 b=4802 c=0
-  +119.485s th23 drain-tick a=5 b=4801 c=0
-  +119.502s th23 drain-tick a=5 b=4800 c=0
-  +119.518s th23 drain-tick a=5 b=5110 c=0
-  +119.534s th23 drain-tick a=5 b=4803 c=0
-  +119.535s th1 render-append a=0 b=11252 c=5626
-  +119.546s th1 render-append a=1 b=11252 c=5626
-  +119.549s th23 drain-tick a=5 b=4801 c=0
-  +119.565s th23 drain-tick a=5 b=4800 c=0
-  +119.582s th23 drain-tick a=5 b=4801 c=0
-  +119.592s th1 drain-publish a=0 b=3 c=0
-  +119.598s th23 drain-tick a=5 b=5121 c=0
-  +119.608s th1 render-append a=0 b=11252 c=5626
-  +119.614s th23 drain-tick a=5 b=4800 c=0
-  +119.619s th1 render-append a=1 b=11252 c=5626
-  +119.630s th23 drain-tick a=5 b=4800 c=0
-  +119.645s th23 drain-tick a=5 b=4821 c=0
-  +119.662s th23 drain-tick a=5 b=4800 c=0
-  +119.678s th23 drain-tick a=5 b=5117 c=0
-  +119.690s th1 render-append a=0 b=11252 c=5626
-  +119.694s th23 drain-tick a=5 b=4800 c=0
-  +119.701s th1 render-append a=1 b=11252 c=5626
-  +119.709s th23 drain-tick a=5 b=4800 c=0
-  +119.725s th23 drain-tick a=5 b=4800 c=0
-  +119.741s th23 drain-tick a=5 b=4800 c=0
-  +119.749s th1 drain-publish a=0 b=3 c=0
-  +119.758s th23 drain-tick a=5 b=4821 c=0
-  +119.760s th1 drain-publish a=0 b=3 c=0
-  +119.773s th23 drain-tick a=5 b=5087 c=0
-  +119.784s th1 drain-publish a=0 b=3 c=0
-  +119.790s th23 drain-tick a=5 b=4800 c=0
-  +119.800s th1 render-append a=0 b=11252 c=5626
-  +119.805s th23 drain-tick a=5 b=5114 c=0
-  +119.811s th1 render-append a=1 b=11252 c=5626
-  +119.821s th23 drain-tick a=5 b=4800 c=0
-  +119.838s th23 drain-tick a=5 b=4813 c=0
-  +119.853s th23 drain-tick a=5 b=5101 c=0
-  +119.866s th1 render-append a=0 b=11254 c=5627
-  +119.869s th23 drain-tick a=5 b=4800 c=0
-  +119.878s th1 render-append a=1 b=11254 c=5627
-  +119.886s th23 drain-tick a=5 b=4802 c=0
-  +119.902s th23 drain-tick a=5 b=5099 c=0
-  +119.917s th23 drain-tick a=5 b=4800 c=0
-  +119.926s th1 drain-publish a=0 b=3 c=0
-  +119.934s th23 drain-tick a=5 b=4800 c=0
-  +119.941s th1 render-append a=0 b=11254 c=5627
-  +119.950s th23 drain-tick a=5 b=5094 c=0
-  +119.952s th1 render-append a=1 b=11254 c=5627
-  +119.965s th23 drain-tick a=5 b=4817 c=0
-  +119.982s th23 drain-tick a=5 b=4800 c=0
-  +119.997s th23 drain-tick a=5 b=5109 c=0
-  +120.008s th1 render-append a=0 b=11254 c=5627
-  +120.013s th23 drain-tick a=5 b=4800 c=0
-  +120.020s th1 render-append a=1 b=11254 c=5627
-  +120.030s th23 drain-tick a=5 b=4800 c=0
-  +120.046s th23 drain-tick a=5 b=5101 c=0
-  +120.062s th23 drain-tick a=5 b=4800 c=0
-  +120.078s th23 drain-tick a=5 b=4815 c=0
-  +120.091s th1 drain-publish a=0 b=3 c=0
-  +120.094s th23 drain-tick a=5 b=4800 c=0
-  +120.107s th1 render-append a=0 b=11254 c=5627
-  +120.110s th23 drain-tick a=5 b=4805 c=0
-  +120.119s th1 render-append a=1 b=11254 c=5627
-  +120.126s th23 drain-tick a=5 b=4808 c=0
-  +120.141s th23 drain-tick a=5 b=4805 c=0
-  +120.158s th23 drain-tick a=5 b=4800 c=0
-  +120.173s th23 drain-tick a=5 b=5101 c=0
-  +120.189s th23 drain-tick a=5 b=4800 c=0
-  +120.206s th23 drain-tick a=5 b=4801 c=0
-  +120.216s th1 render-append a=0 b=11254 c=5627
-  +120.222s th23 drain-tick a=5 b=5101 c=0
-  +120.227s th1 render-append a=1 b=11254 c=5627
-  +120.237s th23 drain-tick a=5 b=4800 c=0
-  +120.253s th23 drain-tick a=5 b=4800 c=0
-  +120.270s th23 drain-tick a=5 b=4801 c=0
-  +120.279s th1 drain-publish a=0 b=3 c=0
-  +120.286s th23 drain-tick a=5 b=5095 c=0
-  +120.296s th1 render-append a=0 b=11254 c=5627
-  +120.302s th23 drain-tick a=5 b=4819 c=0
-  +120.307s th1 render-append a=1 b=11254 c=5627
-  +120.318s th23 drain-tick a=5 b=4800 c=0
-  +120.334s th23 drain-tick a=5 b=4800 c=0
-  +120.350s th23 drain-tick a=5 b=4804 c=0
-  +120.365s th1 render-append a=0 b=11254 c=5627
-  +120.366s th23 drain-tick a=5 b=4811 c=0
-  +120.376s th1 render-append a=1 b=11254 c=5627
-  +120.382s th23 drain-tick a=5 b=4800 c=0
-  +120.398s th23 drain-tick a=5 b=4805 c=0
-  +120.414s th23 drain-tick a=5 b=4801 c=0
-  +120.423s th1 drain-publish a=0 b=3 c=0
-  +120.430s th23 drain-tick a=5 b=4800 c=0
-14:24:21.871 [INFO ] Stream pump — stopped: moved 955,822 sample(s), 2,222 staged undrained, 0 overflow-dropped.
-14:24:22.125 [INFO ] ENF board finals — produced 478948, sent 478948, dropped 0 (finals valid); wire: 0 dseq gap(s), 1 garbage datagram(s), 0 overflow event(s), 0 sample(s) unaccounted, 478948 sample(s) emitted
-14:24:24.584 [INFO ] automation peer ask #3000 for the chart — suppressed (R282at-B14: the UIA walk detector)
-14:24:24.671 [INFO ] Run start (triggered): 2 ch · dial 100.0 k · grid 100.0 k adc=16b/8.5c/RAW · win 20000S
-14:24:24.679 [INFO ] render fence: BEGIN — the first render at the new window (225.01 ms); the DONE line names survival
-14:24:25.668 [INFO ] census build=R282 t=1s cint=1.00s cfg=2ch/100k/200ms mode=trg adc=16b/8.5c/RAW fps=0 fmax=0ms g50=0/g95=0/g99=0ms gN=0 fgap=66ms upd=6 rnd=22 pin=18 rwr=6 dmax=46.7ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=7.5ms trg=19/s cap=255kS/s meas=2.77V/-0.141/1.007/50Hz/48.0%,2.93V/0.863/1.574/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=45ms box=0.5 etk=27ms duty=0.12 buf=3.5 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=20 drain-tick=10 render-append=4 overview-read=4 gc=8/2/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=0 ser=4.5 k/ch vis=20.0 k/ch mir=22% gen0=6/s gen1=1/s gen2=0/s mem=697/470MB
-14:24:26.356 [INFO ] render fence: BEGIN — the first render at the new window (32.5 µs); the DONE line names survival
-14:24:26.359 [INFO ] render fence: DONE — fold + append + axis pin survived (window 32.5 µs, x [0 .. 0]
-14:24:26.694 [INFO ] census build=R282 t=2s cint=1.02s cfg=2ch/100k/0.02ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=66ms g50=52/g95=66/g99=66ms gN=12 fgap=100ms upd=2 rnd=20 pin=14 rwr=2 dmax=41.1ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=22/s cap=255kS/s meas=0.00V/0.411/0.411/50Hz/48.0%,0.00V/0.004/0.004/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=0ms box=0.5 etk=27ms duty=0.12 buf=1.6 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=6/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.4 kB/s ovf=0 ser=2 /ch vis=2 /ch mir=100% gen0=6/s gen1=3/s gen2=0/s mem=701/476MB
-14:24:27.069 [INFO ] render fence: BEGIN — the first render at the new window (22.51 ms); the DONE line names survival
-14:24:27.071 [INFO ] render fence: DONE — fold + append + axis pin survived (window 22.51 ms, x [-0.02 .. 0]
-14:24:27.695 [INFO ] census build=R282 t=3s cint=1.00s cfg=2ch/100k/20ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=100ms g50=48/g95=57/g99=100ms gN=4 fgap=100ms upd=2 rnd=20 pin=2 rwr=2 dmax=65.5ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=20/s cap=255kS/s meas=2.68V/0.166/0.964/50Hz/48.0%,2.91V/0.866/1.575/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=-17..0ms xw=20ms box=0.5 etk=27ms duty=0.12 buf=174  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=5/2/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=592dg/421.0 kB/s ovf=0 ser=2.0 k/ch vis=2.0 k/ch mir=100% gen0=5/s gen1=2/s gen2=0/s mem=701/475MB
-14:24:28.442 [INFO ] render fence: BEGIN — the first render at the new window (11.26 ms); the DONE line names survival
-14:24:28.444 [INFO ] render fence: DONE — fold + append + axis pin survived (window 11.26 ms, x [0 .. 0.01]
-14:24:28.726 [INFO ] census build=R282 t=4s cint=1.03s cfg=2ch/100k/10ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=76ms g50=46/g95=62/g99=76ms gN=8 fgap=100ms upd=2 rnd=21 pin=1 rwr=2 dmax=49.9ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=23/s cap=255kS/s meas=2.23V/0.835/1.088/55Hz/48.0%,2.91V/0.865/1.574/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=10ms box=0.5 etk=27ms duty=0.12 buf=174  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=5/2/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/414.7 kB/s ovf=0 ser=1.0 k/ch vis=1.0 k/ch mir=100% gen0=5/s gen1=2/s gen2=0/s mem=701/475MB
-14:24:29.744 [INFO ] census build=R282 t=5s cint=1.02s cfg=2ch/100k/10ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=59ms g50=48/g95=57/g99=59ms gN=7 fgap=100ms upd=0 rnd=22 pin=0 rwr=0 dmax=40.3ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=24/s cap=255kS/s meas=2.33V/-0.292/0.855/67Hz/49.5%,2.91V/0.865/1.574/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=10ms box=0.5 etk=27ms duty=0.12 buf=3.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=4/0/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.2 kB/s ovf=0 ser=1.0 k/ch vis=1.0 k/ch mir=100% gen0=4/s gen1=0/s gen2=0/s mem=700/478MB
-14:24:29.779 [INFO ] render fence: BEGIN — the first render at the new window (22.51 ms); the DONE line names survival
-14:24:29.782 [INFO ] render fence: DONE — fold + append + axis pin survived (window 22.51 ms, x [-0.01 .. 0.01]
-14:24:30.732 [INFO ] census build=R282 t=6s cint=1.00s cfg=2ch/100k/20ms mode=trg adc=16b/8.5c/RAW fps=21 fmax=80ms g50=46/g95=50/g99=80ms gN=2 fgap=100ms upd=2 rnd=19 pin=2 rwr=2 dmax=48.8ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=22/s cap=255kS/s meas=2.72V/-0.078/0.960/63Hz/51.8%,2.92V/0.866/1.576/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=-7..0ms xw=20ms box=0.5 etk=27ms duty=0.12 buf=4.5 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=5/1/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=573dg/407.3 kB/s ovf=0 ser=2.0 k/ch vis=2.0 k/ch mir=100% gen0=5/s gen1=1/s gen2=0/s mem=700/476MB
-14:24:31.749 [INFO ] census build=R282 t=7s cint=1.02s cfg=2ch/100k/20ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=59ms g50=50/g95=56/g99=59ms gN=11 fgap=100ms upd=0 rnd=21 pin=0 rwr=0 dmax=62.1ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=23/s cap=255kS/s meas=2.78V/0.023/0.978/58Hz/51.8%,2.91V/0.866/1.575/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=20ms box=0.5 etk=27ms duty=0.12 buf=2.8 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=5/2/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.6 kB/s ovf=0 ser=2.0 k/ch vis=2.0 k/ch mir=100% gen0=5/s gen1=2/s gen2=0/s mem=700/476MB
-14:24:32.771 [INFO ] census build=R282 t=8s cint=1.02s cfg=2ch/100k/20ms mode=trg adc=16b/8.5c/RAW fps=21 fmax=70ms g50=48/g95=52/g99=70ms gN=3 fgap=100ms upd=0 rnd=22 pin=0 rwr=0 dmax=42.5ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=24/s cap=255kS/s meas=2.81V/-0.054/0.985/55Hz/51.7%,2.91V/0.866/1.577/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=20ms box=0.5 etk=27ms duty=0.12 buf=2.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=5/2/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.0 kB/s ovf=0 ser=2.0 k/ch vis=2.0 k/ch mir=100% gen0=5/s gen1=2/s gen2=0/s mem=700/478MB
-14:24:33.752 [INFO ] render fence: BEGIN — the first render at the new window (56.26 ms); the DONE line names survival
-14:24:33.758 [INFO ] render fence: DONE — fold + append + axis pin survived (window 56.26 ms, x [-0.03 .. 0.02]
-14:24:33.807 [INFO ] census build=R282 t=9s cint=1.03s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=22 fmax=58ms g50=45/g95=51/g99=58ms gN=3 fgap=100ms upd=2 rnd=21 pin=1 rwr=2 dmax=42.3ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=22/s cap=255kS/s meas=2.77V/0.282/0.977/55Hz/51.5%,2.92V/0.849/1.560/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=30ms box=0.5 etk=27ms duty=0.12 buf=3.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=6/1/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/413.3 kB/s ovf=0 ser=3.0 k/ch vis=5.0 k/ch mir=59% gen0=6/s gen1=1/s gen2=0/s mem=700/476MB
-14:24:34.831 [INFO ] census build=R282 t=10s cint=1.03s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=64ms g50=47/g95=63/g99=64ms gN=4 fgap=100ms upd=0 rnd=21 pin=1 rwr=0 dmax=48.4ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=23/s cap=255kS/s meas=2.77V/0.015/0.940/50Hz/51.9%,2.92V/0.867/1.577/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=-3..0ms xw=28ms box=0.5 etk=27ms duty=0.12 buf=3.8 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=6/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/415.4 kB/s ovf=0 ser=2.8 k/ch vis=5.0 k/ch mir=55% gen0=6/s gen1=3/s gen2=0/s mem=700/478MB
-14:24:35.839 [INFO ] census build=R282 t=11s cint=1.00s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=62ms g50=48/g95=53/g99=62ms gN=5 fgap=100ms upd=0 rnd=20 pin=2 rwr=0 dmax=53.1ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=20/s cap=255kS/s meas=2.77V/-0.175/0.987/50Hz/51.9%,2.92V/0.872/1.582/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=-24..0ms xw=49ms box=0.5 etk=27ms duty=0.12 buf=0  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/4/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.1 kB/s ovf=0 ser=4.9 k/ch vis=5.0 k/ch mir=97% gen0=7/s gen1=4/s gen2=0/s mem=700/477MB
-14:24:36.877 [INFO ] census build=R282 t=12s cint=1.05s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=62ms g50=50/g95=61/g99=62ms gN=10 fgap=100ms upd=0 rnd=21 pin=1 rwr=0 dmax=48.7ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=20/s cap=255kS/s meas=2.78V/0.032/0.973/50Hz/51.9%,2.92V/0.857/1.568/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=42ms box=0.5 etk=27ms duty=0.12 buf=1.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/412.5 kB/s ovf=0 ser=4.2 k/ch vis=5.0 k/ch mir=83% gen0=7/s gen1=3/s gen2=0/s mem=700/476MB
-14:24:37.046 [INFO ] automation peer ask #4000 for the chart — suppressed (R282at-B14: the UIA walk detector)
-14:24:38.294 [INFO ] census build=R282 t=14s cint=1.42s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=69ms g50=48/g95=56/g99=69ms gN=5 fgap=100ms upd=0 rnd=15 pin=1 rwr=0 dmax=666.1ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=11/s cap=255kS/s meas=2.77V/0.020/1.010/50Hz/51.9%,2.92V/0.876/1.585/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=-16..0ms xw=37ms box=0.5 etk=27ms duty=0.12 buf=3.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=6/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/414.5 kB/s ovf=0 ser=3.7 k/ch vis=5.0 k/ch mir=73% gen0=4/s gen1=2/s gen2=0/s mem=700/477MB
-14:24:39.343 [INFO ] census build=R282 t=15s cint=1.05s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=10 fmax=686ms g50=49/g95=686/g99=686ms gN=6 fgap=686ms upd=0 rnd=18 pin=0 rwr=0 dmax=64.7ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=18/s cap=255kS/s meas=2.77V/-0.019/0.992/50Hz/51.9%,2.91V/0.859/1.568/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=38ms box=0.5 etk=27ms duty=0.12 buf=647  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/4/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/415.7 kB/s ovf=0 ser=3.8 k/ch vis=5.0 k/ch mir=76% gen0=7/s gen1=4/s gen2=0/s mem=707/477MB
-14:24:40.389 [INFO ] census build=R282 t=16s cint=1.05s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=17 fmax=74ms g50=57/g95=74/g99=74ms gN=18 fgap=686ms upd=0 rnd=17 pin=4 rwr=0 dmax=58.9ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=18/s cap=255kS/s meas=2.77V/-0.080/0.966/50Hz/51.9%,3.02V/0.858/1.569/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=-19..0ms xw=45ms box=0.5 etk=27ms duty=0.12 buf=1.6 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=6/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/413.9 kB/s ovf=0 ser=4.5 k/ch vis=5.0 k/ch mir=89% gen0=6/s gen1=3/s gen2=0/s mem=707/477MB
-14:24:41.433 [INFO ] census build=R282 t=17s cint=1.05s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=16 fmax=93ms g50=59/g95=93/g99=93ms gN=17 fgap=686ms upd=0 rnd=19 pin=0 rwr=0 dmax=61.9ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=2.0ms trg=19/s cap=255kS/s meas=2.77V/-0.001/0.975/50Hz/51.9%,2.91V/0.864/1.573/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=40ms box=0.5 etk=27ms duty=0.12 buf=3.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=2 overview-read=2 gc=6/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=584dg/415.9 kB/s ovf=0 ser=4.0 k/ch vis=5.0 k/ch mir=80% gen0=6/s gen1=3/s gen2=0/s mem=713/481MB
-14:24:42.473 [INFO ] census build=R282 t=18s cint=1.03s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=18 fmax=80ms g50=54/g95=80/g99=80ms gN=13 fgap=686ms upd=0 rnd=21 pin=0 rwr=0 dmax=50.8ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=20/s cap=255kS/s meas=2.77V/-0.173/0.975/50Hz/51.9%,2.92V/0.865/1.575/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=50ms box=0.5 etk=27ms duty=0.12 buf=3.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=586dg/416.8 kB/s ovf=0 ser=5.0 k/ch vis=5.0 k/ch mir=100% gen0=7/s gen1=3/s gen2=0/s mem=713/482MB
-14:24:43.516 [INFO ] census build=R282 t=19s cint=1.05s cfg=2ch/100k/50ms mode=trg adc=16b/8.5c/RAW fps=20 fmax=65ms g50=48/g95=59/g99=65ms gN=9 fgap=686ms upd=0 rnd=19 pin=0 rwr=0 dmax=54.6ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=20/s cap=255kS/s meas=2.77V/-0.130/0.971/50Hz/51.9%,2.92V/0.862/1.572/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=30ms box=0.5 etk=27ms duty=0.12 buf=2.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/4/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=582dg/414.5 kB/s ovf=0 ser=3.0 k/ch vis=5.0 k/ch mir=59% gen0=7/s gen1=4/s gen2=0/s mem=721/483MB
-14:24:44.108 [INFO ] render fence: BEGIN — the first render at the new window (112.51 ms); the DONE line names survival
-14:24:44.111 [INFO ] render fence: DONE — fold + append + axis pin survived (window 112.51 ms, x [-0.058 .. 0.042]
-14:24:44.514 [INFO ] census build=R282 t=20s cint=1.00s cfg=2ch/100k/100ms mode=trg adc=16b/8.5c/RAW fps=18 fmax=87ms g50=53/g95=87/g99=87ms gN=11 fgap=686ms upd=2 rnd=16 pin=6 rwr=2 dmax=86.7ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=17/s cap=255kS/s meas=2.77V/-0.015/0.948/50Hz/51.9%,2.92V/0.866/1.576/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=47ms box=0.5 etk=27ms duty=0.12 buf=870  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/412.3 kB/s ovf=0 ser=4.7 k/ch vis=10.0 k/ch mir=46% gen0=7/s gen1=3/s gen2=0/s mem=721/481MB
-14:24:45.546 [INFO ] census build=R282 t=21s cint=1.03s cfg=2ch/100k/100ms mode=trg adc=16b/8.5c/RAW fps=16 fmax=103ms g50=58/g95=103/g99=103ms gN=17 fgap=686ms upd=0 rnd=17 pin=15 rwr=0 dmax=56.8ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=16/s cap=255kS/s meas=2.77V/-0.009/0.943/50Hz/51.9%,2.92V/0.856/1.566/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=44ms box=0.5 etk=27ms duty=0.12 buf=870  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/4/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=587dg/418.2 kB/s ovf=0 ser=4.4 k/ch vis=10.0 k/ch mir=43% gen0=7/s gen1=4/s gen2=0/s mem=721/482MB
-14:24:46.596 [INFO ] census build=R282 t=22s cint=1.05s cfg=2ch/100k/100ms mode=trg adc=16b/8.5c/RAW fps=16 fmax=75ms g50=58/g95=75/g99=75ms gN=17 fgap=686ms upd=0 rnd=17 pin=16 rwr=0 dmax=60.5ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=16/s cap=255kS/s meas=2.77V/0.027/0.964/50Hz/51.9%,2.92V/0.867/1.577/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=42ms box=0.5 etk=27ms duty=0.12 buf=3.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/415.9 kB/s ovf=0 ser=4.2 k/ch vis=10.0 k/ch mir=41% gen0=7/s gen1=3/s gen2=0/s mem=721/483MB
-14:24:47.596 [INFO ] census build=R282 t=23s cint=1.00s cfg=2ch/100k/100ms mode=trg adc=16b/8.5c/RAW fps=16 fmax=77ms g50=62/g95=77/g99=77ms gN=17 fgap=686ms upd=0 rnd=16 pin=15 rwr=0 dmax=58.0ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=17/s cap=255kS/s meas=2.77V/0.073/0.974/50Hz/51.9%,2.92V/0.856/1.567/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=44ms box=0.5 etk=27ms duty=0.12 buf=3.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/4/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.0 kB/s ovf=0 ser=4.4 k/ch vis=10.0 k/ch mir=43% gen0=7/s gen1=4/s gen2=0/s mem=721/481MB
-14:24:48.657 [INFO ] census build=R282 t=24s cint=1.06s cfg=2ch/100k/100ms mode=trg adc=16b/8.5c/RAW fps=15 fmax=100ms g50=63/g95=100/g99=100ms gN=16 fgap=686ms upd=0 rnd=16 pin=15 rwr=0 dmax=85.9ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=15/s cap=255kS/s meas=2.77V/-0.104/1.005/50Hz/51.9%,2.92V/0.864/1.575/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=44ms box=0.5 etk=27ms duty=0.12 buf=2.1 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/413.4 kB/s ovf=0 ser=4.4 k/ch vis=10.0 k/ch mir=43% gen0=7/s gen1=3/s gen2=0/s mem=721/482MB
-14:24:49.429 [INFO ] render fence: BEGIN — the first render at the new window (225.01 ms); the DONE line names survival
-14:24:49.432 [INFO ] render fence: DONE — fold + append + axis pin survived (window 225.01 ms, x [-0.157 .. 0.044]
-14:24:49.677 [INFO ] census build=R282 t=25s cint=1.02s cfg=2ch/100k/200ms mode=trg adc=16b/8.5c/RAW fps=15 fmax=102ms g50=61/g95=102/g99=102ms gN=16 fgap=686ms upd=2 rnd=16 pin=15 rwr=2 dmax=55.1ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=19/s cap=255kS/s meas=2.77V/-0.057/0.994/50Hz/51.9%,2.92V/0.857/1.568/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=42ms box=0.5 etk=27ms duty=0.12 buf=522  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/4/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=588dg/418.0 kB/s ovf=0 ser=4.2 k/ch vis=20.0 k/ch mir=20% gen0=7/s gen1=4/s gen2=0/s mem=722/484MB
-14:24:50.714 [INFO ] census build=R282 t=26s cint=1.03s cfg=2ch/100k/200ms mode=trg adc=16b/8.5c/RAW fps=16 fmax=85ms g50=61/g95=85/g99=85ms gN=16 fgap=686ms upd=0 rnd=17 pin=16 rwr=0 dmax=60.8ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=16/s cap=255kS/s meas=2.77V/0.039/0.973/50Hz/51.9%,2.92V/0.854/1.565/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=42ms box=0.5 etk=27ms duty=0.12 buf=696  lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=585dg/416.8 kB/s ovf=0 ser=4.2 k/ch vis=20.0 k/ch mir=20% gen0=6/s gen1=3/s gen2=0/s mem=730/491MB
-14:24:51.723 [INFO ] census build=R282 t=27s cint=1.02s cfg=2ch/100k/200ms mode=trg adc=16b/8.5c/RAW fps=16 fmax=70ms g50=60/g95=70/g99=70ms gN=17 fgap=686ms upd=0 rnd=17 pin=16 rwr=0 dmax=53.5ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=17/s cap=255kS/s meas=2.77V/-0.044/0.979/50Hz/51.9%,2.92V/0.871/1.581/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=42ms box=0.5 etk=27ms duty=0.12 buf=2.8 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=6/3/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=580dg/413.0 kB/s ovf=0 ser=4.2 k/ch vis=20.0 k/ch mir=20% gen0=7/s gen1=3/s gen2=0/s mem=737/500MB
-14:24:52.441 [INFO ] automation peer ask #5000 for the chart — suppressed (R282at-B14: the UIA walk detector)
-14:24:52.735 [INFO ] census build=R282 t=28s cint=1.02s cfg=2ch/100k/200ms mode=trg adc=16b/8.5c/RAW fps=17 fmax=66ms g50=60/g95=66/g99=66ms gN=17 fgap=686ms upd=0 rnd=17 pin=14 rwr=0 dmax=60.4ms tick=0.5ms tmax=1.8ms dms=1.0/1.8ms rmax=0.7ms smax=5.7ms ovmax=0.0ms trg=17/s cap=255kS/s meas=2.77V/0.121/0.990/50Hz/51.9%,2.92V/0.862/1.572/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0ms utk=1ms tf=11 pmax=28.3ms srs=0ms xq=0..0ms xw=45ms box=0.5 etk=27ms duty=0.12 buf=1.0 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=0/0 bw=0 diag=0 gc=7/4/0 sinc=0 fft=0 drop=0 S/s wire=0g rx=583dg/414.8 kB/s ovf=0 ser=4.5 k/ch vis=20.0 k/ch mir=22% gen0=7/s gen1=4/s gen2=0/s mem=745/506MB
-14:24:52.857 [ERROR] ScopeDiag FAULT DUMP — run stop: Stopped. (6933 marks since arm; site totals: staging-grow=2 mirror-restart=6 mirror-grow=4 render-append=1742 stream-start=3 drain-publish=542 drain-tick=4608 overview-read=26)
-14:24:52.860 [ERROR] ScopeDiag tail (last 256, oldest first):
-  +117.843s th1 drain-publish a=0 b=3 c=0
-  +117.854s th23 drain-tick a=5 b=4801 c=0
-  +117.859s th1 render-append a=0 b=11254 c=5627
-  +117.869s th23 drain-tick a=5 b=4800 c=0
-  +117.870s th1 render-append a=1 b=11254 c=5627
-  +117.885s th23 drain-tick a=5 b=4800 c=0
-  +117.902s th23 drain-tick a=5 b=4800 c=0
-  +117.917s th23 drain-tick a=5 b=5123 c=0
-  +117.923s th1 render-append a=0 b=11254 c=5627
-  +117.933s th23 drain-tick a=5 b=4800 c=0
-  +117.934s th1 render-append a=1 b=11254 c=5627
-  +117.950s th23 drain-tick a=5 b=4809 c=0
-  +117.966s th23 drain-tick a=5 b=5095 c=0
-  +117.981s th23 drain-tick a=5 b=4800 c=0
-  +117.986s th1 drain-publish a=0 b=3 c=0
-  +117.998s th23 drain-tick a=5 b=4800 c=0
-  +118.014s th23 drain-tick a=5 b=5101 c=0
-  +118.027s th1 render-append a=0 b=11254 c=5627
-  +118.030s th23 drain-tick a=5 b=4800 c=0
-  +118.038s th1 render-append a=1 b=11254 c=5627
-  +118.046s th23 drain-tick a=5 b=4800 c=0
-  +118.062s th23 drain-tick a=5 b=4812 c=0
-  +118.078s th23 drain-tick a=5 b=4800 c=0
-  +118.094s th23 drain-tick a=5 b=4802 c=0
-  +118.095s th1 render-append a=0 b=11254 c=5627
-  +118.106s th1 render-append a=1 b=11254 c=5627
-  +118.110s th23 drain-tick a=5 b=4800 c=0
-  +118.125s th23 drain-tick a=5 b=4805 c=0
-  +118.142s th23 drain-tick a=5 b=4800 c=0
-  +118.152s th1 drain-publish a=0 b=3 c=0
-  +118.157s th23 drain-tick a=5 b=5114 c=0
-  +118.166s th1 render-append a=0 b=11254 c=5627
-  +118.173s th23 drain-tick a=5 b=4800 c=0
-  +118.177s th1 render-append a=1 b=11254 c=5627
-  +118.190s th23 drain-tick a=5 b=4800 c=0
-  +118.206s th23 drain-tick a=5 b=5100 c=0
-  +118.222s th23 drain-tick a=5 b=4802 c=0
-  +118.235s th1 render-append a=0 b=11254 c=5627
-  +118.238s th23 drain-tick a=5 b=4801 c=0
-  +118.246s th1 render-append a=1 b=11254 c=5627
-  +118.254s th23 drain-tick a=5 b=4800 c=0
-  +118.269s th23 drain-tick a=5 b=4800 c=0
-  +118.285s th23 drain-tick a=5 b=4800 c=0
-  +118.292s th1 drain-publish a=0 b=3 c=0
-  +118.302s th23 drain-tick a=5 b=4800 c=0
-  +118.307s th1 render-append a=0 b=11254 c=5627
-  +118.318s th23 drain-tick a=5 b=5122 c=0
-  +118.321s th1 render-append a=1 b=11254 c=5627
-  +118.334s th23 drain-tick a=5 b=4800 c=0
-  +118.350s th23 drain-tick a=5 b=4800 c=0
-  +118.365s th23 drain-tick a=5 b=4802 c=0
-  +118.381s th1 render-append a=0 b=11254 c=5627
-  +118.382s th23 drain-tick a=5 b=4800 c=0
-  +118.392s th1 render-append a=1 b=11254 c=5627
-  +118.398s th23 drain-tick a=5 b=5111 c=0
-  +118.414s th23 drain-tick a=5 b=4811 c=0
-  +118.430s th23 drain-tick a=5 b=4800 c=0
-  +118.437s th1 drain-publish a=0 b=3 c=0
-  +118.446s th23 drain-tick a=5 b=4806 c=0
-  +118.451s th1 render-append a=0 b=11254 c=5627
-  +118.462s th1 render-append a=1 b=11254 c=5627
-  +118.462s th23 drain-tick a=5 b=4800 c=0
-  +118.477s th23 drain-tick a=5 b=4811 c=0
-  +118.494s th23 drain-tick a=5 b=4800 c=0
-  +118.510s th23 drain-tick a=5 b=5085 c=0
-  +118.523s th1 render-append a=0 b=11254 c=5627
-  +118.525s th23 drain-tick a=5 b=4820 c=0
-  +118.534s th1 render-append a=1 b=11254 c=5627
-  +118.542s th23 drain-tick a=5 b=4800 c=0
-  +118.557s th23 drain-tick a=5 b=5127 c=0
-  +118.573s th23 drain-tick a=5 b=4800 c=0
-  +118.581s th1 drain-publish a=0 b=3 c=0
-  +118.589s th23 drain-tick a=5 b=4804 c=0
-  +118.597s th1 render-append a=0 b=11254 c=5627
-  +118.605s th23 drain-tick a=5 b=4800 c=0
-  +118.608s th1 render-append a=1 b=11254 c=5627
-  +118.622s th23 drain-tick a=5 b=4800 c=0
-  +118.637s th23 drain-tick a=5 b=5096 c=0
-  +118.653s th23 drain-tick a=5 b=4800 c=0
-  +118.663s th1 render-append a=0 b=11254 c=5627
-  +118.670s th23 drain-tick a=5 b=4804 c=0
-  +118.674s th1 render-append a=1 b=11254 c=5627
-  +118.686s th23 drain-tick a=5 b=5099 c=0
-  +118.701s th23 drain-tick a=5 b=4800 c=0
-  +118.717s th23 drain-tick a=5 b=4800 c=0
-  +118.720s th1 drain-publish a=0 b=3 c=0
-  +118.734s th1 render-append a=0 b=11254 c=5627
-  +118.734s th23 drain-tick a=5 b=4802 c=0
-  +118.745s th1 render-append a=1 b=11254 c=5627
-  +118.749s th23 drain-tick a=5 b=5105 c=0
-  +118.765s th23 drain-tick a=5 b=4800 c=0
-  +118.782s th23 drain-tick a=5 b=4800 c=0
-  +118.798s th23 drain-tick a=5 b=5110 c=0
-  +118.814s th23 drain-tick a=5 b=4801 c=0
-  +118.817s th1 drain-publish a=0 b=3 c=0
-  +118.830s th23 drain-tick a=5 b=4800 c=0
-  +118.832s th1 render-append a=0 b=11254 c=5627
-  +118.843s th1 render-append a=1 b=11254 c=5627
-  +118.845s th23 drain-tick a=5 b=4802 c=0
-  +118.862s th23 drain-tick a=5 b=4800 c=0
-  +118.877s th23 drain-tick a=5 b=5113 c=0
-  +118.904s th1 render-append a=0 b=11254 c=5627
-  +118.904s th23 drain-tick a=5 b=4800 c=0
-  +118.910s th23 drain-tick a=5 b=8044 c=0
-  +118.915s th1 render-append a=1 b=11254 c=5627
-  +118.926s th23 drain-tick a=5 b=4800 c=0
-  +118.941s th23 drain-tick a=5 b=4800 c=0
-  +118.958s th23 drain-tick a=5 b=4800 c=0
-  +118.959s th1 drain-publish a=0 b=3 c=0
-  +118.973s th23 drain-tick a=5 b=5088 c=0
-  +118.974s th1 render-append a=0 b=11254 c=5627
-  +118.985s th1 render-append a=1 b=11254 c=5627
-  +118.990s th23 drain-tick a=5 b=4800 c=0
-  +119.005s th23 drain-tick a=5 b=5103 c=0
-  +119.021s th23 drain-tick a=5 b=4800 c=0
-  +119.038s th23 drain-tick a=5 b=4815 c=0
-  +119.049s th1 render-append a=0 b=11252 c=5626
-  +119.054s th23 drain-tick a=5 b=5108 c=0
-  +119.060s th1 render-append a=1 b=11252 c=5626
-  +119.069s th23 drain-tick a=5 b=4800 c=0
-  +119.086s th23 drain-tick a=5 b=4800 c=0
-  +119.102s th23 drain-tick a=5 b=5102 c=0
-  +119.108s th1 drain-publish a=0 b=3 c=0
-  +119.116s th1 drain-publish a=0 b=3 c=0
-  +119.118s th23 drain-tick a=5 b=4801 c=0
-  +119.130s th1 drain-publish a=0 b=3 c=0
-  +119.133s th23 drain-tick a=5 b=4800 c=0
-  +119.146s th1 render-append a=0 b=11252 c=5626
-  +119.150s th23 drain-tick a=5 b=4800 c=0
-  +119.157s th1 render-append a=1 b=11252 c=5626
-  +119.166s th23 drain-tick a=5 b=5088 c=0
-  +119.181s th23 drain-tick a=5 b=4800 c=0
-  +119.197s th23 drain-tick a=5 b=4800 c=0
-  +119.212s th1 render-append a=0 b=11252 c=5626
-  +119.213s th23 drain-tick a=5 b=4802 c=0
-  +119.223s th1 render-append a=1 b=11252 c=5626
-  +119.229s th23 drain-tick a=5 b=4800 c=0
-  +119.245s th23 drain-tick a=5 b=4800 c=0
-  +119.262s th23 drain-tick a=5 b=4800 c=0
-  +119.271s th1 drain-publish a=0 b=3 c=0
-  +119.278s th23 drain-tick a=5 b=5111 c=0
-  +119.286s th1 render-append a=0 b=11252 c=5626
-  +119.293s th23 drain-tick a=5 b=4813 c=0
-  +119.297s th1 render-append a=1 b=11252 c=5626
-  +119.309s th23 drain-tick a=5 b=4800 c=0
-  +119.325s th23 drain-tick a=5 b=4800 c=0
-  +119.342s th23 drain-tick a=5 b=4800 c=0
-  +119.353s th1 render-append a=0 b=11252 c=5626
-  +119.358s th23 drain-tick a=5 b=5122 c=0
-  +119.364s th1 render-append a=1 b=11252 c=5626
-  +119.374s th23 drain-tick a=5 b=4801 c=0
-  +119.389s th23 drain-tick a=5 b=4800 c=0
-  +119.405s th23 drain-tick a=5 b=4800 c=0
-  +119.409s th1 drain-publish a=0 b=3 c=0
-  +119.422s th23 drain-tick a=5 b=4800 c=0
-  +119.423s th1 render-append a=0 b=11252 c=5626
-  +119.435s th1 render-append a=1 b=11252 c=5626
-  +119.437s th23 drain-tick a=5 b=5121 c=0
-  +119.453s th23 drain-tick a=5 b=4800 c=0
-  +119.469s th23 drain-tick a=5 b=4802 c=0
-  +119.485s th23 drain-tick a=5 b=4801 c=0
-  +119.502s th23 drain-tick a=5 b=4800 c=0
-  +119.518s th23 drain-tick a=5 b=5110 c=0
-  +119.534s th23 drain-tick a=5 b=4803 c=0
-  +119.535s th1 render-append a=0 b=11252 c=5626
-  +119.546s th1 render-append a=1 b=11252 c=5626
-  +119.549s th23 drain-tick a=5 b=4801 c=0
-  +119.565s th23 drain-tick a=5 b=4800 c=0
-  +119.582s th23 drain-tick a=5 b=4801 c=0
-  +119.592s th1 drain-publish a=0 b=3 c=0
-  +119.598s th23 drain-tick a=5 b=5121 c=0
-  +119.608s th1 render-append a=0 b=11252 c=5626
-  +119.614s th23 drain-tick a=5 b=4800 c=0
-  +119.619s th1 render-append a=1 b=11252 c=5626
-  +119.630s th23 drain-tick a=5 b=4800 c=0
-  +119.645s th23 drain-tick a=5 b=4821 c=0
-  +119.662s th23 drain-tick a=5 b=4800 c=0
-  +119.678s th23 drain-tick a=5 b=5117 c=0
-  +119.690s th1 render-append a=0 b=11252 c=5626
-  +119.694s th23 drain-tick a=5 b=4800 c=0
-  +119.701s th1 render-append a=1 b=11252 c=5626
-  +119.709s th23 drain-tick a=5 b=4800 c=0
-  +119.725s th23 drain-tick a=5 b=4800 c=0
-  +119.741s th23 drain-tick a=5 b=4800 c=0
-  +119.749s th1 drain-publish a=0 b=3 c=0
-  +119.758s th23 drain-tick a=5 b=4821 c=0
-  +119.760s th1 drain-publish a=0 b=3 c=0
-  +119.773s th23 drain-tick a=5 b=5087 c=0
-  +119.784s th1 drain-publish a=0 b=3 c=0
-  +119.790s th23 drain-tick a=5 b=4800 c=0
-  +119.800s th1 render-append a=0 b=11252 c=5626
-  +119.805s th23 drain-tick a=5 b=5114 c=0
-  +119.811s th1 render-append a=1 b=11252 c=5626
-  +119.821s th23 drain-tick a=5 b=4800 c=0
-  +119.838s th23 drain-tick a=5 b=4813 c=0
-  +119.853s th23 drain-tick a=5 b=5101 c=0
-  +119.866s th1 render-append a=0 b=11254 c=5627
-  +119.869s th23 drain-tick a=5 b=4800 c=0
-  +119.878s th1 render-append a=1 b=11254 c=5627
-  +119.886s th23 drain-tick a=5 b=4802 c=0
-  +119.902s th23 drain-tick a=5 b=5099 c=0
-  +119.917s th23 drain-tick a=5 b=4800 c=0
-  +119.926s th1 drain-publish a=0 b=3 c=0
-  +119.934s th23 drain-tick a=5 b=4800 c=0
-  +119.941s th1 render-append a=0 b=11254 c=5627
-  +119.950s th23 drain-tick a=5 b=5094 c=0
-  +119.952s th1 render-append a=1 b=11254 c=5627
-  +119.965s th23 drain-tick a=5 b=4817 c=0
-  +119.982s th23 drain-tick a=5 b=4800 c=0
-  +119.997s th23 drain-tick a=5 b=5109 c=0
-  +120.008s th1 render-append a=0 b=11254 c=5627
-  +120.013s th23 drain-tick a=5 b=4800 c=0
-  +120.020s th1 render-append a=1 b=11254 c=5627
-  +120.030s th23 drain-tick a=5 b=4800 c=0
-  +120.046s th23 drain-tick a=5 b=5101 c=0
-  +120.062s th23 drain-tick a=5 b=4800 c=0
-  +120.078s th23 drain-tick a=5 b=4815 c=0
-  +120.091s th1 drain-publish a=0 b=3 c=0
-  +120.094s th23 drain-tick a=5 b=4800 c=0
-  +120.107s th1 render-append a=0 b=11254 c=5627
-  +120.110s th23 drain-tick a=5 b=4805 c=0
-  +120.119s th1 render-append a=1 b=11254 c=5627
-  +120.126s th23 drain-tick a=5 b=4808 c=0
-  +120.141s th23 drain-tick a=5 b=4805 c=0
-  +120.158s th23 drain-tick a=5 b=4800 c=0
-  +120.173s th23 drain-tick a=5 b=5101 c=0
-  +120.189s th23 drain-tick a=5 b=4800 c=0
-  +120.206s th23 drain-tick a=5 b=4801 c=0
-  +120.216s th1 render-append a=0 b=11254 c=5627
-  +120.222s th23 drain-tick a=5 b=5101 c=0
-  +120.227s th1 render-append a=1 b=11254 c=5627
-  +120.237s th23 drain-tick a=5 b=4800 c=0
-  +120.253s th23 drain-tick a=5 b=4800 c=0
-  +120.270s th23 drain-tick a=5 b=4801 c=0
-  +120.279s th1 drain-publish a=0 b=3 c=0
-  +120.286s th23 drain-tick a=5 b=5095 c=0
-  +120.296s th1 render-append a=0 b=11254 c=5627
-  +120.302s th23 drain-tick a=5 b=4819 c=0
-  +120.307s th1 render-append a=1 b=11254 c=5627
-  +120.318s th23 drain-tick a=5 b=4800 c=0
-  +120.334s th23 drain-tick a=5 b=4800 c=0
-  +120.350s th23 drain-tick a=5 b=4804 c=0
-  +120.365s th1 render-append a=0 b=11254 c=5627
-  +120.366s th23 drain-tick a=5 b=4811 c=0
-  +120.376s th1 render-append a=1 b=11254 c=5627
-  +120.382s th23 drain-tick a=5 b=4800 c=0
-  +120.398s th23 drain-tick a=5 b=4805 c=0
-  +120.414s th23 drain-tick a=5 b=4801 c=0
-  +120.423s th1 drain-publish a=0 b=3 c=0
-  +120.430s th23 drain-tick a=5 b=4800 c=0
-  +120.475s th1 overview-read a=0 b=476800 c=345728
-  +120.477s th1 overview-read a=1 b=476800 c=345728
-  +120.724s th1 overview-read a=0 b=20000 c=0
-  +120.726s th1 overview-read a=1 b=20000 c=0
-  +139.543s th1 overview-read a=0 b=4002 c=0
-  +139.544s th1 overview-read a=1 b=4002 c=0
-14:24:53.166 [INFO ] ENF board finals — produced 2822156, sent 2822156, dropped 0 (finals valid); wire: 0 dseq gap(s), 1 garbage datagram(s), 0 overflow event(s), 0 sample(s) unaccounted, 2822156 sample(s) emitted
-14:24:55.360 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
-14:24:55.363 [INFO ] Run start (rolling): 2 ch · dial 100.0 k · grid 100.0 k adc=16b/8.5c/RAW · win 200 ms · mirror 131.1 kS/ch · fifo 2.10 Mpts fixed · budget 4800/tick
-14:24:56.668 [INFO ] render fence: BEGIN — the first render at the new window (112.51 ms); the DONE line names survival
-14:24:56.693 [INFO ] render fence: DONE — fold + append + axis pin survived (window 112.51 ms, x [1.228 .. 1.328]
-14:24:56.789 [INFO ] census build=R282 t=1s cint=1.42s cfg=2ch/100k/100ms mode=roll adc=16b/8.5c/RAW fps=11 fmax=200ms g50=93/g95=200/g99=200ms gN=10 fgap=200ms upd=28 rnd=17 pin=15 rwr=28 dmax=83.4ms tick=3.5ms tmax=2.0ms dms=0.7/2.0ms rmax=53.1ms smax=0.1ms ovmax=0.0ms pull=98k/98kS/s cap=256kS/s meas=2.77V/-0.023/0.979/50Hz/30.3%,2.92V/0.868/1.579/1000Hz/30.0% lock=0 S adv=13.6ms xdrift=0ms xs=0ms utk=53ms tf=7 pmax=66.1ms srs=0ms xq=0..0ms xw=100ms box=0.5 etk=17ms duty=0.12 buf=3.3 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms cov=100/100% ep=1/1 bw=0 diag=128 drain-tick=88 render-append=26 drain-publish=9 gc=5/3/1 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=0 ser=11.3 k/ch vis=10.0 k/ch mir=100% gen0=3/s gen1=2/s gen2=1/s mem=522/152MB
-14:25:26.917 [INFO ] OcsFFT starting. build R282. Edition: PRO (dev-unlocked) · source: dev
-14:25:26.921 [INFO ] SciChart runtime licence — source: file: D:\Projech_OcsFFT\git4\libs\SciChart\RuntimeLicense.txt | length: 652 | sha256: b6546ed7fb19dbd5
-14:25:27.242 [INFO ] SciChart renderer — SOFTWARE (VisualXccelerator disabled by config).
-14:25:27.762 [INFO ] SciChart engine backend — GPU (DirectX 11).
-14:25:27.772 [INFO ] SciChart engine force-wait for GPU — on.
-14:25:27.772 [INFO ] SciChart anti-aliasing — fullscreen off · series smoothing off.
-14:25:27.772 [INFO ] SciChart chart frame cap — unlimited.
-14:25:27.962 [INFO ] ScopeDiag — ARMED (R282at-B22: the runtime trace; the census carries diag= every second, every fault dumps the ring's tail)
-14:25:28.012 [INFO ] Performance profile applied: Frame tick 8 ms · console drain 1.00 MB/frame · charts 60 FPS @ 1 M points · worker AboveNormal
-14:25:28.018 [INFO ] Hardware: 8 logical processors · 31.9 GB RAM
-14:25:31.971 [INFO ] OcsFFT exited cleanly.
+**Build analysed:** R282 / R282at-B22 (log) · source = `OcsFFT_Solution - Copy.zip`
+**Scope:** Oscilloscope (rolling mode), process dies after seconds to tens of seconds
+**Mode of work:** read-only static review + log forensics. **No source file was modified.**
+**Structure:** Part I (sections 0-10) = crash investigation. **Part II (section 11 onward) = clean-sheet reference architecture** for a scope/logic-analyzer that stays stable from a few Hz to hundreds of MHz.
+**Audience:** the agent that will work on the project. Every claim carries a confidence tag:
+`[PROVEN]` (directly visible in the log/source) · `[STRONG]` · `[PLAUSIBLE]` · `[SPECULATIVE]`.
+
+---
+
+## 0. خلاصه فارسی (برای حمید)
+
+1. **کرش native هست، نه exception مدیریت‌شده.** در هر دو کرش لاگ، آخرین خط `Timebase knob -> …` است و بعدش هیچ ERROR / FAULT DUMP / Unhandled / «exited cleanly» نیست. لاگر هر خط رو فوراً روی دیسک می‌نویسه، پس انتهای لاگ قابل اعتماده. [PROVEN]
+2. **هر دو مرگ ≤ ~۱ ثانیه بعد از چرخوندن knob زمان رخ دادن** (2 مرگ از 45 رویداد knob). یعنی مرگ احتمالاً یک race/وضعیت خاص در مسیر رندر بعد از تغییر Time/Div است، نه یک rung مشخص و نه فشار بار. [PROVEN برای الگو؛ علت: STRONG/PLAUSIBLE]
+3. **مظنون اول: لایه‌ی native گرافیک (SciChart v8 + D3D11 VisualXccelerator + درایور GPU).** در کد هیچ unsafe/P-Invoke‌ای در مسیر اسکوپ نیست؛ تنها کد native در مسیر SciChart/SharpDX/D3D11 است. طبق کامنت‌های خود پروژه ماشین تست یک **Intel HD 530 با 128MB VRAM** است. [STRONG، ثابت‌نشده]
+4. **ارزان‌ترین آزمایش بدون تغییر کد:** Settings → Performance → تیک **Software render** (یا `render_directx = d3d9`، یا `render_force_gpu_wait = false`) و همان تست چرخاندن knob. اگر کرش رفت، مسئله GPU/درایور/مسیر native است.
+5. **مدرک ناقص است:** بدون Event Viewer (ماژول خطا) یا minidump نمی‌شه علت رو قطعی کرد. بخش ۸ دقیقاً می‌گه چی لازمه.
+6. **ابزار دیباگ فعلی ناقصه:** حلقه‌ی ScopeDiag فقط در RAM است و با مرگ native از بین می‌ره؛ در اجرای کرش دوم هم اصلاً غیرفعال بود (`disarmed` در 22:25:51). [PROVEN]
+7. یک موجود مشکوک بیرونی: **~63 درخواست UIA در ثانیه** به chart. یعنی یک UI-Automation client بیرونی به برنامه وصل است (screen reader، overlay، ابزار اتوماسیون، ضبط صفحه…). dump قبلی خود پروژه هم کنار AutomationPeer فساد heap نشان داده. [PROVEN برای وجود client؛ ارتباط با کرش: PLAUSIBLE]
+
+---
+
+## 1. Executive summary (EN)
+
+| # | Statement | Confidence |
+|---|-----------|-----------|
+| 1 | Both deaths in the supplied log are **silent**: last line is a `Timebase knob` line; no managed fault path fired. | PROVEN |
+| 2 | Both deaths occur **within ≤ ~1 s after a knob step**; 2 deaths among 45 knob events → per-event probabilistic (race / state alignment), not rung-specific. | PROVEN (pattern) |
+| 3 | The deaths were **not** mirror-grow events (mirror target stayed at its 131,072 floor; `ApplyMirrorGrowAsks` is a no-op there). The trigger lives in the **render/axis side of the knob**. | PROVEN (arithmetic below) |
+| 4 | Managed-side concurrency around the knob is carefully built; I found **no managed defect that could explain a native death**. | STRONG |
+| 5 | Prime suspect: **native fault in SciChart v8 / SharpDX / D3D11 (Intel iGPU driver)**, reached through the per-frame `Clear()+Append()` rewrite of FIFO series with NaN pairs. | STRONG (unproven) |
+| 6 | Secondary suspect: **external UIA client** walking the WPF tree (63 asks/s) — the project's own dump showed heap damage adjacent to `AutomationPeer[]`. | PLAUSIBLE |
+| 7 | The existing instrumentation cannot capture a native death (RAM-only ring, disarmed in the crash run, no dump, no sentinel). **Fix the instrumentation first** — it converts every future crash into a diagnosis. | PROVEN |
+
+**Recommended order:** (A) collect Event Viewer module + WER dump → (B) zero-code A/B via existing Settings switches → (C) add crash sentinel + persistent trace → (D) bisect with a knob-stress harness → (E) only then change the render path.
+
+---
+
+## 2. Evidence base and limits
+
+**Inputs:** the zip (src only; no `docs/`, no `libs/`), one log covering 22:24:29 → 22:27:04 (two process starts).
+**Not available to me:** Windows, .NET Framework, the SciChart DLLs (`libs/SciChart` is outside the zip), a crash dump, Event Viewer data, the GPU model. I could not compile or run anything. `src/OcsFFT.App/OcsFFT.App.rar` (≈10 KB) could not be opened here — worth a look by the agent.
+**Important caveat:** statements about SciChart internals (stateful native resampler, FIFO geometry cache) come **from the project's own comments** (`SimpleLineChart.xaml.cs` ~1161-1172, ~1300-1316), not from inspecting the DLL. Treat them as claims to verify.
+**Working copy:** unzipped under `/home/claude/work`; the upload is untouched.
+
+---
+
+## 3. Crash signature from the log `[PROVEN]`
+
+### 3.1 Timeline
+
+| Session | Start | Run | Last census | **Last log line** | Next expected census | Next process start |
+|---|---|---|---|---|---|---|
+| S1 | 22:24:29.882 | rolling 100 kS/s from 22:25:16.888 (first `Run start` in S1 is 22:25:16) | 22:25:37.857 (t=21 s, fps 22, tick 0.2 ms) | **22:25:38.011** `Timebase knob -> 10 ms/div (window 100 ms … mem=414/151MB)` | ≈ 22:25:38.9 (never written) | 22:25:46.484 |
+| S2 run 1 | 22:25:46.484 | rolling 100 kS/s 22:26:01.267 → stopped 22:26:52.371 (user changed dial to 1 MS/s; `run stop: Configuration changed` is an orderly stop logged at ERROR level) | — | survived 35 knob events | — | — |
+| S2 run 2 | — | rolling **1 MS/s** from 22:26:53.286 | 22:27:04.338 (t=11 s, fps 13, tick 13 ms) | **22:27:04.675** `Timebase knob -> 5 ms/div (window 50 ms … mem=857/599MB)` | ≈ 22:27:05.3 (never written) | none in log |
+
+Notes:
+- S2's end is *inferred* (the log simply stops mid-run), consistent with the reported behaviour. S1's end is certain (a new start follows with no clean-exit line).
+- Neither session ever wrote `OcsFFT exited cleanly.` (App.xaml.cs OnExit), `Unhandled UI exception`, `Unhandled non-UI exception`, `Drain tick fault`, or a `ScopeDiag FAULT DUMP` for a fault.
+
+### 3.2 Why this means "native"
+- `Core/Logging.cs Write()` uses `File.AppendAllText` per line (synchronous). The log tail is therefore reliable.
+- Managed catch paths all log: `App.xaml.cs` ~279-307 (Dispatcher + AppDomain handlers, both call `ScopeDiag.FaultDump`), `OscilloscopeWindow.xaml.cs` ~6779 (drain-tick catch + 10-strike orderly stop), `UnobservedTaskException`.
+- None fired ⇒ the process ended by an **access violation / fast-fail / external kill** that the CLR cannot surface to managed code. The author reached the same conclusion in the knob handler comment (R282aj, `OscilloscopeWindow.xaml.cs` ~1631: «the process died natively, ZERO managed trace»).
+
+### 3.3 Statistics of knob events
+- Survived: S1 4 events · S2 run 1 **35** events (incl. a burst of 8 events in 0.5 s at 22:26:47.1-.54 and 4 events in 25 ms at 22:26:12.788-.813) · S2 run 2 4 events.
+- Died: 2. → ≈ 2/45 per event. A deterministic rung bug would have killed far more. This is the signature of a **race or a rare state alignment**.
+- Not load-driven: S1 died while healthy (fps 22, g99 52 ms, tick 0.3 ms); S2 died while degraded (fps 13, tick 13 ms, 1 MS/s).
+- Both deaths are 5th knob event *of that run* — noted, probably coincidence (S2 run 1 survived 35).
+- Not a mirror-grow death: S1 window = 100 ms × 100 kS/s = 10 k samples; S2 window = 50 ms × 1 MS/s = 50 k samples; `RollingMirrorTarget()` (`OscilloscopeWindow.xaml.cs` 7952) floors at `StreamMirrorCapacity = 131072`; the log prints `mirror<=131.1 kS/ch` at both deaths; the ring is never shrunk, so `ApplyMirrorGrowAsks` (`SimpleLineChart.xaml.cs` ~1101) returns at `old.Length >= newCapacity`. The earlier theory "deaths cluster at big-window retargets" does **not** explain these two.
+
+---
+
+## 4. Secondary observations from the log
+
+### 4.1 Instrumentation state `[PROVEN]`
+- `ScopeDiag` armed at start in both sessions (marker file `diag.trace`), then **disarmed** at 22:24:39.827 (S1, re-armed 22:24:41) and **22:25:51.660 (S2, never re-armed)**. S2 census rows carry no `diag=` field ⇒ **the crash run in S2 had no trace at all**.
+- Even when armed, the ring is RAM-only (`Core/Diagnostics/ScopeDiag.cs`: `Entry[1<<18]`, `FaultDump` only on managed faults). The census prints just the top-3 sites per second, so the single `SiteKnob` mark practically never reaches the log.
+
+### 4.2 UIA activity `[PROVEN]` / link to crash `[PLAUSIBLE]`
+`SimpleLineChart.OnCreateAutomationPeer` (~1317) logs asks #1, #10, #100, then every 1000th and returns null.
+
+| Session | Interval | Asks | Rate |
+|---|---|---|---|
+| S1 | #100 22:25:17.161 → #1000 22:25:30.278 | 900 in 13.1 s | **≈ 69/s** |
+| S2 | #100 22:26:01.350 → #1000 22:26:15.293 | 900 in 13.9 s | ≈ 65/s |
+| S2 | #1000 → #2000 22:26:30.629 | 1000 in 15.3 s | ≈ 65/s |
+| S2 | #2000 → #3000 22:26:46.670 | 1000 in 16.0 s | ≈ 62/s |
+
+- The rate tracks the series-rewrite rate (`upd≈44-52/s`), i.e. WPF raises automation events as the chart changes **because a UIA client is subscribed**.
+- Ask #1 coincides with the first user zoom/pan in both sessions (S1 22:25:09.870 → #1 22:25:10.010; S2 22:25:54.506 → #1 22:25:54.669).
+- The project's own B30-a dump (comment ~1300-1316) reported heap damage next to a dead `AutomationPeer[64]` and a live `AutomationPeer[128]`. Managed code cannot corrupt the managed heap by itself, so the peers are more likely **victims** of a native writer than the cause — but an active UIA client is still a live risk factor and a noisy variable.
+- Note the suppression only covers the chart *container*; the file's own comment says the child `SciChartSurface` can still fabricate peers.
+
+### 4.3 UI freezes `[PROVEN]`
+- Startup: 1.6 s / 1.9 s (S1 22:24:31.3; S2 22:25:47.9), trail empty (init cost).
+- **First zoom/pan while idle: 1795 ms (S1) and 1810 ms (S2)** — nearly identical, so deterministic. Trail: `beat → beat → beat → frame@38322 → frame-end → view@38545 …` (a ~1.1 s gap with neither beat nor frame, then `view` mark). Worth profiling on its own (candidate: first-use of zoom path / SetLineData on an idle record / UIA client reacting to the first interaction).
+
+### 4.3b Load profile at 1 MS/s (S2 run 2) `[PROVEN]`
+- fps 31 → 6-8, `tick` 20-36 ms vs 16 ms cadence, `rx ≈ 4.1 MB/s`, `wire gap burst` 1→5 dseq gaps/s (host receive path under stall per the log's own message), `cap≈3.0 MS/s`.
+- Managed heap climbed 299 → 599 MB in ~11 s (private 659 → 857 MB) with `gen2=0-2/s`. Not an OOM (x64, 31.9 GB RAM). Likely LOH churn from per-rung scratch growth (`view.EnsureSamples(nSnap)`, `_epochRun`, mirror ring `new double[newCapacity]`). Low relevance to the death, but it does mean **big LOH allocations happen during the knob window**.
+
+### 4.4 Log hygiene (minor)
+- An orderly stop is written as `[ERROR] ScopeDiag FAULT DUMP — run stop: Configuration changed` (22:26:52.371) — misleading when grepping for crashes.
+- The self-test writes into the production log (`Config read failed … ocsfft-tests-…`, `Self-test: passed 2866, failed 0`).
+- The log never prints the **GPU adapter name / driver version**.
+
+---
+
+## 5. Hypotheses (ranked)
+
+### H1 — Native fault in SciChart v8 / SharpDX / D3D11 GPU path  `[STRONG, unproven]`
+**For**
+1. Silent death with zero managed trace (§3).
+2. No `unsafe`, `stackalloc`, or `fixed` anywhere; P/Invoke only for `winmm` (audio), `kernel32` memory status, and `FftaNative` (FFT; census shows `fft=0` during the runs). The only native code on the scope path is SciChart/SharpDX/Direct3D.
+3. Project comments say the dev machine is an **Intel HD 530, 128 MB VRAM**, whose D3D11 driver was already the "prime suspect" for earlier stalls (`ChartingBoot.cs`, `Settings.cs` 270-300, `App.xaml.cs` 150-190). Log confirms `GPU (DirectX 11)`, `force-wait for GPU — on`, `frame cap — unlimited`. *(Verify the adapter on the crashing machine — the log doesn't name it.)*
+4. The author's own notes describe a **stateful native-backed resampler** whose cached geometry (`FifoSize`, `LastFifoStartIndex`, `RenderableSeriesHash`) "outlives the arrays it describes" (`BeginFixedFifoStream` doc, ~1161-1172).
+5. The rewrite pattern is exactly the stress such a cache would dislike (`RenderStreamWindow`, `SimpleLineChart.xaml.cs` 576-838):
+   - every pass: `series.Clear(); series.Append(x, y)` inside `SuspendUpdates()`;
+   - **FIFO series with capacity 2,097,152** (`RenderFifoMaxCapacity`), although each pass appends ≤ 16,384 points (`spanBudget` capped at 8192 → `pts = 2·buckets`, `OscilloscopeWindow.xaml.cs` 7724), so the FIFO wrap/ring semantics are never used — pure overhead and exposure;
+   - point count **changes with every knob step** (bucket count follows the window);
+   - X has duplicated values (min/max pair share one X) while the distribution is declared `IsSortedAscending=true, IsEvenlySpaced=false, ContainsNaN=true` (`ApplyStreamDistributionLaw`, ~1027); empty buckets are real `NaN` pairs. The `ContainsNaN` declaration was flipped from false to true in R282at-B13 after an audit — evidence that the NaN/native-kernel selection path has already been a concern.
+6. The knob also changes the **axis VisibleRange/ticks** (pin in `RenderRollingLiveView`, 7598-7830, driven from `CompositionTarget.Rendering`) in the same frame as the new geometry.
+
+**Against / unknowns**
+- `Clear()+Append()` in `SuspendUpdates` is supported usage and runs ~50×/s × 2 lines for minutes without dying; the trigger is therefore a rare alignment, not the pattern alone.
+- No dump, no faulting module, no adapter name.
+
+**Falsify / confirm:** §8 A-1…A-3, B-1…B-4.
+
+### H2 — Aliasing of the reused scratch arrays  `[SPECULATIVE]`
+`RenderStreamWindow` hands the **same** `_windowX[line]`/`_windowY[line]` arrays to `series.Append(x, y)` on every pass (they are reallocated only when `pts` changes). If any SciChart path keeps a reference or reads them asynchronously (rather than copying), the next pass mutates data a native consumer still holds. Cheap to rule out: allocate fresh arrays per pass in an experiment (≈ 256 KB per pass).
+
+### H3 — External UIA client / WPF automation peers  `[PLAUSIBLE]`
+See §4.2. A UIA client marshals calls into the UI thread through WPF's providers; with the chart rewriting at ~50 Hz it can hit the tree mid-update. The B30-a dump pointed the same way. Test by removing the client (§8 A-4) and/or removing the peer tree at window level (§8 B-6).
+
+### H4 — GPU driver / TDR / device removal  `[PLAUSIBLE]`
+Intel HD 530 + D3D11 + `force-wait` + unlimited frame cap. A TDR reset normally surfaces as a managed `SharpDXException` (would have been logged), but an in-driver fault does not. **System log → Display 4101 / DXGI** around 22:25:38 and 22:27:05 would show it.
+
+### H5 — CLR-detected GC-heap corruption (the fast-fail form of H1/H3)  `[PLAUSIBLE]`
+If a native writer damaged managed memory, the CLR may kill the process at the next GC with no managed handler (Event Viewer would show `.NET Runtime 1023/1026` or `Application Error 1000` with **`clr.dll`** as faulting module). That matches the dump finding and would explain why victims look random (peers, arrays). The Event Viewer entry discriminates H5 from H1/H4 immediately.
+
+### H6 — Memory exhaustion / LOH fragmentation  `[unlikely]`
+x64 process, 31.9 GB RAM, peak ~860 MB private. Not an OOM. (`StreamPump` already has an OOM fallback.)
+
+### H7 — Managed race at the knob  `[unlikely]`
+Reviewed and found sound (see §6). If anything survived there it would throw (and be logged), not kill the process.
+
+---
+
+## 6. Things I checked and found OK (don't re-audit)
+
+- **Cross-thread handoff of the knob** — `_recordWindowPending` (long) is written before the `volatile bool _recordWindowPendingValid`, the worker reads the flag first; x64 ⇒ safe (`OscilloscopeWindow.xaml.cs` 237-238, 1687-1688, 6016-6022). `_running`, `_triggerMode`, `_drainWorker`, `_drainStatsPublished` are volatile.
+- **Worker thread never touches SciChart objects.** By grep, in `RunDrainTick` (5920-6600) the chart calls are only `ScopeChart.ExecuteMirrorGrowAsks()` and `FeedStreamMirror(...)` (mirror arrays under per-line leaf gates). Series `Clear/Append` happen on the UI thread inside the render pass.
+- **Mirror grow** copies under the line gate, ring-seam copies correct (`ApplyMirrorGrowAsks`).
+- **Render snapshot** takes the sample view under the gate, folds outside, no gate over any SciChart call (documented law; matches code).
+- **Exception policy:** drain loop has a catch with named fault dump and a 10-strike orderly stop; UI/AppDomain/Task handlers exist.
+- **Process is x64** (`proc=x64` in every knob line); no `Prefer32Bit`.
+- **FIFO capacity vs append size:** max append (≤ 16,384 pts) ≪ FIFO capacity (2,097,152) — no wrap in the rewrite path.
+- **Dead-machinery census** is already done by the author (R271, R280) — don't redo.
+
+---
+
+## 7. Code-level findings (no behaviour proven broken; ordered by value)
+
+| ID | Where | Finding | Type |
+|---|---|---|---|
+| D1 | `Core/Diagnostics/ScopeDiag.cs` | Trace ring is RAM-only; a native death loses it. The knob mark is invisible in the log. | Diagnostics gap |
+| D2 | `MainWindow.xaml.cs` 75-86, 821-838 | Trace armed only by marker file / menu; it was off during the S2 crash. No visible indicator, no auto-arm. | Diagnostics gap |
+| D3 | `App.xaml.cs` 279-307 | No minidump, no WER LocalDumps, handler shows a blocking `MessageBox` from a corrupted process; no "previous session ended abnormally" sentinel. | Diagnostics gap |
+| D4 | startup log | Adapter name/driver/SciChart version/Windows build not logged. | Diagnostics gap |
+| C1 | `SimpleLineChart.xaml.cs` 576-838, 1161-1172, 2263-2271 | FIFO series (2.1 Mpts ×2 doubles ≈ 32 MB/line) used as a plain replace-buffer: always `Clear()` then ≤16k points. | Exposure / overhead |
+| C2 | same, `ApplyStreamDistributionLaw` ~1027 | `IsSortedAscending=true` with duplicate X per bucket pair + `ContainsNaN=true` + real NaNs. Declaration matches data, but it is the narrowest, least-travelled kernel path. | Exposure |
+| C3 | same, ~700-712 | Reused `_windowX/_windowY` passed to `Append` (H2). | Verify |
+| C4 | `OscilloscopeWindow.xaml.cs` 1146, 8008-8036 | Series/axis work inside `CompositionTarget.Rendering`; the B8 "dam" exists because the callback was observed **re-entering**. Re-entrancy during render-time mutation is a classic fragility. | Exposure |
+| C5 | same, 1596-1698 | Knob handler mutates view state, posts grow ask + record window, and the next frame applies new geometry + new axis range: the exact window in which both deaths occurred. | Locus |
+| C6 | `SimpleLineChart.xaml.cs` ~1317 | UIA suppression covers only the container; the surface can still create peers (author's own caveat). | Exposure |
+| U1 | log | 1.8 s UI freeze at first zoom/pan, reproducible. | Responsiveness |
+| U2 | log | 1 MS/s: tick 20-36 ms, fps 6-8, dseq gaps. | Performance |
+| L1 | `ScopeDiag.FaultDump` caller at run stop | Orderly stop logged as ERROR FAULT DUMP. | Hygiene |
+
+---
+
+## 8. Plan for the other agent
+
+### Phase A — Collect facts (≈30 min, no code)
+| # | Action | Reads as |
+|---|---|---|
+| A-1 | Event Viewer → Windows Logs → **Application**, 2026-10-10 around 22:25:38 and 22:27:05: entries 1000 / 1026 / 1023. Record **Faulting module, exception code, offset**. | `clr.dll` → H5 · `SciChart.*`/`SharpDX`/`d3d11.dll` → H1 · `igd*`/`ig9*`/`nv*`/`amd*` (UMD) → H4 · `UIAutomation*` → H3 |
+| A-2 | Event Viewer → **System**: Display **4101**, DXGI, Kernel-Power at the same times. | TDR → H4 |
+| A-3 | `dxdiag`: GPU model, driver version/date, Windows build; dual-GPU? Which adapter does the app run on? | confirms/denies HD 530 |
+| A-4 | Identify the UIA client: close screen readers, voice/overlay tools, touch keyboard, PowerToys, screen recorders/sharers, AutoHotkey, remote-desktop, AI/computer-use agents, antivirus UI; re-run and read `automation peer ask` counters (they should stop growing). | H3 |
+| A-5 | Enable **WER LocalDumps** for `OcsFFT.App.exe` (`HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\OcsFFT.App.exe`, `DumpType=2`, `DumpFolder=…`) or run under `procdump -ma -e`. Keep one dump per crash. | Stack of the dying thread, `!analyze -v`, `!threads`, SOS `!verifyheap` |
+| A-6 | Ask: does it also die in **Triggered/Single** mode? with the **chart hidden/minimised**? with **no knob touches** for 3 min? | Triggered path draws via `SetLineData` (no FIFO append state) — if it never dies, the rolling FIFO path is implicated |
+
+### Phase B — Zero-code A/B using switches that already exist
+Run each arm with the same scripted/manual knob sweep (≥ 30 steps, mixed bursts and slow steps), count steps-to-death over ≥ 5 repetitions per arm.
+
+| # | Arm | How | If crash disappears |
+|---|---|---|---|
+| B-1 | **Software renderer** | Settings → Performance → *Software render* (config `software_render=true`, effective at startup) | GPU/driver path (H1/H4) |
+| B-2 | **D3D9 backend** | config `render_directx="d3d9"` | D3D11 path/driver |
+| B-3 | **Force-wait off** | config `render_force_gpu_wait=false` | the wait path |
+| B-4 | **MSAA off** | config `render_fullscreen_aa=false` (and series AA) | driver AA path |
+| B-5 | **No UIA client** | A-4 | H3 |
+| B-6 | **Updated GPU driver** (Intel graphics for HD 530 is legacy — verify the newest available) | install, retest | driver bug |
+
+### Phase C — Instrumentation (build once, keeps paying)
+1. **Crash sentinel:** write `running.lock` (pid, start time, build) at start, delete on clean exit; on next start, log "previous session ended abnormally" plus the **last 50 log lines**.
+2. **Persistent trace:** back the `ScopeDiag` ring with a `MemoryMappedFile` (survives process death, readable post-mortem) **or** write the rare high-value marks synchronously to the log: knob step, mirror grow, stream start, **render geometry** (`pts, buckets, stride, FIFO count, series point count, axis range, thread id`) — they are low-frequency, the logger already flushes per line.
+3. **Auto-arm** the trace when a `--crashhunt` flag / marker exists, show state in the window title, never silently disarm; log the reason for every arm/disarm.
+4. **Startup identity line:** adapter name, driver version/date, VRAM, Windows build, SciChart assembly version, GC mode.
+5. **Minidump on managed fatal** (`MiniDumpWriteDump` via DbgHelp) in addition to A-5.
+6. Re-label orderly stops (not `ERROR … FAULT DUMP`).
+
+### Phase D — Reproduction harness
+The app already hosts a loopback **SCPI server** (`127.0.0.1:8620`, `Core/Automation/ScpiEngine.cs`; commands run on the UI owner thread). It currently exposes `ACQuire:*` but **no timebase command**. Add one (or a hidden `--stress-knob` mode) that steps the s/div slider on a randomized schedule (50 ms-3 s, with bursts) and records time-to-death per configuration. This turns "crashes sometimes" into a number the A/B arms can be compared on.
+
+### Phase E — Candidate mitigations (only after A/B points somewhere)
+Listed as **ideas to test, not conclusions**:
+1. Drop FIFO for the rolling render series (the rewrite always clears; ≤ 16 k points) — or reuse the triggered path's replace-whole-data call if the triggered path proves stable (A-6).
+2. Set the stream renderable series' **resampling mode to none** (data is already min/max-folded to ≤ 16 k points). *Verify the property/enum on the shipped v8 DLL first.* If the crash vanishes, the native resampler is the culprit.
+3. Remove NaN from the stream (draw holes by splitting into separate series or by repeating the edge value) and re-declare `ContainsNaN=false` — validates the NaN kernel path.
+4. Pass **fresh arrays** to `Append` (H2).
+5. Move the rewrite out of `CompositionTarget.Rendering` (a `DispatcherTimer`/`DispatcherPriority.Render`-queued rewrite) and debounce the knob: coalesce axis-range change + series rewrite into one pass **after** the knob settles (~50-100 ms).
+6. Remove the automation tree at window level (`OnCreateAutomationPeer` returning null on the scope window) if H3 is confirmed.
+7. If the Intel driver is confirmed: ship defaults that avoid the faulting path (software render or D3D9) and say so in the settings hint.
+
+---
+
+## 9. Information still needed from Hamid
+1. Event Viewer entry details (A-1) for both crashes — the single most valuable item.
+2. GPU model + driver version; whether the machine is the "board machine" with Intel HD 530.
+3. Results of B-1 (software render) over a few knob sweeps.
+4. Whether the crash occurs without touching the knob, in Triggered/Single mode, and with the chart hidden.
+5. List of other apps running (for the UIA client).
+6. Any existing dump from the B30-a investigation (the agent should compare faulting stacks across dumps).
+
+---
+
+## 10. Appendix — key references
+
+| Topic | Location |
+|---|---|
+| Knob handler | `src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs` 1596-1698 |
+| Mirror target / retention | same, 7952 `RollingMirrorTarget`, 7971 `EnsureRollingRetention` |
+| Render-per-frame hook | same, 1146 subscription, 7598 `RenderRollingLiveView`, 8008 `OnCompositionFrame` |
+| Series budget cap | same, 7711-7724 (`spanBudget ≤ 8192`) |
+| Stream start | same, 2936 `BeginFixedFifoStream`, 9810 `RestartStreamKeepingSeries` |
+| Drain worker | same, 5920 `RunDrainTick`, 6741 `DrainWorkerLoop`, 6827 spawn |
+| Series rewrite | `src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs` 576-838 `RenderStreamWindow` |
+| Distribution law | same, ~1027 `ApplyStreamDistributionLaw` |
+| FIFO-once law | same, ~1161-1172 `BeginFixedFifoStream` |
+| Mirror grow | same, ~1060-1160 |
+| Capacities | same, 2263-2271 (`131072` / `4 Mi` / `2 Mi`) |
+| UIA suppression | same, ~1296-1326 |
+| Renderer / engine switches | `OcsFFT.Charting/ChartingBoot.cs` (`ApplyRendererPreference`, `ApplyEngineTuning`), `OcsFFT.Core/Settings.cs` 270-375, `OcsFFT.App/App.xaml.cs` 150-200 |
+| Trace hub | `OcsFFT.Core/Diagnostics/ScopeDiag.cs`; marker arming `MainWindow.xaml.cs` 75-86 / 821-838 |
+| Logger | `OcsFFT.Core/Logging.cs` |
+| Fault handlers | `OcsFFT.App/App.xaml.cs` 279-320 |
+| Native interop inventory | `Audio/WaveOutSpeaker.cs`, `Performance.cs`, `Fft/FftaNative.cs` only |
 
 
+---
+---
 
-- <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
-- <System>
-  <Provider Name=".NET Runtime" /> 
-  <EventID Qualifiers="0">1023</EventID> 
-  <Version>0</Version> 
-  <Level>2</Level> 
-  <Task>0</Task> 
-  <Opcode>0</Opcode> 
-  <Keywords>0x80000000000000</Keywords> 
-  <TimeCreated SystemTime="2026-10-10T10:54:56.7948869Z" /> 
-  <EventRecordID>58123</EventRecordID> 
-  <Correlation /> 
-  <Execution ProcessID="0" ThreadID="0" /> 
-  <Channel>Application</Channel> 
-  <Computer>DESKTOP-7D83RQ1</Computer> 
-  <Security /> 
-  </System>
-- <EventData>
-  <Data>Application: Enf.OcsFFT.App.exe Framework Version: v4.0.30319 Description: The process was terminated due to an internal error in the .NET Runtime at IP 00007FFAF642108A (00007FFAF6320000) with exit code 80131506.</Data> 
-  </EventData>
-  </Event>
+# PART II — Clean-sheet reference architecture (Hz → hundreds of MHz)
 
+> **Status of this part:** my design opinion, not something I built or measured. Numbers are order-of-magnitude engineering estimates; items marked **[VERIFY]** must be checked against real parts/DLLs before commitment. Part I's evidence (a per-frame series rewrite whose geometry changes with the knob, on a native GPU path) is the main reason for several choices below.
 
+## 11. خلاصه فارسی بخش دوم
 
-- <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
-- <System>
-  <Provider Name="Application Error" /> 
-  <EventID Qualifiers="0">1000</EventID> 
-  <Version>0</Version> 
-  <Level>2</Level> 
-  <Task>100</Task> 
-  <Opcode>0</Opcode> 
-  <Keywords>0x80000000000000</Keywords> 
-  <TimeCreated SystemTime="2026-10-10T10:54:57.1043183Z" /> 
-  <EventRecordID>58124</EventRecordID> 
-  <Correlation /> 
-  <Execution ProcessID="0" ThreadID="0" /> 
-  <Channel>Application</Channel> 
-  <Computer>DESKTOP-7D83RQ1</Computer> 
-  <Security /> 
-  </System>
-- <EventData>
-  <Data>Enf.OcsFFT.App.exe</Data> 
-  <Data>0.1.0.0</Data> 
-  <Data>c731c42b</Data> 
-  <Data>clr.dll</Data> 
-  <Data>4.8.9310.0</Data> 
-  <Data>67db4f32</Data> 
-  <Data>c0000005</Data> 
-  <Data>000000000010108a</Data> 
-  <Data>ec0</Data> 
-  <Data>01dd58a56c4622c6</Data> 
-  <Data>D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\bin\Debug\net472\Enf.OcsFFT.App.exe</Data> 
-  <Data>C:\Windows\Microsoft.NET\Framework64\v4.0.30319\clr.dll</Data> 
-  <Data>77133b68-7dd6-476f-a93b-852359b4c2a7</Data> 
-  <Data /> 
-  <Data /> 
-  </EventData>
-  </Event>
+1. **راز پایداری از ۱ هرتز تا صدها مگاهرتز این است که هزینه‌ی رندر به نرخ نمونه‌برداری بستگی نداشته باشد.** داده در یک «هرم min/max» (مثل mipmap) ذخیره می‌شود؛ هر فریم فقط ≈ ۲×(تعداد پیکسل) نقطه از سطح مناسب هرم خوانده و رسم می‌شود. knob زمان فقط «viewport» را عوض می‌کند، نه داده یا اندازه‌ی بافر.
+2. **هیچ بافر GPU یا series در زمان اجرا ساخته/تغییر اندازه نمی‌دهد.** بافر رأس‌ها یک بار با اندازه‌ی ثابت ساخته می‌شود؛ تغییر time/div فقط محتوای همان بافر را عوض می‌کند. این دقیقاً کلاس باگی را حذف می‌کند که الان در لحظه‌ی knob می‌بینیم.
+3. **موتور (دریافت + هرم + DSP) و رندر در دو process جدا** با shared memory. اگر رندر/درایور GPU بمیرد، داده و acquisition زنده می‌مانند و UI دوباره بالا می‌آید. این مستقیماً مشکل «پرید رفت» را از «فاجعه» به «ریستارت ۲ ثانیه‌ای» تبدیل می‌کند.
+4. **صدها مگاهرتز مسئله‌ی آنالوگ + ADC + حافظه است، نه فقط نرم‌افزار.** با STM32H7 سقف پهنای باند حدود ۱ مگاهرتز است. برای ۱۰۰–۳۰۰ مگاهرتز باید FPGA + ADC با چندصد MS/s تا GS/s با حافظه‌ی capture (DDR) و trigger سخت‌افزاری باشد؛ لینک USB/Ethernet فقط «رکوردهای ثبت‌شده» را می‌برد، نه جریان پیوسته.
+5. **مرز «سخت‌افزار محاسبه نمی‌کند» باید دقیق تعریف شود:** trigger، timestamp، حافظه‌ی حلقوی pre/post-trigger فیزیکاً باید روی سخت‌افزار باشند. حتی «min/max decimate» اختیاری است و تصمیمش با خودت (بخش ۱۴).
 
+## 12. Design goals and non-goals
 
+**Goals**
+1. Render cost per frame **O(pixels)**, independent of sample rate, record length and timebase.
+2. **Zero allocation / zero reallocation** on the hot path and on every UI gesture (knob, zoom, pan, run/stop).
+3. **Crash-tolerant by construction:** a renderer/driver fault must not lose data or acquisition; every death leaves a diagnosable trace.
+4. **Explicit data integrity:** sequence numbers, gap accounting, drop counters — never silent.
+5. One architecture, three physical tiers (STM32 → FPGA streaming → FPGA capture), selected by capability negotiation rather than by forks of the code.
+6. Software owns all computation (measurements, FFT, math, decoders) — as the project already requires.
 
+**Non-goals / honest limits**
+- Software cannot create bandwidth the front end and ADC do not have. "Hundreds of MHz" requires the analog path (input network, attenuators, protection, buffer amp), ADC and capture memory to exist (§14).
+- A host PC cannot ingest continuous GS/s streams over USB/Ethernet; at those rates the product is a **triggered/segmented** instrument (like every bench scope).
 
+## 13. Core idea: viewport query over an immutable min/max pyramid
 
+### 13.1 Data model
+- **Level 0:** raw ADC codes (`int16`/`int8`) in fixed-size **chunks** (e.g. 1-4 MiB) allocated from a pool; never `double[]`. Calibration (gain, offset, ADC bits) is metadata; conversion to volts happens at the edges (GPU shader / measurement code).
+- **Level k ≥ 1:** per block of `B^k` raw samples store `(min, max)` (B = 16 is a good start). Built **incrementally at ingest** in the ingest worker, per completed chunk. Memory overhead: `2/B · 1/(1 − 1/B)` ≈ **13 %** for B=16 (min+max per 16 samples, geometric sum).
+- **Time axis:** integer sample index + an **epoch table** `(startIndex, t0_ticks, dt_rational)` (the project already has epochs; keep them). Never store X as `double[]`. Convert to seconds only for labels.
+- **Gaps are first-class:** a chunk header carries `dseq`, `firstIndex`, `lostCount`; a gap is an epoch boundary + a "hole" flag the renderer draws as a hole.
 
+### 13.2 Viewport query (the only thing the UI asks)
+```
+Query(viewport = {tLeft, tRight, pixelWidth, channels}) -> fixed-size vertex block
+  samplesPerPixel = (tRight - tLeft) / dt / pixelWidth
+  if samplesPerPixel >= B   : pick level k = floor(log_B(samplesPerPixel)) ; read ≈ pixelWidth..B·pixelWidth min/max pairs ; fold remaining by max/min
+  if 1 <= samplesPerPixel<B  : read raw, fold into pixel columns (min/max per column)
+  if samplesPerPixel < 1     : read raw + interpolate (windowed-sinc / cubic) -> exactly pixelWidth*oversample points
+Output: 2 · pixelWidth values per channel (min,max per pixel column) — ALWAYS the same size for a given window width.
+```
+Consequences: at 3840 px × 2 ch the per-frame payload is ≈ 15 k values whether the signal is 10 Hz or 300 MHz, 1 s or 1 hour. **The timebase knob only changes `tLeft/tRight`.** No series is cleared, resized or recreated; no point-count change; no FIFO.
 
+### 13.3 Level selection with hysteresis
+Choose level with a ±25 % hysteresis band so a slow zoom doesn't flip levels every frame; crossfade is unnecessary because every level yields the same envelope (it is exact min/max, not a resample).
+
+### 13.4 Why this is the stability lever
+The current failure mode (Part I) lives in "per-frame geometry that depends on the knob, handed to a native stateful resampler". The pyramid design removes that dependency entirely: **the renderer only ever sees one fixed-size buffer whose count never changes.**
+
+## 14. Rate regimes and the hardware boundary
+
+### 14.1 Capability tiers
+| Tier | Front-end / ADC | Realistic analog BW | Link | Mode | Notes |
+|---|---|---|---|---|---|
+| T1 | STM32H743 internal ADC (≈ 3.6 MS/s class at 16-bit; **[VERIFY]** per ADC mode/ interleave) | ≲ 1 MHz | USB FS/HS, UDP | continuous streaming + roll | what you have today; the pyramid makes the host cost trivial |
+| T2 | FPGA + external ADC ≈ 50-250 MS/s | ≈ 10-80 MHz | USB3 (FT601/FX3 class) or GbE | continuous streaming up to link rate; triggered above | the Zynq board you use is a candidate but **[VERIFY]** its Ethernet speed (I believe 10/100) and pinout; plan on onboard DDR capture + block transfer |
+| T3 | FPGA + ≥ 1 GS/s ADC (LVDS/JESD-class) | ≈ 100-300+ MHz | DDR3 capture RAM, then USB3/GbE/10GbE/PCIe | **triggered / segmented only**, + ETS for repetitive signals | requires proper RF-grade analog front end |
+
+Rough practical link ceilings (**[VERIFY]**): USB2 HS ≈ 35-40 MB/s · GbE ≈ 110-118 MB/s · USB3 ≈ 350-400 MB/s · 10GbE ≈ 1.1 GB/s. A 1 GS/s × 8-bit stream is 1 GB/s ⇒ cannot be continuously streamed over anything but 10GbE/PCIe, hence capture RAM.
+
+### 14.2 The hardware primitives that physics forces onto the board
+Your rule "hardware only samples, sends and controls" is right as a principle. These are the minimum primitives that are *physically* unavoidable at high rate; each is a **timing/storage** function, not measurement math:
+1. **Sampling clock + sample counter + timestamp** (hardware time base, drift-free).
+2. **Trigger detector** (edge/level/hysteresis; later pulse-width) — a software trigger cannot respond at 100 MHz.
+3. **Pre/post-trigger ring in capture RAM** (segmented memory for fast re-arm).
+4. **Sub-sample trigger position** (a time-to-digital fraction or interpolation info per record) so the host can place the trigger with sub-sample accuracy (no jitter).
+5. **Analog control** (gain steps, offset DAC, coupling, bandwidth limit, probe-attenuation relay) + a calibration table.
+Optional (your decision; each *is* data reduction, not measurement): **peak-detect (min/max) decimation** for slow timebases when the link is the bottleneck, and **boxcar averaging/oversampling** for ENOB at slow rates. Recommendation: implement as **optional modes**, default OFF, so the host pyramid stays the source of truth when the link allows.
+
+### 14.3 Auto-rate policy (host decides, board obeys)
+- Required sample rate for a window: `fs ≥ max(K · f_max_of_interest, samplesPerScreen_target / windowSeconds)` with K ≈ 5-10 for time-domain fidelity (interpolation fills the rest).
+- Clamp to `min(ADC max, linkCapacity / (bytesPerSample · channels))` in streaming tiers; above the clamp switch to **triggered/segmented** and tell the user why in the UI (no silent downgrade).
+- Slow signals (mHz-Hz): lower `fs` + hardware oversampling, or keep `fs` and let the pyramid carry the history; both are valid, the profile decides.
+
+### 14.4 Equivalent-time sampling (ETS) for repetitive RF
+For repetitive signals beyond real-time bandwidth, ETS (sequential/random interleaved) reconstructs effective rates of tens of GS/s. It needs a precise trigger-to-sample delay measurement (TDC) in hardware, and the host merges records into the pyramid at fractional time positions. Treat as a tier-3 extension; keep the data model ready (per-record `trigFraction`).
+
+## 15. Process and thread architecture
+
+### 15.1 Two processes (crash isolation)
+```
+ +-----------------------------+        shared memory (memory-mapped ring + pyramid)       +----------------------+
+ |  ENGINE process  (headless) | ===== immutable chunk descriptors, seqlock'd viewport ===> |  VIEW process (UI)   |
+ |  transport, ingest, pyramid |                                                            |  input, layout, GPU  |
+ |  DSP/measure/FFT/decode     | <==== commands (control pipe: run/stop/knob/trigger) ===== |  renderer            |
+ |  recorder, SCPI server      |                                                            |  (may die/restart)   |
+ +-----------------------------+                                                            +----------------------+
+        ^ supervisor restarts VIEW within ~2 s; ENGINE state and data survive a VIEW death
+```
+- A GPU/driver/UIA fault kills only the VIEW. The ENGINE keeps acquiring; the new VIEW re-attaches to the same shared memory and continues.
+- The SCPI/automation server lives in the ENGINE (no UI dependency).
+- Cost: IPC design effort. Mitigation: the shared structures are append-only/immutable chunks, so the protocol is tiny (a few counters + a command pipe).
+
+### 15.2 Threads inside the ENGINE
+| Thread | Role | Rules |
+|---|---|---|
+| Transport RX (1 per link, high priority, optionally core-pinned) | overlapped/async reads into **pre-posted** buffers (several outstanding transfers) | no allocation, no locks; hands buffers via SPSC ring |
+| Ingest | validate framing/CRC, check `dseq`, write chunks, build pyramid levels, publish chunk descriptor | **single writer** of the store |
+| DSP pool | measurements, FFT, math channels, decoders, running statistics | read-only on published chunks; results published as immutable snapshots |
+| Command | serializes all control changes (knob, trigger, mode) | the *only* mutator of acquisition state (see §16) |
+| Recorder / IO | disk logging, exports | bounded queue, drops counted |
+
+Principles: **single writer per structure**, **immutable published snapshots** (readers never lock), bounded queues everywhere, **explicit back-pressure** (credit-based flow control to the board; if the host lags, drop whole chunks *and count them*).
+
+### 15.3 Memory
+- Chunk pool allocated once at start (size from the memory-depth setting); evict oldest chunks ring-style. **No `new` on the hot path**; in .NET use unmanaged slabs + `Span<T>` (or write the engine in Rust/C++).
+- Records > RAM: spill older chunks (and their pyramid) to a memory-mapped file; the query path is identical.
+
+## 16. Command / epoch model (how the knob becomes harmless)
+All user intents are **commands** executed by one serialized state machine:
+```
+IDLE -> ARMED -> TRIGGERED/RUNNING -> STOPPED  (explicit states, explicit transitions)
+Knob/zoom/pan  = viewport commands (no state-machine change, no data change)
+Rate/trigger/channels = reconfiguration commands -> new ACQ EPOCH (version number)
+```
+- Each chunk and each published snapshot carries the **acquisition epoch id**; a viewport query asks for "epoch ≥ N", so a reconfiguration can never mix geometries.
+- The VIEW applies a new viewport **at a frame boundary** (latest-wins, coalesced). Rapid knob spinning (8 steps in 0.5 s as in your log) collapses to ≤ 1 viewport change per frame.
+- No cross-thread "pending" fields between knob and worker: the knob posts a command; the worker applies it at its tick head. (Your code already does this in spirit — `_recordWindowPending`; the new model makes it universal.)
+
+## 17. Rendering
+
+### 17.1 Principles
+- **Own a small renderer** (D3D11 or D3D12/Vulkan via a thin binding), or isolate the vendor chart in the VIEW process only. A general-purpose chart control is the wrong tool for a real-time scope hot path; its internals (resampler caches, FIFO geometry) are what you cannot control.
+- **Fixed-size GPU buffers** created once per surface size; per frame `Map(DISCARD)`/ring-buffer update with `2·pixelWidth` min/max pairs per channel. Resize only on window resize (rare, user-driven).
+- Draw each pixel column's envelope as a **vertical span (quad/line pair)** — exactly what a min/max envelope is — plus a polyline for the "mid" trace when samples/pixel < 1.
+- **Never block on the GPU** (no force-wait). Use fences / frame-latency waitable swap chain; if the GPU is late, **skip rendering, never queue**.
+- Cap presentation to the display refresh; decouple data cadence from frame cadence (render the latest published snapshot).
+
+### 17.2 Interpolation when samples/pixel < 1 (the 100-300 MHz case at 1 GS/s ≈ 3-10 samples per cycle)
+- Windowed-sinc / polyphase FIR upsampling (×4…×16) on the host SIMD or in a compute shader; per-epoch (never across a hole). The project already has a sinc path (the census carries a `sinc` field); move that idea to the pyramid query output stage.
+
+### 17.3 Persistence / "digital phosphor"
+Accumulate hits into a GPU **histogram texture** (compute shader atomics) with decay; colour-map at present. Allows tens of thousands of segmented waveforms per second to be visualised at constant GPU cost.
+
+### 17.4 UI discipline
+- UI thread does input and layout only; no data walking, no measurement math.
+- Labels/ticks computed from the viewport (integer-exact grid), cached per viewport.
+- Cursors/annotations live in a separate overlay layer (cheap to redraw).
+
+## 18. DSP and measurements
+- Operate on **chunk views** (spans over raw codes) with SIMD (`System.Numerics.Vector<T>`/AVX2, or native): min/max/mean/RMS/Vpp, edge finding, frequency/duty with hysteresis, FFT (own SIMD radix or a vetted library), window functions (keep the existing golden/self-test coverage).
+- Running measurements use a **sliding window over the pyramid + raw tail**, not per-sample state that leaks across run modes (a known bug class for stateful measurements).
+- Math channels: evaluate on chunk-aligned blocks, publish as another pyramid-backed channel (same query path).
+- Decoders (I2C/SPI/UART/CAN…): run on a worker over raw chunks (needs the raw level); results are an **event stream with timestamps**, drawn as an overlay.
+
+## 19. Trigger
+- **High rate:** hardware trigger → record arrives with `trigFraction`. Host never "searches" for a trigger in a 1 GS/s stream.
+- **Low/mid rate:** software trigger on the ingest thread with **linear/sinc interpolation for sub-sample trigger time** (jitter-free display), pre-trigger from the ring, holdoff, auto/normal/single.
+- Advanced triggers (pulse width, runt, pattern, sequence) belong in hardware at T3 and in software at T1/T2 — one interface (`ITriggerEngine`), two implementations selected by capability.
+
+## 20. Protocol and transport
+- Framing: `magic | version | type | acqEpoch | dseq | firstSampleIndex | count | trigFraction? | payload | CRC`. Reuse the existing `EnfProtocol`/`EnfDevice` layer as the base; extend it rather than replace it.
+- **Capability negotiation** on connect: ADC bits, channels, max rate per mode, memory depth, trigger features, link type. The host selects the tier behaviour from this, not from compile-time switches.
+- **Credit-based flow control:** the board only sends when the host grants credits; at T3 the board holds records in DDR until requested.
+- **Time sync:** the board's sample counter is the single time base; the host maps counter → seconds with the epoch table. Never trust PC clocks for sample time.
+- Receive path: Winsock RIO or overlapped IO / WinUSB async with ≥ 4 outstanding transfers, large socket buffers, jumbo frames at GbE+.
+
+## 21. Language and technology choices (decision matrix)
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Engine in Rust or C++, VIEW in Avalonia/WPF/Qt with a custom D3D renderer** | deterministic memory, no GC pauses, SIMD, clean process isolation | biggest rewrite; two toolchains |
+| **B. Stay .NET (8+) but unmanaged slabs + `Span<T>` + SIMD for the engine; custom renderer (Vortice/Silk.NET); VIEW separate process** | reuses most of your C# (transport, decoders, measurements), smaller migration | GC must be tamed by discipline; need a renderer binding |
+| **C. Keep SciChart but behind the viewport-query contract and in the VIEW process** | cheapest, immediate crash isolation | still trusts a native black box on the hot path; only valid if the Part I A/B (software render, no-resampler) shows it is stable |
+
+My recommendation: **B first** (it preserves your investment), designed so the engine core could be moved to native later without changing the contracts; adopt **C only as a transitional renderer** if A/B in Part I clears it.
+
+## 22. Reliability engineering (so "stable" is measurable)
+1. **Crash-only design:** the VIEW can die at any time; startup always attaches to the live ENGINE state.
+2. **Sentinel + persistent trace:** `running.lock`, memory-mapped trace ring, WER dumps registered (Part I, Phase C).
+3. **Invariants enforced in code:** buffers never resized post-start; `pointCount` of GPU buffers constant; chunk indices monotonic per epoch; every drop counted. Violations are logged with the numbers.
+4. **Test pyramid:**
+   - deterministic **simulation source** (sine, square, chirp, noise, glitch trains) at 1 Hz → 500 MHz virtual rates;
+   - **golden captures** (you already have the harness) for pyramid/query exactness: the envelope from any level must equal the brute-force min/max of raw (property test, randomized windows);
+   - **knob/zoom fuzzer** (random bursts 1 ms-3 s) running for hours with crash/leak/latency assertions;
+   - **soak tests** at max link rate with injected drops/reorders/garbage datagrams;
+   - **fault injection:** kill the VIEW, stall the GPU, drop the link; assert ENGINE survives and data stays consistent.
+5. **Budgets as tests:** per-frame query ≤ 1 ms, UI frame ≤ 8 ms, ingest latency, steady-state allocation = 0 (assert via GC counters/EventSource).
+6. **Telemetry line** (like your census) kept, but add `epoch`, `level`, `samplesPerPixel`, `bufferCount` (must stay constant), `adapter`, `driver`.
+
+## 23. Cost model — why this scales from 1 Hz to hundreds of MHz
+| Quantity | Value | Depends on sample rate? |
+|---|---|---|
+| Pyramid build per incoming sample | ≈ 1 compare-pair per level step (amortised ≈ 1.07 ops/sample) | linear in rate, SIMD-able, off the UI thread |
+| Viewport query | O(pixelWidth · B) worst case | **no** |
+| GPU upload per frame | 2 · pixelWidth · channels values | **no** |
+| Memory | raw + ≈ 13 % pyramid | linear in record length only |
+| Knob/zoom cost | one new viewport → one query | **no** |
+
+The only rate-dependent cost is ingest (linear, off-thread, bounded by link) — the part you can budget and test.
+
+## 24. Migration path from the current codebase (strangler pattern)
+Keep: the existing transport layer (EnfProtocol/EnfDevice), decoders, measurement math, golden captures (if present), SCPI engine, licensing, self-test harness.
+Replace/introduce, in this order (each step shippable):
+1. **Instrumentation + A/B from Part I** (find out whether the current renderer is the culprit).
+2. **`IStore` + pyramid** behind the existing mirror: build levels at `FeedStreamMirror`; add `Query(viewport)`; unit-test exactness against brute force.
+3. **Viewport-driven render path** behind a feature flag: a single fixed-size series (or custom renderer) updated from `Query`; keep the old path for A/B.
+4. **Move the engine to its own process** (transport, ingest, store, DSP, SCPI) with shared memory; the current window becomes the VIEW.
+5. **Own renderer** (D3D11 compute + fixed buffers) replacing the chart on the scope path; keep SciChart for the spectral/analysis windows if desired.
+6. **Capability negotiation + tier-2/3 firmware/FPGA** (capture RAM, hardware trigger, timestamps), then ETS.
+Each step has an exit test: the knob fuzzer must run N hours with zero deaths before the next step starts.
+
+## 25. What I would deliberately NOT do (lessons from Part I)
+- No per-frame `Clear()+Append()` of a series whose point count follows the timebase.
+- No FIFO series used as a replace-buffer; no swapping/recreating render series mid-run.
+- No `double[]` as the sample store; no per-pass scratch reallocation on the UI thread.
+- No rendering work inside `CompositionTarget.Rendering` that mutates visuals re-entrantly.
+- No "force-wait for GPU" blocking the UI thread; no unlimited frame cap.
+- No reliance on a UIA tree for an instrument canvas (expose a single accessible summary instead of a live tree).
+- No silent downgrade of rate/mode; every limit is shown to the user with its reason.
+
+## 26. Decisions I need from you
+1. **Hardware boundary:** accept the minimal primitives in §14.2 (trigger, timestamp, capture RAM, sub-sample trigger fraction, analog control)? And is optional peak-detect decimation allowed?
+2. **Target tier/BW:** is "hundreds of MHz" a real product requirement (needs T3 hardware and a proper analog front end), or the long-term vision with T1/T2 first?
+3. **Technology:** option A, B or C in §21? (I recommend B with a path to A.)
+4. **Process split:** are you willing to run engine and UI as two processes (biggest crash-resilience win)?
+5. **Link choice** for T2/T3: USB3, GbE/10GbE or PCIe?
