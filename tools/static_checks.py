@@ -12280,6 +12280,12 @@ def check_r282at_b50_xy_index_pairing():
 
 def check_r282at_b51_heatmap_arms():
     problems = []
+    if not os.path.exists(os.path.join(ROOT, "docs", "logs", "bench-2026-10-11-r28250-persistence-hang.log")):
+        problems.append("the persistence-hang bench must stay archived")
+    hanglog = read_text(os.path.join(ROOT, "docs", "logs", "bench-2026-10-11-r28250-persistence-hang.log")).decode("utf-8-sig", "replace")
+    for tok in ("R282.50", "budget:4096", "80131506", "WatsonLastChance", "not in a valid state"):
+        if tok not in hanglog:
+            problems.append("the hang evidence lost a pin (missing %r)" % tok)
     shc = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleHeatmapChart.xaml.cs")).decode("utf-8-sig")
     # the arms must guard the heatmap sink itself (every SetData caller)
     for tok in ("private static readonly bool SinkOff", "private static readonly bool SinkDrop",

@@ -3248,3 +3248,39 @@ before his verdict (the B46->B49 ladder, again).
 **The acceptance card is B59** (the persistence
 bisect, with the PowerShell kit and the
 zero-install hang dump).
+
+**THE EVIDENCE ARRIVED (his log commit `1c501b0`, two sessions
+in one file):** (1) THE EVENING CRASH — build 0.1.47
+(R282.47), a ~9-minute session, hung in persistence; his dump
+kit's autopsy: `Failure.Bucket
+INVALID_POINTER_READ_c0000005_coreclr.dll!WatsonLastChance`,
+an ExecutionEngineException 80131506 pending on the UDP
+receive thread (`EnfDevice.OnDatagram` <-
+`UdpDatagramSource.ReceiveLoop`), and `!verifyheap` refused —
+"The GC heap is not in a valid state for traversal". Death #5
+of the heap-corruption family, and the first in persistence
+mode. (2) THE NIGHT REPRODUCTION — build R282.50 (he pulled
+B58 minutes after the push), `OCSFFT_CHART_SINK=budget:4096`
+ACTIVE, self-test 2858/0, then the same game: 2ch/100kS/s,
+ARB 20 kHz on chA, the scope's line chart HIDDEN (chart=off,
+upd=0 — the convicted B49 line-series path never drew), the
+FFT pane open, a fast s/div ladder 10ms->1ms (tick= climbing
+4->25ms), the freeze WARN at t~274s (1716ms, the trail ending
+frame->fft->beat->knob->frame) — then total UI silence, Event
+1002 (Application Hang) at 01:28:15. **budget:4096 did NOT
+save it** — the cap covers the line fold (+X-Y since B50)
+only, and the one uncapped SciChart ingestion that ACTIVATES
+on the persistence switch is the heatmap handoff (the switch
+itself is unlogged — `OnDisplayModeChanged` writes no line —
+but his report plus the 3-second gap fits; the FFT pane rode
+uncapped the whole 4.5 minutes and the run lived, so the
+switch is the new variable at death time). The decay-tax
+suspect stays ranked #2: bounded by the ring cap (~1000
+iterations worst case at a 1ms window), it cannot explain a
+PERMANENT hang by arithmetic — but a collector that cannot
+walk the heap freezes every allocating thread and every lock
+an allocating thread holds, which explains the permanence
+exactly. NOT A VERDICT — B59's `off` arm cuts precisely the
+heatmap handoff; the bisect decides. The honest safe-mode
+sentence until then: "the scope's line path is capped; the
+heatmap and the analyzer windows are not."
