@@ -3034,3 +3034,50 @@ a 2-point stub. Survive -> the PAYLOAD is the corruptor (the
 CALL CHURN / the transition sequence itself, independent of
 payload size. Either bit completes the SciChart report's
 mechanism section.
+
+
+## PART B49 — THE HUNT IS CLOSED: the payload is the corruptor; the report is drafted; the safe-mode probe lands
+
+**His B56 run (R282.48, OCSFFT_CHART_SINK=drop, archived at
+docs/logs/bench-2026-10-10-r28248-net10-drop-survived.log):**
+multiple 1M death-config runs with the full window play, the full
+call churn at full rate — **no crash; "OcsFFT exited cleanly"**
+(honest note: ~6.5 min total, ~1 min at the death config itself;
+the budget bench below carries the full 20-min protocol). His
+visual confirmation matches the instrument's design exactly: no
+trace in rolling (the 2-point stub), trace present in
+single/stopped (the untouched single-frame path).
+
+**THE MECHANISM TABLE IS COMPLETE:**
+| Arm | Path | Rate | Payload | Result |
+|---|---|---|---|---|
+| baseline | full | 16-20/s | 8-16k pts | CRASH (3 autopsies, 2 runtimes) |
+| off | severed | 0 | none | SURVIVED |
+| slow | full | 2/s | 8-16k pts | CRASH (same instruction) |
+| drop | full | 16-20/s | 2 pts | SURVIVED |
+The corruptor is the PAYLOAD handed to XyDataSeries.Append - the
+large double[] arrays and the native resampler path they feed.
+Rate is irrelevant (slow died), call churn is irrelevant (drop
+survived), the draw path is exonerated (off survived with the
+surface live). T-10 CLOSES with the verdict: SciChart's data
+ingestion corrupts the managed heap; the GCs were messengers on
+both runtimes.
+
+**The B48 witness lesson (precision, always):** his bench fired
+the witness - "2 of 456 y-points NaN/Infinity" - but 2 points is
+exactly ONE absent-bucket PAIR: the fold writes NaN for absent
+buckets BY DESIGN (the honest hole), and the witness was counting
+our own hole markers. Fixed: the witness now counts non-finite
+VALUES among FILLED buckets only (holes excluded) - if it fires
+again, it is real non-finite data (his «خط بی‌نهایت» as data,
+not as holes).
+
+**The deliverables this round:** (1) docs/SCICHART_BUG_REPORT.md
+- the support-ready dossier (3 autopsies, the 4-arm matrix, the
+exclusions, the repro, the ask); (2) OCSFFT_CHART_SINK=budget:N -
+the payload-cap arm: the full path at full rate with the fold's
+point budget capped (default 2048) - the threshold probe AND the
+safe-mode candidate (the min/max law keeps every extremum
+visible; if a visually-fine cap survives the 20-min bench, that
+cap IS the interim mitigation while SciChart answers). Card B57
+runs it.

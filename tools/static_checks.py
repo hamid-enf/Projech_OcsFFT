@@ -12145,8 +12145,9 @@ def check_r282at_b48_payload_arm():
         problems.append("the payload arm vanished from SimpleLineChart")
     if "the B48 payload arm" not in slc:
         problems.append("the drop instrument must name itself in the log")
-    if "double.IsNaN(y[i]) || double.IsInfinity(y[i])" not in slc or "_nonFiniteWitnessNamed" not in slc:
-        problems.append("the non-finite witness drifted")
+    if ("double.IsNaN(y[i]) || double.IsInfinity(y[i])" not in slc
+            and "FILLED buckets" not in slc) or "_nonFiniteWitnessNamed" not in slc:
+        problems.append("the non-finite witness drifted (B48's y-scan, superseded by B49's filled-buckets-only scan)")
     if 'x = new double[] { x[0], x[1] };' not in slc or "series.Append(x, y)" not in slc:
         problems.append("the drop branch must shrink the payload through the SAME single Append site (no fifth SuspendUpdates site - the B23 four-site law)")
     if slc.count("series.SuspendUpdates()") != 4:
@@ -12171,6 +12172,63 @@ def check_r282at_b48_payload_arm():
     m48 = re.search(r"R282\.(\d+)", buildinfo)
     if not m48 or int(m48.group(1)) < 48:
         problems.append("the stamp must be at least R282.48")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B49 — THE HUNT IS CLOSED. His B56 drop run survived (multiple
+# death-config runs, the full call churn at full rate, clean exit; his visual
+# confirmation matched the instrument: no trace in rolling = the stub, trace
+# in single/stopped = the untouched path). The 4-arm matrix is complete:
+# baseline CRASH / off SURVIVED / slow CRASH / drop SURVIVED -> the corruptor
+# is the PAYLOAD handed to XyDataSeries.Append (the large double[] arrays and
+# the native resampler path they feed). T-10 closes; docs/
+# SCICHART_BUG_REPORT.md is the support-ready dossier (3 autopsies, the
+# matrix, the exclusions, the repro, the ask). The B48 witness lesson: "2 of
+# 456" was ONE absent-bucket PAIR - the fold's own honest-hole NaN markers;
+# the witness now counts non-finite VALUES among FILLED buckets only. The new
+# arm OCSFFT_CHART_SINK=budget:N caps the fold's point budget (default 2048)
+# - the threshold probe AND the safe-mode candidate. Card B57 = the budget
+# bench (20 minutes, full protocol).
+# ---------------------------------------------------------------------------
+def check_r282at_b49_payload_verdict():
+    problems = []
+    if not os.path.exists(os.path.join(ROOT, "docs", "logs", "bench-2026-10-10-r28248-net10-drop-survived.log")):
+        problems.append("the drop-survival bench must stay archived")
+    report = read_text(os.path.join(ROOT, "docs", "SCICHART_BUG_REPORT.md")).decode("utf-8-sig")
+    for tok in ("8.0.0.27737", "plan_phase", "OCSFFT_CHART_SINK", "SuspendUpdates", "2 points", "Ask"):
+        if tok not in report:
+            problems.append("the SciChart bug report lost a pin (missing %r)" % tok)
+    sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    if "ParseBudgetCap" not in sw or "ChartSinkBudgetCap" not in sw or "spanBudget = ChartSinkBudgetCap" not in sw:
+        problems.append("the budget arm drifted from OscilloscopeWindow")
+    if "the B49 payload cap" not in sw:
+        problems.append("the budget instrument must name itself in the log")
+    slc = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    if "FILLED buckets" not in slc or "holes excluded" not in slc:
+        problems.append("the witness must count filled buckets only (the B48 hole-marker lesson)")
+    if "R282at-B49 witness" not in slc:
+        problems.append("the refined witness must name itself")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B49", "THE HUNT IS CLOSED", "absent-bucket PAIR", "safe-mode"):
+        if tok not in design:
+            problems.append("the B49 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B57 |")
+    if i < 0:
+        problems.append("card B57 (the budget bench) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("budget:4096", "۲۰ دقیقه", "SCICHART_BUG_REPORT"):
+            if tok not in row:
+                problems.append("card B57 lost a protocol pin (missing %r)" % tok)
+    ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
+    if "| T-12 |" not in ledger:
+        problems.append("the report+mitigation task (T-12) must live in the ledger")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m49 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m49 or int(m49.group(1)) < 49:
+        problems.append("the stamp must be at least R282.49")
     return problems
 
 CHECKS = [
@@ -18724,6 +18782,7 @@ CHECKS.extend([
     ("R282at-B46 THE STAGE C VERDICT (the death is runtime-independent; the GC is the messenger) + the pipeline bisect instrument", check_r282at_b46_stage_c_verdict_and_bisect),
     ("R282at-B47 B54's answer (SURVIVED - the corruptor is the SciChart data path) + the slow rate arm", check_r282at_b47_rate_arm),
     ("R282at-B48 the slow arm died too (rate-independent corruption) + the payload arm + the non-finite witness + his display reports registered", check_r282at_b48_payload_arm),
+    ("R282at-B49 THE HUNT IS CLOSED (the payload is the corruptor) + the support-ready bug report + the budget safe-mode arm + the witness precision fix", check_r282at_b49_payload_verdict),
 ])
 
 

@@ -609,6 +609,23 @@ namespace Enf.OcsFFT.App.Views
         // (accumulating). Survive = race; die = accumulating. Either bit
         // goes straight into the SciChart bug report.
         private static readonly bool ChartSinkSlow = ChartSinkMode == "slow";
+
+        // R282at-B49 (the payload-cap arm): OCSFFT_CHART_SINK=budget:N keeps the
+        // full path at full rate but caps the fold's point budget at N
+        // pts/line (the payload scales with the budget). B56 proved the
+        // PAYLOAD is the corruptor (2-point stub survived the full churn);
+        // this arm finds the safe threshold — and if a visually-fine cap
+        // survives, it IS the interim safe mode while SciChart fixes the bug.
+        private static readonly int ChartSinkBudgetCap = ParseBudgetCap(ChartSinkMode);
+
+        private static int ParseBudgetCap(string mode)
+        {
+            if (mode == null || !mode.StartsWith("budget", StringComparison.Ordinal)) return 0;
+            int sep = mode.IndexOf(':');
+            int cap;
+            if (sep >= 0 && int.TryParse(mode.Substring(sep + 1).Trim(), out cap) && cap >= 2) return cap;
+            return 2048;   // the default probe cap
+        }
         // R232: the acquisition modes (the researched canon) + the hot-path
         // scratch (no per-tick allocation: the transform buffers, the math
         // dictionary, the raw-tick jagged, the stats tail)
@@ -861,6 +878,10 @@ namespace Enf.OcsFFT.App.Views
             else if (ChartSinkSlow)
             {
                 Log.Info("Chart sink SLOW (OCSFFT_CHART_SINK=slow) — the B47 rate arm: the FULL chart data path runs, but the series rewrites at most 1x/s (the race-vs-accumulating discriminator; census upd=~1/s is this instrument's signature).");
+            }
+            else if (ChartSinkBudgetCap > 0)
+            {
+                Log.Info("Chart sink BUDGET (OCSFFT_CHART_SINK=budget:" + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + ") — the B49 payload cap: the full path at full rate, but the fold's point budget is capped at " + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + " pts/line (the threshold probe + the safe-mode candidate; the min/max law keeps every extremum visible).");
             }
             ScopeChart.CursorMoved += OnChartCursorMoved;
             // R278 (his verdict: «کرسرهای A/B در ریل‌تایم با درگ ریست
@@ -7811,6 +7832,10 @@ namespace Enf.OcsFFT.App.Views
                 + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0);
             int spanBudget = (int)Math.Ceiling(
                 _profile.ScopeMaxPointsPerRender * spanWidth / redrawWidth);
+            if (ChartSinkBudgetCap > 0 && spanBudget > ChartSinkBudgetCap)
+            {
+                spanBudget = ChartSinkBudgetCap;   // R282at-B49: the payload cap (the threshold probe / safe-mode candidate)
+            }
             // R282at-B4 (agent 2's finding: the budget was PPR(1M) x
             // span/W — NO decimation; the series held every window sample
             // as a pair, his census ser=209.6k/ch at the 1 s window, and

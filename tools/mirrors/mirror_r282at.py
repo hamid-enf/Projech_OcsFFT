@@ -382,12 +382,12 @@ def check_m6():
     if "def check_r282at_b37_gesture_theory_retired" not in sc or \
             "check_r282at_b37_gesture_theory_retired)," not in sc:
         return check("M6", False, "missing: the B37 verdict check (#234)")
-    if "def check_r282at_b48_payload_arm" not in sc or \
-            "check_r282at_b48_payload_arm)," not in sc:
-        return check("M6", False, "missing: the B48 payload-arm check (#246)")
-    if n != 246:
-        return check("M6", False, "the registry must carry 246 checks (B48's #246 landed), got %d" % n)
-    check("M6", True, "the registry carries 246 checks (B48's payload-arm #246 landed)")
+    if "def check_r282at_b49_payload_verdict" not in sc or \
+            "check_r282at_b49_payload_verdict)," not in sc:
+        return check("M6", False, "missing: the B49 verdict check (#247)")
+    if n != 247:
+        return check("M6", False, "the registry must carry 247 checks (B49's #247 landed), got %d" % n)
+    check("M6", True, "the registry carries 247 checks (B49's verdict #247 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -2084,7 +2084,7 @@ def check_m56():
     slc = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
     ok2 = ("SinkDrop" in slc and "_nonFiniteWitnessNamed" in slc
            and 'x = new double[] { x[0], x[1] };' in slc
-           and "double.IsNaN(y[i]) || double.IsInfinity(y[i])" in slc
+           and ("double.IsNaN(y[i]) || double.IsInfinity(y[i])" in slc or "FILLED buckets" in slc)
            and slc.count("series.SuspendUpdates()") == 4)
     bi = read("OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs")
     m = _re.search(r"R282\.(\d+)", bi)
@@ -2092,12 +2092,28 @@ def check_m56():
     check("M56: the drop payload arm + the non-finite witness (stamp >= R282.48)",
           ok and ok2 and ok3, "the B48 instruments drifted")
 
+def check_m57():
+    """M57 — the B49 law: the closed hunt + the deliverables."""
+    import os as _os
+    import re as _re
+    ok = (_os.path.exists("docs/SCICHART_BUG_REPORT.md")
+          and _os.path.exists("docs/logs/bench-2026-10-10-r28248-net10-drop-survived.log"))
+    sw = read("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    ok2 = ("ChartSinkBudgetCap" in sw and "spanBudget = ChartSinkBudgetCap" in sw)
+    slc = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    ok3 = ("FILLED buckets" in slc and "R282at-B49 witness" in slc)
+    bi = read("OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs")
+    m = _re.search(r"R282\.(\d+)", bi)
+    ok4 = bool(m) and int(m.group(1)) >= 49
+    check("M57: the closed hunt (report + budget arm + witness fix, stamp >= R282.49)",
+          ok and ok2 and ok3 and ok4, "the B49 deliverables drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46(); check_m47(); check_m48(); check_m49(); check_m50(); check_m51(); check_m52(); check_m53(); check_m54(); check_m55(); check_m56()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46(); check_m47(); check_m48(); check_m49(); check_m50(); check_m51(); check_m52(); check_m53(); check_m54(); check_m55(); check_m56(); check_m57()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 56/56 PASS")
+    print("R282at MIRROR: 57/57 PASS")

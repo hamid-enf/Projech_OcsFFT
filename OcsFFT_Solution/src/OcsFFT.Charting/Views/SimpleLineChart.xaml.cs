@@ -849,17 +849,30 @@ namespace Enf.OcsFFT.Charting.Views
             // BEFORE any truncation — his «خط بی‌نهایت» observation suspects
             // uncontrolled data reaching the chart; this counter answers it
             // with a number the moment one rides the handoff (one-shot log).
+            // R282at-B49 (the B48 lesson — his bench fired "2 of 456"): the
+            // fold WRITES NaN pairs for ABSENT buckets by design (the honest
+            // hole), so counting NaN in the final y counts our own holes
+            // (his 2-of-456 was exactly one absent-bucket pair). The witness
+            // now counts non-finite VALUES among FILLED buckets only — a
+            // real NaN/Inf sample, never a hole marker.
             if (line >= 0)
             {
                 int nonFinite = 0;
-                for (int i = 0; i < w; i++)
+                int filledWitness = 0;
+                for (int b = 0; b < buckets; b++)
                 {
-                    if (double.IsNaN(y[i]) || double.IsInfinity(y[i])) nonFinite++;
+                    if (!bHas[b]) continue;
+                    filledWitness++;
+                    if (double.IsNaN(bMin[b]) || double.IsInfinity(bMin[b])
+                        || double.IsNaN(bMax[b]) || double.IsInfinity(bMax[b]))
+                    {
+                        nonFinite++;
+                    }
                 }
                 if (nonFinite > 0 && !_nonFiniteWitnessNamed)
                 {
                     _nonFiniteWitnessNamed = true;
-                    Core.Log.Warn("R282at-B48 witness: " + nonFinite + " of " + w + " y-points in this rewrite are NaN/Infinity — non-finite values reached the series handoff (his «خط بی‌نهایت» suspicion, now counted).");
+                    Core.Log.Warn("R282at-B49 witness: " + nonFinite + " of " + filledWitness + " FILLED buckets carry NaN/Inf VALUES (holes excluded) — real non-finite data reached the fold (his «خط بی‌نهایت», now counted as data, not holes).");
                 }
             }
             var series = EnsureStreamSeries(line);
