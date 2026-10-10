@@ -2887,3 +2887,67 @@ setting as the death runs), and RUN PAST every death he has ever
 seen - 20+ minutes is 3x the longest fuse. If it dies: the usual
 evidence kit (Event Viewer + dump + log) - a .NET 10 autopsy
 would be ultimate data. If it lives: the runtime verdict.
+
+
+## PART B46 — THE STAGE C VERDICT: the death is runtime-independent; the GC is the messenger
+
+**The bench (his run, the net10 exe, archived at
+docs/logs/bench-2026-10-10-r28245-net10-planphase-death.log):**
+self-test 2858/2858 at 21:23; light rolling run 21:24:35
+(2ch/100k/2ms); the knob ladder with the dwell meter reading
+10/0/0/0/4/27 (the B34 instrument alive on net10); the death
+config at 21:29:26.687 (2ch/1.00M, window 100ms -> 50ms); the
+last census 21:31:54.520 (t=148s, fps 7-9, fgap=371ms - the
+death-mode signature); **death at 21:31:55.7** - a ~2.5-minute
+fuse on the death config, exactly the net472 fuse length.
+
+**The autopsy (his cdb, embedded in the log):** Event 1023 -
+"CoreCLR Version: 10.0.1226.42308 .NET Version: 10.0.12 ... internal
+error in the .NET Runtime", exit 0x80131506; Event 1000 - coreclr.dll
+c0000005. The faulting frame: **coreclr!WKS::gc_heap::plan_phase+0x164b,
+`mov eax, dword ptr [rdx]`** (MethodTable::GetFlag inlined - the plug
+walk read an object whose MethodTable pointer is garbage). The
+GC-triggering allocation chain: RhpNewVariableSizeObject ->
+AllocateSzArray -> try_allocate_more_space -> trigger_gc_for_alloc ->
+garbage_collect -> gc1 -> **plan_phase**, called from
+EnfDevice.EmitFrame+0x150 <- OnDatagram+0xe45 <-
+UdpDatagramSource.ReceiveLoop - OUR UDP receive thread, allocating
+a variable-size array, again. verifyheap: "The GC heap is not in a
+valid state for traversal" (the dump was taken mid-GC).
+
+**THE VERDICT.** The same death class - an allocation on the UDP
+receive thread triggering a GC that walks into a corrupted object
+in plan_phase - on CoreCLR 10.0.12 after it was seen on CLR
+4.8.9310 (B37/B38: plan_phase; B30: mark_phase/find_first_object).
+Two GC implementations separated by six-plus years of evolution do
+NOT share a deterministic bug. The GCs are messengers, not
+killers: **the managed heap is being corrupted by a third party
+that exists identically under both runtimes.** The CLR-4.8-only
+theory is dead; the B30 prediction scores as the third case its
+matrix underspecified - the death survives the runtime change,
+which is the corruptor theory's signature.
+
+**The suspect list (what runs unsafe/native in this process):**
+our code is 100% safe C# (bounds-checked; it cannot smash a
+MethodTable); coreclr/CLR - exonerated twice by construction;
+SharpDX - eliminated (the shared config disables VisualXccelerator;
+both legs ran the software raster); winmm (our one P/Invoke) - idle
+in the bench (no audio). That leaves **SciChart's native/unsafe
+data path (SciChart.Data resamplers + the Charting/Drawing raster -
+in the death path every single frame) and WPF's native layer.**
+The victims' home - young Gen0 objects in the UDP thread's
+allocation neighborhood - fits an overrun landing wherever young
+memory is densest, which is exactly the receive thread's arrays.
+
+**The instrument this round lands (the pipeline bisect):**
+`OCSFFT_CHART_SINK=off` severs the SciChart DATA path (the stream
+render pass + the heals) at the drain boundary while the wire,
+staging, drain, render tick and censuses all keep running at full
+rate; the instrument names itself in the log, and upd=0/rnd=0 in
+every census is its signature. Card B54 runs the death bench with
+it: SURVIVE -> the corruptor is the SciChart data path, and the
+two-runtime autopsy dossier goes to SciChart support as a textbook
+heap-corruption bug report; DIE -> the corruptor is upstream of
+the chart (the wire path is pure safe C# - an extraordinary result
+pointing at WPF native or the BCL socket path itself). Either way
+the suspect pool collapses to one.

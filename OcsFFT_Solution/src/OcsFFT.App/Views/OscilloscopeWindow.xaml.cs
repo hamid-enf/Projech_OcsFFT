@@ -586,6 +586,16 @@ namespace Enf.OcsFFT.App.Views
         // moved up to 8 MB per tick once full; the ring never moves more
         // than the chunk itself (mirror_r232: ~200x less copying).
         private readonly ScopeAcquisition.DeepRing[] _deepBuffer;
+
+        // R282at-B46 (the stage-C verdict instrument): OCSFFT_CHART_SINK=off
+        // severs the SciChart data path (the stream render pass + the heals)
+        // while the wire, staging, drain, render tick and censuses all keep
+        // running at full rate — the pipeline bisect the net10 autopsy
+        // demands: coreclr!plan_phase died on the SAME config as CLR 4.8's,
+        // so the heap corruptor is runtime-independent, and the chart data
+        // path is the prime suspect.
+        private static readonly bool ChartSinkOff =
+            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK"), "off", StringComparison.OrdinalIgnoreCase);
         // R232: the acquisition modes (the researched canon) + the hot-path
         // scratch (no per-tick allocation: the transform buffers, the math
         // dictionary, the raw-tick jagged, the stats tail)
@@ -831,6 +841,10 @@ namespace Enf.OcsFFT.App.Views
             WaveformHost.HostContent = ScopeChart;
             BuildStatsPanel();   // R104: the gated statistics table
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
+            if (ChartSinkOff)
+            {
+                Log.Info("Chart sink OFF (OCSFFT_CHART_SINK=off) — the B46 bisect instrument: the wire and drain run at full rate, the SciChart data path stays silent (upd=0/rnd=0 in every census is this instrument's own signature).");
+            }
             ScopeChart.CursorMoved += OnChartCursorMoved;
             // R278 (his verdict: «کرسرهای A/B در ریل‌تایم با درگ ریست
             // می‌شوند» — fine in Single, broken in rolling): the R47 slide
@@ -7677,7 +7691,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!_healRequests[ch]) continue;
                     _healRequests[ch] = false;
-                    ScopeChart.RebuildStreamFromMirror(ch);
+                    if (!ChartSinkOff) ScopeChart.RebuildStreamFromMirror(ch);   // R282at-B46: the bisect guard
                 }
             }
             // the SUB-TICK ADVANCE: the wall clock carries the window FROM
@@ -7853,30 +7867,33 @@ namespace Enf.OcsFFT.App.Views
                 // duration can no longer skew CH2's edge (the 100-122 ms
                 // «یک‌دهم تا یک‌پونزده» offset). EndStreamRenderPass also
                 // latches the xs= meter.
-                ScopeChart.BeginStreamRenderPass();
+                if (!ChartSinkOff) ScopeChart.BeginStreamRenderPass();   // R282at-B46: the bisect guard
                 try
                 {
-                    for (int ch = 0; ch < _sources.Length; ch++)
+                    if (!ChartSinkOff)
                     {
-                        if (_sources[ch] == null) continue;
-                        if (_chanVisible != null && ch < _chanVisible.Length
-                            && !_chanVisible[ch]) continue;
-                        ScopeChart.RenderStreamWindow(ch, spanWidth,
-                            _liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,   // R282at-B17: the X-position rides the window (a positive position draws the line's window that much NEWER — the trace shifts right, an honest blank ahead of the live edge; the deskew already rides the data's own t0)
-                            _sincFactor);
-                        _seriesRewriteCount++;
-                    }
-                    // R282at A3: the math line rides the SAME rewrite law —
-                    // the mirror feed lands on the drain tick, the window on
-                    // the render tick. RenderStreamWindow early-returns
-                    // harmless while math's mirror carries no grid yet; the
-                    // rewrite counts in upd= exactly like a channel's.
-                    if (_mathFormula != null)
-                    {
-                        ScopeChart.RenderStreamWindow(5, spanWidth,
-                            _liveViewOffsetSeconds - MathXPosSeconds(), spanBudget,   // R282at-B17: the math line's own window offset
-                            _sincFactor);
-                        _seriesRewriteCount++;
+                        for (int ch = 0; ch < _sources.Length; ch++)
+                        {
+                            if (_sources[ch] == null) continue;
+                            if (_chanVisible != null && ch < _chanVisible.Length
+                                && !_chanVisible[ch]) continue;
+                            ScopeChart.RenderStreamWindow(ch, spanWidth,
+                                _liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,   // R282at-B17: the X-position rides the window (a positive position draws the line's window that much NEWER — the trace shifts right, an honest blank ahead of the live edge; the deskew already rides the data's own t0)
+                                _sincFactor);
+                            _seriesRewriteCount++;
+                        }
+                        // R282at A3: the math line rides the SAME rewrite law —
+                        // the mirror feed lands on the drain tick, the window on
+                        // the render tick. RenderStreamWindow early-returns
+                        // harmless while math's mirror carries no grid yet; the
+                        // rewrite counts in upd= exactly like a channel's.
+                        if (_mathFormula != null)
+                        {
+                            ScopeChart.RenderStreamWindow(5, spanWidth,
+                                _liveViewOffsetSeconds - MathXPosSeconds(), spanBudget,   // R282at-B17: the math line's own window offset
+                                _sincFactor);
+                            _seriesRewriteCount++;
+                        }
                     }
                     _pullSpanWidthSeconds = redrawWidth;
                     _pullSpanOffsetSeconds = _liveViewOffsetSeconds;
@@ -7887,7 +7904,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 finally
                 {
-                    ScopeChart.EndStreamRenderPass();   // R282at-B16: the anchors go stale; xs= latches
+                    if (!ChartSinkOff) ScopeChart.EndStreamRenderPass();   // R282at-B46: the bisect guard — the anchors go stale; xs= latches
                 }
                 // R282at-B5: remember the DRAWN edge — the axis' own anchor
                 // from here on (the pin basis below): the axis never

@@ -12024,6 +12024,58 @@ def check_r282at_b45_stage_c_begins():
         problems.append("the stamp must be at least R282.45 (the stage-C detector)")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B46 — THE STAGE C VERDICT. His net10 death bench (archived at
+# docs/logs/bench-2026-10-10-r28245-net10-planphase-death.log): Event 1023
+# CoreCLR 10.0.1226.42308 internal error, exit 0x80131506; the faulting
+# frame coreclr!WKS::gc_heap::plan_phase+0x164b (MethodTable::GetFlag
+# inlined - the plug walk read an object with a garbage MethodTable); the
+# trigger chain RhpNewVariableSizeObject -> AllocateSzArray -> ... ->
+# plan_phase from EnfDevice.EmitFrame <- OnDatagram <- ReceiveLoop (our
+# UDP thread, again); fuse ~2.5 min on the death config - the exact
+# net472 fuse. The same class on two GC implementations six-plus years
+# apart: the GCs are messengers; a runtime-INDEPENDENT third party
+# corrupts the heap. Suspects: SciChart native/unsafe data path (prime),
+# WPF native (alternate); SharpDX eliminated (software raster both legs),
+# winmm idle, both CLRs exonerated. The instrument: OCSFFT_CHART_SINK=off
+# severs the chart data path at the drain boundary (stream render pass +
+# heals guarded, everything else full rate, self-naming log line,
+# upd=0/rnd=0 census signature). Card B54 = the bisect bench.
+# ---------------------------------------------------------------------------
+def check_r282at_b46_stage_c_verdict_and_bisect():
+    problems = []
+    if not os.path.exists(os.path.join(ROOT, "docs", "logs", "bench-2026-10-10-r28245-net10-planphase-death.log")):
+        problems.append("the net10 death bench must stay archived")
+    sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    if "OCSFFT_CHART_SINK" not in sw or sw.count("if (!ChartSinkOff)") != 4:
+        problems.append("the bisect instrument drifted (OCSFFT_CHART_SINK + exactly 4 guards expected)")
+    if "the B46 bisect instrument" not in sw:
+        problems.append("the instrument must name itself in the log")
+    if "ScopeChart.RenderStreamWindow(ch, spanWidth," not in sw or "ScopeChart.EndStreamRenderPass();" not in sw:
+        problems.append("the guarded chart calls must stay intact")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B46", "10.0.1226.42308", "plan_phase", "messenger", "runtime-independent", "B54"):
+        if tok not in design:
+            problems.append("the B46 verdict lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B54 |")
+    if i < 0:
+        problems.append("card B54 (the bisect bench) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("OCSFFT_CHART_SINK", "net10.0-windows", "۲۰ دقیقه"):
+            if tok not in row:
+                problems.append("card B54 lost a protocol pin (missing %r)" % tok)
+    ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
+    if "| T-10 |" not in ledger or "OCSFFT_CHART_SINK" not in ledger:
+        problems.append("the T-10 corruptor hunt must live in the ledger")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m46 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m46 or int(m46.group(1)) < 46:
+        problems.append("the stamp must be at least R282.46")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18572,6 +18624,7 @@ CHECKS.extend([
     ("R282at-B43 the ThemeMode endgame (WPF's new Window.ThemeMode property vs our enum - the AppTheme rename)", check_r282at_b43_apptheme_rename),
     ("R282at-B44 the app runs on .NET 10 (stage B accepted) + the two JSON parity repairs (legacy float literals, int shape)", check_r282at_b44_json_parity_repairs),
     ("R282at-B45 2858/2858 stage B closed clean + stage C begins (the death bench on the net10 runtime)", check_r282at_b45_stage_c_begins),
+    ("R282at-B46 THE STAGE C VERDICT (the death is runtime-independent; the GC is the messenger) + the pipeline bisect instrument", check_r282at_b46_stage_c_verdict_and_bisect),
 ])
 
 
