@@ -376,9 +376,12 @@ def check_m6():
     if "def check_r282at_b34_claude_report_and_live_window" not in sc or \
             "check_r282at_b34_claude_report_and_live_window)," not in sc:
         return check("M6", False, "missing: the B34 adoption check (#232)")
-    if n != 232:
-        return check("M6", False, "the registry must carry 232 checks (B34's #232 landed), got %d" % n)
-    check("M6", True, "the registry carries 232 checks (B34's adoption #232 landed)")
+    if "def check_r282at_b35_double_bom_fixed" not in sc or \
+            "check_r282at_b35_double_bom_fixed)," not in sc:
+        return check("M6", False, "missing: the B35 double-BOM check (#233)")
+    if n != 233:
+        return check("M6", False, "the registry must carry 233 checks (B35's #233 landed), got %d" % n)
+    check("M6", True, "the registry carries 233 checks (B35's double-BOM #233 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1908,12 +1911,23 @@ def check_m42():
     check("M42: the live window law + the host identity + the Claude report archive",
           ok and ok2 and ok3, "a B34 pillar drifted")
 
+def check_m43():
+    """M43 — the B35 law: one BOM, exactly."""
+    raw = open("OcsFFT_Solution/src/OcsFFT.Core/HostIdentity.cs", "rb").read()
+    ok = (raw.startswith(b"\xef\xbb\xbf")
+          and not raw[3:9] == b"\xc3\xaf\xc2\xbb\xc2\xbf"
+          and b"\xc3\xaf\xc2\xbb\xc2\xbf" not in raw[:16])
+    sc = open("tools/static_checks.py", encoding="utf-8").read()
+    ok2 = "double UTF-8 BOM" in sc and "garbage BOM characters" in sc
+    check("M43: HostIdentity.cs carries exactly one BOM + the BOM check sees the double class",
+          ok and ok2, "the CS1056 class is back")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 42/42 PASS")
+    print("R282at MIRROR: 43/43 PASS")

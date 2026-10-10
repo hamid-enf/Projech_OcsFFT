@@ -1,4 +1,4 @@
-﻿ï»¿// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / HostIdentity.cs
 // ---------------------------------------------------------------------------
 // R282at-B34 (the Claude report's D4 finding — adopted): the startup log
@@ -7,6 +7,13 @@
 // one line closes that: adapter name, driver version, VRAM, Windows
 // build, GC mode — logged once at startup, cheap (one WMI sweep), and
 // failure-tolerant (a WMI hiccup logs "unknown", never blocks startup).
+//
+// R282at-B35 (his compiler caught it — the CS1056 class): this file once
+// carried a DOUBLE BOM (a real one plus the characters "\u00ef\u00bb\u00bf"
+// as text), which killed the Core build on his machine and cascaded into
+// every downstream project (CS0006) and every App XAML namespace (MC3074).
+// The sandbox cannot compile — so the battery's BOM check now detects the
+// double/garbage BOM class too, not just the missing one.
 // =====================================================================
 
 using System;

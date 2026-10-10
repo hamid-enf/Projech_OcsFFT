@@ -92,9 +92,22 @@ def read_text(path):
 # ---------------------------------------------------------------------------
 def check_bom():
     problems = []
+    # R282at-B35 (his compiler caught it — the CS1056 class): a file may not
+    # carry a DOUBLE BOM (a real one followed by the BOM's characters as
+    # text, EF BB BF C3 AF C2 BB C2 BF) nor a SECOND BOM — both are line-1
+    # compile killers the old missing-only check could not see (the sandbox
+    # cannot compile, so the checks must: the R271a law, a new face).
     for path in list(iter_files("OcsFFT_Solution", {".cs", ".xaml"})):
-        if not read_text(path).startswith(b"\xef\xbb\xbf"):
-            problems.append("missing UTF-8 BOM: " + os.path.relpath(path, ROOT))
+        raw = read_text(path)
+        rel = os.path.relpath(path, ROOT)
+        if not raw.startswith(b"\xef\xbb\xbf"):
+            problems.append("missing UTF-8 BOM: " + rel)
+            continue
+        head = raw[3:12]
+        if head.startswith(b"\xef\xbb\xbf"):
+            problems.append("double UTF-8 BOM (a line-1 compile killer): " + rel)
+        if head.startswith(b"\xc3\xaf\xc2\xbb\xc2\xbf"):
+            problems.append("garbage BOM characters after the BOM (CS1056 class): " + rel)
     return problems
 
 
@@ -11551,6 +11564,39 @@ def check_r282at_b34_claude_report_and_live_window():
         problems.append("the ledger lost T-9 (the knob-stress harness)")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B35 — the double-BOM build break, fixed and fenced. His machine's
+# compiler caught what the sandbox could not: HostIdentity.cs carried a real
+# BOM followed by the BOM's own characters as TEXT (an escaping slip when
+# the file was born, then compounded by the BOM "fix" prepending a second
+# real BOM) — CS1056 on line 1, the Core build dead, and a 22-error cascade
+# downstream (CS0006 metadata for Charting/Licensing/Transport/Tests, MC3074
+# XAML namespaces in every App window). The file is rewritten clean; the
+# BOM check now detects the double/garbage BOM class, not just the missing
+# one; the ScpiTcpServer.cs mention of the sequence is LEGITIMATE (a doc
+# comment about a client's BOM arriving as text) and untouched.
+# ---------------------------------------------------------------------------
+def check_r282at_b35_double_bom_fixed():
+    problems = []
+    hi_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "HostIdentity.cs")
+    raw = read_text(hi_path)
+    if not raw.startswith(b"\xef\xbb\xbf"):
+        problems.append("HostIdentity.cs must carry exactly one BOM")
+    if raw[3:9] == b"\xc3\xaf\xc2\xbb\xc2\xbf" or b"\xc3\xaf\xc2\xbb\xc2\xbf" in raw[:16]:
+        problems.append("HostIdentity.cs still carries the garbage BOM characters")
+    text = raw.decode("utf-8-sig")
+    for tok in ("R282at-B35", "public static string Describe()", "Win32_VideoController"):
+        if tok not in text:
+            problems.append("HostIdentity lost a pin (missing %r)" % tok)
+    bi = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    if 'Id = "R282.35"' not in bi:
+        problems.append("the round id must be R282.35 (the stamp bumps every round)")
+    appcs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<Version>0.1.35</Version>" not in appcs:
+        problems.append("the exe version must be 0.1.35")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18083,6 +18129,7 @@ CHECKS.extend([
     ("R282at-B32 the dwell law (his Time-Division ruling, implemented — the applied window changes at most once per 350 ms, with the absorption meter on the settle line)", check_r282at_b32_timebase_dwell_law),
     ("R282at-B33 the run-start death recorded + the build stamp (every log self-attributes) + the .NET 10 migration kickoff (the audit + the staged plan)", check_r282at_b33_runstart_death_and_migration),
     ("R282at-B34 his rolling-mode verdict honored (the live window returns; the dwell guards only the heavy apply) + the Claude report adopted (the confirmed H5 prediction, the D4 identity line, the Part II convergence, T-9)", check_r282at_b34_claude_report_and_live_window),
+    ("R282at-B35 the double-BOM build break (his compiler caught it) — HostIdentity.cs rewritten clean + the BOM check hardened against the double/garbage BOM class", check_r282at_b35_double_bom_fixed),
 ])
 
 
