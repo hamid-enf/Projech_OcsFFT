@@ -2244,3 +2244,73 @@ gates -1..4.
 
 Battery: static **224/224** (#224 — the quiet surface + the settle
 law + the ledger), mirror **34/34** (M34).
+
+
+## PART B30 — the CLR death certificate (his B43 evidence run: the breakthrough he hoped for)
+
+**The run** (archived: `docs/logs/bench-2026-10-10-clr-death-verdict-1ms-ladder-1017lines.log`):
+standalone, no debugger (the B43 protocol — also the first clean-exe
+bench in project history, card B31's session 1), build R282+B29, the
+full ladder: 100 kS/s → **1.00 MS/s** (the top of the rate ladder,
+first time reached), windows 2 ms → 10 s → a final fast descent
+5.5 s → 2.2 s → 1.1 s → 112.5 ms in ~2.7 s, mirror to 4.19 MS/ch,
+**13 settled knob gestures — every one survived** (the settle law's
+first field data: ONE "Timebase settled" line per gesture; the old
+five-retargets-in-171-ms storm is gone), 157 s of streaming, wire
+4.05 MB/s, mem 1319/983 MB at the end, gc 10/3/0, gen0 8-10/s.
+
+**The death** — 0.8 s after the last managed landmark (fence DONE,
+11:06:18.691; the CLR died 11:06:19.5 local = 07:36:19.5Z):
+
+- `.NET Runtime` event 1023: "internal error in the .NET Runtime at
+  IP 00007FFAF642108A (00007FFAF6320000) with **exit code
+  80131506**" — **ExecutionEngineException**, the CLR deliberately
+  killing itself over corrupted internal state.
+- `Application Error` event 1000: faulting module **clr.dll
+  4.8.9310.0** (Framework64 v4.0.30319), exception **0xc0000005**
+  (access violation), fault offset **0x10108a** — the SAME address
+  as the 1023 IP (00007FFAF642108A − 00007FFAF6320000 = 0x10108A):
+  one fault, two views.
+- WER APPCRASH bucket captured; a WER minidump exists in the
+  ReportQueue. Faulting path confirms the standalone exe.
+
+**The verdict — what dies, what survives:**
+
+1. The B26/B28 pure-GPU verdict ("death inside the native render
+   path, DX11→Metal") is **retired as the DIRECT cause**: the
+   faulting module would have been d3d11/dxgi/driver/Parallels — it
+   is the CLR itself.
+2. z.ai's H1 exact prediction (c0000374 heap-manager corruption) is
+   **not the literal code** — but its CLASS is exactly what
+   happened: corrupted CLR/GC state, detonating on the next walk
+   (0.8 s after DONE, gc gen0 8-10/s — the next collection hit it).
+3. The refined truth: **something planted damage in the CLR heap;
+   the CLR detonated later.** Two live planters: (a) the native
+   interop boundary — SciChart's VisualXccelerator scanning the
+   managed FIFO buffers (2.1 Mpts × 2ch) during rapid window changes
+   at 1 MS/s while the GC relocates/pins under 983 MB managed — the
+   textbook ExecutionEngineException shape for WPF chart apps; (b)
+   the UIA marshaling storm — **still raging in standalone**: the
+   parent detector counted asks #1 → #8000 (~51/s sustained), so a
+   real UIA client walks the tree on his VM; the B30-a dump (dead
+   AutomationPeer[64] + 24 zeroed bytes) was damage in exactly that
+   neighborhood. The app survived the storm for 157 s — weaker as
+   the immediate trigger, not yet acquitted.
+4. The B29 patches' first verdict: the knob storm no longer kills —
+   13 settled gestures, zero fence failures (BEGIN/DONE pairs
+   intact; the one dangling BEGIN is the 1 MS/s restart re-arm).
+   The death MOVED to the extreme corner (max rate × fast window
+   descent × max memory × max GC pressure) — the envelope's edge,
+   not a gesture any more.
+
+**The consequences (the plan holds, now with hard evidence):**
+Phase 0 (net10.0-windows — his standing order) replaces this entire
+runtime; the ExecutionEngineException class on Framework 4.8 is moot
+on the modern CLR. D5 (software raster default, GPU/SciChart
+isolated) removes planter (a) from the default path. The two cheap
+controls on the current line: the software-render A/B at the same
+1 MS/s descent corner (B44 — if it survives repeatedly, the
+interop planting is confirmed), and Windows Update (his clr.dll
+4.8.9310.0 vs the latest 4.8.9xxx security build). The full dump —
+if C:\OcsFFT-Dumps caught one — names the exact CLR subsystem
+(GC vs JIT vs marshaler) and closes the planter question.

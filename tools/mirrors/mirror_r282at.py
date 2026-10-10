@@ -355,9 +355,12 @@ def check_m6():
     if "def check_r282at_b29b_crash_evidence_kit" not in sc or \
             "check_r282at_b29b_crash_evidence_kit)," not in sc:
         return check("M6", False, "missing: the B29b evidence-kit check (#225)")
-    if n != 225:
-        return check("M6", False, "the registry must carry 225 checks (B29b's #225 landed), got %d" % n)
-    check("M6", True, "the registry carries 225 checks (B29b's evidence-kit #225 landed)")
+    if "def check_r282at_b30_clr_death_certificate" not in sc or \
+            "check_r282at_b30_clr_death_certificate)," not in sc:
+        return check("M6", False, "missing: the B30 death-certificate check (#226)")
+    if n != 226:
+        return check("M6", False, "the registry must carry 226 checks (B30's #226 landed), got %d" % n)
+    check("M6", True, "the registry carries 226 checks (B30's death-certificate #226 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1818,12 +1821,20 @@ def check_m35():
     check("M35: the WER dump key carries the csproj's real exe name (Enf.OcsFFT.App.exe)",
           ok, "the key would write NO dump")
 
+def check_m36():
+    """M36 — the B30 law: the death certificate stays recorded."""
+    design = read("docs/DESIGN_R282AT.md")
+    ok = ("PART B30" in design and "80131506" in design
+          and "ExecutionEngineException" in design and "clr.dll" in design)
+    check("M36: the CLR death certificate (B30) stays in the design record",
+          ok, "the verdict drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 35/35 PASS")
+    print("R282at MIRROR: 36/36 PASS")

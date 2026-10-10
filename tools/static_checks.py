@@ -11209,6 +11209,44 @@ def check_r282at_b29b_crash_evidence_kit():
             problems.append("the B43 card must point at the how-to kit")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B30 — the CLR death certificate, recorded. His B43 evidence run
+# delivered the first native verdict in project history: exit code
+# 80131506 (ExecutionEngineException) + c0000005 inside clr.dll
+# 4.8.9310.0, standalone (no debugger), 0.8 s after the last managed
+# landmark, at the 1 MS/s corner after 13 settled gestures all
+# survived (the B29 settle law's first field data) and with the UIA
+# storm still raging (asks #1..#8000, ~51/s). This check pins the
+# record so the verdict cannot silently drift.
+# ---------------------------------------------------------------------------
+def check_r282at_b30_clr_death_certificate():
+    problems = []
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B30", "80131506", "ExecutionEngineException",
+                "clr.dll", "0x10108a", "4.8.9310.0", "#8000",
+                "13 settled knob gestures"):
+        if tok not in design:
+            problems.append("the B30 verdict record lost a pin (missing %r)" % tok)
+    log_path = os.path.join(ROOT, "docs", "logs",
+                            "bench-2026-10-10-clr-death-verdict-1ms-ladder-1017lines.log")
+    if not os.path.exists(log_path):
+        problems.append("the B30 evidence log must stay archived (bench-2026-10-10-clr-death-verdict-1ms-ladder-1017lines.log)")
+    ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
+    if "✅ B30" not in ledger:
+        problems.append("the ledger must carry T-3 closed by the B30 verdict")
+    if "تسک فعال" not in ledger:
+        problems.append("the ledger must name T-4 (the net10 migration) as the active task")
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B44 |" not in manual:
+        problems.append("card B44 (the post-verdict twin-killer experiments) vanished")
+    else:
+        b44 = manual.split("| B44 |", 1)[1].split("\n", 1)[0]
+        for tok in ("software render", "OcsFFT-Dumps", "Windows Update"):
+            if tok not in b44:
+                problems.append("card B44 lost a pin (missing %r)" % tok)
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17734,6 +17772,7 @@ CHECKS.extend([
     ("R282at-B28 the from-scratch architecture document (the ten decisions on standards, the keep-list, the experiments, the phases) + the fence's first verdict recorded", check_r282at_b28_nextgen_arch),
     ("R282at-B29 the z.ai review landed (the quiet surface + the knob settle law) + the discipline instruments (the task ledger, the ARCH v2.0 addendum, the researched .NET 10 decision)", check_r282at_b29_zai_and_settle),
     ("R282at-B29b the crash-evidence kit with the REAL exe name (the csproj AssemblyName contract — the z.ai key and the first B43 card said OcsFFT.App.exe and would have written NO dump) + the Event Viewer how-to", check_r282at_b29b_crash_evidence_kit),
+    ("R282at-B30 the CLR death certificate recorded (ExecutionEngineException in clr.dll, standalone, the 1 MS/s corner; the settle law's first field data; the post-verdict twin-killer experiments) + T-4 activated", check_r282at_b30_clr_death_certificate),
 ])
 
 
