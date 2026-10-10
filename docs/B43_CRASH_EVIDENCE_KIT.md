@@ -124,3 +124,20 @@ procdump -ma -e 1 -x C:\OcsFFT-Dumps Enf.OcsFFT.App.exe
 ```powershell
 reg delete "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Enf.OcsFFT.App.exe" /f
 ```
+
+
+---
+
+## گام ۵ — تحلیل dump محلی (وقتی فایل *.dmp گرفتی)
+
+فایل dump کامل (~1.7GB) از کانال چت رد نمی‌شود؛ به‌جایش **خروجی متنی تحلیلش** را می‌فرستی:
+
+1. بعد از pull، در `tools\diagnostics` فایل **`analyze-dump.bat`** را دابل‌کلیک کن (همان dump جدید را خودش پیدا می‌کند؛ یا مسیر فایل را به‌عنوان آرگومان بده).
+2. چند دقیقه صبر کن (آخرین مرحله کل heap را برای خرابیِ کاشته‌شده می‌گردد). علامت پایان: نوشته **DONE**.
+3. فایل `C:\OcsFFT-Dumps\analysis-<اسم-dump>.txt` را بفرست — کوچک است.
+
+این bat چه می‌کند: ‏cdb (ابزار رسمی دیباگ ویندوز) را پیدا می‌کند، سمبل‌ها را از سرور مایکروسافت می‌گیرد و چهار فرمان حکم را اجرا می‌کند: `!analyze -v` (حکم بومی: استکِ لحظهٔ مرگ)، `!pe` (شیء exception مدیریت‌شده — همان ExecutionEngineException)، `!clrstack` (استک مدیریت‌شدهٔ تردِ خطادار)، `!verifyheap` (بازرسی کل heap برای یافتن خرابی کاشته‌شده — همین یکی اسم subsystem باغبان را می‌گوید).
+
+**اگر cdb پیدا نشد:** از Microsoft Store برنامهٔ **WinDbg** را نصب کن (رایگان) و دوباره bat را اجرا کن.
+
+**اگر خروجی مبهم بود:** خود فایل dump را می‌توان از طریق GitHub Release هم فرستاد (سقف فایل ۲GB است؛ اول zip کن) — فقط اگر لازم شد.

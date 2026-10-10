@@ -358,9 +358,12 @@ def check_m6():
     if "def check_r282at_b30_clr_death_certificate" not in sc or \
             "check_r282at_b30_clr_death_certificate)," not in sc:
         return check("M6", False, "missing: the B30 death-certificate check (#226)")
-    if n != 226:
-        return check("M6", False, "the registry must carry 226 checks (B30's #226 landed), got %d" % n)
-    check("M6", True, "the registry carries 226 checks (B30's death-certificate #226 landed)")
+    if "def check_r282at_b30b_dump_analyzer_and_plain_b44" not in sc or \
+            "check_r282at_b30b_dump_analyzer_and_plain_b44)," not in sc:
+        return check("M6", False, "missing: the B30b analyzer check (#227)")
+    if n != 227:
+        return check("M6", False, "the registry must carry 227 checks (B30b's #227 landed), got %d" % n)
+    check("M6", True, "the registry carries 227 checks (B30b's analyzer #227 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1829,12 +1832,25 @@ def check_m36():
     check("M36: the CLR death certificate (B30) stays in the design record",
           ok, "the verdict drifted")
 
+def check_m37():
+    """M37 — the B30b law: the analyzer + the plain B44."""
+    import os
+    ok = os.path.exists("tools/diagnostics/analyze-dump.bat")
+    if ok:
+        bat = open("tools/diagnostics/analyze-dump.bat", "rb").read().decode("ascii")
+        ok = "!verifyheap" in bat and "!analyze -v" in bat
+    manual = read("docs/MANUAL_TESTS.md")
+    ok2 = ("| B44 |" in manual and "analyze-dump.bat" in manual
+           and "software_render" in manual and "Windows Update" in manual)
+    check("M37: the dump analyzer + the plain-language B44 (the switch contract)",
+          ok and ok2, "the evidence path drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 36/36 PASS")
+    print("R282at MIRROR: 37/37 PASS")

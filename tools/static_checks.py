@@ -11242,9 +11242,66 @@ def check_r282at_b30_clr_death_certificate():
         problems.append("card B44 (the post-verdict twin-killer experiments) vanished")
     else:
         b44 = manual.split("| B44 |", 1)[1].split("\n", 1)[0]
-        for tok in ("software render", "OcsFFT-Dumps", "Windows Update"):
+        for tok in ("software_render", "OcsFFT-Dumps", "Windows Update"):
             if tok not in b44:
                 problems.append("card B44 lost a pin (missing %r)" % tok)
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B30b — the dump's afterlife: the one-click local analyzer + the
+# plain-language B44. He caught the 1.7 GB full dump of the verdict crash
+# (PID 18236 = 0x473c in the event record — the corpse is confirmed THE
+# one). The file cannot cross the chat channel, so the kit now carries
+# analyze-dump.bat (finds cdb, pulls symbols, runs !analyze -v / !pe /
+# !clrstack / !verifyheap, writes a small text file he CAN send). B44 is
+# rewritten at click-path level (he said the A/B and update steps were
+# unclear) with the REAL switch mechanism verified in source:
+# %APPDATA%\ENF\OcsFFT\config.json -> performance.software_render,
+# startup-only, confirmed by the log line "SOFTWARE (VisualXccelerator
+# disabled by config)". This check pins all of it, including the switch
+# contract itself (Settings.cs key <-> App.xaml.cs read <->
+# ChartingBoot.DescribeRenderer) so the instructions can never silently
+# drift from the mechanism.
+# ---------------------------------------------------------------------------
+def check_r282at_b30b_dump_analyzer_and_plain_b44():
+    problems = []
+    bat_path = os.path.join(ROOT, "tools", "diagnostics", "analyze-dump.bat")
+    if not os.path.exists(bat_path):
+        return ["tools/diagnostics/analyze-dump.bat must exist (his one-click dump analyzer)"]
+    bat = open(bat_path, "rb").read().decode("ascii")
+    if "\r\n" not in bat:
+        problems.append("the bat must keep CRLF endings (cmd requirement)")
+    for tok in ('!analyze -v', '!pe', '!clrstack', '!verifyheap', '.loadby sos clr',
+                '-logo', 'OcsFFT-Dumps'):
+        if tok not in bat:
+            problems.append("the analyzer lost a command (missing %r)" % tok)
+    settings = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                      "Settings.cs")).decode("utf-8-sig")
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "App.xaml.cs")).decode("utf-8-sig")
+    for tok in ('{ "software_render", SoftwareRender }',
+                'Dicts.AsBool(dict, "software_render", false)',
+                '{ "performance", Performance.ToDict() }'):
+        if tok not in settings:
+            problems.append("the software_render switch contract lost a pin in Settings.cs (missing %r)" % tok)
+    if "Config.Performance.SoftwareRender" not in app:
+        problems.append("App.xaml.cs must still read Config.Performance.SoftwareRender at startup")
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B44 |" not in manual:
+        problems.append("card B44 vanished")
+    else:
+        b44 = manual.split("| B44 |", 1)[1].split("\n", 1)[0]
+        for tok in ("analyze-dump.bat", "%APPDATA%\\ENF\\OcsFFT", "config.json",
+                    "software_render", "SOFTWARE (VisualXccelerator disabled by config)",
+                    "Windows Update", "VersionInfo.FileVersion"):
+            if tok not in b44:
+                problems.append("the plain B44 lost a pin (missing %r)" % tok)
+        if b44.index("آزمون ۲") > b44.index("آزمون ۳"):
+            problems.append("B44 must keep the order: the render A/B BEFORE the Windows Update (one variable at a time)")
+    kit = read_text(os.path.join(ROOT, "docs", "B43_CRASH_EVIDENCE_KIT.md")).decode("utf-8-sig")
+    if "گام ۵" not in kit or "analyze-dump.bat" not in kit:
+        problems.append("the evidence kit lost step 5 (the local dump analyzer)")
     return problems
 
 CHECKS = [
@@ -17773,6 +17830,7 @@ CHECKS.extend([
     ("R282at-B29 the z.ai review landed (the quiet surface + the knob settle law) + the discipline instruments (the task ledger, the ARCH v2.0 addendum, the researched .NET 10 decision)", check_r282at_b29_zai_and_settle),
     ("R282at-B29b the crash-evidence kit with the REAL exe name (the csproj AssemblyName contract — the z.ai key and the first B43 card said OcsFFT.App.exe and would have written NO dump) + the Event Viewer how-to", check_r282at_b29b_crash_evidence_kit),
     ("R282at-B30 the CLR death certificate recorded (ExecutionEngineException in clr.dll, standalone, the 1 MS/s corner; the settle law's first field data; the post-verdict twin-killer experiments) + T-4 activated", check_r282at_b30_clr_death_certificate),
+    ("R282at-B30b the one-click dump analyzer (analyze-dump.bat) + the plain-language B44 pinned to the real software_render switch contract", check_r282at_b30b_dump_analyzer_and_plain_b44),
 ])
 
 
