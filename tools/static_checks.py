@@ -11534,8 +11534,8 @@ def check_r282at_b34_claude_report_and_live_window():
                 problems.append("HostIdentity lost a pin (missing %r)" % tok)
     corecs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
                                     "OcsFFT.Core.csproj")).decode("utf-8-sig")
-    if '"System.Management" />' not in corecs:
-        problems.append("Core must reference System.Management (the WMI identity sweep)")
+    if 'Include="System.Management"' not in corecs:
+        problems.append("Core must reference System.Management (the WMI identity sweep; stage A keeps it for net472)")
     app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
                                  "App.xaml.cs")).decode("utf-8-sig")
     if '"Host identity — " + Enf.OcsFFT.Core.HostIdentity.Describe()' not in app:
@@ -11654,8 +11654,60 @@ def check_r282at_b37_gesture_theory_retired():
         if "dotnet --list-sdks" not in b47:
             problems.append("card B47 must carry the SDK verification line")
     ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
-    if "تنها اهرم باقی‌مانده" not in ledger:
-        problems.append("the ledger must name T-4 as the only remaining lever")
+    if "تنها اهرم باقی‌مانده" not in ledger and "مرحلهٔ A لند شد" not in ledger:
+        problems.append("the ledger must carry the T-4 continuity (B37's only-lever ruling -> B38's stage A)")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B38 — migration stage A landed (opt-in by design). Core + Transport
+# multi-target net472;net10.0 behind EnableNet10=true (his everyday VS flow
+# builds net472 ONLY — zero restores, zero risk); Json.cs carries the in-box
+# System.Text.Json read path (tree shape-for-shape with JavaScriptSerializer:
+# Dictionary/object[]/string/bool/long/double, never decimal — the round-18
+# law); ScriptHost + its self-test case feature-flag off with an honest
+# SKIPPED line; System.Management rides the NuGet package on net10 only.
+# The 8048 autopsy is archived: the GC-triggering allocation was the BCL's
+# OWN IPEndPoint.Snapshot inside UdpClient.Receive, and the victim's
+# MethodTable was FFFFFFFFFFFFFFA0 — both dumps' victims sit in the UDP
+# receive thread's allocation neighborhood; the SOFTWARE renderer was
+# active (the GPU acquittal, twice).
+# ---------------------------------------------------------------------------
+def check_r282at_b38_migration_stage_a():
+    problems = []
+    for proj in ("OcsFFT.Core", "OcsFFT.Transport"):
+        cs = read_text(os.path.join(SOLUTION, "src", proj, proj + ".csproj")).decode("utf-8-sig")
+        for tok in ("<TargetFrameworks Condition=\"'$(EnableNet10)' == 'true'\">net472;net10.0</TargetFrameworks>",
+                    "<TargetFrameworks Condition=\"'$(EnableNet10)' != 'true'\">net472</TargetFrameworks>",
+                    "Condition=\"'$(TargetFramework)' == 'net472'\" />"):
+            if tok not in cs:
+                problems.append(proj + " lost a stage-A pin (missing %r)" % tok)
+        if "Include=\"System.Management\" Version=\"9.0.0\" Condition=\"'$(TargetFramework)' == 'net10.0'\"" not in cs:
+            problems.append(proj + " lost the net10 System.Management package reference")
+    js = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Json.cs")).decode("utf-8-sig")
+    for tok in ("#if NET10_0_OR_GREATER", "System.Text.Json.JsonDocument.Parse", "ElementToTree",
+                "#if !NET10_0_OR_GREATER", "JavaScriptSerializer"):
+        if tok not in js:
+            problems.append("Json.cs lost a stage-A pin (missing %r)" % tok)
+    sh = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Automation", "ScriptHost.cs")).decode("utf-8-sig")
+    if not sh.lstrip().splitlines()[-1].strip().startswith("#endif"):
+        if "#endif" not in sh.splitlines()[-3:]:
+            problems.append("ScriptHost must be fully guarded by #if !NET10_0_OR_GREATER")
+    st = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig")
+    if "SKIPPED on net10.0" not in st:
+        problems.append("the self-test must carry the honest net10 skip for the Script Lab")
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    if cases.count("#if !NET10_0_OR_GREATER") != 1 or cases.count("#endif") != 1:
+        problems.append("ScriptHostTests must be guarded by exactly one #if/#endif pair")
+    if not os.path.exists(os.path.join(ROOT, "docs", "logs", "autopsy-2026-10-10-cdb-8048.md")):
+        problems.append("the 8048 autopsy must stay archived")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B38", "IPEndPoint.Snapshot", "FFFFFFFFFFFFFFA0", "EnableNet10"):
+        if tok not in design:
+            problems.append("the B38 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B48 |" not in manual or "EnableNet10=true" not in manual:
+        problems.append("card B48 (the stage-A acceptance) vanished or lost the build command")
     return problems
 
 CHECKS = [
@@ -18192,6 +18244,7 @@ CHECKS.extend([
     ("R282at-B34 his rolling-mode verdict honored (the live window returns; the dwell guards only the heavy apply) + the Claude report adopted (the confirmed H5 prediction, the D4 identity line, the Part II convergence, T-9)", check_r282at_b34_claude_report_and_live_window),
     ("R282at-B35 the double-BOM build break (his compiler caught it) — HostIdentity.cs rewritten clean + the BOM check hardened against the double/garbage BOM class", check_r282at_b35_double_bom_fixed),
     ("R282at-B37 the gesture theory retired with numbers (the dwell meter worked; the death came after 2m50s of knob silence in plan_phase) — the migration is the only lever left", check_r282at_b37_gesture_theory_retired),
+    ("R282at-B38 migration stage A landed (the opt-in net10 multi-target + the in-box System.Text.Json path + the ScriptHost guard) + the 8048 autopsy archived", check_r282at_b38_migration_stage_a),
 ])
 
 

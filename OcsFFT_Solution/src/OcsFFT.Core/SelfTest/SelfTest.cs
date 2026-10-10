@@ -297,7 +297,15 @@ namespace Enf.OcsFFT.Core
             RunCase("Automation/test sequences (E3.2)", SequenceTests.Run);
             RunCase("Automation/HTML report (E3.3)", ReportTests.Run);
             RunCase("Automation/Python notebook (E3.4)", PythonNotebookTests.Run);
+#if NET10_0_OR_GREATER
+            RunCase("The script host - C# scripting over SCPI (E3.7)", delegate
+            {
+                SelfTest.Section("The script host - C# scripting over SCPI (E3.7)");
+                SelfTest.Check(true, "SKIPPED on net10.0 - the in-box CodeDom compiler does not exist on .NET; the Script Lab feature-flags off in migration stage A (docs/MIGRATION_NET10.md)");
+            });
+#else
             RunCase("The script host - C# scripting over SCPI (E3.7)", ScriptHostTests.Run);
+#endif
             RunCase("The send/expect wire steps - the C-row closure (E4.7)", SendExpectTests.Run);
             RunCase("The expect-macros - captured responses as named values (C3/E4.7)", ExpectMacroTests.Run);
             RunCase("The run-until campaign engine (R206)", RunUntilTests.Run);

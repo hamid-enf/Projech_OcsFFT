@@ -2594,3 +2594,41 @@ run's 50 ms → 22.5 ms window changes carry no settle lines. The
 dwell law itself is unaffected (the stopped branch is immediate by
 design); only the LOG has the corner. Not worth churn on this
 runtime — the migration replaces the whole logging era.
+
+
+## PART B38 — the second autopsy + migration stage A landed (the SDK is in)
+
+**The 8048 autopsy** (archived: `docs/logs/autopsy-2026-10-10-cdb-8048.md`):
+the full death stack names the GC-triggering allocation — and it is
+the BCL'S OWN CODE: `UdpClient.Receive → Socket.ReceiveFrom →
+SnapshotAndSerialize → IPEndPoint.Snapshot → JIT_New → GC →
+plan_phase → AV`. Our thread, the framework's allocation. The
+victim this time: object `00000291078E3EC8`, MethodTable
+`FFFFFFFFFFFFFFA0` (pure garbage — not signal-like this time; B30's
+victim carried ADC-range int16s). **The pattern across both dumps:
+the corrupted object ALWAYS sits in the neighborhood of the UDP
+receive thread's young allocations.** That thread allocates ~5500
+byte[]/s + the BCL's snapshots; the corruption lands where it
+lives. Also confirmed: this death ran with the SOFTWARE renderer —
+the GPU draw path is acquitted TWICE. Every fact now points at the
+runtime/GC boundary under max-rate churn; the migration is the
+decisive experiment, and his SDK arrived (`10.0.401` alongside
+`9.0.300`).
+
+**Migration stage A — LANDED (opt-in by design):**
+- Core + Transport now multi-target `net472;net10.0` behind
+  `EnableNet10=true` (`dotnet build -p:EnableNet10=true`); the
+  everyday VS flow builds net472 ONLY — zero package restores,
+  zero risk to his workflow (stage B flips the default).
+- Json.cs carries the net10 read path: System.Text.Json (IN-BOX —
+  the zero-package law holds), tree shape-for-shape with the
+  JavaScriptSerializer path (Dictionary<string,object>, object[],
+  string, bool, long/double — never decimal: the round-18 law
+  enforced on both runtimes).
+- ScriptHost + its self-test case feature-flag off on net10 with
+  an HONEST SKIPPED line (the in-box CodeDom compiler does not
+  exist on .NET — the Script Lab awaits a Roslyn decision).
+- System.Management rides the NuGet package on net10 only (WMI is
+  in-box only on Framework; noted in MIGRATION_NET10.md).
+- Card B48 is the acceptance meter: his `dotnet build
+  -p:EnableNet10=true` for Core and Transport, output sent back.

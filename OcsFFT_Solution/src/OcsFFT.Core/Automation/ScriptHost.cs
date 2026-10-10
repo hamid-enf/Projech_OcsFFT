@@ -51,6 +51,7 @@
 // around the compile; the REAL compiles are the self-test's job.
 // =====================================================================
 
+#if !NET10_0_OR_GREATER
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -290,3 +291,4 @@ namespace Enf.OcsFFT.Core.Automation
         }
     }
 }
+#endif   // R282at-B38: the in-box CodeDom compiler does not exist on .NET — the Script Lab feature-flags off in migration stage A (docs/MIGRATION_NET10.md)

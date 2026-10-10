@@ -20,7 +20,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using System.Web.Script.Serialization;
+#if !NET10_0_OR_GREATER
+using System.Web.Script.Serialization;   // net472: the in-box reader (stage A keeps it)
+#endif
 
 namespace Enf.OcsFFT.Core
 {
@@ -42,9 +44,63 @@ namespace Enf.OcsFFT.Core
         public static object Read(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;
+#if NET10_0_OR_GREATER
+            // R282at-B38 (migration stage A): System.Text.Json is IN-BOX on
+            // .NET 10 — the zero-package law holds. The returned tree matches
+            // the net472 path shape-for-shape: Dictionary<string,object>,
+            // object[], string, bool, and numbers as long/double — NEVER
+            // decimal (the round-18 law, enforced at the source on both
+            // runtimes).
+            using (var doc = System.Text.Json.JsonDocument.Parse(json))
+            {
+                return ElementToTree(doc.RootElement);
+            }
+#else
             var serializer = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
             return NormalizeNumbers(serializer.DeserializeObject(json));
+#endif
         }
+
+#if NET10_0_OR_GREATER
+        /// <summary>R282at-B38: the net10 reader's tree builder — the exact
+        /// shape the models expect (the LabTemplate law: arrays are
+        /// object[], dictionaries are Dictionary&lt;string,object&gt;).</summary>
+        private static object ElementToTree(System.Text.Json.JsonElement e)
+        {
+            switch (e.ValueKind)
+            {
+                case System.Text.Json.JsonValueKind.Object:
+                {
+                    var dict = new Dictionary<string, object>();
+                    foreach (var prop in e.EnumerateObject())
+                    {
+                        dict[prop.Name] = ElementToTree(prop.Value);
+                    }
+                    return dict;
+                }
+                case System.Text.Json.JsonValueKind.Array:
+                {
+                    var array = new object[e.GetArrayLength()];
+                    int i = 0;
+                    foreach (var item in e.EnumerateArray())
+                    {
+                        array[i++] = ElementToTree(item);
+                    }
+                    return array;
+                }
+                case System.Text.Json.JsonValueKind.String:
+                    return e.GetString();
+                case System.Text.Json.JsonValueKind.True:
+                    return true;
+                case System.Text.Json.JsonValueKind.False:
+                    return false;
+                case System.Text.Json.JsonValueKind.Number:
+                    return e.TryGetInt64(out long whole) ? (object)whole : (object)e.GetDouble();
+                default:
+                    return null;   // null (and undefined) — the net472 path's shape
+            }
+        }
+#endif
 
         // ------------------------------------------------------------------
         // Number normalization
@@ -59,6 +115,7 @@ namespace Enf.OcsFFT.Core
         // source, fixes every consumer and keeps the tree shape the
         // models expect: decimals/floats become doubles, everything else
         // passes through untouched.
+#if !NET10_0_OR_GREATER
         private static object NormalizeNumbers(object value)
         {
             var dict = value as IDictionary<string, object>;
@@ -85,6 +142,7 @@ namespace Enf.OcsFFT.Core
             if (value is float) return (double)(float)value;
             return value;
         }
+#endif
 
         // ------------------------------------------------------------------
         private static void WriteValue(StringBuilder sb, object value, int depth)

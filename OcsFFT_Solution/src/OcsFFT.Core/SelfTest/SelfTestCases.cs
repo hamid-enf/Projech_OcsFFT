@@ -23457,6 +23457,7 @@ VAL_ 300 Bbb 0 ""x"" ;
     // the sleep slicing and the ScpiEngine integration.
     // ====================================================================
 
+#if !NET10_0_OR_GREATER   // R282at-B38: the CodeDom compiler is Framework-only (migration stage A)
     internal static class ScriptHostTests
     {
         public static void Run()
@@ -23714,6 +23715,8 @@ VAL_ 300 Bbb 0 ""x"" ;
             }
         }
     }
+#endif
+
 
     // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
