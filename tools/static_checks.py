@@ -11156,6 +11156,59 @@ def check_r282at_b29_zai_and_settle():
             problems.append("the architecture v2.0 addendum lost a pin (missing %r)" % tok)
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B29b — the crash-evidence kit, with the REAL exe name. Both the
+# z.ai document AND the first B43 card named the WER key
+# "OcsFFT.App.exe" while the actual binary is Enf.OcsFFT.App.exe (the
+# csproj's AssemblyName) — a wrong key writes NO dump and fails
+# SILENTLY, the exact quiet-error class this project bans. This check
+# pins the CONTRACT: the reg key, the kit doc and the B43 card must all
+# carry the csproj's AssemblyName + ".exe". If the assembly is ever
+# renamed, this check goes red until the kit follows.
+# ---------------------------------------------------------------------------
+def check_r282at_b29b_crash_evidence_kit():
+    problems = []
+    csproj = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                    "OcsFFT.App.csproj")).decode("utf-8-sig")
+    m = re.search(r"<AssemblyName>([^<]+)</AssemblyName>", csproj)
+    if not m:
+        return ["the App csproj lost its AssemblyName (the kit contract has no anchor)"]
+    exe = m.group(1).strip() + ".exe"
+    reg_path = os.path.join(ROOT, "tools", "diagnostics",
+                            "Enf.OcsFFT-WER-LocalDumps.reg")
+    if not os.path.exists(reg_path):
+        return ["tools/diagnostics/Enf.OcsFFT-WER-LocalDumps.reg must exist (his one-click dump setup)"]
+    reg = read_text(reg_path).decode("utf-16")
+    key = ("[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows"
+           "\\Windows Error Reporting\\LocalDumps\\" + exe + "]")
+    if key not in reg:
+        problems.append("the WER reg key must be exactly %s (the csproj contract)" % exe)
+    if "LocalDumps\\OcsFFT.App.exe" in reg:
+        problems.append("the reg file still carries the WRONG key name (OcsFFT.App.exe writes no dump)")
+    for tok in ('"DumpFolder"="C:\\\\OcsFFT-Dumps"', '"DumpType"=dword:00000002'):
+        if tok not in reg:
+            problems.append("the WER reg file lost a value (missing %r)" % tok)
+    kit_path = os.path.join(ROOT, "docs", "B43_CRASH_EVIDENCE_KIT.md")
+    if not os.path.exists(kit_path):
+        problems.append("docs/B43_CRASH_EVIDENCE_KIT.md must exist (his step-by-step how-to)")
+    else:
+        kit = read_text(kit_path).decode("utf-8")
+        for tok in (exe, "eventvwr", "Application Error", "Exception code",
+                    "Faulting module name", "Get-WinEvent"):
+            if tok not in kit:
+                problems.append("the crash-evidence kit lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8")
+    if "| B43 |" not in manual:
+        problems.append("the B43 card vanished from the manual")
+    else:
+        b43_row = manual.split("| B43 |", 1)[1].split("\n", 1)[0]
+        if exe not in b43_row:
+            problems.append("the B43 card must carry the real exe name (%s)" % exe)
+        if "B43_CRASH_EVIDENCE_KIT.md" not in b43_row:
+            problems.append("the B43 card must point at the how-to kit")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17680,6 +17733,7 @@ CHECKS.extend([
     ("R282at-B27 the live-edge axis clamp (the blank-ahead his census convicted) + the cov= coverage meter", check_r282at_b27_live_edge_and_coverage),
     ("R282at-B28 the from-scratch architecture document (the ten decisions on standards, the keep-list, the experiments, the phases) + the fence's first verdict recorded", check_r282at_b28_nextgen_arch),
     ("R282at-B29 the z.ai review landed (the quiet surface + the knob settle law) + the discipline instruments (the task ledger, the ARCH v2.0 addendum, the researched .NET 10 decision)", check_r282at_b29_zai_and_settle),
+    ("R282at-B29b the crash-evidence kit with the REAL exe name (the csproj AssemblyName contract — the z.ai key and the first B43 card said OcsFFT.App.exe and would have written NO dump) + the Event Viewer how-to", check_r282at_b29b_crash_evidence_kit),
 ])
 
 

@@ -352,9 +352,12 @@ def check_m6():
     if "def check_r282at_b29_zai_and_settle" not in sc or \
             "check_r282at_b29_zai_and_settle)," not in sc:
         return check("M6", False, "missing: the B29 zai-and-settle check (#224)")
-    if n != 224:
-        return check("M6", False, "the registry must carry 224 checks (B29's #224 landed), got %d" % n)
-    check("M6", True, "the registry carries 224 checks (B29's zai-and-settle #224 landed)")
+    if "def check_r282at_b29b_crash_evidence_kit" not in sc or \
+            "check_r282at_b29b_crash_evidence_kit)," not in sc:
+        return check("M6", False, "missing: the B29b evidence-kit check (#225)")
+    if n != 225:
+        return check("M6", False, "the registry must carry 225 checks (B29b's #225 landed), got %d" % n)
+    check("M6", True, "the registry carries 225 checks (B29b's evidence-kit #225 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1802,12 +1805,25 @@ def check_m34():
     check("M34b: the discipline instruments (the task ledger + the ARCH doc)",
           ok_b, "an instrument vanished")
 
+def check_m35():
+    """M35 — the B29b law: the evidence kit with the REAL exe name."""
+    import os
+    reg_path = os.path.join("tools", "diagnostics", "Enf.OcsFFT-WER-LocalDumps.reg")
+    ok = os.path.exists(reg_path)
+    if ok:
+        reg = open(reg_path, encoding="utf-16").read()
+        ok = ("LocalDumps\\Enf.OcsFFT.App.exe" in reg
+              and "LocalDumps\\OcsFFT.App.exe" not in reg
+              and "DumpType" in reg)
+    check("M35: the WER dump key carries the csproj's real exe name (Enf.OcsFFT.App.exe)",
+          ok, "the key would write NO dump")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 34/34 PASS")
+    print("R282at MIRROR: 35/35 PASS")
