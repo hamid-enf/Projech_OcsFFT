@@ -34,6 +34,14 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R282";
+        /// <summary>R282at-B33: the round id now bumps EVERY round. His
+        /// dwell-law bench crashed with a log that cannot name its own
+        /// build (zero settle lines = the B29-B32 markers never fired, and
+        /// the event record only said version 0.1.0.0) — attribution by
+        /// inference is exactly the guessing this project bans. From B33
+        /// on, the id and the exe version carry the round number: a log
+        /// line, a census row and an Event-Viewer record each name the
+        /// build they came from.</summary>
+        public const string Id = "R282.33";
     }
 }

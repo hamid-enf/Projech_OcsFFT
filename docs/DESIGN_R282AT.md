@@ -2424,3 +2424,50 @@ absorbed rung and reports it on the settle line
 and if the deaths stop while the meter shows absorption, the
 driver hypothesis is CONFIRMED with numbers. A bench knob's
 detent, by design — his own standard.
+
+
+## PART B33 — the run-start death, the untested dwell, and the migration order
+
+**His bench** (archived: `docs/logs/bench-2026-10-10-runstart-death-build-uncertain-1655lines.log`):
+SOFTWARE renderer on again, self-test 2866/2866, then five runs by
+stop/run cycling — 2 ms, 100 ms, 50 ms rolling, one TRIGGERED
+(20000S), 200 ms rolling — with **zero mid-run knob gestures**
+(that is why the log carries zero settle lines: the dwell law was
+never engaged, it remains UNTESTED, not failed). ~1 s after the
+last Run start (window 200 ms, first census second), the process
+died: the `.NET Runtime` 1023 event carries **IP 00007FFAF642108A
+— the byte-identical instruction to the B30 dump's**
+(`clr!WKS::gc_heap::find_first_object+0xea`, clr.dll 4.8.9310.0).
+The UIA storm was present as always (asks past #5000 in ~3 min).
+Build attribution: indeterminate from the log alone (cov= present
+= B27+; nothing discriminated B28 from B32) — fixed structurally:
+**BuildInfo.Id now bumps every round (R282.33) and the exe version
+rides the Event-Viewer records (0.1.33)** — a log line, a census
+row and a crash record each name their build from here on.
+
+**His two rulings this round:** (1) his Windows is fully updated —
+no updates exist for it — so clr.dll 4.8.9310.0 is the LATEST his
+system offers: the "stale CLR" control is closed, and every
+remaining suspect (the GC detonation itself, the churn plumbing,
+WPF's composition, the UIA marshaling) lives INSIDE the Framework
+runtime. (2) His order: **move to the newer .NET now.** That is
+exactly T-4 — and B30/B31/B32/B33 together make it not just a
+port but the decisive experiment: if the ExecutionEngineException
+class dies with the runtime, the runtime was the whole story; if
+it survives on .NET 10, the planter is SciChart/WPF-side native
+interop and D5/D1 rise to immediate priority.
+
+**The migration kickoff (researched 0-to-100, documented in
+`docs/MIGRATION_NET10.md`):** all five projects are ALREADY
+SDK-style csproj (the flip is a TFM change, not a format rewrite);
+SciChart WPF v8+ officially supports .NET 6/7/8/9/10 and its
+net6.0 builds are forward-compatible with .NET 10 (the repo
+carries only the net462 DLLs — the net6.0 folder from the same
+SDK zip drops in); the audit found exactly three code blockers:
+the JavaScriptSerializer read path in Json.cs (5 consumers —
+System.Text.Json is IN-BOX on .NET 10, the zero-NuGet law holds),
+the ScriptHost's in-box CodeDom compiler (does not exist on .NET
+— the Script Lab feature-flags off in stage A), and AppDomain
+members (all available on .NET 10 — verified at build). Staged:
+his SDK install (B45) -> Core+Transport multi-target pilot ->
+Charting+App flip -> the ladder bench on .NET 10.

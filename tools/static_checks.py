@@ -11434,6 +11434,54 @@ def check_r282at_b32_timebase_dwell_law():
         problems.append("the software-render death log must stay archived")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B33 — the run-start death + the migration kickoff. His bench died
+# ~1 s after a Run start (window 200 ms) with the byte-identical CLR
+# instruction to the B30 dump (find_first_object+0xea, IP 00007FFAF642108A);
+# the dwell law was UNTESTED (zero mid-run gestures -> zero settle lines);
+# his Windows is fully updated (the stale-CLR control is closed); his order
+# is the .NET move. This round's structural fixes: the build stamp (the
+# round id bumps EVERY round; the exe version rides the Event-Viewer
+# records) and the migration groundwork (the audit + the staged plan).
+# ---------------------------------------------------------------------------
+def check_r282at_b33_runstart_death_and_migration():
+    problems = []
+    bi = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    if 'public const string Id = "R282.33";' not in bi:
+        problems.append("the round id must be R282.33 (the log self-attribution law)")
+    appcs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                   "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<Version>0.1.33</Version>" not in appcs:
+        problems.append("the exe version must carry the round (0.1.33) so crash records self-attribute")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B33", "00007FFAF642108A", "UNTESTED",
+                "the decisive experiment", "R282.33"):
+        if tok not in design:
+            problems.append("the B33 record lost a pin (missing %r)" % tok)
+    mig_path = os.path.join(ROOT, "docs", "MIGRATION_NET10.md")
+    if not os.path.exists(mig_path):
+        problems.append("docs/MIGRATION_NET10.md must exist (the migration groundwork)")
+    else:
+        mig = read_text(mig_path).decode("utf-8-sig")
+        for tok in ("net10.0-windows", "System.Text.Json", "JavaScriptSerializer",
+                    "SciChart", "net6.0", "مرحلهٔ A", "مرحلهٔ C", "2028-11-14"):
+            if tok not in mig:
+                problems.append("the migration doc lost a pin (missing %r)" % tok)
+    log_path = os.path.join(ROOT, "docs", "logs",
+                            "bench-2026-10-10-runstart-death-build-uncertain-1655lines.log")
+    if not os.path.exists(log_path):
+        problems.append("the run-start death log must stay archived")
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B45 |" not in manual:
+        problems.append("card B45 (the migration stage 0 + the proper dwell bench) vanished")
+    else:
+        b45 = manual.split("| B45 |", 1)[1].split("\n", 1)[0]
+        for tok in ("dotnet --list-sdks", "R282.33", "dwell=", "analyze-dump.bat"):
+            if tok not in b45:
+                problems.append("card B45 lost a pin (missing %r)" % tok)
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -14752,7 +14800,7 @@ def check_r277_fft_audit():
     # bumps the id - the pin now requires the audit to have SHIPPED (>= R278)
     bi = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig", errors="replace")
     import re as _re
-    m = _re.search(r'public const string Id = "(R(\d+))";', bi)
+    m = _re.search(r'public const string Id = "(R(\d+)(?:\.\d+)?)";', bi)
     if not m or int(m.group(2)) < 278:
         problems.append("BuildInfo.Id must be R278 or later (the audit round kept R276 by "
                         "his instruction; R278 is the build round that ships its queued fix)")
@@ -14953,7 +15001,7 @@ def check_r278_round():
     # already had to relax this same pattern once). The pin now requires
     # the round to have SHIPPED (>= R278).
     bi = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig", errors="replace")
-    _m278 = re.search(r'public const string Id = "(R(\d+))";', bi)
+    _m278 = re.search(r'public const string Id = "(R(\d+)(?:\.\d+)?)";', bi)
     if not _m278 or int(_m278.group(2)) < 278:
         problems.append("BuildInfo.Id must be R278 or later (R278 is the scope round this check pins)")
 
@@ -15057,7 +15105,7 @@ def check_r279_round():
     # BuildInfo: the round ships (>= R279, the R251q law)
     bi = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
                                 "BuildInfo.cs")).decode("utf-8-sig", errors="replace")
-    m = re.search(r'public const string Id = "(R(\d+))";', bi)
+    m = re.search(r'public const string Id = "(R(\d+)(?:\.\d+)?)";', bi)
     if not m or int(m.group(2)) < 279:
         problems.append("BuildInfo.Id must be R279 or later (the console-debt round)")
     return problems
@@ -17964,6 +18012,7 @@ CHECKS.extend([
     ("R282at-B30c the analyzer v2 — cdbX64.exe (the Store/winget WinDbg location) + the one-line winget install in every error card", check_r282at_b30c_analyzer_v2_cdbx64),
     ("R282at-B31 the autopsy recorded (the full death stack + !verifyheap's named damage + the safe-mode proof that narrows the planter to the GPU render path)", check_r282at_b31_the_autopsy),
     ("R282at-B32 the dwell law (his Time-Division ruling, implemented — the applied window changes at most once per 350 ms, with the absorption meter on the settle line)", check_r282at_b32_timebase_dwell_law),
+    ("R282at-B33 the run-start death recorded + the build stamp (every log self-attributes) + the .NET 10 migration kickoff (the audit + the staged plan)", check_r282at_b33_runstart_death_and_migration),
 ])
 
 
