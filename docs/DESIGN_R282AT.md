@@ -2706,3 +2706,46 @@ build ...App.csproj -p:EnableNet10=true`. Red output is data
 (the proven B48->B49 loop); green means the app itself flips to
 .NET 10 next, and then stage C — the death bench on the new
 runtime, the decisive experiment.
+
+
+## PART B41 — the B50 meter: Charting green on net10, the App's 4 errors answered
+
+**His B50 run (the whole tree, one command):** Core net472/net10,
+Licensing net472/net10, Transport net472/net10, Charting net472,
+and **Charting net10.0-windows GREEN — the net6.0 SciChart DLLs
+passed on the first try** (his Lib folder now carries net6.0+net462,
+the copy was right). The App's net472 leg built; the net10 leg
+failed with exactly 4 errors, all C# (the 47 XAML files passed
+the net10 markup compiler):
+
+- **2x CS0104 — 'ThemeMode' ambiguous between
+  Enf.OcsFFT.Core.ThemeMode and System.Windows.ThemeMode.** WPF on
+  .NET 9/10 grew its own ThemeMode class; our Core enum predates
+  it. The codebase already solved this exact collision class twice
+  (LicenseManager, ValidationError) with using-aliases — the fix
+  follows the house idiom: `using ThemeMode = Enf.OcsFFT.Core.ThemeMode;`
+  in MainWindow.xaml.cs, plus the defensive twin in SettingsDialog
+  (his build showed only MainWindow, but both files import both
+  namespaces — one full-compile surprise is not worth a round-trip).
+- **2x CS0246 — ScriptOutcome / IScriptApi missing in
+  ScriptLabWindow.xaml.cs:** stage A guarded Core's ScriptHost away
+  on net10, and the App's Script Lab window still referenced the
+  types. Fix per the stage law: the window becomes an HONEST INERT
+  SHELL on net10 — six guards (the _api field, the constructor
+  branch, OnRun, OnRunFinished, OnStop's engine lines, the whole
+  ScriptApi class); Run answers with "the script engine is OFF on
+  the .NET 10 pilot (stage B); the net472 build runs scripts". The
+  editor, Open/Save/Example stay. His daily net472 build keeps the
+  full engine. A preprocessor simulation (both define-states) keeps
+  the file brace-balanced in both modes.
+
+**The win-x86 note:** his CLI summary printed "App net472 win-x86"
+— a dotnet-CLI default artifact for a Framework TFM without an
+explicit PlatformTarget (no csproj or Directory.Build.props sets
+one). The crashing exe he benches (AMD64 dump) comes from his VS
+x64 solution platform. The net10.0-windows leg is AnyCPU =
+64-bit on his machine — the same bitness as the death bench, so
+stage C stays a fair fight.
+
+**Card B51: re-run the one build command; green = run the net10
+exe itself (stage B's acceptance) and tell us what you see.**

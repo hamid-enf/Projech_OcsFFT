@@ -14,6 +14,7 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Licensing;
 // Type-name disambiguation:
 using LicenseManager = Enf.OcsFFT.Licensing.LicenseManager;
+using ThemeMode = Enf.OcsFFT.Core.ThemeMode;   // vs System.Windows.ThemeMode (new in WPF on .NET 9/10)
 
 namespace Enf.OcsFFT.App.Dialogs
 {

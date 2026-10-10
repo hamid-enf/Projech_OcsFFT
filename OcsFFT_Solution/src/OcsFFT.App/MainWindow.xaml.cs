@@ -29,6 +29,7 @@ using Microsoft.Win32;
 // Type-name disambiguation (this file needs both WPF/BCL and our namespaces):
 using LicenseManager = Enf.OcsFFT.Licensing.LicenseManager;   // vs System.ComponentModel.LicenseManager
 using ValidationError = Enf.OcsFFT.Core.ValidationError;       // vs System.Windows.Controls.ValidationError
+using ThemeMode = Enf.OcsFFT.Core.ThemeMode;                    // vs System.Windows.ThemeMode (new in WPF on .NET 9/10 - his B50 run: 2x CS0104)
 
 namespace Enf.OcsFFT.App
 {

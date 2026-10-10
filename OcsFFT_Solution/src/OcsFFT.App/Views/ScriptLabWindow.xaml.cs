@@ -22,6 +22,11 @@
 //   * Stop sets a volatile flag only — the guard cancels the script at
 //     its next api call (cooperative, no Thread.Abort).
 // =====================================================================
+// R282at-B41 (migration stage B): on net10.0-windows this window is an
+// honest inert shell - the script engine (Core's ScriptHost, the in-box
+// CodeDom compiler) is Framework-only; every script-typed member carries
+// #if !NET10_0_OR_GREATER. His daily net472 build keeps the full engine.
+// =====================================================================
 
 using System;
 using System.IO;
@@ -35,7 +40,9 @@ namespace Enf.OcsFFT.App.Views
     public partial class ScriptLabWindow : Window
     {
         private readonly ScpiEngine _engine;
+#if !NET10_0_OR_GREATER
         private readonly ScriptApi _api;
+#endif
         private bool _running;
 
         public ScriptLabWindow(IScpiInstrument instrument)
@@ -43,9 +50,14 @@ namespace Enf.OcsFFT.App.Views
             if (instrument == null) throw new ArgumentNullException("instrument");
             InitializeComponent();
             _engine = new ScpiEngine(instrument);
+#if !NET10_0_OR_GREATER
             _api = new ScriptApi(this, _engine);
             ScriptBox.Text = ExampleScript;
             AppendOutput("Script Lab ready — C# 5 scripts drive the oscilloscope through SCPI.");
+#else
+            ScriptBox.Text = ExampleScript;
+            AppendOutput("Script Lab — the script engine is OFF on the .NET 10 pilot (stage B: the in-box compiler is Framework-only). The net472 build runs scripts.");
+#endif
         }
 
         /// <summary>The starter script (C# 5: no string interpolation).</summary>
@@ -69,6 +81,7 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private void OnRun(object sender, RoutedEventArgs e)
         {
+#if !NET10_0_OR_GREATER
             if (_running) return;
             OutputBox.Clear();
             SetRunning(true);
@@ -80,8 +93,14 @@ namespace Enf.OcsFFT.App.Views
                 return ScriptHost.Run(source, _api);
             });
             run.ContinueWith(OnRunFinished, TaskScheduler.FromCurrentSynchronizationContext());
+#else
+            OutputBox.Clear();
+            StatusText.Text = "engine off (net10 pilot)";
+            AppendOutput("[net10] the script engine is off in migration stage B — the in-box CodeDom compiler does not exist on .NET (docs/MIGRATION_NET10.md). The net472 build runs scripts.");
+#endif
         }
 
+#if !NET10_0_OR_GREATER
         private void OnRunFinished(Task<ScriptOutcome> task)
         {
             SetRunning(false);
@@ -120,12 +139,15 @@ namespace Enf.OcsFFT.App.Views
                     break;
             }
         }
+#endif
 
         private void OnStop(object sender, RoutedEventArgs e)
         {
             if (!_running) return;
+#if !NET10_0_OR_GREATER
             _api.RequestStop();
             StatusText.Text = "stopping…";
+#endif
         }
 
         private void SetRunning(bool running)
@@ -202,6 +224,7 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         // The script's world (the App side of IScriptApi)
         // ------------------------------------------------------------------
+#if !NET10_0_OR_GREATER
         private sealed class ScriptApi : IScriptApi
         {
             private readonly ScriptLabWindow _owner;
@@ -250,5 +273,6 @@ namespace Enf.OcsFFT.App.Views
                 Thread.Sleep(milliseconds);
             }
         }
+#endif
     }
 }

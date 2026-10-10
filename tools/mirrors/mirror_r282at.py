@@ -382,12 +382,12 @@ def check_m6():
     if "def check_r282at_b37_gesture_theory_retired" not in sc or \
             "check_r282at_b37_gesture_theory_retired)," not in sc:
         return check("M6", False, "missing: the B37 verdict check (#234)")
-    if "def check_r282at_b40_migration_stage_b" not in sc or \
-            "check_r282at_b40_migration_stage_b)," not in sc:
-        return check("M6", False, "missing: the B40 stage-B check (#237)")
-    if n != 237:
-        return check("M6", False, "the registry must carry 237 checks (B40's #237 landed), got %d" % n)
-    check("M6", True, "the registry carries 237 checks (B40's stage-B #237 landed)")
+    if "def check_r282at_b41_app_four_answers" not in sc or \
+            "check_r282at_b41_app_four_answers)," not in sc:
+        return check("M6", False, "missing: the B41 four-answers check (#238)")
+    if n != 238:
+        return check("M6", False, "the registry must carry 238 checks (B41's #238 landed), got %d" % n)
+    check("M6", True, "the registry carries 238 checks (B41's four-answers #238 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1971,12 +1971,26 @@ def check_m47():
     check("M47: the stage-B changeset (Licensing/Charting/App + the per-TFM SciChart split)",
           ok and ok2 and ok3, "stage B drifted")
 
+def check_m48():
+    """M48 — the B41 law: the aliases + the inert shell."""
+    mw = read("OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs")
+    ok = "using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" in mw
+    sl = read("OcsFFT_Solution/src/OcsFFT.App/Views/ScriptLabWindow.xaml.cs")
+    n_guards = len([l for l in sl.splitlines() if l.strip().startswith("#if !NET10_0_OR_GREATER")])
+    ok2 = (n_guards >= 6 and "ScriptHost.Run" in sl)
+    bi = read("OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs")
+    import re as _re
+    m = _re.search(r"R282\.(\d+)", bi)
+    ok3 = bool(m) and int(m.group(1)) >= 41
+    check("M48: the ThemeMode alias + the honest inert Script Lab shell (stamp >= R282.41)",
+          ok and ok2 and ok3, "the B41 answers drifted")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46(); check_m47()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38(); check_m39(); check_m40(); check_m41(); check_m42(); check_m43(); check_m44(); check_m45(); check_m46(); check_m47(); check_m48()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 47/47 PASS")
+    print("R282at MIRROR: 48/48 PASS")

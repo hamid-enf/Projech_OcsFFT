@@ -11790,8 +11790,54 @@ def check_r282at_b40_migration_stage_b():
     if "B50" not in migration or "B49" not in migration:
         problems.append("MIGRATION_NET10 lost the stage status trail")
     buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
-    if '"R282.40"' not in buildinfo:
-        problems.append("the stamp must read R282.40")
+    m40 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m40 or int(m40.group(1)) < 40:
+        problems.append("the stamp must be at least R282.40 (the floor rule, never a literal)")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B41 — the B50 meter verdict + the App's four answers. His run:
+# Charting net10.0-windows GREEN (the net6.0 SciChart DLLs passed first
+# try), the App net10 leg = 2x CS0104 (ThemeMode vs the new
+# System.Windows.ThemeMode of WPF on .NET 9/10) + 2x CS0246 (ScriptLab's
+# ScriptOutcome/IScriptApi, guarded away in Core at stage A). Fixes: the
+# house using-alias idiom (LicenseManager/ValidationError precedent) in
+# MainWindow + the defensive twin in SettingsDialog; ScriptLabWindow
+# becomes an honest inert shell on net10 (six guards, the Run button
+# answers with the stage message, the editor stays; net472 keeps the
+# full engine). The win-x86 note: a CLI-default artifact, no
+# PlatformTarget anywhere; the net10 leg is AnyCPU = 64-bit, the same
+# bitness as the death bench. Card B51 = build + run the net10 exe.
+# ---------------------------------------------------------------------------
+def check_r282at_b41_app_four_answers():
+    problems = []
+    mw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig")
+    if "using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" not in mw:
+        problems.append("MainWindow lost the ThemeMode disambiguation alias (the CS0104 fix)")
+    sd = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Dialogs", "SettingsDialog.xaml.cs")).decode("utf-8-sig")
+    if "using ThemeMode = Enf.OcsFFT.Core.ThemeMode;" not in sd:
+        problems.append("SettingsDialog lost its defensive ThemeMode alias")
+    sl = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "ScriptLabWindow.xaml.cs")).decode("utf-8-sig")
+    n_guards = len([l for l in sl.splitlines() if l.strip().startswith("#if !NET10_0_OR_GREATER")])
+    n_endif = len([l for l in sl.splitlines() if l.strip() == "#endif"])
+    if n_guards < 6 or n_endif < 6:
+        problems.append("ScriptLabWindow's net10 guards thinned (%d guards / %d endifs, need >= 6/6)" % (n_guards, n_endif))
+    if "the script engine is off" not in sl.lower() and "OFF" not in sl:
+        problems.append("ScriptLabWindow lost its honest net10 message")
+    if "ScriptHost.Run" not in sl:
+        problems.append("ScriptLabWindow lost its net472 engine call (the guard must keep the real body)")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B41", "CS0104", "System.Windows.ThemeMode", "win-x86"):
+        if tok not in design:
+            problems.append("the B41 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B51 |" not in manual or "net10.0-windows\\Enf.OcsFFT.App.exe" not in manual:
+        problems.append("card B51 (the run-the-net10-exe meter) vanished or lost the launch path")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m41 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m41 or int(m41.group(1)) < 41:
+        problems.append("the stamp must be at least R282.41")
     return problems
 
 CHECKS = [
@@ -18336,6 +18382,7 @@ CHECKS.extend([
     ("R282at-B38 migration stage A landed (the opt-in net10 multi-target + the in-box System.Text.Json path + the ScriptHost guard) + the 8048 autopsy archived", check_r282at_b38_migration_stage_a),
     ("R282at-B39 the Transport serial package lands (the CS1069 answer) + the B48 meter verdict recorded (Core double-green)", check_r282at_b39_transport_serial_package),
     ("R282at-B40 the stage-B changeset lands (Licensing/Charting/App opt-in multi-target + the per-TFM SciChart split) after stage A's acceptance", check_r282at_b40_migration_stage_b),
+    ("R282at-B41 the App's four answers (the ThemeMode aliases + the honest inert Script Lab shell) + the win-x86 note", check_r282at_b41_app_four_answers),
 ])
 
 
