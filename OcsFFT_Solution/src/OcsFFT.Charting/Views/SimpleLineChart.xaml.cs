@@ -64,6 +64,17 @@ namespace Enf.OcsFFT.Charting.Views
         // every mirror writer and every mirror reader meets them)
         private readonly object[] _mirrorGates = new object[LineCount];
 
+        // R282at-B48 (the payload arm + the non-finite witness). SinkDrop
+        // rides OCSFFT_CHART_SINK=drop: the WHOLE path runs at FULL rate
+        // (snapshot, fold, Clear+Append+SuspendUpdates, the transitions) but
+        // the series handoff carries a 2-point stub — the slow arm already
+        // proved rate-independence (2 ingests/s died at the identical
+        // coreclr instruction), so this arm separates the PAYLOAD (the large
+        // arrays feeding SciChart's native resampler) from the CALL CHURN.
+        private static readonly bool SinkDrop =
+            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK"), "drop", StringComparison.OrdinalIgnoreCase);
+        private static bool _nonFiniteWitnessNamed;
+
         /// <summary>
         /// Lines 0..3 = the analog channels (CH1..CH4); line 4 = the reference (dashed); line 5 = math (R104).
         /// reference waveform overlay (stage 4.9).
@@ -90,6 +101,11 @@ namespace Enf.OcsFFT.Charting.Views
             // snapshot under the same gate and folds outside. Every take is
             // a leaf, taken alone — the StreamPump never-nested law.
             for (int i = 0; i < LineCount; i++) _mirrorGates[i] = new object();
+
+            if (SinkDrop)
+            {
+                Core.Log.Info("Chart sink DROP (OCSFFT_CHART_SINK=drop) — the B48 payload arm: the full path at full rate, but the series handoff carries a 2-point stub (census upd/rnd stay live; the trace itself is a stub by design).");
+            }
 
             // R66: navigation wiring (axis echo detection + overview input)
             // and the 4 Hz overview refresh (region/envelope/minimap).
@@ -829,7 +845,33 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _lastDrawnCoverage[line] = buckets > 0 ? (double)filled / buckets : 0.0;
             }
+            // R282at-B48 (the non-finite witness): count NaN/Inf in the payload
+            // BEFORE any truncation — his «خط بی‌نهایت» observation suspects
+            // uncontrolled data reaching the chart; this counter answers it
+            // with a number the moment one rides the handoff (one-shot log).
+            if (line >= 0)
+            {
+                int nonFinite = 0;
+                for (int i = 0; i < w; i++)
+                {
+                    if (double.IsNaN(y[i]) || double.IsInfinity(y[i])) nonFinite++;
+                }
+                if (nonFinite > 0 && !_nonFiniteWitnessNamed)
+                {
+                    _nonFiniteWitnessNamed = true;
+                    Core.Log.Warn("R282at-B48 witness: " + nonFinite + " of " + w + " y-points in this rewrite are NaN/Infinity — non-finite values reached the series handoff (his «خط بی‌نهایت» suspicion, now counted).");
+                }
+            }
             var series = EnsureStreamSeries(line);
+            if (SinkDrop)
+            {
+                // The payload arm rides the SAME single handoff site below
+                // (the B23 four-site law is untouched): only the payload
+                // shrinks — the locals are reassigned, the cached window
+                // scratch arrays stay for the next rewrite.
+                x = new double[] { x[0], x[1] };
+                y = new double[] { y[0], y[1] };
+            }
             // R282at-B23 (the V4 report's one real, applicable find — SciChart's
             // own batch law): Clear + Append inside ONE SuspendUpdates scope =
             // ONE atomic update and ONE invalidation per line per pass, and a

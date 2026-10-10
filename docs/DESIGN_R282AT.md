@@ -2985,3 +2985,52 @@ TODAY); DIE = it corrupts even at 1 Hz (accumulating - even
 stronger bug evidence). Either bit goes straight into the SciChart
 report. Card B55 runs it; the B54 log (duration + the
 graticule-sweep witness) rides along.
+
+
+## PART B48 — the slow arm DIED: rate-independent corruption; the payload arm + the non-finite witness land; his display reports registered
+
+**His B55 run (R282.47, OCSFFT_CHART_SINK=slow, archived at
+docs/logs/bench-2026-10-10-r28247-net10-slow-death.log):** self-test
+2858/0; the slow signature held (upd=2/s, rwr=2/s - one rewrite +
+one heal per second, 10-20x below the death rung's rate); extensive
+knob laddering (dwell up to 12); the death config at 22:53:37
+(2ch/1M, window 10s -> 1s); **death at 22:53:40.7 - 0.4 s after
+the settle to 10 ms/div.** The autopsy: Event 1023 CoreCLR
+10.0.1226.42308, exit 80131506, **coreclr!WKS::gc_heap::plan_phase
++0x164b - the IDENTICAL instruction offset as the B46 death**,
+MethodTable::GetFlag, the same WatsonLastChance chain.
+
+**The verdict: RATE-INDEPENDENT (the accumulating class).** An
+order-of-magnitude reduction of the ingestion rate did not save
+it. The honest confound: the slow cap covered the render-pass
+rewrites but NOT the heals (upd=2 = 1 rewrite + 1 heal per
+second) - still, 2 ingests/s killed at the same instruction. And
+the death-timing pattern is now a triple: B37 (0:18 after a fresh
+run at the death config), B46-net10 (seconds after a 100->50 ms
+window change), B48-net10 (0.4 s after a 1000->100 ms settle) -
+**the corruption rides the run/window TRANSITIONS at max wire
+rate**, not the steady-state churn. (Run 2 of this very session
+survived 126 s at 1M in slow; run 4 died 3.5 s in - the
+transition, not the clock.)
+
+**His two display reports, registered (T-11):** (1) the
+«خط بی‌نهایت» - a full-height vertical line at the start of an
+observation, his suspicion: uncontrolled ADC saturation or
+NaN/Inf data. The fold's design writes NaN only for ABSENT
+buckets (the honest hole) - and the death config's censuses show
+cov=100%, so the death-path payload should be finite; the new
+one-shot witness counts any non-finite y at the handoff and logs
+it the moment one rides. (2) the fraction-render at LOW timebases
+(the trace draws from a random origin covering 1/10..1/2 of the
+window; fine at 200 ms/div with 100k) - a real display bug, and
+notably it correlates with the SAME window transitions the death
+rides. Both queued behind the crash hunt.
+
+**This round's instrument (card B56): OCSFFT_CHART_SINK=drop**
+- the WHOLE path at FULL rate (snapshot, fold, Clear+Append+
+SuspendUpdates, the transitions), but the series handoff carries
+a 2-point stub. Survive -> the PAYLOAD is the corruptor (the
+16k-point arrays feeding SciChart's native resampler); die -> the
+CALL CHURN / the transition sequence itself, independent of
+payload size. Either bit completes the SciChart report's
+mechanism section.

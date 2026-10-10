@@ -12120,6 +12120,59 @@ def check_r282at_b47_rate_arm():
         problems.append("the stamp must be at least R282.47")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B48 — the slow arm DIED: rate-independent corruption (the
+# accumulating class). His B55 run (archived at docs/logs/bench-2026-10-10-
+# r28247-net10-slow-death.log): the slow signature held (upd=2/s), death
+# 0.4 s after the settle to 10 ms/div, and the autopsy hit the IDENTICAL
+# instruction - coreclr!plan_phase+0x164b, MethodTable::GetFlag. The death
+# pattern is now a triple (B37 0:18 after a fresh run; B46 seconds after a
+# window change; B48 0.4 s after a settle): the corruption rides the
+# run/window TRANSITIONS at max wire rate. His two display reports are
+# registered (T-11: the «خط بی‌نهایت» vertical line + the fraction-render
+# at low timebases). The new instruments: OCSFFT_CHART_SINK=drop (the
+# payload arm - full path, full rate, 2-point stub handoff, separating the
+# payload from the call churn) and the one-shot non-finite witness at the
+# handoff (his NaN/Inf suspicion, now counted). Card B56 = the drop bench.
+# ---------------------------------------------------------------------------
+def check_r282at_b48_payload_arm():
+    problems = []
+    if not os.path.exists(os.path.join(ROOT, "docs", "logs", "bench-2026-10-10-r28247-net10-slow-death.log")):
+        problems.append("the slow-death bench must stay archived")
+    slc = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    if "OCSFFT_CHART_SINK" not in slc or "SinkDrop" not in slc:
+        problems.append("the payload arm vanished from SimpleLineChart")
+    if "the B48 payload arm" not in slc:
+        problems.append("the drop instrument must name itself in the log")
+    if "double.IsNaN(y[i]) || double.IsInfinity(y[i])" not in slc or "_nonFiniteWitnessNamed" not in slc:
+        problems.append("the non-finite witness drifted")
+    if 'x = new double[] { x[0], x[1] };' not in slc or "series.Append(x, y)" not in slc:
+        problems.append("the drop branch must shrink the payload through the SAME single Append site (no fifth SuspendUpdates site - the B23 four-site law)")
+    if slc.count("series.SuspendUpdates()") != 4:
+        problems.append("the B23 four-site SuspendUpdates law must hold (got %d sites)" % slc.count("series.SuspendUpdates()"))
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B48", "RATE-INDEPENDENT", "0x164b", "TRANSITIONS", "خط بی‌نهایت", "B56"):
+        if tok not in design:
+            problems.append("the B48 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B56 |")
+    if i < 0:
+        problems.append("card B56 (the payload bench) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("OCSFFT_CHART_SINK='drop'", "۲۰ دقیقه", "R282at-B48 witness"):
+            if tok not in row:
+                problems.append("card B56 lost a protocol pin (missing %r)" % tok)
+    ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
+    if "| T-11 |" not in ledger or "خط بی‌نهایت" not in ledger:
+        problems.append("his display reports must stay registered (T-11)")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m48 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m48 or int(m48.group(1)) < 48:
+        problems.append("the stamp must be at least R282.48")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18670,6 +18723,7 @@ CHECKS.extend([
     ("R282at-B45 2858/2858 stage B closed clean + stage C begins (the death bench on the net10 runtime)", check_r282at_b45_stage_c_begins),
     ("R282at-B46 THE STAGE C VERDICT (the death is runtime-independent; the GC is the messenger) + the pipeline bisect instrument", check_r282at_b46_stage_c_verdict_and_bisect),
     ("R282at-B47 B54's answer (SURVIVED - the corruptor is the SciChart data path) + the slow rate arm", check_r282at_b47_rate_arm),
+    ("R282at-B48 the slow arm died too (rate-independent corruption) + the payload arm + the non-finite witness + his display reports registered", check_r282at_b48_payload_arm),
 ])
 
 
