@@ -229,14 +229,17 @@ namespace Enf.OcsFFT.Charting
             {
                 var scichart = typeof(SciChart.Charting.Visuals.SciChartSurface)
                     .Assembly.GetName().Version.ToString();
-                string sharpdx = "n/a";
+                // R282at-B36 (his compiler caught the CS0118): VisualXcceleratorRasterizer
+                // is a NAMESPACE, not a type — the probe must name the concrete
+                // VxRenderSettings this file already uses in ApplyEngineTuning.
+                string drawing = "n/a";
                 try
                 {
-                    sharpdx = typeof(SciChart.Drawing.VisualXcceleratorRasterizer)
+                    drawing = typeof(SciChart.Drawing.VisualXcceleratorRasterizer.VxRenderSettings)
                         .Assembly.GetName().Version.ToString();
                 }
                 catch (Exception) { }
-                return "SciChart " + scichart + " · SciChart.Drawing " + sharpdx;
+                return "SciChart " + scichart + " · SciChart.Drawing " + drawing;
             }
             catch (Exception ex)
             {

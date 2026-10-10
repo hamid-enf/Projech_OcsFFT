@@ -11589,12 +11589,26 @@ def check_r282at_b35_double_bom_fixed():
     for tok in ("R282at-B35", "public static string Describe()", "Win32_VideoController"):
         if tok not in text:
             problems.append("HostIdentity lost a pin (missing %r)" % tok)
+    # R282at-B36 (his compiler caught the CS0118): the library probe must name
+    # a CONCRETE type (VxRenderSettings, already used by ApplyEngineTuning) —
+    # VisualXcceleratorRasterizer is a namespace, and typeof-on-a-namespace
+    # killed the Charting build (-> CS0006 -> 22 MC3074s in every App XAML).
+    cb = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting",
+                                "ChartingBoot.cs")).decode("utf-8-sig")
+    if "typeof(SciChart.Drawing.VisualXcceleratorRasterizer.VxRenderSettings)" not in cb:
+        problems.append("DescribeLibraryVersions must probe the concrete VxRenderSettings type (the CS0118 class)")
+    if "typeof(SciChart.Drawing.VisualXcceleratorRasterizer)" in cb.replace(
+            "typeof(SciChart.Drawing.VisualXcceleratorRasterizer.VxRenderSettings)", ""):
+        problems.append("a bare typeof(VisualXcceleratorRasterizer) is back — it is a NAMESPACE (CS0118)")
     bi = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
-    if 'Id = "R282.35"' not in bi:
-        problems.append("the round id must be R282.35 (the stamp bumps every round)")
+    import re as _re_b35
+    _m_b35 = _re_b35.search(r'Id = "R282\.(\d+)"', bi)
+    if not _m_b35 or int(_m_b35.group(1)) < 35:
+        problems.append("the round id must be R282.35 or later (the stamp bumps every round)")
     appcs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<Version>0.1.35</Version>" not in appcs:
-        problems.append("the exe version must be 0.1.35")
+    _mv_b35 = _re_b35.search(r"<Version>0\.1\.(\d+)</Version>", appcs)
+    if not _mv_b35 or int(_mv_b35.group(1)) < 35:
+        problems.append("the exe version must be >= 0.1.35 (the stamp bumps every round)")
     return problems
 
 CHECKS = [
