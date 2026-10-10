@@ -11840,6 +11840,36 @@ def check_r282at_b41_app_four_answers():
         problems.append("the stamp must be at least R282.41")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B41b — his net6.0.zip upload, extracted to the canonical Lib path.
+# The repo now carries the net6.0 SciChart build the same way it carries
+# net462 (a fresh clone builds both legs with zero unzip steps). Static
+# verification: the four referenced DLLs exist, and they are EXACTLY
+# version 8.0.0.27737 - the same version his net472 app runs (the identity
+# line) - so stage C is a perfectly controlled experiment: identical
+# SciChart bits, only the runtime changes. The zip itself is retired
+# (its content lives at Lib/net6.0; git history keeps the blob).
+# ---------------------------------------------------------------------------
+def check_r282at_b41b_scichart_net60_in_repo():
+    problems = []
+    base = os.path.join(ROOT, "libs", "SciChart", "SciChart SDK", "Lib", "net6.0")
+    for dll in ("SciChart.Core.dll", "SciChart.Data.dll", "SciChart.Drawing.dll", "SciChart.Charting.dll"):
+        path = os.path.join(base, dll)
+        if not os.path.exists(path):
+            problems.append("the net6.0 SciChart build must live at Lib/net6.0 (missing %s)" % dll)
+            continue
+        data = open(path, "rb").read()
+        if b"8.0.0.27737" not in data:
+            problems.append(dll + " must be the 8.0.0.27737 build (the same version as his net472 runtime)")
+    if os.path.exists(os.path.join(ROOT, "libs", "SciChart", "SciChart SDK", "net6.0.zip")):
+        problems.append("the uploaded zip should stay retired (its content lives at Lib/net6.0)")
+    drawing = open(os.path.join(base, "SciChart.Drawing.dll"), "rb").read() if os.path.exists(os.path.join(base, "SciChart.Drawing.dll")) else b""
+    for tok in (b"VisualXcceleratorRasterizer", b"VxRenderSettings"):
+        if tok not in drawing:
+            problems.append("the B36 probe types must exist in the net6.0 SciChart.Drawing.dll")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18383,6 +18413,7 @@ CHECKS.extend([
     ("R282at-B39 the Transport serial package lands (the CS1069 answer) + the B48 meter verdict recorded (Core double-green)", check_r282at_b39_transport_serial_package),
     ("R282at-B40 the stage-B changeset lands (Licensing/Charting/App opt-in multi-target + the per-TFM SciChart split) after stage A's acceptance", check_r282at_b40_migration_stage_b),
     ("R282at-B41 the App's four answers (the ThemeMode aliases + the honest inert Script Lab shell) + the win-x86 note", check_r282at_b41_app_four_answers),
+    ("R282at-B41b his net6.0.zip extracted to Lib/net6.0 (the 8.0.0.27737 twins - stage C's controlled experiment)", check_r282at_b41b_scichart_net60_in_repo),
 ])
 
 
