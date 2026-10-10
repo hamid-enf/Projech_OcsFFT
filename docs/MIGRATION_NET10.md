@@ -18,9 +18,9 @@
 
 ## مراحل (هر مرحله = کارت پذیرش با متر)
 
-- **مرحلهٔ ۰ (ماشین او — کارت B45):** نصب .NET 10 SDK ‏(x64) + تأیید `dotnet --list-sdks` + ‏VS به‌روز (‏17.14+). اختیاری همین حالا: ‏کپی پوشهٔ `net6.0` از زیپ SciChart SDK به `libs/SciChart/SciChart SDK/Lib/net6.0/`.
-- **مرحلهٔ A (پایلوت بی‌UI):** ‏Core و Transport چندهدفهٔ `net472;net10.0` می‌شوند (اپ فعلی دست‌نخورده روی net472 می‌ماند و کار می‌کند)؛ مسیر net10 برای JSON با System.TextJson پشت `#if`؛ ‏Script Lab روی net10 خاموش. **پذیرش:** ‏`dotnet build -f net10.0` سبز روی ماشین او + خودتست ۲۸۶۶ سبز روی net10.
-- **مرحلهٔ B (کل اپ):** ‏Charting و App و Licensing به `net10.0-windows`؛ ‏رفرنس‌های SciChart به DLLهای net6.0. **پذیرش:** اپ روی .NET 10 بالا می‌آید + همان باتری.
+- **مرحلهٔ ۰ (ماشین او — کارت B45):** نصب .NET 10 SDK ‏(x64) + تأیید `dotnet --list-sdks` + ‏VS به‌روز (‏17.14+). اختیاری همین حالا: ‏کپی پوشهٔ `net6.0` از زیپ SciChart SDK به `libs/SciChart/SciChart SDK/Lib/net6.0/`. **✓ انجام شد (B47: ‏SDK 10.0.401 + 9.0.300 نصب).**
+- **مرحلهٔ A (پایلوت بی‌UI):** ‏Core و Transport چندهدفهٔ `net472;net10.0` می‌شوند (اپ فعلی دست‌نخورده روی net472 می‌ماند و کار می‌کند)؛ مسیر net10 برای JSON با System.TextJson پشت `#if`؛ ‏Script Lab روی net10 خاموش. **پذیرش:** ‏`dotnet build -f net10.0` سبز روی ماشین او + خودتست ۲۸۶۶ سبز روی net10. **✓ بیلدها سبز شدند (B49: هر ۴ هدف — Core net472/net10.0، Transport net472/net10.0، صفر خطا)؛ خودتست روی net10 به پذیرش مرحلهٔ B وصل شد (خودتست داخل اپ اجرا می‌شود).**
+- **مرحلهٔ B (کل اپ):** ‏Charting و App و Licensing به `net10.0-windows`؛ ‏رفرنس‌های SciChart به DLLهای net6.0. **پذیرش:** اپ روی .NET 10 بالا می‌آید + همان باتری. — **changeset لند شد (B40: ‏Licensing+Charting+App چندهدفهٔ opt-in پشت EnableNet10؛ رفرنس‌ها و payload SciChart per-TFM؛ متر = کارت B50: کپی DLLهای net6.0 از زیپ + یک بیلد).**
 - **مرحلهٔ C (آزمون تعیین‌کننده):** همان بنچ نردبان + ژست خشن knob روی .NET 10. **اگر کلاسِ ExecutionEngineException با تعویض runtime بمیرد → runtime کل ماجرا بود. اگر زنده بماند → باغبان interop سمت SciChart/WPF است و D5/D1 فوری می‌شوند.** در هر دو حالت حکم قطعی است.
 
 ## منابع تحقیق (B33)

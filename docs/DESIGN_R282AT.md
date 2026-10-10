@@ -2663,3 +2663,46 @@ warnings go quiet on their own.
 **Card B49 is the re-run meter: Transport only. Green = stage A
 accepted, stage B (Charting + App on net10.0-windows with the
 net6.0 SciChart DLLs) is next.**
+
+
+## PART B40 — stage A accepted (all four targets green); the stage-B changeset lands
+
+**His B49 meter:** Core net472 GREEN, Core net10.0 GREEN,
+Transport net472 GREEN, Transport net10.0 GREEN — 12 warnings,
+every one from the triaged set (SYSLIB0051 + the WMI CA1416s in
+PortEnumerator, exactly as predicted), zero errors. **Stage A is
+ACCEPTED** — the whole no-UI body of the app compiles clean on
+the new runtime.
+
+**The stage-B preflight audit (static, the whole tree):**
+- Licensing: a clean editions/gates library — zero framework
+  references beyond Core; flips trivially.
+- Charting: a TWO-FILE boundary (ChartingBoot + FpsMeter); every
+  SciChart v8 API it touches (VisualXcceleratorEngine,
+  VxRenderSettings, DirectXMode) ships identically in the net6.0
+  build of the same version.
+- App: 54 cs files + 47 XAML; the only AppDomain uses are
+  BaseDirectory/UnhandledException (both exist on net10);
+  Clipboard is WPF's own; no WinForms, no System.Drawing, no
+  Registry, no ConfigurationManager, no WebBrowser anywhere; the
+  one P/Invoke (winmm.dll, WaveOutSpeaker in Core) is
+  runtime-identical on net10.
+- The repo's SciChart Lib carries net462 ONLY — the net6.0 folder
+  comes from his zip (card B50 step 1); every net6.0 reference
+  and payload entry is TFM-conditioned, so the net472 flow never
+  touches it and his everyday VS build stays exactly as today.
+
+**The changeset (all opt-in behind EnableNet10=true, the stage-A
+law):** Licensing -> net472;net10.0. Charting ->
+net472;net10.0-windows with the SciChart references split per TFM
+(net462 for net472, net6.0 for net10). App ->
+net472;net10.0-windows with LangVersion 7.3 kept for net472 only
+(net10's XAML codegen wants the modern default) and the runtime
+payload split per TFM. Building the App with the flag builds the
+entire tree both ways — one command, his machine is the meter.
+
+**Card B50:** copy Lib\net6.0 from his SciChart zip + `dotnet
+build ...App.csproj -p:EnableNet10=true`. Red output is data
+(the proven B48->B49 loop); green means the app itself flips to
+.NET 10 next, and then stage C — the death bench on the new
+runtime, the decisive experiment.

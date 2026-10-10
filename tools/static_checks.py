@@ -11744,8 +11744,54 @@ def check_r282at_b39_transport_serial_package():
     if "| B49 |" not in manual:
         problems.append("card B49 (the Transport re-run meter) vanished")
     buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
-    if '"R282.39"' not in buildinfo:
-        problems.append("the stamp must read R282.39")
+    m = re.search(r'R282\.(\d+)', buildinfo)
+    if not m or int(m.group(1)) < 39:
+        problems.append("the stamp must be at least R282.39 (the floor rule, not a literal)")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B40 — stage A accepted (his B49: all four targets green, zero
+# errors) and the stage-B changeset lands, opt-in behind EnableNet10=true:
+# Licensing -> net472;net10.0; Charting -> net472;net10.0-windows with the
+# SciChart references split per TFM (net462 vs the net6.0 build from his
+# zip); App -> net472;net10.0-windows with LangVersion 7.3 kept for net472
+# only (net10's XAML codegen wants the modern default) and the runtime
+# payload split per TFM. The preflight audit: Licensing clean, Charting a
+# two-file boundary on API surface identical across the SciChart builds,
+# App's only AppDomain uses exist on net10, Clipboard is WPF's, no
+# WinForms/Drawing/Registry/ConfigurationManager/WebBrowser, winmm.dll
+# P/Invoke runtime-identical. Card B50 = the meter.
+# ---------------------------------------------------------------------------
+def check_r282at_b40_migration_stage_b():
+    problems = []
+    for proj, tfm in (("OcsFFT.Licensing", "net10.0"), ("OcsFFT.Charting", "net10.0-windows"), ("OcsFFT.App", "net10.0-windows")):
+        cs = read_text(os.path.join(SOLUTION, "src", proj, proj + ".csproj")).decode("utf-8-sig")
+        if "<TargetFrameworks Condition=\"'$(EnableNet10)' == 'true'\">net472;%s</TargetFrameworks>" % tfm not in cs:
+            problems.append(proj + " lost the stage-B TFM pin")
+    charting = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "OcsFFT.Charting.csproj")).decode("utf-8-sig")
+    for tok in ("<ItemGroup Condition=\"'$(TargetFramework)' == 'net472'\">", "Lib\\net6.0\\SciChart.Charting.dll", "<ItemGroup Condition=\"'$(TargetFramework)' == 'net10.0-windows'\">"):
+        if tok not in charting:
+            problems.append("Charting lost a stage-B pin (missing the conditioned SciChart split)")
+            break
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<LangVersion Condition=\"'$(TargetFramework)' == 'net472'\">7.3</LangVersion>" not in app:
+        problems.append("App's LangVersion must stay capped at 7.3 for net472 only")
+    if 'Lib\\net462\\*.dll' not in app or 'Lib\\net6.0\\*.dll' not in app:
+        problems.append("App's SciChart payload must be split per TFM")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B40", "net10.0-windows", "winmm", "B50"):
+        if tok not in design:
+            problems.append("the B40 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B50 |" not in manual or "EnableNet10=true" not in manual:
+        problems.append("card B50 (the stage-B meter) vanished or lost the build command")
+    migration = read_text(os.path.join(ROOT, "docs", "MIGRATION_NET10.md")).decode("utf-8-sig")
+    if "B50" not in migration or "B49" not in migration:
+        problems.append("MIGRATION_NET10 lost the stage status trail")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    if '"R282.40"' not in buildinfo:
+        problems.append("the stamp must read R282.40")
     return problems
 
 CHECKS = [
@@ -17148,9 +17194,14 @@ def check_r282ao_round():
                                             "OcsFFT.App.csproj")).decode("utf-8-sig")
     except Exception as ex:
         return problems + ["R282ao csproj read failed: " + str(ex)]
-    if "<TargetFramework>net472</TargetFramework>" not in app_csproj:
+    # R282ao's original pin (the literal net472 TFM) was superseded by the sanctioned
+    # migration (T-4, B40): the DEFAULT leg stays net472 and only EnableNet10=true adds
+    # net10.0-windows - the everyday flow is unchanged.
+    if ("<TargetFramework>net472</TargetFramework>" not in app_csproj
+            and "<TargetFrameworks Condition=\"'$(EnableNet10)' != 'true'\">net472</TargetFrameworks>" not in app_csproj):
         problems.append("the App csproj must stay pinned at net472 (the 2 GiB "
-                        "single-array wall's home) until the memory round")
+                        "single-array wall's home) - SUPERSEDED by the migration (T-4): "
+                        "the default leg stays net472, EnableNet10 only adds net10.0-windows")
     for root, _dirs, files in os.walk(SOLUTION):
         for fname in files:
             if fname.endswith(".csproj") or fname.endswith(".config"):
@@ -18284,6 +18335,7 @@ CHECKS.extend([
     ("R282at-B37 the gesture theory retired with numbers (the dwell meter worked; the death came after 2m50s of knob silence in plan_phase) — the migration is the only lever left", check_r282at_b37_gesture_theory_retired),
     ("R282at-B38 migration stage A landed (the opt-in net10 multi-target + the in-box System.Text.Json path + the ScriptHost guard) + the 8048 autopsy archived", check_r282at_b38_migration_stage_a),
     ("R282at-B39 the Transport serial package lands (the CS1069 answer) + the B48 meter verdict recorded (Core double-green)", check_r282at_b39_transport_serial_package),
+    ("R282at-B40 the stage-B changeset lands (Licensing/Charting/App opt-in multi-target + the per-TFM SciChart split) after stage A's acceptance", check_r282at_b40_migration_stage_b),
 ])
 
 

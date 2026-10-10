@@ -1,7 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <!-- R282at-B40 (migration stage B, opt-in): flips only under
+         EnableNet10=true; the net10 leg is net10.0-WINDOWS (WPF +
+         SciChart need the Windows TFM). -->
+    <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0-windows</TargetFrameworks>
+    <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
     <UseWPF>true</UseWPF>
     <RootNamespace>Enf.OcsFFT.Charting</RootNamespace>
     <AssemblyName>Enf.OcsFFT.Charting</AssemblyName>
@@ -16,7 +20,7 @@
     <Description>SciChart v8 integration boundary of ENF OcsFFT: licence boot, FPS/rate instrumentation and streaming series helpers. All SciChart-touching code concentrates here so the oscilloscope (Phase 4) and spectrum (Phase 5) modules build on one verified pattern.</Description>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
     <!-- SciChart SDK v8 (net462), file-referenced from libs/ — zero NuGet.
          Private=true so the DLLs flow transitively to consuming apps. -->
     <Reference Include="SciChart.Core">
@@ -33,6 +37,29 @@
     </Reference>
     <Reference Include="SciChart.Charting">
       <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Charting.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <!-- R282at-B40 (migration stage B): the SAME SciChart v8, its net6.0
+         build - forward-compatible with the .NET 10 runtime (SciChart 8+
+         supports .NET 10; the net6.0 binaries ride the modern runtime).
+         The folder comes from his SciChart SDK zip (Lib\net6.0) - card
+         B50 step 1; the net472 leg never touches it. -->
+    <Reference Include="SciChart.Core">
+      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Core.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="SciChart.Data">
+      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Data.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="SciChart.Drawing">
+      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Drawing.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="SciChart.Charting">
+      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Charting.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>

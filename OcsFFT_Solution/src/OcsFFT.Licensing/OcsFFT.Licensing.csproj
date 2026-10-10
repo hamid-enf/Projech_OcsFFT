@@ -1,7 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <!-- R282at-B40 (migration stage B, opt-in): flips only under
+         EnableNet10=true - a clean editions/gates library with zero
+         framework references beyond Core. -->
+    <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
     <RootNamespace>Enf.OcsFFT.Licensing</RootNamespace>
     <AssemblyName>Enf.OcsFFT.Licensing</AssemblyName>
     <LangVersion>7.3</LangVersion>
