@@ -12076,6 +12076,50 @@ def check_r282at_b46_stage_c_verdict_and_bisect():
         problems.append("the stamp must be at least R282.46")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B47 — B54's answer: SURVIVED («زنده ماند»). The corruptor lives in
+# the severed path, which dissects into: the mirror snapshot (safe C#), our
+# bucket fold (safe C#), and ONE SciChart call - series.Clear() + Append(x,y)
+# inside SuspendUpdates. Safe C# cannot smash a MethodTable: the corruptor
+# is SciChart's data ingestion (the native resampler / the Clear+Append
+# rewrite at 16-20x/s), while its DRAW machinery survived the same bench
+# (the surface kept rendering with the sink off). The rate arm lands:
+# OCSFFT_CHART_SINK=slow keeps the full data path but caps the series
+# rewrite at 1x/s (the wire/drain/fold untouched, census upd~=1/s the
+# signature) - SURVIVE = a race needing sustained rate (and a practical
+# mitigation); DIE = accumulating corruption even at 1 Hz. Card B55.
+# ---------------------------------------------------------------------------
+def check_r282at_b47_rate_arm():
+    problems = []
+    sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    if "ChartSinkSlow" not in sw or "OCSFFT_CHART_SINK" not in sw:
+        problems.append("the slow instrument vanished")
+    if "the race-vs-accumulating discriminator" not in sw:
+        problems.append("the slow arm must name its discriminator in the log")
+    if "rewriteNow - _lastSlowSinkRewrite" not in sw or "_lastSlowSinkRewrite = 0;" not in sw:
+        problems.append("the 1 Hz clock wiring drifted")
+    if sw.count("spanRefresh && ChartSinkSlow") != 2:
+        problems.append("the slow gate's shape drifted (2 sites expected)")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B47", "زنده ماند", "series.Clear() + series.Append", "rate arm", "B55"):
+        if tok not in design:
+            problems.append("the B47 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B55 |")
+    if i < 0:
+        problems.append("card B55 (the rate bench) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("OCSFFT_CHART_SINK='slow'", "۲۰ دقیقه"):
+            if tok not in row:
+                problems.append("card B55 lost a protocol pin (missing %r)" % tok)
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m47 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m47 or int(m47.group(1)) < 47:
+        problems.append("the stamp must be at least R282.47")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18625,6 +18669,7 @@ CHECKS.extend([
     ("R282at-B44 the app runs on .NET 10 (stage B accepted) + the two JSON parity repairs (legacy float literals, int shape)", check_r282at_b44_json_parity_repairs),
     ("R282at-B45 2858/2858 stage B closed clean + stage C begins (the death bench on the net10 runtime)", check_r282at_b45_stage_c_begins),
     ("R282at-B46 THE STAGE C VERDICT (the death is runtime-independent; the GC is the messenger) + the pipeline bisect instrument", check_r282at_b46_stage_c_verdict_and_bisect),
+    ("R282at-B47 B54's answer (SURVIVED - the corruptor is the SciChart data path) + the slow rate arm", check_r282at_b47_rate_arm),
 ])
 
 

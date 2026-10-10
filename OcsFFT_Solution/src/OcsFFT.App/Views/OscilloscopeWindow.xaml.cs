@@ -395,6 +395,7 @@ namespace Enf.OcsFFT.App.Views
         private double _pullSpanRate = double.NaN;  // R282ai: the sample rate of that span
         private double _pullSpanSlideSeconds = double.NaN;   // R282at-B7: the slide of that span (the measured pull interval rides the identity — an interval change rebuilds)
         private long _lastSpanRewriteTimestamp;    // R282at-B7: the slow-sweep cadence's own clock (0 = due now)
+        private long _lastSlowSinkRewrite;         // R282at-B47: the sink-slow arm's own 1 Hz clock (0 = first rewrite passes free)
         private double _lastPinnedRight = double.NaN;   // R282ai: the pin guard — a no-op re-pin must not invalidate (a storm's fuel)
         private double _lastPinnedWidth = double.NaN;   // R282ai: the guard's width half (a zoom re-pins even at the same right)
         private double _lastFrameRight = double.NaN;    // R282ai: the PREVIOUS PASS's right — the jump escape reads the per-pass delta (a storm's accumulated slide is not a jump)
@@ -594,8 +595,20 @@ namespace Enf.OcsFFT.App.Views
         // demands: coreclr!plan_phase died on the SAME config as CLR 4.8's,
         // so the heap corruptor is runtime-independent, and the chart data
         // path is the prime suspect.
-        private static readonly bool ChartSinkOff =
-            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK"), "off", StringComparison.OrdinalIgnoreCase);
+        private static readonly string ChartSinkMode =
+            (Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK") ?? string.Empty).Trim().ToLowerInvariant();
+        private static readonly bool ChartSinkOff = ChartSinkMode == "off";
+
+        // R282at-B47 (the rate arm of the bisect): OCSFFT_CHART_SINK=slow
+        // keeps the FULL chart data path alive (snapshot + fold + the
+        // SciChart Clear+Append handoff) but rewrites the series at most
+        // 1x/s instead of the ~16-20x/s of the death config. B54 proved the
+        // corruptor lives in this path; slow answers WHETHER it needs the
+        // sustained high-frequency ingestion (a race inside SciChart between
+        // Append and its own render-loop read) or corrupts even at 1 Hz
+        // (accumulating). Survive = race; die = accumulating. Either bit
+        // goes straight into the SciChart bug report.
+        private static readonly bool ChartSinkSlow = ChartSinkMode == "slow";
         // R232: the acquisition modes (the researched canon) + the hot-path
         // scratch (no per-tick allocation: the transform buffers, the math
         // dictionary, the raw-tick jagged, the stats tail)
@@ -844,6 +857,10 @@ namespace Enf.OcsFFT.App.Views
             if (ChartSinkOff)
             {
                 Log.Info("Chart sink OFF (OCSFFT_CHART_SINK=off) — the B46 bisect instrument: the wire and drain run at full rate, the SciChart data path stays silent (upd=0/rnd=0 in every census is this instrument's own signature).");
+            }
+            else if (ChartSinkSlow)
+            {
+                Log.Info("Chart sink SLOW (OCSFFT_CHART_SINK=slow) — the B47 rate arm: the FULL chart data path runs, but the series rewrites at most 1x/s (the race-vs-accumulating discriminator; census upd=~1/s is this instrument's signature).");
             }
             ScopeChart.CursorMoved += OnChartCursorMoved;
             // R278 (his verdict: «کرسرهای A/B در ریل‌تایم با درگ ریست
@@ -3088,6 +3105,7 @@ namespace Enf.OcsFFT.App.Views
             _pullSpanRate = double.NaN;
             _pullSpanSlideSeconds = double.NaN;   // R282at-B7: no span yet
             _lastSpanRewriteTimestamp = 0;   // R282at-B7: the first pull of the run rewrites immediately
+            _lastSlowSinkRewrite = 0;        // R282at-B47: the slow arm's clock resets with the run
             _censusWireGapBase = 0;   // R282at-B8: the wire burst WARN's base re-arms with the run
             _stalledLines = null;   // R282at-B11: the stall flags re-arm with the run (SyncChannelVisibility restores the lines at every run start)
             _lastPinnedRight = double.NaN;   // R282ai: the pin guard starts honest — the first pin always lands
@@ -7843,6 +7861,15 @@ namespace Enf.OcsFFT.App.Views
                 || (rewriteNow - _lastSpanRewriteTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency
                     >= rewriteQuantum);
             bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;   // this frame rewrites the series
+            // R282at-B47 (the rate arm): slow caps the series rewrite at 1x/s —
+            // the wire, drain, fold cadence and censuses stay untouched; only
+            // the SciChart handoff frequency drops. First rewrite passes free.
+            if (spanRefresh && ChartSinkSlow && _lastSlowSinkRewrite != 0
+                && (rewriteNow - _lastSlowSinkRewrite) / (double)System.Diagnostics.Stopwatch.Frequency < 1.0)
+            {
+                spanRefresh = false;
+            }
+            if (spanRefresh && ChartSinkSlow) _lastSlowSinkRewrite = rewriteNow;
             // R282at-B26 (the B25c log's verdict — BOTH deaths ended the
             // log at a knob line, zero managed trace, the last census
             // PRISTINE: gc=4/0/0, mem=414/153MB, xe=0, ep=1/1): the

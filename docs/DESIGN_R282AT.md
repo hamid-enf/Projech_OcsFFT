@@ -2951,3 +2951,37 @@ heap-corruption bug report; DIE -> the corruptor is upstream of
 the chart (the wire path is pure safe C# - an extraordinary result
 pointing at WPF native or the BCL socket path itself). Either way
 the suspect pool collapses to one.
+
+
+## PART B47 — B54's answer: SURVIVED. The corruptor is the SciChart data path; the rate arm lands
+
+**His B54 verdict: «زنده ماند» — the death bench with
+OCSFFT_CHART_SINK=off SURVIVED** (the log archive is pending his
+next commit; the duration + census lines will pin the details).
+The bisect holds: the corruptor lives in the severed path. And
+the severed path dissects into exactly three things — the mirror
+snapshot under the gate (safe C#), our bucket fold (safe C#),
+and ONE SciChart call: series.Clear() + series.Append(x, y)
+inside SuspendUpdates (SimpleLineChart.RenderStreamWindow's
+tail). Safe C# cannot smash a MethodTable; the corruptor is
+SciChart's data ingestion — and only the INGESTION: with the
+sink off the surface itself kept rendering (the axis pin still
+swept every frame, the graticule drew), so SciChart's draw/raster
+machinery survived the same bench that its Append path fails.
+The suspects that remain inside ingestion: the native resampler
+(SciChart.Data) that Append feeds, the Clear+Append rewrite
+pattern at 16-20x/s x 16k pts x 2 lines, or their interaction
+with the render loop's concurrent reads.
+
+**The rate arm (this round's instrument): OCSFFT_CHART_SINK=slow**
+— the FULL data path stays alive (snapshot + fold + the SciChart
+handoff) but the series rewrite is capped at 1x/s (the wire,
+drain, fold cadence and censuses untouched; census upd=~1/s is
+the signature). The discriminator: SURVIVE = the corruption needs
+the sustained high-frequency ingestion (a race inside SciChart
+between Append and its own render-loop read - and a practical
+mitigation: throttling the rewrite rate may make the app safe
+TODAY); DIE = it corrupts even at 1 Hz (accumulating - even
+stronger bug evidence). Either bit goes straight into the SciChart
+report. Card B55 runs it; the B54 log (duration + the
+graticule-sweep witness) rides along.
