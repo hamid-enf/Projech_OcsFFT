@@ -48,12 +48,43 @@ namespace Enf.OcsFFT.Core
             // R282at-B38 (migration stage A): System.Text.Json is IN-BOX on
             // .NET 10 — the zero-package law holds. The returned tree matches
             // the net472 path shape-for-shape: Dictionary<string,object>,
-            // object[], string, bool, and numbers as long/double — NEVER
+            // object[], string, bool, and numbers as int/long/double — NEVER
             // decimal (the round-18 law, enforced at the source on both
             // runtimes).
-            using (var doc = System.Text.Json.JsonDocument.Parse(json))
+            //
+            // R282at-B44 — two parity repairs, both proven by his first net10
+            // self-test run (2839/2845, 6 failures, one root cause each):
+            //   (1) NUMBER SHAPE: JavaScriptSerializer returns small integers
+            //       as INT (the hardening case asserts `is int`); the number
+            //       case now tries int -> long -> double.
+            //   (2) LEGACY FLOAT LITERALS: our own writer (WriteValue below)
+            //       emits bare NaN / Infinity / -Infinity for non-finite
+            //       doubles (WindowLeft/Top default to NaN in Settings.cs) —
+            //       JSS accepted them; System.Text.Json is strict and THREW,
+            //       which made ConfigStore QUARANTINE a perfectly good
+            //       config.json (-> defaults, no .bak). The strict parse
+            //       stays the fast path; on JsonException with a legacy
+            //       literal present, the text is normalized (outside strings
+            //       only) into sentinel strings and re-parsed; the sentinels
+            //       convert back to the exact double values in ElementToTree.
+            try
             {
-                return ElementToTree(doc.RootElement);
+                using (var doc = System.Text.Json.JsonDocument.Parse(json))
+                {
+                    return ElementToTree(doc.RootElement);
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                if (json.IndexOf("NaN", StringComparison.Ordinal) < 0
+                    && json.IndexOf("Infinity", StringComparison.Ordinal) < 0)
+                {
+                    throw;   // genuinely invalid — the same throw contract the net472 path has (callers catch)
+                }
+                using (var doc = System.Text.Json.JsonDocument.Parse(NormalizeLegacyFloatLiterals(json)))
+                {
+                    return ElementToTree(doc.RootElement);
+                }
             }
 #else
             var serializer = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
@@ -89,16 +120,82 @@ namespace Enf.OcsFFT.Core
                     return array;
                 }
                 case System.Text.Json.JsonValueKind.String:
-                    return e.GetString();
+                {
+                    string text = e.GetString();
+                    // R282at-B44: the legacy-literal sentinels (see Read) come
+                    // back as the exact non-finite doubles the net472 path returns.
+                    if (text == "\u0002NaN\u0002") return double.NaN;
+                    if (text == "\u0002Infinity\u0002") return double.PositiveInfinity;
+                    if (text == "\u0002-Infinity\u0002") return double.NegativeInfinity;
+                    return text;
+                }
                 case System.Text.Json.JsonValueKind.True:
                     return true;
                 case System.Text.Json.JsonValueKind.False:
                     return false;
                 case System.Text.Json.JsonValueKind.Number:
-                    return e.TryGetInt64(out long whole) ? (object)whole : (object)e.GetDouble();
+                    // R282at-B44: the JSS shape — int when it fits (loaders and
+                    // the hardening case expect it), then long, then double.
+                    if (e.TryGetInt32(out int small)) return small;
+                    if (e.TryGetInt64(out long whole)) return whole;
+                    return e.GetDouble();
                 default:
                     return null;   // null (and undefined) — the net472 path's shape
             }
+        }
+
+        /// <summary>R282at-B44: outside strings only (escape-aware), rewrite
+        /// the writer's legacy NaN / Infinity / -Infinity value literals into
+        /// sentinel strings the strict parser accepts. A raw U+0002 can never
+        /// occur in our own output — WriteString escapes every char below
+        /// 0x20 — so the sentinels are collision-proof.</summary>
+        private static string NormalizeLegacyFloatLiterals(string json)
+        {
+            var sb = new StringBuilder(json.Length + 16);
+            bool inString = false, escaped = false;
+            for (int i = 0; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (inString)
+                {
+                    sb.Append(c);
+                    if (escaped) escaped = false;
+                    else if (c == '\\') escaped = true;
+                    else if (c == '"') inString = false;
+                    continue;
+                }
+                if (c == '"') { inString = true; sb.Append(c); continue; }
+                if (c == '-' && MatchAt(json, i + 1, "Infinity"))
+                {
+                    sb.Append("\"\\u0002-Infinity\\u0002\"");
+                    i += "-Infinity".Length - 1;
+                    continue;
+                }
+                if (c == 'N' && MatchAt(json, i, "NaN"))
+                {
+                    sb.Append("\"\\u0002NaN\\u0002\"");
+                    i += "NaN".Length - 1;
+                    continue;
+                }
+                if (c == 'I' && MatchAt(json, i, "Infinity"))
+                {
+                    sb.Append("\"\\u0002Infinity\\u0002\"");
+                    i += "Infinity".Length - 1;
+                    continue;
+                }
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        private static bool MatchAt(string s, int index, string token)
+        {
+            if (index < 0 || index + token.Length > s.Length) return false;
+            for (int i = 0; i < token.Length; i++)
+            {
+                if (s[index + i] != token[i]) return false;
+            }
+            return true;
         }
 #endif
 

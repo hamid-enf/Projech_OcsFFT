@@ -11940,6 +11940,52 @@ def check_r282at_b43_apptheme_rename():
         problems.append("the stamp must be at least R282.43")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B44 — THE APP RUNS ON .NET 10 (stage B accepted; his self-test:
+# 2839/2845 on the new runtime, the stack signatures prove the frames were
+# .NET 10 BCL). The six failures = two root causes, both in the B38
+# Json.Read net10 path: (1) our writer's legacy NaN/Infinity/-Infinity
+# literals (Settings.cs defaults WindowLeft/Top to NaN) - JSS accepted
+# them, STJ threw, ConfigStore QUARANTINED a good config.json (5 failures:
+# defaults + no .bak + the uncaught ReadAllText); (2) the number shape -
+# JSS returns small ints as INT, the hardening case asserts `is int`, B38
+# returned long. Fix (net10 region only, net472 byte-identical): strict
+# fast path; on JsonException with a legacy literal present, normalize
+# OUTSIDE STRINGS ONLY into U+0002-wrapped sentinels (collision-proof:
+# WriteString escapes every char < 0x20) and re-parse; ElementToTree
+# converts sentinels back to the exact non-finite doubles; numbers go
+# int -> long -> double. The algorithm was ported and proven on the exact
+# config shape (strict parser passes, strings untouched, sentinels
+# round-trip). Genuinely invalid JSON still throws (the net472 contract).
+# ---------------------------------------------------------------------------
+def check_r282at_b44_json_parity_repairs():
+    problems = []
+    js = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Json.cs")).decode("utf-8-sig")
+    for tok in ("NormalizeLegacyFloatLiterals", "TryGetInt32", "System.Text.Json.JsonException",
+                "\\u0002NaN\\u0002", "double.NegativeInfinity", "MatchAt"):
+        if tok not in js:
+            problems.append("Json.cs lost a B44 parity pin (missing %r)" % tok)
+    if js.count("#if") != 4 or js.count("#endif") != 4:
+        problems.append("Json.cs's conditional structure drifted (4 #if / 4 #endif expected)")
+    if "new JavaScriptSerializer" not in js:
+        problems.append("the net472 reader path must stay (the #else branch is untouched)")
+    st = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Settings.cs")).decode("utf-8-sig")
+    if "WindowLeft = double.NaN" not in st or "WindowTop = double.NaN" not in st:
+        problems.append("the config model's NaN defaults are part of the contract (the reader adapts, not the model)")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B44", "QUARANTINED", "2839/2845", "sentinel"):
+        if tok not in design:
+            problems.append("the B44 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B52 |" not in manual or "Failed: 0" not in manual:
+        problems.append("card B52 (the zero-failure meter) vanished or lost its expectation")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m44 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m44 or int(m44.group(1)) < 44:
+        problems.append("the stamp must be at least R282.44")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18486,6 +18532,7 @@ CHECKS.extend([
     ("R282at-B41b his net6.0.zip extracted to Lib/net6.0 (the 8.0.0.27737 twins - stage C's controlled experiment)", check_r282at_b41b_scichart_net60_in_repo),
     ("R282at-B42 the zip examined in full + the pull unblock (the stale-echo diagnosis and the one-time remedy)", check_r282at_b42_pull_unblock),
     ("R282at-B43 the ThemeMode endgame (WPF's new Window.ThemeMode property vs our enum - the AppTheme rename)", check_r282at_b43_apptheme_rename),
+    ("R282at-B44 the app runs on .NET 10 (stage B accepted) + the two JSON parity repairs (legacy float literals, int shape)", check_r282at_b44_json_parity_repairs),
 ])
 
 

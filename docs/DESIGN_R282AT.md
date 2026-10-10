@@ -2806,3 +2806,52 @@ the acceptance: the whole tree both ways, then LAUNCH the net10
 exe itself. After that, stage C - the death bench on the new
 runtime, same SciChart bits (8.0.0.27737), only the runtime
 changes.
+
+
+## PART B44 — THE APP RUNS ON .NET 10: stage B accepted; the six self-test failures dissected and fixed
+
+**His B51 run is the milestone:** the whole tree built BOTH ways
+(11 green targets), he launched the net10 exe, the UI came up,
+the self-test window ran — **2839/2845 on the new runtime** (the
+stack signatures - SafeFileHandle.CreateFile with preallocationSize
+and unixCreateMode - prove the frames were .NET 10 BCL, not 4.8).
+**Stage B is ACCEPTED.** The six failures are the migration's
+first real runtime findings, and they reduce to TWO root causes,
+both in the B38 Json.Read net10 path:
+
+**Root cause 1 — the legacy float literals (5 of 6 failures, the
+whole ConfigStore cluster).** Our own writer emits bare NaN /
+Infinity / -Infinity for non-finite doubles, and the config model
+DEFAULTS to them (Settings.cs: WindowLeft/WindowTop = double.NaN
+- the unset-window-position marker). JavaScriptSerializer accepted
+those literals; System.Text.Json is strict and THREW - and
+ConfigStore.TryRead's catch QUARANTINED a perfectly good
+config.json (File.Move away), so Load returned defaults (port "",
+baud 115200, button "Command 1") and the second Save found no
+_path and took the File.Move branch - no .bak ever existed, and
+the test's own ReadAllText(.bak) threw the uncaught
+FileNotFoundException. One literal, five failures.
+
+**Root cause 2 — the number shape (the hardening failure).** JSS
+returns small integers as INT; the hardening case asserts
+`scalarsBack["b"] is int`. The B38 path returned long. The number
+case now tries int -> long -> double (the exact JSS shape).
+
+**The fix (all inside the net10 region; the net472 path byte-
+identical):** the strict parse stays the fast path; on
+JsonException, if a legacy literal is present, the text is
+normalized OUTSIDE STRINGS ONLY (escape-aware state machine) into
+U+0002-wrapped sentinel strings - collision-proof because
+WriteString escapes every char below 0x20, so a raw U+0002 can
+never occur in our output - and re-parsed; ElementToTree's string
+case converts the sentinels back to double.NaN and +/-Infinity.
+The algorithm was ported line-for-line and proven on the exact
+config shape: the normalized text passes a STRICT parser, strings
+stay untouched (NaN inside a string value stays a string), and
+the sentinels round-trip to the exact non-finite doubles.
+Genuinely invalid JSON still throws - the same contract the net472
+path always had (JsonDict.ReadFile and TryRead catch).
+
+**Card B52: re-launch the net10 exe, run the self-test, expect
+2845/2845 (0 FAIL - the Script Lab case is an honest SKIPPED
+pass). Then stage C: the death bench on the new runtime.**
