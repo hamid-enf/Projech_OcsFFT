@@ -11304,6 +11304,41 @@ def check_r282at_b30b_dump_analyzer_and_plain_b44():
         problems.append("the evidence kit lost step 5 (the local dump analyzer)")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B30c — the analyzer's second life: cdbX64. His v1 run failed
+# honestly ("cdb.exe was not found") — the Store/winget WinDbg puts its
+# command-line debugger under the NEW per-architecture name cdbX64.exe
+# in %LOCALAPPDATA%\Microsoft\WindowsApps, a path v1 never searched.
+# v2 searches it first, then the classic Windows Kits locations, then
+# PATH, and its error card carries the exact one-line winget install
+# (verified: winget --id Microsoft.WinDbg lands cdbX64.exe there).
+# ---------------------------------------------------------------------------
+def check_r282at_b30c_analyzer_v2_cdbx64():
+    problems = []
+    bat_path = os.path.join(ROOT, "tools", "diagnostics", "analyze-dump.bat")
+    if not os.path.exists(bat_path):
+        return ["tools/diagnostics/analyze-dump.bat must exist"]
+    bat = open(bat_path, "rb").read().decode("ascii")
+    if "\r\n" not in bat:
+        problems.append("the bat must keep CRLF endings")
+    for tok in ('%LOCALAPPDATA%\\Microsoft\\WindowsApps\\cdbX64.exe',
+                '%LOCALAPPDATA%\\Microsoft\\WindowsApps\\cdb.exe',
+                'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe',
+                'where cdbX64.exe',
+                'winget install --id Microsoft.WinDbg -e --accept-source-agreements --accept-package-agreements',
+                '!analyze -v', '!pe', '!clrstack', '!verifyheap', '.loadby sos clr'):
+        if tok not in bat:
+            problems.append("the analyzer v2 lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "winget install --id Microsoft.WinDbg" not in manual:
+        problems.append("the B44 card lost the one-line winget install")
+    kit = read_text(os.path.join(ROOT, "docs", "B43_CRASH_EVIDENCE_KIT.md")).decode("utf-8-sig")
+    for tok in ("cdbX64.exe", "winget install --id Microsoft.WinDbg"):
+        if tok not in kit:
+            problems.append("the evidence kit lost a pin (missing %r)" % tok)
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -17831,6 +17866,7 @@ CHECKS.extend([
     ("R282at-B29b the crash-evidence kit with the REAL exe name (the csproj AssemblyName contract — the z.ai key and the first B43 card said OcsFFT.App.exe and would have written NO dump) + the Event Viewer how-to", check_r282at_b29b_crash_evidence_kit),
     ("R282at-B30 the CLR death certificate recorded (ExecutionEngineException in clr.dll, standalone, the 1 MS/s corner; the settle law's first field data; the post-verdict twin-killer experiments) + T-4 activated", check_r282at_b30_clr_death_certificate),
     ("R282at-B30b the one-click dump analyzer (analyze-dump.bat) + the plain-language B44 pinned to the real software_render switch contract", check_r282at_b30b_dump_analyzer_and_plain_b44),
+    ("R282at-B30c the analyzer v2 — cdbX64.exe (the Store/winget WinDbg location) + the one-line winget install in every error card", check_r282at_b30c_analyzer_v2_cdbx64),
 ])
 
 

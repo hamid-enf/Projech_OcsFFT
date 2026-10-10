@@ -138,6 +138,6 @@ reg delete "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\E
 
 این bat چه می‌کند: ‏cdb (ابزار رسمی دیباگ ویندوز) را پیدا می‌کند، سمبل‌ها را از سرور مایکروسافت می‌گیرد و چهار فرمان حکم را اجرا می‌کند: `!analyze -v` (حکم بومی: استکِ لحظهٔ مرگ)، `!pe` (شیء exception مدیریت‌شده — همان ExecutionEngineException)، `!clrstack` (استک مدیریت‌شدهٔ تردِ خطادار)، `!verifyheap` (بازرسی کل heap برای یافتن خرابی کاشته‌شده — همین یکی اسم subsystem باغبان را می‌گوید).
 
-**اگر cdb پیدا نشد:** از Microsoft Store برنامهٔ **WinDbg** را نصب کن (رایگان) و دوباره bat را اجرا کن.
+**اگر debugger پیدا نشد (نسخهٔ v2 پیام دقیق می‌دهد):** در PowerShell این یک خط را بزن: `winget install --id Microsoft.WinDbg -e --accept-source-agreements --accept-package-agreements` — یا از Microsoft Store برنامهٔ WinDbg مایکروسافت (رایگان ~۱۰۰MB). بعد Settings ← Apps ← ‏App execution aliases چک کن `cdbX64.exe` روشن باشد، و دوباره bat را اجرا کن (نسخهٔ v2 مسیر `%LOCALAPPDATA%\Microsoft\WindowsApps\cdbX64.exe` را می‌شناسد). راه جایگزین: ‏Windows SDK با گزینهٔ Debugging Tools for Windows — دانلود بزرگ‌تر.
 
 **اگر خروجی مبهم بود:** خود فایل dump را می‌توان از طریق GitHub Release هم فرستاد (سقف فایل ۲GB است؛ اول zip کن) — فقط اگر لازم شد.

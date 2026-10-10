@@ -361,9 +361,12 @@ def check_m6():
     if "def check_r282at_b30b_dump_analyzer_and_plain_b44" not in sc or \
             "check_r282at_b30b_dump_analyzer_and_plain_b44)," not in sc:
         return check("M6", False, "missing: the B30b analyzer check (#227)")
-    if n != 227:
-        return check("M6", False, "the registry must carry 227 checks (B30b's #227 landed), got %d" % n)
-    check("M6", True, "the registry carries 227 checks (B30b's analyzer #227 landed)")
+    if "def check_r282at_b30c_analyzer_v2_cdbx64" not in sc or \
+            "check_r282at_b30c_analyzer_v2_cdbx64)," not in sc:
+        return check("M6", False, "missing: the B30c analyzer-v2 check (#228)")
+    if n != 228:
+        return check("M6", False, "the registry must carry 228 checks (B30c's #228 landed), got %d" % n)
+    check("M6", True, "the registry carries 228 checks (B30c's analyzer-v2 #228 landed)")
 
 # ---------------------------------------------------------------------
 def check_m7():
@@ -1845,12 +1848,20 @@ def check_m37():
     check("M37: the dump analyzer + the plain-language B44 (the switch contract)",
           ok and ok2, "the evidence path drifted")
 
+def check_m38():
+    """M38 — the B30c law: the analyzer knows cdbX64."""
+    bat = open("tools/diagnostics/analyze-dump.bat", "rb").read().decode("ascii")
+    ok = ("cdbX64.exe" in bat and "WindowsApps" in bat
+          and "winget install --id Microsoft.WinDbg" in bat)
+    check("M38: the dump analyzer searches the Store/winget debugger (cdbX64.exe)",
+          ok, "the v1 blind spot is back")
+
 if __name__ == "__main__":
-    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37()
+    check_m1(); check_m2(); check_m3(); check_m4(); check_m5(); check_m6(); check_m7(); check_m8(); check_m9(); check_m10(); check_m11(); check_m12(); check_m13(); check_m14(); check_m15(); check_m16(); check_m17(); check_m18(); check_m19(); check_m20(); check_m21(); check_m22(); check_m23(); check_m24(); check_m25(); check_m26(); check_m27(); check_m28(); check_m29(); check_m30(); check_m31(); check_m32(); check_m33(); check_m34(); check_m35(); check_m36(); check_m37(); check_m38()
     print()
     if FAILS:
         print("R282at MIRROR: %d FAIL" % len(FAILS))
         for f in FAILS:
             print("  - " + f)
         sys.exit(1)
-    print("R282at MIRROR: 37/37 PASS")
+    print("R282at MIRROR: 38/38 PASS")
