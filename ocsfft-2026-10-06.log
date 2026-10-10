@@ -1584,3 +1584,72 @@
 14:25:28.012 [INFO ] Performance profile applied: Frame tick 8 ms · console drain 1.00 MB/frame · charts 60 FPS @ 1 M points · worker AboveNormal
 14:25:28.018 [INFO ] Hardware: 8 logical processors · 31.9 GB RAM
 14:25:31.971 [INFO ] OcsFFT exited cleanly.
+
+
+
+- <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+- <System>
+  <Provider Name=".NET Runtime" /> 
+  <EventID Qualifiers="0">1023</EventID> 
+  <Version>0</Version> 
+  <Level>2</Level> 
+  <Task>0</Task> 
+  <Opcode>0</Opcode> 
+  <Keywords>0x80000000000000</Keywords> 
+  <TimeCreated SystemTime="2026-10-10T10:54:56.7948869Z" /> 
+  <EventRecordID>58123</EventRecordID> 
+  <Correlation /> 
+  <Execution ProcessID="0" ThreadID="0" /> 
+  <Channel>Application</Channel> 
+  <Computer>DESKTOP-7D83RQ1</Computer> 
+  <Security /> 
+  </System>
+- <EventData>
+  <Data>Application: Enf.OcsFFT.App.exe Framework Version: v4.0.30319 Description: The process was terminated due to an internal error in the .NET Runtime at IP 00007FFAF642108A (00007FFAF6320000) with exit code 80131506.</Data> 
+  </EventData>
+  </Event>
+
+
+
+- <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+- <System>
+  <Provider Name="Application Error" /> 
+  <EventID Qualifiers="0">1000</EventID> 
+  <Version>0</Version> 
+  <Level>2</Level> 
+  <Task>100</Task> 
+  <Opcode>0</Opcode> 
+  <Keywords>0x80000000000000</Keywords> 
+  <TimeCreated SystemTime="2026-10-10T10:54:57.1043183Z" /> 
+  <EventRecordID>58124</EventRecordID> 
+  <Correlation /> 
+  <Execution ProcessID="0" ThreadID="0" /> 
+  <Channel>Application</Channel> 
+  <Computer>DESKTOP-7D83RQ1</Computer> 
+  <Security /> 
+  </System>
+- <EventData>
+  <Data>Enf.OcsFFT.App.exe</Data> 
+  <Data>0.1.0.0</Data> 
+  <Data>c731c42b</Data> 
+  <Data>clr.dll</Data> 
+  <Data>4.8.9310.0</Data> 
+  <Data>67db4f32</Data> 
+  <Data>c0000005</Data> 
+  <Data>000000000010108a</Data> 
+  <Data>ec0</Data> 
+  <Data>01dd58a56c4622c6</Data> 
+  <Data>D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\bin\Debug\net472\Enf.OcsFFT.App.exe</Data> 
+  <Data>C:\Windows\Microsoft.NET\Framework64\v4.0.30319\clr.dll</Data> 
+  <Data>77133b68-7dd6-476f-a93b-852359b4c2a7</Data> 
+  <Data /> 
+  <Data /> 
+  </EventData>
+  </Event>
+
+
+
+
+
+
+
