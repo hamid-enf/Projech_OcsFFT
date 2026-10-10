@@ -3081,3 +3081,35 @@ safe-mode candidate (the min/max law keeps every extremum
 visible; if a visually-fine cap survives the 20-min bench, that
 cap IS the interim mitigation while SciChart answers). Card B57
 runs it.
+
+
+## PART B49b — B57 SURVIVED (budget:4096, 12.5 min, clean exit); the safe-mode hole named; his analyzer-mode report under diagnosis
+
+**His B57 run (archived at docs/logs/bench-2026-10-11-r28249-
+budget4096-survived.log):** 23:59:18 -> 00:11:56, build R282.49,
+budget:4096 active, heavy usage (the FFT pane open for roughly
+half the session - 315 censuses with fft=1; the scope chart
+hidden for 109), multiple runs including 1M death-config
+transitions - **no crash, "OcsFFT exited cleanly"**. The
+safe-mode candidate holds.
+
+**The hole in the safe-mode claim, named:** the analyzer family
+(FftAnalyzer/Correlation/FilterDesigner/PowerAnalyzer/Scalogram)
+each host their OWN SimpleLineChart with LARGER payloads (the R71
+law: 16384 buckets ~ 32k points per line) - the budget cap lives
+in OscilloscopeWindow only, so the analyzer windows ride the
+corruptor path UNAPPED. His fft-open survival (~6 min) is
+reassuring but not proof; the honest scoping until the cap
+covers (or clears) the analyzers: "the scope's stream path is
+capped; the analyzer windows are not".
+
+**His report under diagnosis (asked, not guessed):** «بعضی
+منحنی‌های [اسپکتروم؟] و اون حالت‌های دیگه‌ش... ساعتشون تحت
+تأثیر» + «پلاگین رو هم بررسی کن». The session's numbers give
+the prime physical suspect already: with the FFT pane open at
+high rates the UI froze up to 4174 ms (the trails carry the
+fft@ms phase), 256 wire-gap bursts - the documented R282ar FFT
+tax (the drain/FFT on the UI thread), now felt under .NET 10
+too. The clarifying questions went back: WHICH curves/modes,
+WHAT "their clock" means precisely, and WHAT "the plugin" names.
+No fix lands before the answers.
