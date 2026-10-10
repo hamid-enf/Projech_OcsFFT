@@ -9965,7 +9965,7 @@ def check_r282at_b10_native_death():
 
     # (3) the knob line: memory + the bitness self-report
     for token in ('+ " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)',
-                  '+ " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86") + ")");'):
+                  '+ " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86")'):
         if token not in scope:
             problems.append("the knob line lost a pin (missing %r)" % token)
 
@@ -11388,6 +11388,50 @@ def check_r282at_b31_the_autopsy():
     manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
     if "autopsy-2026-10-10-cdb-18236.md" not in manual:
         problems.append("the B44 card lost the autopsy archive pointer")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# R282at-B32 — the dwell law (his Time-Division ruling, implemented). The
+# software-render A/B he ran killed the process anyway (clr.dll c0000005,
+# one second after the last fence DONE of the VIOLENTEST knob gesture in
+# project history — nine window changes in ~2.5 s at only 100 kS/s, while
+# the gentler session 2 survived and exited cleanly). The GPU draw path
+# is acquitted as the necessary planter; the gesture's violence is the
+# invariant. His mitigation is now law: the APPLIED window changes at
+# most once per 350 ms (the readout stays live; the latest rung always
+# lands; trigger mode and the stopped scope stay immediate), with a
+# meter (dwell=N rungs absorbed) on the settle line so his next log
+# proves the law worked.
+# ---------------------------------------------------------------------------
+def check_r282at_b32_timebase_dwell_law():
+    problems = []
+    ow = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ("_timebaseDwellTimer.Interval = TimeSpan.FromMilliseconds(350);",
+                "private void ApplyTimebaseFromKnob()",
+                "_timebaseDwellPending = true;",
+                "_timebaseDwellDeferred++;",
+                "dwellAbsorbed",
+                "rungs absorbed",
+                "the dwell restarts from THIS application"):
+        if tok not in ow:
+            problems.append("the dwell law lost a pin (missing %r)" % tok)
+    # the gate must guard the rolling branch only
+    if "if (_running && !_triggerMode && _timebaseDwellTimer.IsEnabled)" not in ow:
+        problems.append("the dwell gate is gone from OnTimebaseKnobChanged")
+    # the apply must read the slider LIVE (a deferred tick lands the LATEST rung)
+    gate = ow.split("private void ApplyTimebaseFromKnob()", 1)[1][:2400]
+    if "(int)Math.Round(SdivSlider.Value)" not in gate:
+        problems.append("ApplyTimebaseFromKnob must read the slider live (the latest rung lands)")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B32", "the dwell law", "ACQUITTED", "dwell=N rungs absorbed"):
+        if tok not in design:
+            problems.append("the B32 record lost a pin (missing %r)" % tok)
+    log_path = os.path.join(ROOT, "docs", "logs",
+                            "bench-2026-10-10-software-render-death-violent-knob-2517lines.log")
+    if not os.path.exists(log_path):
+        problems.append("the software-render death log must stay archived")
     return problems
 
 CHECKS = [
@@ -17919,6 +17963,7 @@ CHECKS.extend([
     ("R282at-B30b the one-click dump analyzer (analyze-dump.bat) + the plain-language B44 pinned to the real software_render switch contract", check_r282at_b30b_dump_analyzer_and_plain_b44),
     ("R282at-B30c the analyzer v2 — cdbX64.exe (the Store/winget WinDbg location) + the one-line winget install in every error card", check_r282at_b30c_analyzer_v2_cdbx64),
     ("R282at-B31 the autopsy recorded (the full death stack + !verifyheap's named damage + the safe-mode proof that narrows the planter to the GPU render path)", check_r282at_b31_the_autopsy),
+    ("R282at-B32 the dwell law (his Time-Division ruling, implemented — the applied window changes at most once per 350 ms, with the absorption meter on the settle line)", check_r282at_b32_timebase_dwell_law),
 ])
 
 

@@ -810,6 +810,9 @@ namespace Enf.OcsFFT.App.Views
         // R67: debounced re-arm when the timebase knob turns in Triggered mode.
         private readonly DispatcherTimer _rearmTimer = new DispatcherTimer();
         private readonly DispatcherTimer _timebaseSettleTimer = new DispatcherTimer();   // R282at-B29: the knob's settle debounce — the 5-retargets-in-171ms storm dies by design
+        private readonly DispatcherTimer _timebaseDwellTimer = new DispatcherTimer();   // R282at-B32: the dwell law — the APPLIED window changes at most once per 350 ms
+        private bool _timebaseDwellPending;   // a newer rung is waiting out the dwell (the slider IS the desired value)
+        private long _timebaseDwellDeferred;   // the meter: rungs the dwell absorbed — reported on the settle line
 
         /// <summary>R181: the main waveform chart. Created in code-behind
         /// (the R78/R79 namescope lesson: a UserControl is a XAML
@@ -896,6 +899,8 @@ namespace Enf.OcsFFT.App.Views
                 // the settled application: retention + the fence + the knob's
                 // own log line + the record-window publish — ONE per settle
                 EnsureRollingRetention();
+                long dwellAbsorbed = _timebaseDwellDeferred;   // R282at-B32: the dwell meter rides the settle line — his next log PROVES the law
+                _timebaseDwellDeferred = 0;
                 if (_sdivIndex != _sdivLogIndex)
                 {
                     _sdivLogIndex = _sdivIndex;
@@ -911,12 +916,40 @@ namespace Enf.OcsFFT.App.Views
                         + " · render fifo=" + FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"
                         + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
                         + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
-                        + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86") + ")");
+                        + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86")
+                        + " · dwell=" + dwellAbsorbed.ToString(CultureInfo.InvariantCulture) + " rungs absorbed)");
                 }
                 if (_activeSampleRate > 0 && _measurements != null)
                 {
                     _recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
                     _recordWindowPendingValid = true;
+                }
+            };
+            // R282at-B32 (his ruling: «شاید مشکل از Time Division هست ... تغییرات سریعش
+            // رو می‌تونیم محدود بکنیم» — and the data agreed): the DWELL LAW.
+            // Every death in the project's history carries the same signature —
+            // a violent timebase gesture (B26/B28: two rungs in 8 ms; B30: the
+            // 1 MS/s descent; today: NINE window changes in ~2.5 s INCLUDING a
+            // down-up-down wiggle, at only 100 kS/s, and with the SOFTWARE
+            // renderer active — the GPU draw path is acquitted as the necessary
+            // planter, the gesture's violence is the invariant). The applied
+            // window may now change at most once per 350 ms: during the dwell
+            // the readout follows his hand live, the chart holds its window,
+            // and the LATEST rung lands when the dwell expires — a bench
+            // knob's detent, by design, his own standard.
+            _timebaseDwellTimer.Interval = TimeSpan.FromMilliseconds(350);
+            _timebaseDwellTimer.Tick += delegate
+            {
+                _timebaseDwellTimer.Stop();
+                if (_timebaseDwellPending && SdivSlider != null)
+                {
+                    _timebaseDwellPending = false;
+                    ApplyTimebaseFromKnob();   // lands the LATEST rung (the slider is read live); every branch knows its own law
+                    if (_running && !_triggerMode)
+                    {
+                        _timebaseDwellTimer.Stop();
+                        _timebaseDwellTimer.Start();   // the dwell restarts from THIS application
+                    }
                 }
             };
             _rearmTimer.Interval = TimeSpan.FromMilliseconds(400);
@@ -1630,7 +1663,32 @@ namespace Enf.OcsFFT.App.Views
         {
             if (SdivSlider == null) return;   // during InitializeComponent
             Enf.OcsFFT.Core.UiStallTrail.Mark("knob");   // R282at-B9: the knob's own street — the next mark names its completion
-            UpdateTimebaseReadout();
+            UpdateTimebaseReadout();   // the readout is ALWAYS live — his hand sees the truth instantly
+            // R282at-B32 (the dwell law): while a dwell is running, a rolling
+            // run ABSORBS the rung — the chart keeps its window, the readout
+            // above already moved, and the dwell tick lands the LATEST rung.
+            // Trigger-mode and stopped-scope rungs stay immediate (their
+            // branches are already bounded); only the rolling storm is gated.
+            if (_running && !_triggerMode && _timebaseDwellTimer.IsEnabled)
+            {
+                _timebaseDwellPending = true;   // the latest desired rung (the slider is read live at apply)
+                _timebaseDwellDeferred++;       // the meter — the settle line reports and clears it
+                return;
+            }
+            ApplyTimebaseFromKnob();
+            if (_running && !_triggerMode)
+            {
+                _timebaseDwellTimer.Stop();
+                _timebaseDwellTimer.Start();   // the dwell clock restarts from THIS application
+            }
+        }
+
+        /// <summary>R282at-B32: the dwell-gated apply — the body of the old
+        /// OnTimebaseKnobChanged, byte-for-byte unchanged. Reads the slider
+        /// LIVE, so a deferred tick always lands on the LATEST rung, never a
+        /// stale one.</summary>
+        private void ApplyTimebaseFromKnob()
+        {
             _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy (the slider is UI-thread-only; the INDEX is the thread-safe shape)
             _rollingWindowSeconds = 10.0 * TimebaseSeconds;
             // R282f: the s/div knob owns the follow width again (a zoom's

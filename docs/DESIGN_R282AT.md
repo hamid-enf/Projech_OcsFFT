@@ -2379,3 +2379,48 @@ raster default) graduates from architecture to immediate
 mitigation, and T-4 (net10.0-windows + the isolated optional GPU
 backend) remains the permanent fix. The cheap controls after it:
 Parallels Tools + GPU driver + Windows Update (.NET 4.8).
+
+
+## PART B32 — the software-render death + his Time-Division ruling: the dwell law
+
+**The A/B he ran** (archived: `docs/logs/bench-2026-10-10-software-render-death-violent-knob-2517lines.log`):
+SOFTWARE renderer confirmed in both sessions ("SciChart renderer —
+SOFTWARE (VisualXccelerator disabled by config)"), self-test
+2866/2866, then:
+
+- Session 1 (13:39–13:43): the full ladder, then the VIOLENTEST
+  timebase gesture in project history at only **100 kS/s** — nine
+  window changes in ~2.5 s including a down-up-down wiggle
+  (11s→5.5s→2.2s→550ms→225ms→**11s**→5.5s→1.1s) — last managed
+  landmark: fence DONE 13:43:30.779. The event record: **clr.dll
+  c0000005 at 13:43:31** — one second later. **The process died
+  WITHOUT the GPU draw path.**
+- Session 2 (13:43–13:48): 19 gentler settled gestures, three
+  config-change run stops, dial to 1.00 M, windows to 10 s,
+  descent — **survived everything and exited cleanly.**
+
+**The verdict shift:** the SciChart-GPU draw path is ACQUITTED as
+the NECESSARY planter (death without it). Purity note, honest:
+ApplyEngineTuning still restarted the idle Vx engine (D3D11) in
+software mode — but no surface attached to it; the DRAW was
+managed. The remaining writer candidates: the CLR itself under
+the churn (GC/LOH under 5500 datagrams/s — the class the Windows
+Update control targets), WPF's own composition (milcore is always
+D3D, even for software-drawn content, through the Parallels
+display driver), and the still-raging UIA storm. What unifies
+EVERY death in history is no longer the rate or the renderer — it
+is **the violence of the timebase gesture**: his own hypothesis,
+word for word («some fast changes are fine, some fast changes
+kill» — because the gesture is the driver, and the writer is a
+race that only sometimes connects).
+
+**The dwell law (his proposal, implemented — R282at-B32):** the
+APPLIED window may change at most once per **350 ms**. During the
+dwell the readout follows his hand live; the chart holds its
+window; the LATEST rung lands when the dwell expires; trigger
+mode and the stopped scope stay immediate. A meter counts every
+absorbed rung and reports it on the settle line
+(`dwell=N rungs absorbed`) — his next log PROVES the law worked,
+and if the deaths stop while the meter shows absorption, the
+driver hypothesis is CONFIRMED with numbers. A bench knob's
+detent, by design — his own standard.
