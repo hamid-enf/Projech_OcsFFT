@@ -2538,3 +2538,59 @@ of the OLD 22:24-22:27 era, confidence-tagged throughout):
   samples/pixel < 1; credit-based flow control; capability
   negotiation on connect; the knob/zoom fuzzer as a permanent
   harness.
+
+
+## PART B37 — the gesture theory retired, with numbers; the migration is the only lever left
+
+**The run** (archived: `docs/logs/bench-2026-10-10-r28236-planphase-death-1612lines.log`):
+build **R282.36** (the stamp's first crash — the event record says
+`0.1.36.0`, attribution by inference is over). The identity line's
+first field data: **Intel HD Graphics 530 · driver 30.0.101.1338 ·
+1024 MB VRAM · GC workstation · SciChart 8.0.0.27737** — the
+standing question ("which GPU/driver was it?") now answered by the
+log itself. The dwell law was ACTIVE ALL SESSION and the meter
+proves it worked: `dwell=7 rungs absorbed`, `dwell=9`, `dwell=1` —
+twelve settled gestures, every one survived. Peer asks passed
+#11000 (the UIA client still walks).
+
+**The death:** the last settled knob gesture was at **17:08:48** —
+**2 minutes 50 seconds of knob silence** before the process died
+at 17:11:38 (`.NET Runtime` 1023, exit 80131506; `Application
+Error` 1000: clr.dll 4.8.9310.0, c0000005, offset 0x91b5e). The
+dump he ran locally names the instruction: **`clr!WKS::gc_heap::
+plan_phase+0xf9e`** — the SECOND GC-heap walk function to kill the
+process (B30: find_first_object inside mark_phase; B37: plan_phase
+— the plug-and-gap builder). Same class, new function: the
+corrupted-heap walk detonates wherever the GC happens to be.
+
+**The verdict:** his Time-Division theory — the hypothesis we
+honored with the settle law (B29) and the dwell law (B32/B34) — is
+now RETIRED AS THE NECESSARY TRIGGER, by its own meter: the law
+held, the knob was silent for minutes, and the death still came,
+18 seconds into a fresh 1 MS/s run at a 20 ms window (fps 5-7,
+wire-gap bursts, the host receive path under stall). What survives
+as the invariant across every death: **max-rate rolling churn on
+this runtime** — exactly the corner the census always showed. Every
+mitigation the Framework line supports has now been tried and the
+class persists: peer suppression (parent + surface), the settle
+law, the dwell law, the software renderer, a fully-updated OS
+(his Windows has no updates left). The evidence chain is complete
+and one-directional: the remaining lever is the runtime itself —
+T-4 (net10.0-windows) and the ARCH rebuild (D1-D10).
+
+**A historical correction, recorded honestly:** the B11-era
+conviction ("FEEE 0xc0000005 INSIDE SciChart.Charting.dll at
+0xf63b1b5e, a VerticalLineAnnotation layout pass") now looks like
+the SAME CLR death misread through a no-symbol session — today's
+full-memory dump with Microsoft symbols puts the numerically
+identical low address (0xf63b1b5e) in clr!gc_heap::plan_phase.
+The last datum that ever "convicted" SciChart is retired; the
+record's blame now sits entirely on the runtime/GC boundary.
+
+**Instrumentation honesty (a gap, noted not fixed):** the settle
+log has blind corners — a knob turned while STOPPED never logs a
+settle line (the tick's `!_running` guard), which is why the final
+run's 50 ms → 22.5 ms window changes carry no settle lines. The
+dwell law itself is unaffected (the stopped branch is immediate by
+design); only the LOG has the corner. Not worth churn on this
+runtime — the migration replaces the whole logging era.

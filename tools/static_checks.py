@@ -11611,6 +11611,53 @@ def check_r282at_b35_double_bom_fixed():
         problems.append("the exe version must be >= 0.1.35 (the stamp bumps every round)")
     return problems
 
+
+# ---------------------------------------------------------------------------
+# R282at-B37 — the gesture theory retired with numbers. The R282.36 crash:
+# the dwell meter PROVED the law worked (dwell=7 and dwell=9 rungs absorbed,
+# twelve settled gestures, all survived) and the death still came after
+# 2m50s of knob silence, 18 s into a fresh 1 MS/s run at a 20 ms window —
+# in clr!WKS::gc_heap::plan_phase+0xf9e, the SECOND GC-walk function (B30
+# was find_first_object in mark_phase). The stamp's first crash
+# (event record 0.1.36.0 = R282.36) and the identity line's first facts
+# (Intel HD 530, driver 30.0.101.1338, SciChart 8.0.0.27737). The B11-era
+# SciChart conviction (0xf63b1b5e) is retired as an ASLR misread of the
+# same CLR death. The only lever left: T-4, the net10 migration.
+# ---------------------------------------------------------------------------
+def check_r282at_b37_gesture_theory_retired():
+    problems = []
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B37", "plan_phase+0xf9e", "2 minutes 50 seconds",
+                "dwell=7 rungs absorbed", "0xf63b1b5e",
+                "the only lever left" if "the only lever left" in design else "the migration is the only lever left",
+                "0.1.36.0"):
+        if tok not in design:
+            problems.append("the B37 record lost a pin (missing %r)" % tok)
+    log_path = os.path.join(ROOT, "docs", "logs",
+                            "bench-2026-10-10-r28236-planphase-death-1612lines.log")
+    if not os.path.exists(log_path):
+        problems.append("the R282.36 plan-phase death log must stay archived")
+    bi = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    import re as _re_b37
+    m = _re_b37.search(r'Id = "R282\.(\d+)"', bi)
+    if not m or int(m.group(1)) < 37:
+        problems.append("the round id must be R282.37 or later")
+    appcs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    mv = _re_b37.search(r"<Version>0\.1\.(\d+)</Version>", appcs)
+    if not mv or int(mv.group(1)) < 37:
+        problems.append("the exe version must be >= 0.1.37")
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    if "| B47 |" not in manual:
+        problems.append("card B47 (the SDK install as the blocking step) vanished")
+    else:
+        b47 = manual.split("| B47 |", 1)[1].split("\n", 1)[0]
+        if "dotnet --list-sdks" not in b47:
+            problems.append("card B47 must carry the SDK verification line")
+    ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
+    if "تنها اهرم باقی‌مانده" not in ledger:
+        problems.append("the ledger must name T-4 as the only remaining lever")
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18144,6 +18191,7 @@ CHECKS.extend([
     ("R282at-B33 the run-start death recorded + the build stamp (every log self-attributes) + the .NET 10 migration kickoff (the audit + the staged plan)", check_r282at_b33_runstart_death_and_migration),
     ("R282at-B34 his rolling-mode verdict honored (the live window returns; the dwell guards only the heavy apply) + the Claude report adopted (the confirmed H5 prediction, the D4 identity line, the Part II convergence, T-9)", check_r282at_b34_claude_report_and_live_window),
     ("R282at-B35 the double-BOM build break (his compiler caught it) — HostIdentity.cs rewritten clean + the BOM check hardened against the double/garbage BOM class", check_r282at_b35_double_bom_fixed),
+    ("R282at-B37 the gesture theory retired with numbers (the dwell meter worked; the death came after 2m50s of knob silence in plan_phase) — the migration is the only lever left", check_r282at_b37_gesture_theory_retired),
 ])
 
 
