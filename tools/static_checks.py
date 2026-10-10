@@ -5705,7 +5705,12 @@ def check_r234_xy_persist_rings():
     a true queue (CopyHead + RemoveHead + ONE reused scratch), ONE
     XyDataSeries per line, and exactly ONE rect redraw per push (the
     serial). Cost at the typical point: ~1.2 GB/s -> ~20 MB/s (~60x
-    less, ZERO LOH allocation) — computed, not quoted."""
+    less, ZERO LOH allocation) — computed, not quoted.
+    (R282at-B50 SUPERSEDE: the X-Y half of this law moved to the
+    mirrors — the pair is INDEX-TRUE now (a count-tail-aligned pair
+    skews below any one-channel wire gap; his hysteresis report). The
+    private X-Y ring is retired; the persistence half is unchanged;
+    XyFrame.BuildFromRing stays in Core for the frozen path's law.)"""
     problems = []
     sig = os.path.join(SOLUTION, "src")
     core_scope = read_text(os.path.join(sig, "OcsFFT.Core", "Signals",
@@ -5726,25 +5731,24 @@ def check_r234_xy_persist_rings():
     if "public static void BuildFromRing(ScopeAcquisition.DeepRing xs," not in core_map:
         problems.append("XyFrame.BuildFromRing must build the frame directly from the rings (no window materialization)")
 
-    # (2) the scope: the rings own the carries; the old List disease is gone
-    for token in ("private ScopeAcquisition.DeepRing[] _xyRings;",
-                  "private ScopeAcquisition.DeepRing[] _persistRings;",
+    # (2) the scope: the persistence ring owns its carry; the old List disease is gone.
+    # (the X-Y carry is RETIRED entirely — R282at-B50: the pair reads the mirrors)
+    for token in ("private ScopeAcquisition.DeepRing[] _persistRings;",
                   "private double[] _persistWindowScratch;",
                   "AppendPersistCarry(ch, view);"):
         if token not in scope:
             problems.append("OscilloscopeWindow must carry '" + token + "'")
     if "_xyBuffers" in scope or "_persistCarry" in scope:
         problems.append("the front-evicting List carries (_xyBuffers/_persistCarry) must be gone — the rings own them")
-    for block_name, opener in (("AppendXyBuffer", "private void AppendXyBuffer("),
-                               ("RenderXy", "private void RenderXy()"),
+    for block_name, opener in (("RenderXy", "private void RenderXy()"),
                                ("RenderPersistenceRolling", "private void RenderPersistenceRolling()")):
         block = scope.split(opener)[1].split("\n        private ")[0]
         if "RemoveRange" in block:
             problems.append(block_name + " must not RemoveRange — the ring evicts in O(1)")
         if "new double[" in block:
             problems.append(block_name + " must not allocate per tick — the scratch is reused")
-    if "XyFrame.BuildFromRing(bx, by, _profile.ScopeMaxPointsPerRender, out px, out py);" not in scope:
-        problems.append("RenderXy must build the frame from the rings (BuildFromRing)")
+    if "ScopeChart.TrySnapshotXyPair" not in scope:
+        problems.append("RenderXy must read the index-true pair from the mirrors (R282at-B50)")
     if "_persistRings[ch].CopyHead(_persistWindowScratch);" not in scope \
             or "_persistRings[ch].RemoveHead(_displayWindowSamples);" not in scope:
         problems.append("the persistence drain must be CopyHead + RemoveHead on the reused scratch")
@@ -12230,6 +12234,49 @@ def check_r282at_b49_payload_verdict():
     if not m49 or int(m49.group(1)) < 49:
         problems.append("the stamp must be at least R282.49")
     return problems
+
+def check_r282at_b50_xy_index_pairing():
+    problems = []
+    sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    # the private ring machinery must be GONE (no writer, no builder call)
+    for tok in ("_xyRings", "_xyRingCap", "EnsureXyRings", "AppendXyBuffer"):
+        if tok in sw:
+            problems.append("the retired X-Y ring machinery survived (found %r)" % tok)
+    # the new live path: the mirror feed in the X-Y drain branch + the mirror read in RenderXy
+    if "R282at-B50" not in sw:
+        problems.append("the B50 law must be named at its sites")
+    if "ScopeChart.TrySnapshotXyPair" not in sw or "ChartSinkBudgetCap" not in sw:
+        problems.append("RenderXy must read the pair from the mirrors under the B49 budget cap")
+    slc = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    if "public bool TrySnapshotXyPair" not in slc:
+        problems.append("SimpleLineChart lost the X-Y pair snapshot")
+    if "_gridUniform[xLine]" not in slc or "double.IsNaN(xv)" not in slc:
+        problems.append("the pair snapshot must guard the grid and seam the holes with NaN")
+    # the frozen single-shot boundary must be NAMED, not silently kept
+    if "R282at-B50 boundary note" not in sw:
+        problems.append("the frozen single-shot count-pairing boundary must be named")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B50", "INDEX-TRUE", "NaN seam", "256 dseq-gap"):
+        if tok not in design:
+            problems.append("the B50 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B58 |")
+    if i < 0:
+        problems.append("card B58 (the X-Y acceptance) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("X-Y", "R282.50", "NaN"):
+            if tok not in row:
+                problems.append("card B58 lost a protocol pin (missing %r)" % tok)
+    ledger = read_text(os.path.join(ROOT, "docs", "TASK_LEDGER.md")).decode("utf-8-sig")
+    if "| T-13 |" not in ledger:
+        problems.append("the X-Y pairing task (T-13) must live in the ledger")
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m50 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m50 or int(m50.group(1)) < 50:
+        problems.append("the stamp must be at least R282.50")
+    return problems
+
 
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
@@ -18783,6 +18830,7 @@ CHECKS.extend([
     ("R282at-B47 B54's answer (SURVIVED - the corruptor is the SciChart data path) + the slow rate arm", check_r282at_b47_rate_arm),
     ("R282at-B48 the slow arm died too (rate-independent corruption) + the payload arm + the non-finite witness + his display reports registered", check_r282at_b48_payload_arm),
     ("R282at-B49 THE HUNT IS CLOSED (the payload is the corruptor) + the support-ready bug report + the budget safe-mode arm + the witness precision fix", check_r282at_b49_payload_verdict),
+    ("R282at-B50 THE X-Y PAIR IS INDEX-TRUE (the mirror feed + TrySnapshotXyPair + the retired private rings + the B58 card)", check_r282at_b50_xy_index_pairing),
 ])
 
 

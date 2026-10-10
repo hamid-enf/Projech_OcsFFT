@@ -3113,3 +3113,74 @@ tax (the drain/FFT on the UI thread), now felt under .NET 10
 too. The clarifying questions went back: WHICH curves/modes,
 WHAT "their clock" means precisely, and WHAT "the plugin" names.
 No fix lands before the answers.
+
+---
+
+## PART B50 — the X-Y verdict: the pair is now INDEX-TRUE (his hysteresis report, answered)
+
+**His answers decoded:** «منحنی استریزیس» = the
+oscilloscope's X-Y display mode (CH1 on CH2 - the
+Lissajous/hysteresis loop); «ایسمای» was a typo;
+«پلاگین» = the on-scope data options (no external
+plugin exists); the problem reproduces WITHOUT the
+FFT pane open. So the report is: the live X-Y curve
+feels time-corrupted - the loop's phase/timing wobbles.
+
+**The root cause, found in the open:** the X-Y carry
+was a pair of PRIVATE per-channel rings (R234's
+`_xyRings`) whose pairing law was COUNT-based
+tail-alignment - `XyFrame.BuildFromRing` pairs the
+newest of X with the newest of Y and walks both
+rings by position. That is correct only while both
+channels' newest samples are the same instant. A
+wire gap on ONE channel (his session: 256 dseq-gap
+bursts) leaves that channel's ring behind: every
+pair below the gap is skewed by the gap's length,
+and the skew persists for the whole window. The
+hysteresis loop's X/Y phase relation - its "clock" -
+drifts with every gap burst. The private rings
+carried no index or epoch information; they COULD
+not know.
+
+**The fix (the mirror already solved this):** the
+stream mirrors hold index-dense rings (holes padded
+with NaN - the "holes honest" law) anchored on the
+wire's own absolute grid index, epoch tables
+included. R282at-B50:
+- The drain's X-Y branch now FEEDS THE MIRROR (the
+  same `FeedStreamMirror` call the rolling view
+  uses, wireStart hint and all - the R282aa/R282as
+  wire-clock laws apply verbatim);
+- `SimpleLineChart.TrySnapshotXyPair(xLine, yLine,
+  window, budget)` builds the pair UNDER BOTH LEAF
+  GATES (fixed line order; the drain's writer takes
+  one leaf at a time - no ordering cycle) directly
+  from the two mirrors: shared grid index range
+  [max(starts), min(totals)), newest-bounded by the
+  window, stride for the budget, a NaN seam wherever
+  EITHER line has a hole - the curve BREAKS
+  honestly instead of lying;
+- `RenderXy` reads the pair from the mirrors and
+  hands it to the unchanged `SetParametricData`;
+  the budget honors the B49 cap (the X-Y handoff is
+  now inside the safe-mode too - it was an uncapped
+  `ScopeMaxPointsPerRender` path before);
+- the private ring machinery (`_xyRings`,
+  `_xyRingCap`, `EnsureXyRings`, `AppendXyBuffer`,
+  both clear sites) is RETIRED. `XyFrame` (Core)
+  stays - the frozen single-shot path still uses
+  `XyFrame.Build` on the captured windows.
+
+**The boundary, named honestly:** the FROZEN
+single-shot X-Y path still pairs by count (both
+channels hold the same contiguous trigger window -
+the single-capture law makes that defensible); only
+the LIVE path is index-true now. Persistence mode
+(2) still does not feed the mirror - switching
+persistence -> X-Y mid-run draws one stale window
+until the next append (the same staleness the old
+rings had; no regression).
+
+**The acceptance card is B58:** hysteresis loop
+stable across gap bursts - the loop may BREAK
+(an honest NaN seam), never skew or rotate.

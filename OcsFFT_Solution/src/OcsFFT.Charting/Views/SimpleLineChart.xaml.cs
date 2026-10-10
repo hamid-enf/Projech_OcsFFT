@@ -915,6 +915,81 @@ namespace Enf.OcsFFT.Charting.Views
             return v;
         }
 
+        /// <summary>R282at-B50 (his «منحنی هیسترزیس ... ساعتشون تحت تأثیر»
+        /// verdict): the X-Y pair straight from the two lines' stream
+        /// mirrors — paired on the WIRE'S OWN ABSOLUTE GRID INDEX (X[i] with
+        /// Y[i] at the SAME device sample), the alignment the old private
+        /// rings could not guarantee (they tail-aligned by COUNT: a wire gap
+        /// on one channel left it behind and every pair below the gap
+        /// skewed — the hysteresis/XY curve's timing drifted with every gap
+        /// burst). The rings are index-dense with NaN at holes, so a hole on
+        /// EITHER line breaks the pair honestly (a NaN seam, never a lie).
+        /// Both leaf gates are held (fixed line order — the drain's writer
+        /// takes one leaf at a time, so there is no ordering cycle); the
+        /// hold is the budget-bounded value walk. Returns false while
+        /// either line has no coherent mirror grid (the caller keeps its
+        /// last drawn frame).</summary>
+        public bool TrySnapshotXyPair(int xLine, int yLine, long windowSamples, int budget,
+            out double[] xs, out double[] ys)
+        {
+            xs = null;
+            ys = null;
+            if (xLine == yLine || xLine < 0 || yLine < 0
+                || xLine >= LineCount || yLine >= LineCount) return false;
+            int first = Math.Min(xLine, yLine);
+            int second = Math.Max(xLine, yLine);
+            lock (_mirrorGates[first]) lock (_mirrorGates[second])
+            {
+                if (!_gridUniform[xLine] || !_gridUniform[yLine]) return false;
+                if (_gridLinear[xLine] || _gridLinear[yLine]) return false;
+                long xTotal = _gridTotal[xLine];
+                long yTotal = _gridTotal[yLine];
+                if (xTotal < 2 || yTotal < 2) return false;
+                long xStart = _mirrorStart[xLine];
+                long yStart = _mirrorStart[yLine];
+                long lo = Math.Max(Math.Max(xStart, yStart),
+                    Math.Max(xTotal, yTotal) - windowSamples);
+                long hi = Math.Min(xTotal, yTotal) - 1;
+                if (hi - lo < 1) return false;
+                long n = hi - lo + 1;
+                int cap = Math.Max(2, budget);
+                long stride = (n + cap - 1) / cap;
+                if (stride < 1) stride = 1;
+                int drawn = (int)((n + stride - 1) / stride);
+                double[] ringX = _mirrorY[xLine];
+                double[] ringY = _mirrorY[yLine];
+                if (ringX == null || ringY == null) return false;
+                long headX = _mirrorHead[xLine];
+                long headY = _mirrorHead[yLine];
+                int capX = ringX.Length;
+                int capY = ringY.Length;
+                double[] outX = new double[drawn];
+                double[] outY = new double[drawn];
+                int w = 0;
+                for (long i = lo; i <= hi; i += stride)
+                {
+                    int slotX = (int)((headX + (i - xStart)) % capX);
+                    int slotY = (int)((headY + (i - yStart)) % capY);
+                    double xv = ringX[slotX];
+                    double yv = ringY[slotY];
+                    if (double.IsNaN(xv) || double.IsNaN(yv))
+                    {
+                        outX[w] = double.NaN;   // the honest seam — a hole on either line breaks the pair
+                        outY[w] = double.NaN;
+                    }
+                    else
+                    {
+                        outX[w] = xv;
+                        outY[w] = yv;
+                    }
+                    w++;
+                }
+                xs = outX;
+                ys = outY;
+                return w >= 2;
+            }
+        }
+
         /// <summary>R282at A2: the full-span snapshot — the rebuild and
         /// reanchor arm of the mirror gate law. Under the line's leaf
         /// gate: the scalars, the epoch table deep-copied into the view

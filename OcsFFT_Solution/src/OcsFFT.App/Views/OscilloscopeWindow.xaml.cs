@@ -563,15 +563,12 @@ namespace Enf.OcsFFT.App.Views
         // Stage 4.5: display modes (X-Y · persistence).
         private const int PersistXBins = 256;
         private const int PersistYBins = 200;
-        // R234 (the industrial-perf law): the X-Y and persistence carries
-        // are RINGS now. The old Lists evicted from the FRONT — in X-Y mode
-        // every tick did RemoveRange(0, ...) shifting the whole window (at
-        // a 100k window and 250 ticks/s that is ~0.4 GB/s of pure memmove
-        // for the channel pair) and RenderXy materialized the full window
-        // into TWO fresh LOH arrays every tick. The ring evicts in O(1)
-        // and the frame is built straight from it (XyFrame.BuildFromRing).
-        private ScopeAcquisition.DeepRing[] _xyRings;
-        private int _xyRingCap;
+        // R234 (the industrial-perf law): the persistence carry is a RING
+        // now. The old List evicted from the FRONT — every tick did
+        // RemoveRange(0, ...) shifting the whole window. The ring evicts
+        // in O(1). (The X-Y carry's ring is RETIRED — R282at-B50: the
+        // X-Y pair reads the stream mirrors now, index-true; see
+        // TrySnapshotXyPair.)
         private ScopeAcquisition.DeepRing[] _persistRings;
         private int _persistRingCap;
         private double[] _persistWindowScratch;
@@ -3916,6 +3913,11 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (display == 1 && xyX != null && xyY != null)
             {
+                // R282at-B50 boundary note: this FROZEN single-shot capture
+                // pairs by count (both channels hold the same trigger
+                // window, contiguous by the single-capture law). The LIVE
+                // X-Y path reads the stream mirrors index-true instead —
+                // see RenderXy / TrySnapshotXyPair.
                 int n = Math.Min(xyX.Length, xyY.Length);
                 double[] px, py;
                 XyFrame.Build(TrimTo(xyX, n), TrimTo(xyY, n),
@@ -7640,11 +7642,36 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (showCh && displayMode == 1)
             {
+                // R282at-B50: the X-Y pair feeds the STREAM MIRROR — the
+                // same truth rings the rolling view reads (epochs + the
+                // wire's absolute grid index). The old private rings
+                // tail-aligned by COUNT: a wire gap on one channel left it
+                // behind, and every pair below the gap skewed — the
+                // hysteresis/XY curve's timing drifted with every gap
+                // burst. RenderXy now reads the mirror (TrySnapshotXyPair)
+                // so the pair is index-true by construction.
                 int xch = di != null ? di.XyX : SelectedXyXChannel();
                 int ych = di != null ? di.XyY : SelectedXyYChannel();
                 if (ch == xch || ch == ych)
                 {
-                    AppendXyBuffer(ch, view);
+                    long wireStartXy = 0;
+                    bool haveWireStartXy = TryGetWireStart(ch, generated, out wireStartXy);
+                    if (wireStartHint >= 0)
+                    {
+                        wireStartXy = wireStartHint;   // R282at-B22: the pull's own index is the truth (hole-blind reconstruction loses)
+                        haveWireStartXy = true;
+                    }
+                    if (_decimFactor > 1) wireStartXy /= _decimFactor;   // R282as: the output grid's clock
+                    if (_acquireMode == AcquireMode.HighRes) wireStartXy /= 2;
+                    double xOffsetXy = di != null ? di.XOffsetSeconds[ch] : _chanSkew[ch];
+                    if (haveWireStartXy)
+                    {
+                        ScopeChart.FeedStreamMirror(ch, view, rate, xOffsetXy, wireStartXy);
+                    }
+                    else
+                    {
+                        ScopeChart.FeedStreamMirror(ch, view, rate, xOffsetXy);
+                    }
                 }
             }
             else if (showCh && displayMode == 2)
@@ -9958,10 +9985,9 @@ namespace Enf.OcsFFT.App.Views
                 if (CursorReadoutText != null) CursorReadoutText.Text = "";
             }
 
-            if (_xyRings != null)
-            {
-                for (int i = 0; i < _xyRings.Length; i++) _xyRings[i].Clear();
-            }
+            // R282at-B50: the X-Y rings are retired — nothing to clear here
+            // (the pair reads the stream mirrors; a mode switch re-renders
+            // from whatever the mirror holds).
 
             if (xy)
             {
@@ -9999,10 +10025,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void ResetDisplayBuffers()
         {
-            if (_xyRings != null)
-            {
-                for (int i = 0; i < _xyRings.Length; i++) _xyRings[i].Clear();
-            }
             if (_persistRings != null)
             {
                 for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();
@@ -10021,35 +10043,11 @@ namespace Enf.OcsFFT.App.Views
             ResetDisplayBuffers();
         }
 
-        private void AppendXyBuffer(int ch, double[] view)
-        {
-            EnsureXyRings();
-            _xyRings[ch].AddRange(view);   // the ring enforces the window cap in O(1)
-        }
-
-        /// <summary>R234: (re)build the X-Y rings at the current window
-        /// size, carrying the newest history across (the s/div knob). The
-        /// cap is the display window itself — the ring keeps exactly the
-        /// last window of samples, the old semantic, without the shift.</summary>
-        private void EnsureXyRings()
-        {
-            int cap = Math.Max(1, _displayWindowSamples);
-            if (_xyRings != null && _xyRingCap == cap) return;
-            var rings = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];   // R253: the two-channel law
-            for (int i = 0; i < rings.Length; i++)
-            {
-                rings[i] = new ScopeAcquisition.DeepRing(cap);
-                if (_xyRings != null && _xyRings[i].Count > 0)
-                {
-                    int keep = Math.Min(_xyRings[i].Count, cap);
-                    var tail = new double[keep];
-                    _xyRings[i].CopyTail(tail);
-                    rings[i].AddRange(tail);
-                }
-            }
-            _xyRings = rings;
-            _xyRingCap = cap;
-        }
+        /// <summary>R282at-B50: the private X-Y rings are RETIRED — the
+        /// X-Y pair reads the stream mirrors (TrySnapshotXyPair in
+        /// SimpleLineChart), paired on the wire's absolute grid index.
+        /// The old rings tail-aligned by COUNT: a wire gap on one channel
+        /// left it behind and every pair below the gap skewed.</summary>
 
         /// <summary>R234: the persistence carry's ring. The drain leaves
         /// less than one window and the next tick adds at most
@@ -10091,16 +10089,29 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderXy()
         {
-            // R234: the frame is built DIRECTLY from the rings — no window
-            // materialization (the old path copied the full window into two
-            // fresh LOH arrays every tick) and no per-tick series (the
-            // chart reuses one XyDataSeries now).
-            EnsureXyRings();
-            var bx = _xyRings[SelectedXyXChannel()];
-            var by = _xyRings[SelectedXyYChannel()];
-            if (bx.Count < 2 || by.Count < 2) return;
+            // R282at-B50 (his «منحنی هیسترزیس ... ساعتشون تحت تأثیر»
+            // verdict): the X-Y frame reads the STREAM MIRRORS — the pair
+            // is built on the wire's own ABSOLUTE GRID INDEX (X[i] with
+            // Y[i] at the SAME device sample; a hole on either line breaks
+            // the curve honestly — a NaN seam). The old private rings
+            // tail-aligned by COUNT: a wire gap on one channel left it
+            // behind and every pair below the gap skewed — the hysteresis
+            // loop's timing drifted with every gap burst (his bench: 256
+            // in one session). The private ring machinery is retired; the
+            // parametric handoff (SetParametricData) is unchanged.
+            int xch = SelectedXyXChannel();
+            int ych = SelectedXyYChannel();
+            int budget = _profile.ScopeMaxPointsPerRender;
+            if (ChartSinkBudgetCap > 0 && budget > ChartSinkBudgetCap)
+            {
+                budget = ChartSinkBudgetCap;   // R282at-B49: the safe-mode cap covers the X-Y handoff too
+            }
             double[] px, py;
-            XyFrame.BuildFromRing(bx, by, _profile.ScopeMaxPointsPerRender, out px, out py);
+            if (!ScopeChart.TrySnapshotXyPair(xch, ych,
+                Math.Max(2, (long)_displayWindowSamples), budget, out px, out py))
+            {
+                return;   // no coherent pair yet — the last drawn frame stands
+            }
             ScopeChart.SetParametricData(0, px, py);
         }
 
