@@ -126,7 +126,20 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 if (customWindow.Length < n)
                     throw new ArgumentException("The custom window must hold fftSize samples.");
-                for (int i = 0; i < n; i++) w[i] = customWindow[i];
+                // E-2 (the audit's F-04): the custom window's coherent gain
+                // is its numeric MEAN — the same law the streamer's ctor has
+                // always used. The old shape kept the NAMED window's gain
+                // while the coefficients rode the custom array: every batch
+                // amplitude was biased by the two means' ratio (and the
+                // batch-vs-streamer "bit-identical" contract broke the
+                // moment a custom window was set).
+                double customSum = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    w[i] = customWindow[i];
+                    customSum += customWindow[i];
+                }
+                cg = customSum / n;
             }
             else
             {

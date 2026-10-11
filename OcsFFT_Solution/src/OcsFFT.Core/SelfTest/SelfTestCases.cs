@@ -7369,6 +7369,103 @@ namespace Enf.OcsFFT.Core
                 && s3.Feed(new double[8], 0, 8).Count == 0,
                 "Reset clears counters and staged samples (8 < N=256 -> no frame)");
 
+            // --------------------------------------------------------------
+            // E-2 (the audit's F-04): the CUSTOM WINDOW — the batch
+            // analyzer's coherent gain must be the custom coefficients'
+            // own MEAN (the streamer's law), so a custom window streams
+            // BIT-IDENTICAL to the batch one, and a coherent on-bin tone
+            // reads its TRUE amplitude (the calibrated-amplitude law).
+            // --------------------------------------------------------------
+            var custom = new double[N];   // a periodic Hann — deliberately NOT the named window (Rect)
+            for (int i = 0; i < N; i++)
+            {
+                custom[i] = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / N);
+            }
+            StftResult batchCustom = StftAnalyzer.Analyze(block, Fs, WindowKind.Rect, N, Hop,
+                null, false, false, custom);
+            var streamerCustom = new StftStreamer(N, Hop, WindowKind.Rect, Fs, null, false, false, custom);
+            var rowsCustom = new System.Collections.Generic.List<double[]>();
+            for (int off = 0; off < block.Length; off += 97)
+            {
+                int count = Math.Min(97, block.Length - off);
+                rowsCustom.AddRange(streamerCustom.Feed(block, off, count));
+            }
+            bool customIdentical = rowsCustom.Count == batchCustom.FrameCount;
+            for (int f = 0; f < batchCustom.FrameCount && customIdentical; f++)
+            {
+                for (int k = 0; k < batchCustom.Bins; k++)
+                {
+                    if (rowsCustom[f][k] != batchCustom.Db[f][k]) { customIdentical = false; break; }
+                }
+            }
+            SelfTest.Check(customIdentical,
+                "E-2 F-04: a CUSTOM window streams BIT-IDENTICAL to the batch (its own coherent gain, never the named window's)",
+                customIdentical ? "" : ("rows " + rowsCustom.Count + " vs " + batchCustom.FrameCount));
+            var tone = new double[4096];
+            for (int i = 0; i < tone.Length; i++)
+            {
+                tone[i] = 0.5 * Math.Sin(2.0 * Math.PI * 16 * i / 256.0);
+            }
+            StftResult toneCustom = StftAnalyzer.Analyze(tone, Fs, WindowKind.Rect, 256, 64,
+                null, false, false, custom);
+            double toneAmpDb = toneCustom.Db[4][16];
+            SelfTest.Check(Math.Abs(toneAmpDb - 20.0 * Math.Log10(0.5)) < 0.5,
+                "E-2 F-04: the custom window keeps the CALIBRATED amplitude (on-bin 0.5 tone -> -6.0 dB +-0.5)",
+                "read " + toneAmpDb.ToString("F2", CultureInfo.InvariantCulture) + " dB");
+
+            // --------------------------------------------------------------
+            // E-2 (the audit's P1-3): the HOLE — Gap() drops the staged
+            // half-frame (a frame is never sewn across a hole), advances
+            // the time axis by dropped/hop and materializes blank (NaN)
+            // rows; the first post-gap frame is built from the post-gap
+            // samples ALONE (bit-identical to a fresh streamer's).
+            // --------------------------------------------------------------
+            var g = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
+            g.Feed(block, 0, 800);
+            long preEmitted = g.FramesEmitted;
+            System.Collections.Generic.List<double[]> blanks = g.Gap(640);   // exactly 10 hops
+            bool gapShape = blanks.Count == 10
+                && g.FramesEmitted == preEmitted + 10
+                && g.SamplesConsumed == 800 + 640;
+            for (int i = 0; i < blanks.Count && gapShape; i++)
+            {
+                for (int k = 0; k < blanks[i].Length; k++)
+                {
+                    if (!double.IsNaN(blanks[i][k])) { gapShape = false; break; }
+                }
+            }
+            SelfTest.Check(gapShape,
+                "E-2 P1-3: Gap(640) at hop 64 -> 10 blank NaN rows, the axis advances 10 frames, the samples are accounted",
+                "blanks " + blanks.Count + ", emitted " + g.FramesEmitted);
+            var tail = new double[256];
+            for (int i = 0; i < 256; i++)
+            {
+                tail[i] = 0.6 * Math.Sin(2.0 * Math.PI * 20 * i / N);
+            }
+            System.Collections.Generic.List<double[]> after = g.Feed(tail, 0, 256);
+            var fresh = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
+            System.Collections.Generic.List<double[]> freshRows = fresh.Feed(tail, 0, 256);
+            bool afterMatches = after.Count == 1 && freshRows.Count == 1;
+            for (int k = 0; k < after[0].Length && afterMatches; k++)
+            {
+                if (after[0][k] != freshRows[0][k]) afterMatches = false;
+            }
+            SelfTest.Check(afterMatches,
+                "E-2 P1-3: the first post-gap frame is BIT-IDENTICAL to a fresh streamer's (no sewing across the hole)",
+                "after " + after.Count + " rows");
+            var g3 = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
+            g3.Feed(block, 0, 800);
+            g3.Gap(640);
+            SelfTest.Check(g3.Feed(new double[255], 0, 255).Count == 0,
+                "E-2 P1-3: the staged half-frame is GONE after a gap (255 more < N emit nothing; uncleaned it held 224 staged and this Feed would complete a SEWN pre-hole frame)");
+            var g2 = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
+            g2.Feed(block, 0, 800);
+            System.Collections.Generic.List<double[]> monster = g2.Gap((long)StftStreamer.BlankRowCap * Hop * 2 + Hop);
+            SelfTest.Check(monster.Count == StftStreamer.BlankRowCap
+                && g2.FramesEmitted == 9 + StftStreamer.BlankRowCap * 2 + 1,
+                "E-2 P1-3: a monster hole advances the axis WHOLE, materializes at most BlankRowCap rows",
+                "rows " + monster.Count + ", emitted " + g2.FramesEmitted);
+
             // Validation mirrors the batch analyzer.
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { new StftStreamer(1000, 64, WindowKind.Hann, Fs); },

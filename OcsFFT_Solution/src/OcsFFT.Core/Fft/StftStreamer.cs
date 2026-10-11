@@ -262,6 +262,46 @@ namespace Enf.OcsFFT.Core.Fft
             return rows;
         }
 
+        /// <summary>E-2 (the audit's P1-3): a HOLE in the stream — the
+        /// samples [cursor, cursor+dropped) never arrived (the tap ring
+        /// wrapped past them). The staged half-frame is PRE-hole data:
+        /// keeping it would sew the post-gap frames onto the pre-hole
+        /// tail (exactly the seam the scope's staging ledger bans). THE
+        /// LAW: (1) the staged samples are dropped — a frame is never
+        /// built across a hole; (2) FramesEmitted advances by
+        /// dropped / hop so the time axis stays honest — the hole's
+        /// duration becomes BLANK rows (double.NaN = "no data", never a
+        /// fabricated silence); (3) at most BlankRowCap PHYSICAL rows are
+        /// materialized (the newest of the range — the display keeps a
+        /// few hundred anyway; a monster hole must not allocate a row per
+        /// hop). The sub-hop residue (dropped mod hop) is an honest skew
+        /// of at most one frame period. Returns the blank rows, oldest
+        /// first; row i is global frame (FramesEmitted - Count + i).</summary>
+        public List<double[]> Gap(long dropped)
+        {
+            var rows = new List<double[]>();
+            if (dropped <= 0) return rows;
+            _bufCount = 0;   // the staged half-frame is pre-hole — gone
+            SamplesConsumed += dropped;
+            long blankFrames = dropped / _hop;
+            long materialized = blankFrames;
+            if (materialized > BlankRowCap) materialized = BlankRowCap;
+            FramesEmitted += blankFrames;   // the FULL advance — the axis stays honest even when rows are capped
+            int bins = Bins;
+            for (long i = blankFrames - materialized; i < blankFrames; i++)
+            {
+                var row = new double[bins];
+                for (int k = 0; k < bins; k++) row[k] = double.NaN;
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        /// <summary>E-2: the physical cap on Gap's materialized blank
+        /// rows (the AXIS advance is never capped — only the
+        /// allocation).</summary>
+        public const int BlankRowCap = 4096;
+
         /// <summary>Forget the staged samples and counters (a fresh stream).</summary>
         public void Reset()
         {

@@ -49,6 +49,13 @@ namespace Enf.OcsFFT.App.Views
         private long _liveDropped;        // samples the reader fell behind on (ring wrapped past them)
         private long _liveRunId;          // the run the cursor belongs to (a new run re-zeros it)
         private volatile bool _liveBusy;  // a Feed is running on the worker (coalescing: newest stays in the ring)
+        // E-2 (the audit's F-07): the live SESSION generation — bumped on
+        // start, on stop and on every rebuild. A task in flight captures
+        // it and its rows/callbacks land ONLY when the session still
+        // matches; a bool alone could not tell a stale callback of a dead
+        // session from the new one's. int: Interlocked + atomic reads
+        // (a long tears on win-x86).
+        private int _liveSession;
         private readonly System.Collections.Generic.List<double[]> _liveRows =
             new System.Collections.Generic.List<double[]>();
         private long _liveFirstFrame;
@@ -413,10 +420,14 @@ namespace Enf.OcsFFT.App.Views
             _liveFirstFrame = 0;
             _liveDropped = 0;
             _liveRunId = header.RunId;
-            // the buffer holds ONE TICK'S LOAD (fs x interval + headroom)
-            // so the clamp below only fires on a genuine UI stall, never as
-            // a way of life at high rates
-            _liveBuffer = new double[(int)Math.Ceiling(_liveFs * 0.1) + 4096];
+            // E-2 (the audit's P1-6): the buffer holds ONE SECOND now (the
+            // 100 ms shape lost ~36k of 50k samples through a 500 ms stall
+            // at 100 kS/s), and the task's drain loop reads until the
+            // ring's Written — a stall is repaid in ONE pass, never one
+            // tick at a time. The old keep-the-newest clamp is GONE: the
+            // loop never sacrifices; only the ring's own wrap can lose
+            // data, and that hole is honest (blank rows, P1-3).
+            _liveBuffer = new double[(int)Math.Ceiling(_liveFs * 1.0) + 4096];
             // the cursor starts at the ring's NOW — the waterfall begins
             // with the frames that arrive from this moment on
             _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[_liveChannel].Written;
@@ -464,6 +475,7 @@ namespace Enf.OcsFFT.App.Views
                 Interval = TimeSpan.FromMilliseconds(100)
             };
             _liveTimer.Tick += OnLiveTick;
+            System.Threading.Interlocked.Increment(ref _liveSession);   // E-2 (F-07): a fresh session — a straggler of the previous one never lands
             _liveRunning = true;
             _liveTimer.Start();
             HintText.Text = "Live waterfall · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
@@ -476,75 +488,203 @@ namespace Enf.OcsFFT.App.Views
         private void OnLiveTick(object sender, EventArgs e)
         {
             // R257: one tick = whatever is NEW on the tap ring since the
-            // last tick. Only the new samples feed the streamer (the
-            // frames stay continuous); a reader that fell behind is clamped
-            // to the ring's oldest and the dropped count says so (never a
-            // silent hole). A NEW RUN re-zeros the cursor (the rings were
-            // cleared — an old position would point past the new data and
-            // starve the waterfall). The Feed runs on a WORKER: at high
-            // rates one tick holds hundreds of frames, and the UI thread
-            // must never pay for them (the coalescing law: while the
-            // worker is busy the tick drops out — the newest data stays in
-            // the ring, nothing queues).
-            if (_liveBusy) return;
+            // last task. Only the new samples feed the streamer (the
+            // frames stay continuous); a reader that fell behind is named
+            // by the dropped count (never a silent hole — P1-3's blank
+            // rows). The Feed runs on a WORKER (the coalescing law: while
+            // the worker is busy the tick drops out — the newest data
+            // stays in the ring, nothing queues).
+            // E-2 (the audit's P0-2/F-05): a NEW RUN — or a mid-run RATE
+            // change (SetStreamRate swaps the header without a RunId) —
+            // rebuilds the session WHOLE: a fresh streamer at the fresh
+            // fs, the rows cleared, the axes re-pinned. The old shape only
+            // re-zeroed the cursor, so a half-frame of the old run sewed
+            // onto the new one and the axes kept the old fs labels.
             Enf.OcsFFT.App.Services.ScopeTapRunHeader header =
                 Enf.OcsFFT.App.Services.ScopeTapHub.Current;
-            if (header.RunId != _liveRunId)
+            if (header.RunId != _liveRunId || header.SampleRateHz != _liveFs)
             {
-                _liveRunId = header.RunId;
-                _liveDropped = 0;
-                _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub
-                    .Channels[_liveChannel].Written;
+                RebuildLiveSession(header);
             }
+            if (_liveBusy) return;
             Enf.OcsFFT.App.Services.ScopeTapChannel ring =
                 Enf.OcsFFT.App.Services.ScopeTapHub.Channels[_liveChannel];
-            long written = ring.Written;
-            long available = written - _liveReadPosition;
-            if (available <= 0) return;
-            if (available > _liveBuffer.Length)
-            {
-                // the reader fell behind the ring: keep the newest the
-                // buffer can hold, count the sacrifice honestly
-                long drop = available - _liveBuffer.Length;
-                _liveDropped += drop;
-                _liveReadPosition += drop;
-                available = _liveBuffer.Length;
-            }
-            int got = ring.ReadNew(_liveReadPosition, _liveBuffer);
-            if (got <= 0) return;
-            _liveReadPosition += got;
-            _liveBusy = true;
-            double[] buffer = _liveBuffer;
             StftStreamer streamer = _liveStreamer;
-            if (streamer == null) { _liveBusy = false; return; }
+            double[] buffer = _liveBuffer;
+            if (streamer == null || buffer == null || buffer.Length == 0) return;
+            if (ring.Written - _liveReadPosition <= 0) return;
+            long cursor = _liveReadPosition;
+            int session = _liveSession;
+            _liveBusy = true;
             System.Threading.Tasks.Task.Run(delegate
             {
-                System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got);
-                // R258: the batch's loudest bin — the worker scans the rows
-                // so the UI thread never does (the ceiling rides it).
-                double frameMax = double.NegativeInfinity;
-                if (rows != null)
+                // E-2 (F-06/P1-5): the whole worker body rides
+                // try/catch/finally — one exception in Feed used to leave
+                // _liveBusy true FOREVER (every later tick returned at the
+                // guard; the waterfall froze silently).
+                long droppedTotal = 0;
+                try
                 {
-                    for (int i = 0; i < rows.Count; i++)
+                    // E-2 (P1-6): the DRAIN LOOP — read until the ring's
+                    // Written; a stall's backlog is repaid in ONE pass,
+                    // buffer-load by buffer-load, no tick cadence in between.
+                    while (true)
                     {
-                        double[] row = rows[i];
-                        for (int k = 0; k < row.Length; k++)
+                        if (session != _liveSession) return;   // F-07: the session died — the straggler leaves whole
+                        long skipped;
+                        int got = ring.ReadNew(cursor, buffer, out skipped);
+                        if (got <= 0) break;
+                        cursor += got;
+                        if (skipped > 0)
                         {
-                            if (row[k] > frameMax) frameMax = row[k];
+                            // E-2 (P1-3): the ring wrapped past the cursor —
+                            // an honest HOLE. The streamer drops its staged
+                            // half-frame and the hole's duration becomes
+                            // BLANK rows (the axis stays true).
+                            droppedTotal += skipped;
+                            long startFrame = streamer.FramesEmitted;
+                            System.Collections.Generic.List<double[]> blanks = streamer.Gap(skipped);
+                            long advanced = streamer.FramesEmitted - startFrame;
+                            if (blanks.Count > 0)
+                            {
+                                // a capped monster hole (advanced > rows)
+                                // forces a fresh segment — the pre-hole
+                                // rows must never render adjacent to it.
+                                DeliverLiveBatch(session, new LiveRowBatch(blanks,
+                                    streamer.FramesEmitted - blanks.Count,
+                                    advanced > blanks.Count,
+                                    double.NegativeInfinity));
+                            }
                         }
+                        long feedStart = streamer.FramesEmitted;
+                        System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got);
+                        if (rows != null && rows.Count > 0)
+                        {
+                            // R258: the batch's loudest bin — the worker
+                            // scans the rows so the UI thread never does
+                            // (the ceiling rides it). NaN blanks never lift
+                            // it (NaN > x is false).
+                            double frameMax = double.NegativeInfinity;
+                            for (int i = 0; i < rows.Count; i++)
+                            {
+                                double[] row = rows[i];
+                                for (int k = 0; k < row.Length; k++)
+                                {
+                                    if (row[k] > frameMax) frameMax = row[k];
+                                }
+                            }
+                            DeliverLiveBatch(session, new LiveRowBatch(rows, feedStart, false, frameMax));
+                        }
+                        if (ring.Written - cursor <= 0) break;
                     }
                 }
-                Dispatcher.BeginInvoke(new Action(delegate
+                catch (Exception ex)
                 {
-                    _liveBusy = false;
-                    if (!_liveRunning || rows == null) return;
-                    AppendLiveRows(rows, frameMax);
-                }));
+                    // E-2 (F-06): named, never silent — and the finally
+                    // still releases the busy flag.
+                    Log.Error("STFT live feed fault (session " + session.ToString(CultureInfo.InvariantCulture) + ")", ex);
+                }
+                finally
+                {
+                    long finalCursor = cursor;
+                    long finalDropped = droppedTotal;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (session == _liveSession)
+                        {
+                            // only the LIVE session moves the cursor — a
+                            // dead task's stale cursor would re-feed its
+                            // old samples into the rebuilt session.
+                            _liveReadPosition = finalCursor;
+                            if (finalDropped > 0) _liveDropped += finalDropped;
+                        }
+                        _liveBusy = false;   // E-2 (F-06): ALWAYS — even when the session died
+                    }));
+                }
             });
         }
 
-        private void AppendLiveRows(System.Collections.Generic.List<double[]> rows, double frameMax)
+        /// <summary>E-2 (F-07): hand one row batch to the UI — it lands
+        /// only when the session it was computed for is still the live
+        /// one (a stale callback of a dead session never writes).</summary>
+        private void DeliverLiveBatch(int session, LiveRowBatch batch)
         {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (session != _liveSession || !_liveRunning) return;
+                AppendLiveRows(batch);
+            }));
+        }
+
+        /// <summary>E-2: one delivery unit — the rows, the GLOBAL frame
+        /// index they start at (a hole makes the index jump, so the first
+        /// frame can no longer be derived from the count alone), whether
+        /// a capped monster hole forces a fresh segment, and the batch's
+        /// own loudest bin (the ceiling law; NaN-safe).</summary>
+        private sealed class LiveRowBatch
+        {
+            public readonly List<double[]> Rows;
+            public readonly long StartFrame;
+            public readonly bool ClearFirst;
+            public readonly double FrameMax;
+
+            public LiveRowBatch(List<double[]> rows, long startFrame,
+                bool clearFirst, double frameMax)
+            {
+                Rows = rows;
+                StartFrame = startFrame;
+                ClearFirst = clearFirst;
+                FrameMax = frameMax;
+            }
+        }
+
+        /// <summary>E-2 (the audit's P0-2/F-05): a new run — or a mid-run
+        /// rate change — is a NEW SESSION: a fresh streamer at the fresh
+        /// fs (the same frozen grid — N/hop/window cannot change
+        /// mid-live), the rows cleared, the axes and the palette
+        /// re-pinned, the cursor re-zeroed to the ring's now. The session
+        /// bump (F-07) retires any task still in flight from the old run
+        /// — its rows and its cursor never land.</summary>
+        private void RebuildLiveSession(
+            Enf.OcsFFT.App.Services.ScopeTapRunHeader header)
+        {
+            System.Threading.Interlocked.Increment(ref _liveSession);
+            _liveRunId = header.RunId;
+            _liveFs = header.SampleRateHz;
+            int n = SelectedSize();
+            int hop = SelectedHop(n);
+            _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs,
+                BuildWindowParams(), RemoveDcCheck != null && RemoveDcCheck.IsChecked == true);
+            _liveRows.Clear();
+            _liveFirstFrame = 0;
+            _liveDropped = 0;
+            _liveBuffer = new double[(int)Math.Ceiling(_liveFs * 1.0) + 4096];
+            _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub
+                .Channels[_liveChannel].Written;
+            SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
+                hop / _liveFs, _liveFs / n);
+            _liveCeilingDb = _liveFloorDb + 80.0;   // R258: the data-driven ceiling restarts with the session
+            ApplyColorRange(_liveFloorDb, _liveCeilingDb);
+            // R261: a fresh session is a fresh VIEW — the user's freq band
+            // (if any) clamped into the new run's band.
+            _viewManual = false;
+            if (_freqManual)
+            {
+                _freqMaxHz = Math.Min(_freqMaxHz, _liveFs / 2);
+                if (_freqMaxHz <= _freqMinHz) _freqManual = false;
+            }
+            PinAxes(0.0, _liveCapacity * hop / _liveFs,
+                _freqManual ? _freqMinHz : 0.0, _freqManual ? _freqMaxHz : _liveFs / 2);
+            HintText.Text = "Live waterfall — new run (CH"
+                + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                + " · " + (header.Mode ?? "?") + " · " + FormatRate(_liveFs)
+                + "S/s) — the view restarted with the run.";
+        }
+
+        private void AppendLiveRows(LiveRowBatch batch)
+        {
+            System.Collections.Generic.List<double[]> rows = batch.Rows;
+            double frameMax = batch.FrameMax;
             // R258: the ceiling only RISES (+6 dB over the loudest frame so
             // far) — monotone, so the palette never flickers frame to frame.
             // R282h: a MANUAL ceiling (the box) pins the palette — the auto
@@ -566,13 +706,21 @@ namespace Enf.OcsFFT.App.Views
             }
             if (rows.Count > 0)
             {
+                if (batch.ClearFirst)
+                {
+                    _liveRows.Clear();   // E-2 (P1-3): a capped monster hole — the pre-hole rows never render adjacent to it
+                }
+                if (_liveRows.Count == 0)
+                {
+                    _liveFirstFrame = batch.StartFrame;   // E-2: the explicit start (a hole makes the frame index jump)
+                }
                 _liveRows.AddRange(rows);
                 int hop = _liveStreamer.Hop;
                 while (_liveRows.Count > _liveCapacity)
                 {
                     _liveRows.RemoveAt(0);   // ring semantics: the newest stay
+                    _liveFirstFrame++;
                 }
-                _liveFirstFrame = _liveStreamer.FramesEmitted - _liveRows.Count;
 
                 double firstTime = _liveFirstFrame * hop / _liveFs;
                 double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs;
@@ -609,6 +757,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if (!_liveRunning) return;
             _liveRunning = false;
+            System.Threading.Interlocked.Increment(ref _liveSession);   // E-2 (F-07): a straggler task never lands after Stop
             LiveButton.Content = "Run live";
             AnalyzeButton.IsEnabled = true;
             LiveChannelCombo.IsEnabled = true;

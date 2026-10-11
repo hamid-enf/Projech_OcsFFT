@@ -98,11 +98,29 @@ namespace Enf.OcsFFT.App.Services
         /// honest: the reader fell behind, the data is gone).</summary>
         public int ReadNew(long from, double[] dest)
         {
-            if (dest == null || dest.Length == 0) return 0;
+            long ignored;
+            return ReadNew(from, dest, out ignored);
+        }
+
+        /// <summary>E-2 (the audit's P1-3, the read side): the SKIP-counting
+        /// overload — when the ring has already wrapped past the cursor,
+        /// `skippedFromOldest` names the sacrifice (the samples the ring no
+        /// longer holds). The old shape clamped silently: the STFT reader
+        /// fed the post-gap batch contiguously behind the pre-gap tail and
+        /// the hole vanished (a phase jump the scope's own staging ledger
+        /// would never allow).</summary>
+        public int ReadNew(long from, double[] dest, out long skippedFromOldest)
+        {
+            if (dest == null || dest.Length == 0)
+            {
+                skippedFromOldest = 0;
+                return 0;
+            }
             lock (_gate)
             {
                 long held = _written < RingCapacity ? _written : RingCapacity;
                 long oldest = _written - held;
+                skippedFromOldest = from < oldest ? oldest - from : 0;
                 if (from < oldest) from = oldest;
                 long available = _written - from;
                 if (available <= 0) return 0;

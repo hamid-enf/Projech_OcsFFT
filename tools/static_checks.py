@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -13078,6 +13077,104 @@ def check_r28261_d6_measurements():
 # ---------------------------------------------------------------------------
 # 260. R282.62 D-7 — the rail-tracks-the-view law (his verdicts)
 # ---------------------------------------------------------------------------
+def check_e2_stft_session_law():
+    """E-2 (the Cloud+GPT audit, Top-3 #3 + the STFT family): the live
+    STFT session. F-04: the batch analyzer's custom window carries its
+    OWN coherent gain (the mean of its coefficients — the streamer's
+    law; the named window's gain biased every batch amplitude and broke
+    the batch-vs-streamer parity). P0-2/F-05: a new RunId OR a mid-run
+    fs change rebuilds the session WHOLE (a fresh streamer at the fresh
+    fs, the rows cleared, BeginStream + axes re-pinned) — the old shape
+    only re-zeroed the cursor and sewed the old run's half-frame onto
+    the new one. F-06/P1-5: the worker body rides try/catch/finally and
+    the busy flag releases in the finally's dispatcher — an exception
+    can no longer wedge it true forever. F-07: a session generation
+    gates every delivery (a stale callback of a dead session never
+    writes; only the live session moves the cursor). P1-3: the ring
+    read counts its skip and the streamer's Gap() drops the staged
+    half-frame, advances the axis by dropped/hop and materializes NaN
+    blank rows (capped; a monster hole clears the segment). P1-6: the
+    buffer holds >= 1 s and the task DRAINS to the ring's Written in
+    one pass."""
+    problems = []
+    spec = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "SpectrogramWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    streamer = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft",
+                                      "StftStreamer.cs")).decode("utf-8-sig", errors="replace")
+    analyzer = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft",
+                                      "StftAnalyzer.cs")).decode("utf-8-sig", errors="replace")
+    hub = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Services",
+                                 "ScopeTapHub.cs")).decode("utf-8-sig", errors="replace")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+
+    # (1) F-04 — the custom window's own coherent gain (batch side)
+    if "cg = customSum / n;" not in analyzer:
+        problems.append("the batch analyzer must take the custom window's OWN coherent gain (its mean — the F-04 law)")
+    if "E-2 F-04: a CUSTOM window streams BIT-IDENTICAL to the batch" not in tests:
+        problems.append("the F-04 parity self-test is missing")
+
+    # (2) F-06/P1-5 — try/catch/finally + the busy release
+    for tok in ("try", "catch (Exception ex)",
+                "Log.Error(\"STFT live feed fault",
+                "_liveBusy = false;   // E-2 (F-06): ALWAYS"):
+        if tok not in spec:
+            problems.append("the worker body must ride try/catch/finally with the always-release (F-06): missing %r" % tok)
+
+    # (3) F-07 — the session generation
+    for tok in ("private int _liveSession;",
+                "Interlocked.Increment(ref _liveSession);   // E-2 (F-07): a fresh session",
+                "if (session != _liveSession || !_liveRunning) return;",
+                "if (session != _liveSession) return;   // F-07: the session died"):
+        if tok not in spec:
+            problems.append("the session generation lost a pin (F-07): missing %r" % tok)
+    if spec.count("Interlocked.Increment(ref _liveSession);") != 3:
+        problems.append("the session must bump exactly three times (start/stop/rebuild) — found %d"
+                        % spec.count("Interlocked.Increment(ref _liveSession);"))
+
+    # (4) P0-2/F-05 — the whole rebuild
+    for tok in ("private void RebuildLiveSession(",
+                "_liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs,",
+                "header.RunId != _liveRunId || header.SampleRateHz != _liveFs"):
+        if tok not in spec:
+            problems.append("the session rebuild lost a pin (P0-2/F-05): missing %r" % tok)
+    rebuild = spec.split("private void RebuildLiveSession(")[1].split("\n        private ")[0]
+    for tok in ("_liveRows.Clear();", "SpectrogramChart.BeginStream(", "_liveReadPosition = "):
+        if tok not in rebuild:
+            problems.append("the rebuild must clear the rows, restart the chart and re-zero the cursor: missing %r" % tok)
+
+    # (5) P1-3 — the honest hole (both sides)
+    for tok in ("public int ReadNew(long from, double[] dest, out long skippedFromOldest)",
+                "skippedFromOldest = from < oldest ? oldest - from : 0;"):
+        if tok not in hub:
+            problems.append("the ring read must NAME its skip (P1-3): missing %r" % tok)
+    for tok in ("public List<double[]> Gap(long dropped)",
+                "FramesEmitted += blankFrames;",
+                "row[k] = double.NaN;",
+                "public const int BlankRowCap = 4096;"):
+        if tok not in streamer:
+            problems.append("the streamer's Gap lost a pin (P1-3): missing %r" % tok)
+    gap_block = streamer.split("public List<double[]> Gap(long dropped)")[1].split("\n        public ")[0] \
+        if "public List<double[]> Gap(long dropped)" in streamer else ""
+    if "_bufCount = 0;" not in gap_block:
+        problems.append("Gap must DROP the staged half-frame (a frame is never sewn across a hole — P1-3)")
+    for tok in ("streamer.Gap(skipped);", "advanced > blanks.Count"):
+        if tok not in spec:
+            problems.append("the live path must feed the hole to the streamer (P1-3): missing %r" % tok)
+
+    # (6) P1-6 — the 1-second buffer + the drain loop
+    if "Math.Ceiling(_liveFs * 1.0) + 4096" not in spec:
+        problems.append("the live buffer must hold >= 1 second (P1-6)")
+    if spec.count("Math.Ceiling(_liveFs * 1.0) + 4096") < 2:
+        problems.append("the 1-second buffer law must hold at start AND rebuild (found %d)"
+                        % spec.count("Math.Ceiling(_liveFs * 1.0) + 4096"))
+    if "if (ring.Written - cursor <= 0) break;" not in spec:
+        problems.append("the task must DRAIN to the ring's Written (P1-6)")
+    if "available > _liveBuffer.Length" in spec:
+        problems.append("the old keep-the-newest tick clamp must be GONE (the drain loop repays; P1-6)")
+    return problems
+
+
 def check_e1_teardown_lifecycle():
     """E-1 (the Cloud+GPT audit, Top-3 #1+#2): the teardown lifecycle +
     the recorder ownership. F-01: the pump/stages/taps are FROZEN on the
@@ -17216,11 +17313,14 @@ def check_r257_live_tap():
 
     spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
     specx = read_text(spec_xaml).decode("utf-8-sig", errors="replace")
+    # AMENDED (E-2, the audit's P0-2/F-05/P1-3/P1-6): the read rides the
+    # skip-counting overload inside the task's DRAIN LOOP; a new run (or a
+    # mid-run rate change) rebuilds the session whole.
     pins("SpectrogramWindow.xaml.cs", spec_code,
         ["ScopeTapHub.Channels[_liveChannel].Written;",
-         "ring.ReadNew(_liveReadPosition, _liveBuffer)",
+         "int got = ring.ReadNew(cursor, buffer, out skipped);",   # the skip-counting read (the hole is named, never silent)
          "streamer.Feed(buffer, 0, got)",   # the WORKER feed (UI-thread freeze law at high rates)
-         "header.RunId != _liveRunId",      # a new run re-zeros the cursor
+         "header.RunId != _liveRunId || header.SampleRateHz != _liveFs",   # a new run OR a rate change rebuilds
          "_liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();"],
         "the cursor law: only NEW samples feed the streamer")
     for gone in ("SweepGenerator", "_demoSamples", "2200.0 - 2000.0", "new Random(20260917)", "_livePhase"):
@@ -17310,9 +17410,12 @@ def check_r258_fft_live_render():
 
     spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
     pins("SpectrogramWindow.xaml.cs", spec_code,
+        # AMENDED (E-2): the frame max rides the LiveRowBatch (the worker
+        # computes it; AppendLiveRows unpacks it into the same local).
         ["private double _liveCeilingDb",
          "_liveFloorDb = floor;",
-         "AppendLiveRows(rows, frameMax)",           # the worker's frame max rides the callback
+         "AppendLiveRows(batch)",
+         "double frameMax = batch.FrameMax;",        # the worker's frame max rides the batch
          "frameMax != double.NegativeInfinity",
          "ApplyColorRange(_liveFloorDb, _liveCeilingDb);"],
         "the data-riding color ceiling (the old fixed 0 dB clipped a 1.4 V sine at +2.9 dB)")
@@ -19761,6 +19864,7 @@ CHECKS.extend([
     ("R282.61 D-6 THE MEASUREMENTS PANEL LAW (glass regions + per-lane cards: f/duty/edges/T1/T0, editable boxes, remap-safe)", check_r28261_d6_measurements),
     ("R282.62 D-7 THE RAIL-TRACKS-THE-VIEW LAW (the rail column + view-synced rows + the retired overview + the Ctrl directional zoom + flush arrows + columnar options)", check_r28262_d7_rail_tracks_view),
 ("E-1 the teardown lifecycle + the recorder ownership (F-01/F-02/F-03)", check_e1_teardown_lifecycle),
+    ("E-2 the live STFT session law (F-04/F-05/F-06/F-07/P1-3/P1-6)", check_e2_stft_session_law),
 ])
 
 
