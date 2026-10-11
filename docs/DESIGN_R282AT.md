@@ -4039,3 +4039,29 @@ overview level-detection pin amended with the strip's retirement
 Battery: static 260/260 again, same stamp R282.62 / 0.1.62 (his
 green build is the round's meter — the fix rides the round).
 
+## PART E-1a — the second D-7 build report: the doubled brace (MC3074 x2 TFM)
+
+His second build went one project further: Charting now compiled
+(19 errors gone) and the App died on the XAML —
+LogicAnalyzerWindow.xaml(282,59): MC3074 'The tag '{DynamicResource'
+does not exist in XML namespace .../presentation'. The
+columnar-options surgery had written SEVEN labels as
+Foreground="{{DynamicResource Brush.TextDim}}" — a doubled opening
+brace, a python-brace-escape leak. XML-wise the value is a
+well-formed attribute (check_xaml_wellformed stood green); the XAML
+compiler read the inner '{DynamicResource' as a literal TAG name.
+
+THE FIX: seven sites corrected to the single-brace form (the
+pre-existing rows' own pattern; the Brush.TextDim key exists in both
+themes). THE LAW (his standing rule — a compile-error class gets its
+static check): check_xaml_markup_extensions fails any attribute
+value that OPENS with a doubled brace; the {} literal-escape prefix
+stays legal. Negative-tested four ways (the exact bug, the same
+class on another member/extension, a legal {Binding}, a legal
+{}{literal} escape). A one-off deep sweep also verified every
+extension-shaped value in every XAML is balanced and well-shaped —
+zero suspicious sites.
+
+Battery: static 261/261 (new #261 the double-brace law), stamp
+R282.63 / 0.1.63.
+

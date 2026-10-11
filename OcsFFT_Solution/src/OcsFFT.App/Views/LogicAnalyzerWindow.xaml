@@ -279,14 +279,14 @@
                 <StackPanel x:Name="I2sOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <WrapPanel>
                     <StackPanel Width="130" Margin="0,0,10,6">
-<TextBlock Text="format" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBlock Text="format" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
 <ComboBox x:Name="I2sFormatCombo" MinWidth="96" SelectedIndex="0">
                             <ComboBoxItem Content="I2S (Philips)" />
                             <ComboBoxItem Content="Left-justified" />
                         </ComboBox>
 </StackPanel>
                     <StackPanel Width="104" Margin="0,0,10,6">
-<TextBlock Text="word bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBlock Text="word bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
 <TextBox x:Name="I2sBitsBox" MinWidth="48" Text="16" />
 </StackPanel>
                     </WrapPanel>
@@ -296,7 +296,7 @@
                 <StackPanel x:Name="ManchesterOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <WrapPanel>
                     <StackPanel Width="140" Margin="0,0,10,6">
-<TextBlock Text="convention" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBlock Text="convention" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
 <ComboBox x:Name="ManchesterConventionCombo" MinWidth="110" SelectedIndex="0">
                             <ComboBoxItem Content="IEEE 802.3" />
                             <ComboBoxItem Content="G.E. Thomas" />
@@ -316,7 +316,7 @@
                 <StackPanel x:Name="NecOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <WrapPanel>
                     <StackPanel Width="104" Margin="0,0,10,6">
-<TextBlock Text="tolerance %" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBlock Text="tolerance %" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
 <TextBox x:Name="NecToleranceBox" MinWidth="48" Text="25" />
 </StackPanel>
                     </WrapPanel>
@@ -330,7 +330,7 @@
                 <StackPanel x:Name="DmxOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <WrapPanel>
                     <StackPanel Width="104" Margin="0,0,10,6">
-<TextBlock Text="baud" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBlock Text="baud" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
 <TextBox x:Name="DmxBaudBox" MinWidth="72" Text="250000" />
 </StackPanel>
                     </WrapPanel>
@@ -346,11 +346,11 @@
                 <StackPanel x:Name="CanFdOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <WrapPanel>
                     <StackPanel Width="104" Margin="0,0,10,6">
-<TextBlock Text="arb rate" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBlock Text="arb rate" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
 <TextBox x:Name="FdArbBox" MinWidth="72" Text="125000" />
 </StackPanel>
                     <StackPanel Width="104" Margin="0,0,10,6">
-<TextBlock Text="data rate" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBlock Text="data rate" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
 <TextBox x:Name="FdDataBox" MinWidth="72" Text="500000" />
 </StackPanel>
                     </WrapPanel>

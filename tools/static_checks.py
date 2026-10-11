@@ -199,6 +199,27 @@ def check_xaml_text():
     return problems
 
 
+def check_xaml_markup_extensions():
+    # E-1a (his D-7 build, MC3074 x2 TFM): the columnar-options surgery
+    # wrote seven labels as Foreground="{{DynamicResource Brush.TextDim}}"
+    # — a DOUBLED opening brace (a python-brace-escape leak). XML-wise the
+    # value is a perfectly well-formed attribute, so check_xaml_wellformed
+    # stood green while the XAML compiler read the inner '{DynamicResource'
+    # as a literal TAG name and killed both TFMs ('The tag '{DynamicResource'
+    # does not exist in XML namespace .../presentation'). THE LAW: a markup
+    # extension opens with ONE brace — no attribute value may start with
+    # '{{' (the {} literal-escape prefix stays legal and is not flagged).
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        text = read_text(path).decode("utf-8-sig")
+        for m in re.finditer(r'="(\{\{[^"]*)"', text):
+            problems.append(
+                "%s: attribute value %r opens with a doubled brace — the "
+                "markup extension must open with ONE brace (the MC3074 "
+                "class)" % (os.path.relpath(path, ROOT), m.group(1)[:60]))
+    return problems
+
+
 def check_xaml_wellformed():
     problems = []
     for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
@@ -13097,6 +13118,7 @@ CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
     ("XAML contains no '--'", check_xaml_text),
+    ("XAML markup extensions open with one brace (E-1a MC3074)", check_xaml_markup_extensions),
     ("XAML well-formed", check_xaml_wellformed),
   ("XAML single-child content controls", check_xaml_single_child),
     ("clr-namespace assembly rule", check_clr_namespace),
