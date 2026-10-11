@@ -36,7 +36,7 @@ namespace Enf.OcsFFT.App.Views
             // R199 (wave 2): SI ticks (the row axis stays plain - rows)
             HeatChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Plain);
 
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — the Morlet scalogram: pick a source and press Analyze. "
                 + "The demo chirp sweeps 500 Hz -> 8 kHz over 0.341 s; the y "
                 + "rows are the log-spaced scales (row 0 at the bottom = the "

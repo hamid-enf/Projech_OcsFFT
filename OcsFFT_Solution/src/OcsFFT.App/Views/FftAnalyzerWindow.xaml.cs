@@ -375,7 +375,7 @@ namespace Enf.OcsFFT.App.Views
             }
             LiveChannelCombo.SelectedIndex = 0;
             Closed += delegate { StopLive(); HwParityStop(); };   // the tap AND the parity feed die with the window
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — pick a source: Live scope (start a run on the oscilloscope first) or Open .enfcap…, then Analyze.";
 
         }

@@ -148,7 +148,7 @@ namespace Enf.OcsFFT.App.Views
             // The profile parameter keeps the window-factory signature uniform
             // across instrument views (the heatmap needs no point budget —
             // the data series is one cell per frame×bin).
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — pick a source: Demo chirp or Open .enfcap…, then Analyze.";
 
             // R71: the source deck docks RIGHT by default (the scope/FFT

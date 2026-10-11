@@ -37,7 +37,7 @@ namespace Enf.OcsFFT.App.Views
         public ModulationAnalyzerWindow()
         {
             InitializeComponent();
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — pick an order and press Compute. The demo sends a "
                 + "KNOWN Gray-labelled pattern through a Gaussian channel "
                 + "(sigma = 10^(-SNR/20) on the unit-power grid), so the "

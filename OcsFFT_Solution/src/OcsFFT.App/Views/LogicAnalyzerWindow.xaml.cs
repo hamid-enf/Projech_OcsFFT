@@ -22,6 +22,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;   // D-3: DispatcherTimer (the always-on decode debounce)
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
@@ -64,6 +65,10 @@ namespace Enf.OcsFFT.App.Views
         private int _selectedInstance = -1;
         private readonly Dictionary<string, ComboBox> _pinMapCombos = new Dictionary<string, ComboBox>();
         private bool _loadingEditor;
+        // D-3 (his order: «ریل‌تایم بگی کار کن همیشه»): the always-on stack — any
+        // mutation (type, pins, options, instances, the marker lane)
+        // re-decodes after this debounce; the capture path decodes at once.
+        private readonly DispatcherTimer _autoDecodeTimer;
         private bool _rebuildingInstanceList;
         private readonly List<string> _rowSources = new List<string>();       // parallel to _decodeRows (the src column)
         private readonly List<string> _visibleSources = new List<string>();   // parallel to _visibleRows
@@ -117,7 +122,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateDecodePanelToggle();
             // The profile keeps the window-factory signature uniform; the
             // lane chart carries its own point discipline (edge-preserving).
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — pick a source and depth, then Capture.";
             LaneCombo.Items.Clear();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
@@ -178,6 +183,36 @@ namespace Enf.OcsFFT.App.Views
                 TriggerLanes.Children.Add(combo);
                 _triggerQualifiers[lane] = combo;
             }
+
+            // D-3 (his order: the stack is ALWAYS ON — put a protocol on some
+            // inputs and it works, immediately, and keeps working; add another
+            // beside it, it works beside it too): every option/pin/instance change
+            // re-decodes after a 200 ms debounce. Attached HERE at the ctor's end,
+            // after the initial values — never in the XAML (the R59b law).
+            _autoDecodeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            _autoDecodeTimer.Tick += delegate
+            {
+                _autoDecodeTimer.Stop();
+                if (_capture == null) return;
+                string summary = RunDecodersCore();
+                if (summary != null) HintText.Text = summary;
+            };
+            BaudBox.TextChanged += delegate { ScheduleAutoDecode(); };
+            DataBitsCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            StopBitsCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            ParityCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            CpolCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            CphaCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            BitOrderCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            I2sFormatCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            I2sBitsBox.TextChanged += delegate { ScheduleAutoDecode(); };
+            ManchesterConventionCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            SmbusPecCheck.Checked += delegate { ScheduleAutoDecode(); };
+            SmbusPecCheck.Unchecked += delegate { ScheduleAutoDecode(); };
+            NecToleranceBox.TextChanged += delegate { ScheduleAutoDecode(); };
+            DmxBaudBox.TextChanged += delegate { ScheduleAutoDecode(); };
+            FdArbBox.TextChanged += delegate { ScheduleAutoDecode(); };
+            FdDataBox.TextChanged += delegate { ScheduleAutoDecode(); };
         }
 
         // ==================================================================
@@ -686,6 +721,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnLaneChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateMarkerReadout();
+            ScheduleAutoDecode();   // D-3: the marker lane anchors the required-pin defaults
         }
 
         private void UpdateMarkerReadout()
@@ -784,12 +820,25 @@ namespace Enf.OcsFFT.App.Views
             // never shows a stale type between here and the next harvest.
             if (!_loadingEditor) HarvestEditorByIndex(DecoderCombo.SelectedIndex);
             if (!_loadingEditor) RebuildInstanceList();
+            ScheduleAutoDecode();   // D-3: a new type decodes at once (the always-on law)
         }
 
         private void OnDecode(object sender, RoutedEventArgs e)
         {
             string summary = RunDecodersCore();
             if (summary != null) HintText.Text = summary;
+        }
+
+        /// <summary>D-3: the always-on stack — any mutation of the decoder
+        /// stack (type, pins, options, instances, the marker lane) re-decodes
+        /// after a 200 ms debounce. Loading an instance into the editor does
+        /// not (the stack did not change — the _loadingEditor guard); the
+        /// capture path decodes IMMEDIATELY, no debounce.</summary>
+        private void ScheduleAutoDecode()
+        {
+            if (_loadingEditor || _autoDecodeTimer == null || _capture == null) return;
+            _autoDecodeTimer.Stop();
+            _autoDecodeTimer.Start();
         }
 
         /// <summary>D-2 (his order — the real-time direction): the decode
@@ -1111,7 +1160,7 @@ namespace Enf.OcsFFT.App.Views
                         selected = stored.Value + 1;   // the instance's own mapping wins
                     }
                     combo.SelectedIndex = selected;
-                    combo.SelectionChanged += delegate { UpdateDecodeHint(); };
+                    combo.SelectionChanged += delegate { UpdateDecodeHint(); ScheduleAutoDecode(); };
                     _pinMapCombos[role] = combo;
                     PinMapPanel.Children.Add(combo);
                 }
@@ -1268,6 +1317,7 @@ namespace Enf.OcsFFT.App.Views
             if (idx < 0 || idx >= _instances.Count) return;
             _selectedInstance = idx;
             LoadEditor(_instances[idx]);
+            ScheduleAutoDecode();   // D-3: the new selection's pins/options ride the next decode
         }
 
         private void OnInstanceAdd(object sender, RoutedEventArgs e)
@@ -1313,7 +1363,8 @@ namespace Enf.OcsFFT.App.Views
             _selectedInstance = _instances.Count - 1;
             LoadEditor(inst);
             HintText.Text = "Instance " + _instances.Count.ToString(CultureInfo.InvariantCulture)
-                + " added — change its decoder, pins and options; Decode runs them all.";
+                + " added — change its decoder, pins and options (it decodes on every change).";
+            ScheduleAutoDecode();
         }
 
         private static void CopyOptionsIfPresent(DecoderConfig src, DecoderConfig dst, string key)
@@ -1334,6 +1385,7 @@ namespace Enf.OcsFFT.App.Views
             LoadEditor(_instances[_selectedInstance]);
             HintText.Text = "Instance removed — "
                 + _instances.Count.ToString(CultureInfo.InvariantCulture) + " left in the stack.";
+            ScheduleAutoDecode();
         }
 
         /// <summary>A demo preset's explicit pin wiring: the optional roles
@@ -2820,7 +2872,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (DecodePanel == null || DecodePanelToggle == null) return;   // during InitializeComponent
             bool open = DecodePanel.Visibility == Visibility.Visible;
-            DecodePanelToggle.Content = open ? "\u2699 Decoders + data \u25B4" : "\u2699 Decoders + data \u25BE";
+            DecodePanelToggle.Content = open ? "\u2699 Decoders \u25B8" : "\u2699 Decoders \u25C2";
         }
 
     }

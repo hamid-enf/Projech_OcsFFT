@@ -12548,54 +12548,88 @@ def check_r28256_doc_prefix_law():
 # ---------------------------------------------------------------------------
 def check_r28256_d2_chart_owns_window():
     problems = []
-    # His order: «چارتش رو بزرگ کنی ... اسکرول بخوره ... منوها زیر اسکرول
-    # بخورن» — the lane chart takes the window; the decoder panels, hints
-    # and tables live in a fold UNDER it (collapsed by default, sized by a
-    # splitter, scrolling inside); the decode rides the capture.
+    # D-3 SUPERSEDES the D-2 fold (his verdict: a fold UNDER the page is not
+    # standard — the decoder panel goes to the RIGHT of the page, the
+    # scope's own options-dock pattern). The law: chart | vertical splitter |
+    # decoder dock (visible by default, 300..640 px); the toolbar keeps only
+    # the marker row; the tables are tabbed inside the dock; the stack is
+    # ALWAYS ON (any change re-decodes, 200 ms debounce; the capture path
+    # decodes at once).
     la = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")
     x = read_text(la).decode("utf-8-sig")
-    # (1) the fold exists, named, and DEFAULTS COLLAPSED (the opening view
-    # is the chart, not the report wall he saw).
-    if 'x:Name="DecodePanel"' not in x:
-        problems.append("the data fold (DecodePanel) is missing from the LA window")
-    else:
-        fold = x.split('x:Name="DecodePanel"', 1)[1].split(">", 1)[0]
-        if 'Visibility="Collapsed"' not in fold:
-            problems.append("DecodePanel must default to Collapsed (the chart owns the window)")
-    # (2) the splitter exists and hides with the fold.
-    if 'x:Name="DecodeSplitter"' not in x or 'ResizeDirection="Rows"' not in x:
-        problems.append("the fold splitter (DecodeSplitter, rows) is missing")
-    if 'x:Name="DecodeSplitter"' in x and 'Visibility="Collapsed"' not in x.split('x:Name="DecodeSplitter"', 1)[1].split(">", 1)[0]:
-        problems.append("DecodeSplitter must default to Collapsed (it opens with the fold)")
-    # (3) the fold content scrolls inside a ROW-CAPPED pane (the cap rides
-    # the RowDefinition, so the splitter shrinks within it and never breaks
-    # it; the built-up panels never push the chart off screen).
-    if '<RowDefinition Height="Auto" MaxHeight="420" />' not in x:
-        problems.append("the fold row must be Auto with MaxHeight (the row-cap law)")
-    fold_region = x.split('x:Name="DecodePanel"', 1)[1].split("</GroupBox>", 1)[0] if 'x:Name="DecodePanel"' in x else ""
-    if 'VerticalScrollBarVisibility="Auto"' not in fold_region:
-        problems.append("the fold interior must scroll (ScrollViewer Auto)")
-    # (4) the lane pan rides the toolbar again (the R238/R239 rail; the R66
-    # 'X axis only' retirement).
-    if 'VerticalPanEnabled="False"' in x:
-        problems.append("the LA zoom toolbar still disables the lane pan (the R66 leftover)")
+    # (1) the right dock: three columns, the dock column bounded, VISIBLE.
+    if '<ColumnDefinition Width="430" MinWidth="300" MaxWidth="640" />' not in x:
+        problems.append("the dock column (430, 300..640) is missing from the center grid")
+    if 'x:Name="DecodePanel" Grid.Column="2"' not in x:
+        problems.append("DecodePanel must be the center grid's column 2 (the right dock)")
+    if 'x:Name="DecodePanel" Grid.Column="2"' in x and 'Visibility="Collapsed"' in x.split('x:Name="DecodePanel"', 1)[1].split(">", 1)[0]:
+        problems.append("DecodePanel must be VISIBLE by default (a side dock, not a hidden fold)")
+    if 'ResizeDirection="Columns"' not in x or 'x:Name="DecodeSplitter"' not in x:
+        problems.append("the vertical dock splitter (DecodeSplitter, columns) is missing")
+    # (2) the decoder row lives INSIDE the dock (after it in document order).
+    if x.find('x:Name="DecodePanel"') > x.find('x:Name="DecoderCombo"'):
+        problems.append("the decoder row must live inside the right dock, not the toolbar")
+    # (3) the tables are tabbed in the dock and scroll horizontally.
+    tab = x.find("<TabControl")
+    if tab < 0 or not (tab < x.find('x:Name="DecodeList"') and tab < x.find('x:Name="StatsList"')):
+        problems.append("the data tables must live inside the dock's TabControl")
+    dl = x.split('x:Name="DecodeList"', 1)[1].split(">", 1)[0]
+    if 'ScrollViewer.HorizontalScrollBarVisibility="Auto"' not in dl:
+        problems.append("DecodeList must scroll horizontally (a narrow dock)")
+    # (4) the toolbar keeps ONLY the marker row: HintText lives OUTSIDE the
+    # capture deck (an always-visible status line).
+    try:
+        root = ET.fromstring(x)
+        xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"   # ET sees the namespace
+        parent = {c: p for p in root.iter() for c in p}
+        node = next(e for e in root.iter() if e.get(xname) == "HintText")
+        chain, walk = set(), node
+        while walk in parent:
+            walk = parent[walk]
+            if walk.get(xname):
+                chain.add(walk.get(xname))
+        if "CapturePanel" in chain:
+            problems.append("HintText must live outside the capture deck (always visible)")
+    except StopIteration:
+        problems.append("HintText is missing from the LA window")
+    # (5) the lane pan stays on the toolbar (the R238/R239 rail).
     if 'x:Name="LaneZoomBar"' in x and 'VerticalPanEnabled="True"' not in x.split('x:Name="LaneZoomBar"', 1)[1].split("/>", 1)[0]:
         problems.append("LaneZoomBar must carry VerticalPanEnabled=True (the scrollable lane rail)")
-    # (5) the toggle + handlers exist on both sides.
+    # (6) the always-on stack.
     cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                 "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
-    for tok in ("OnToggleDecodePanel", "UpdateDecodePanelToggle", "DecodeSplitter.Visibility = DecodePanel.Visibility"):
+    for tok in ("private string RunDecodersCore()", "private void ScheduleAutoDecode()",
+                "_autoDecodeTimer.Tick", "combo.SelectionChanged += delegate { UpdateDecodeHint(); ScheduleAutoDecode(); };",
+                "string decodeSummary = RunDecodersCore();",
+                "ScheduleAutoDecode();   // D-3: a new type decodes at once (the always-on law)"):
         if tok not in cs:
-            problems.append("the fold toggle machinery lost a pin (missing %r)" % tok)
-    # (6) the real-time direction: the decode RIDES the capture.
-    if "private string RunDecodersCore()" not in cs:
-        problems.append("RunDecodersCore (the callable decode engine) is missing")
-    else:
-        body = cs.split("private string RunDecodersCore()", 1)[1]
-        if "return null;" not in body.split("\n        private ")[0]:
-            problems.append("RunDecodersCore must return null on its bails (the callable contract)")
-    if "string decodeSummary = RunDecodersCore();" not in cs:
-        problems.append("OnCapture must call the decode engine (the decode rides the capture)")
+            problems.append("the always-on decode machinery lost a pin (missing %r)" % tok)
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 256. R282.58 D-3 — the hint Id law (the text wall WAS the build Tag)
+# ---------------------------------------------------------------------------
+def check_r28258_hint_id_law():
+    problems = []
+    # His catch: the LA's opening "wall of reports" was HintText carrying
+    # BuildInfo.Tag — a thousand-word paragraph that had not been rewritten
+    # since R270 (the rounds bump Id, never Tag). NINE windows carried the
+    # wall. The law: a UI .Text assignment never embeds BuildInfo.Tag; the
+    # hints carry the round Id. (AppTag provenance and export headers keep
+    # the Tag — they are records, not UI.)
+    import glob
+    for path in glob.glob(os.path.join(SOLUTION, "src", "OcsFFT.App", "**", "*.xaml.cs"), recursive=True):
+        rel = os.path.relpath(path, ROOT)
+        text = read_text(path).decode("utf-8-sig")
+        for m in re.finditer(r"\.Text\s*=\s*[^;\n]*BuildInfo\.Tag", text):
+            lineno = text.count("\n", 0, m.start()) + 1
+            problems.append("%s:%d: a UI .Text assignment embeds BuildInfo.Tag (the text-wall class)"
+                            % (rel, lineno))
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if 'HintText.Text = "build " + BuildInfo.Id' not in la:
+        problems.append("the LA hint must carry BuildInfo.Id (the round stamp, not the Tag)")
     return problems
 
 
@@ -19158,7 +19192,8 @@ CHECKS.extend([
     ("R282at-B54 THE WITNESS VIDEO VERDICT (the X-Y axis echo law + the mode-gated inspect freeze + the pair/phosphor census arms)", check_r282at_b54_witness_video),
     ("R282at-B55 THE PARAMETRIC VIEW LAW (the frozen pair convicted — the handoff never kills a live stream ring)", check_r282at_b55_parametric_view_law),
     ("R282.56 D-1a THE DOC-PREFIX LAW (every <summary> line keeps its /// — the CS1003/CS1012 class his compiler caught at LA 1098)", check_r28256_doc_prefix_law),
-    ("R282.56 D-2 THE CHART-OWNS-THE-WINDOW LAW (the LA data fold + splitter + the lane pan + the decode riding the capture)", check_r28256_d2_chart_owns_window),
+    ("R282.58 D-2/D-3 THE RIGHT-DOCK + ALWAYS-ON LAW (the decoder panel beside the chart, the tables tabbed, every change re-decodes)", check_r28256_d2_chart_owns_window),
+    ("R282.58 D-3 THE HINT ID LAW (no UI .Text embeds BuildInfo.Tag — the text-wall class, nine windows)", check_r28258_hint_id_law),
 ])
 
 

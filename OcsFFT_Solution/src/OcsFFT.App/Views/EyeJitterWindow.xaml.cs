@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
             // R199 (wave 2): SI ticks on both axes
             EyeChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
 
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — the demo PRBS (jitter + slew) is ready: press Build, or open a captured "
                 + "waveform and set its bit rate. The eye shows one unit interval; TIE is measured "
                 + "against the nominal bit rate.";

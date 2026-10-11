@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Views
         public CorrelationWindow()
         {
             InitializeComponent();
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — pick a pair and a view, then Compute. The delayed "
                 + "copy peaks at lag +17 with the value exactly 1; the "
                 + "echo pair's cepstrum peaks at quefrency 40; a signal "

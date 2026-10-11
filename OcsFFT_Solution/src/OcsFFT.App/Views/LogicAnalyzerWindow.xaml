@@ -27,9 +27,9 @@
             <!-- D-2 (his order: the menus live UNDER the scroll, the chart owns
                  the window): the fold toggle — the decoder stack, the option
                  panels and the data tables hide behind it. -->
-            <Button x:Name="DecodePanelToggle" MinWidth="150" MinHeight="34" HorizontalAlignment="Right" Click="OnToggleDecodePanel"
-                    Content="&#9881; Decoders + data &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                    ToolTip="Show / hide the decoder stack, the option panels and the data tables (the pane sits under the chart, drag its splitter to size it)." />
+            <Button x:Name="DecodePanelToggle" MinWidth="120" MinHeight="34" HorizontalAlignment="Right" Click="OnToggleDecodePanel"
+                    Content="&#9881; Decoders &#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the decoder panel (the dock on the right — drag its splitter to size it)." />
         </Grid>
         <GroupBox x:Name="CapturePanel" DockPanel.Dock="Top" Header="{DynamicResource Str.Capture}">
             <StackPanel>
@@ -91,52 +91,44 @@
                     <TextBlock x:Name="TriggerText" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="11"
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
                 </StackPanel>
-                <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
         </GroupBox>
+        <!-- D-3 (his catch — THE TEXT WALL WAS THE BUILD TAG): the status line
+             carries the round Id; the thousand-word Tag paragraph lives in the
+             session provenance and the self-test header, never in a UI hint
+             (nine windows carried the wall; check #256 bans the class). -->
+        <TextBlock x:Name="HintText" DockPanel.Dock="Top" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextDim}" />
 
-        <!-- D-2 (his order: «چارتش رو بزرگ کنی ... منوها زیر اسکرول بخورن»): the CHART
-             TOOLBAR — the two rows that ACT on the chart stay visible (the
-             A/B marker readout + the decoder stack controls); every panel,
-             hint and table moved into the fold under the chart. -->
-        <StackPanel DockPanel.Dock="Top" Margin="0,8,0,0">
-            <StackPanel Orientation="Horizontal">
-                <CheckBox x:Name="MarkerCheck" Content="{DynamicResource Str.MarkersAb}" VerticalAlignment="Center"
-                          Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
-                          ToolTip="Draggable time markers (amber/cyan). Positions snap to the nearest edge of the selected lane." />
-                <TextBlock Text="{DynamicResource Str.Lane}" VerticalAlignment="Center" Margin="14,0,6,0" />
-                <ComboBox x:Name="LaneCombo" MinWidth="64" SelectedIndex="0" SelectionChanged="OnLaneChanged" />
-                <TextBlock x:Name="MarkerText" VerticalAlignment="Center" Margin="14,0,0,0"
-                           FontFamily="Consolas" FontSize="11.5" Text="A @ — · B @ — · Δt = — · 1/Δt = —" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                <ComboBox x:Name="DecoderCombo" MinWidth="110" SelectionChanged="OnDecoderChanged" />
-                <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="80" Margin="8,0,0,0" Click="OnDecode"
-                        IsEnabled="False" ToolTip="Decode — shortcut: D (it also runs automatically on Capture)" />
-                <Button x:Name="InstanceAddButton" Content="&#xFF0B; instance" MinWidth="84" Margin="8,0,0,0" Click="OnInstanceAdd"
-                        ToolTip="Add another simultaneous decoder (a copy of this one — change its type, pins and options after). All instances decode on Decode." />
-                <Button x:Name="InstanceRemoveButton" Content="&#xD7;" MinWidth="26" Margin="4,0,0,0" Click="OnInstanceRemove"
-                        ToolTip="Remove the selected decoder instance (one always stays alive)." />
-            </StackPanel>
+        <!-- D-3 (his order: «دیکودر رو بیاریم سمت راست صفحه» — the scope's right-dock pattern):
+             the toolbar keeps only the row that READS the chart (the A/B
+             markers + the lane readout); the decoder stack lives on the
+             right panel, beside the chart, never under it. -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,8,0,0" Orientation="Horizontal">
+            <CheckBox x:Name="MarkerCheck" Content="{DynamicResource Str.MarkersAb}" VerticalAlignment="Center"
+                      Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
+                      ToolTip="Draggable time markers (amber/cyan). Positions snap to the nearest edge of the selected lane." />
+            <TextBlock Text="{DynamicResource Str.Lane}" VerticalAlignment="Center" Margin="14,0,6,0" />
+            <ComboBox x:Name="LaneCombo" MinWidth="64" SelectedIndex="0" SelectionChanged="OnLaneChanged" />
+            <TextBlock x:Name="MarkerText" VerticalAlignment="Center" Margin="14,0,0,0"
+                       FontFamily="Consolas" FontSize="11.5" Text="A @ — · B @ — · Δt = — · 1/Δt = —" />
         </StackPanel>
 
         <!-- ======================= Lanes + event timeline (R99) ======================= -->
-        <!-- D-2 (his order: «چارتش رو بزرگ کن ... اسکرول بخوره ...
-             منوها هم زیر اسکرول بخورن»): the chart owns the window. Roughly 4-6 fat
-             lanes sit on screen (the R238 8-unit geometry) and the rest of
-             the sixteen ride the R239 rail — right-drag pans, the wheel
-             zooms, the toolbar's lane pan is ON again. The data fold (pin
-             map, stack, option panels, tables) hides under the splitter,
-             collapsed by default, sized by drag. -->
+        <!-- D-3 (his order: the decoder panel goes to the RIGHT of the page,
+             the scope's own options-dock pattern — not a fold under the
+             chart): chart | splitter | decoder dock. The chart keeps the
+             tall lane rail (right-drag pans the sixteen lanes); the dock
+             carries the decoder stack, the pin map, the option panels and
+             the data tables (tabbed) — visible by default, collapsible,
+             300..640 px wide. -->
         <Grid Margin="0,10,10,10">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" MaxHeight="420" />
-            </Grid.RowDefinitions>
-            <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="430" MinWidth="300" MaxWidth="640" />
+            </Grid.ColumnDefinitions>
+            <Grid Grid.Column="0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
@@ -163,31 +155,53 @@
                     <charting:TimelineStrip x:Name="TimelineStrip" Height="52" />
                 </StackPanel>
             </Grid>
-            <GridSplitter x:Name="DecodeSplitter" Grid.Row="1" Height="7" Margin="0,8,0,0"
-                          HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
-                          ShowsPreview="False" Background="{DynamicResource Brush.Border}" Visibility="Collapsed"
-                          ToolTip="Drag to size the data pane." />
-            <GroupBox x:Name="DecodePanel" Grid.Row="2" Header="{DynamicResource Str.MeasurementDecode}" Visibility="Collapsed">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel>
+            <GridSplitter x:Name="DecodeSplitter" Grid.Column="1" Width="7" Margin="4,0,4,0"
+                          VerticalAlignment="Stretch" HorizontalAlignment="Center"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          ShowsPreview="False" Background="{DynamicResource Brush.Border}"
+                          ToolTip="Drag to size the decoder panel." />
+            <GroupBox x:Name="DecodePanel" Grid.Column="2" Header="{DynamicResource Str.MeasurementDecode}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- the decoder row — moved here from the toolbar (his order:
+                         the decoder lives on the right panel). -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,6,0,0">
+                        <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox x:Name="DecoderCombo" MinWidth="104" SelectionChanged="OnDecoderChanged" />
+                        <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="72" Margin="6,0,0,0" Click="OnDecode"
+                                IsEnabled="False" ToolTip="Re-run the decode (it also runs on every capture and on every stack change — the always-on law)." />
+                        <Button x:Name="InstanceAddButton" Content="&#xFF0B;" MinWidth="26" Margin="6,0,0,0" Click="OnInstanceAdd"
+                                ToolTip="Add another simultaneous decoder (a copy of this one — change its type, pins and options after). Every instance decodes on every change." />
+                        <Button x:Name="InstanceRemoveButton" Content="&#xD7;" MinWidth="26" Margin="4,0,0,0" Click="OnInstanceRemove"
+                                ToolTip="Remove the selected decoder instance (one always stays alive)." />
+                    </StackPanel>
                 <!-- D-1 (R282.56, his order): the explicit PIN MAP — each decoder
                      role gets its own lane combo (any lane, any order; the old consecutive
                      '+1/+2' wiring survives only as a fresh type's DEFAULT). Built in code
                      (RebuildPinMap) from the decoder's own Pins table. -->
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="pins:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <WrapPanel x:Name="PinMapPanel" Orientation="Horizontal" />
                 </StackPanel>
                 <!-- D-1: the simultaneous decoder STACK — every listed instance decodes on
                      Decode; selecting one loads it into the editor above (the editor IS the
                      selected instance — there is always one). -->
-                <ListBox x:Name="InstanceList" MinHeight="24" MaxHeight="76" Margin="0,6,0,0" FontSize="11.5"
+                <ListBox x:Name="InstanceList" Grid.Row="2" MinHeight="24" MaxHeight="110" Margin="0,6,0,0" FontSize="11.5"
                          SelectionChanged="OnInstanceSelected"
                          ToolTip="The decoder stack. Every instance decodes simultaneously; select one to edit its type, pins and options." />
                 <!-- R208 (the small-window polish): the lane-map hint moved OUT of the decoder row - a long text inside a horizontal stack never wraps, it pushed the row ~2100 px wide. -->
-                <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11"
+                <TextBlock x:Name="DecodeHint" Grid.Row="3" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11"
                    Foreground="{DynamicResource Brush.TextDim}"
                    Text="Map every decoder pin to any lane (required pins default to consecutive lanes from the marker lane; optional pins start unmapped). Stack several decoders — all instances decode on Decode." />
+                    <StackPanel Grid.Row="4">
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
                      carry NO handlers, so nothing fires during InitializeComponent
@@ -308,13 +322,13 @@
                     <TextBlock Text="CAN FD = lane (FDF dominant = a classic frame → the CAN decoder)" VerticalAlignment="Center"
                                Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
-
+                    </StackPanel>
                 <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.
                      Typing filters the rows live (kind or text, case-insensitive);
                      clicking a row zooms the chart to that frame; clicking an
                      inline band selects its row; Export writes every row that
                      matches the filter (not just the visible page). -->
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="{DynamicResource Str.Filter}" VerticalAlignment="Center" />
                     <TextBox x:Name="DecodeFilterBox" MinWidth="150" Margin="6,0,0,0" VerticalAlignment="Center"
                              TextChanged="OnDecodeFilterChanged"
@@ -335,13 +349,9 @@
                                FontSize="11" FontFamily="Consolas"
                                Foreground="{DynamicResource Brush.TextDim}" Text="" />
                 </StackPanel>
-                <Grid Margin="0,8,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <!-- Decoder rows (tabular view) -->
-                    <ListView x:Name="DecodeList" Grid.Column="0" MinHeight="96" MaxHeight="170" FontSize="11.5"
+                    <TabControl Grid.Row="6" Margin="0,8,0,0">
+                        <TabItem Header="Decode rows">
+<ListView x:Name="DecodeList" Grid.Column="0" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                               SelectionChanged="OnDecodeRowSelected">
                         <ListView.View>
                             <GridView>
@@ -358,8 +368,9 @@
                             </GridView>
                         </ListView.View>
                     </ListView>
-                    <!-- Per-lane statistics -->
-                    <ListView x:Name="StatsList" Grid.Column="1" MinHeight="96" MaxHeight="170" FontSize="11.5">
+                        </TabItem>
+                        <TabItem Header="Lane stats">
+<ListView x:Name="StatsList" Grid.Column="1" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                         <ListView.View>
                             <GridView>
                                 <GridViewColumn Header="lane" Width="44"
@@ -381,9 +392,9 @@
                             </GridView>
                         </ListView.View>
                     </ListView>
+                        </TabItem>
+                    </TabControl>
                 </Grid>
-                    </StackPanel>
-                </ScrollViewer>
             </GroupBox>
         </Grid>
 

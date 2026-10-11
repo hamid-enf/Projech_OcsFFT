@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Views
         public ImpedanceAnalyzerWindow()
         {
             InitializeComponent();
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — the demo models are ready: pick a DUT and press Run sweep. "
                 + "HONEST SCOPE: the demo DUTs are COMPUTED from the R/L/C you "
                 + "pick; a real measurement needs a real reference resistor — the "

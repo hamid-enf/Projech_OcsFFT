@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.App.Views
         public FraAnalyzerWindow()
         {
             InitializeComponent();
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — the demo sweep is ready: pick a DUT and press Run sweep. "
                 + "The gain and phase are fitted per step (a 3-parameter sine "
                 + "fit on both sides); the RC corner at fc = 1 kHz reads about "

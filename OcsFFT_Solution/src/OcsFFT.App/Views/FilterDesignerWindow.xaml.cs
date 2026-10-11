@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         public FilterDesignerWindow()
         {
             InitializeComponent();
-            HintText.Text = "build " + BuildInfo.Tag
+            HintText.Text = "build " + BuildInfo.Id
                 + " — pick a design and press Compute response. The FIR is "
                 + "the sum-normalized windowed sinc (the HP by spectral "
                 + "inversion); the biquads are the RBJ cookbook (Q 0.7071 = "

@@ -3739,3 +3739,51 @@ law: the fold's default collapse, the splitter, the row cap,
 the lane-pan retirement, the decode riding the capture —
 negative-tested against a mutated copy), mirror M63, stamp
 R282.57 / 0.1.57.
+
+## PART D-3 — the right dock + the always-on stack (his verdicts: the wall persists; a fold under the page is not standard)
+
+His screenshot convicted D-2's real culprit: the "wall of
+reports" he saw on opening was never the decoder panels — it
+was HintText carrying **BuildInfo.Tag**, the thousand-word
+round-history paragraph that had not been rewritten since R270
+(the rounds bump Id, never Tag). NINE windows carried the wall
+(the check found a tenth, Spectrogram, in a multiline form).
+
+**(1) THE HINT ID LAW (check #256).** No UI .Text assignment
+embeds BuildInfo.Tag, repo-wide; every window hint carries the
+round Id ("build R282.58 — …"). The Tag survives where it
+belongs: session AppTag provenance, export headers, the
+self-test. HintText also moved OUT of the capture deck — an
+always-visible status line under it.
+
+**(2) THE RIGHT DOCK (his order: «دیکدر رو بیاریم سمت راست
+صفحه که زشت نشه» — the scope's own options-dock pattern).**
+The D-2 fold UNDER the chart is replaced: the center grid is
+chart | vertical GridSplitter | decoder dock (column 430 px,
+300..640, VISIBLE by default — a side panel is the working
+view, not a hidden drawer). The dock carries the decoder row
+(moved out of the toolbar), the pin map, the instance list,
+the option panels, and the two data tables — now TABBED
+(Decode rows | Lane stats), each scrolling horizontally in the
+narrow column. The toolbar keeps only the marker/readout row.
+The top-right toggle collapses the dock; the splitter sizes
+it. The chart keeps the full-height lane rail (right-drag
+pans, wheel zooms, the toolbar lane-pan on).
+
+**(3) THE ALWAYS-ON STACK (his order: «معماری باید ریال‌تایم
+محور باشه … ریل‌تایم بگی کار کن همیشه. یه پروتکل دیگه بیارم
+بذارم کنارشون، اونم کنار اون پروتکل کار بکنه»).** The
+capture-then-map-pins-then-decode-then-hope workflow is dead.
+ScheduleAutoDecode(): any mutation of the stack — decoder
+type, a pin combo, any option control (17 wired at the ctor's
+end, never in XAML — the R59b law), instance add/remove/
+select, the marker lane — re-decodes after a 200 ms debounce
+(rapid typing coalesces; _loadingEditor suppresses editor
+reloads). OnCapture decodes IMMEDIATELY. You put a protocol on
+some inputs and it works, right away, and keeps working; you
+add another beside it and it works beside it. The Decode
+button survives as a manual re-run only.
+
+Battery: static 256/256 (#255 rewritten for the dock law,
+#256 new — both negative-tested), mirror M63, stamp R282.58 /
+0.1.58.
