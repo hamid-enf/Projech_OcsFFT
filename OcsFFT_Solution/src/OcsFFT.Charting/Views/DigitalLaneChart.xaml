@@ -65,12 +65,14 @@
             <s:SciChartSurface.ChartModifier>
                 <s:ModifierGroup>
                     <s:MouseWheelZoomModifier />
-                    <s:RubberBandXyZoomModifier />
                     <!-- R239: the right-drag LANE PAN lives in code-behind
                          (OnLanePanDown/Move/Up) — the stock pan modifier
                          clamped against the data extents and pinned the
-                         view dead; see the class header. Left-drag stays
-                         the rubber-band zoom, the wheel zooms. -->
+                         view dead; see the class header. D-4 (his order:
+                         relaxed browsing): LEFT-drag is the TIME PAN in
+                         code-behind (OnTimePanDown/Move/Up) — the
+                         rubber-band zoom retired; the wheel and the toolbar
+                         own the zoom. -->
                 </s:ModifierGroup>
             </s:SciChartSurface.ChartModifier>
         </s:SciChartSurface>
@@ -82,9 +84,13 @@
              docked away or collapsed (the names used to live only there)
              and dims with a hidden lane. Hit-testing is off: the rail
              never eats a zoom or a pan. -->
-        <Border x:Name="LaneRail" Grid.Row="0" HorizontalAlignment="Left" Width="58"
+        <!-- D-4 (his Logic-2 order): the rail IS the channel panel —
+             hit-testable now. Drag a row to REORDER the stack, drag the
+             row's bottom edge to RESIZE the channel (4..24), the decoder
+             badges ride their lanes, and the live level badge stays. -->
+        <Border x:Name="LaneRail" Grid.Row="0" HorizontalAlignment="Left" Width="74"
                 Background="#E5141418" BorderBrush="#FF3A3A42" BorderThickness="0,0,1,0"
-                IsHitTestVisible="False">
+                IsHitTestVisible="True">
             <Grid x:Name="LaneRailGrid" />
         </Border>
 

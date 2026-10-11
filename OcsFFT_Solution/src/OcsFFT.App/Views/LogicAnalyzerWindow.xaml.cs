@@ -555,6 +555,7 @@ namespace Enf.OcsFFT.App.Views
             DecodeCountText.Text = "0 rows";
             ExportDecodeButton.IsEnabled = false;
             StatsList.Items.Clear();
+            LaneChart.ClearLaneBadges();   // D-4: no capture, no badges
             DecodeButton.IsEnabled = false;
             MarkerText.Text = "A @ — · B @ — · Δt = — · 1/Δt = —";
             HintText.Text = "Cleared.";
@@ -854,6 +855,7 @@ namespace Enf.OcsFFT.App.Views
                 return null;
             }
             HarvestEditor();   // D-1: the editor's panels + pin map -> the selected instance
+            UpdateLaneBadges();   // D-4: every mapped pin carries its decoder's name ON the channel
             RebuildInstanceList();
             DecodeList.Items.Clear();
             _decodeRows.Clear();
@@ -1197,6 +1199,35 @@ namespace Enf.OcsFFT.App.Views
             DecodeHint.Text = sb.ToString();
         }
 
+        /// <summary>D-4 (his Logic-2 catch: «هم چنل صفره، هم I2C SCLه»): every
+        /// mapped pin carries its decoder's badge ON the channel — the
+        /// whole stack, not just the selected instance (multiple decoders
+        /// on one lane join with a space).</summary>
+        private void UpdateLaneBadges()
+        {
+            LaneChart.ClearLaneBadges();
+            var perLane = new Dictionary<int, string>();
+            foreach (DecoderInstanceCfg inst in _instances)
+            {
+                if (inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length) continue;
+                IDecoder decoder = _decoders[inst.DecoderIndex];
+                DecoderPin[] pins = decoder.Pins;
+                if (pins == null) continue;
+                foreach (DecoderPin pin in pins)
+                {
+                    int? lane = inst.Config.LaneOf(pin.Role);
+                    if (lane == null || lane.Value < 0 || lane.Value >= ChannelCatalog.DigitalInputCount) continue;
+                    string tag = decoder.Name + "·" + pin.Role;
+                    string existing;
+                    perLane[lane.Value] = perLane.TryGetValue(lane.Value, out existing) ? existing + " " + tag : tag;
+                }
+            }
+            foreach (KeyValuePair<int, string> kv in perLane)
+            {
+                LaneChart.SetLaneBadge(kv.Key, kv.Value);
+            }
+        }
+
         /// <summary>Load an instance into the editor (type, pin map,
         /// options). The loading flag keeps OnDecoderChanged from
         /// re-harvesting mid-load.</summary>
@@ -1317,6 +1348,7 @@ namespace Enf.OcsFFT.App.Views
             if (idx < 0 || idx >= _instances.Count) return;
             _selectedInstance = idx;
             LoadEditor(_instances[idx]);
+            UpdateLaneBadges();   // D-4: the stack's mapping moved
             ScheduleAutoDecode();   // D-3: the new selection's pins/options ride the next decode
         }
 
@@ -1436,13 +1468,14 @@ namespace Enf.OcsFFT.App.Views
                 DecodeList.Items.Add(new DecodeRowItem(
                     row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture),
                     row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture),
+                    (row.EndSeconds - row.StartSeconds).ToString("F6", CultureInfo.InvariantCulture),
                     row.Kind,
                     rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "",
                     row.Text));
             }
             if (overflow)
             {
-                DecodeList.Items.Add(new DecodeRowItem("…", "…", "…", "…",
+                DecodeList.Items.Add(new DecodeRowItem("…", "…", "…", "…", "…",
                     "… and " + (matched - _visibleRows.Count).ToString("N0", CultureInfo.InvariantCulture)
                     + " more matching rows (Export writes them all)"));
             }
@@ -1902,7 +1935,7 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             string filter = (DecodeFilterBox.Text ?? "").Trim();
             var sb = new StringBuilder();
-            sb.AppendLine("start_s,end_s,kind,src,text");
+            sb.AppendLine("start_s,end_s,dur_s,kind,src,text");
             int written = 0;
             for (int rowIndex = 0; rowIndex < _decodeRows.Count; rowIndex++)
             {
@@ -1910,6 +1943,7 @@ namespace Enf.OcsFFT.App.Views
                 if (filter.Length > 0 && !RowMatches(row, filter)) continue;
                 sb.Append(row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)).Append(',');
                 sb.Append(row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture)).Append(',');
+                sb.Append((row.EndSeconds - row.StartSeconds).ToString("F6", CultureInfo.InvariantCulture)).Append(',');
                 sb.Append(EscapeCsv(row.Kind)).Append(',');
                 sb.Append(EscapeCsv(rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "")).Append(',');
                 sb.AppendLine(EscapeCsv(row.Text));
@@ -1937,13 +1971,14 @@ namespace Enf.OcsFFT.App.Views
 
         private sealed class DecodeRowItem
         {
-            private readonly string _start, _end, _kind, _source, _text;
-            public DecodeRowItem(string start, string end, string kind, string source, string text)
+            private readonly string _start, _end, _dur, _kind, _source, _text;
+            public DecodeRowItem(string start, string end, string dur, string kind, string source, string text)
             {
-                _start = start; _end = end; _kind = kind; _source = source ?? ""; _text = text;
+                _start = start; _end = end; _dur = dur; _kind = kind; _source = source ?? ""; _text = text;
             }
             public string Start { get { return _start; } }
             public string End { get { return _end; } }
+            public string Dur { get { return _dur; } }   // D-4: duration (his Logic-2 timing panel)
             public string Kind { get { return _kind; } }
             public string Source { get { return _source; } }
             public string Text { get { return _text; } }

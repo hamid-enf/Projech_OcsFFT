@@ -67,7 +67,11 @@ namespace Enf.OcsFFT.Charting.Views
         // LaneCount*8 = 128 units; the view opens on the TOP four lanes.
         public const int LaneStep = 8;
         public const int LaneAmp = 4;
-        public const int DefaultViewLanes = 4;
+        // D-4 (his Logic-2 order: «حدوداً یک تا شش سیگنال در صفحه»):
+        // the view opens on the TOP SIX lanes (the rest ride the rail).
+        public const int DefaultViewLanes = 6;
+        // D-4: the resizable lane bounds (units of the Y field).
+        public const double LanePitchMin = 4.0, LanePitchMax = 24.0;
 
         private readonly FastLineRenderableSeries[] _lanes;
         private readonly bool[] _hasLastLevel = new bool[LaneCount];
@@ -85,6 +89,27 @@ namespace Enf.OcsFFT.Charting.Views
         private long _position;
         // Stage 7.0: total captured span (seconds) — the zoom clamp bound.
         private double _maxTimeSeconds;
+
+        // D-4 (his Logic-2 order: every channel drags, every channel resizes,
+        // ~6 on screen): the lane field is no longer a fixed 16×8 grid —
+        // each channel owns its PITCH (4..24 units; the waveform is the
+        // lower half, the band home the upper half) and its POSITION in the
+        // stack (drag the rail row). Every consumer (emit, bands, overview,
+        // the rail, the pan clamp) reads the mapping helpers — never a
+        // LaneStep multiply again.
+        private readonly double[] _lanePitch = new double[LaneCount];
+        private readonly int[] _order = new int[LaneCount];   // _order[position] = lane; position 0 = TOP
+        // The last AppendStream chunk (the finite-capture law) — a remap
+        // re-emits it at the SAME t0; the LA's captures are single chunks.
+        private uint[] _retainedWords;
+        private double _retainedRate;
+        private double _retainedT0;
+        // D-4: per-lane transition times inside the retained chunk (built by
+        // the emit pass — the hover readout binary-searches them).
+        private readonly List<double>[] _laneEdges = new List<double>[LaneCount];
+        // D-4: the rail badges (decoder names on their mapped channels).
+        private readonly string[] _laneBadges = new string[LaneCount];
+        private readonly TextBlock[] _railBadge = new TextBlock[LaneCount];
 
         // Stage 6.1: draggable A/B time markers (amber/cyan) — the same
         // verified annotation pattern as SimpleHeatmapChart (IsEditable +
@@ -116,7 +141,17 @@ namespace Enf.OcsFFT.Charting.Views
             _lanes = new[] { Lane0, Lane1, Lane2, Lane3, Lane4, Lane5, Lane6, Lane7, Lane8, Lane9,
                 Lane10, Lane11, Lane12, Lane13, Lane14, Lane15 };
 
-            BuildLaneRail();   // R237: names + colour chips + live levels, ON the chart
+            // D-4: the default field — every pitch 8, D0 at the top (the
+            // identity order). LaneBaseY/LaneFieldSpan read these; the Y
+            // setup below must come AFTER them.
+            for (int i = 0; i < LaneCount; i++)
+            {
+                _lanePitch[i] = LaneStep;
+                _order[i] = i;
+                _laneEdges[i] = new List<double>();
+            }
+
+            RebuildRailLayout();   // R237 + D-4: names, chips, levels, badges, drag, resize
 
             // Fixed lane geometry, 4x taller (R238): the FULL scrollable
             // span is 0..128 — sixteen COMPLETE 8-unit slots, each lane's
@@ -126,7 +161,7 @@ namespace Enf.OcsFFT.Charting.Views
             // slots (D0..D3, y 96..128) and scrolls — right-drag pans,
             // the wheel zooms, the toolbar's vertical pan is enabled.
             // D0 (lane 0) is the top lane.
-            double fullTop = LaneCount * LaneStep;
+            double fullTop = LaneFieldSpan();   // D-4: the sum of the pitches (128 by default)
             ((NumericAxis)Chart.YAxis).VisibleRange =
                 new DoubleRange(fullTop - DefaultViewLanes * LaneStep, fullTop);
             // R239: THE SCROLL RAIL — every Y move (wheel, rubber band,
@@ -145,6 +180,48 @@ namespace Enf.OcsFFT.Charting.Views
             Chart.PreviewMouseMove += OnLanePanMove;
             Chart.PreviewMouseRightButtonUp += OnLanePanUp;
             Chart.LostMouseCapture += delegate { _lanePanActive = false; };
+
+            // D-4 (his order: «زمانی که استاپ هست می‌تونم به خود سیگنال زوم کنم و پیمایش کنم»):
+            // LEFT-drag = TIME PAN (the relaxed browsing — the content
+            // follows the mouse; the rubber-band zoom retired to the wheel
+            // and the toolbar). Bands and markers handle their own drags
+            // first (they mark the event handled), so the plain chart area
+            // is ours.
+            Chart.MouseLeftButtonDown += OnTimePanDown;
+            Chart.MouseMove += OnTimePanMove;
+            Chart.MouseLeftButtonUp += OnTimePanUp;
+            Chart.LostMouseCapture += delegate { _timePanActive = false; };
+
+            // D-4 (his order: hover ANY point → that cycle's timing):
+            // the hover readout — a floating, hit-test-inert badge that
+            // names the lane, the level, the run lengths, the period,
+            // the frequency and the duty under the cursor.
+            _hoverText = new TextBlock
+            {
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 10.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xEE))
+            };
+            _hoverBox = new Border
+            {
+                Child = _hoverText,
+                Background = new SolidColorBrush(Color.FromArgb(0xE8, 0x20, 0x20, 0x28)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x55)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(7, 5, 7, 5),
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            var rootGrid = Content as Grid;
+            if (rootGrid != null) rootGrid.Children.Add(_hoverBox);
+            Chart.MouseMove += OnChartHover;
+            Chart.MouseLeave += delegate { if (_hoverBox != null) _hoverBox.Visibility = Visibility.Collapsed; };
+            LaneRail.MouseMove += OnRailDragMove;
+            LaneRail.MouseLeftButtonUp += OnRailDragUp;
+            LaneRail.LostMouseCapture += delegate { _railDragLane = -1; _gripDragLane = -1; };
 
             // R66: navigation wiring (axis echo detection + overview input)
             // and the 4 Hz overview refresh (region/envelope/minimap).
@@ -192,17 +269,101 @@ namespace Enf.OcsFFT.Charting.Views
 
         /// <summary>R237: build the lane rail — sixteen star-sized rows
         /// (row 0 = D0, the top lane), each a colour chip (the series
-        /// colour, the overview table's canon), the lane name and the live
-        /// level badge. The rail overlays the chart's left edge and never
-        /// takes input.</summary>
-        private void BuildLaneRail()
+        /// colour, the overview table's canon), the lane name, the decoder
+        /// badge and the live level badge. D-4: the rail IS the channel
+        /// panel — drag a row to reorder, drag its bottom edge to resize,
+        /// the badges ride their lanes.</summary>
+        // ==================================================================
+        // D-4: THE LANE FIELD MAPPING — one source of truth for every
+        // consumer. Position 0 is the TOP of the stack (the biggest Y);
+        // a lane's slot is [span-below-pitch, span-below] where 'below'
+        // sums the pitches of the lanes ABOVE it. The waveform is the
+        // slot's lower half, the band home its upper half.
+        // ==================================================================
+        private double LaneFieldSpan()
         {
-            for (int row = 0; row < LaneCount; row++)
+            double sum = 0;
+            for (int p = 0; p < LaneCount; p++) sum += _lanePitch[_order[p]];
+            return sum;
+        }
+
+        private double LaneAmpOf(int lane)
+        {
+            return _lanePitch[lane] * 0.5;
+        }
+
+        private double LaneBaseY(int lane)
+        {
+            double span = LaneFieldSpan();
+            double below = 0;
+            for (int p = 0; p < LaneCount; p++)
             {
-                LaneRailGrid.RowDefinitions.Add(new RowDefinition());
+                int l = _order[p];
+                if (l == lane) return span - below - _lanePitch[lane];
+                below += _lanePitch[l];
             }
-            for (int lane = 0; lane < LaneCount; lane++)
+            return span - _lanePitch[lane];
+        }
+
+        private int LanePositionOf(int lane)
+        {
+            for (int p = 0; p < LaneCount; p++)
             {
+                if (_order[p] == lane) return p;
+            }
+            return lane;
+        }
+
+        /// <summary>D-4: re-lay the whole field after a pitch/order change
+        /// — the retained chunk re-emits at the SAME t0, the bands and the
+        /// overview re-render, the lane window re-clamps onto the new span
+        /// and the rail rows follow (star heights proportional to the
+        /// pitches, order top-down).</summary>
+        public void RemapLanes()
+        {
+            double span = LaneFieldSpan();
+            var axis = (NumericAxis)Chart.YAxis;
+            if (axis != null)
+            {
+                axis.VisibleRangeLimit = new DoubleRange(0, span);
+                if (axis.VisibleRange != null)
+                {
+                    ApplyLaneRange(Convert.ToDouble(axis.VisibleRange.Min),
+                                   Convert.ToDouble(axis.VisibleRange.Max));
+                }
+            }
+            if (_retainedWords != null && _retainedWords.Length > 0 && _retainedRate > 0)
+            {
+                // Fresh series with a RIGHT-SIZED FIFO; BeginStream zeroes
+                // the stream clock, so the counters restore around it (the
+                // remap re-emits the SAME chunk at the SAME t0 — the clock
+                // must not move).
+                long savedPosition = _position;
+                double savedMaxTime = _maxTimeSeconds;
+                BeginStream(Math.Max(100, _retainedWords.Length + 16));
+                _position = savedPosition;
+                _maxTimeSeconds = savedMaxTime;
+                EmitChunk(_retainedWords, _retainedRate, _retainedT0);
+            }
+            RenderBandsForViewport();
+            UpdateNavRegion();
+            RebuildRailLayout();
+        }
+
+        /// <summary>D-4 (the Logic-2 left panel): the rail rows follow the
+        /// order and the pitches — one row per position, star height
+        /// proportional to the lane's pitch, so the WPF rail stays aligned
+        /// with the Y field (both linear in the same span).</summary>
+        private void RebuildRailLayout()
+        {
+            if (LaneRailGrid == null) return;
+            LaneRailGrid.Children.Clear();
+            LaneRailGrid.RowDefinitions.Clear();
+            for (int p = 0; p < LaneCount; p++)
+            {
+                int lane = _order[p];
+                LaneRailGrid.RowDefinitions.Add(
+                    new RowDefinition { Height = new GridLength(_lanePitch[lane], GridUnitType.Star) });
                 var chipBrush = new SolidColorBrush(OverviewLaneColors[lane]);
                 chipBrush.Freeze();
                 var chip = new System.Windows.Shapes.Ellipse
@@ -219,9 +380,22 @@ namespace Enf.OcsFFT.Charting.Views
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xDC)),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(5, 0, 0, 0)
+                    VerticalAlignment = VerticalAlignment.Center
                 };
+                var badge = new TextBlock
+                {
+                    Text = _laneBadges[lane] ?? "",
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 8.5,
+                    Foreground = new SolidColorBrush(Color.FromArgb(0xE0,
+                        OverviewLaneColors[lane].R, OverviewLaneColors[lane].G, OverviewLaneColors[lane].B)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                _railBadge[lane] = badge;
+                var nameCol = new StackPanel { Orientation = Orientation.Vertical };
+                nameCol.Children.Add(name);
+                nameCol.Children.Add(badge);
                 var level = new TextBlock
                 {
                     Text = "\u2014",
@@ -236,18 +410,131 @@ namespace Enf.OcsFFT.Charting.Views
                 _railLevel[lane] = level;
                 var rowContent = new StackPanel { Orientation = Orientation.Horizontal };
                 rowContent.Children.Add(chip);
-                rowContent.Children.Add(name);
+                rowContent.Children.Add(nameCol);
                 rowContent.Children.Add(level);
                 var row = new Border
                 {
                     Child = rowContent,
                     VerticalAlignment = VerticalAlignment.Stretch,
-                    Padding = new Thickness(4, 0, 0, 0)
+                    Padding = new Thickness(4, 0, 0, 0),
+                    Cursor = Cursors.Hand,
+                    ToolTip = "D" + lane + " — drag up/down to reorder the channel stack."
                 };
-                Grid.SetRow(row, lane);   // lane 0 (D0) is the TOP lane
-                _railRow[lane] = row;
+                _railRow[lane] = row;   // R219: SetVisibleLanes dims it with its lane
+                Grid.SetRow(row, p);   // position p (0 = the TOP of the stack)
+                // D-4: LEFT-drag on the row reorders the stack (the state
+                // lives on the CHART, the capture on the STABLE rail —
+                // RemapLanes rebuilds the rows mid-drag and the drag stays
+                // alive; see OnRailDragMove/Up).
+                row.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+                {
+                    _railDragLane = lane;
+                    LaneRail.CaptureMouse();
+                    e.Handled = true;
+                };
                 LaneRailGrid.Children.Add(row);
+                // D-4: the RESIZE GRIP — the row's bottom edge; drag to
+                // change the channel's height (4..24 units).
+                var grip = new Border
+                {
+                    Height = 6,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Background = System.Windows.Media.Brushes.Transparent,
+                    Cursor = Cursors.SizeNS,
+                    ToolTip = "Drag to resize this channel (4..24)."
+                };
+                Grid.SetRow(grip, p);
+                grip.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+                {
+                    _gripDragLane = lane;
+                    _gripStartY = e.GetPosition(LaneRail).Y;
+                    _gripStartPitch = _lanePitch[lane];
+                    _gripLive = _retainedWords == null || _retainedWords.Length <= 200000;
+                    LaneRail.CaptureMouse();
+                    e.Handled = true;
+                };
+                LaneRailGrid.Children.Add(grip);
             }
+        }
+
+        // ---------------- the rail drag state (D-4) ----------------
+        // The capture rides the STABLE rail Border — a live RemapLanes
+        // rebuilds every row but never kills the drag.
+        private int _railDragLane = -1;
+        private int _gripDragLane = -1;
+        private double _gripStartY, _gripStartPitch;
+        private bool _gripLive = true;
+
+        private void OnRailDragMove(object sender, MouseEventArgs e)
+        {
+            if (_gripDragLane >= 0)
+            {
+                double dy = e.GetPosition(LaneRail).Y - _gripStartY;
+                double dUnits = LaneRail.ActualHeight > 0 && LaneFieldSpan() > 0
+                    ? dy / LaneRail.ActualHeight * LaneFieldSpan() : 0;
+                _lanePitch[_gripDragLane] = Math.Min(LanePitchMax,
+                    Math.Max(LanePitchMin, _gripStartPitch + dUnits));
+                if (_gripLive) RemapLanes();   // big captures re-emit once, on the drop
+                e.Handled = true;
+                return;
+            }
+            if (_railDragLane >= 0)
+            {
+                int target = PositionAtRailY(e.GetPosition(LaneRail).Y);
+                int current = LanePositionOf(_railDragLane);
+                if (target >= 0 && target != current)
+                {
+                    // live reorder: the lane jumps to the target slot and
+                    // the field remaps (the series re-emit at the same t0).
+                    _order[current] = _order[target];
+                    _order[target] = _railDragLane;
+                    RemapLanes();
+                }
+                e.Handled = true;
+            }
+        }
+
+        private void OnRailDragUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_gripDragLane >= 0 && !_gripLive) RemapLanes();
+            _railDragLane = -1;
+            _gripDragLane = -1;
+            if (LaneRail.IsMouseCaptured) LaneRail.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        /// <summary>The stack position whose slot contains the rail Y (px).</summary>
+        private int PositionAtRailY(double yPx)
+        {
+            if (LaneRail == null || LaneRail.ActualHeight <= 0) return -1;
+            double span = LaneFieldSpan();
+            double below = 0;
+            for (int p = 0; p < LaneCount; p++)
+            {
+                double slotH = _lanePitch[_order[p]] / span * LaneRail.ActualHeight;
+                if (yPx < below + slotH) return p;
+                below += slotH;
+            }
+            return LaneCount - 1;
+        }
+
+        /// <summary>D-4: the decoder badge — the protocol name sits ON its
+        /// mapped channel (his Logic-2 catch: «هم چنل صفره، هم I2C SCLه»).</summary>
+        public void SetLaneBadge(int lane, string text)
+        {
+            if (lane < 0 || lane >= LaneCount) return;
+            _laneBadges[lane] = string.IsNullOrEmpty(text) ? null : text;
+            if (_railBadge[lane] != null)
+            {
+                _railBadge[lane].Text = _laneBadges[lane] ?? "";
+            }
+        }
+
+        /// <summary>D-4: clear every badge (a new capture rebuilds them).</summary>
+        public void ClearLaneBadges()
+        {
+            for (int lane = 0; lane < LaneCount; lane++) SetLaneBadge(lane, null);
         }
 
         /// <summary>R237: update the rail's live level badges from the
@@ -304,11 +591,30 @@ namespace Enf.OcsFFT.Charting.Views
             if (words == null || words.Length == 0) return;
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
 
-            double dt = 1.0 / sampleRateHz;
             double t0 = _position / sampleRateHz;
+            // D-4: retain the chunk (the finite-capture law) — a lane remap
+            // (reorder/resize) re-emits it at the SAME t0.
+            _retainedWords = words;
+            _retainedRate = sampleRateHz;
+            _retainedT0 = t0;
+            EmitChunk(words, sampleRateHz, t0);
+            _position += words.Length;
+            _maxTimeSeconds = Math.Max(_maxTimeSeconds, _position / sampleRateHz);
+            UpdateNavRegion();
+        }
+
+        /// <summary>D-4: the emit pass (AppendStream's old body) — callable
+        /// again by RemapLanes at the retained t0. Edge-preserving by
+        /// construction; the per-lane transition TIMES are collected for
+        /// the hover readout (D-4).</summary>
+        private void EmitChunk(uint[] words, double sampleRateHz, double t0)
+        {
+            double dt = 1.0 / sampleRateHz;
 
             for (int lane = 0; lane < LaneCount; lane++)
             {
+                _laneEdges[lane].Clear();   // D-4: rebuilt from THIS chunk
+
                 var series = _lanes[lane].DataSeries as XyDataSeries<double, double>;
                 if (series == null)
                 {
@@ -316,7 +622,8 @@ namespace Enf.OcsFFT.Charting.Views
                     series = (XyDataSeries<double, double>)_lanes[lane].DataSeries;
                 }
 
-                int baseY = (LaneCount - 1 - lane) * LaneStep;   // R238: the 8-unit pitch
+                double baseY = LaneBaseY(lane);   // D-4: the variable-pitch field
+                double ampY = LaneAmpOf(lane);
                 int firstLevel = LevelOf(words[0], lane);
                 int previous = _hasLastLevel[lane] ? _lastLevel[lane] : firstLevel;
 
@@ -365,10 +672,10 @@ namespace Enf.OcsFFT.Charting.Views
                 // Anchor at the chunk start (connects to the previous
                 // chunk; if the level changed at this sample the vertical
                 // edge lands exactly on it).
-                EmitInto(xs, ys, ref pc, t0, baseY + previous * LaneAmp);
+                EmitInto(xs, ys, ref pc, t0, baseY + previous * ampY);
                 if (firstLevel != previous)
                 {
-                    EmitInto(xs, ys, ref pc, t0, baseY + firstLevel * LaneAmp);
+                    EmitInto(xs, ys, ref pc, t0, baseY + firstLevel * ampY);
                     previous = firstLevel;
                 }
 
@@ -380,15 +687,16 @@ namespace Enf.OcsFFT.Charting.Views
                     if (level != previous)
                     {
                         double x = t0 + i * dt;
-                        EmitInto(xs, ys, ref pc, x, baseY + previous * LaneAmp);
-                        EmitInto(xs, ys, ref pc, x, baseY + level * LaneAmp);
+                        EmitInto(xs, ys, ref pc, x, baseY + previous * ampY);
+                        EmitInto(xs, ys, ref pc, x, baseY + level * ampY);
+                        _laneEdges[lane].Add(x);   // D-4: the transition time (hover readout)
                         previous = level;
                     }
                 }
 
                 // End anchor so the final level segment is visible even
                 // when the stream stops here.
-                EmitInto(xs, ys, ref pc, t0 + (words.Length - 1) * dt, baseY + previous * LaneAmp);
+                EmitInto(xs, ys, ref pc, t0 + (words.Length - 1) * dt, baseY + previous * ampY);
 
                 _lastLevel[lane] = previous;
                 _hasLastLevel[lane] = true;
@@ -403,9 +711,6 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
 
-            _position += words.Length;
-            _maxTimeSeconds = Math.Max(_maxTimeSeconds, _position / sampleRateHz);
-            UpdateNavRegion();
         }
 
         /// <summary>Raised while/after a time marker is dragged (slot, seconds).</summary>
@@ -652,14 +957,15 @@ namespace Enf.OcsFFT.Charting.Views
             // SAME pitch/amplitude as the traces, or a band for lane 0 would
             // land on lane ~11's slot (the old *2 pitch escaped the geometry
             // change; caught while writing the R238 card).
-            double baseY = (LaneCount - 1 - band.Lane) * LaneStep;
+            double pitch = _lanePitch[band.Lane];   // D-4: the band home scales with the lane
+            double baseY = LaneBaseY(band.Lane);
             Color color = band.IsError ? BandErrorColor : band.Color;
             var box = new BoxAnnotation
             {
                 X1 = band.StartSeconds,
                 X2 = band.EndSeconds,
-                Y1 = baseY + LaneAmp * 1.1,
-                Y2 = baseY + LaneAmp * 1.9,
+                Y1 = baseY + pitch * 0.55,
+                Y2 = baseY + pitch * 0.95,
                 Background = new SolidColorBrush(
                     Color.FromArgb(0x30, color.R, color.G, color.B)),
                 BorderBrush = new SolidColorBrush(
@@ -683,7 +989,7 @@ namespace Enf.OcsFFT.Charting.Views
                 var label = new TextAnnotation
                 {
                     X1 = (band.StartSeconds + band.EndSeconds) / 2.0,
-                    Y1 = baseY + LaneAmp * 1.5,
+                    Y1 = baseY + pitch * 0.75,
                     Text = band.Label,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Center,
@@ -706,6 +1012,10 @@ namespace Enf.OcsFFT.Charting.Views
             }
             _position = 0;
             _maxTimeSeconds = 0;
+            _retainedWords = null;   // D-4: nothing to remap anymore
+            _retainedRate = 0;
+            _retainedT0 = 0;
+            for (int lane = 0; lane < LaneCount; lane++) _laneEdges[lane].Clear();
             RemoveTimeMarkers();
             ClearDecoderBands();
             UpdateNavRegion();
@@ -882,6 +1192,156 @@ namespace Enf.OcsFFT.Charting.Views
             e.Handled = true;
         }
 
+        // ==================================================================
+        // D-4: LEFT-DRAG TIME PAN (his order: «میشه روی سیگنال
+        // پیمایش کرد با موس ... به عقب یا جلو») — the content
+        // follows the mouse; the rubber-band zoom retired (the wheel and
+        // the toolbar own the zoom now). Bands and markers handle their
+        // own drags first, so the plain chart area is ours.
+        // ==================================================================
+        private bool _timePanActive;
+        private double _timePanGrabX;
+
+        private void OnTimePanDown(object sender, MouseButtonEventArgs e)
+        {
+            _timePanActive = true;
+            _timePanGrabX = e.GetPosition(Chart).X;
+            Chart.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnTimePanMove(object sender, MouseEventArgs e)
+        {
+            if (!_timePanActive) return;
+            double dx = e.GetPosition(Chart).X - _timePanGrabX;
+            if (Chart.ActualWidth > 0 && Math.Abs(dx) > 0.5)
+            {
+                PanX(-dx / Chart.ActualWidth);   // the content follows the mouse
+                _timePanGrabX = e.GetPosition(Chart).X;
+            }
+            e.Handled = true;
+        }
+
+        private void OnTimePanUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_timePanActive) return;
+            _timePanActive = false;
+            if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        // ==================================================================
+        // D-4: THE HOVER READOUT (his order: hover ANY point → that
+        // cycle's timing — how long it sat 1, how long 0, the period, the
+        // frequency, the duty, from the capture's own t0). The mapping is
+        // width/height-linear off the VisibleRange (the same law the lane
+        // pan and the navigation model already use — no coordinate
+        // calculators, nothing version-fragile).
+        // ==================================================================
+        private Border _hoverBox;
+        private TextBlock _hoverText;
+
+        private void OnChartHover(object sender, MouseEventArgs e)
+        {
+            if (_hoverBox == null || _retainedWords == null || _retainedWords.Length == 0
+                || _retainedRate <= 0 || Chart.ActualWidth <= 0 || Chart.ActualHeight <= 0)
+            {
+                if (_hoverBox != null) _hoverBox.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var pos = e.GetPosition(Chart);
+            var yRange = Chart.YAxis.VisibleRange;
+            var xRange = ((NumericAxis)Chart.XAxis).VisibleRange;
+            if (yRange == null || xRange == null) return;
+            double yMin = Convert.ToDouble(yRange.Min), yMax = Convert.ToDouble(yRange.Max);
+            double xMin = Convert.ToDouble(xRange.Min), xMax = Convert.ToDouble(xRange.Max);
+            double yUnits = yMin + (1.0 - pos.Y / Chart.ActualHeight) * (yMax - yMin);
+            double xSec = xMin + pos.X / Chart.ActualWidth * (xMax - xMin);
+
+            // the lane under the cursor (the slot that owns yUnits)
+            int lane = -1;
+            double span = LaneFieldSpan(), below = 0;
+            for (int p = 0; p < LaneCount; p++)
+            {
+                int l = _order[p];
+                double pitch = _lanePitch[l];
+                if (yUnits >= span - below - pitch && yUnits <= span - below) { lane = l; break; }
+                below += pitch;
+            }
+            if (lane < 0)
+            {
+                _hoverBox.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            // the sample under the cursor (inside the retained chunk)
+            double dt = 1.0 / _retainedRate;
+            int i = (int)Math.Round((xSec - _retainedT0) / dt);
+            if (i < 0 || i >= _retainedWords.Length)
+            {
+                _hoverBox.Visibility = Visibility.Collapsed;
+                return;
+            }
+            int level = LevelOf(_retainedWords[i], lane);
+
+            // the run boundaries around i (the edge list is sorted)
+            var edges = _laneEdges[lane];
+            double runStart = _retainedT0;
+            double runEnd = _retainedT0 + (_retainedWords.Length - 1) * dt;
+            double prevEnd = runStart;   // the previous (opposite-level) run's end
+            for (int k = 0; k < edges.Count; k++)
+            {
+                double edge = edges[k];
+                if (edge <= xSec)
+                {
+                    prevEnd = runStart;
+                    runStart = edge;
+                }
+                else
+                {
+                    runEnd = edge;
+                    break;
+                }
+            }
+            double tHigh = level == 1 ? (runEnd - runStart) : (runStart - prevEnd);
+            double tLow = level == 1 ? (runStart - prevEnd) : (runEnd - runStart);
+            double period = tHigh + tLow;
+            double duty = period > 0 ? tHigh / period * 100.0 : 0.0;
+
+            _hoverText.Text = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " · " + level
+                + "\nT₁ " + SiSeconds(tHigh) + " · T₀ " + SiSeconds(tLow)
+                + (period > 0 ? " · T " + SiSeconds(period) : "")
+                + (period > 0 ? " · f " + SiHz(1.0 / period) : "")
+                + (period > 0 ? " · duty " + duty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
+                + "\nt " + SiSeconds(Math.Max(0, xSec - _retainedT0)) + " from capture start";
+            _hoverBox.Visibility = Visibility.Visible;
+            // follow the cursor; flip near the right edge so it never clips
+            double boxX = pos.X + 16, boxY = pos.Y + 16;
+            if (boxX > Chart.ActualWidth - 210) boxX = pos.X - 210;
+            if (boxY > Chart.ActualHeight - 70) boxY = pos.Y - 70;
+            _hoverBox.Margin = new Thickness(boxX, boxY, 0, 0);
+        }
+
+        /// <summary>D-4: compact SI formatting for the hover readout.</summary>
+        private static string SiSeconds(double s)
+        {
+            if (s <= 0) return "0 s";
+            if (s < 1e-6) return (s * 1e9).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " ns";
+            if (s < 1e-3) return (s * 1e6).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " µs";
+            if (s < 1.0) return (s * 1e3).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " ms";
+            return s.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + " s";
+        }
+
+        /// <summary>D-4: compact SI formatting for frequencies.</summary>
+        private static string SiHz(double hz)
+        {
+            if (hz <= 0) return "—";
+            if (hz >= 1e6) return (hz / 1e6).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " MHz";
+            if (hz >= 1e3) return (hz / 1e3).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " kHz";
+            return hz.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " Hz";
+        }
+
         /// <summary>Toolbar: shift the lane view by a fraction of its
         /// height (+ = up, toward D0).</summary>
         public void PanY(double fractionOfHeight)
@@ -898,7 +1358,7 @@ namespace Enf.OcsFFT.Charting.Views
         /// a span wider than the whole field shows the whole field).</summary>
         private void ApplyLaneRange(double min, double max)
         {
-            double rail = LaneCount * LaneStep;
+            double rail = LaneFieldSpan();   // D-4: the sum of the pitches
             double span = max - min;
             var axis = (NumericAxis)Chart.YAxis;
             if (axis == null || !(span > 0)) return;
@@ -1175,7 +1635,8 @@ namespace Enf.OcsFFT.Charting.Views
                 var xs = series.XValues as IList<double>;
                 var ys = series.YValues as IList<double>;
                 if (xs == null || ys == null || xs.Count < 1) continue;
-                int baseY = (LaneCount - 1 - lane) * LaneStep;   // R238: the 8-unit pitch
+                double baseY = LaneBaseY(lane);   // D-4: the variable-pitch field
+                double ampY = LaneAmpOf(lane);
 
                 for (int c = 0; c < columns; c++) high[c] = false;
                 // walk the edge points: segment [xs[k], xs[k+1]) carries
@@ -1185,15 +1646,15 @@ namespace Enf.OcsFFT.Charting.Views
                 int stride = Math.Max(1, xs.Count / 8192);
                 for (int k = 0; k + 1 < xs.Count; k += stride)
                 {
-                    int level = (int)Math.Round(ys[k] - baseY);
-                    if (level != LaneAmp) continue;   // R238: high sits one AMPLITUDE above the base
+                    double rel = ys[k] - baseY;
+                    if (rel < ampY * 0.5) continue;   // D-4: high sits one AMPLITUDE above the base
                     int next = Math.Min(k + stride, xs.Count - 1);
                     int c0 = ColOf(xs[k], columns);
                     int c1 = ColOf(xs[next], columns);
                     for (int c = c0; c <= c1; c++) high[c] = true;
                 }
-                int lastLevel = (int)Math.Round(ys[ys.Count - 1] - baseY);
-                if (lastLevel == LaneAmp)   // R238
+                double lastRel = ys[ys.Count - 1] - baseY;
+                if (lastRel >= ampY * 0.5)   // D-4: the end anchor's level
                 {
                     for (int c = ColOf(xs[xs.Count - 1], columns); c < columns; c++) high[c] = true;
                 }

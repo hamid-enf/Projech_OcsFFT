@@ -6225,7 +6225,10 @@ def check_r237_digital_output_round():
         problems.append("the exact-size buffers must be REUSED when the point count repeats (the steady state allocates nothing)")
 
     # (3) the display law
-    for token in ("private void BuildLaneRail()", "public void SetLaneRailLevels(uint word)",
+    # AMENDED (R282.59 D-4, his Logic-2 order): BuildLaneRail became
+    # RebuildRailLayout — the rail is the interactive CHANNEL panel now
+    # (drag-reorder, resize grips, decoder badges), rebuilt on every remap.
+    for token in ("private void RebuildRailLayout()", "public void SetLaneRailLevels(uint word)",
                   "public double LatestSeconds", 'x:Name="LaneRail"', 'x:Name="LaneRailGrid"'):
         if token not in chart and token not in chart_xaml:
             problems.append("the lane rail must carry '" + token + "'")
@@ -6291,33 +6294,41 @@ def check_r238_guard_verdict_and_4x_lanes():
     if "R238 (the machine's guard catch)" not in count_block:
         problems.append("the guard's verdict must be told where the fix lives (the R238 comment)")
 
-    # (2) the 4x geometry constants + the opening window + the pitch
+    # (2) AMENDED (R282.59 D-4, his Logic-2 order: every channel drags,
+    # every channel resizes, ~6 on screen): the FIXED 8-unit field became
+    # the VARIABLE-PITCH field — _lanePitch[16] (4..24) + _order[16], one
+    # mapping source (LaneBaseY/LaneFieldSpan/LaneAmpOf) owns every
+    # consumer; the view opens on the top SIX lanes; the default pitch
+    # stays 8 (the R238 ratios: waveform = half the slot, band home the
+    # upper half) and RemapLanes re-emits the retained chunk at the same
+    # t0 on any reorder/resize.
     for token in ("public const int LaneStep = 8;", "public const int LaneAmp = 4;",
-                  "public const int DefaultViewLanes = 4;",
-                  "double fullTop = LaneCount * LaneStep;",
-                  "new DoubleRange(fullTop - DefaultViewLanes * LaneStep, fullTop);"):
+                  "public const int DefaultViewLanes = 6;",
+                  "double fullTop = LaneFieldSpan();",
+                  "new DoubleRange(fullTop - DefaultViewLanes * LaneStep, fullTop);",
+                  "private double LaneBaseY(int lane)"):
         if token not in chart:
-            problems.append("the 4x geometry must carry '" + token + "'")
-    if chart.count("(LaneCount - 1 - lane) * LaneStep;") != 2:
-        problems.append("BOTH trace baseY sites (AppendStream + the overview) must use the 8-unit pitch")
-    if chart.count("(LaneCount - 1 - band.Lane) * LaneStep;") != 1:
-        problems.append("the decoder bands' baseY must use the 8-unit pitch (the third geometry site)")
-    if chart.count("* LaneAmp") < 5:
-        problems.append("the emit geometry must scale every level by LaneAmp (the anchors + the transitions)")
-    if "if (level != LaneAmp) continue;" not in chart or "if (lastLevel == LaneAmp)" not in chart:
-        problems.append("the overview's level detection must follow the amplitude (ys - baseY == LaneAmp)")
+            problems.append("the (variable-pitch) geometry must carry '" + token + "'")
+    if chart.count("double baseY = LaneBaseY(lane);") != 2:
+        problems.append("BOTH trace baseY sites (EmitChunk + the overview) must use the mapping")
+    if chart.count("double baseY = LaneBaseY(band.Lane);") != 1:
+        problems.append("the decoder bands' baseY must use the mapping (the third geometry site)")
+    if chart.count("* ampY") < 5:
+        problems.append("the emit geometry must scale every level by the lane's own amplitude (the anchors + the transitions)")
+    if "if (rel < ampY * 0.5) continue;" not in chart or "if (lastRel >= ampY * 0.5)" not in chart:
+        problems.append("the overview's level detection must follow the lane's own amplitude")
 
     # (2b) the decoder bands must ride the SAME geometry — the old *2 pitch
     # escaped the 4x change and a lane-0 band landed on lane ~11's slot
     # (caught while writing the R238 card; the bands are the Logic
     # Analyzer's, drawn on this SHARED control in data coordinates).
     band_block = chart.split("private void AddBandAnnotation")[1].split("private static int LevelOf")[0]
-    if "* LaneStep;" not in band_block:
-        problems.append("AddBandAnnotation's baseY must use LaneStep (the bands ride the traces' pitch)")
-    for token in ("Y1 = baseY + LaneAmp * 1.1,", "Y2 = baseY + LaneAmp * 1.9,",
-                  "Y1 = baseY + LaneAmp * 1.5,"):
+    if "double baseY = LaneBaseY(band.Lane);" not in band_block:
+        problems.append("AddBandAnnotation's baseY must use the mapping (the bands ride the traces' pitch)")
+    for token in ("Y1 = baseY + pitch * 0.55,", "Y2 = baseY + pitch * 0.95,",
+                  "Y1 = baseY + pitch * 0.75,"):
         if token not in band_block:
-            problems.append("the band box/label must scale with LaneAmp (missing '" + token + "')")
+            problems.append("the band box/label must scale with the lane's pitch (missing '" + token + "')")
 
     # (3) the scroll laws (R239 superseded the ZoomPanModifier with the
     # code-behind pan — the modifier clamped against the data extents and
@@ -12630,6 +12641,68 @@ def check_r28258_hint_id_law():
                                 "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
     if 'HintText.Text = "build " + BuildInfo.Id' not in la:
         problems.append("the LA hint must carry BuildInfo.Id (the round stamp, not the Tag)")
+    return problems
+
+
+
+# ---------------------------------------------------------------------------
+# 257. R282.59 D-4 — the Logic-2 channel-panel law (his detailed spec)
+# ---------------------------------------------------------------------------
+def check_r28259_d4_logic2_panel():
+    problems = []
+    # His spec: the left channel panel (drag-reorder, per-channel resize,
+    # decoder badges ON their channels, ~6 signals on screen), the hover
+    # timing readout on any cycle, left-drag time browsing, and the
+    # duration column in the results table.
+    cdir = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
+    cs = read_text(os.path.join(cdir, "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    x = read_text(os.path.join(cdir, "DigitalLaneChart.xaml")).decode("utf-8-sig")
+    # (1) the variable lane field: pitch + order + ONE mapping source.
+    for tok in ("private readonly double[] _lanePitch",
+                "private readonly int[] _order",
+                "private double LaneBaseY(int lane)",
+                "private double LaneFieldSpan()",
+                "public void RemapLanes()"):
+        if tok not in cs:
+            problems.append("the variable lane field lost a pin (missing %r)" % tok)
+    if cs.count("LaneBaseY(") < 4:
+        problems.append("LaneBaseY must own every consumer (emit/bands/overview/hover)")
+    if "(LaneCount - 1 - lane) * LaneStep" in cs or "(LaneCount - 1 - band.Lane) * LaneStep" in cs:
+        problems.append("a fixed-pitch multiply survived (the R238 geometry is variable now)")
+    # (2) the rail is the interactive channel panel.
+    if 'x:Name="LaneRail"' not in x or 'IsHitTestVisible="True"' not in x.split('x:Name="LaneRail"', 1)[1].split(">", 1)[0]:
+        problems.append("the rail must be hit-testable (the channel panel: drag + resize)")
+    if 'Width="74"' not in x:
+        problems.append("the rail must be 74 px wide (room for the badges)")
+    for tok in ("private void OnRailDragMove", "private void OnRailDragUp", "PositionAtRailY",
+                "public void SetLaneBadge(int lane, string text)", "public void ClearLaneBadges()"):
+        if tok not in cs:
+            problems.append("the rail panel lost a pin (missing %r)" % tok)
+    # (3) ~6 lanes on screen (his number).
+    if "public const int DefaultViewLanes = 6;" not in cs:
+        problems.append("DefaultViewLanes must be 6 (his Logic-2 count)")
+    # (4) the hover timing readout (any cycle: T1/T0, period, f, duty, t).
+    for tok in ("private void OnChartHover", "SiSeconds", "SiHz", "_laneEdges"):
+        if tok not in cs:
+            problems.append("the hover readout lost a pin (missing %r)" % tok)
+    # (5) left-drag time browsing; the rubber band retired.
+    if "RubberBandXyZoomModifier" in x:
+        problems.append("the rubber-band zoom must retire (left-drag is the time pan)")
+    for tok in ("private void OnTimePanDown", "private void OnTimePanMove", "private void OnTimePanUp"):
+        if tok not in cs:
+            problems.append("the time pan lost a pin (missing %r)" % tok)
+    # (6) the window side: badges + the duration column.
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    lax = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    for tok in ("private void UpdateLaneBadges()", "LaneChart.ClearLaneBadges()", "LaneChart.SetLaneBadge(kv.Key, kv.Value)"):
+        if tok not in la:
+            problems.append("the badge wiring lost a pin (missing %r)" % tok)
+    if 'DisplayMemberBinding="{Binding Dur}"' not in lax:
+        problems.append("the results table lost the duration column")
+    if 'start_s,end_s,dur_s,kind,src,text' not in la:
+        problems.append("the CSV export lost the duration column")
     return problems
 
 
@@ -19194,6 +19267,7 @@ CHECKS.extend([
     ("R282.56 D-1a THE DOC-PREFIX LAW (every <summary> line keeps its /// — the CS1003/CS1012 class his compiler caught at LA 1098)", check_r28256_doc_prefix_law),
     ("R282.58 D-2/D-3 THE RIGHT-DOCK + ALWAYS-ON LAW (the decoder panel beside the chart, the tables tabbed, every change re-decodes)", check_r28256_d2_chart_owns_window),
     ("R282.58 D-3 THE HINT ID LAW (no UI .Text embeds BuildInfo.Tag — the text-wall class, nine windows)", check_r28258_hint_id_law),
+    ("R282.59 D-4 THE LOGIC-2 CHANNEL-PANEL LAW (variable lane field + drag/resize rail + badges + hover timing + time browsing + duration)", check_r28259_d4_logic2_panel),
 ])
 
 

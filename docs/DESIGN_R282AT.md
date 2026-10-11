@@ -3787,3 +3787,66 @@ button survives as a manual re-run only.
 Battery: static 256/256 (#255 rewritten for the dock law,
 #256 new — both negative-tested), mirror M63, stamp R282.58 /
 0.1.58.
+
+## PART D-4 — the Logic-2 channel-panel round (his detailed spec: «این پرانتزی که مال خودم هست رو ریز به ریز مد نظر قرار بده»)
+
+He sat with his Saleae Logic 2 and dictated the target, detail by
+detail: the minimal LEFT channel panel (D0..D15 named, ~6 signals
+on screen), drag-and-drop channel reordering, per-channel resize,
+decoded data ON the channel at any zoom, the decoder name appended
+to its channels («هم چنل صفره، هم I2C SCLه»), a hover readout that
+names any cycle's timing (how long 1, how long 0, high precision),
+relaxed left-side browsing through the stopped signal, and the
+right panel as the full settings home. What shipped:
+
+**(1) THE VARIABLE LANE FIELD.** The fixed 16×8 grid is dead.
+Each channel owns its PITCH (4..24 units; waveform = the slot's
+lower half, the band home its upper half) and its POSITION in the
+stack. One mapping source (LaneBaseY / LaneFieldSpan / LaneAmpOf)
+owns every consumer — the emit pass, the decoder bands, the
+overview's level detection, the pan clamp, the hover hit-test.
+RemapLanes() re-emits the RETAINED chunk at the SAME t0 (the
+stream clock survives the remap — BeginStream's counter zeroing
+is bracketed and restored) and the rail rows follow with star
+heights proportional to the pitches. The view opens on the TOP SIX
+lanes (his number).
+
+**(2) THE RAIL IS THE CHANNEL PANEL.** Hit-testable at 74 px: drag
+a row to REORDER the stack (live — the lane jumps to the target
+slot and the field remaps; the mouse capture rides the STABLE rail
+border, so the mid-drag rebuild never kills the drag), drag the
+row's bottom GRIP to RESIZE that channel (4..24; captures above
+200k samples re-emit once on the drop), and the live level badge
+stays. The decoder BADGES ride their lanes — every mapped pin of
+every instance carries «I2C·SCL» in its channel's colour
+(UpdateLaneBadges paints the whole stack, not the selection).
+
+**(3) THE HOVER TIMING READOUT.** Hover anywhere: the cycle under
+the cursor reads its lane, level, T₁/T₀ run lengths, period,
+frequency, duty and the time from capture start — in a floating
+hit-test-inert badge near the cursor (flips at the edges so it
+never clips). The mapping is width/height-linear off VisibleRange
+— the same law the lane pan and the navigation model already
+use; no coordinate calculators, nothing version-fragile. The edge
+list rides the emit pass (the transitions were already being
+walked).
+
+**(4) RELAXED BROWSING.** LEFT-drag on the chart = TIME PAN (the
+content follows the mouse); the rubber-band zoom retired (the
+wheel and the toolbar own the zoom); right-drag keeps the lane
+pan. Bands and markers handle their own drags first.
+
+**(5) THE RESULTS TABLE reads like Logic's protocol table**:
+start / DURATION / kind / src / text (the duration column also
+rides the CSV).
+
+QUEUED (his list, honestly open): the measurements panel with its
+glass regions, trigger view, stream-to-terminal, the wider decoder
+library (SWD, MIDI, MDIO, USB…), and the wire itself — the
+hardware digital input remains zero (EnfProtocol has no digital
+command; the sources are still the 19 synthetic demos).
+
+Battery: static 257/257 (new #257 the Logic-2 panel law, negative-
+tested; R237/R238 AMENDED for the variable field — the rail
+method rename and the mapping-owned geometry), mirror M63, stamp
+R282.59 / 0.1.59.
