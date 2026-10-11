@@ -233,7 +233,16 @@ namespace Enf.OcsFFT.Core.Signals
         // extremes, <= 1024 samples) plus closed 1024-sample summaries.
         private const int RecSegment = 1024;
         private const long ExactWindowMax = 8192;
-        private const long RecWindowCap = 1000000;   // the deep-memory class (DeepBufferCap)
+        // R5-2 (the audit's 1M-ceiling find): the memory-depth ladder's
+        // own TOP (100 k / 1 M / 5 M) — the stale 1 M silently clipped the
+        // rolling record at the long rungs (1 s/div x 1 MS/s asks 10 M
+        // samples for the VISIBLE window; the record quietly described a
+        // 1 M tail — a TENTH of the span the chart showed, the R275 law
+        // broken with Vpp/mean/RMS none the wiser). The segment summaries
+        // keep the memory honest at the cap (~195 KB per channel); an ask
+        // past the cap is NAMED by the caller (ApplyRecordWindow), never
+        // silent. Public: the caller's honest answer key.
+        public const long RecWindowCap = 5000000;
         private double[] _recOpenBuf;
         private double _recOpenMin;
         private double _recOpenMax;

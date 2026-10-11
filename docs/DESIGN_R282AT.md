@@ -4364,3 +4364,34 @@ the glitch) — the master count grows by 2 (2871 expected). Check
 negative-tested four ways (each file's median removed, each file's
 old mean smuggled back verbatim — every one caught). Battery:
 static 267/267. Stamp R282.69 / 0.1.69.
+
+## PART R5-2 — the record-window ceiling (the memory ladder's top + the named clamp)
+
+**THE AUDIT'S ITEM (the math family, 2 of 3 — «سقف 1M»).** The rolling
+record window's cap was a stale `RecWindowCap = 1 M` while the
+memory-depth ladder offers 100 k / 1 M / 5 M and the timebase ladder
+grew to 1 s/div (R282at-B18): a 10-second visible window at 1 MS/s
+asks 10 M samples and the record QUIETLY described a 1 M tail — a
+TENTH of the span the chart showed, the R275 law (the record describes
+the VISIBLE WINDOW) broken silently, Vpp/mean/RMS none the wiser. THE
+LAW: the cap rides the ladder's own top (`RecWindowCap = 5 M`, public
+— the honest answer key; the segment summaries keep the memory at
+~195 KB per channel at the cap, the documented W..W+1023 described
+set), and an ask past it is NAMED, never silent: ONE owner
+(`ApplyRecordWindow`) applies the window to every channel — run start
+and the mid-run timebase change both ride it — and fires ONE honest
+log line when the clamp engages (asked N S of the visible window —
+the record describes the newest 5 M; the older history stays the
+chart's). The mid-run path freezes its own seconds beside the pending
+ask (the naming line's unit never tears off the UI's field). The
+behavior proof lives in the self-test: a 5.2 MS ask clamps to 5 M and
+the newest-5 M window evicts a startup transient (Vpp EXACTLY 1.0; an
+unclamped window would read 11 — the transient sits far below the
+eviction boundary so the 1024-sample segment granularity cannot
+straddle it, mirror-verified). Check #268 pins the whole law (the
+public 5 M const, the clamp line, the owner + the guard→log sequence,
+both call sites, the raw-loop bypass ban, the stale-1M ban, the
+self-test proof); negative-tested four ways (the stale cap back, the
+naming neutered, a raw loop bypassing the owner, the unfrozen seconds
+— every one caught). Battery: static 268/268. Stamp
+R282.70 / 0.1.70.

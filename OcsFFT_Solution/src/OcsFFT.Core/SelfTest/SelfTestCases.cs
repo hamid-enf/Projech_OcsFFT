@@ -3449,6 +3449,37 @@ namespace Enf.OcsFFT.Core
                     SelfTest.CheckEqual(swapWhole.FrequencyHz(fs), swapPieced.FrequencyHz(fs), "wire-swap chunked frequency identical");
                     SelfTest.CheckEqual(swapWhole.Duty, swapPieced.Duty, "wire-swap chunked duty identical");
                     SelfTest.CheckEqual(swapWhole.Vpp, swapPieced.Vpp, "wire-swap chunked Vpp identical");
+
+                    // (h) R5-2 — THE CEILING RIDES THE MEMORY LADDER: the old
+                    // 1 M cap clipped the long rungs SILENTLY (a 10-second
+                    // visible window at 1 MS/s described a TENTH of its span,
+                    // the R275 law broken with Vpp/mean/RMS none the wiser).
+                    // The cap is the memory-depth ladder's own top now (5 M)
+                    // and an ask past it clamps WITH A NAME (the
+                    // ApplyRecordWindow log line, the App side). The behavior
+                    // proof here: a 5.2 MS ask clamps to 5 M — after feeding
+                    // 5.2 M samples whose FIRST 150 k carry a -10 V transient,
+                    // the newest-5 M window evicts the transient (Vpp exactly
+                    // 1.0; an unclamped 5.2 M window would read 11). The
+                    // transient sits far below the eviction boundary so the
+                    // 1024-sample segment granularity cannot straddle it (the
+                    // documented W..W+1023 described set).
+                    SelfTest.Check(RunningMeasurements.RecWindowCap == 5000000,
+                        "the record-window ceiling (R5-2): the cap rides the memory-depth ladder's own top — 5 M");
+                    var capWin = new RunningMeasurements();
+                    capWin.SetRecordWindow(5200000);
+                    var capBuf = new double[5200000];
+                    int capN = 0;
+                    for (int capK = 0; capK < 150000; capK++) capBuf[capN++] = -10.0;   // the startup transient (far below the eviction boundary)
+                    while (capN < capBuf.Length)
+                    {
+                        capBuf[capN] = (capN % 2 == 0) ? 1.0 : 0.0;
+                        capN++;
+                    }
+                    capWin.Add(capBuf);
+                    SelfTest.Check(capWin.Vpp == 1.0,
+                        "the record-window ceiling (R5-2): a 5.2 MS ask clamps to 5 M — the newest 5 M samples evict the startup transient (Vpp exactly 1.0; an unclamped window would read 11)",
+                        "vpp=" + capWin.Vpp.ToString("R", CultureInfo.InvariantCulture));
                 }
 
                 // --------------------------------------------------------------

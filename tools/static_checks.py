@@ -13280,6 +13280,66 @@ def check_e3_drain_geometry_snapshot():
     return problems
 
 
+def check_r52_record_window_ceiling():
+    """R5-2 (the audit's math family, item 2 — the 1M ceiling): the rolling
+    record window's cap was a stale 1 M while the memory-depth ladder
+    offers 100 k / 1 M / 5 M and the timebase ladder grew to 1 s/div — a
+    10-second visible window at 1 MS/s asks 10 M samples and the record
+    QUIETLY described a 1 M tail: a TENTH of the span the chart showed,
+    the R275 law (the record describes the VISIBLE WINDOW) broken
+    silently, Vpp/mean/RMS none the wiser. THE LAW: the cap rides the
+    ladder's own top (RecWindowCap = 5 M, public — the honest answer
+    key), and an ask past it is NAMED, never silent: ONE owner
+    (ApplyRecordWindow) applies the window to every channel and logs the
+    clamp (asked N S of the visible window — the record describes the
+    newest 5 M). The segment summaries keep the memory honest at the
+    cap (~195 KB per channel; the documented W..W+1023 described set).
+    The behavior proof lives in the self-test: a 5.2 MS ask clamps to
+    5 M and the newest-5 M window evicts a startup transient (Vpp
+    exactly 1.0; an unclamped window would read 11)."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    rm = read_text(os.path.join(core, "Signals", "RunningMeasurements.cs")).decode("utf-8-sig", errors="replace")
+    scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    st = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+
+    # (1) the cap is the ladder's top, public, and still clamps in one place
+    for tok in ("public const long RecWindowCap = 5000000;",
+                "long w = windowSamples > RecWindowCap ? RecWindowCap : windowSamples;"):
+        if tok not in rm:
+            problems.append("the record-window ceiling (R5-2): RunningMeasurements lost %r" % tok)
+    if "private const long RecWindowCap = 1000000;" in rm:
+        problems.append("the stale silent 1 M cap is back (R5-2) — the cap rides the memory-depth ladder's top")
+
+    # (2) ONE owner applies the window and NAMES the clamp
+    for tok in ("private void ApplyRecordWindow(long windowSamples, double windowSeconds)",
+                "ApplyRecordWindow(recWindowSamples, _rollingWindowSeconds);",
+                "ApplyRecordWindow(_recordWindowPending, _recordWindowPendingSeconds);",
+                "_recordWindowPendingSeconds = _rollingWindowSeconds;"):
+        if tok not in scope:
+            problems.append("the record window's one owner + honest naming (R5-2): the scope lost %r" % tok)
+    # the NAMING itself: the clamp-detecting guard immediately followed by
+    # the log line — a neutered log (if (false), a comment, a removed call)
+    # leaves the guard's brace dangling and this sequence breaks
+    naming = ("if (windowSamples > Enf.OcsFFT.Core.Signals.RunningMeasurements.RecWindowCap)" + chr(10)
+              + "            {" + chr(10)
+              + "                Log.Info(" + chr(34) + "Rolling record window capped: asked ")
+    if naming not in scope:
+        problems.append("the clamp's NAME is gone (R5-2) — the guard must fire the one honest log line")
+    # the raw loops must be gone — every path rides the owner
+    if "_measurements[ch].SetRecordWindow(recWindowSamples);" in scope \
+            or "_measurements[rw].SetRecordWindow(_recordWindowPending);" in scope:
+        problems.append("a raw SetRecordWindow loop bypasses the owner (R5-2) — the clamp would go unnamed")
+
+    # (3) the behavior proof lives in the self-test
+    for tok in ("RunningMeasurements.RecWindowCap == 5000000",
+                "the record-window ceiling (R5-2): a 5.2 MS ask clamps to 5 M"):
+        if tok not in st:
+            problems.append("the R5-2 ceiling proof is missing from the self-tests: %r" % tok)
+    return problems
+
+
 def check_r51_median_crossing_frequency():
     """R5-1 (the audit's math family, item 1 — the median of the crossing
     intervals): the scope's own RunningMeasurements measures frequency as
@@ -16788,7 +16848,9 @@ def check_r275_rolling_window_round():
     rm = read_text(os.path.join(core, "Signals", "RunningMeasurements.cs")).decode("utf-8-sig", errors="replace")
     for needle in (
         "public void SetRecordWindow(long windowSamples)",
-        "private const long RecWindowCap = 1000000;",
+        # R5-2 evolution: the cap rides the memory-depth ladder's top (5 M)
+        # and is PUBLIC — the App names an ask past it (ApplyRecordWindow).
+        "public const long RecWindowCap = 5000000;",
         "private const int RecSegment = 1024;",
         "private const long ExactWindowMax = 8192;",
         "if ((double)_samplesSinceUp > 3.0 * median) return 0.0;",
@@ -16810,12 +16872,12 @@ def check_r275_rolling_window_round():
 
     scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     for needle in (
-        "_measurements[ch].SetRecordWindow(recWindowSamples);",
+        "ApplyRecordWindow(recWindowSamples, _rollingWindowSeconds);",   # R5-2: the one owner + the cap's honest naming
         "// R275 (the mode-transition fresh slate",
         # R282at A6 evolution: the knob PUBLISHES, the drain's tick head
         # applies (one coherent moment, every channel together)
         "_recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);",
-        "_measurements[rw].SetRecordWindow(_recordWindowPending);",
+        "ApplyRecordWindow(_recordWindowPending, _recordWindowPendingSeconds);",   # R5-2: the one owner + the cap's honest naming
     ):
         if needle not in scope:
             problems.append("OscilloscopeWindow.xaml.cs lost '%s' (the R275 wiring)" % needle)
@@ -19994,7 +20056,7 @@ def check_r282at_chart_surgery():
         "FinalizeRecordingCore(failed);",
         "private void FinalizeRecordingCore(DeepRecorder rec)",
         "_recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);",
-        "_measurements[rw].SetRecordWindow(_recordWindowPending);",
+        "ApplyRecordWindow(_recordWindowPending, _recordWindowPendingSeconds);",   # R5-2: the one owner + the cap's honest naming
         "_acqSwapAvgPending = freshAvg;",
         "_deepSwapPending = freshRings;",
     ], "the slice-boundary seams (A6)", "OscilloscopeWindow")
@@ -20331,6 +20393,7 @@ CHECKS.extend([
     ("no local is used before its declaration (E-3b CS0841)", check_cs0841_local_use_before_decl),
     ("R3-1 the live deskew law (the chart's label owns the calibration)", check_r31_live_deskew_label),
     ("R5-1 the median crossing-interval frequency (the DMM + the gate math)", check_r51_median_crossing_frequency),
+    ("R5-2 the record-window ceiling (the memory ladder's top + the named clamp)", check_r52_record_window_ceiling),
 ])
 
 

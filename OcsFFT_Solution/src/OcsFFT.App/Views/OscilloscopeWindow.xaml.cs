@@ -235,6 +235,7 @@ namespace Enf.OcsFFT.App.Views
         // swaps become requests; the fresh-object law survives, the race
         // does not.
         private long _recordWindowPending;
+        private double _recordWindowPendingSeconds;   // R5-2: the ask's own span — the cap's naming line needs it frozen beside the ask
         private volatile bool _recordWindowPendingValid;
         private volatile ScopeAcquisition.Averager[] _acqSwapAvgPending;
         private volatile ScopeAcquisition.Envelope[] _acqSwapEnvPending;
@@ -991,6 +992,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_activeSampleRate > 0 && _measurements != null)
                 {
                     _recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
+                    _recordWindowPendingSeconds = _rollingWindowSeconds;   // R5-2: frozen beside the ask
                     _recordWindowPendingValid = true;
                 }
             };
@@ -3072,10 +3074,7 @@ namespace Enf.OcsFFT.App.Views
             long recWindowSamples = _activeSampleRate > 0
                 ? (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds)
                 : 0;
-            for (int ch = 0; ch < _measurements.Length; ch++)
-            {
-                _measurements[ch].SetRecordWindow(recWindowSamples);
-            }
+            ApplyRecordWindow(recWindowSamples, _rollingWindowSeconds);
 
             _triggerMode = false;
             _lastTriggerStatus = "";
@@ -6041,6 +6040,33 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus();
         }
 
+        /// <summary>R5-2 (the audit's 1M-ceiling find): ONE owner for the
+        /// rolling record window — and the ceiling NAMED the one honest
+        /// way. The old shape clamped silently inside SetRecordWindow: at
+        /// the long rungs (1 s/div x 1 MS/s = a 10-second visible window)
+        /// the record quietly described a 1 M-sample tail — a TENTH of the
+        /// span the chart showed, the R275 law (the record describes the
+        /// VISIBLE WINDOW) broken with Vpp/mean/RMS none the wiser. The
+        /// cap now rides the memory-depth ladder's own top (5 M) and an
+        /// ask past it lands ONE named log line: the record describes the
+        /// NEWEST cap samples, the older history stays the chart's.</summary>
+        private void ApplyRecordWindow(long windowSamples, double windowSeconds)
+        {
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                _measurements[ch].SetRecordWindow(windowSamples);
+            }
+            if (windowSamples > Enf.OcsFFT.Core.Signals.RunningMeasurements.RecWindowCap)
+            {
+                Log.Info("Rolling record window capped: asked "
+                    + FormatRate(windowSamples) + "S ("
+                    + KnobFormat.Engineering(windowSeconds, "s")
+                    + " visible window) — the record describes the newest "
+                    + FormatRate(Enf.OcsFFT.Core.Signals.RunningMeasurements.RecWindowCap)
+                    + "S (Vpp/mean/RMS ride that span; the older history stays the chart's)");
+            }
+        }
+
         // ==================================================================
         // Rolling streaming
         // ==================================================================
@@ -6253,10 +6279,7 @@ namespace Enf.OcsFFT.App.Views
             // tail was already carried at publish time).
             if (_recordWindowPendingValid && _measurements != null)
             {
-                for (int rw = 0; rw < _measurements.Length; rw++)
-                {
-                    _measurements[rw].SetRecordWindow(_recordWindowPending);
-                }
+                ApplyRecordWindow(_recordWindowPending, _recordWindowPendingSeconds);
                 _recordWindowPendingValid = false;
             }
             ScopeAcquisition.Averager[] adoptAvg = _acqSwapAvgPending;
