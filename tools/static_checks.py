@@ -12337,6 +12337,15 @@ def check_r282at_b52_persist_drain_bound():
     for tok in ("R282.51", "Chart sink OFF", "0.1.51.0", "Timebase settled -> 200"):
         if tok not in hanglog:
             problems.append("the off-arm hang evidence lost a pin (missing %r)" % tok)
+    # B60 acceptance: the survival bench (R282.52, the death game replayed)
+    surv = os.path.join(ROOT, "docs", "logs", "bench-2026-10-11-r28252-persist-survived.log")
+    if not os.path.exists(surv):
+        problems.append("the persistence-survival bench (B60) must stay archived")
+    else:
+        survtxt = read_text(surv).decode("utf-8-sig", "replace")
+        for tok in ("R282.52", "Display mode -> persistence", "drain capped", "exited cleanly"):
+            if tok not in survtxt:
+                problems.append("the B60 survival evidence lost a pin (missing %r)" % tok)
     sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
     rpr = sw.split("private void RenderPersistenceRolling()")[1].split("\n        private ")[0]
     if "drained < 16" not in rpr:

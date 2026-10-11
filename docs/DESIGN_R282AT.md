@@ -3375,3 +3375,20 @@ WARN may speak at micro windows (honest) — and
 any residual freeze takes the hang dump (the
 rundll32 recipe, run while the app is frozen)
 before the app is killed.
+
+**B60 PASSED (his run, `49a75ec`):** build
+R282.52, self-test 2858/0, the switch log live
+("Display mode -> X-Y", then persistence), the
+death game replayed — and ZERO freezes after the
+switch (the only two WARNs are the startup pair
+every session carries, both ended; 88 censuses
+flowed through the game; the run even walked on
+into trigger mode and ended «exited cleanly»).
+The honest seam spoke 12 times: at the micro
+rungs the producer completed ~14,000 windows/s
+and the bounded drain dropped 276,659 stale
+windows in ~20 s — which is the OLD code's death
+sentence measured: one Decay per window would
+have demanded ~1.4 G cell-ops/s on the UI thread.
+The hang is CLOSED: responsive in both modes,
+drops honest and counted. T-14 done.
