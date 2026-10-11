@@ -301,6 +301,16 @@ namespace Enf.OcsFFT.App.Views
             public int XyX;                  // the XY pair's X channel (DisplayMode 1)
             public int XyY;                  // the XY pair's Y channel (DisplayMode 2)
             public int DisplayMode;          // the display combo (a WPF read — the worker never touches the control)
+            // E-3 (the audit's R8-1): the chunk's GEOMETRY rides the
+            // frozen snapshot too — the worker used to read the raw
+            // _decimFactor/_acquireMode/_activeSampleRate fields directly,
+            // so a mid-tick mode/rate change left one chunk interpreted
+            // with the NEW D and the OLD rate (or any mix) — the fake-epoch
+            // / backward-drop class. One snapshot, one grid, per tick.
+            public double ActiveSampleRate;   // the run's acquired rate (the chunk's own clock)
+            public int DecimFactor;           // the low-rate path's board-to-dial ratio
+            public AcquireMode AcquireMode;   // the acquisition mode (the reshaping law)
+            public int SincFactor;            // the display sinc factor (DISPLAY-ONLY law; frozen with the rest)
         }
         // the completed-second registers (the writer's own rotation) + the
         // second's anchor
@@ -1542,6 +1552,10 @@ namespace Enf.OcsFFT.App.Views
                 XyX = SelectedXyXChannel(),
                 XyY = SelectedXyYChannel(),
                 DisplayMode = DisplayMode,
+                ActiveSampleRate = _activeSampleRate,   // E-3 (R8-1): the geometry crosses with the knobs
+                DecimFactor = _decimFactor,
+                AcquireMode = _acquireMode,
+                SincFactor = _sincFactor,
             };
             for (int ch = 0; ch < n; ch++)
             {
@@ -6283,7 +6297,9 @@ namespace Enf.OcsFFT.App.Views
                 ISampleSource source = _sources[ch];
                 if (source == null) continue;
 
-                _chanCfg[ch].SetSampleRate(_activeSampleRate);
+                // E-3 (R8-1): the cfg rate rides the frozen snapshot (the
+                // raw field stays as the pre-publish belt only).
+                _chanCfg[ch].SetSampleRate(_drainIn != null ? _drainIn.ActiveSampleRate : _activeSampleRate);
                     bool processedAny = false;
                 {
                     // R251c (the zero-alloc drain law): in the regime where
@@ -7631,10 +7647,10 @@ namespace Enf.OcsFFT.App.Views
             // R270: the low-rate path — the raw slice becomes the effective
             // grid BEFORE the front end and every consumer (chart, math,
             // tap hub, recorder, measurements: one grid, the dial's rate).
-            if (_decimFactor > 1)
+            if (di.DecimFactor > 1)
             {
                 if (holeCapped) _decimators[ch].ClearCarry();
-                chunk = _decimators[ch].Process(chunk, _decimFactor);
+                chunk = _decimators[ch].Process(chunk, di.DecimFactor);   // E-3 (R8-1): the snapshot's D — one grid per tick
                 if (chunk.Length == 0) return chunk;
             }
             chunk = _chanCfg[ch].Process(chunk);
@@ -7651,21 +7667,21 @@ namespace Enf.OcsFFT.App.Views
             // tone read 25 Hz on screen while the crossing readout said
             // 50). HighRes emits ONE point per pair — its rate honestly
             // halves. Average keeps the rate.
-            double rate = _activeSampleRate;
-            if (_acquireMode == AcquireMode.PeakDetect)
+            double rate = di.ActiveSampleRate;   // E-3 (R8-1): the snapshot's rate — never torn from its mode
+            if (di.AcquireMode == AcquireMode.PeakDetect)
             {
                 chunk = ScopeAcquisition.PeakDetect(chunk);
             }
-            else if (_acquireMode == AcquireMode.HighRes)
+            else if (di.AcquireMode == AcquireMode.HighRes)
             {
                 chunk = ScopeAcquisition.HighRes(chunk);
                 rate *= 0.5;
             }
-            else if (_acquireMode == AcquireMode.Average)
+            else if (di.AcquireMode == AcquireMode.Average)
             {
                 chunk = _avgers[ch].Process(chunk);   // the accumulator itself — read-only consumers
             }
-            else if (_acquireMode == AcquireMode.Envelope)
+            else if (di.AcquireMode == AcquireMode.Envelope)
             {
                 // R235: min/max of each pair across the last N
                 // acquisitions — the peak-detect draw law (two points
@@ -7817,8 +7833,15 @@ namespace Enf.OcsFFT.App.Views
                     // exactly 2x its true time (his 50 Hz read 40 ms
                     // between cursors) and a decimated stream at D-times
                     // pace.
-                    if (_decimFactor > 1) wireStart /= _decimFactor;
-                    if (_acquireMode == AcquireMode.HighRes) wireStart /= 2;
+                    // E-3 (the audit's R3-2): the division ROUNDS to the
+                    // nearest output slot now. Truncation biased every
+                    // post-hole segment up to one slot LOW (a hole can land
+                    // the wire index on ANY residue mod D) — the seam the
+                    // old comment tolerated; rounding halves the worst
+                    // error and keeps the between-pulls steps exact when
+                    // the pulls are D-multiples (they are: fixed slices).
+                    if (di.DecimFactor > 1) wireStart = (wireStart + di.DecimFactor / 2) / di.DecimFactor;
+                    if (di.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;
                 }
                 double xOffset = di != null ? di.XOffsetSeconds[ch]
                     : _chanSkew[ch];   // R282at-B21: the skew only — the X-position is pure view (the B17 law completed)
@@ -7852,8 +7875,8 @@ namespace Enf.OcsFFT.App.Views
                         wireStartXy = wireStartHint;   // R282at-B22: the pull's own index is the truth (hole-blind reconstruction loses)
                         haveWireStartXy = true;
                     }
-                    if (_decimFactor > 1) wireStartXy /= _decimFactor;   // R282as: the output grid's clock
-                    if (_acquireMode == AcquireMode.HighRes) wireStartXy /= 2;
+                    if (di.DecimFactor > 1) wireStartXy = (wireStartXy + di.DecimFactor / 2) / di.DecimFactor;   // E-3 (R3-2): round — the output grid's clock
+                    if (di.AcquireMode == AcquireMode.HighRes) wireStartXy = (wireStartXy + 1) / 2;
                     double xOffsetXy = di != null ? di.XOffsetSeconds[ch] : _chanSkew[ch];
                     if (haveWireStartXy)
                     {

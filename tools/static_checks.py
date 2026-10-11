@@ -5821,9 +5821,11 @@ def check_r232_scope_perf_and_acquisition():
     # it KEEPS the full rate (the old blanket halving stretched the drawn
     # time base exactly 2x: a 50 Hz tone read 25 Hz on screen while the
     # crossing readout said 50). Only HighRes (one point per pair) halves.
-    peak_branch = ("if (_acquireMode == AcquireMode.PeakDetect)\n            {\n"
+    # AMENDED (E-3, the audit's R8-1): the branches read the frozen
+    # snapshot's mode — never the raw field.
+    peak_branch = ("if (di.AcquireMode == AcquireMode.PeakDetect)\n            {\n"
                    "                chunk = ScopeAcquisition.PeakDetect(chunk);\n            }")
-    hires_branch = ("else if (_acquireMode == AcquireMode.HighRes)\n            {\n"
+    hires_branch = ("else if (di.AcquireMode == AcquireMode.HighRes)\n            {\n"
                     "                chunk = ScopeAcquisition.HighRes(chunk);\n"
                     "                rate *= 0.5;\n            }")
     # R255-a: the prebuilt _mathChannels dictionary retired with the
@@ -13182,6 +13184,66 @@ def check_e2_stft_session_law():
     return problems
 
 
+def check_e3_drain_geometry_snapshot():
+    """E-3 (the Cloud+GPT audit's R8-1 + R3-2): the drain's geometry rides
+    the frozen snapshot. The worker's ProcessAcquiredChunk used to read the
+    raw _decimFactor/_acquireMode/_activeSampleRate fields — a mid-tick
+    mode/rate change left one chunk interpreted with the NEW D and the OLD
+    rate (the fake-epoch / backward-drop tearing class; x64's full fences
+    make the FIELD reads atomic but never the SET coherent). THE LAW: the
+    four geometry values (rate, decim, mode, sinc) are DrainInputs members,
+    published with the knobs at run start + every UI tick head, and the
+    chunk interpreter reads ONLY the snapshot. R3-2: the wire-start
+    divisions ROUND to the nearest output slot (truncation biased every
+    post-hole segment up to one slot low — a hole lands the index on any
+    residue mod D)."""
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                        "OscilloscopeWindow.xaml.cs")
+    scope = read_text(path).decode("utf-8-sig", errors="replace")
+
+    # (1) the four fields are snapshot members and the publish fills them
+    for tok in ("public double ActiveSampleRate;", "public int DecimFactor;",
+                "public AcquireMode AcquireMode;", "public int SincFactor;",
+                "ActiveSampleRate = _activeSampleRate,",
+                "DecimFactor = _decimFactor,",
+                "AcquireMode = _acquireMode,",
+                "SincFactor = _sincFactor,"):
+        if tok not in scope:
+            problems.append("the geometry must ride the frozen snapshot (R8-1): missing %r" % tok)
+
+    # (2) the chunk interpreter reads ONLY the snapshot
+    block = scope.split("private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,")[1] \
+        .split(chr(10) + "        private ")[0] if "private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped," in scope else ""
+    if not block:
+        return ["the ProcessAcquiredChunk anchor is gone — the E-3 check cannot scope"]
+    import re as _re
+    for m in _re.finditer(r"_(?:decimFactor|acquireMode|activeSampleRate|sincFactor)\b", block):
+        problems.append("ProcessAcquiredChunk still reads the raw field _%s at offset %d — the geometry must come from the snapshot (R8-1)"
+                        % (m.group(0)[1:], m.start()))
+    for tok in ("chunk = _decimators[ch].Process(chunk, di.DecimFactor);",
+                "double rate = di.ActiveSampleRate;",
+                "if (di.AcquireMode == AcquireMode.PeakDetect)"):
+        if tok not in block:
+            problems.append("the snapshot geometry lost a pin (R8-1): missing %r" % tok)
+
+    # (3) R3-2 — the divisions round
+    for tok in ("wireStart = (wireStart + di.DecimFactor / 2) / di.DecimFactor;",
+                "wireStart = (wireStart + 1) / 2;",
+                "wireStartXy = (wireStartXy + di.DecimFactor / 2) / di.DecimFactor;",
+                "wireStartXy = (wireStartXy + 1) / 2;"):
+        if tok not in block:
+            problems.append("the wire-start division must ROUND to the nearest output slot (R3-2): missing %r" % tok)
+    if "wireStart /= _decimFactor" in block or "wireStartXy /= _decimFactor" in block:
+        problems.append("the truncating wire-start division is back (R3-2)")
+
+    # (4) the tick loop's cfg rate rides the snapshot (the worker site; the
+    # AutoSweep UI site may keep the raw field)
+    if "_chanCfg[ch].SetSampleRate(_drainIn != null ? _drainIn.ActiveSampleRate : _activeSampleRate);" not in scope:
+        problems.append("the worker's SetSampleRate must read the snapshot (the raw field is the pre-publish belt only — R8-1)")
+    return problems
+
+
 def check_e1_teardown_lifecycle():
     """E-1 (the Cloud+GPT audit, Top-3 #1+#2): the teardown lifecycle +
     the recorder ownership. F-01: the pump/stages/taps are FROZEN on the
@@ -15930,7 +15992,8 @@ def check_r270_precision_round():
          # AverageDecimate is retired — the stateful lossless decimator
          # (per-channel carry, the decimated grid's own output clock).
          "private sealed class AveragingDecimator",
-         "chunk = _decimators[ch].Process(chunk, _decimFactor);",
+         # AMENDED (E-3, R8-1): the call reads the snapshot's D.
+         "chunk = _decimators[ch].Process(chunk, di.DecimFactor);",
          "_activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;",
          "TryBuildSources(out error, false)",
          "TryBuildSources(out error, true)",
@@ -19129,7 +19192,8 @@ def check_r282as_round():
     for token in ("private sealed class AveragingDecimator",
                   "private AveragingDecimator[] _decimators;",
                   "_decimators[ch] = new AveragingDecimator();",
-                  "chunk = _decimators[ch].Process(chunk, _decimFactor);",
+                  # AMENDED (E-3, R8-1): the call reads the snapshot's D.
+         "chunk = _decimators[ch].Process(chunk, di.DecimFactor);",
                   "if (holeCapped) _decimators[ch].ClearCarry();",
                   "public void ClearCarry()",
                   "int outLen = (_carryCount + chunk.Length) / factor;"):
@@ -19184,8 +19248,10 @@ def check_r282as_round():
             problems.append("the acquire-mode rate law must carry '" + token + "'")
 
     # (3) the wire-clock unit law
-    for token in ("if (_decimFactor > 1) wireStart /= _decimFactor;",
-                  "if (_acquireMode == AcquireMode.HighRes) wireStart /= 2;",
+    # AMENDED (E-3, R8-1 + R3-2): the divisions read the snapshot and
+    # ROUND to the nearest output slot (the truncation bias died).
+    for token in ("if (di.DecimFactor > 1) wireStart = (wireStart + di.DecimFactor / 2) / di.DecimFactor;",
+                  "if (di.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;",
                   "haveWireStart = TryGetWireStart(ch, generated, out wireStart);",
                   "ProcessAcquiredChunk(ch, chunk, false);"):
         if token not in scope:
@@ -19872,6 +19938,7 @@ CHECKS.extend([
     ("R282.62 D-7 THE RAIL-TRACKS-THE-VIEW LAW (the rail column + view-synced rows + the retired overview + the Ctrl directional zoom + flush arrows + columnar options)", check_r28262_d7_rail_tracks_view),
 ("E-1 the teardown lifecycle + the recorder ownership (F-01/F-02/F-03)", check_e1_teardown_lifecycle),
     ("E-2 the live STFT session law (F-04/F-05/F-06/F-07/P1-3/P1-6)", check_e2_stft_session_law),
+    ("E-3 the drain geometry snapshot + the rounding wire clock (R8-1/R3-2)", check_e3_drain_geometry_snapshot),
 ])
 
 

@@ -4204,3 +4204,40 @@ amplitude, the Gap shape/axis/blank laws, the no-sewing
 post-gap frame, the staged-drop proof, the monster cap. Stamp
 R282.64 / 0.1.64.
 
+## PART E-2b — the second build report's law + PART E-3 — the drain's frozen geometry (R8-1 + R3-2)
+
+**THE E-2 BUILD-FIX LAW (his compiler: CS0128 + CS1061 x3 while
+the battery stood green):** the F-04 self-test declared `var tone`
+in a method that already owned a LATER `double? tone` (the CellDb
+readout) — and R163b's general pass was BLIND to nullable value
+types (`double? x` never matched the type pattern). The pattern
+carries the nullable marks now; negative-tested three ways (the
+exact bug, a nested nullable collision, legal sibling nullables).
+
+**E-3 (the audit's step 3, R8-1 + R3-2 — R3-1 deskew needs its
+own round and is deferred with intent).** The worker's
+ProcessAcquiredChunk read the RAW _decimFactor/_acquireMode/
+_activeSampleRate fields — a mid-tick mode/rate change left one
+chunk interpreted with the NEW D and the OLD rate (any mix): the
+fake-epoch / backward-drop tearing class (x64 makes each FIELD
+read atomic but never the SET coherent). THE LAW: the four
+geometry values (rate, decim, mode, sinc) are DrainInputs
+members, published with the knobs at run start + every UI tick
+head; the chunk interpreter reads ONLY the snapshot (zero raw
+geometry reads left in the method — enforced); the tick loop's
+SetSampleRate rides the snapshot too (the raw field is the
+pre-publish belt only; AutoSweep is UI-thread and keeps its raw
+read). R3-2: the wire-start divisions ROUND to the nearest
+output slot — truncation biased every post-hole segment up to
+one slot LOW (a hole lands the index on any residue mod D);
+rounding halves the worst error and keeps the between-pulls
+steps exact when the pulls are D-multiples (they are: fixed
+slices). Both the main feed and the X-Y twin.
+
+Battery: static 264/264 (new #264 the geometry law; the R270/
+R282as/R282aa/A3 pins amended with the di+rounding shapes — the
+r282aa mirror followed), negative-tested with six mutations (the
+raw rate read, the truncating division, the missing snapshot
+member, the raw worker SetSampleRate, the missing publish fill,
+the raw mode read — every one caught). Stamp R282.65 / 0.1.65.
+
