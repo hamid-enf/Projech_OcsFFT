@@ -4125,3 +4125,82 @@ ReferenceEquals, the bundle-before-join order violation, the
 missing null guard — every one caught. Same stamp R282.63 /
 0.1.63 (one round, two commits: the XAML unblock + this law).
 
+## PART E-2 — the second audit round: the live STFT session (the reports' Top-3, item 3 + the STFT family)
+
+His standing order: carry the reports' findings forward, the
+standard way. The reports' own agenda puts the STFT session
+family here (GPT's #3 + Cloud's P0-2/P1-3/P1-5/P1-6); every
+claim was re-verified against the live tree first (the reports'
+line numbers were exact).
+
+**(1) F-04 — the custom window's own coherent gain (batch).**
+StftAnalyzer computed cg from the NAMED window and then
+overrode the coefficients with the caller's customWindow —
+every batch amplitude rode the two means' ratio, and the
+batch-vs-streamer "bit-identical" contract broke the moment a
+custom window was set. THE LAW (the streamer's own): the
+custom window's coherent gain is the MEAN of its coefficients.
+Self-tested both ways: a custom window now streams
+BIT-IDENTICAL to the batch (chunk=97), and an on-bin 0.5 tone
+reads -6.0 dB +-0.5 (the calibrated-amplitude law survives the
+override).
+
+**(2) P0-2/F-05 — a new run is a NEW SESSION.** The old RunId
+branch only re-zeroed the cursor: the old run's staged
+half-frame sewed onto the new run, the waterfall's time axis
+never restarted, and a mid-run RATE change (SetStreamRate swaps
+the header without a RunId) kept the old fs on every axis.
+RebuildLiveSession(): a fresh streamer at the fresh fs (the
+same frozen grid), the rows cleared, BeginStream + axes +
+palette re-pinned, the cursor re-zeroed to the ring's now —
+fired by RunId change OR fs change.
+
+**(3) F-06/P1-5 — the busy flag can no longer wedge.** The
+worker body rides try/catch/finally; the busy release lives in
+the finally's dispatcher and ALWAYS runs (an exception in Feed
+used to leave _liveBusy true forever — every later tick
+returned at the guard; the waterfall froze silently). The fault
+is named (Log.Error), never unobserved.
+
+**(4) F-07 — the session generation.** _liveSession (int,
+Interlocked — a long tears on win-x86) bumps on start, on stop
+and on every rebuild. The task captures it; every delivery and
+the cursor write land ONLY when the session still matches — a
+stale callback of a dead session never writes, and a dead
+task's stale cursor can never re-feed its old samples into the
+rebuilt session.
+
+**(5) P1-3 — the honest hole, both sides.** The ring's ReadNew
+grew the skip-counting overload (the old clamp was silent);
+the live path feeds every skip to StftStreamer.Gap(dropped):
+the staged half-frame is DROPPED (a frame is never sewn across
+a hole — the same law as the scope's staging ledger),
+FramesEmitted advances by dropped/hop so the time axis stays
+true, and the hole becomes BLANK rows (double.NaN = "no data",
+never a fabricated silence; SciChart renders NaN transparent).
+A monster hole (> BlankRowCap = 4096 frames) advances the axis
+whole but materializes only the newest cap rows — and the
+window clears the segment (pre-hole rows must never render
+adjacent to it). LiveRowBatch carries each batch's own GLOBAL
+start frame (a hole makes the index jump — the count alone can
+no longer derive it).
+
+**(6) P1-6 — the drain loop + the 1-second buffer.** The
+buffer holds ONE SECOND now (the 100 ms shape lost ~36k of 50k
+samples through a 500 ms stall at 100 kS/s), and the TASK
+reads until the ring's Written — a stall's backlog is repaid in
+ONE pass, buffer-load by buffer-load. The old keep-the-newest
+tick clamp is GONE entirely: the loop never sacrifices, only
+the ring's own wrap can lose data (and that hole is honest).
+
+Battery: static 263/263 (new #263 the live-session law; the
+R257 cursor pins and the R258 ceiling pins amended with the new
+shapes), negative-tested with eight mutations — the named-gain
+revert, the always-release drop, the session-guard drop, the
+fs-comparison drop, the silent skip, the kept half-frame, the
+100 ms buffer, the drain-loop exit — every one caught. New
+Core self-tests: the custom-window parity + calibrated
+amplitude, the Gap shape/axis/blank laws, the no-sewing
+post-gap frame, the staged-drop proof, the monster cap. Stamp
+R282.64 / 0.1.64.
+
