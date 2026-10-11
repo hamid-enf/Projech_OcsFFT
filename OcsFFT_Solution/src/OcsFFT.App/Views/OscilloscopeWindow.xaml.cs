@@ -574,6 +574,9 @@ namespace Enf.OcsFFT.App.Views
         private readonly object _persistRingGate = new object();   // R282at-B52: the rebuild gate — the worker appends, the UI rebuilds, never unsynchronized
         private long _persistDroppedWindows;   // R282at-B52: the honest drop meter (stale windows the bounded drain could not afford)
         private int _persistDropWarnMs;        // the drop warn's once-per-second gate
+        private double[] _lastFiniteView;      // R282at-B53: per-channel hold-last memory — the finite law's boundary state
+        private long _finiteSubstituted;       // R282at-B53: the audit counter (every substitution is named in the WARN)
+        private int _finiteWarnMs;             // the finite WARN's once-per-second gate
         private double[] _persistWindowScratch;
         private int _persistWindowScratchCap;
         private PersistenceMap _persistenceMap;
@@ -1553,11 +1556,45 @@ namespace Enf.OcsFFT.App.Views
             // frozen snapshot — never the slider (a WPF control read off
             // the UI thread, and a torn vdiv/position pair mid-drag).
             DrainInputs di = _drainIn;
+            double[] view;
             if (di != null)
             {
-                return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);
+                view = Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);
             }
-            return Transform(ch, raw, _drainTransformScratch, VdivOf(ch), PositionOf(ch));   // pre-snapshot fallback (the tick head publishes before any pull)
+            else
+            {
+                view = Transform(ch, raw, _drainTransformScratch, VdivOf(ch), PositionOf(ch));   // pre-snapshot fallback (the tick head publishes before any pull)
+            }
+            // R282at-B53 (his finite-data law, verbatim: «هر نقطه که داده
+            // مشکوکه باید کنترل بشه... نمونهٔ قبلی رو کپی کن»): the BOUNDARY
+            // GATE — no non-finite value crosses into the view arrays (the
+            // mirror, the chart, X-Y and the phosphor all sit downstream of
+            // this one funnel). Whatever produced it (a math formula's
+            // division, a future transform's log, a sensor glitch), the
+            // sample takes the PREVIOUS good value and the substitution is
+            // COUNTED and NAMED — the law never fails silently. (Wire holes
+            // are untouched: the mirror's NaN seams are inserted AFTER this
+            // gate, by the mirror itself — absence stays honest.)
+            if (_lastFiniteView == null || _lastFiniteView.Length <= ch)
+            {
+                var grown = new double[Math.Max(ch + 1, 16)];
+                if (_lastFiniteView != null) Array.Copy(_lastFiniteView, grown, _lastFiniteView.Length);
+                _lastFiniteView = grown;
+            }
+            int substituted = Core.Signals.FiniteGuard.HoldLast(view, ref _lastFiniteView[ch]);
+            if (substituted > 0)
+            {
+                _finiteSubstituted += substituted;
+                int nowMs = Environment.TickCount;
+                if (nowMs - _finiteWarnMs >= 1000)
+                {
+                    _finiteWarnMs = nowMs;
+                    Log.Warn("non-finite sample(s) replaced with the hold-last value: " + substituted.ToString(CultureInfo.InvariantCulture)
+                        + " in the last chunk (total " + _finiteSubstituted.ToString(CultureInfo.InvariantCulture)
+                        + ") — the finite law (R282at-B53). A division, a log or an overflow upstream produced it; the arrays stay finite.");
+                }
+            }
+            return view;
         }
 
         private double[] Transform(int ch, double[] raw, double[][] scratch, double vdiv, double position)
@@ -1572,6 +1609,7 @@ namespace Enf.OcsFFT.App.Views
                 result = new double[raw.Length];
                 scratch[ch] = result;
             }
+            if (vdiv == 0) vdiv = 1.0;   // R282at-B53: the suspicious-point guard — the knob never offers 0, but every division is guarded anyway
             for (int i = 0; i < raw.Length; i++)
             {
                 result[i] = (raw[i] - position) / vdiv;
@@ -10189,8 +10227,23 @@ namespace Enf.OcsFFT.App.Views
 
             PersistenceMap map = EnsurePersistence();
             map.Decay(DecayFactorFromCombo());   // B52: ONE decay per display tick — the time-based fade
+            // R282at-B53 (his «کلان چیز نمایش داده نمیشه» verdict): the
+            // B52 blunt 16-window cap starved the paint at small windows —
+            // 16 windows x 10 samples = 160 samples per tick against a
+            // phosphor that decays every tick = a dark screen. The real
+            // cost driver was never the paint (AddWindow bins each SAMPLE
+            // once — cheap) but the DECAY (51,200 cells per window, now
+            // once per tick). THE DUAL BUDGET: paint up to 256 windows AND
+            // ~131k samples per tick — his own death game needs ~233
+            // windows/tick (14k windows/s at 60 fps), so the paint is
+            // FULL-DENSITY at his rates and the work stays bounded
+            // (256 drain iterations + 131k bin-adds, well under 1 ms).
             int drained = 0;
-            while (minCarry >= _displayWindowSamples && drained < 16)
+            long painted = 0;
+            const int PersistWindowsPerTick = 256;
+            const long PersistSamplesPerTick = 131072;
+            while (minCarry >= _displayWindowSamples && drained < PersistWindowsPerTick
+                && (painted == 0 || painted + _displayWindowSamples <= PersistSamplesPerTick))
             {
                 // every enabled channel paints its window into the shared phosphor map
                 for (int ch = 0; ch < _persistRings.Length; ch++)
@@ -10205,6 +10258,7 @@ namespace Enf.OcsFFT.App.Views
                     map.AddWindow(_persistWindowScratch);
                 }
                 drained++;
+                painted += _displayWindowSamples;   // R282at-B53: the sample budget rides the loop
                 minCarry = long.MaxValue;
                 for (int ch = 0; ch < _persistRings.Length; ch++)
                 {
@@ -10215,8 +10269,10 @@ namespace Enf.OcsFFT.App.Views
             if (minCarry >= _displayWindowSamples)
             {
                 // B52: the producer outran the bounded drain — drop the
-                // STALE surplus (the oldest, past the 16 painted) in bulk
-                // and NAME it. The newest window stays for the next tick.
+                // STALE surplus (the oldest, past the budget painted) in
+                // bulk and NAME it. The newest window stays for the next
+                // tick. (B53: with the dual budget this fires only past
+                // 256 windows/tick — beyond his own death game's ~233.)
                 long dropWindows = minCarry / _displayWindowSamples;
                 int dropSamples = (int)Math.Min(int.MaxValue, dropWindows * _displayWindowSamples);
                 for (int ch = 0; ch < _persistRings.Length; ch++)

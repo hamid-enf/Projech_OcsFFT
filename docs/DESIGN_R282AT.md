@@ -3392,3 +3392,69 @@ sentence measured: one Decay per window would
 have demanded ~1.4 G cell-ops/s on the UI thread.
 The hang is CLOSED: responsive in both modes,
 drops honest and counted. T-14 done.
+
+---
+
+## PART B53 — his three verdicts: the finite law, the phosphor density, the X-Y knob
+
+**(1) THE FINITE LAW (his order, verbatim: «نباید دادهٔ NaN یا
+دادهٔ بینهایت وارد آرایه‌های ما بشه... هر نقطه که دادهٔ
+مشوکه باید کنترل بشه... نمونهٔ قبلی رو کپی کن»).** The
+«خط بی‌نهایت» (T-11 #1) was born in the open:
+ExpressionEvaluator's own header bragged «'/' follows IEEE
+rules: 1/0 = +Infinity, 0/0 = NaN (honest, no throw)» — the
+math channel's CH2/CH1 fed computed Infinities straight
+into the view arrays. THE LAW, three layers:
+- AT THE SOURCE (ExpressionEvaluator.SampleChannels): every
+  evaluated sample is held to the last good value — a
+  division by zero (CH1 before its data arrives), a log of
+  a negative, an overflow: the sample takes the PREVIOUS
+  good value, 0.0 until the first good one;
+- AT THE BOUNDARY (TransformDrain — the one funnel every
+  display path drinks from: the mirror, the chart, X-Y,
+  the phosphor): Core.Signals.FiniteGuard.HoldLast, the
+  per-channel last-good memory riding the chunks; every
+  substitution is COUNTED and the once-per-second WARN
+  names the count — the law never fails silently;
+- AT THE SUSPICIOUS POINTS (his «تقسیمات، ضربای»): the
+  transform's (raw-position)/vdiv now carries the vdiv==0
+  guard. The B48/B49 witness stays armed downstream as the
+  audit net (a witness line now means the law itself
+  leaked — a real bug, named).
+- THE BOUNDARY WITH HONESTY, NAMED: wire HOLES are a
+  different thing. The mirror's NaN seams (R282aa) are
+  inserted AFTER the gate, by the mirror itself — absence
+  stays an honest break; CORRUPTION never enters the
+  arrays. The two must never be conflated.
+
+**(2) THE PHOSPHOR DENSITY (his «کلان چیز نمایش داده
+نمیشه»):** the B52 blunt 16-window cap starved the paint at
+small windows — 16 windows x 10 samples = 160 samples/tick
+against a map that decays every tick = a dark screen. The
+real cost driver was never the paint (AddWindow bins each
+SAMPLE once — cheap) but the DECAY (51,200 cells/window,
+now once per tick). THE DUAL BUDGET: paint up to 256 windows
+AND ~131k samples per tick — his own death game needs ~233
+windows/tick, so the paint is full-density at his rates and
+the work stays bounded (256 iterations + 131k bin-adds,
+well under 1 ms). The drop-warn stays for the beyond-budget
+tail.
+
+**(3) THE X-Y KNOB (his «تایم دیویژنش ریال تایم اعمال
+نمیشه، باید استاپ/استارتش کنم»):** read, not shrugged.
+The code is live by construction: the knob's light half
+updates _displayWindowSamples immediately (mode-independent),
+RenderXy reads it every frame, and the drain snapshot
+(including the X/Y pair) refreshes every UI tick
+(«freshness <= one tick»). The physics explains the
+perception: with a PERIODIC input the Lissajous loop looks
+identical at any window length (more cycles of an ellipse
+are the same ellipse), while Stop/Run restarts the mirror
+epoch — a visible redraw that reads as «now it applied».
+NOT dismissed — the acceptance card (B61) carries the
+discriminating experiment: an APERIODIC pair (or the sinc
+builder) where the window length visibly changes the loop;
+if the knob still fails to apply live THERE, it is a real
+bug and comes back with his report.
+
+**The acceptance card is B61.**

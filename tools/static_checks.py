@@ -5583,7 +5583,7 @@ def check_r232_scope_perf_and_acquisition():
                   # frozen snapshot — TransformDrain reads di.Vdiv/di.Position
                   # (never the slider); the UI wrapper keeps VdivOf/PositionOf
                   "private double[] TransformDrain(int ch, double[] raw)",
-                  "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
+                  "view = Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",   # R282at-B53: the drain transform lands in view and crosses the finite gate,
                   "return Transform(ch, raw, _transformScratch, VdivOf(ch), PositionOf(ch));",
                   "double[][] scratch, double vdiv, double position)",
                   # R282at-B3 evolution: the gate is ADAPTIVE now (>=
@@ -10308,7 +10308,7 @@ def check_r282at_part_b_worker():
         "int displayMode = di != null ? di.DisplayMode : DisplayMode;",
         "double vdiv = mathIn != null ? mathIn.MathVdiv : MathVdivOf();",
         "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window",
-        "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
+        "view = Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",   # R282at-B53: the drain transform lands in view and crosses the finite gate,
         "double[][] scratch, double vdiv, double position)",
         "PublishDrainInputs();   // R282at part B (law 2): the frozen snapshot refreshes at the tick head",
     ], "the frozen-inputs snapshot wired to the worker (law 2)")
@@ -12348,8 +12348,12 @@ def check_r282at_b52_persist_drain_bound():
                 problems.append("the B60 survival evidence lost a pin (missing %r)" % tok)
     sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
     rpr = sw.split("private void RenderPersistenceRolling()")[1].split("\n        private ")[0]
-    if "drained < 16" not in rpr:
-        problems.append("the persistence drain must be bounded (16 windows per tick)")
+    # R282at-B53 supersede: the dual budget (256 windows AND ~131k samples per
+    # tick) replaces the blunt 16-window cap — full-density paint at his rates
+    if "PersistWindowsPerTick = 256" not in rpr or "PersistSamplesPerTick = 131072" not in rpr:
+        problems.append("the persistence drain must carry the dual budget (256 windows x 131072 samples, R282at-B53)")
+    if "painted += _displayWindowSamples;" not in rpr:
+        problems.append("the sample budget must ride the drain loop")
     if rpr.count("map.Decay(DecayFactorFromCombo());") != 1:
         problems.append("the decay must run exactly ONCE per display tick (time-based fade)")
     if "persistence drain capped" not in rpr or "_persistDroppedWindows" not in rpr:
@@ -12383,6 +12387,48 @@ def check_r282at_b52_persist_drain_bound():
     m52 = re.search(r"R282\.(\d+)", buildinfo)
     if not m52 or int(m52.group(1)) < 52:
         problems.append("the stamp must be at least R282.52")
+    return problems
+
+
+def check_r282at_b53_finite_law():
+    problems = []
+    guard_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "FiniteGuard.cs")
+    if not os.path.exists(guard_path):
+        problems.append("Core.Signals.FiniteGuard must exist (the finite law's home)")
+    else:
+        g = read_text(guard_path).decode("utf-8-sig")
+        for tok in ("public static bool IsFinite", "public static int HoldLast", "samples[i] = last;"):
+            if tok not in g:
+                problems.append("FiniteGuard lost a pin (missing %r)" % tok)
+    ev = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "ExpressionEvaluator.cs")).decode("utf-8-sig")
+    sc = ev.split("public static double[] SampleChannels")[1].split("\n        public ")[0]
+    if "lastGood" not in sc or "double.IsInfinity(v)" not in sc:
+        problems.append("the evaluator must hold every sample to the last good value (the source layer)")
+    sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    td = sw.split("private double[] TransformDrain(int ch, double[] raw)")[1].split("\n        private ")[0]
+    if "FiniteGuard.HoldLast" not in td or "_finiteSubstituted" not in td:
+        problems.append("the boundary gate (TransformDrain) must sanitize + count")
+    if "non-finite sample(s) replaced" not in sw:
+        problems.append("the finite WARN must name itself")
+    if "if (vdiv == 0) vdiv = 1.0;" not in sw:
+        problems.append("the transform's division must carry the vdiv guard")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B53", "THE FINITE LAW", "DUAL BUDGET", "never be conflated"):
+        if tok not in design:
+            problems.append("the B53 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B61 |")
+    if i < 0:
+        problems.append("card B61 (the finite-law + density + XY acceptance) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("R282.53", "CH2/CH1", "non-finite sample(s) replaced", "غیرمتناوب"):
+            if tok not in row:
+                problems.append("card B61 lost a protocol pin (missing %r)" % tok)
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m53 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m53 or int(m53.group(1)) < 53:
+        problems.append("the stamp must be at least R282.53")
     return problems
 
 
@@ -18593,7 +18639,7 @@ def check_r282at_chart_surgery():
         "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window",
         "ScopeChart.RenderStreamWindow(5, spanWidth,",
         "private double[] TransformDrain(int ch, double[] raw)",
-        "return Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",
+        "view = Transform(ch, raw, _drainTransformScratch, di.Vdiv[ch], di.Position[ch]);",   # R282at-B53: the drain transform lands in view and crosses the finite gate,
     ], "the math mirror law + the scratch fork (A3/A6, part B's snapshot reads)", "OscilloscopeWindow")
 
     # (3) the census structural snapshot + the heal queue — window
@@ -18941,6 +18987,7 @@ CHECKS.extend([
     ("R282at-B50 THE X-Y PAIR IS INDEX-TRUE (the mirror feed + TrySnapshotXyPair + the retired private rings + the B58 card)", check_r282at_b50_xy_index_pairing),
     ("R282at-B51 THE HEATMAP ARMS (the bisect family covers the persistence/analyzer heatmap handoffs + the B59 card)", check_r282at_b51_heatmap_arms),
     ("R282at-B52 THE PERSISTENCE DRAIN LAW (the off-arm acquittal + the bounded drain + the gated rebuild + the B60 card)", check_r282at_b52_persist_drain_bound),
+    ("R282at-B53 THE FINITE LAW (the source/boundary/point guards + the phosphor dual budget + the B61 card)", check_r282at_b53_finite_law),
 ])
 
 

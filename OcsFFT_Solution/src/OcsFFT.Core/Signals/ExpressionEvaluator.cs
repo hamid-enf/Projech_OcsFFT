@@ -18,7 +18,10 @@
 // Semantics (documented + test-verified against the Python mirror):
 //   * '^' binds TIGHTER than unary minus: -3^2 = -9 (math convention).
 //   * '%' is the C# remainder (sign of the dividend): -7%3 = -1.
-//   * '/' follows IEEE rules: 1/0 = +Infinity, 0/0 = NaN (honest, no throw).
+//   * '/' follows IEEE rules INSIDE the evaluator: 1/0 = +Infinity,
+//     0/0 = NaN — but the SAMPLE that leaves SampleChannels is held to
+//     the last good value (R282at-B53, his finite-data law: no Infinity
+//     ever enters the sample arrays).
 //   * round() is banker's rounding (Math.Round default): round(2.5) = 2.
 //   * sinc is the UNNORMALIZED form sin(x)/x with sinc(0) = 1.
 // Variables: t (seconds), n (sample index), fs (sample rate).
@@ -128,13 +131,28 @@ namespace Enf.OcsFFT.Core.Signals
             Node root = new Parser(tokens, channelNames).ParseRoot();
             var values = new double[channelData.Length];
             var table = new double[count];
+            double lastGood = 0.0;   // R282at-B53 (his finite-data law): the hold-last memory — no Infinity/NaN leaves the evaluator
             for (int i = 0; i < count; i++)
             {
                 for (int c = 0; c < channelData.Length; c++)
                 {
                     values[c] = channelData[c][i];
                 }
-                table[i] = root.Evaluate(i / sampleRateHz, i, sampleRateHz, values);
+                double v = root.Evaluate(i / sampleRateHz, i, sampleRateHz, values);
+                // R282at-B53: the finite law at the SOURCE — a division by
+                // zero (CH2/CH1 before CH1 has data), a log of a negative,
+                // an overflow: the sample takes the PREVIOUS good value
+                // (his recipe, verbatim) instead of entering the arrays as
+                // an Infinity — the class of his «خط بی‌نهایت».
+                if (double.IsNaN(v) || double.IsInfinity(v))
+                {
+                    v = lastGood;
+                }
+                else
+                {
+                    lastGood = v;
+                }
+                table[i] = v;
             }
             return table;
         }
