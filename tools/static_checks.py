@@ -12480,6 +12480,31 @@ def check_r282at_b54_witness_video():
     return problems
 
 
+def check_r282at_b55_parametric_view_law():
+    problems = []
+    sc_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
+    sc = read_text(sc_path).decode("utf-8-sig")
+    # (1) the convict is gone: the unconditional mirror invalidation in the
+    # parametric handoff (it killed line 0's stream ring = the X channel's
+    # truth — the frozen pair, xyg=32, three X-Y entries in three on his
+    # 14:00 bench + the 1 M re-run).
+    t = sc.split("public void SetParametricData")[1].split("\n        public ")[0]
+    if "InvalidateMirror(line);   // parametric: no uniform grid" in t:
+        problems.append("SetParametricData still invalidates the mirror unconditionally (the B55 convict)")
+    # (2) the view law: a live stream grid survives the handoff.
+    for tok in ("streamGridLive", "_gridUniform[line] && !_gridLinear[line]",
+                "InvalidateMirror(line);   // the old law"):
+        if tok not in t:
+            problems.append("SetParametricData lost the B55 pin (missing %r)" % tok)
+    # (3) the wire clock rides the same gate (a surviving stream keeps _streamPosition).
+    if t.find("_streamPosition[line] = 0;") < t.find("streamGridLive"):
+        problems.append("_streamPosition reset must live INSIDE the not-live branch (a surviving stream keeps its wire clock)")
+    # (4) the B54 arms still stand (the conviction round's own instruments).
+    if "public int LastXyGuardBits;" not in sc or "public void ReadXyGridState" not in sc:
+        problems.append("the B54 census arms must survive (LastXyGuardBits/ReadXyGridState)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -19037,6 +19062,7 @@ CHECKS.extend([
     ("R282at-B52 THE PERSISTENCE DRAIN LAW (the off-arm acquittal + the bounded drain + the gated rebuild + the B60 card)", check_r282at_b52_persist_drain_bound),
     ("R282at-B53 THE FINITE LAW (the source/boundary/point guards + the phosphor dual budget + the B61 card)", check_r282at_b53_finite_law),
     ("R282at-B54 THE WITNESS VIDEO VERDICT (the X-Y axis echo law + the mode-gated inspect freeze + the pair/phosphor census arms)", check_r282at_b54_witness_video),
+    ("R282at-B55 THE PARAMETRIC VIEW LAW (the frozen pair convicted — the handoff never kills a live stream ring)", check_r282at_b55_parametric_view_law),
 ])
 
 

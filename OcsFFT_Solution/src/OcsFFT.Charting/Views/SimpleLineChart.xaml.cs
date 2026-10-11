@@ -304,8 +304,35 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
             _streaming = false;
-            InvalidateMirror(line);   // parametric: no uniform grid — cursor lookups read "—"
-            _streamPosition[line] = 0;
+            // R282at-B55 (the frozen pair, convicted by the armed census —
+            // his 14:00 bench, three X-Y entries in three, plus the 1 M
+            // re-run): the parametric handoff is a VIEW over the data,
+            // never its owner. The old law invalidated the line's mirror
+            // here unconditionally — but in the scope's X-Y the parametric
+            // lives on line 0 WHILE line 0's mirror is the X channel's
+            // live stream ring: the first successful pair killed it, the
+            // next feed restarted it at total=0, and the pair's common
+            // span died forever (xyg=32, xyt=X/Y with a frozen gap, the
+            // knob-dead Lissajous — the gap reopened only when a window
+            // shrink let ONE draw through, then jumped to the new Y total:
+            // 12.8k -> 492.8k -> 1.5M on his bench). A live STREAM grid
+            // (uniform, not linear — the drain's own truth ring) now
+            // SURVIVES the handoff; everything else (a static mirror, a
+            // dead grid) keeps the old invalidation law (the cursor-
+            // readout contract: lookups read "—" on parametric lines).
+            // _streamPosition rides the same gate: a surviving stream
+            // grid keeps its wire clock (zeroing it would make the next
+            // no-hint feed land backward and drop).
+            bool streamGridLive;
+            lock (_mirrorGates[line])
+            {
+                streamGridLive = _gridUniform[line] && !_gridLinear[line];
+            }
+            if (!streamGridLive)
+            {
+                InvalidateMirror(line);   // the old law — a static/dead grid dies with the handoff
+                _streamPosition[line] = 0;
+            }
         }
 
         // ------------------------------------------------------------------

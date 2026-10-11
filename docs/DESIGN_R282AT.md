@@ -3548,3 +3548,64 @@ finite law (no WARN fired) all stand.
 
 The acceptance cards are B61 (the knob experiment, now with
 xyg= on the line) and B62 (the phosphor's pcnt=).
+
+---
+
+## PART B55 — the frozen pair, convicted (his 14:00 bench, «کماکان مشکلاتش موجوده»)
+
+He built R282.54, ran it, and reported the problems still there.
+The log he shipped back (three X-Y entries, one persistence era,
+a 1 M re-run — self-test 2858/0) let the B54 arms do their job,
+and the mechanism named itself on the census line.
+
+**(1) WHAT THE B54 FIX HELD.** No «View: frozen» after any of the
+three X-Y entries (14:01:18, 14:03:12, 14:04:48) — the axis-echo
+kill is dead. The switch's auto-range survived; the axes fit.
+
+**(2) THE CONVICTION — xyg=32 everywhere.** Every census second
+of every X-Y era carries the span guard (hi-lo < 1), and the
+new xyt= arm shows WHY: the X line's total sits a frozen gap
+behind the Y line's, the gap far larger than any window:
+
+- entry #1 @100k: gap 12,800 (Y's total at the FIRST successful
+  draw) — then 492,800 (14:01:24) — then 1.53M (14:01:34);
+- entry #2 @1M: gap 3,200 → ~213k (14:03:15);
+- entry #3 @1M: gap 24,576 → ~2.7M (14:04:51);
+- the 1 M re-run in X-Y (14:05:19): gap 40,960 at t=1s.
+
+THE MECHANISM (one line of code): SetParametricData ends with
+
+    InvalidateMirror(line);   // parametric: no uniform grid
+
+— but in the scope's X-Y the parametric lives on LINE 0 while
+line 0's mirror is the X channel's live stream ring. The first
+successful pair KILLED the X mirror; the next CH1 feed restarted
+it at total=0; from then on hi = X_total-1 (small) while
+lo = Y_total - W (huge) — the common span is negative forever:
+the knob-dead frozen Lissajous. The gap's own life is an
+oscillator: whenever a window shrink brought W back above the
+gap, EXACTLY ONE draw slipped through (ser=3.6k → 7.2k → 25.4k
+— the brief flashes he saw), and that draw re-killed the ring
+and re-gapped it to Y's current total. His «تایم‌دیویژن ریال
+تایم اعمال نمیشه» was this oscillator, not the knob path.
+
+**(3) THE FIX — the parametric is a VIEW, never the owner.**
+The handoff now checks the line's grid under the gate: a LIVE
+stream grid (uniform && !linear — the drain's truth ring)
+SURVIVES; a static or dead grid keeps the old invalidation
+(the cursor-readout contract: lookups read «—» on parametric
+lines — the analyzer charts' own law, unchanged for them).
+_streamPosition rides the same branch: zeroing a live ring's
+wire clock would make the next no-hint feed land backward and
+drop. Expected on his next bench: xyg=128, xyn≈vis, and the
+Lissajous live under the knob — B61's aperiodic experiment can
+finally run clean.
+
+**(4) THE PHOSPHOR THIS ROUND: ACQUITTED BY ITS OWN METER.**
+pcnt=6-11 windows/s at the 200 ms windows, ~100/s at the small
+ones, pdrop=0, no OCSFFT_CHART_SINK env (the heatmap handoffs
+live). The paint loop ran healthy the whole era — if the screen
+still looked wrong there, that is a NEW witness and needs its
+own video; this log holds no persistence convict.
+
+Battery: static #253, mirror M63, stamp R282.55 / 0.1.55.
