@@ -1646,7 +1646,7 @@ def check_m25():
     ok_b = ("_liveViewOffsetSeconds - XPosSeconds(ch), spanBudget," in scope
             and "_liveViewOffsetSeconds - MathXPosSeconds(), spanBudget," in scope
             and "_pullSpanOffsetSeconds = double.NaN;" in scope
-            and "double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;" in chart)
+            and "double t0 = wireStartIndex / sampleRateHz + _lineSkew[line];" in chart)
     check("M25b: the placements (channels + math) ride the window and the "
           "deskew keeps riding the data's own t0", ok_b,
           "a B17 pin is missing")

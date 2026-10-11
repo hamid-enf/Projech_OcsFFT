@@ -488,6 +488,42 @@ namespace Enf.OcsFFT.Charting.Views
         /// device index (the caller computes it from the source's public
         /// counters); with no drops and no gaps it equals the received
         /// count — bit-identical to the fallback grid.</summary>
+        /// <summary>R3-1 (the audit's live-deskew round): set one line's
+        /// deskew — the calibration offset that shifts the channel's OWN
+        /// time grid against its siblings. THE LAW: the deskew is the
+        /// chart's own per-line label (_lineSkew), and this call moves
+        /// EVERY epoch's X0 by the delta under the line's gate — the
+        /// whole history re-anchors AT ONCE, atomically. The old design
+        /// baked the knob's value into each chunk's t0 on the drain
+        /// thread: a mid-run change landed the next chunk a WHOLE DELTA
+        /// away from the rebased grid — a forward delta opened a spurious
+        /// epoch (a "hole" that was really a re-label) and a backward
+        /// delta hit the anti-backward guard and DROPPED the chunk (the
+        /// bw= counter firing on a calibration knob). One owner kills the
+        /// race: the feed obeys the label, never its argument, so an
+        /// in-flight snapshot carrying the OLD skew still lands contiguous
+        /// with the re-based grid. UI thread (beside the knob handler and
+        /// the snapshot publish). The rolling rewrite lands the moved line
+        /// on the next pull; the readouts (cursors, the drawn window)
+        /// read the same epochs, so they follow for free.</summary>
+        public void SetLineSkew(int line, double tSkewSeconds)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])   // the same leaf gate the feed holds — the rebase and the next feed are one ordered story
+            {
+                double delta = tSkewSeconds - _lineSkew[line];
+                if (delta == 0.0) return;   // the publish re-asserts the label every tick — the common case is free
+                _lineSkew[line] = tSkewSeconds;
+                _skewSet[line] = true;
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                if (epochs != null)
+                {
+                    for (int i = 0; i < epochs.Count; i++) epochs[i].X0 += delta;   // the WHOLE history — old epochs and new, one motion
+                }
+                _gridX0[line] += delta;   // the compat field rides the newest epoch
+            }
+        }
+
         public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,
             double tSkewSeconds, long wireStartIndex)
         {
@@ -504,7 +540,21 @@ namespace Enf.OcsFFT.Charting.Views
                 // physical deskew — t0 carries it); the display X-position
                 // rides the render's window offset in the App, so nothing
                 // is remembered here anymore.
-                double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;
+                // R3-1 (the live-deskew law): the LABEL owns the skew. A
+                // fresh line (no label yet) adopts the feed's tSkewSeconds
+                // — the argument keeps its meaning for hosts that never
+                // touch the knob; once the label is set (the knob, or this
+                // first feed) the feed OBEYS THE LABEL and never its
+                // argument: an in-flight snapshot carrying the OLD skew
+                // must land contiguous with the knob's re-based grid (the
+                // old per-chunk bake raced the knob — an epoch split one
+                // way, a backward drop the other).
+                if (!_skewSet[line])
+                {
+                    _lineSkew[line] = tSkewSeconds;
+                    _skewSet[line] = true;
+                }
+                double t0 = wireStartIndex / sampleRateHz + _lineSkew[line];
                 MirrorAppend(line, samples, t0, 1.0 / sampleRateHz);
                 _streamPosition[line] = wireStartIndex + samples.Length;
             }
@@ -3338,6 +3388,8 @@ namespace Enf.OcsFFT.Charting.Views
         private static long _automationPeerAsks;   // R282at-B14: every UIA peer ask for a chart, counted process-wide (the walk detector)
         private readonly long[] _passAnchorTotal = new long[LineCount];   // R282at-B16: the render pass's captured head totals (0 = no anchor)
         private readonly double[] _passAnchorX = new double[LineCount];   // R282at-B16: the pass anchor — every line's newest-sample X at ONE instant (S1 dies here)
+        private readonly double[] _lineSkew = new double[LineCount];   // R3-1 (the audit's live-deskew round): the line's deskew LABEL — ONE owner. The feed obeys the label, never its own argument (the drain's in-flight snapshot can never race the knob)
+        private readonly bool[] _skewSet = new bool[LineCount];   // R3-1: has the label been set? (the knob, or a fresh line's first feed — until then the feed's tSkewSeconds seeds it)
         private bool _passAnchorsValid;   // R282at-B16: UI-thread pass state (Begin/End/Render all ride the UI)
         private double _lastPassAnchorSpreadSeconds;   // R282at-B16: the xs= census source (latched at EndStreamRenderPass)
         private bool _passEverRan;   // R282at-B16: the census's xs= gate (printed only after the first pass)

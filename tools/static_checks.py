@@ -10904,9 +10904,13 @@ def check_r282at_b17_xpos_window_law():
                 "_pullSpanOffsetSeconds = double.NaN;"):
         if tok not in scope:
             problems.append("OscilloscopeWindow lost a B17 pin (missing %r)" % tok)
-    # the deskew stays on the data time (the physical correction)
-    if "double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;" not in chart:
-        problems.append("the deskew must keep riding the data's own t0")
+    # the deskew stays on the data time (the physical correction).
+    # R3-1 EVOLUTION (the live-deskew round): the data time carries the
+    # chart's own LABEL now (_lineSkew) — the feed obeys the label, never
+    # its argument, so the knob can never race the drain's in-flight
+    # snapshot (the old per-chunk bake split epochs / dropped chunks).
+    if "double t0 = wireStartIndex / sampleRateHz + _lineSkew[line];" not in chart:
+        problems.append("the deskew must keep riding the data's own t0 (the label)")
     return problems
 
 
@@ -13253,6 +13257,86 @@ def check_e3_drain_geometry_snapshot():
     # AutoSweep UI site may keep the raw field)
     if "_chanCfg[ch].SetSampleRate(_drainIn != null ? _drainIn.ActiveSampleRate : _activeSampleRate);" not in scope:
         problems.append("the worker's SetSampleRate must read the snapshot (the raw field is the pre-publish belt only — R8-1)")
+    return problems
+
+
+def check_r31_live_deskew_label():
+    """R3-1 (the audit's live-deskew round, deferred from E-3 with intent):
+    the deskew knob is LIVE and it can never lose data. The old design
+    baked the knob's value into each chunk's t0 on the drain thread — a
+    mid-run change landed the next chunk a whole DELTA away from the grid
+    the old chunks still carried: a forward delta opened a spurious
+    epoch (a "hole" that was really a re-label) and a backward delta hit
+    the anti-backward guard and DROPPED the chunk (the bw= counter
+    firing on a calibration knob). THE LAW: the deskew is the chart's
+    own per-line LABEL (_lineSkew). SetLineSkew moves EVERY epoch's X0
+    by the delta under the line's gate — the whole history re-anchors at
+    once, atomically — and the feed OBEYS THE LABEL, never its
+    tSkewSeconds argument (a fresh line seeds from the argument; the
+    scope's labels are set by the snapshot publish BEFORE the worker
+    spawns, so the first feed never races the knob either)."""
+    problems = []
+    chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                              "SimpleLineChart.xaml.cs")
+    scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                              "OscilloscopeWindow.xaml.cs")
+    chart = read_text(chart_path).decode("utf-8-sig", errors="replace")
+    scope = read_text(scope_path).decode("utf-8-sig", errors="replace")
+
+    # (1) the label fields + the knob exist
+    for tok in ("private readonly double[] _lineSkew = new double[LineCount];",
+                "private readonly bool[] _skewSet = new bool[LineCount];",
+                "public void SetLineSkew(int line, double tSkewSeconds)"):
+        if tok not in chart:
+            problems.append("the deskew label law (R3-1): the chart lost %r" % tok)
+
+    # (2) SetLineSkew is the ATOMIC WHOLE-HISTORY rebase (scope its body)
+    knob = chart.split("public void SetLineSkew(int line, double tSkewSeconds)")[1] \
+        .split(chr(10) + "        public ")[0] if "public void SetLineSkew(int line, double tSkewSeconds)" in chart else ""
+    if not knob:
+        return ["the SetLineSkew anchor is gone — the R3-1 check cannot scope"]
+    for tok in ("lock (_mirrorGates[line])",
+                "if (delta == 0.0) return;",
+                "for (int i = 0; i < epochs.Count; i++) epochs[i].X0 += delta;",
+                "_gridX0[line] += delta;"):
+        if tok not in knob:
+            problems.append("SetLineSkew must rebase the WHOLE history under the gate (R3-1): missing %r" % tok)
+    if "tSkewSeconds - _lineSkew[line]" not in knob:
+        problems.append("SetLineSkew must compute its delta against the label (R3-1)")
+
+    # (3) the feed obeys the label — never its argument (the race dies here)
+    feed = chart.split("public void FeedStreamMirror(int line, double[] samples, double sampleRateHz," + chr(10)
+                       + "            double tSkewSeconds, long wireStartIndex)")[1] \
+        .split(chr(10) + "        public ")[0] if "public void FeedStreamMirror(int line, double[] samples, double sampleRateHz," + chr(10) + "            double tSkewSeconds, long wireStartIndex)" in chart else ""
+    if not feed:
+        return ["the 5-arg FeedStreamMirror anchor is gone — the R3-1 check cannot scope"]
+    for tok in ("if (!_skewSet[line])",
+                "_lineSkew[line] = tSkewSeconds;",
+                "double t0 = wireStartIndex / sampleRateHz + _lineSkew[line];"):
+        if tok not in feed:
+            problems.append("the feed must obey the deskew LABEL (R3-1): missing %r" % tok)
+
+    # (4) the race bake is BANNED — the feed must never add its own skew
+    if "wireStartIndex / sampleRateHz + tSkewSeconds" in chart:
+        problems.append("the per-chunk skew bake is back (R3-1): the feed must obey the label, never its argument")
+
+    # (5) the knob goes STRAIGHT to the chart (scope the skew branch)
+    branch = scope.split("if (ReferenceEquals(sender, ch == 0 ? (object)Ch1Skew : (object)Ch2Skew))")[1] \
+        .split("return;")[0] if "if (ReferenceEquals(sender, ch == 0 ? (object)Ch1Skew : (object)Ch2Skew))" in scope else ""
+    if not branch:
+        return ["the deskew knob branch anchor is gone — the R3-1 check cannot scope"]
+    if "ScopeChart.SetLineSkew(ch, _chanSkew[ch]);" not in branch:
+        problems.append("the deskew knob must call the chart's label LIVE (R3-1): missing ScopeChart.SetLineSkew(ch, _chanSkew[ch]);")
+
+    # (6) the publish re-asserts the label BEFORE the worker can feed
+    pub = scope.split("private void PublishDrainInputs()")[1] \
+        .split(chr(10) + "        private ")[0] if "private void PublishDrainInputs()" in scope else ""
+    if not pub:
+        return ["the PublishDrainInputs anchor is gone — the R3-1 check cannot scope"]
+    if "ScopeChart.SetLineSkew(ch, di.XOffsetSeconds[ch]);" not in pub:
+        problems.append("the snapshot publish must re-assert the chart's deskew label (R3-1)")
+    if "PublishDrainInputs();" + chr(10) + "            SpawnDrainWorker();" not in scope:
+        problems.append("the run-start order must publish (labels included) BEFORE the worker spawns (R3-1)")
     return problems
 
 
@@ -15804,8 +15888,9 @@ def check_r267_ergonomics_round():
     chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("SimpleLineChart.xaml.cs", chart_code,
         ["public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)",
-         "double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;"],
-        "the deskew-on-the-data-time (the B17 law's surviving half) + the per-line styling (the position pair + the before overlay)")
+         # R3-1: the label owns the deskew (the feed obeys _lineSkew)
+         "double t0 = wireStartIndex / sampleRateHz + _lineSkew[line];"],
+        "the deskew-on-the-data-time (the B17 law's surviving half, R3-1's label) + the per-line styling (the position pair + the before overlay)")
 
     chan = read_text(os.path.join(core, "Signals", "ScopeChannel.cs")).decode("utf-8-sig", errors="replace")
     pins("ScopeChannel.cs", chan,
@@ -15841,7 +15926,13 @@ def check_r267_ergonomics_round():
          'config["ch1.scale"]',
          "double t0 = -pre / _activeSampleRate + XPosSeconds(ch);"],
         "the X-position law + the scale/offset config + the session keys")
-    if "_chanSkew[ch]);" in scope_code:
+    # R3-1 evolution (the live-deskew round): the knob's own label call is
+    # the LEGAL shape — ScopeChart.SetLineSkew(ch, _chanSkew[ch]) is the
+    # calibration going to the chart's label, not a feed argument. The ban
+    # still hunts the BARE deskew riding an append/feed call (the B17 law:
+    # the X position must ride the window, the deskew the label).
+    scope_code_no_knob = scope_code.replace("ScopeChart.SetLineSkew(ch, _chanSkew[ch]);", "")
+    if "_chanSkew[ch]);" in scope_code_no_knob:
         problems.append("OscilloscopeWindow still appends with the bare deskew (the X position must ride every append)")
 
     fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
@@ -20170,6 +20261,7 @@ CHECKS.extend([
     ("E-2 the live STFT session law (F-04/F-05/F-06/F-07/P1-3/P1-6)", check_e2_stft_session_law),
     ("E-3 the drain geometry snapshot + the rounding wire clock (R8-1/R3-2)", check_e3_drain_geometry_snapshot),
     ("no local is used before its declaration (E-3b CS0841)", check_cs0841_local_use_before_decl),
+    ("R3-1 the live deskew law (the chart's label owns the calibration)", check_r31_live_deskew_label),
 ])
 
 

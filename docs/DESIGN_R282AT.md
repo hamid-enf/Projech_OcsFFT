@@ -4270,3 +4270,36 @@ a legal inner-block local, a param use) silent. The
 R232/R270/R282as/R282aa-A3 pins amended to the geo shapes (the
 mirror followed). Battery: static 265/265. Stamp
 R282.66 / 0.1.66.
+
+## PART R3-1 — the live deskew (the chart's label owns the calibration)
+
+**THE BUG (the audit's R3-1, deferred from E-3 with intent).** The
+deskew knob baked its value into each chunk's t0 on the drain thread
+(`t0 = wire/rate + skew`). A mid-run change landed the next chunk a
+whole DELTA away from the grid the old chunks still carried: a
+forward delta opened a SPURIOUS EPOCH (a "hole" that was really a
+re-label — the history never re-aligned), and a backward delta hit
+the anti-backward guard and DROPPED the chunk (the bw= counter
+firing on a calibration knob — the knob could LOSE data). THE LAW:
+the deskew is the chart's own per-line LABEL (`_lineSkew`).
+`SetLineSkew` moves EVERY epoch's X0 by the delta under the line's
+gate — the whole history re-anchors at once, atomically — and the
+feed OBEYS THE LABEL, never its tSkewSeconds argument (a fresh line
+seeds from the argument, so non-scope hosts keep it; the scope's
+labels are set by the snapshot publish BEFORE the worker spawns, so
+the first feed never races the knob either). The knob calls it
+directly (the whole trace re-anchors on the next pull); the publish
+re-asserts it every freeze (a no-op when the knob has not moved).
+The readouts (cursors, the drawn window) read the same epochs, so
+they follow for free. The honest boundary: the re-anchor lands with
+the next PULL — a stopped run's frozen frame moves with the next
+run (the UI tick dies with the run; no rewrite machinery was added
+for it). Check #266 pins the whole law (the label fields, the
+atomic rebase loop, the label-wins feed, the ban on the per-chunk
+bake, the knob's direct call, the publish re-assert + the
+run-start order); negative-tested five ways (the knob call removed,
+the race bake restored, the epoch-shift loop removed, the publish
+sync removed, the fresh-seed removed — every one caught; the R267
+bare-deskew ban amended to spare the knob's legal call and
+re-verified it still catches a bare feed). Battery: static
+266/266. Stamp R282.67 / 0.1.67.

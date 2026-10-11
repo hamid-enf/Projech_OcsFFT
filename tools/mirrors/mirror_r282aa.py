@@ -61,7 +61,7 @@ def main():
     # ---- A. the wire-clock law ----
     ok_a1 = ("public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,\n"
              "            double tSkewSeconds, long wireStartIndex)" in chart
-             and "double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;" in chart
+             and "double t0 = wireStartIndex / sampleRateHz + _lineSkew[line];" in chart
              and "_streamPosition[line] = wireStartIndex + samples.Length;" in chart)
     check("A1: the chart's wire-anchored FeedStreamMirror — t0 from the TRUE "
           "device index, the line's position BECOMES the wire count (the "

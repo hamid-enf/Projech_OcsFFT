@@ -1564,6 +1564,12 @@ namespace Enf.OcsFFT.App.Views
                 di.XOffsetSeconds[ch] =
                     _chanSkew != null && ch < _chanSkew.Length ? _chanSkew[ch] : 0.0;   // R282at-B21: the SKEW ONLY (the physical deskew) — the X-position rides the render's window offset (the B17 law completed; the old bake made the slider a no-op: the data carried +xpos while the window carried -xpos)
                 di.Visible[ch] = _chanVisible[ch];
+                // R3-1: the chart's deskew label follows the freeze — set
+                // at run start (BEFORE the worker spawns, so the first
+                // feed never seeds a stale label) and re-asserted every
+                // tick (a no-op when the knob has not moved; the knob's
+                // own direct call is the one that moves the line).
+                ScopeChart.SetLineSkew(ch, di.XOffsetSeconds[ch]);
             }
             _drainInputs = di;   // the volatile release — every field above is stable
             if (Core.ScopeDiag.Enabled)
@@ -2239,10 +2245,19 @@ namespace Enf.OcsFFT.App.Views
                         CultureInfo.InvariantCulture, out skewNs)) skewNs = 0;
                 if (skewNs < -1e6 || skewNs > 1e6) skewNs = 0;
                 _chanSkew[ch] = skewNs * 1e-9;
+                // R3-1 (the audit's live-deskew round): the knob goes
+                // STRAIGHT to the chart's label — every epoch's X0 moves
+                // by the delta under the gate, so the WHOLE trace
+                // re-anchors on the next pull (history included). The old
+                // path waited for the drain's next snapshot: the chunk
+                // after the change baked the NEW skew against the OLD
+                // grid — an epoch split one way, a backward drop the
+                // other (the calibration knob could LOSE data).
+                ScopeChart.SetLineSkew(ch, _chanSkew[ch]);
                 if (DisplayHint != null)
                 {
                     DisplayHint.Text = "CH" + (ch + 1) + " deskew: " + skewNs.ToString("0.###", CultureInfo.InvariantCulture)
-                        + " ns — the channel's own time grid shifts (the calibration offset rides every append).";
+                        + " ns — the whole trace re-anchors live (the chart's own label owns the calibration offset).";
                 }
                 return;
             }
