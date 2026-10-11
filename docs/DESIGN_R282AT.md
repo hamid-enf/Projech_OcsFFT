@@ -3664,3 +3664,15 @@ the NEXT phase (protocol + firmware work, task T-15's tail).
 Battery: static 253/253 (after the BOM repair), mirror M63
 (63/63), stamp R282.56 / 0.1.56. His build + a manual decode
 on 2-3 protocols with 2+ instances is the acceptance meter.
+
+HOTFIX D-1a (his compiler caught it — 18 errors, both TFMs, ONE
+line): the UpdateDecodeHint doc comment's second line lost its
+`///` prefix, so the comment text became member-level code —
+`'+1/+2'` parsed as a char literal, `</summary>` as tokens
+(LogicAnalyzerWindow.cs:1098). The class is now check #254 (the
+R271a law, a new face): every line inside a `<summary>` block
+keeps a comment prefix, and every summary token lives on a
+comment line — self-tested against the broken sample before the
+battery ran. Battery: static 254/254, mirror M63 unchanged,
+stamp R282.56 / 0.1.56 (the round's meter — his green build —
+had not gone green yet, so the fix rides the same round).

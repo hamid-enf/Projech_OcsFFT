@@ -12505,6 +12505,43 @@ def check_r282at_b55_parametric_view_law():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 254. R282.56 D-1a — the doc-prefix law (the CS1003/CS1012 class)
+# ---------------------------------------------------------------------------
+def check_r28256_doc_prefix_law():
+    problems = []
+    # R282.56 D-1a (his compiler caught it — 18 errors on ONE line): a
+    # <summary> block's continuation line lost its '///' prefix, so the
+    # comment text became member-level CODE (''+1/+2'' parsed as a char
+    # literal, '</summary>' as tokens — LogicAnalyzerWindow.cs line 1098,
+    # both TFMs dead). The sandbox cannot compile, so the checks must (the
+    # R271a law, a new face): every line INSIDE a <summary> block keeps a
+    # comment prefix, and every <summary>/</summary> token lives on a
+    # comment line. Generated bin/obj trees are out of scope.
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        rel = os.path.relpath(path, ROOT)
+        if os.sep + "bin" in path or os.sep + "obj" in path:
+            continue
+        text = read_text(path).decode("utf-8-sig")
+        inside = False
+        for lineno, line in enumerate(text.splitlines(), 1):
+            stripped = line.strip()
+            is_comment = stripped.startswith("//")
+            if ("<summary" in stripped or "</summary" in stripped) and not is_comment:
+                problems.append("%s:%d: a summary token on a non-comment line (the D-1a class)"
+                                % (rel, lineno))
+            if not inside:
+                if is_comment and "<summary" in stripped and "</summary" not in stripped:
+                    inside = True
+            else:
+                if stripped and not is_comment:
+                    problems.append("%s:%d: code line inside a <summary> block (a lost /// prefix)"
+                                    % (rel, lineno))
+                if "</summary" in stripped:
+                    inside = False
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -19063,6 +19100,7 @@ CHECKS.extend([
     ("R282at-B53 THE FINITE LAW (the source/boundary/point guards + the phosphor dual budget + the B61 card)", check_r282at_b53_finite_law),
     ("R282at-B54 THE WITNESS VIDEO VERDICT (the X-Y axis echo law + the mode-gated inspect freeze + the pair/phosphor census arms)", check_r282at_b54_witness_video),
     ("R282at-B55 THE PARAMETRIC VIEW LAW (the frozen pair convicted — the handoff never kills a live stream ring)", check_r282at_b55_parametric_view_law),
+    ("R282.56 D-1a THE DOC-PREFIX LAW (every <summary> line keeps its /// — the CS1003/CS1012 class his compiler caught at LA 1098)", check_r28256_doc_prefix_law),
 ])
 
 

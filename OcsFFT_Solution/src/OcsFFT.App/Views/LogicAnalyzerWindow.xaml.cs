@@ -1095,7 +1095,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>The dynamic lane-map hint: every role with its currently
-        mapped lane (replaces the old static '+1/+2' convention text).</summary>
+        /// mapped lane (replaces the old static '+1/+2' convention text).</summary>
         private void UpdateDecodeHint()
         {
             if (DecodeHint == null) return;
