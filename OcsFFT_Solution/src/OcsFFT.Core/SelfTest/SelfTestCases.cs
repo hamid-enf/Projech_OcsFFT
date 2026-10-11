@@ -11986,11 +11986,27 @@ namespace Enf.OcsFFT.Core
 
             // ---- frequency ------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Frequency(sine, Fs, 0, 999), 1000.0),
-                "frequency: mean-period of the 1 kHz sine = 1000.0 Hz exactly (10 crossings, 9 periods)",
+                "frequency: the median interval of the 1 kHz sine = 1000.0 Hz exactly (10 crossings, 9 uniform periods)",
                 MeasurementMath.Frequency(sine, Fs, 0, 999).ToString("R", CultureInfo.InvariantCulture));
 
             SelfTest.Check(double.IsNaN(MeasurementMath.Frequency(BuildConstant(5.0, 50), Fs, 0, 49)),
                 "frequency: fewer than 2 mid-crossings -> NaN (honest, never 0)");
+
+            // R5-1 (the audit's median law, the glitch half): one
+            // double-cross glitch on a 250 Hz square — the dip mints ONE
+            // extra rising crossing (two 2-sample intervals replace one
+            // 4-sample interval; the span is unchanged). The OLD mean
+            // period read 250.25 Hz (999/3.992 — the count inflated by
+            // the glitch); the median outvotes the corrupt pair and
+            // answers the true 250 EXACTLY. PHASE rides this frequency —
+            // every phase readout inherits the robustness.
+            var glitch = new double[4000];
+            for (int k = 0; k < 4000; k++) glitch[k] = (k % 4 < 2) ? 1.0 : -1.0;
+            glitch[2001] = -1.0;   // a one-sample dip inside the high pair
+            glitch[2002] = 1.0;    // the recovery — the extra rising crossing
+            SelfTest.Check(MeasurementMath.Frequency(glitch, 1000.0, 0, 3999) == 250.0,
+                "frequency (R5-1): the glitch double-cross — the median answers 250.0 exactly (the old mean period read 250.25)",
+                MeasurementMath.Frequency(glitch, 1000.0, 0, 3999).ToString("R", CultureInfo.InvariantCulture));
 
             // ---- delay / phase ----------------------------------------------------
             var a = new double[600];
@@ -26803,6 +26819,27 @@ steps:
             SelfTest.Check(double.IsNaN(d4.FrequencyHz) && d4.CounterEdges == 1,
                 "dmm one edge: the frequency stays NaN (< 2 crossings), the "
                 + "counter still counts 1");
+
+            // ---- D6: R5-1 — the median law vs the dropout ------------------
+            // A 250 Hz square (1 kS/s, period 4) with THIRTY flattened
+            // pulses: thirty rising crossings vanish, each gap reading as
+            // one 8-sample interval. The OLD mean period read 242.5 Hz
+            // (968/3.992 — it borrowed every gap); the median outvotes
+            // the 30 corrupt intervals and answers the true 250 EXACTLY.
+            var dropout = new double[4000];
+            for (int k = 0; k < 4000; k++) dropout[k] = (k % 4 < 2) ? 1.0 : -1.0;
+            int flattened = 0;
+            for (int m = 5; m < 995 && flattened < 30; m += 20)
+            {
+                dropout[4 * m] = -1.0;      // the flattened pulse — no rising crossing this period
+                dropout[4 * m + 1] = -1.0;
+                flattened++;
+            }
+            DmmReading d6 = DmmAnalysis.Analyze(dropout, 1000.0);
+            SelfTest.Check(d6.FrequencyHz == 250.0 && d6.CounterEdges == 969,
+                "dmm the dropout law (R5-1): 30 flattened pulses of a 250 Hz square — the median answers 250.0 EXACTLY (the old mean period read 242.5, borrowing every gap), the counter honestly counts 969 edges",
+                "freq=" + d6.FrequencyHz.ToString("R", CultureInfo.InvariantCulture)
+                + " edges=" + d6.CounterEdges.ToString(CultureInfo.InvariantCulture));
 
             // ---- D5: the refusals --------------------------------------------
             SelfTest.Check(

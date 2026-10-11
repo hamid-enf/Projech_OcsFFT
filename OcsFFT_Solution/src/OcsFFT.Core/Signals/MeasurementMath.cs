@@ -26,8 +26,12 @@
 //              edge is the first mid-crossing that HOLDS for >= 5% of
 //              the gate (pre-edge ringing does not count as the edge);
 //              no edge (or an empty pre-region) -> 0.
-//   FREQUENCY  Mean-period estimate from up-crossings of the mid level:
-//              (k-1)/(t_last - t_first); NaN with fewer than 2 crossings.
+//   FREQUENCY  R5-1 (the audit's median law, RunningMeasurements' own):
+//              the MEDIAN of the intervals between up-crossings of the
+//              mid level — the mean period borrowed every dropout's gap
+//              and every glitch's extra crossing (one glitch double-cross
+//              on a 250 Hz square read 250.25; the median answers 250).
+//              NaN with fewer than 2 crossings.
 //   DELAY      Cross-correlation lag within +/-maxLag samples over the
 //              gated overlap; POSITIVE = b lags a. Ties keep the
 //              smallest lag. Default maxLag = clamp(count/4, 1, 1024).
@@ -43,6 +47,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Enf.OcsFFT.Core.Capture;
 
@@ -250,8 +255,12 @@ namespace Enf.OcsFFT.Core.Signals
         // ------------------------------------------------------------------
         // Frequency / delay / phase
         // ------------------------------------------------------------------
-        /// <summary>Mean-period frequency from mid-level up-crossings:
-        /// (k-1)/(t_last - t_first). NaN with fewer than 2 crossings.</summary>
+        /// <summary>R5-1 (the audit's median law, RunningMeasurements'
+        /// own): the MEDIAN of the intervals between mid-level
+        /// up-crossings — the old mean period (k-1)/(t_last - t_first)
+        /// borrowed every dropout's gap and every glitch's extra
+        /// crossing. PHASE rides this frequency, so every phase readout
+        /// inherits the robustness. NaN with fewer than 2 crossings.</summary>
         public static double Frequency(double[] x, double sampleRateHz, int i0, int i1)
         {
             if (x == null) throw new ArgumentNullException("x");
@@ -267,18 +276,23 @@ namespace Enf.OcsFFT.Core.Signals
                 if (x[i] > max) max = x[i];
             }
             double mid = (min + max) / 2.0;
-            int first = -1, last = -1, crossings = 0;
+            // R5-1: the crossing INDICES themselves — the median needs
+            // every interval, not just the span and the count.
+            List<int> rising = new List<int>();
             for (int i = i0 + 1; i <= i1; i++)
             {
                 if (x[i - 1] < mid && x[i] >= mid)
                 {
-                    if (first < 0) first = i;
-                    last = i;
-                    crossings++;
+                    rising.Add(i);
                 }
             }
-            if (crossings < 2) return double.NaN;
-            return (crossings - 1) / ((last - first) / sampleRateHz);
+            if (rising.Count < 2) return double.NaN;
+            double[] spans = new double[rising.Count - 1];
+            for (int k = 0; k < spans.Length; k++)
+            {
+                spans[k] = rising[k + 1] - rising[k];
+            }
+            return sampleRateHz / Median(spans, 0, spans.Length - 1);
         }
 
         /// <summary>Cross-correlation delay in seconds; POSITIVE = b lags a.

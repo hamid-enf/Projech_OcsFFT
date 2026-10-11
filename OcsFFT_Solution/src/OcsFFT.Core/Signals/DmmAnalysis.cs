@@ -15,9 +15,14 @@
 //     peak-to-peak/2√2 of a sine assumption);
 //   * Vrms = the true RMS = sqrt(mean(x²)) (DC + AC together);
 //   * Vmax/Vmin/Vpp = the extremes of the window;
-//   * FrequencyHz = the mean period between RISING mid-crossings
-//     (mid = (Vmin+Vmax)/2, the DeepMeasure rule), NaN with < 2
-//     crossings — an honest absence, never an invented frequency;
+//   * FrequencyHz = the MEDIAN of the intervals between RISING
+//     mid-crossings (mid = (Vmin+Vmax)/2, the DeepMeasure rule), NaN
+//     with < 2 crossings — an honest absence, never an invented
+//     frequency. R5-1 (the audit's median law, RunningMeasurements'
+//     own): the old MEAN period borrowed every dropout's gap and every
+//     glitch's extra crossing (thirty flattened pulses of a 250 Hz
+//     square read 242.5 Hz; the median outvotes the corrupt intervals
+//     and answers the true pace);
 //   * CounterEdges = the count of rising mid-crossings (the event
 //     counter), CounterHz = edges / window seconds.
 //
@@ -28,6 +33,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -87,17 +93,18 @@ namespace Enf.OcsFFT.Core.Signals
             }
             variance /= n;
             double mid = (vmin + vmax) / 2.0;
-            int edges = 0;
-            int first = -1, lastEdge = -1;
+            // R5-1 (the audit's median law): the crossing INDICES
+            // themselves — the median needs every interval, not just the
+            // span and the count the mean lived on.
+            List<int> rising = new List<int>();
             for (int i = 1; i < n; i++)
             {
                 if (samples[i - 1] < mid && samples[i] >= mid)
                 {
-                    if (first < 0) first = i;
-                    lastEdge = i;
-                    edges++;
+                    rising.Add(i);
                 }
             }
+            int edges = rising.Count;
             var reading = new DmmReading
             {
                 Vdc = mean,
@@ -111,7 +118,22 @@ namespace Enf.OcsFFT.Core.Signals
             };
             if (edges >= 2)
             {
-                reading.FrequencyHz = (edges - 1) / ((lastEdge - first) / fs);
+                // R5-1: the MEDIAN of the rising-crossing intervals —
+                // the convention matches RunningMeasurements.MedianUp
+                // Interval exactly (odd = the middle, even = the mean of
+                // the two middles). The counter below keeps its own
+                // semantics (edges / window) — the COUNTER counts, the
+                // METER measures.
+                double[] spans = new double[edges - 1];
+                for (int k = 0; k < spans.Length; k++)
+                {
+                    spans[k] = rising[k + 1] - rising[k];
+                }
+                Array.Sort(spans);
+                double median = (spans.Length % 2 == 1)
+                    ? spans[spans.Length / 2]
+                    : (spans[spans.Length / 2 - 1] + spans[spans.Length / 2]) / 2.0;
+                reading.FrequencyHz = fs / median;
             }
             else
             {

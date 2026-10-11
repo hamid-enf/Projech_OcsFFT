@@ -13280,6 +13280,54 @@ def check_e3_drain_geometry_snapshot():
     return problems
 
 
+def check_r51_median_crossing_frequency():
+    """R5-1 (the audit's math family, item 1 — the median of the crossing
+    intervals): the scope's own RunningMeasurements measures frequency as
+    the MEDIAN of the up-crossing intervals (its header's own metrology:
+    the median outvotes stowaways, genuine periods agree to the sample) —
+    but two siblings still lived on the MEAN period
+    (k-1)/(t_last-t_first): DmmAnalysis.FrequencyHz (the DMM panel + the
+    SCPI MEASure) and MeasurementMath.Frequency (the gate math — PHASE
+    rides it, so every phase readout inherited the bias). A dropout's gap
+    or a glitch's extra crossing moved the mean (30 flattened pulses of a
+    250 Hz square read 242.5; one glitch double-cross read 250.25) while
+    the median answered the true pace EXACTLY. THE LAW: both estimators
+    are the median of the crossing intervals (the MedianUpInterval
+    convention: odd = the middle, even = the mean of the two middles);
+    the DMM's CounterHz/CounterEdges keep the counter semantics (the
+    COUNTER counts, the METER measures); the clean-tone goldens are
+    bit-identical (uniform intervals: median == mean)."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    dmm = read_text(os.path.join(core, "Signals", "DmmAnalysis.cs")).decode("utf-8-sig", errors="replace")
+    mm = read_text(os.path.join(core, "Signals", "MeasurementMath.cs")).decode("utf-8-sig", errors="replace")
+    st = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+
+    # (1) DmmAnalysis: the median law + the mean ban
+    for tok in ("List<int> rising = new List<int>();",
+                "double[] spans = new double[edges - 1];",
+                "reading.FrequencyHz = fs / median;"):
+        if tok not in dmm:
+            problems.append("DmmAnalysis lost the median law (R5-1): missing %r" % tok)
+    if "(edges - 1) / ((lastEdge - first) / fs)" in dmm:
+        problems.append("DmmAnalysis still carries the mean-period frequency (R5-1 — the dropout's gap rode it)")
+
+    # (2) MeasurementMath: the median law + the mean ban
+    for tok in ("List<int> rising = new List<int>();",
+                "return sampleRateHz / Median(spans, 0, spans.Length - 1);"):
+        if tok not in mm:
+            problems.append("MeasurementMath.Frequency lost the median law (R5-1): missing %r" % tok)
+    if "(crossings - 1) / ((last - first) / sampleRateHz)" in mm:
+        problems.append("MeasurementMath.Frequency still carries the mean-period frequency (R5-1 — the phase readout inherits the bias)")
+
+    # (3) the negative-proofs live in the self-tests (both halves of the law)
+    for tok in ("dmm the dropout law (R5-1)",
+                "the glitch double-cross — the median answers 250.0 exactly"):
+        if tok not in st:
+            problems.append("the R5-1 self-test proofs are missing: %r" % tok)
+    return problems
+
+
 def check_r31_live_deskew_label():
     """R3-1 (the audit's live-deskew round, deferred from E-3 with intent):
     the deskew knob is LIVE and it can never lose data. The old design
@@ -20282,6 +20330,7 @@ CHECKS.extend([
     ("E-3 the drain geometry snapshot + the rounding wire clock (R8-1/R3-2)", check_e3_drain_geometry_snapshot),
     ("no local is used before its declaration (E-3b CS0841)", check_cs0841_local_use_before_decl),
     ("R3-1 the live deskew law (the chart's label owns the calibration)", check_r31_live_deskew_label),
+    ("R5-1 the median crossing-interval frequency (the DMM + the gate math)", check_r51_median_crossing_frequency),
 ])
 
 

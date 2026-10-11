@@ -4334,3 +4334,33 @@ shape + the Background ban + the witness pins); negative-tested
 three ways (the default constructor back, the witness removed, a
 Background priority smuggled in — every one caught). Battery:
 static 266/266. Stamp R282.68 / 0.1.68.
+
+## PART R5-1 — the median crossing-interval frequency (the DMM + the gate math)
+
+**THE AUDIT'S ITEM (the math family, 1 of 3).** The scope's own
+RunningMeasurements measures frequency as the MEDIAN of the
+up-crossing intervals (its header's own metrology: the median
+outvotes stowaways, genuine periods agree to the sample) — but two
+siblings still lived on the MEAN period
+(k-1)/(t_last-t_first): **DmmAnalysis.FrequencyHz** (the DMM panel +
+the SCPI MEASure) and **MeasurementMath.Frequency** (the gate math —
+PHASE rides it, so every phase readout inherited the bias). A
+dropout's gap or a glitch's extra crossing moved the mean while the
+median answered the true pace exactly: 30 flattened pulses of a
+250 Hz square read **242.48 Hz** on the mean (968/3.992 — it
+borrowed every gap) and **250.0 exactly** on the median; one glitch
+double-cross read **250.25** on the mean (999/3.992 — the count
+inflated) and **250.0** on the median. THE LAW: both estimators are
+now the median of the crossing intervals (the MedianUpInterval
+convention: odd = the middle, even = the mean of the two middles —
+MeasurementMath reuses its own Median, DmmAnalysis carries the same
+convention inline); the DMM's CounterHz/CounterEdges keep the
+counter semantics (the COUNTER counts, the METER measures); the
+clean-tone goldens are BIT-IDENTICAL (uniform intervals: median ==
+mean — d1 1000.0, d2 250.0/999 edges, the NaN cases, the MM sine).
+Two new self-test proofs pin both halves of the law (the dropout,
+the glitch) — the master count grows by 2 (2871 expected). Check
+#267 pins the median shapes + bans both mean-period forms;
+negative-tested four ways (each file's median removed, each file's
+old mean smuggled back verbatim — every one caught). Battery:
+static 267/267. Stamp R282.69 / 0.1.69.
