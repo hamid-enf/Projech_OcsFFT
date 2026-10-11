@@ -88,12 +88,13 @@ def main():
     # R282at part B evolution (law 2): the feed's X offset rides the frozen
     # snapshot (the xOffset local — the skew + the X-position pair frozen at
     # one instant); the wire clock itself is unchanged.
-    # AMENDED (E-3, R8-1 + R3-2): the divisions read the frozen snapshot's
-    # geometry and ROUND to the nearest output slot (the truncation bias
-    # died with the audit's R3-2).
+    # AMENDED (E-3, R8-1 + R3-2; E-3b CS0841 — the belt local geo):
+    # the divisions read the frozen snapshot's geometry and ROUND to the
+    # nearest output slot (the truncation bias died with the audit's
+    # R3-2).
     ok_a3 = ("haveWireStart = TryGetWireStart(ch, generated, out wireStart);" in scope \
-        and "if (di.DecimFactor > 1) wireStart = (wireStart + di.DecimFactor / 2) / di.DecimFactor;" in scope \
-        and "if (di.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;" in scope \
+        and "if (geo.DecimFactor > 1) wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;" in scope \
+        and "if (geo.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;" in scope \
         and "double xOffset = di != null ? di.XOffsetSeconds[ch]" in scope \
         and "ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);" in scope)
     check("A3: the drain feeds the mirror THROUGH the wire clock (the "

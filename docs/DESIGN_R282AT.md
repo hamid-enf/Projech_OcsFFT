@@ -4241,3 +4241,32 @@ raw rate read, the truncating division, the missing snapshot
 member, the raw worker SetSampleRate, the missing publish fill,
 the raw mode read — every one caught). Stamp R282.65 / 0.1.65.
 
+
+## PART E-3b — the third build report's law (CS0841: a local owns its whole block, not the text after its name)
+
+**THE LAW (his compiler: CS0841 x7 while the battery stood
+green).** E-3's surgery moved the geometry reads onto the
+snapshot local `di` but LEFT the declaration at its old post —
+the reads sat ABOVE the name. C# scope law: a local declared in
+a block owns the WHOLE block for name lookup; a use above the
+declaration statement is CS0841 — and a same-name FIELD does
+not save it (CS0844: the local shadows the field for the whole
+block). THE FIX: the declaration is hoisted to the method head,
+and a BELT local `geo = di ?? new DrainInputs{...}` (built off
+the raw fields on the caller's own thread — a same-thread read
+between events tears nothing) feeds every geometry read; the
+transform section keeps its own null guards (the arrays are
+publish-only). CHECK #265 enforces the class repo-wide: a
+simple local's lookup scope is its whole block; a
+for/foreach/using header local owns only its own statement
+(sibling loops may share a name — the standard's declaration
+spaces); params of the enclosing method chain are exempt
+(CS0136, the R163b domain); a declaration whose enclosing block
+is a type body is a FIELD (its uses are legal member bindings).
+Negative-tested both ways: the exact E-3b bug (the belt using
+`di` above its later re-declaration) CAUGHT at the real site,
+and a probe file (a legal field read, legal sibling for-loops,
+a legal inner-block local, a param use) silent. The
+R232/R270/R282as/R282aa-A3 pins amended to the geo shapes (the
+mirror followed). Battery: static 265/265. Stamp
+R282.66 / 0.1.66.

@@ -5822,10 +5822,11 @@ def check_r232_scope_perf_and_acquisition():
     # time base exactly 2x: a 50 Hz tone read 25 Hz on screen while the
     # crossing readout said 50). Only HighRes (one point per pair) halves.
     # AMENDED (E-3, the audit's R8-1): the branches read the frozen
-    # snapshot's mode — never the raw field.
-    peak_branch = ("if (di.AcquireMode == AcquireMode.PeakDetect)\n            {\n"
+    # snapshot's mode — never the raw field. (E-3b, CS0841: the reads
+    # ride the belt local geo, declared at the method head.)
+    peak_branch = ("if (geo.AcquireMode == AcquireMode.PeakDetect)\n            {\n"
                    "                chunk = ScopeAcquisition.PeakDetect(chunk);\n            }")
-    hires_branch = ("else if (di.AcquireMode == AcquireMode.HighRes)\n            {\n"
+    hires_branch = ("else if (geo.AcquireMode == AcquireMode.HighRes)\n            {\n"
                     "                chunk = ScopeAcquisition.HighRes(chunk);\n"
                     "                rate *= 0.5;\n            }")
     # R255-a: the prebuilt _mathChannels dictionary retired with the
@@ -13218,19 +13219,30 @@ def check_e3_drain_geometry_snapshot():
     if not block:
         return ["the ProcessAcquiredChunk anchor is gone — the E-3 check cannot scope"]
     import re as _re
-    for m in _re.finditer(r"_(?:decimFactor|acquireMode|activeSampleRate|sincFactor)\b", block):
+    # E-3 build-fix: the NULL BELT (geo = di ?? new DrainInputs { ... })
+    # reads the raw fields ON THE CALLER'S OWN THREAD — the one legal raw
+    # read site. Strip it before the ban scans.
+    belt_start = block.find("DrainInputs geo = di ?? new DrainInputs")
+    scan_block = block
+    if belt_start >= 0:
+        belt_end = scan_block.find("};", belt_start)
+        if belt_end >= 0:
+            scan_block = scan_block[:belt_start] + scan_block[belt_end + 2:]
+    for m in _re.finditer(r"_(?:decimFactor|acquireMode|activeSampleRate|sincFactor)\b", scan_block):
         problems.append("ProcessAcquiredChunk still reads the raw field _%s at offset %d — the geometry must come from the snapshot (R8-1)"
                         % (m.group(0)[1:], m.start()))
-    for tok in ("chunk = _decimators[ch].Process(chunk, di.DecimFactor);",
-                "double rate = di.ActiveSampleRate;",
-                "if (di.AcquireMode == AcquireMode.PeakDetect)"):
+    for tok in ("DrainInputs di = _drainIn;",   # E-3 build-fix: the declaration is HOISTED to the head (CS0841)
+                "DrainInputs geo = di ?? new DrainInputs",   # the null belt (the caller's own thread)
+                "chunk = _decimators[ch].Process(chunk, geo.DecimFactor);",
+                "double rate = geo.ActiveSampleRate;",
+                "if (geo.AcquireMode == AcquireMode.PeakDetect)"):
         if tok not in block:
             problems.append("the snapshot geometry lost a pin (R8-1): missing %r" % tok)
 
     # (3) R3-2 — the divisions round
-    for tok in ("wireStart = (wireStart + di.DecimFactor / 2) / di.DecimFactor;",
+    for tok in ("wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;",
                 "wireStart = (wireStart + 1) / 2;",
-                "wireStartXy = (wireStartXy + di.DecimFactor / 2) / di.DecimFactor;",
+                "wireStartXy = (wireStartXy + geo.DecimFactor / 2) / geo.DecimFactor;",
                 "wireStartXy = (wireStartXy + 1) / 2;"):
         if tok not in block:
             problems.append("the wire-start division must ROUND to the nearest output slot (R3-2): missing %r" % tok)
@@ -13241,6 +13253,221 @@ def check_e3_drain_geometry_snapshot():
     # AutoSweep UI site may keep the raw field)
     if "_chanCfg[ch].SetSampleRate(_drainIn != null ? _drainIn.ActiveSampleRate : _activeSampleRate);" not in scope:
         problems.append("the worker's SetSampleRate must read the snapshot (the raw field is the pre-publish belt only — R8-1)")
+    return problems
+
+
+def check_cs0841_local_use_before_decl():
+    """E-3b (his compiler: CS0841 x7 while the battery stood green): the
+    E-3 surgery read the snapshot local ABOVE its declaration site. THE
+    LAW (C# scope rules): a local declared in a block owns the WHOLE
+    block for name lookup — a use of that name before the declaration
+    statement is CS0841 (a field does not save it: CS0844, the same
+    class); a for/foreach/using header local owns only ITS OWN
+    STATEMENT (sibling loops may share a name); a use that an inner
+    block's OWN same-name local owns is that decl's business. Params of
+    the enclosing method chain are exempt (their collision is CS0136,
+    the R163b domain)."""
+    problems = []
+    kw = (r"(?!(?:return|throw|new|yield|await|else|case|default|in|out|"
+          r"ref|is|as|typeof|nameof|break|continue|goto|base|this|true|"
+          r"false|null|switch|if|do|while|for|foreach|using|lock|try|"
+          r"catch|finally|get|set|add|remove|delegate|event|public|"
+          r"private|internal|protected|static|readonly|const|class|"
+          r"struct|enum|interface|namespace|operator|implicit|explicit|"
+          r"partial|where|select|from|let|orderby|group|join|into|on|"
+          r"equals|by|when|not|and|or|with|init|record|global|checked|"
+          r"unchecked|fixed|unsafe|volatile|extern|async|override|"
+          r"virtual|abstract|sealed|stackalloc)\b)")
+    typ = r"(?:var\b|[A-Za-z_][\w.]*(?:<[^>]*>)?(?:\?\s*)?(?:\[\])*(?:\?)?)"
+    decl_init = re.compile(r"(?<![\w.])" + kw + typ + r"\s+([A-Za-z_]\w*)\s*=(?!=)")
+    decl_semi = re.compile(r"(?<![\w.])" + kw + typ + r"\s+([A-Za-z_]\w*)\s*;")
+    for_hdr = re.compile(r"\bfor\s*\(\s*" + kw + typ + r"\s+([A-Za-z_]\w*)\s*=")
+    foreach_hdr = re.compile(r"\bforeach\s*\(\s*" + kw + typ + r"\s+([A-Za-z_]\w*)\s+in\b")
+    using_hdr = re.compile(r"\busing\s*\(\s*" + kw + typ + r"\s+([A-Za-z_]\w*)\s*=")
+    hdr_skip = re.compile(r"\b(?:for|foreach|using)\s*\(\s*$")
+
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        original = read_text(path).decode("utf-8-sig", errors="replace")
+        text = "".join(ch for kind, ch in scan_csharp(original) if kind == "code")
+        rel = os.path.relpath(path, ROOT)
+
+        pairs = {}
+        st = []
+        for i, ch in enumerate(text):
+            if ch == "{":
+                st.append(i)
+            elif ch == "}" and st:
+                pairs[st.pop()] = i
+        if st:
+            continue   # unbalanced — check_braces owns that report
+
+        def method_like(open_idx):
+            k = open_idx - 1
+            while k >= 0 and text[k] in " \t\r\n":
+                k -= 1
+            if k < 0:
+                return False
+            tail = text[max(0, k - 8):k + 1]
+            return (text[k] in "):" or tail.endswith("=>") or
+                    tail.endswith("else") or tail.endswith("try") or
+                    tail.endswith("do") or tail.endswith("finally") or
+                    tail.endswith("get") or tail.endswith("set") or
+                    tail.endswith("add") or tail.endswith("remove"))
+
+        def header_params(open_idx):
+            j = open_idx - 1
+            depth = 0
+            while j >= 0:
+                if text[j] == ")":
+                    depth += 1
+                elif text[j] == "(":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif text[j] in ";}{" and depth == 0:
+                    return set()
+                j -= 1
+            if j < 0:
+                return set()
+            k3 = j + 1
+            depth2 = 1
+            args_start = k3
+            while k3 < len(text) and depth2 > 0:
+                if text[k3] == "(":
+                    depth2 += 1
+                elif text[k3] == ")":
+                    depth2 -= 1
+                k3 += 1
+            args = text[args_start:k3 - 1]
+            names = set()
+            for part in args.split(","):
+                part = part.strip()
+                if not part:
+                    continue
+                idents = re.findall(r"[A-Za-z_]\w*", part)
+                if idents:
+                    names.add(idents[-1])
+            return names
+
+        # decl events: (name, name_pos, stmt_start or None)
+        events = []
+        for m in decl_init.finditer(text):
+            if hdr_skip.search(text[max(0, m.start() - 16):m.start()]):
+                continue
+            events.append((m.start(1), m.group(1), None))
+        for m in decl_semi.finditer(text):
+            if hdr_skip.search(text[max(0, m.start() - 16):m.start()]):
+                continue
+            events.append((m.start(1), m.group(1), None))
+        for m in for_hdr.finditer(text):
+            events.append((m.start(1), m.group(1), m.start()))
+        for m in foreach_hdr.finditer(text):
+            events.append((m.start(1), m.group(1), m.start()))
+        for m in using_hdr.finditer(text):
+            events.append((m.start(1), m.group(1), m.start()))
+        if not events:
+            continue
+        events.sort()
+
+        # walk: each event gets its enclosing block; method blocks collect
+        # params. ONLY method-like blocks own LOCALS — a declaration whose
+        # enclosing block is a type body is a FIELD (its uses are legal
+        # member bindings, and the class block is not a lookup scope for
+        # the CS0841 rule).
+        stack = []
+        block_params = {}
+        method_blocks = set()
+        parent = {}
+        decls = []   # (name, name_pos, block, stmt_start)
+        ei = 0
+        for i, ch in enumerate(text):
+            while ei < len(events) and events[ei][0] <= i:
+                if stack and stack[-1] in method_blocks:
+                    decls.append((events[ei][1], events[ei][0], stack[-1], events[ei][2]))
+                ei += 1
+            if ch == "{":
+                if stack:
+                    parent[i] = stack[-1]
+                if method_like(i):
+                    block_params[i] = header_params(i)
+                    method_blocks.add(i)
+                stack.append(i)
+            elif ch == "}" and stack:
+                stack.pop()
+        if not decls:
+            continue
+
+        def hdr_stmt_end(stmt_start):
+            # the statement's span: header close paren, then body brace or semicolon
+            pdepth = 0
+            j = stmt_start
+            while j < len(text):
+                if text[j] == "(":
+                    pdepth += 1
+                elif text[j] == ")":
+                    pdepth -= 1
+                    if pdepth == 0:
+                        break
+                j += 1
+            if j >= len(text):
+                return None
+            k = j + 1
+            while k < len(text) and text[k] in " \\t\\r\\n":
+                k += 1
+            if k < len(text) and text[k] == "{":
+                return pairs.get(k, k)
+            semi = text.find(";", j)
+            return semi if semi >= 0 else j
+
+        def ancestors_params(blk):
+            out = set()
+            b = blk
+            while b is not None:
+                out |= block_params.get(b, set())
+                b = parent.get(b)
+            return out
+
+        # scopes per name: (scope_start, scope_end, name_pos)
+        scopes = {}
+        for name, name_pos, blk, stmt_start in decls:
+            if name in ancestors_params(blk):
+                continue   # the param collision is CS0136 (R163b's domain)
+            if stmt_start is None:
+                sc = (blk, pairs.get(blk, len(text)), name_pos)
+            else:
+                se = hdr_stmt_end(stmt_start)
+                if se is None:
+                    continue
+                sc = (stmt_start, se, name_pos)
+            scopes.setdefault(name, []).append(sc)
+
+        reported = set()
+        for name, slist in scopes.items():
+            use_re = re.compile(r"(?<![\w.])" + re.escape(name) + r"(?![\w(])")
+            for m in use_re.finditer(text):
+                p = m.start()
+                owner = None
+                for sc_start, sc_end, name_pos in slist:
+                    if sc_start <= p < sc_end:
+                        if owner is None or sc_start > owner[0]:
+                            owner = (sc_start, sc_end, name_pos)
+                if owner is None:
+                    continue   # binds to a member/param/outer name — not this class
+                if owner[2] <= p:
+                    continue   # after its declaration — legal
+                if p == owner[2]:
+                    continue
+                use_line = text.count(chr(10), 0, p) + 1
+                key = (rel, name, use_line)
+                if key in reported:
+                    continue
+                reported.add(key)
+                problems.append(
+                    "%s: local '%s' is USED at line %d before its "
+                    "declaration (line %d) — a block's local owns the "
+                    "whole block for lookup (the E-3b CS0841/CS0844 class)"
+                    % (rel, name, use_line,
+                       text.count(chr(10), 0, owner[2]) + 1))
     return problems
 
 
@@ -15992,8 +16219,9 @@ def check_r270_precision_round():
          # AverageDecimate is retired — the stateful lossless decimator
          # (per-channel carry, the decimated grid's own output clock).
          "private sealed class AveragingDecimator",
-         # AMENDED (E-3, R8-1): the call reads the snapshot's D.
-         "chunk = _decimators[ch].Process(chunk, di.DecimFactor);",
+         # AMENDED (E-3, R8-1; E-3b CS0841 — the belt local geo):
+         # the call reads the snapshot's D.
+         "chunk = _decimators[ch].Process(chunk, geo.DecimFactor);",
          "_activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;",
          "TryBuildSources(out error, false)",
          "TryBuildSources(out error, true)",
@@ -19192,8 +19420,9 @@ def check_r282as_round():
     for token in ("private sealed class AveragingDecimator",
                   "private AveragingDecimator[] _decimators;",
                   "_decimators[ch] = new AveragingDecimator();",
-                  # AMENDED (E-3, R8-1): the call reads the snapshot's D.
-         "chunk = _decimators[ch].Process(chunk, di.DecimFactor);",
+                  # AMENDED (E-3, R8-1; E-3b CS0841 — the belt local geo):
+         # the call reads the snapshot's D.
+         "chunk = _decimators[ch].Process(chunk, geo.DecimFactor);",
                   "if (holeCapped) _decimators[ch].ClearCarry();",
                   "public void ClearCarry()",
                   "int outLen = (_carryCount + chunk.Length) / factor;"):
@@ -19248,10 +19477,11 @@ def check_r282as_round():
             problems.append("the acquire-mode rate law must carry '" + token + "'")
 
     # (3) the wire-clock unit law
-    # AMENDED (E-3, R8-1 + R3-2): the divisions read the snapshot and
-    # ROUND to the nearest output slot (the truncation bias died).
-    for token in ("if (di.DecimFactor > 1) wireStart = (wireStart + di.DecimFactor / 2) / di.DecimFactor;",
-                  "if (di.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;",
+    # AMENDED (E-3, R8-1 + R3-2; E-3b CS0841 — the belt local geo):
+    # the divisions read the snapshot and ROUND to the nearest output
+    # slot (the truncation bias died).
+    for token in ("if (geo.DecimFactor > 1) wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;",
+                  "if (geo.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;",
                   "haveWireStart = TryGetWireStart(ch, generated, out wireStart);",
                   "ProcessAcquiredChunk(ch, chunk, false);"):
         if token not in scope:
@@ -19939,6 +20169,7 @@ CHECKS.extend([
 ("E-1 the teardown lifecycle + the recorder ownership (F-01/F-02/F-03)", check_e1_teardown_lifecycle),
     ("E-2 the live STFT session law (F-04/F-05/F-06/F-07/P1-3/P1-6)", check_e2_stft_session_law),
     ("E-3 the drain geometry snapshot + the rounding wire clock (R8-1/R3-2)", check_e3_drain_geometry_snapshot),
+    ("no local is used before its declaration (E-3b CS0841)", check_cs0841_local_use_before_decl),
 ])
 
 

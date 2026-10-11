@@ -7644,13 +7644,29 @@ namespace Enf.OcsFFT.App.Views
             long wireStartHint = -1)
         {
             int generated = chunk.Length;   // the source's real output (FPS honesty)
+            // E-3 build-fix (his compiler, CS0841 x7): the geometry reads
+            // sit ABOVE the old declaration site — the declaration HOISTS
+            // with them. The null belt (a caller ahead of the very first
+            // publish) builds a GEOMETRY-ONLY snapshot off the raw fields
+            // on the CALLER'S OWN THREAD (the frozen-snapshot law guards
+            // the WORKER against mid-tick UI writes; a same-thread read
+            // between events tears nothing). The transform section below
+            // keeps its own null guards — the arrays are publish-only.
+            DrainInputs di = _drainIn;
+            DrainInputs geo = di ?? new DrainInputs
+            {
+                ActiveSampleRate = _activeSampleRate,
+                DecimFactor = _decimFactor,
+                AcquireMode = _acquireMode,
+                SincFactor = _sincFactor,
+            };
             // R270: the low-rate path — the raw slice becomes the effective
             // grid BEFORE the front end and every consumer (chart, math,
             // tap hub, recorder, measurements: one grid, the dial's rate).
-            if (di.DecimFactor > 1)
+            if (geo.DecimFactor > 1)
             {
                 if (holeCapped) _decimators[ch].ClearCarry();
-                chunk = _decimators[ch].Process(chunk, di.DecimFactor);   // E-3 (R8-1): the snapshot's D — one grid per tick
+                chunk = _decimators[ch].Process(chunk, geo.DecimFactor);   // E-3 (R8-1): the snapshot's D — one grid per tick
                 if (chunk.Length == 0) return chunk;
             }
             chunk = _chanCfg[ch].Process(chunk);
@@ -7667,21 +7683,21 @@ namespace Enf.OcsFFT.App.Views
             // tone read 25 Hz on screen while the crossing readout said
             // 50). HighRes emits ONE point per pair — its rate honestly
             // halves. Average keeps the rate.
-            double rate = di.ActiveSampleRate;   // E-3 (R8-1): the snapshot's rate — never torn from its mode
-            if (di.AcquireMode == AcquireMode.PeakDetect)
+            double rate = geo.ActiveSampleRate;   // E-3 (R8-1): the snapshot's rate — never torn from its mode
+            if (geo.AcquireMode == AcquireMode.PeakDetect)
             {
                 chunk = ScopeAcquisition.PeakDetect(chunk);
             }
-            else if (di.AcquireMode == AcquireMode.HighRes)
+            else if (geo.AcquireMode == AcquireMode.HighRes)
             {
                 chunk = ScopeAcquisition.HighRes(chunk);
                 rate *= 0.5;
             }
-            else if (di.AcquireMode == AcquireMode.Average)
+            else if (geo.AcquireMode == AcquireMode.Average)
             {
                 chunk = _avgers[ch].Process(chunk);   // the accumulator itself — read-only consumers
             }
-            else if (di.AcquireMode == AcquireMode.Envelope)
+            else if (geo.AcquireMode == AcquireMode.Envelope)
             {
                 // R235: min/max of each pair across the last N
                 // acquisitions — the peak-detect draw law (two points
@@ -7761,7 +7777,8 @@ namespace Enf.OcsFFT.App.Views
             // 'double[] draw' since R236; a same-named flag here is CS0136.)
             // R282at part B (law 2): the show toggle comes from the frozen
             // snapshot (the worker never reads the UI's own array mid-drag)
-            DrainInputs di = _drainIn;
+            // E-3 build-fix: di is declared at the method HEAD now (the
+            // geometry reads above own it); this site keeps only its guards.
             bool showCh = di != null ? di.Visible[ch]
                 : (_chanVisible == null || _chanVisible[ch]);
             int displayMode = di != null ? di.DisplayMode : DisplayMode;   // R282at part B: the combo is WPF — the snapshot owns it
@@ -7840,8 +7857,8 @@ namespace Enf.OcsFFT.App.Views
                     // old comment tolerated; rounding halves the worst
                     // error and keeps the between-pulls steps exact when
                     // the pulls are D-multiples (they are: fixed slices).
-                    if (di.DecimFactor > 1) wireStart = (wireStart + di.DecimFactor / 2) / di.DecimFactor;
-                    if (di.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;
+                    if (geo.DecimFactor > 1) wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;
+                    if (geo.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;
                 }
                 double xOffset = di != null ? di.XOffsetSeconds[ch]
                     : _chanSkew[ch];   // R282at-B21: the skew only — the X-position is pure view (the B17 law completed)
@@ -7875,8 +7892,8 @@ namespace Enf.OcsFFT.App.Views
                         wireStartXy = wireStartHint;   // R282at-B22: the pull's own index is the truth (hole-blind reconstruction loses)
                         haveWireStartXy = true;
                     }
-                    if (di.DecimFactor > 1) wireStartXy = (wireStartXy + di.DecimFactor / 2) / di.DecimFactor;   // E-3 (R3-2): round — the output grid's clock
-                    if (di.AcquireMode == AcquireMode.HighRes) wireStartXy = (wireStartXy + 1) / 2;
+                    if (geo.DecimFactor > 1) wireStartXy = (wireStartXy + geo.DecimFactor / 2) / geo.DecimFactor;   // E-3 (R3-2): round — the output grid's clock
+                    if (geo.AcquireMode == AcquireMode.HighRes) wireStartXy = (wireStartXy + 1) / 2;
                     double xOffsetXy = di != null ? di.XOffsetSeconds[ch] : _chanSkew[ch];
                     if (haveWireStartXy)
                     {
