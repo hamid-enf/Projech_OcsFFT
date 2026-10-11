@@ -290,5 +290,41 @@ namespace Enf.OcsFFT.Core.Fft
             double amp = beta - 0.25 * (alpha - gamma) * delta;
             return amp < 0.0 ? beta : amp;
         }
+
+        /// <summary>R7-1/F-08: the CENTERED lobe kernel (the R270a law:
+        /// every odd coefficient sign-flipped — the leakage kernel is the
+        /// CENTERED window's response, cos(2*PI*i*(n-N/2)/N) flips every
+        /// other coefficient; the causal signs grow a spurious interior
+        /// zero that breaks the lobe model). The caller divides the raw
+        /// harmonic bins by the kernel's own gain at each harmonic's
+        /// sub-bin offset — the same lobe model the WindowMatched fit
+        /// applies at the fundamental (THD's ratio is ONE law).</summary>
+        public static double[] CenteredLobeKernel(double[] coefficients)
+        {
+            if (coefficients == null) throw new ArgumentNullException("coefficients");
+            double[] kernel = new double[coefficients.Length];
+            for (int i = 0; i < coefficients.Length; i++)
+            {
+                kernel[i] = (i & 1) == 0 ? coefficients[i] : -coefficients[i];
+            }
+            return kernel;
+        }
+
+        /// <summary>R7-1/F-08: the window's own main-lobe gain at a sub-bin
+        /// offset — |Lobe(kernel, offset)| / |Lobe(kernel, 0)| (1.0 on-bin;
+        /// the scalloping a raw off-bin bin carries). The raw harmonic bin
+        /// divided by this gain is the tone's amplitude under the same
+        /// lobe model the fit uses at the fundamental. The honest
+        /// degenerate exits (no DC response, or the offset sits on the
+        /// lobe's null) return 1.0 — the raw bin stands, never a
+        /// corrected-by-garbage number.</summary>
+        public static double WindowLobeGain(double[] kernel, double offsetBins)
+        {
+            if (kernel == null) throw new ArgumentNullException("kernel");
+            double peak = Math.Abs(Lobe(kernel, 0.0));
+            if (peak < 1e-12) return 1.0;
+            double at = Math.Abs(Lobe(kernel, offsetBins));
+            return at < 1e-12 ? 1.0 : at / peak;
+        }
     }
 }

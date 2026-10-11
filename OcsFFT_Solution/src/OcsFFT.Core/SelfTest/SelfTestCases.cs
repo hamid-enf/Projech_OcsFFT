@@ -2047,6 +2047,65 @@ namespace Enf.OcsFFT.Core
                     "the window-matched AMPLITUDE law: the lobe fit's scale is the tone itself (1.000 V at bin 20.48 under Blackman; the peak bin's compensated law reads 0.89 there — the scalloping his 1.5 dB chip wore)",
                     "A=" + wres.LobeFitAmplitude.ToString("F4", CultureInfo.InvariantCulture));
 
+                // R7-1/F-08 (the cloud+GPT audit): THD's ratio is ONE law —
+                // every term is estimated the way the FUNDAMENTAL is
+                // estimated. The bench class: a 20.45-bin fundamental under
+                // Hann (the peak bin scalloped to 0.876 of the truth) with
+                // H2/H3 sitting near-bin — the old raw-peak denominator
+                // divided near-bin harmonics by the scalloped tone and read
+                // 25.012 % on a 22.361 % truth (+12 % relative) while the
+                // panel carried the fit's 1.000 V. Every term on the
+                // window's own lobe reads the truth.
+                {
+                    int t71n = 4096;
+                    double t71fs = 10000.0;
+                    var t71 = new double[t71n];
+                    for (int t71i = 0; t71i < t71n; t71i++)
+                    {
+                        t71[t71i] = Math.Sin(2.0 * Math.PI * 20.45 * t71i / t71n)       // bin 20.45, off-bin
+                            + 0.2 * Math.Sin(2.0 * Math.PI * 40.9 * t71i / t71n)     // H2 at 2x
+                            + 0.1 * Math.Sin(2.0 * Math.PI * 61.35 * t71i / t71n);   // H3 at 3x
+                    }
+                    SpectrumResult t71wm = SpectrumAnalyzer.Analyze(t71, t71fs, WindowKind.Hann, 8,
+                        null, InterpolationMethod.WindowMatched, true, false, false);
+                    double t71true = 100.0 * Math.Sqrt(0.2 * 0.2 + 0.1 * 0.1);
+                    SelfTest.Check(
+                        Math.Abs(t71wm.InterpolatedFundamentalHz - 20.45 * t71fs / t71n) < 0.05
+                        && Math.Abs(t71wm.LobeFitAmplitude - 1.0) < 0.01,
+                        "R7-1 the setup: the lobe fit lands the 20.45-bin tone and its scale reads the 1.000 fundamental",
+                        "f0=" + t71wm.InterpolatedFundamentalHz.ToString("F3", CultureInfo.InvariantCulture)
+                        + " Hz A=" + t71wm.LobeFitAmplitude.ToString("F4", CultureInfo.InvariantCulture)
+                        + " V (the raw peak bin reads " + t71wm.FundamentalAmplitude.ToString("F4", CultureInfo.InvariantCulture) + ")");
+                    SelfTest.Check(
+                        Math.Abs(t71wm.ThdPercent - t71true) < 0.05,
+                        "R7-1 THD's ratio is ONE law: every term on the window's own lobe reads 22.361 % (the old raw-peak denominator read 25.012 % on this bench — +12 % relative)",
+                        t71wm.ThdPercent.ToString("F3", CultureInfo.InvariantCulture) + " % vs true "
+                        + t71true.ToString("F3", CultureInfo.InvariantCulture) + " %");
+
+                    // None keeps the raw-bin ratio law bit-identically
+                    // (R277's scalloping-cancelling verdict — the on-bin
+                    // goldens and every classic-entry reading ride it).
+                    SpectrumResult t71none = SpectrumAnalyzer.Analyze(t71, t71fs, WindowKind.Hann, 8);
+                    int t71pk = 1;
+                    for (int t71k = 2; t71k < t71none.Amplitudes.Length - 1; t71k++)
+                    {
+                        if (t71none.Amplitudes[t71k] > t71none.Amplitudes[t71pk]) t71pk = t71k;
+                    }
+                    double t71raw = 0;
+                    for (int t71h = 2; t71h <= 8; t71h++)
+                    {
+                        int t71b = (int)Math.Round((double)t71pk * t71h);
+                        if (t71b >= 1 && t71b < t71none.Amplitudes.Length)
+                        {
+                            t71raw += t71none.Amplitudes[t71b] * t71none.Amplitudes[t71b];
+                        }
+                    }
+                    SelfTest.Check(
+                        Math.Abs(t71none.ThdPercent - 100.0 * Math.Sqrt(t71raw) / t71none.Amplitudes[t71pk]) < 1e-12,
+                        "R7-1 under None the THD is still the raw-bin ratio (R277's law, unchanged — frequency-only methods keep the self-compensating raw ratio)",
+                        t71none.ThdPercent.ToString("F3", CultureInfo.InvariantCulture) + " % (recomputed from the raw bins)");
+                }
+
                 // R273 (his window sweep — A07 CONFIRMED on his bench: the
                 // same tone read 7.0/6.6/6.0/5.4 bit under Rect/Hann/
                 // Hamming/BH): the SNR is a POWER RATIO, ENBW-normalized —
@@ -26854,7 +26913,7 @@ steps:
             // ---- D6: R5-1 — the median law vs the dropout ------------------
             // A 250 Hz square (1 kS/s, period 4) with THIRTY flattened
             // pulses: thirty rising crossings vanish, each gap reading as
-            // one 8-sample interval. The OLD mean period read 242.5 Hz
+            // one 8-sample interval. The OLD mean period read 242.48 Hz
             // (968/3.992 — it borrowed every gap); the median outvotes
             // the 30 corrupt intervals and answers the true 250 EXACTLY.
             var dropout = new double[4000];
@@ -26868,7 +26927,7 @@ steps:
             }
             DmmReading d6 = DmmAnalysis.Analyze(dropout, 1000.0);
             SelfTest.Check(d6.FrequencyHz == 250.0 && d6.CounterEdges == 969,
-                "dmm the dropout law (R5-1): 30 flattened pulses of a 250 Hz square — the median answers 250.0 EXACTLY (the old mean period read 242.5, borrowing every gap), the counter honestly counts 969 edges",
+                "dmm the dropout law (R5-1): 30 flattened pulses of a 250 Hz square — the median answers 250.0 EXACTLY (the old mean period read 242.48, borrowing every gap), the counter honestly counts 969 edges",
                 "freq=" + d6.FrequencyHz.ToString("R", CultureInfo.InvariantCulture)
                 + " edges=" + d6.CounterEdges.ToString(CultureInfo.InvariantCulture));
 

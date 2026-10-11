@@ -13280,6 +13280,71 @@ def check_e3_drain_geometry_snapshot():
     return problems
 
 
+
+def check_r71_thd_one_law():
+    """R7-1/F-08 (the cloud+GPT audit, math family): THD's denominator was
+    the RAW peak bin while the readouts carried the corrected amplitude —
+    two numbers on one screen disagreed about the same tone, and an
+    off-bin fundamental's scalloped peak shrank the denominator and
+    INFLATED THD (the 20.45-bin bench under Hann: the peak bin reads
+    0.876 of the truth while H2/H3 sit near-bin — 25.012 % on a 22.361 %
+    truth, +12 % relative). THE LAW: THD's ratio is ONE law — every term
+    is estimated the way the FUNDAMENTAL is estimated. Under Parabolic
+    every harmonic rides the same 3-point parabola at its OWN sub-bin
+    offset and the denominator is the parabola-corrected tone; under a
+    successful WindowMatched fit every term rides the window's own lobe —
+    the denominator is the fit's scale (R272), the harmonics divide by
+    the lobe gain at their sub-bin offset (the CENTERED kernel — the
+    R270a sign law; the causal coefficients grow a spurious interior
+    zero). None/Jacobsen/Quinn refine the frequency only: their ratio
+    stays the raw-bin law, bit-identical to the R274 era (R277's
+    scalloping-cancelling verdict stands where no amplitude model
+    exists). The behavior proof lives in the self-test."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    sa = read_text(os.path.join(core, "Fft", "SpectrumAnalyzer.cs")).decode("utf-8-sig", errors="replace")
+    pi = read_text(os.path.join(core, "Fft", "PeakInterpolation.cs")).decode("utf-8-sig", errors="replace")
+    st = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+
+    # (1) the old raw-peak denominator is GONE
+    if "result.ThdPercent = 100.0 * Math.Sqrt(harmonicSquareSum) / peak;" in sa:
+        problems.append("the THD still divides by the RAW peak bin (R7-1) — the ratio must be one law")
+
+    # (2) the kernel plumbing + the per-harmonic estimators
+    for tok in ("double[] thdKernel = null;",
+                "thdKernel = PeakInterpolation.CenteredLobeKernel(windowCoefficients);",
+                "amplitude = PeakInterpolation.ParabolicAmplitude(",
+                "result.Amplitudes[bin + 1], fundamentalBins * h - bin);",
+                "amplitude /= PeakInterpolation.WindowLobeGain(",
+                "thdKernel, fundamentalBins * h - bin);"):
+        if tok not in sa:
+            problems.append("the THD one-law machinery (R7-1): SpectrumAnalyzer lost %r" % tok)
+
+    # (3) the denominator selection — the same amplitude the readouts carry
+    for tok in ("double thdFundamental = peak;",
+                "thdFundamental = result.FundamentalAmplitude;",
+                "thdFundamental = result.LobeFitAmplitude;",
+                "100.0 * Math.Sqrt(harmonicSquareSum) / thdFundamental"):
+        if tok not in sa:
+            problems.append("the THD denominator selection (R7-1): SpectrumAnalyzer lost %r" % tok)
+
+    # (4) the helpers' own laws (the R270a centered kernel + the honest
+    # degenerate exits)
+    for tok in ("public static double[] CenteredLobeKernel(double[] coefficients)",
+                "kernel[i] = (i & 1) == 0 ? coefficients[i] : -coefficients[i];",
+                "public static double WindowLobeGain(double[] kernel, double offsetBins)",
+                "return at < 1e-12 ? 1.0 : at / peak;"):
+        if tok not in pi:
+            problems.append("the lobe helpers (R7-1): PeakInterpolation lost %r" % tok)
+
+    # (5) the behavior proof lives in the self-test
+    for tok in ("R7-1 THD's ratio is ONE law: every term on the window's own lobe reads 22.361 %",
+                "R7-1 under None the THD is still the raw-bin ratio"):
+        if tok not in st:
+            problems.append("the R7-1 one-law proof is missing from the self-tests: %r" % tok)
+    return problems
+
+
 def check_r52_record_window_ceiling():
     """R5-2 (the audit's math family, item 2 — the 1M ceiling): the rolling
     record window's cap was a stale 1 M while the memory-depth ladder
@@ -13350,7 +13415,7 @@ def check_r51_median_crossing_frequency():
     SCPI MEASure) and MeasurementMath.Frequency (the gate math — PHASE
     rides it, so every phase readout inherited the bias). A dropout's gap
     or a glitch's extra crossing moved the mean (30 flattened pulses of a
-    250 Hz square read 242.5; one glitch double-cross read 250.25) while
+    250 Hz square read 242.48; one glitch double-cross read 250.25) while
     the median answered the true pace EXACTLY. THE LAW: both estimators
     are the median of the crossing intervals (the MedianUpInterval
     convention: odd = the middle, even = the mean of the two middles);
@@ -20394,6 +20459,7 @@ CHECKS.extend([
     ("R3-1 the live deskew law (the chart's label owns the calibration)", check_r31_live_deskew_label),
     ("R5-1 the median crossing-interval frequency (the DMM + the gate math)", check_r51_median_crossing_frequency),
     ("R5-2 the record-window ceiling (the memory ladder's top + the named clamp)", check_r52_record_window_ceiling),
+    ("R7-1 THD's ratio is ONE law (the estimator the fundamental wears)", check_r71_thd_one_law),
 ])
 
 

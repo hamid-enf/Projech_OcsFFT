@@ -4395,3 +4395,49 @@ self-test proof); negative-tested four ways (the stale cap back, the
 naming neutered, a raw loop bypassing the owner, the unfrozen seconds
 — every one caught). Battery: static 268/268. Stamp
 R282.70 / 0.1.70.
+
+## PART R7-1 — THD's ratio is ONE law (the estimator the fundamental wears)
+
+**THE AUDIT'S ITEM (the math family, 3 of 3 — «THD با peak خام»).**
+`SpectrumAnalyzer.MeasureCore` divided the harmonic sum by the RAW
+peak bin (`100·√(Σ A_h²)/peak`) while the readouts carried the
+corrected amplitude — two numbers on one screen disagreed about the
+same tone, and an off-bin fundamental's scalloped peak shrank the
+denominator and INFLATED THD. The bench class (mirror-verified before
+a line was written): a 20.45-bin fundamental under Hann reads the
+peak bin at 0.876 of the truth while its H2/H3 sit near-bin — the old
+ratio read **25.012 % on a 22.361 % truth (+12 % relative)**; at
+20.48 (his own R272 mirror bin) it read 25.392 %. THE ADJUDICATION:
+the R277 audit had already ruled the raw ratio "scalloping-cancelling,
+partially self-compensating" — but the 20.45 case proves the
+cancellation only holds when the harmonics share the fundamental's
+sub-bin scalloping, which they need not (the harmonics sit at
+h·(bin+δ), their own offsets wrap independently). THE LAW: **THD's
+ratio is ONE law — every term is estimated the way the FUNDAMENTAL is
+estimated.** Under `Parabolic` every harmonic rides the same 3-point
+parabola at its OWN sub-bin offset (`ParabolicAmplitude(…,
+fundamentalBins·h − bin)`) and the denominator is the
+parabola-corrected tone. Under a successful `WindowMatched` fit (the
+analyzer's DEFAULT) every term rides the window's own lobe: the
+denominator is the fit's scale (`LobeFitAmplitude`, R272 — the tone's
+true amplitude), and each harmonic's raw bin divides by the lobe's
+own gain at its sub-bin offset (`WindowLobeGain`, the CENTERED kernel
+— the R270a sign law; |Lobe(0)| = a₀ = the coherent gain, so the
+on-bin reading is untouched by construction). `None`/`Jacobsen`/
+`Quinn` refine the frequency only: their ratio stays the raw-bin law,
+BIT-IDENTICAL to the R274 era (R277's verdict stands where no
+amplitude model exists — the on-bin goldens, the classic-entry THD
+tests, and the native-FFTA session comparison all ride it unchanged;
+verified by reading every THD test before the edit). A failed
+WindowMatched fit leaves `LobeFitAmplitude` 0 and falls back to the
+raw ratio (the honest no-fit exit). The behavior proof lives in the
+self-test: the 20.45-bin bench reads **22.360 %** with every term on
+the lobe (the old denominator read 25.012), and under `None` the THD
+is STILL the raw-bin ratio — recomputed from the result's own arrays
+bit-identically. Check #269 pins the whole law (the raw-peak
+denominator ban, the kernel plumbing, both per-harmonic estimators,
+the denominator selection, the helpers' own laws, the self-test
+proof); negative-tested four ways (the raw denominator back, the
+parabola harmonic removed, the lobe-gain division removed, the
+centered-kernel sign law broken — every one caught). Battery: static
+269/269. Stamp R282.71 / 0.1.71.

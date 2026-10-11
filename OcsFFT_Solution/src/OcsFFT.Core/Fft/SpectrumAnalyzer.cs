@@ -575,6 +575,7 @@ namespace Enf.OcsFFT.Core.Fft
                 // bias under Blackman; the parametric windows fall back
                 // to Jacobsen, stated in result.Interpolation).
                 double delta;
+                double[] thdKernel = null;   // R7-1/F-08: set when the lobe fit succeeded — THD's ratio rides it
                 InterpolationMethod used = interpolation;
                 if (interpolation == InterpolationMethod.WindowMatched)
                 {
@@ -595,6 +596,10 @@ namespace Enf.OcsFFT.Core.Fft
                             re, im, peakBin, windowCoefficients, clampDelta,
                             out lobeAmplitude);
                         result.LobeFitAmplitude = lobeAmplitude;   // R272: 0 unless the fit succeeded
+                        if (lobeAmplitude > 0)
+                        {
+                            thdKernel = PeakInterpolation.CenteredLobeKernel(windowCoefficients);
+                        }
                     }
                     else
                     {
@@ -628,6 +633,30 @@ namespace Enf.OcsFFT.Core.Fft
                 // Hann's skirt at -50 dB instead of the lobe (H4 was off by
                 // -36 dB; mirror_r274 part D). delta is exactly 0 under
                 // InterpolationMethod.None, so those readings are unchanged.
+                //
+                // R7-1/F-08 (the cloud+GPT audit): THD's ratio is ONE law —
+                // every term is estimated the way the FUNDAMENTAL is
+                // estimated, never a corrected tone divided by (or beside)
+                // raw bins. The old law divided the harmonic sum by the RAW
+                // peak bin while the readouts carried the corrected
+                // amplitude: two numbers on one screen disagreed about the
+                // same tone, and an off-bin fundamental's scalloped peak
+                // shrank the denominator and INFLATED THD (the 20.45-bin
+                // bench class under Hann: the peak bin reads 0.876 of the
+                // truth while H2/H3 sit near-bin — 25.012 % on a 22.361 %
+                // truth, +12 % relative). The R277 audit's raw-ratio verdict
+                // ("scalloping-cancelling, partially self-compensating")
+                // holds only when the harmonics share the fundamental's
+                // sub-bin scalloping — the 20.45 case proves they need not.
+                // Under Parabolic every harmonic rides the same 3-point
+                // parabola at its OWN sub-bin offset (FFTA's amplitude
+                // correction applied uniformly); under a successful
+                // WindowMatched fit every term rides the window's own lobe —
+                // the denominator is the fit's scale (R272), the harmonics
+                // divide by the lobe gain at their offset. None/Jacobsen/
+                // Quinn refine the frequency only: their ratio stays the
+                // raw-bin law, bit-identical to the R274 era (the on-bin
+                // goldens read the same numbers).
                 double fundamentalBins = peakBin + delta;
                 for (int h = 2; h <= harmonicCount; h++)
                 {
@@ -636,11 +665,42 @@ namespace Enf.OcsFFT.Core.Fft
                     if (bin >= 1 && bin < half)
                     {
                         amplitude = result.Amplitudes[bin];
+                        if (interpolation == InterpolationMethod.Parabolic
+                            && bin >= 2 && bin + 1 < half)
+                        {
+                            // the harmonic's own sub-bin offset — the same
+                            // parabola the fundamental wears
+                            amplitude = PeakInterpolation.ParabolicAmplitude(
+                                result.Amplitudes[bin - 1], result.Amplitudes[bin],
+                                result.Amplitudes[bin + 1], fundamentalBins * h - bin);
+                        }
+                        else if (thdKernel != null)
+                        {
+                            // the window's own lobe at the harmonic's
+                            // sub-bin offset — the raw bin's scalloping undone
+                            amplitude /= PeakInterpolation.WindowLobeGain(
+                                thdKernel, fundamentalBins * h - bin);
+                        }
                         harmonicSquareSum += amplitude * amplitude;
                     }
                     result.HarmonicAmplitudes[h - 2] = amplitude;
                 }
-                result.ThdPercent = 100.0 * Math.Sqrt(harmonicSquareSum) / peak;
+                // R7-1/F-08: the denominator is the SAME amplitude the
+                // readouts carry — the raw peak only where no amplitude
+                // model exists (None/Jacobsen/Quinn; a failed WindowMatched
+                // fit leaves LobeFitAmplitude 0 and falls back here too).
+                double thdFundamental = peak;
+                if (interpolation == InterpolationMethod.Parabolic)
+                {
+                    thdFundamental = result.FundamentalAmplitude;   // the parabola-corrected tone (set above)
+                }
+                else if (result.LobeFitAmplitude > 0)
+                {
+                    thdFundamental = result.LobeFitAmplitude;   // R272: the fit's scale is the tone's amplitude
+                }
+                result.ThdPercent = thdFundamental > 0
+                    ? 100.0 * Math.Sqrt(harmonicSquareSum) / thdFundamental
+                    : 0;
             }
             else
             {
