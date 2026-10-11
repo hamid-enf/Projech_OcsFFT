@@ -3894,3 +3894,14 @@ caller).
 Battery: static 258/258 (new #258, negative-tested; #257's rail
 pin and R238's mapping-site count amended for D-5), mirror M63,
 stamp R282.60 / 0.1.60.
+
+HOTFIX D-5a (his compiler caught it — MC3024, both TFMs): the D-5
+dock splice left the OLD 7-row RowDefinitions block beside the
+NEW 5-row one inside the same Grid — valid XML (the parse-based
+check was blind), dead XAML. One block removed; a repo-wide sweep
+found no sibling. THE LAW: check_xaml_wellformed now walks every
+element and fails any property element (Tag.Property) set more
+than once under one parent — the MC3024 class, closed. Negative-
+tested before the battery ran. Battery: static 258/258, mirror
+M63, stamp R282.60 / 0.1.60 (the round's meter — his green
+build — still pending, so the fix rides the same round).

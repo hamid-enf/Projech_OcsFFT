@@ -203,9 +203,24 @@ def check_xaml_wellformed():
     problems = []
     for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
         try:
-            ET.parse(path)
+            root = ET.parse(path).getroot()
         except ET.ParseError as ex:
             problems.append("not well-formed XML: %s (%s)" % (os.path.relpath(path, ROOT), ex))
+            continue
+        # R282.60 D-5a (his compiler caught it — MC3024, the D-5 splice left
+        # the OLD RowDefinitions block beside the NEW one): an element may
+        # carry a property element (Tag.Property, e.g. Grid.RowDefinitions)
+        # exactly ONCE. Valid XML, dead XAML — the parse alone was blind.
+        for el in root.iter():
+            seen = {}
+            for child in list(el):
+                tag = child.tag.split("}")[-1]
+                if "." in tag:
+                    seen[tag] = seen.get(tag, 0) + 1
+            for tag, count in sorted(seen.items()):
+                if count > 1:
+                    problems.append("property element <%s> set %d times under one <%s> (MC3024): %s"
+                                    % (tag, count, el.tag.split("}")[-1], os.path.relpath(path, ROOT)))
     return problems
 
 
