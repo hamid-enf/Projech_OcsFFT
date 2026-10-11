@@ -3676,3 +3676,66 @@ comment line — self-tested against the broken sample before the
 battery ran. Battery: static 254/254, mirror M63 unchanged,
 stamp R282.56 / 0.1.56 (the round's meter — his green build —
 had not gone green yet, so the fix rides the same round).
+
+## PART D-2 — the LA layout round: the chart owns the window (his verdict: «چارت خیلی ریزه»)
+
+His bench opened the R282.56 LA and the window argued with its
+own chart: a capture deck on top, then the WHOLE measurement
+block — pin map, instance list, hints, every option panel, two
+tables — stacked BETWEEN the deck and a chart left squeezed to
+a sliver. His words: the chart is tiny; standard analyzers keep
+4-5 signals on screen and scroll the rest; he wants at most
+6-7 visible and the menus UNDER THE SCROLL; the opening text
+wall («گزارش‌هایی که قبلاً نوشتی») is ridiculous; and the whole
+window should turn real-time-centric («وقتی داده دیجیتال اومد»).
+
+**(1) THE FOLD.** The measurement block is now a DATA FOLD that
+lives UNDER the chart: GroupBox DecodePanel in the center grid's
+third row, COLLAPSED by default (the opening view is deck +
+toolbar + a full-height chart + the event timeline), opened by
+the top-right «⚙ Decoders + data» toggle. Inside it a
+ScrollViewer carries the pin map, the instance list, the hint,
+the option panels and both tables — the built-up panels scroll
+INSIDE the pane and never push the chart off screen. The pane
+is sized by a GridSplitter; the row-cap law puts MaxHeight=420
+on the ROW DEFINITION itself, so dragging the splitter shrinks
+the pane within the cap and can never break it (no dead space —
+a ScrollViewer-side MaxHeight would leave a corpse of empty
+pixels past the cap).
+
+**(2) THE CHART TOOLBAR.** The two rows that ACT on the chart
+stay always-visible between the deck and the chart: the A/B
+marker + lane + Δt readout, and the decoder row (combo, Decode,
+instance add/remove). Everything else is fold cargo.
+
+**(3) THE LANE RAIL RIDES AGAIN.** The R238/R239 geometry (8-
+unit lanes, view opens on the top four, right-drag pans, the
+wheel zooms, the geometric clamp) was already the answer to
+«4-5 سیگنال تو صفحه، بقیه اسکرول» — it was the WINDOW that
+starved it. One leftover retired: the zoom toolbar still said
+VerticalPanEnabled=False, an R66 note («X axis only — lane
+geometry is fixed») that predates the rail; the lane pan
+buttons are back on.
+
+**(4) THE DECODE RIDES THE CAPTURE (the real-time direction).**
+OnDecode became a thin wrapper over RunDecodersCore() — the
+callable engine that returns the one-line summary; OnCapture
+calls it the moment samples land and appends the summary to the
+capture hint. The flow now reads capture-then-results with no
+button hunt (the button and the D key stay for re-runs after a
+config change). This is the streaming shape: when the digital
+wire exists, the same engine re-runs on arriving chunks and the
+chart already carries BeginStream/AppendStream for live feeds.
+
+**THE HONEST BOUNDARY (unchanged):** the sources are still the
+19 synthetic demos — the real-time conversion lands with the
+wire (EnfProtocol digital commands + firmware, the next
+phase). The creative decoder-panel round (per-protocol
+summaries, a measurements panel worthy of the name) is queued
+behind it.
+
+Battery: static 255/255 (new #255 — the chart-owns-the-window
+law: the fold's default collapse, the splitter, the row cap,
+the lane-pan retirement, the decode riding the capture —
+negative-tested against a mutated copy), mirror M63, stamp
+R282.57 / 0.1.57.

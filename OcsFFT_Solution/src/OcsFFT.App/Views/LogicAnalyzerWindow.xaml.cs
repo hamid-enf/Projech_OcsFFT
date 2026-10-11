@@ -106,11 +106,15 @@ namespace Enf.OcsFFT.App.Views
             // D Decode, F pattern search (the scope's guarded pattern).
             PreviewKeyDown += OnWindowPreviewKeyDown;
 
-            // Stage 7.0: zoom toolbar (X axis; the Y lane geometry is fixed).
+            // Stage 7.0 zoom toolbar + D-2: the lane pan rides it too (the
+            // R238/R239 scrollable lane rail; the R66 'X only' note retired).
             LaneZoomBar.Target = LaneChart;
 
             // R69: the capture deck is collapsible (the chart owns the window).
             UpdateCaptureToggle();
+            // D-2: the data fold opens COLLAPSED (his order: the chart owns
+            // the window; the decoder panels and tables wait under the fold).
+            UpdateDecodePanelToggle();
             // The profile keeps the window-factory signature uniform; the
             // lane chart carries its own point discipline (edge-preserving).
             HintText.Text = "build " + BuildInfo.Tag
@@ -491,6 +495,16 @@ namespace Enf.OcsFFT.App.Views
                 LaneChart.AddTimeMarker(1, span * 3.0 / 4.0);
             }
             UpdateMarkerReadout();
+            // D-2 (the real-time direction, his order): the decode RIDES the
+            // capture — the stack runs the moment samples land, so the flow
+            // reads capture-then-results with no button hunt (the button and
+            // the D key stay for re-runs after a config change; the demos
+            // preset their own decoders, so their captures decode at once).
+            string decodeSummary = RunDecodersCore();
+            if (decodeSummary != null)
+            {
+                HintText.Text = HintText.Text + "  ·  " + decodeSummary;
+            }
         }
 
         private void OnClear(object sender, RoutedEventArgs e)
@@ -774,10 +788,21 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnDecode(object sender, RoutedEventArgs e)
         {
+            string summary = RunDecodersCore();
+            if (summary != null) HintText.Text = summary;
+        }
+
+        /// <summary>D-2 (his order — the real-time direction): the decode
+        /// engine as a CALLABLE — the decode rides the capture (OnCapture
+        /// appends the summary line), the button re-runs after a config
+        /// change. Returns the one-line summary, or null when there is
+        /// nothing to decode yet (the bail keeps its own hint).</summary>
+        private string RunDecodersCore()
+        {
             if (_capture == null)
             {
                 HintText.Text = "Capture a signal first — the decoder needs samples.";
-                return;
+                return null;
             }
             HarvestEditor();   // D-1: the editor's panels + pin map -> the selected instance
             RebuildInstanceList();
@@ -804,7 +829,7 @@ namespace Enf.OcsFFT.App.Views
                 catch (Exception ex)
                 {
                     HintText.Text = "Decode failed (" + decoder.Name + "): " + ex.Message;
-                    return;
+                    return null;
                 }
                 timeline.Add(new KeyValuePair<string, DecoderResult>(decoder.Name, result));
                 if (result.Error != null)
@@ -856,11 +881,11 @@ namespace Enf.OcsFFT.App.Views
             ExportDecodeButton.IsEnabled = _decodeRows.Count > 0;
             LaneChart.SetDecoderBands(allBands);
             RebuildTimeline(timeline);
-            HintText.Text = "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
+            return "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
                 + " instance(s)" + (failCount > 0 ? " · " + failCount.ToString(CultureInfo.InvariantCulture) + " error(s)" : "")
                 + " · " + summary.ToString()
                 + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows total"
-                + " (one band colour per instance; errors stay red).";
+                + " (one band colour per instance; errors stay red)";
         }
 
         // ==================================================================
@@ -2772,6 +2797,30 @@ namespace Enf.OcsFFT.App.Views
             if (CapturePanel == null || CapturePanelToggle == null) return;   // during InitializeComponent
             bool open = CapturePanel.Visibility == Visibility.Visible;
             CapturePanelToggle.Content = open ? "\u2699 Capture \u25BE" : "\u2699 Capture \u25B4";
+        }
+
+        // D-2 (his order: the menus live UNDER the scroll, the chart owns the
+        // window): the DATA FOLD — the decoder stack, the option panels and
+        // the tables hide behind the top-right toggle, collapsed by default;
+        // the splitter sizes the pane when it is open (the content scrolls
+        // inside — the built-up panels never push the chart off screen).
+        private void OnToggleDecodePanel(object sender, RoutedEventArgs e)
+        {
+            if (DecodePanel == null) return;
+            bool open = DecodePanel.Visibility != Visibility.Visible;
+            DecodePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            if (DecodeSplitter != null)
+            {
+                DecodeSplitter.Visibility = DecodePanel.Visibility;
+            }
+            UpdateDecodePanelToggle();
+        }
+
+        private void UpdateDecodePanelToggle()
+        {
+            if (DecodePanel == null || DecodePanelToggle == null) return;   // during InitializeComponent
+            bool open = DecodePanel.Visibility == Visibility.Visible;
+            DecodePanelToggle.Content = open ? "\u2699 Decoders + data \u25B4" : "\u2699 Decoders + data \u25BE";
         }
 
     }

@@ -18,11 +18,19 @@
         <!-- ======================= Capture ======================= -->
         <!-- R69: collapse the capture options (proportionate: this view's
              options are one deck; the lanes chart owns the window). -->
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="0,0,0,8">
-            <Button x:Name="CapturePanelToggle" MinWidth="118" MinHeight="34" Click="OnToggleCapturePanel"
-                    Content="&#9881; Capture &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                    ToolTip="Show / hide the capture options deck." />
-        </StackPanel>
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="CapturePanelToggle" MinWidth="118" MinHeight="34" Click="OnToggleCapturePanel"
+                        Content="&#9881; Capture &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Show / hide the capture options deck." />
+            </StackPanel>
+            <!-- D-2 (his order: the menus live UNDER the scroll, the chart owns
+                 the window): the fold toggle — the decoder stack, the option
+                 panels and the data tables hide behind it. -->
+            <Button x:Name="DecodePanelToggle" MinWidth="150" MinHeight="34" HorizontalAlignment="Right" Click="OnToggleDecodePanel"
+                    Content="&#9881; Decoders + data &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the decoder stack, the option panels and the data tables (the pane sits under the chart, drag its splitter to size it)." />
+        </Grid>
         <GroupBox x:Name="CapturePanel" DockPanel.Dock="Top" Header="{DynamicResource Str.Capture}">
             <StackPanel>
                 <WrapPanel>
@@ -88,29 +96,80 @@
             </StackPanel>
         </GroupBox>
 
-        <!-- ======================= Measurement · decode ======================= -->
-        <GroupBox DockPanel.Dock="Bottom" Header="{DynamicResource Str.MeasurementDecode}" Margin="0,10,0,0">
-            <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <CheckBox x:Name="MarkerCheck" Content="{DynamicResource Str.MarkersAb}" VerticalAlignment="Center"
-                              Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
-                              ToolTip="Draggable time markers (amber/cyan). Positions snap to the nearest edge of the selected lane." />
-                    <TextBlock Text="{DynamicResource Str.Lane}" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <ComboBox x:Name="LaneCombo" MinWidth="64" SelectedIndex="0" SelectionChanged="OnLaneChanged" />
+        <!-- D-2 (his order: «چارتش رو بزرگ کنی ... منوها زیر اسکرول بخورن»): the CHART
+             TOOLBAR — the two rows that ACT on the chart stay visible (the
+             A/B marker readout + the decoder stack controls); every panel,
+             hint and table moved into the fold under the chart. -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,8,0,0">
+            <StackPanel Orientation="Horizontal">
+                <CheckBox x:Name="MarkerCheck" Content="{DynamicResource Str.MarkersAb}" VerticalAlignment="Center"
+                          Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
+                          ToolTip="Draggable time markers (amber/cyan). Positions snap to the nearest edge of the selected lane." />
+                <TextBlock Text="{DynamicResource Str.Lane}" VerticalAlignment="Center" Margin="14,0,6,0" />
+                <ComboBox x:Name="LaneCombo" MinWidth="64" SelectedIndex="0" SelectionChanged="OnLaneChanged" />
+                <TextBlock x:Name="MarkerText" VerticalAlignment="Center" Margin="14,0,0,0"
+                           FontFamily="Consolas" FontSize="11.5" Text="A @ — · B @ — · Δt = — · 1/Δt = —" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox x:Name="DecoderCombo" MinWidth="110" SelectionChanged="OnDecoderChanged" />
+                <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="80" Margin="8,0,0,0" Click="OnDecode"
+                        IsEnabled="False" ToolTip="Decode — shortcut: D (it also runs automatically on Capture)" />
+                <Button x:Name="InstanceAddButton" Content="&#xFF0B; instance" MinWidth="84" Margin="8,0,0,0" Click="OnInstanceAdd"
+                        ToolTip="Add another simultaneous decoder (a copy of this one — change its type, pins and options after). All instances decode on Decode." />
+                <Button x:Name="InstanceRemoveButton" Content="&#xD7;" MinWidth="26" Margin="4,0,0,0" Click="OnInstanceRemove"
+                        ToolTip="Remove the selected decoder instance (one always stays alive)." />
+            </StackPanel>
+        </StackPanel>
 
-                    <TextBlock x:Name="MarkerText" VerticalAlignment="Center" Margin="14,0,0,0"
-                               FontFamily="Consolas" FontSize="11.5" Text="A @ — · B @ — · Δt = — · 1/Δt = —" />
+        <!-- ======================= Lanes + event timeline (R99) ======================= -->
+        <!-- D-2 (his order: «چارتش رو بزرگ کن ... اسکرول بخوره ...
+             منوها هم زیر اسکرول بخورن»): the chart owns the window. Roughly 4-6 fat
+             lanes sit on screen (the R238 8-unit geometry) and the rest of
+             the sixteen ride the R239 rail — right-drag pans, the wheel
+             zooms, the toolbar's lane pan is ON again. The data fold (pin
+             map, stack, option panels, tables) hides under the splitter,
+             collapsed by default, sized by drag. -->
+        <Grid Margin="0,10,10,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" MaxHeight="420" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <!-- R181 (the free-SKU polish): the lane chart detaches into
+                         its own window for the second monitor (the R79 namescope
+                         lesson: the chart is created in code-behind and handed
+                         to the host). -->
+                    <controls:DetachableHost x:Name="LaneHost"
+                         WindowTitle="Logic Analyzer — lanes" HostId="la/lanes" />
+                    <!-- D-2: the lane pan rides the toolbar again (the R66 'X axis
+                         only' note predates the R238/R239 scrollable lane rail). -->
+                    <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
+                                          VerticalAlignment="Top" Margin="0,8,8,0"
+                                          VerticalPanEnabled="True" />
+                </Grid>
+                <!-- R99 (Epoch 1.2): the EVENT TIMELINE — this window's EventDatabase
+                     (decode events + annotations) over the chart's visible span;
+                     click selects/zooms the event. Density shows culled events too. -->
+                <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                    <TextBlock x:Name="TimelineHeaderText" Text="{DynamicResource Str.EventTimeline}" FontSize="10" Margin="2,0,0,3"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <charting:TimelineStrip x:Name="TimelineStrip" Height="52" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="DecoderCombo" MinWidth="110" SelectionChanged="OnDecoderChanged" />
-                    <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="80" Margin="8,0,0,0" Click="OnDecode"
-                            IsEnabled="False" ToolTip="Decode — shortcut: D" />
-                    <Button x:Name="InstanceAddButton" Content="&#xFF0B; instance" MinWidth="84" Margin="8,0,0,0" Click="OnInstanceAdd"
-                            ToolTip="Add another simultaneous decoder (a copy of this one — change its type, pins and options after). All instances decode on Decode." />
-                    <Button x:Name="InstanceRemoveButton" Content="&#xD7;" MinWidth="26" Margin="4,0,0,0" Click="OnInstanceRemove"
-                            ToolTip="Remove the selected decoder instance (one always stays alive)." />
-                </StackPanel>
+            </Grid>
+            <GridSplitter x:Name="DecodeSplitter" Grid.Row="1" Height="7" Margin="0,8,0,0"
+                          HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                          ShowsPreview="False" Background="{DynamicResource Brush.Border}" Visibility="Collapsed"
+                          ToolTip="Drag to size the data pane." />
+            <GroupBox x:Name="DecodePanel" Grid.Row="2" Header="{DynamicResource Str.MeasurementDecode}" Visibility="Collapsed">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
                 <!-- D-1 (R282.56, his order): the explicit PIN MAP — each decoder
                      role gets its own lane combo (any lane, any order; the old consecutive
                      '+1/+2' wiring survives only as a fresh type's DEFAULT). Built in code
@@ -323,35 +382,9 @@
                         </ListView.View>
                     </ListView>
                 </Grid>
-            </StackPanel>
-        </GroupBox>
-
-        <!-- ======================= Lanes + event timeline (R99) ======================= -->
-        <Grid Margin="0,10,10,10">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <Grid Grid.Row="0">
-                <!-- R181 (the free-SKU polish): the lane chart detaches into
-                     its own window for the second monitor (the R79 namescope
-                     lesson: the chart is created in code-behind and handed
-                     to the host). -->
-                <controls:DetachableHost x:Name="LaneHost"
-                     WindowTitle="Logic Analyzer — lanes" HostId="la/lanes" />
-                <!-- R66: full navigation (X axis only — lane geometry is fixed). -->
-                <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
-                                      VerticalAlignment="Top" Margin="0,8,8,0"
-                                      VerticalPanEnabled="False" />
-            </Grid>
-            <!-- R99 (Epoch 1.2): the EVENT TIMELINE — this window's EventDatabase
-                 (decode events + annotations) over the chart's visible span;
-                 click selects/zooms the event. Density shows culled events too. -->
-            <StackPanel Grid.Row="1" Margin="0,8,0,0">
-                <TextBlock x:Name="TimelineHeaderText" Text="{DynamicResource Str.EventTimeline}" FontSize="10" Margin="2,0,0,3"
-                           Foreground="{DynamicResource Brush.TextDim}" />
-                <charting:TimelineStrip x:Name="TimelineStrip" Height="52" />
-            </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </GroupBox>
         </Grid>
 
     </DockPanel>

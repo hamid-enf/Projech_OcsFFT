@@ -12542,6 +12542,63 @@ def check_r28256_doc_prefix_law():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# 255. R282.56 D-2 — the chart-owns-the-window law (his LA layout order)
+# ---------------------------------------------------------------------------
+def check_r28256_d2_chart_owns_window():
+    problems = []
+    # His order: «چارتش رو بزرگ کنی ... اسکرول بخوره ... منوها زیر اسکرول
+    # بخورن» — the lane chart takes the window; the decoder panels, hints
+    # and tables live in a fold UNDER it (collapsed by default, sized by a
+    # splitter, scrolling inside); the decode rides the capture.
+    la = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")
+    x = read_text(la).decode("utf-8-sig")
+    # (1) the fold exists, named, and DEFAULTS COLLAPSED (the opening view
+    # is the chart, not the report wall he saw).
+    if 'x:Name="DecodePanel"' not in x:
+        problems.append("the data fold (DecodePanel) is missing from the LA window")
+    else:
+        fold = x.split('x:Name="DecodePanel"', 1)[1].split(">", 1)[0]
+        if 'Visibility="Collapsed"' not in fold:
+            problems.append("DecodePanel must default to Collapsed (the chart owns the window)")
+    # (2) the splitter exists and hides with the fold.
+    if 'x:Name="DecodeSplitter"' not in x or 'ResizeDirection="Rows"' not in x:
+        problems.append("the fold splitter (DecodeSplitter, rows) is missing")
+    if 'x:Name="DecodeSplitter"' in x and 'Visibility="Collapsed"' not in x.split('x:Name="DecodeSplitter"', 1)[1].split(">", 1)[0]:
+        problems.append("DecodeSplitter must default to Collapsed (it opens with the fold)")
+    # (3) the fold content scrolls inside a ROW-CAPPED pane (the cap rides
+    # the RowDefinition, so the splitter shrinks within it and never breaks
+    # it; the built-up panels never push the chart off screen).
+    if '<RowDefinition Height="Auto" MaxHeight="420" />' not in x:
+        problems.append("the fold row must be Auto with MaxHeight (the row-cap law)")
+    fold_region = x.split('x:Name="DecodePanel"', 1)[1].split("</GroupBox>", 1)[0] if 'x:Name="DecodePanel"' in x else ""
+    if 'VerticalScrollBarVisibility="Auto"' not in fold_region:
+        problems.append("the fold interior must scroll (ScrollViewer Auto)")
+    # (4) the lane pan rides the toolbar again (the R238/R239 rail; the R66
+    # 'X axis only' retirement).
+    if 'VerticalPanEnabled="False"' in x:
+        problems.append("the LA zoom toolbar still disables the lane pan (the R66 leftover)")
+    if 'x:Name="LaneZoomBar"' in x and 'VerticalPanEnabled="True"' not in x.split('x:Name="LaneZoomBar"', 1)[1].split("/>", 1)[0]:
+        problems.append("LaneZoomBar must carry VerticalPanEnabled=True (the scrollable lane rail)")
+    # (5) the toggle + handlers exist on both sides.
+    cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ("OnToggleDecodePanel", "UpdateDecodePanelToggle", "DecodeSplitter.Visibility = DecodePanel.Visibility"):
+        if tok not in cs:
+            problems.append("the fold toggle machinery lost a pin (missing %r)" % tok)
+    # (6) the real-time direction: the decode RIDES the capture.
+    if "private string RunDecodersCore()" not in cs:
+        problems.append("RunDecodersCore (the callable decode engine) is missing")
+    else:
+        body = cs.split("private string RunDecodersCore()", 1)[1]
+        if "return null;" not in body.split("\n        private ")[0]:
+            problems.append("RunDecodersCore must return null on its bails (the callable contract)")
+    if "string decodeSummary = RunDecodersCore();" not in cs:
+        problems.append("OnCapture must call the decode engine (the decode rides the capture)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -19101,6 +19158,7 @@ CHECKS.extend([
     ("R282at-B54 THE WITNESS VIDEO VERDICT (the X-Y axis echo law + the mode-gated inspect freeze + the pair/phosphor census arms)", check_r282at_b54_witness_video),
     ("R282at-B55 THE PARAMETRIC VIEW LAW (the frozen pair convicted — the handoff never kills a live stream ring)", check_r282at_b55_parametric_view_law),
     ("R282.56 D-1a THE DOC-PREFIX LAW (every <summary> line keeps its /// — the CS1003/CS1012 class his compiler caught at LA 1098)", check_r28256_doc_prefix_law),
+    ("R282.56 D-2 THE CHART-OWNS-THE-WINDOW LAW (the LA data fold + splitter + the lane pan + the decode riding the capture)", check_r28256_d2_chart_owns_window),
 ])
 
 
