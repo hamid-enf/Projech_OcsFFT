@@ -12432,6 +12432,54 @@ def check_r282at_b53_finite_law():
     return problems
 
 
+def check_r282at_b54_witness_video():
+    problems = []
+    sc_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
+    sc = read_text(sc_path).decode("utf-8-sig")
+    # (1) the axis echo law: the engine's own fit (AutoRange still Always at
+    # event time) must pass through untouched — the X-Y switch's re-fit was
+    # killing the auto-range it had just asked for (3/3 entries, "View:
+    # frozen" 63-89 ms after each switch, the Lissajous pinned to a stale
+    # TIME axis = the empty X-Y).
+    h = sc.split("private void OnXVisibleRangeChanged")[1].split("\n        private ")[0]
+    if "AutoRange.Always) return;   // R282at-B54" not in h:
+        problems.append("OnXVisibleRangeChanged must ignore the engine's own fits (AutoRange==Always at event time) — the B54 axis echo law")
+    if h.find("AutoRange.Always) return;") < h.find("UpdateNavRegion()"):
+        pass  # the guard sits before the user-zoom classification (order pinned)
+    else:
+        problems.append("the B54 Always-guard must sit BEFORE the user-zoom classification")
+    # (2) the pair's guard bits: every exit of TrySnapshotXyPair names itself.
+    t = sc.split("public bool TrySnapshotXyPair")[1].split("\n        public ")[0]
+    for tok in ("LastXyGuardBits = 4", "LastXyGuardBits = 8", "LastXyGuardBits = 16",
+                "LastXyGuardBits = 32", "LastXyGuardBits = 64", "LastXyGuardBits = 128"):
+        if tok not in t:
+            problems.append("TrySnapshotXyPair lost a guard pin (missing %r)" % tok)
+    if "public int LastXyGuardBits;" not in sc:
+        problems.append("the LastXyGuardBits field must be public (the census reads it)")
+    if "public void ReadXyGridState" not in sc:
+        problems.append("ReadXyGridState must exist (the census's xyt=/xyb= arm)")
+    sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    # (3) the inspect freeze is a Y-T concept — never reachable from X-Y/persistence.
+    f = sw.split("ScopeChart.UserViewChanged += delegate")[1].split("};")[0]
+    if "else if (!_viewLocked && DisplayMode == 0)" not in f:
+        problems.append("the inspect-freeze branch must be gated DisplayMode == 0 (the B54 mode gate)")
+    # (4) the census arms: the pair's and the phosphor's own heartbeats.
+    if "private string BuildCensusXy()" not in sw or "private string BuildCensusPhosphor()" not in sw:
+        problems.append("the B54 census builders (BuildCensusXy/BuildCensusPhosphor) must exist")
+    rx = sw.split("private string BuildCensusXy()")[1].split("\n        private ")[0]
+    for tok in ("xyw=", "xyg=", "xyn=", "xyt=", "xyb="):
+        if tok not in rx:
+            problems.append("BuildCensusXy lost the %s field" % tok)
+    rp = sw.split("private string BuildCensusPhosphor()")[1].split("\n        private ")[0]
+    if "pcnt=" not in rp or "pdrop=" not in rp:
+        problems.append("BuildCensusPhosphor lost pcnt=/pdrop=")
+    if "_persistPaintedCount++" not in sw:
+        problems.append("the paint loop must count its windows (_persistPaintedCount)")
+    if "BuildCensusXy()   // R282at-B54" not in sw or "BuildCensusPhosphor()   // R282at-B54" not in sw:
+        problems.append("the census line must carry the two B54 arms after mir=")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18988,6 +19036,7 @@ CHECKS.extend([
     ("R282at-B51 THE HEATMAP ARMS (the bisect family covers the persistence/analyzer heatmap handoffs + the B59 card)", check_r282at_b51_heatmap_arms),
     ("R282at-B52 THE PERSISTENCE DRAIN LAW (the off-arm acquittal + the bounded drain + the gated rebuild + the B60 card)", check_r282at_b52_persist_drain_bound),
     ("R282at-B53 THE FINITE LAW (the source/boundary/point guards + the phosphor dual budget + the B61 card)", check_r282at_b53_finite_law),
+    ("R282at-B54 THE WITNESS VIDEO VERDICT (the X-Y axis echo law + the mode-gated inspect freeze + the pair/phosphor census arms)", check_r282at_b54_witness_video),
 ])
 
 

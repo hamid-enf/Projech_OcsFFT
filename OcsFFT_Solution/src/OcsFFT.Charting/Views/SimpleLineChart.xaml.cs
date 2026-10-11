@@ -929,28 +929,59 @@ namespace Enf.OcsFFT.Charting.Views
         /// hold is the budget-bounded value walk. Returns false while
         /// either line has no coherent mirror grid (the caller keeps its
         /// last drawn frame).</summary>
+        /// <summary>R282at-B54 (the witness video's frozen pair): the last
+        /// TrySnapshotXyPair call's outcome, as guard bits the census carries
+        /// as xyg= — 0 never ran; 1 x==y; 2 line out of range; 4 a line's
+        /// grid not uniform; 8 a line's grid linear; 16 a total below 2;
+        /// 32 the common span below 2 samples (hi-lo&lt;1); 64 no ring; 128
+        /// the pair DREW. The witness session froze at ser=400 for 10 s
+        /// while tf=40/mir=100%/ep=1/1 — every static path and an exact
+        /// port simulation yield n=window there, so the next session's
+        /// census line names the guard on its own.</summary>
+        public int LastXyGuardBits;
+
         public bool TrySnapshotXyPair(int xLine, int yLine, long windowSamples, int budget,
             out double[] xs, out double[] ys)
         {
             xs = null;
             ys = null;
             if (xLine == yLine || xLine < 0 || yLine < 0
-                || xLine >= LineCount || yLine >= LineCount) return false;
+                || xLine >= LineCount || yLine >= LineCount)
+            {
+                LastXyGuardBits = xLine == yLine ? 1 : 2;   // R282at-B54: 1 = same line, 2 = range
+                return false;
+            }
             int first = Math.Min(xLine, yLine);
             int second = Math.Max(xLine, yLine);
             lock (_mirrorGates[first]) lock (_mirrorGates[second])
             {
-                if (!_gridUniform[xLine] || !_gridUniform[yLine]) return false;
-                if (_gridLinear[xLine] || _gridLinear[yLine]) return false;
+                if (!_gridUniform[xLine] || !_gridUniform[yLine])
+                {
+                    LastXyGuardBits = 4;   // R282at-B54: a line's grid not uniform
+                    return false;
+                }
+                if (_gridLinear[xLine] || _gridLinear[yLine])
+                {
+                    LastXyGuardBits = 8;   // R282at-B54: a line's grid linear
+                    return false;
+                }
                 long xTotal = _gridTotal[xLine];
                 long yTotal = _gridTotal[yLine];
-                if (xTotal < 2 || yTotal < 2) return false;
+                if (xTotal < 2 || yTotal < 2)
+                {
+                    LastXyGuardBits = 16;   // R282at-B54: a total below 2
+                    return false;
+                }
                 long xStart = _mirrorStart[xLine];
                 long yStart = _mirrorStart[yLine];
                 long lo = Math.Max(Math.Max(xStart, yStart),
                     Math.Max(xTotal, yTotal) - windowSamples);
                 long hi = Math.Min(xTotal, yTotal) - 1;
-                if (hi - lo < 1) return false;
+                if (hi - lo < 1)
+                {
+                    LastXyGuardBits = 32;   // R282at-B54: the common span below 2 samples
+                    return false;
+                }
                 long n = hi - lo + 1;
                 int cap = Math.Max(2, budget);
                 long stride = (n + cap - 1) / cap;
@@ -958,7 +989,11 @@ namespace Enf.OcsFFT.Charting.Views
                 int drawn = (int)((n + stride - 1) / stride);
                 double[] ringX = _mirrorY[xLine];
                 double[] ringY = _mirrorY[yLine];
-                if (ringX == null || ringY == null) return false;
+                if (ringX == null || ringY == null)
+                {
+                    LastXyGuardBits = 64;   // R282at-B54: no ring yet
+                    return false;
+                }
                 long headX = _mirrorHead[xLine];
                 long headY = _mirrorHead[yLine];
                 int capX = ringX.Length;
@@ -986,7 +1021,29 @@ namespace Enf.OcsFFT.Charting.Views
                 }
                 xs = outX;
                 ys = outY;
+                LastXyGuardBits = 128;   // R282at-B54: the pair drew
                 return w >= 2;
+            }
+        }
+
+        /// <summary>R282at-B54: the pair's grid state for the census —
+        /// the two lines' absolute totals and ring starts, one coherent
+        /// look under the same gates the snapshot takes. The witness
+        /// session's frozen ser=400 with mir=100% is only nameable with
+        /// these on the line.</summary>
+        public void ReadXyGridState(int xLine, int yLine,
+            out long totalX, out long totalY, out long startX, out long startY)
+        {
+            totalX = 0; totalY = 0; startX = 0; startY = 0;
+            if (xLine < 0 || yLine < 0 || xLine >= LineCount || yLine >= LineCount) return;
+            int first = Math.Min(xLine, yLine);
+            int second = Math.Max(xLine, yLine);
+            lock (_mirrorGates[first]) lock (_mirrorGates[second])
+            {
+                totalX = _gridTotal[xLine];
+                totalY = _gridTotal[yLine];
+                startX = _mirrorStart[xLine];
+                startY = _mirrorStart[yLine];
             }
         }
 
@@ -2665,6 +2722,24 @@ namespace Enf.OcsFFT.Charting.Views
             RedrawOverviewRect();
             _rectSerial = _pushSerial;                 // R234: this push's rect is drawn
             if (IsEchoOfPush(a, b)) return;            // our own / a window's programmatic write
+            // R282at-B54 (the witness video — the empty X-Y, three entries
+            // in three: 11:43:08, 11:45:29, 11:46:09, each with "View:
+            // frozen" 63-89 ms after the switch): a range change while
+            // AutoRange is STILL Always is the ENGINE's own fit — a user
+            // zoom cannot survive under Always (the engine re-fits it on
+            // the next pass). The old law flipped the axis to Never HERE,
+            // so the X-Y switch's own SetAxisAutoRange(true,true) re-fit
+            // — arriving over a chart ClearAll had just emptied: no push
+            // echo, the nav region dead, LooksLikeAutoRange false — killed
+            // the very auto-range it had asked for and pinned the X axis
+            // at the stale Y-T TIME range (the render fence named x
+            // [176.412 .. 176.912] s). The Lissajous, its X in VOLTS
+            // (~±1.4), drew five orders of magnitude off-screen: the
+            // empty X-Y with ser>0. The engine's own fits now pass
+            // through untouched; a zoom still takes the axis the moment
+            // the axis is manual (Never), which is the only state a
+            // user zoom can genuinely own.
+            if (((NumericAxis)Chart.XAxis).AutoRange == AutoRange.Always) return;   // R282at-B54: the engine's own fit — not a user zoom
             UpdateNavRegion();                          // the region may have grown just now
             if (LooksLikeAutoRange(a, b)) return;       // the auto-range engine, not the user
             // A genuine user zoom (rubber band / mouse wheel on the surface):

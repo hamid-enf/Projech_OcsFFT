@@ -3458,3 +3458,93 @@ if the knob still fails to apply live THERE, it is a real
 bug and comes back with his report.
 
 **The acceptance card is B61.**
+
+---
+
+## PART B54 — the witness video verdict (test.mp4 + the 2026-10-06 log, frame-synced)
+
+His 106-second screen recording, read against the log
+(t=0 ↔ 11:45:05, the rolling run continuous since 11:42:29,
+100 kS/s → 1 MS/s at 11:45:59, build R282.53). Four visible
+symptoms, two root causes convicted, one deliberately
+instrumented rather than guessed.
+
+**(1) THE EMPTY X-Y (convicted — the axis echo law).**
+The interior of the X-Y plot held ZERO trace pixels
+(t=30: 9,788 saturated px, all chrome; the rolling frame
+before it: 241,391) while the census said ser=400 — the
+parametric HELD points the screen never showed. The chain,
+deterministic three entries in three (11:43:08, 11:45:29,
+11:46:09 — each with «View: frozen (user zoom/pan)» 63-89 ms
+after «Display mode -> X-Y»):
+
+- the switch runs ClearAll (the clean-slate law) and then
+  SetAxisAutoRange(true, true);
+- SciChart's re-fit fires OnXVisibleRangeChanged over a
+  chart that has no series and no nav region — IsEchoOfPush
+  false (not a SetXRange push), LooksLikeAutoRange false
+  (_navX.Span <= 0 after ClearAll);
+- the handler classifies ITS OWN re-fit as a user zoom:
+  XAxis.AutoRange = Never + RaiseUserViewChanged — the App
+  freezes the view (_viewLocked, the badge, the log line);
+- the X axis stays pinned at the stale Y-T TIME range (the
+  render fence named x [176.412 .. 176.912] s at 11:45:26)
+  while the Lissajous's X is CH1 in VOLTS (~±1.4): the
+  figure draws five orders of magnitude off-screen.
+
+XY#2's dense yellow block (96,632 px, full width) is the
+same race won the other way: the first 79.5k-point pair
+landed before the Never, the fit covered it, the freeze
+then pinned the FITTED range — visible but frozen (his
+«static» read). THE FIX, two layers:
+
+- chart side (the echo law): a range change while AutoRange
+  is STILL Always at event time is the engine's own fit —
+  a user zoom cannot survive under Always anyway (the
+  engine re-fits it away). OnXVisibleRangeChanged now
+  returns before the user-zoom classification in that
+  state, so the switch's own auto-range survives to fit
+  the Lissajous;
+- app side (the mode gate): the inspect-freeze branch is
+  Y-T ONLY (DisplayMode == 0) — the same law the cursors
+  already follow. Even a future echo path cannot freeze an
+  X-Y or persistence view.
+
+**(2) THE FROZEN PAIR (instrumented — the honest unknown).**
+ser=400 EXACTLY, unchanged for ten seconds (11:45:30 →
+11:45:41) while tf=40 (the UI tick ran), mir=100%, ep=1/1,
+bw=0 (both mirrors fed and alive), and the knob spun the
+window 50 k → 2 k (vis=) with zero effect on the pair — his
+B61 «the timebase is not realtime» reproduced on camera.
+XY#2: the same shape at 79.5k. An exact port of
+FeedStreamMirror + MirrorAppendLocked + TrySnapshotXyPair
+driven with the session's own parameters (the restart at
+entry, 100 kS/s, 40 ticks/s) yields n = the window at every
+step — the frozen 400 is NOT reachable from the symmetric
+path, and every static reading of the guards (uniform,
+linear, totals, starts, span) is consistent with a draw.
+Rather than guess, the round ARMS the census: xyw= (the
+window RenderXy used), xyg= (the failing guard as named
+bits — 1 same-line, 2 range, 4 not-uniform, 8 linear,
+16 total, 32 span, 64 no-ring, 128 drew), xyn= (the points
+that landed), xyt=/xyb= (the two lines' grid totals and
+ring starts). One session of his bench names the mechanism
+on a single log line.
+
+**(3) THE FAINT PHOSPHOR (instrumented).** The persistence
+era painted a ghost (8.5-11.5k px ≈ chrome baseline) on the
+B53 dual-budget build. The paint loop's own heartbeat joins
+the census: pcnt= (windows actually painted this second)
+and pdrop= (the stale surplus the bounded drain dropped).
+If the loop starves on an asymmetric carry, pcnt=0 says so.
+
+**(4) WHAT THE VIDEO ACQUITS.** The rolling view at both
+rates (241k px @100k, 539k px @1M, upd=26-44, cov=100/100,
+xe=0/0) — the stream path is healthy; the failure is
+specific to the non-rolling display modes. The combos
+(X=X-Y#1 vs XY#2 pixel-diffed identical), SetParametricData
+(reattaches + batches, read line by line), and the B53
+finite law (no WARN fired) all stand.
+
+The acceptance cards are B61 (the knob experiment, now with
+xyg= on the line) and B62 (the phosphor's pcnt=).

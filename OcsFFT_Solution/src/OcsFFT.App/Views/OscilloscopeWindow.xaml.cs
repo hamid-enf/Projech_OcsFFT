@@ -580,6 +580,10 @@ namespace Enf.OcsFFT.App.Views
         private double[] _persistWindowScratch;
         private int _persistWindowScratchCap;
         private PersistenceMap _persistenceMap;
+        private long _persistPaintedCount;             // R282at-B54: census pcnt= — windows the phosphor actually painted this second
+        private long _xyCensusWindow;                  // R282at-B54: census xyw= — the window the last RenderXy used
+        private int _xyCensusGuard;                    // R282at-B54: census xyg= — the chart's guard bits at that call
+        private int _xyCensusN;                        // R282at-B54: census xyn= — the points that call landed
         private int _displayWindowSamples = 2000;
 
         // Stage 4.6: DeepMeasure inputs. Rolling keeps a bounded raw buffer
@@ -1106,10 +1110,22 @@ namespace Enf.OcsFFT.App.Views
                         UpdateViewBadge();   // R282ae: the detach state is a badge state
                     }
                 }
-                else if (!_viewLocked)
+                else if (!_viewLocked && DisplayMode == 0)
                 {
                     // stopped / triggered: the inspect freeze, exactly as
                     // R66 designed it (a frozen capture to pan and zoom).
+                    // R282at-B54: Y-T ONLY — the inspect freeze is a
+                    // time-axis concept (the same law the cursors follow
+                    // one branch below). The witness video caught the
+                    // X-Y switch's own auto-range re-fit misread as this
+                    // freeze three times in three entries ("View: frozen"
+                    // 63-89 ms after every Display mode -> X-Y): the
+                    // badge lied, the axes' auto-range died, and the
+                    // Lissajous stayed pinned to a stale TIME axis — the
+                    // empty X-Y. The chart side now ignores the engine's
+                    // own fits; this gate makes the freeze itself
+                    // unreachable from the non-Y-T modes even if another
+                    // echo path ever leaks.
                     _viewLocked = true;
                     UpdateViewBadge();
                     Log.Info("View: frozen (user zoom/pan) — the capture is held for inspection; press Fit or the LIVE badge to resume.");
@@ -7358,6 +7374,40 @@ namespace Enf.OcsFFT.App.Views
         /// count — the wire-hole history the mirror carries (1 = no hole
         /// since the run started; a jump names the second a hole opened —
         /// the blink-class events check here first).</summary>
+        /// <summary>R282at-B54 (the witness video — the pair that drew once
+        /// and froze): the X-Y census arm. xyw= the window the last
+        /// RenderXy used, xyg= the chart's guard bits at that call (1 same
+        /// line, 2 range, 4 not-uniform, 8 linear, 16 total, 32 span, 64 no
+        /// ring, 128 drew), xyn= the points that landed, xyt= the two lines'
+        /// absolute grid totals, xyb= their ring starts. X-Y mode only —
+        /// the arm is silent everywhere else.</summary>
+        private string BuildCensusXy()
+        {
+            if (DisplayMode != 1) return "";
+            int xch = SelectedXyXChannel();
+            int ych = SelectedXyYChannel();
+            long totalX, totalY, startX, startY;
+            ScopeChart.ReadXyGridState(xch, ych, out totalX, out totalY, out startX, out startY);
+            return " xyw=" + _xyCensusWindow.ToString(CultureInfo.InvariantCulture)
+                + " xyg=" + _xyCensusGuard.ToString(CultureInfo.InvariantCulture)
+                + " xyn=" + _xyCensusN.ToString(CultureInfo.InvariantCulture)
+                + " xyt=" + totalX.ToString(CultureInfo.InvariantCulture)
+                + "/" + totalY.ToString(CultureInfo.InvariantCulture)
+                + " xyb=" + startX.ToString(CultureInfo.InvariantCulture)
+                + "/" + startY.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>R282at-B54 (the witness video — the faint phosphor): the
+        /// persistence census arm. pcnt= windows the paint loop actually
+        /// painted this second, pdrop= the stale surplus it dropped (the
+        /// B52 meter). Persistence mode only.</summary>
+        private string BuildCensusPhosphor()
+        {
+            if (DisplayMode != 2) return "";
+            return " pcnt=" + _persistPaintedCount.ToString(CultureInfo.InvariantCulture)
+                + " pdrop=" + _persistDroppedWindows.ToString(CultureInfo.InvariantCulture);
+        }
+
         private string BuildCensusEpochs()
         {
             if (_sources == null) return "";
@@ -9742,6 +9792,8 @@ namespace Enf.OcsFFT.App.Views
                         // the window the mirror holds (the census names the
                         // shortfall when the memory ceiling bites)
                         + " mir=" + RollingRetentionFillPercent().ToString(CultureInfo.InvariantCulture) + "%"
+                        + BuildCensusXy()   // R282at-B54: the pair's own heartbeat (the frozen-ser=400 witness)
+                        + BuildCensusPhosphor()   // R282at-B54: the phosphor's own heartbeat (the faint-ghost witness)
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen1=" + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s"
@@ -9782,6 +9834,10 @@ namespace Enf.OcsFFT.App.Views
                     _axisLagSamples = 0;
                     _viewPinCount = 0;   // R282ai: the render-budget census resets with the second
                     _seriesRewriteCount = 0;
+                    _persistPaintedCount = 0;   // R282at-B54: pcnt= is per-second (with the XY fields below)
+                    _xyCensusWindow = 0;        // R282at-B54: xyw=/xyg=/xyn= are per-second
+                    _xyCensusGuard = 0;
+                    _xyCensusN = 0;
                 }
             }
             return "gen0 " + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
@@ -10167,8 +10223,19 @@ namespace Enf.OcsFFT.App.Views
                 budget = ChartSinkBudgetCap;   // R282at-B49: the safe-mode cap covers the X-Y handoff too
             }
             double[] px, py;
-            if (!ScopeChart.TrySnapshotXyPair(xch, ych,
-                Math.Max(2, (long)_displayWindowSamples), budget, out px, out py))
+            long xyWindow = Math.Max(2, (long)_displayWindowSamples);
+            bool drew = ScopeChart.TrySnapshotXyPair(xch, ych, xyWindow, budget, out px, out py);
+            // R282at-B54 (the witness video's frozen pair): the census
+            // carries the call's own numbers — xyw= the window used, xyg=
+            // the chart's guard bits (4=uniform, 8=linear, 32=span,
+            // 128=drew), xyn= the points that landed. The witness froze
+            // at ser=400 for 10 s with tf=40/mir=100%/ep=1/1 — every
+            // static path and an exact-port simulation yield n=window
+            // there, so the next session's line names the guard itself.
+            _xyCensusWindow = xyWindow;
+            _xyCensusGuard = ScopeChart.LastXyGuardBits;
+            _xyCensusN = drew && px != null ? px.Length : 0;
+            if (!drew)
             {
                 return;   // no coherent pair yet — the last drawn frame stands
             }
@@ -10259,6 +10326,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 drained++;
                 painted += _displayWindowSamples;   // R282at-B53: the sample budget rides the loop
+                _persistPaintedCount++;             // R282at-B54: the census's pcnt= — the phosphor's own heartbeat
                 minCarry = long.MaxValue;
                 for (int ch = 0; ch < _persistRings.Length; ch++)
                 {
