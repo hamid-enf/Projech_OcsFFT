@@ -1196,18 +1196,12 @@ namespace Enf.OcsFFT.Charting.Views
         private double _pushedXMin = double.NaN;           // echo suppression: the range WE pushed
         private double _pushedXMax = double.NaN;
         private bool _navWired;
-        private DateTime _lastEnvelopeRedraw;
         // R68 FPS: the overview only redraws when the DATA actually changed
         // (R66/R67 repainted every 200 ms even while stopped — that forced
         // ~5 renders/s and showed as "5 FPS when idle").
         private long _overviewSignature = long.MinValue;
         private bool _overviewDirty = true;
         private readonly DispatcherTimer _overviewTimer = new DispatcherTimer();
-        private Rectangle _viewportRect;
-
-        private static readonly Brush ViewportFill = MakeFrozen(0x30, 0xFF, 0x7A, 0x00);
-        private static readonly Brush ViewportStroke = MakeFrozen(0xFF, 0xFF, 0x7A, 0x00);
-
         // R74: 16 entries (D0..D15) — this table stayed 10 long in the R72
         // migration, so the FIRST data push (the first Run / Capture, when
         // the overview stops early-returning on an empty region) threw
@@ -1224,13 +1218,6 @@ namespace Enf.OcsFFT.Charting.Views
             Color.FromRgb(0xE0, 0x4E, 0x8A), Color.FromRgb(0x8A, 0xE0, 0x4E),
             Color.FromRgb(0xB0, 0x4E, 0xE0), Color.FromRgb(0xE0, 0xD2, 0x4E)
         };
-
-        private static Brush MakeFrozen(byte a, byte r, byte g, byte b)
-        {
-            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-            brush.Freeze();
-            return brush;
-        }
 
         /// <summary>R99: the current visible time window, for synchronized
         /// strips (the event timeline). False when the axis has no range yet.</summary>
@@ -1379,18 +1366,18 @@ namespace Enf.OcsFFT.Charting.Views
             if (_ctrlZoomActive)
             {
                 var p = e.GetPosition(Chart);
-                double dx = p.X - _ctrlZoomAnchor.X;
-                double dy = p.Y - _ctrlZoomAnchor.Y;
+                double cxDx = p.X - _ctrlZoomAnchor.X;
+                double cxDy = p.Y - _ctrlZoomAnchor.Y;
                 // X: anchored at the grab point — right-drag zooms IN (the
                 // point under the cursor stays put), left-drag zooms OUT.
                 double xSpan = _ctrlZoomXMax - _ctrlZoomXMin;
                 double anchorFrac = xSpan > 0 ? (_ctrlZoomAnchorSec - _ctrlZoomXMin) / xSpan : 0.5;
-                double xFactor = Math.Exp(-dx / 260.0);
+                double xFactor = Math.Exp(-cxDx / 260.0);
                 double newXSpan = Math.Max(1e-9, xSpan * xFactor);
                 double newXMin = _ctrlZoomAnchorSec - anchorFrac * newXSpan;
                 // Y: up-drag zooms IN (fewer, taller lanes), down-drag OUT.
                 double ySpan = _ctrlZoomYMax - _ctrlZoomYMin;
-                double yFactor = Math.Exp(dy / 260.0);
+                double yFactor = Math.Exp(cxDy / 260.0);
                 double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneFieldSpan(), ySpan * yFactor));
                 double anchorYFrac = ySpan > 0 ? (_ctrlZoomAnchorY - _ctrlZoomYMin) / ySpan : 0.5;
                 double newYMin = _ctrlZoomAnchorY - anchorYFrac * newYSpan;
@@ -1759,7 +1746,6 @@ namespace Enf.OcsFFT.Charting.Views
             axis.VisibleRange = new DoubleRange(min, max);
             _axisXMin = min;
             _axisXMax = max;
-            RedrawOverviewRect();
         }
 
         private void RaiseUserViewChanged()
@@ -1786,7 +1772,6 @@ namespace Enf.OcsFFT.Charting.Views
             if (!TryGetRangeValues(e.NewVisibleRange, out a, out b)) return;
             _axisXMin = a;
             _axisXMax = b;
-            RedrawOverviewRect();
             ScheduleBandLod();   // R80: re-merge the decoder bands for this zoom
             if (IsEchoOfPush(a, b)) return;            // our own programmatic write
             UpdateNavRegion();                          // the region may have grown just now
@@ -1836,7 +1821,8 @@ namespace Enf.OcsFFT.Charting.Views
         // ------------------------------------------------------------------
         private void UpdateNavRegion()
         {
-            if (OverviewCanvas == null) return;   // D-7: the strip is retired
+            // D-7 build-fix: the strip is retired, but this body STAYS
+            // live — _navX is the X navigation model the chart uses.
             double lo = double.PositiveInfinity;
             double hi = double.NegativeInfinity;
             for (int i = 0; i < LaneCount; i++)
@@ -1880,234 +1866,20 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         // ------------------------------------------------------------------
-        // Overview drawing (throttled lane envelope + cheap viewport rect)
+        // Overview drawing — RETIRED (D-7): only the no-op entry remains,
+        // so the timer's dirty path and the Loaded delegate still land.
         // ------------------------------------------------------------------
         private void RedrawOverview()
         {
-            if (OverviewCanvas == null) return;   // D-7: the strip is retired
-            _overviewDirty = false;   // explicit redraws consume the dirty flag
-            DateTime now = DateTime.UtcNow;
-            if ((now - _lastEnvelopeRedraw).TotalMilliseconds >= 200)
-            {
-                _lastEnvelopeRedraw = now;
-                RedrawOverviewEnvelope();
-            }
-            RedrawOverviewRect();
+            // D-7 build-fix: the strip is gone — nothing to draw, ever.
+            _overviewDirty = false;
         }
 
-        private double XToPx(double x)
-        {
-            double w = OverviewCanvas.ActualWidth;
-            if (_navX.Span <= 0 || w <= 0) return 0;
-            return (x - _navX.Base) / _navX.Span * w;
-        }
-
-        private double PxToX(double px)
-        {
-            double w = OverviewCanvas.ActualWidth;
-            if (w <= 0) return _navX.Base;
-            return _navX.Base + px / w * _navX.Span;
-        }
-
-        private int ColOf(double x, int columns)
-        {
-            int col = (int)Math.Floor((x - _navX.Base) / _navX.Span * columns);
-            if (col < 0) col = 0;
-            if (col >= columns) col = columns - 1;
-            return col;
-        }
-
-        private void RedrawOverviewEnvelope()
-        {
-            if (OverviewCanvas == null) return;   // D-7: the strip is retired
-            var canvas = OverviewCanvas;
-            canvas.Children.Clear();
-            _viewportRect = null;
-            double w = canvas.ActualWidth;
-            double h = canvas.ActualHeight;
-            if (w < 24 || h < 12 || _navX.Span <= 0) return;
-
-            int columns = Math.Max(1, (int)Math.Floor(w));
-            var high = new bool[columns];
-            double rowSpace = (h - 4.0) / LaneCount;
-            double rowH = Math.Max(2.0, rowSpace - 1.0);
-
-            for (int lane = 0; lane < LaneCount; lane++)
-            {
-                var series = _lanes[lane].DataSeries;
-                if (series == null || series.Count < 1) continue;
-                var xs = series.XValues as IList<double>;
-                var ys = series.YValues as IList<double>;
-                if (xs == null || ys == null || xs.Count < 1) continue;
-                double baseY = LaneBaseY(lane);   // D-4: the variable-pitch field
-                double ampY = LaneAmpOf(lane);
-
-                for (int c = 0; c < columns; c++) high[c] = false;
-                // walk the edge points: segment [xs[k], xs[k+1]) carries
-                // the level of point k. R68 FPS: stride the walk (<= ~8k
-                // steps/line) — the overview is a navigation aid, the exact
-                // edges live in the main chart.
-                int stride = Math.Max(1, xs.Count / 8192);
-                for (int k = 0; k + 1 < xs.Count; k += stride)
-                {
-                    double rel = ys[k] - baseY;
-                    if (rel < ampY * 0.5) continue;   // D-4: high sits one AMPLITUDE above the base
-                    int next = Math.Min(k + stride, xs.Count - 1);
-                    int c0 = ColOf(xs[k], columns);
-                    int c1 = ColOf(xs[next], columns);
-                    for (int c = c0; c <= c1; c++) high[c] = true;
-                }
-                double lastRel = ys[ys.Count - 1] - baseY;
-                if (lastRel >= ampY * 0.5)   // D-4: the end anchor's level
-                {
-                    for (int c = ColOf(xs[xs.Count - 1], columns); c < columns; c++) high[c] = true;
-                }
-
-                double rowTop = 2.0 + lane * rowSpace + (rowSpace - rowH) / 2.0;
-                Color laneColor = OverviewLaneColors[lane % OverviewLaneColors.Length];   // never out of range again
-                var fill = new SolidColorBrush(Color.FromArgb(0xD0,
-                    laneColor.R, laneColor.G, laneColor.B));
-                fill.Freeze();
-                int runStart = -1;
-                for (int c = 0; c <= columns; c++)
-                {
-                    bool on = c < columns && high[c];
-                    if (on && runStart < 0)
-                    {
-                        runStart = c;
-                    }
-                    else if (!on && runStart >= 0)
-                    {
-                        var rect = new Rectangle { Width = c - runStart, Height = rowH, Fill = fill };
-                        Canvas.SetLeft(rect, runStart);
-                        Canvas.SetTop(rect, rowTop);
-                        Panel.SetZIndex(rect, 1);
-                        canvas.Children.Add(rect);
-                        runStart = -1;
-                    }
-                }
-            }
-        }
-
-        private void RedrawOverviewRect()
-        {
-            var canvas = OverviewCanvas;
-            if (canvas == null) return;   // D-7: the strip is retired
-            double w = canvas.ActualWidth;
-            double h = canvas.ActualHeight;
-            if (w < 24 || h < 12 || _navX.Span <= 0) return;
-            double x0 = Math.Max(0.0, Math.Min(XToPx(_axisXMin), w));
-            double x1 = Math.Max(0.0, Math.Min(XToPx(_axisXMax), w));
-            if (x1 - x0 < 2) x1 = Math.Min(w, x0 + 2);
-            if (_viewportRect == null || _viewportRect.Parent != canvas)
-            {
-                _viewportRect = new Rectangle
-                {
-                    Fill = ViewportFill,
-                    Stroke = ViewportStroke,
-                    StrokeThickness = 1.0
-                };
-                Panel.SetZIndex(_viewportRect, 5);
-                canvas.Children.Add(_viewportRect);
-            }
-            Canvas.SetLeft(_viewportRect, x0);
-            Canvas.SetTop(_viewportRect, 2.0);
-            _viewportRect.Width = Math.Max(2.0, x1 - x0);
-            _viewportRect.Height = Math.Max(4.0, h - 4.0);
-        }
-
-        // ------------------------------------------------------------------
-        // Overview input: drag = pan, edge-drag = resize, click = jump, 2x = fit
-        // ------------------------------------------------------------------
-        private enum OverviewDrag
-        {
-            None,
-            Pan,
-            ResizeLeft,
-            ResizeRight
-        }
-
-        private OverviewDrag _overviewDrag = OverviewDrag.None;
-        private double _overviewGrabX;         // span units at grab
-        private double _overviewGrabOffset;    // window offset at grab
-
-        private void OnOverviewDown(object sender, MouseButtonEventArgs e)
-        {
-            if (OverviewCanvas == null) return;   // D-7: the strip is retired (no callers)
-            if (_navX.Span <= 0 || OverviewCanvas == null) return;
-            double w = OverviewCanvas.ActualWidth;
-            if (w <= 0) return;
-            if (e.ClickCount >= 2)
-            {
-                ZoomExtents();                 // double-click = fit + resume live
-                e.Handled = true;
-                return;
-            }
-            double mx = e.GetPosition(OverviewCanvas).X;
-            double x = PxToX(mx);
-            double rectLoPx = XToPx(_axisXMin);
-            double rectHiPx = XToPx(_axisXMax);
-            _navX.ViewFromAxis(_axisXMin, _axisXMax);
-            bool pushed = false;
-            if (Math.Abs(mx - rectLoPx) <= 7.0)
-            {
-                _overviewDrag = OverviewDrag.ResizeLeft;
-            }
-            else if (Math.Abs(mx - rectHiPx) <= 7.0)
-            {
-                _overviewDrag = OverviewDrag.ResizeRight;
-            }
-            else if (mx >= rectLoPx && mx <= rectHiPx)
-            {
-                _overviewDrag = OverviewDrag.Pan;
-            }
-            else
-            {
-                _navX.PanTo(x - _navX.Width / 2.0);   // jump: centre the window here
-                _overviewDrag = OverviewDrag.Pan;
-                pushed = true;
-            }
-            _overviewGrabX = x;
-            _overviewGrabOffset = _navX.Offset;
-            if (pushed)
-            {
-                PushXRange(_navX.Offset, _navX.WindowMax);
-                RaiseUserViewChanged();
-            }
-            OverviewCanvas.CaptureMouse();
-            e.Handled = true;
-        }
-
-        private void OnOverviewMove(object sender, MouseEventArgs e)
-        {
-            if (OverviewCanvas == null) return;   // D-7: the strip is retired (no callers)
-            if (_overviewDrag == OverviewDrag.None || OverviewCanvas == null) return;
-            double x = PxToX(e.GetPosition(OverviewCanvas).X);
-            switch (_overviewDrag)
-            {
-                case OverviewDrag.Pan:
-                    _navX.PanTo(_overviewGrabOffset + (x - _overviewGrabX));
-                    break;
-                case OverviewDrag.ResizeLeft:
-                    _navX.ResizeLeft(x);
-                    break;
-                case OverviewDrag.ResizeRight:
-                    _navX.ResizeRight(x);
-                    break;
-            }
-            PushXRange(_navX.Offset, _navX.WindowMax);
-            RaiseUserViewChanged();
-            e.Handled = true;
-        }
-
-        private void OnOverviewUp(object sender, MouseButtonEventArgs e)
-        {
-            if (OverviewCanvas == null) return;   // D-7: the strip is retired (no callers)
-            if (_overviewDrag == OverviewDrag.None) return;
-            _overviewDrag = OverviewDrag.None;
-            if (OverviewCanvas != null) OverviewCanvas.ReleaseMouseCapture();
-            e.Handled = true;
-        }
+        // D-7 build-fix: the overview's pixel mappers (XToPx/PxToX/
+        // ColOf), the envelope and viewport-rect painters, the drag
+        // enum/fields and the strip's three input handlers are RETIRED
+        // with the strip itself — deleted, not stubbed (their XAML
+        // element is gone; on his machine every one was a CS0103).
 
         /// <summary>R237: emit one point into the lane's EXACT-SIZE buffer
         /// (the count pass pre-sized it — no grow, no copy, no

@@ -4004,3 +4004,38 @@ mutation cannot slip past; the amended D-4 negative-tested
 twice: Width=92 caught, overlay-style detached from
 Grid.Column caught), stamp R282.62 / 0.1.62.
 
+**THE BUILD-FIX ADDENDUM (his first D-7 build: 19 errors — two
+classes the battery was blind to).** (1) CS0136: the Ctrl-zoom
+branch declared dx/dy while OnTimePanMove's own time-pan scope
+declared dx later — the branch locals are now cxDx/cxDy. (2) CS0103
+x17: the seven overview guards READ the deleted OverviewCanvas name.
+The honest retirement: those guards, the pixel mappers
+(XToPx/PxToX/ColOf), the envelope/rect painters, the drag
+enum/fields and the three strip input handlers are DELETED, not
+stubbed; RedrawOverview decays to a documented no-op (the timer's
+dirty path and the Loaded delegate still land there);
+UpdateNavRegion stays LIVE (_navX is the X navigation model the
+chart still uses); the viewport brushes and their MakeFrozen
+factory went with the painters.
+
+THE LAW, twice (a compile-error class gets its static check): R159a
+now guards the READ side too — a bare null-comparison or a
+UI-typical member read must resolve to the paired XAML's x:Names or
+a declaration in the .cs (the declared set now includes property and
+method names); validated with 13 probes, negative both directions
+(the phantom name is caught, the real x:Name stays silent). The
+R163b switch guard grew the GENERAL nested-scope pass: a local's own
+block may not sit in another same-name local's ancestor chain, in
+either order — the declaration-space law of the C# standard
+(dotnet/csharpstandard, basic-concepts: each block/switch
+block/catch clause/iteration/using statement creates a NESTED
+declaration space, and nested spaces may not share a name); the
+model was cross-checked against Roslyn's own NameCollisionTests
+semantics (sibling catch parameters legal; a try-block local plus a
+later enclosing local = CS0136). R238's third baseY site and the
+overview level-detection pin amended with the strip's retirement
+(negative-tested: killing one baseY site is caught).
+
+Battery: static 260/260 again, same stamp R282.62 / 0.1.62 (his
+green build is the round's meter — the fix rides the round).
+

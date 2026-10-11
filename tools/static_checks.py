@@ -1323,6 +1323,25 @@ XAML_ASSIGN_MEMBERS = ("Text", "Visibility", "SelectedIndex", "IsEnabled",
                        "IsChecked", "Content", "Header", "ItemsSource",
                        "ToolTip", "Foreground", "Background")
 
+# D-7 build-fix (his compiler: CS0103 x17 in ONE file): members that in
+# practice ride a XAML element or a declared UI object. A bare READ of
+# one of these on an identifier that resolves nowhere (not an x:Name in
+# the paired XAML, not a declaration in the .cs) is the deleted-x:Name
+# class the assignment guard above was blind to.
+XAML_READ_MEMBERS = ("ActualWidth", "ActualHeight", "CaptureMouse",
+                     "ReleaseMouseCapture", "Children", "IsMouseCaptured",
+                     "UpdateLayout", "InvalidateMeasure", "InvalidateArrange",
+                     "RenderSize", "DesiredSize", "IsLoaded", "IsMouseOver",
+                     "IsArrangeValid", "IsMeasureValid", "IsKeyboardFocusWithin")
+
+# static owners that legitimately carry those members without being XAML
+# names (framework types used statically + the repo's own static classes)
+READ_SIDE_STATICS = {"Canvas", "Panel", "Grid", "Keyboard", "Mouse",
+                     "Cursors", "Brushes", "Colors", "FontWeights",
+                     "ChartingBoot", "ScopeDiag", "ScriptHost", "Formats",
+                     "VisualStyle", "EnfProtocol", "SelfTest", "Task",
+                     "String", "Convert"}
+
 
 def check_xaml_codebehind_names():
     # R159a: HintText - a name from the FFT ANALYZER window - was assigned
@@ -1346,6 +1365,11 @@ def check_xaml_codebehind_names():
             r"\b(?:var|[\w.]+(?:<[^>]*>)?)\s+([A-Z]\w*)\s*[=;]", ctext))
         declared |= set(re.findall(r"\b([A-Z]\w*)\s*=\s*new\b", ctext))
         declared |= set(re.findall(r"\b(?:out|ref)\s+([A-Z]\w*)", ctext))
+        # D-7 build-fix: property and method names count as declared too
+        # ('if (Target == null)' reads a property, not an x:Name — the
+        # first read-side run flagged Config/Store/HostContent/Target).
+        declared |= set(PROPERTY_DECL_RE.findall(ctext))
+        declared |= set(METHOD_DECL_RE.findall(ctext))
         rel = os.path.relpath(path, ROOT)
         for m in re.finditer(
                 r"(?<![\w.])([A-Z]\w*)\.(" + "|".join(XAML_ASSIGN_MEMBERS) +
@@ -1364,6 +1388,31 @@ def check_xaml_codebehind_names():
                 problems.append("%s: '%s.%s +=' targets no x:Name in the paired "
                                 "XAML and no declaration in the .cs"
                                 % (rel, ident, m.group(2)))
+        # D-7 build-fix: the read side of the same law — a bare null
+        # comparison or a UI-typical member READ on a capitalised
+        # identifier must resolve to the paired XAML or the .cs itself
+        # ('if (OverviewCanvas == null) return;' was a green battery and
+        # 17 red CS0103s on his machine).
+        for m in re.finditer(r"(?<![\w.])([A-Z]\w*)\s*[!=]=\s*null\b", ctext):
+            ident = m.group(1)
+            if ident in XAML_FRAMEWORK_STATICS or ident in READ_SIDE_STATICS:
+                continue
+            if ident not in names and ident not in declared:
+                problems.append("%s: '%s' is read bare against null but is no "
+                                "x:Name in the paired XAML and no declaration "
+                                "in the .cs (the D-7 read-side CS0103 class)"
+                                % (rel, ident))
+        for m in re.finditer(
+                r"(?<![\w.])([A-Z]\w*)\.(" + "|".join(XAML_READ_MEMBERS) +
+                r")\b", ctext):
+            ident = m.group(1)
+            if ident in XAML_FRAMEWORK_STATICS or ident in READ_SIDE_STATICS:
+                continue
+            if ident not in names and ident not in declared:
+                problems.append("%s: '%s.%s' reads a UI-typical member but "
+                                "'%s' is no x:Name in the paired XAML and no "
+                                "declaration in the .cs (the D-7 read-side "
+                                "CS0103 class)" % (rel, ident, m.group(2), ident))
     return problems
 
 
@@ -1533,6 +1582,166 @@ def check_interface_members_implemented():
     return problems
 
 
+def _cs0136_nested_scope_pass(text, rel, problems):
+    """D-7 build-fix (his compiler: CS0136 'dx' — a Ctrl-zoom branch
+    local vs the method's own LATER time-pan local, one file, 19 errors,
+    while this battery stood green). The general law the switch-only
+    guard cannot see: a local's own block may not sit in the ancestor
+    chain of another same-name local (EITHER order in the text — C#
+    poisons the name for the whole enclosing block), and two same-name
+    locals may not share one block (CS0128). Sibling blocks may share a
+    name (separate scopes — legal C#). for/foreach/using headers get a
+    synthetic scope spanning their whole statement; catch parameters
+    own their catch block. Honest limits: method parameters, lambda
+    parameters and pattern variables are not collected (a full scope
+    analyzer stays the compiler's job) — this is the textual guard for
+    the local-vs-local class his build actually hit."""
+    kw = (r"(?!(?:return|throw|new|yield|await|else|case|default|in|out|"
+          r"ref|is|as|typeof|nameof|break|continue|goto|base|this|true|"
+          r"false|null|switch|if|do|while|for|foreach|using|lock|try|"
+          r"catch|finally|get|set|add|remove|delegate|event|public|"
+          r"private|internal|protected|static|readonly|const|class|"
+          r"struct|enum|interface|namespace|operator|implicit|explicit|"
+          r"partial|where|select|from|let|orderby|group|join|into|on|"
+          r"equals|by|when|not|and|or|with|init|record|global|checked|"
+          r"unchecked|fixed|unsafe|volatile|extern|async|override|"
+          r"virtual|abstract|sealed|stackalloc)\b)")
+    typ = r"(?:var\b|[A-Za-z_][\w.]*(?:<[^>]*>)?(?:\[\])*)"
+    decl_init = re.compile(r"(?<![\w.])" + kw + typ + r"\s+([A-Za-z_]\w*)\s*=(?!=)")
+    decl_semi = re.compile(r"(?<![\w.])" + kw + typ + r"\s+([A-Za-z_]\w*)\s*;")
+    for_hdr = re.compile(r"\bfor\s*\(\s*" + kw + typ + r"\s+([A-Za-z_]\w*)\s*=")
+    foreach_hdr = re.compile(r"\bforeach\s*\(\s*" + kw + typ + r"\s+([A-Za-z_]\w*)\s+in\b")
+    using_hdr = re.compile(r"\busing\s*\(\s*" + kw + typ + r"\s+([A-Za-z_]\w*)\s*=")
+    catch_hdr = re.compile(r"\bcatch\s*\(\s*[\w.]+(?:<[^>]*>)?\s+([A-Za-z_]\w*)\s*\)")
+    hdr_skip = re.compile(r"\b(?:for|foreach|using)\s*\(\s*$")
+
+    events = []
+    for m in decl_init.finditer(text):
+        if hdr_skip.search(text[max(0, m.start() - 16):m.start()]):
+            continue   # the for/foreach/using pass owns header declarations
+        events.append((m.start(), "local", m.group(1)))
+    for m in decl_semi.finditer(text):
+        if hdr_skip.search(text[max(0, m.start() - 16):m.start()]):
+            continue
+        events.append((m.start(), "local", m.group(1)))
+    for m in for_hdr.finditer(text):
+        events.append((m.start(), "hdr", m.group(1)))
+    for m in foreach_hdr.finditer(text):
+        events.append((m.start(), "hdr", m.group(1)))
+    for m in using_hdr.finditer(text):
+        events.append((m.start(), "hdr", m.group(1)))
+    for m in catch_hdr.finditer(text):
+        events.append((m.start(), "catch", m.group(1)))
+    if len(events) < 2:
+        return
+    events.sort()
+
+    # open->close brace pairs (stripped text is balanced by check_braces)
+    pairs = {}
+    st = []
+    for i, ch in enumerate(text):
+        if ch == "{":
+            st.append(i)
+        elif ch == "}" and st:
+            pairs[st.pop()] = i
+
+    def method_like(open_idx):
+        # a block whose declarations are method-body locals: '{' preceded
+        # by ')'/':' (statement, case label, method header) or a keyword
+        # head. Type bodies, namespaces and initializers are excluded —
+        # that is what keeps FIELDS and PARAMETERS out of this pass.
+        k = open_idx - 1
+        while k >= 0 and text[k] in " \t\r\n":
+            k -= 1
+        if k < 0:
+            return False
+        tail = text[max(0, k - 8):k + 1]
+        return (text[k] in "):" or tail.endswith("=>") or
+                tail.endswith("else") or tail.endswith("try") or
+                tail.endswith("do") or tail.endswith("finally") or
+                tail.endswith("get") or tail.endswith("set") or
+                tail.endswith("add") or tail.endswith("remove"))
+
+    decls = []   # [name, own_scope, chain_set, pos]
+    stack = []
+    ei = 0
+    for i, ch in enumerate(text):
+        while ei < len(events) and events[ei][0] <= i:
+            pos, kind, name = events[ei]
+            ei += 1
+            if not stack:
+                continue
+            own = stack[-1]
+            if kind == "local":
+                if not method_like(own):
+                    continue
+                decls.append([name, own, set(stack), pos])
+            elif kind == "hdr":
+                if not method_like(own):
+                    continue
+                decls.append([name, ("hdr", pos), set(stack), pos])
+            else:   # catch: the parameter owns its catch block
+                nb = text.find("{", pos)
+                if nb < 0 or nb not in pairs:
+                    continue
+                decls.append([name, nb, set(stack), pos])
+        if ch == "{":
+            stack.append(i)
+        elif ch == "}":
+            if stack:
+                stack.pop()
+
+    # header statements span header..body-end: inject the synthetic scope
+    # into every declaration the statement encloses
+    intervals = []
+    for d in decls:
+        if not isinstance(d[1], tuple):
+            continue
+        pos = d[3]
+        pdepth = 0
+        j = pos
+        while j < len(text):
+            if text[j] == "(":
+                pdepth += 1
+            elif text[j] == ")":
+                pdepth -= 1
+                if pdepth == 0:
+                    break
+            j += 1
+        if j >= len(text):
+            continue
+        kk = j + 1
+        while kk < len(text) and text[kk] in " \t\r\n":
+            kk += 1
+        if kk < len(text) and text[kk] == "{":
+            end = pairs.get(kk, kk)
+        else:
+            semi = text.find(";", j)
+            end = semi if semi >= 0 else j
+        intervals.append((pos, end, d[1]))
+    for d in decls:
+        for s, e, sid in intervals:
+            if s <= d[3] <= e and sid != d[1]:
+                d[2].add(sid)
+
+    by_name = {}
+    for d in decls:
+        by_name.setdefault(d[0], []).append(d)
+    for name, ds in by_name.items():
+        if len(ds) < 2:
+            continue
+        for a in range(len(ds)):
+            for b in range(a + 1, len(ds)):
+                if ds[a][1] == ds[b][1] or ds[a][1] in ds[b][2] or ds[b][1] in ds[a][2]:
+                    problems.append(
+                        "%s: local '%s' (stripped line %d) collides with the "
+                        "same-name declaration at stripped line %d — nested "
+                        "scopes may not share a local's name in either order "
+                        "(the D-7 CS0136/CS0128 class)"
+                        % (rel, name, text.count("\n", 0, ds[a][3]) + 1,
+                           text.count("\n", 0, ds[b][3]) + 1))
+
+
 def check_switch_local_collisions():
     # R163b: the Harmonic factory case declared `var tones` inside a
     # braced case block while the UNBRACED default section later in
@@ -1628,6 +1837,10 @@ def check_switch_local_collisions():
                         "over the WHOLE switch block, so they must not share "
                         "a name with any other local in the same switch "
                         "(R163b CS0136/CS0128)" % (rel, name, where))
+
+        # D-7 build-fix: the GENERAL nested-scope pass (see the helper) —
+        # the switch guard above cannot see plain if/for/using blocks.
+        _cs0136_nested_scope_pass(text, rel, problems)
     return problems
 
 
@@ -6327,14 +6540,18 @@ def check_r238_guard_verdict_and_4x_lanes():
         if token not in chart:
             problems.append("the (variable-pitch) geometry must carry '" + token + "'")
     # AMENDED (R282.60 D-5): the hover readout joined as the THIRD site.
-    if chart.count("double baseY = LaneBaseY(lane);") != 3:
-        problems.append("ALL THREE baseY sites (EmitChunk + the overview + the hover) must use the mapping")
+    # AMENDED (R282.62 D-7 build-fix): the overview site RETIRED with the
+    # strip (RedrawOverviewEnvelope deleted) — TWO sites remain: EmitChunk
+    # + the hover.
+    if chart.count("double baseY = LaneBaseY(lane);") != 2:
+        problems.append("BOTH baseY sites (EmitChunk + the hover) must use the mapping")
     if chart.count("double baseY = LaneBaseY(band.Lane);") != 1:
         problems.append("the decoder bands' baseY must use the mapping (the third geometry site)")
     if chart.count("* ampY") < 5:
         problems.append("the emit geometry must scale every level by the lane's own amplitude (the anchors + the transitions)")
-    if "if (rel < ampY * 0.5) continue;" not in chart or "if (lastRel >= ampY * 0.5)" not in chart:
-        problems.append("the overview's level detection must follow the lane's own amplitude")
+    # AMENDED (R282.62 D-7 build-fix): the overview's own level detection
+    # retired with the strip — the amplitude law lives on the emit sites
+    # (the '* ampY' count pin above).
 
     # (2b) the decoder bands must ride the SAME geometry — the old *2 pitch
     # escaped the 4x change and a lane-0 band landed on lane ~11's slot
@@ -12911,10 +13128,10 @@ CHECKS = [
     ("no splice-leak identifiers (EMD/DEG/INF)", check_splice_leaks),
     ("BuildInfo.Tag is HTML-safe plain text (R153a)", check_build_tag_html_safe),
     ("out params assigned before the first return (R155a)", check_out_params_assigned),
-    ("code-behind UI names resolve in the paired XAML (R159a)", check_xaml_codebehind_names),
+    ("code-behind UI names resolve in the paired XAML, reads included (R159a + D-7)", check_xaml_codebehind_names),
     ("repo properties are never invoked (R162a)", check_properties_not_invoked),
     ("repo interface members are implemented (R163a)", check_interface_members_implemented),
-    ("no local name collisions inside a switch block (R163b)", check_switch_local_collisions),
+    ("no local name collisions in nested scopes (R163b CS0136 + D-7)", check_switch_local_collisions),
     ("declaration types are not repo-name mashups (R165a)", check_type_mashups),
     ("no duplicate field declarations in a type (R170a CS0102)", check_duplicate_fields),
     ("test-class helper invocations resolve in their own class (R175a CS0103)", check_test_class_helpers),
