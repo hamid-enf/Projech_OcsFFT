@@ -106,11 +106,29 @@
                     <ComboBox x:Name="DecoderCombo" MinWidth="110" SelectionChanged="OnDecoderChanged" />
                     <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="80" Margin="8,0,0,0" Click="OnDecode"
                             IsEnabled="False" ToolTip="Decode — shortcut: D" />
+                    <Button x:Name="InstanceAddButton" Content="&#xFF0B; instance" MinWidth="84" Margin="8,0,0,0" Click="OnInstanceAdd"
+                            ToolTip="Add another simultaneous decoder (a copy of this one — change its type, pins and options after). All instances decode on Decode." />
+                    <Button x:Name="InstanceRemoveButton" Content="&#xD7;" MinWidth="26" Margin="4,0,0,0" Click="OnInstanceRemove"
+                            ToolTip="Remove the selected decoder instance (one always stays alive)." />
                 </StackPanel>
+                <!-- D-1 (R282.56, his order): the explicit PIN MAP — each decoder
+                     role gets its own lane combo (any lane, any order; the old consecutive
+                     '+1/+2' wiring survives only as a fresh type's DEFAULT). Built in code
+                     (RebuildPinMap) from the decoder's own Pins table. -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="pins:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <WrapPanel x:Name="PinMapPanel" Orientation="Horizontal" />
+                </StackPanel>
+                <!-- D-1: the simultaneous decoder STACK — every listed instance decodes on
+                     Decode; selecting one loads it into the editor above (the editor IS the
+                     selected instance — there is always one). -->
+                <ListBox x:Name="InstanceList" MinHeight="24" MaxHeight="76" Margin="0,6,0,0" FontSize="11.5"
+                         SelectionChanged="OnInstanceSelected"
+                         ToolTip="The decoder stack. Every instance decodes simultaneously; select one to edit its type, pins and options." />
                 <!-- R208 (the small-window polish): the lane-map hint moved OUT of the decoder row - a long text inside a horizontal stack never wraps, it pushed the row ~2100 px wide. -->
                 <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11"
                    Foreground="{DynamicResource Brush.TextDim}"
-                   Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane · PS/2 = CLK + DAT +1 · NEC-IR = IR lane · DMX512 = data lane · JTAG = TCK + TMS/TDI/TDO +1..3" />
+                   Text="Map every decoder pin to any lane (required pins default to consecutive lanes from the marker lane; optional pins start unmapped). Stack several decoders — all instances decode on Decode." />
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
                      carry NO handlers, so nothing fires during InitializeComponent
@@ -136,8 +154,6 @@
                         <ComboBoxItem Content="even" />
                         <ComboBoxItem Content="odd" />
                     </ComboBox>
-                    <CheckBox x:Name="TxCheck" Content="tx = lane + 1" VerticalAlignment="Center" Margin="14,0,0,0"
-                              ToolTip="Also decode the next lane as tx (rx stays the selected lane)." />
                 </WrapPanel>
                 <!-- SPI options (stage 6.4) — visible only when SPI is selected.
                      No handlers on these combos: nothing fires during
@@ -276,6 +292,8 @@
                                                 DisplayMemberBinding="{Binding End}" />
                                 <GridViewColumn Header="kind" Width="70"
                                                 DisplayMemberBinding="{Binding Kind}" />
+                                <GridViewColumn Header="src" Width="72"
+                                                DisplayMemberBinding="{Binding Source}" />
                                 <GridViewColumn Header="text" Width="360"
                                                 DisplayMemberBinding="{Binding Text}" />
                             </GridView>

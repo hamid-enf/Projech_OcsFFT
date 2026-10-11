@@ -49,6 +49,34 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<DecoderRow> _decodeRows = new List<DecoderRow>();
         private readonly List<DecoderRow> _visibleRows = new List<DecoderRow>();
         private bool _rebuildingTable;
+        // D-1 (R282.56, the digital round — his order): the simultaneous
+        // decoder STACK state. The editor (decoder combo + pin map + option
+        // panels) edits the SELECTED instance; Decode runs EVERY instance.
+        // A DecoderConfig is stored per instance AS IS — it already carries
+        // both the role->lane pin map and the free options, so harvesting is
+        // one object swap and cloning is a per-key copy.
+        private sealed class DecoderInstanceCfg
+        {
+            public int DecoderIndex;
+            public DecoderConfig Config = new DecoderConfig();
+        }
+        private readonly List<DecoderInstanceCfg> _instances = new List<DecoderInstanceCfg>();
+        private int _selectedInstance = -1;
+        private readonly Dictionary<string, ComboBox> _pinMapCombos = new Dictionary<string, ComboBox>();
+        private bool _loadingEditor;
+        private bool _rebuildingInstanceList;
+        private readonly List<string> _rowSources = new List<string>();       // parallel to _decodeRows (the src column)
+        private readonly List<string> _visibleSources = new List<string>();   // parallel to _visibleRows
+        private static readonly Color[] InstancePalette = new Color[]
+        {
+            Color.FromRgb(0xFF, 0xB8, 0x3D),   // amber
+            Color.FromRgb(0x4D, 0xC3, 0xFF),   // cyan
+            Color.FromRgb(0x7A, 0xC8, 0x20),   // green
+            Color.FromRgb(0xFF, 0x3D, 0xA8),   // magenta
+            Color.FromRgb(0xB4, 0x8C, 0xFF),   // violet
+            Color.FromRgb(0x00, 0xC8, 0x9A)    // teal
+        };
+        private static readonly Color BandErrorColor = Color.FromRgb(0xE0, 0x5A, 0x5A);
         // R99 (Epoch 1.2): the event pipeline — the capture's events (decode
         // output via DecodeEvents) in the queryable EventDatabase the
         // timeline strip renders. Rebuilt whole on Capture/Decode (a decode
@@ -100,6 +128,14 @@ namespace Enf.OcsFFT.App.Views
             // Set here, NOT in the XAML: the SelectionChanged handler would
             // fire during InitializeComponent while the options panel does not
             // exist yet (the R59b lesson, applied to combo boxes too).
+            // D-1: the stack's first instance (Activity — harmless on any
+            // capture). The editor below edits THIS instance until another
+            // is selected or added; the demos that preset a decoder type
+            // change it on this same instance.
+            DecoderInstanceCfg firstInstance = new DecoderInstanceCfg();
+            firstInstance.DecoderIndex = 0;
+            _instances.Add(firstInstance);
+            _selectedInstance = 0;
             DecoderCombo.SelectedIndex = 0;
 
             // Markers ON by default — set HERE (never IsChecked="True" in the
@@ -214,7 +250,9 @@ namespace Enf.OcsFFT.App.Views
                     words = BuildUartDemo(depth);
                     sourceName = "UART demo — 'ENF' on D0 · 'OCS' on D1, 100 kbaud 8N1";
                     DecoderCombo.SelectedIndex = 1;
+                    LaneCombo.SelectedIndex = 0;   // rx = D0 (the required-pin default anchor)
                     BaudBox.Text = "100000";
+                    MapDemoPin(UartDecoder.TxPin, 1);   // D-1: optional pins start unmapped — the demo sets its wiring
                     break;
                 case 5:
                     // Stage 6.3 demo: a REAL I2C bus — write 0x01+'B' to 0x50,
@@ -235,6 +273,9 @@ namespace Enf.OcsFFT.App.Views
                     LaneCombo.SelectedIndex = 0;   // SCLK = D0
                     CpolCombo.SelectedIndex = 0;
                     CphaCombo.SelectedIndex = 0;
+                    MapDemoPin(SpiDecoder.MosiPin, 1);   // D-1: the demo's own wiring (optional pins start unmapped)
+                    MapDemoPin(SpiDecoder.MisoPin, 2);
+                    MapDemoPin(SpiDecoder.CsPin, 3);
                     break;
                 case 7:
                     // R155 demo: a REAL Modbus RTU exchange - a read-holding-
@@ -355,6 +396,8 @@ namespace Enf.OcsFFT.App.Views
                     sourceName = "JTAG demo \u2014 IR 0x02, then the 32-bit DR (an IDCODE read)";
                     DecoderCombo.SelectedIndex = 16;
                     LaneCombo.SelectedIndex = 0;   // TCK = D0
+                    MapDemoPin(JtagDecoder.TdiPin, 2);   // D-1: the demo's own wiring (optional pins start unmapped)
+                    MapDemoPin(JtagDecoder.TdoPin, 3);
                     break;
                 case 18:
                     // R192 demo: a REAL CAN FD frame with the bit-rate
@@ -429,11 +472,13 @@ namespace Enf.OcsFFT.App.Views
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
             _decodeRows.Clear();
+            _rowSources.Clear();
             _visibleRows.Clear();
+            _visibleSources.Clear();
             DecodeCountText.Text = "0 rows";
             ExportDecodeButton.IsEnabled = false;
             LaneChart.ClearDecoderBands();
-            RebuildTimeline(null, null);
+            RebuildTimeline(null);
 
             FillLaneStatistics();
             HintText.Text = "Captured " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -452,10 +497,12 @@ namespace Enf.OcsFFT.App.Views
         {
             _capture = null;
             LaneChart.ClearAll();
-            RebuildTimeline(null, null);
+            RebuildTimeline(null);
             DecodeList.Items.Clear();
             _decodeRows.Clear();
+            _rowSources.Clear();
             _visibleRows.Clear();
+            _visibleSources.Clear();
             DecodeCountText.Text = "0 rows";
             ExportDecodeButton.IsEnabled = false;
             StatsList.Items.Clear();
@@ -469,12 +516,21 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Rebuild the event capture + database (whole replacement):
         /// the logic capture bridged to UnifiedCapture, plus the decode
         /// output as typed events. Null capture clears.</summary>
-        private void RebuildTimeline(IDecoder decoder, DecoderResult result)
+        private void RebuildTimeline(List<KeyValuePair<string, DecoderResult>> results)
         {
             _eventCapture = _capture == null ? null : UnifiedCapture.FromLogic(_capture, "LA");
-            if (_eventCapture != null && result != null && result.Error == null)
+            if (_eventCapture != null && results != null)
             {
-                DecodeEvents.AddTo(_eventCapture, decoder == null ? "decode" : decoder.Name, result);
+                // D-1: every stack instance's rows join the SAME event
+                // timeline (an error result contributes nothing — its rows
+                // never existed).
+                foreach (KeyValuePair<string, DecoderResult> kv in results)
+                {
+                    if (kv.Value != null && kv.Value.Error == null)
+                    {
+                        DecodeEvents.AddTo(_eventCapture, kv.Key, kv.Value);
+                    }
+                }
             }
             _events = _eventCapture == null ? null : new EventDatabase(_eventCapture);
             _patternMatches.Clear();   // R118: a new decode invalidates the old matches
@@ -690,6 +746,30 @@ namespace Enf.OcsFFT.App.Views
                 DecoderCombo.SelectedIndex == 16 ? Visibility.Visible : Visibility.Collapsed;
             CanFdOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 17 ? Visibility.Visible : Visibility.Collapsed;
+            // D-1: a type change harvests the OUTGOING type first (the
+            // panels still hold its values at this moment), then the pin map
+            // rebuilds for the new type (defaults: required = consecutive
+            // lanes from the marker lane, optional = unmapped) and the chip
+            // list refreshes. e may be null (ApplySessionConfig's refresh
+            // call) — nothing to harvest then.
+            if (!_loadingEditor && e != null && e.RemovedItems != null && e.RemovedItems.Count > 0)
+            {
+                string oldName = e.RemovedItems[0] as string;
+                for (int i = 0; i < _decoders.Length; i++)
+                {
+                    if (_decoders[i].Name == oldName)
+                    {
+                        HarvestEditorByIndex(i);
+                        break;
+                    }
+                }
+            }
+            RebuildPinMap();
+            // D-1: bake the NEW type into the selected instance right away
+            // (its fresh defaults + the rebuilt pin combos) so the chip list
+            // never shows a stale type between here and the next harvest.
+            if (!_loadingEditor) HarvestEditorByIndex(DecoderCombo.SelectedIndex);
+            if (!_loadingEditor) RebuildInstanceList();
         }
 
         private void OnDecode(object sender, RoutedEventArgs e)
@@ -699,279 +779,549 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Capture a signal first — the decoder needs samples.";
                 return;
             }
-            IDecoder decoder = _decoders[Math.Max(0, DecoderCombo.SelectedIndex)];
-            int lane = Math.Max(0, LaneCombo.SelectedIndex);
-            DecoderResult result;
-            try
-            {
-                var config = new DecoderConfig();
-                UartDecoder uart = decoder as UartDecoder;
-                if (uart != null)
-                {
-                    config.MapPin(UartDecoder.RxPin, lane);
-                    if (TxCheck.IsChecked == true && lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(UartDecoder.TxPin, lane + 1);
-                    }
-                    config.SetOption(UartDecoder.BaudOption, BaudBox.Text.Trim());
-                    config.SetOption(UartDecoder.DataBitsOption,
-                        (DataBitsCombo.SelectedIndex + 5).ToString(CultureInfo.InvariantCulture));
-                    config.SetOption(UartDecoder.StopBitsOption,
-                        (StopBitsCombo.SelectedIndex + 1).ToString(CultureInfo.InvariantCulture));
-                    string[] parities = { "none", "even", "odd" };
-                    config.SetOption(UartDecoder.ParityOption,
-                        parities[Math.Max(0, ParityCombo.SelectedIndex)]);
-                }
-                I2cDecoder i2c = decoder as I2cDecoder;
-                if (i2c != null)
-                {
-                    // SCL = the selected lane, SDA = the next one (D9 has no
-                    // next lane -> the decoder's own Error explains it).
-                    config.MapPin(I2cDecoder.SclPin, lane);
-                    if (lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(I2cDecoder.SdaPin, lane + 1);
-                    }
-                }
-                SpiDecoder spi = decoder as SpiDecoder;
-                if (spi != null)
-                {
-                    // SCLK = the selected lane, MOSI/MISO/CS = +1/+2/+3 (the
-                    // hint line says so; lanes beyond D9 are simply unmapped
-                    // and the decoder's own Error explains any shortage).
-                    config.MapPin(SpiDecoder.SclkPin, lane);
-                    if (lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(SpiDecoder.MosiPin, lane + 1);
-                    }
-                    if (lane < ChannelCatalog.DigitalInputCount - 2)
-                    {
-                        config.MapPin(SpiDecoder.MisoPin, lane + 2);
-                    }
-                    if (lane < ChannelCatalog.DigitalInputCount - 3)
-                    {
-                        config.MapPin(SpiDecoder.CsPin, lane + 3);
-                    }
-                    config.SetOption(SpiDecoder.CpolOption,
-                        CpolCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture));
-                    config.SetOption(SpiDecoder.CphaOption,
-                        CphaCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture));
-                    config.SetOption(SpiDecoder.BitOrderOption,
-                        BitOrderCombo.SelectedIndex == 1 ? "lsb" : "msb");
-                }
-                ModbusRtuDecoder modbusRtu = decoder as ModbusRtuDecoder;
-                ModbusAsciiDecoder modbusAscii = decoder as ModbusAsciiDecoder;
-                if (modbusRtu != null || modbusAscii != null)
-                {
-                    // The same serial vocabulary as UART: rx = the selected
-                    // lane, tx = the next one when checked (the shared panel
-                    // feeds baud/bits/parity into the byte engine).
-                    config.MapPin(ModbusRtuDecoder.RxPin, lane);
-                    if (TxCheck.IsChecked == true && lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(ModbusRtuDecoder.TxPin, lane + 1);
-                    }
-                    config.SetOption(ModbusRtuDecoder.BaudOption, BaudBox.Text.Trim());
-                    config.SetOption(ModbusRtuDecoder.DataBitsOption,
-                        (DataBitsCombo.SelectedIndex + 5).ToString(CultureInfo.InvariantCulture));
-                    config.SetOption(ModbusRtuDecoder.StopBitsOption,
-                        (StopBitsCombo.SelectedIndex + 1).ToString(CultureInfo.InvariantCulture));
-                    string[] modbusParities = { "none", "even", "odd" };
-                    config.SetOption(ModbusRtuDecoder.ParityOption,
-                        modbusParities[Math.Max(0, ParityCombo.SelectedIndex)]);
-                }
-                LinDecoder lin = decoder as LinDecoder;
-                if (lin != null)
-                {
-                    // LIN: the selected lane is the bus; baud from the
-                    // serial panel; length/checksum stay at the decoder's
-                    // documented defaults (2 data, classic).
-                    config.MapPin(LinDecoder.RxPin, lane);
-                    config.SetOption(LinDecoder.BaudOption, BaudBox.Text.Trim());
-                }
-                OneWireDecoder oneWire = decoder as OneWireDecoder;
-                if (oneWire != null)
-                {
-                    config.MapPin(OneWireDecoder.DioPin, lane);
-                }
-                CanWireDecoder canWire = decoder as CanWireDecoder;
-                if (canWire != null)
-                {
-                    // CAN: the selected lane is the bus; the bit rate
-                    // comes from the serial panel's baud box.
-                    config.MapPin(CanWireDecoder.RxPin, lane);
-                    config.SetOption(CanWireDecoder.BitrateOption, BaudBox.Text.Trim());
-                }
-                I2sDecoder i2s = decoder as I2sDecoder;
-                if (i2s != null)
-                {
-                    // I2S: SCK = the selected lane, WS/SD = +1/+2 (the
-                    // hint line says so; lanes beyond D15 are simply
-                    // unmapped and the decoder's own Error explains any
-                    // shortage).
-                    config.MapPin(I2sDecoder.SckPin, lane);
-                    if (lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(I2sDecoder.WsPin, lane + 1);
-                    }
-                    if (lane < ChannelCatalog.DigitalInputCount - 2)
-                    {
-                        config.MapPin(I2sDecoder.SdPin, lane + 2);
-                    }
-                    config.SetOption(I2sDecoder.FormatOption,
-                        I2sFormatCombo.SelectedIndex == 1 ? "left" : "i2s");
-                    config.SetOption(I2sDecoder.WordBitsOption, I2sBitsBox.Text.Trim());
-                }
-                ManchesterDecoder manchester = decoder as ManchesterDecoder;
-                if (manchester != null)
-                {
-                    // Manchester: rx = the selected lane, tx = the next
-                    // one when checked (the UART pattern); the bit rate
-                    // is the serial panel's baud box.
-                    config.MapPin(ManchesterDecoder.RxPin, lane);
-                    if (TxCheck.IsChecked == true && lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(ManchesterDecoder.TxPin, lane + 1);
-                    }
-                    config.SetOption(ManchesterDecoder.BitrateOption, BaudBox.Text.Trim());
-                    config.SetOption(ManchesterDecoder.ConventionOption,
-                        ManchesterConventionCombo.SelectedIndex == 1 ? "thomas" : "ieee8023");
-                }
-                SmbusDecoder smbus = decoder as SmbusDecoder;
-                if (smbus != null)
-                {
-                    // SMBus: the I2C wiring (SCL = the selected lane,
-                    // SDA = +1) + the PEC toggle.
-                    config.MapPin(SmbusDecoder.SclPin, lane);
-                    if (lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(SmbusDecoder.SdaPin, lane + 1);
-                    }
-                    config.SetOption(SmbusDecoder.PecOption,
-                        SmbusPecCheck.IsChecked == true ? "on" : "off");
-                }
-                ParallelBusDecoder parallelBus = decoder as ParallelBusDecoder;
-                if (parallelBus != null)
-                {
-                    // d0 = the selected lane; the bus occupies 8 consecutive
-                    // lanes from it (the decoder's own Error explains shortages).
-                    config.MapPin(ParallelBusDecoder.D0Pin, lane);
-                    config.SetOption(ParallelBusDecoder.WidthOption, "8");
-                }
-                Ps2Decoder ps2 = decoder as Ps2Decoder;
-                if (ps2 != null)
-                {
-                    // PS/2: CLK = the selected lane, DAT = the next one (D9
-                    // has no next lane -> the decoder's own Error explains it).
-                    config.MapPin(Ps2Decoder.ClkPin, lane);
-                    if (lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(Ps2Decoder.DatPin, lane + 1);
-                    }
-                }
-                NecIrDecoder necIr = decoder as NecIrDecoder;
-                if (necIr != null)
-                {
-                    config.MapPin(NecIrDecoder.IrPin, lane);
-                    config.SetOption(NecIrDecoder.ToleranceOption,
-                        NecToleranceBox.Text.Trim());
-                }
-                DmxDecoder dmx = decoder as DmxDecoder;
-                if (dmx != null)
-                {
-                    config.MapPin(DmxDecoder.DmxPin, lane);
-                    config.SetOption(DmxDecoder.BaudOption, DmxBaudBox.Text.Trim());
-                }
-                JtagDecoder jtag = decoder as JtagDecoder;
-                if (jtag != null)
-                {
-                    // TCK = the selected lane; TMS/TDI/TDO = +1/+2/+3 (the
-                    // hint line says so; lanes beyond the capture are simply
-                    // unmapped and the decoder's own Error explains it).
-                    config.MapPin(JtagDecoder.TckPin, lane);
-                    if (lane < ChannelCatalog.DigitalInputCount - 1)
-                    {
-                        config.MapPin(JtagDecoder.TmsPin, lane + 1);
-                    }
-                    if (lane < ChannelCatalog.DigitalInputCount - 2)
-                    {
-                        config.MapPin(JtagDecoder.TdiPin, lane + 2);
-                    }
-                    if (lane < ChannelCatalog.DigitalInputCount - 3)
-                    {
-                        config.MapPin(JtagDecoder.TdoPin, lane + 3);
-                    }
-                }
-                CanFdWireDecoder canFd = decoder as CanFdWireDecoder;
-                if (canFd != null)
-                {
-                    // CAN FD: the selected lane is the bus; the arbitration
-                    // and data rates come from the FD panel's two boxes (the
-                    // serial baud box stays with the single-rate decoders).
-                    config.MapPin(CanFdWireDecoder.RxPin, lane);
-                    config.SetOption(CanFdWireDecoder.BitrateOption,
-                        FdArbBox.Text.Trim());
-                    config.SetOption(CanFdWireDecoder.DataBitrateOption,
-                        FdDataBox.Text.Trim());
-                }
-                result = decoder.Decode(_capture, config);
-            }
-            catch (Exception ex)
-            {
-                HintText.Text = "Decode failed: " + ex.Message;
-                return;
-            }
+            HarvestEditor();   // D-1: the editor's panels + pin map -> the selected instance
+            RebuildInstanceList();
             DecodeList.Items.Clear();
             _decodeRows.Clear();
+            _rowSources.Clear();
             _visibleRows.Clear();
-            if (result.Error != null)
+            _visibleSources.Clear();
+            var allBands = new List<LaneBand>();
+            var timeline = new List<KeyValuePair<string, DecoderResult>>();
+            var summary = new StringBuilder();
+            int okCount = 0;
+            int failCount = 0;
+            int colorIndex = 0;
+            foreach (DecoderInstanceCfg inst in _instances)
             {
-                DecodeCountText.Text = "0 rows";
-                ExportDecodeButton.IsEnabled = false;
-                LaneChart.ClearDecoderBands();
-                RebuildTimeline(null, null);
-                HintText.Text = "Decode: " + result.Error;
-                return;
+                if (inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length) continue;
+                IDecoder decoder = _decoders[inst.DecoderIndex];
+                DecoderResult result;
+                try
+                {
+                    result = decoder.Decode(_capture, inst.Config);
+                }
+                catch (Exception ex)
+                {
+                    HintText.Text = "Decode failed (" + decoder.Name + "): " + ex.Message;
+                    return;
+                }
+                timeline.Add(new KeyValuePair<string, DecoderResult>(decoder.Name, result));
+                if (result.Error != null)
+                {
+                    failCount++;   // the honest error — the OTHER instances still decode
+                    summary.Append(decoder.Name).Append(": ").Append(result.Error).Append(" · ");
+                    continue;
+                }
+                okCount++;
+                Color color = InstancePalette[colorIndex % InstancePalette.Length];
+                colorIndex++;
+                foreach (DecoderRow row in result.Rows)
+                {
+                    _decodeRows.Add(row);
+                    _rowSources.Add(decoder.Name);
+                }
+                foreach (DecoderAnnotation annotation in result.Annotations)
+                {
+                    bool isError = annotation.Label == "ERR";
+                    allBands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
+                        annotation.EndSeconds, annotation.Label, isError ? BandErrorColor : color, isError));
+                }
+                summary.Append(decoder.Name).Append(' ')
+                    .Append(result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture))
+                    .Append(" rows · ");
             }
-
-            // R80: the FULL row set is kept; the table renders the filtered
-            // rows (search box above) with a display cap, and Export writes
-            // every row matching the filter.
-            _decodeRows.AddRange(result.Rows);
+            // merge the rows in time order (stable — decode order breaks ties)
+            if (_decodeRows.Count > 1)
+            {
+                int[] order = new int[_decodeRows.Count];
+                for (int i = 0; i < order.Length; i++) order[i] = i;
+                Array.Sort(order, delegate(int a, int b)
+                {
+                    return _decodeRows[a].StartSeconds.CompareTo(_decodeRows[b].StartSeconds);
+                });
+                var sortedRows = new List<DecoderRow>(_decodeRows.Count);
+                var sortedSources = new List<string>(_decodeRows.Count);
+                foreach (int i in order)
+                {
+                    sortedRows.Add(_decodeRows[i]);
+                    sortedSources.Add(_rowSources[i]);
+                }
+                _decodeRows.Clear();
+                _rowSources.Clear();
+                _decodeRows.AddRange(sortedRows);
+                _rowSources.AddRange(sortedSources);
+            }
             RebuildDecodeTable();
             ExportDecodeButton.IsEnabled = _decodeRows.Count > 0;
+            LaneChart.SetDecoderBands(allBands);
+            RebuildTimeline(timeline);
+            HintText.Text = "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
+                + " instance(s)" + (failCount > 0 ? " · " + failCount.ToString(CultureInfo.InvariantCulture) + " error(s)" : "")
+                + " · " + summary.ToString()
+                + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows total"
+                + " (one band colour per instance; errors stay red).";
+        }
 
-            // Inline view: EVERY annotation goes to the chart — the fixed cap
-            // is gone; the chart's zoom-LOD merges what is too dense to draw
-            // (errors stay red). Primary lane amber, secondary cyan, errors red.
-            var amber = Color.FromRgb(0xFF, 0xB8, 0x3D);
-            var cyan = Color.FromRgb(0x4D, 0xC3, 0xFF);
-            var red = Color.FromRgb(0xE0, 0x5A, 0x5A);
-            int secondaryLane = -1;   // uart tx / spi miso render cyan
-            if (decoder is UartDecoder && TxCheck.IsChecked == true
-                && lane < ChannelCatalog.DigitalInputCount - 1)
-            {
-                secondaryLane = lane + 1;
-            }
-            else if (decoder is SpiDecoder && lane < ChannelCatalog.DigitalInputCount - 2)
-            {
-                secondaryLane = lane + 2;
-            }
-            var bands = new List<LaneBand>();
-            foreach (DecoderAnnotation annotation in result.Annotations)
-            {
-                bool isError = annotation.Label == "ERR";
-                Color color = isError ? red : (annotation.Lane == secondaryLane ? cyan : amber);
-                bands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
-                    annotation.EndSeconds, annotation.Label, color, isError));
-            }
-            LaneChart.SetDecoderBands(bands);
-            RebuildTimeline(decoder, result);
+        // ==================================================================
+        // D-1 (R282.56, his order: «باید من ورودی‌ها رو بهش بدم ... شاید من
+        // همزمان چند تا دیکدر رو بخوام اجرا کنم»): the decoder STACK — the
+        // editor (type + pin map + option panels) edits the SELECTED
+        // instance; Decode runs EVERY instance simultaneously and merges
+        // the rows (a src column + one band colour per instance). There is
+        // always at least one instance (Add clones the selected one, Remove
+        // keeps one alive) — the pre-D-1 single-decoder flow and every demo
+        // preset survive unchanged on instance #1.
+        // ==================================================================
 
-            HintText.Text = "Decoded with " + decoder.Name + ": "
-                + result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows · "
-                + result.Annotations.Count.ToString("N0", CultureInfo.InvariantCulture)
-                + " annotations (inline bands zoom-merge; errors stay red).";
+        /// <summary>Harvest the editor into the SELECTED instance (the one
+        /// write point where UI state becomes instance state — Decode, Add
+        /// and every selection change pass through here).</summary>
+        private void HarvestEditor()
+        {
+            HarvestEditorByIndex(Math.Max(0, DecoderCombo.SelectedIndex));
+        }
+
+        private void HarvestEditorByIndex(int decoderIndex)
+        {
+            if (_selectedInstance < 0 || _selectedInstance >= _instances.Count) return;
+            if (decoderIndex < 0 || decoderIndex >= _decoders.Length) return;
+            DecoderInstanceCfg inst = _instances[_selectedInstance];
+            inst.DecoderIndex = decoderIndex;
+            inst.Config = BuildPanelConfig(decoderIndex);
+            // D-1: the EXPLICIT pin map wins over the consecutive defaults —
+            // and "—" (unmapped) removes a default the builder set.
+            foreach (KeyValuePair<string, ComboBox> kv in _pinMapCombos)
+            {
+                int lane = kv.Value.SelectedIndex - 1;   // index 0 = "—"
+                if (lane >= 0 && lane < ChannelCatalog.DigitalInputCount)
+                {
+                    inst.Config.MapPin(kv.Key, lane);
+                }
+                else
+                {
+                    inst.Config.UnmapPin(kv.Key);
+                }
+            }
+        }
+
+        /// <summary>The panel values + the required roles' consecutive-lane
+        /// defaults, as a DecoderConfig (the old OnDecode chain, moved and
+        /// simplified: optional pins no longer ride fixed +1/+2 lanes — the
+        /// explicit pin map owns them).</summary>
+        private DecoderConfig BuildPanelConfig(int decoderIndex)
+        {
+            var config = new DecoderConfig();
+            IDecoder decoder = _decoders[decoderIndex];
+            int lane = Math.Max(0, LaneCombo.SelectedIndex);
+            DecoderPin[] pins = decoder.Pins;
+            if (pins != null)
+            {
+                int offset = 0;
+                for (int i = 0; i < pins.Length; i++)
+                {
+                    if (pins[i].Required)
+                    {
+                        if (lane + offset < ChannelCatalog.DigitalInputCount)
+                        {
+                            config.MapPin(pins[i].Role, lane + offset);
+                        }
+                        offset++;
+                    }
+                }
+            }
+            UartDecoder uart = decoder as UartDecoder;
+            if (uart != null)
+            {
+                config.SetOption(UartDecoder.BaudOption, BaudBox.Text.Trim());
+                config.SetOption(UartDecoder.DataBitsOption,
+                    (DataBitsCombo.SelectedIndex + 5).ToString(CultureInfo.InvariantCulture));
+                config.SetOption(UartDecoder.StopBitsOption,
+                    (StopBitsCombo.SelectedIndex + 1).ToString(CultureInfo.InvariantCulture));
+                string[] parities = { "none", "even", "odd" };
+                config.SetOption(UartDecoder.ParityOption,
+                    parities[Math.Max(0, ParityCombo.SelectedIndex)]);
+            }
+            SpiDecoder spi = decoder as SpiDecoder;
+            if (spi != null)
+            {
+                config.SetOption(SpiDecoder.CpolOption,
+                    CpolCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture));
+                config.SetOption(SpiDecoder.CphaOption,
+                    CphaCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture));
+                config.SetOption(SpiDecoder.BitOrderOption,
+                    BitOrderCombo.SelectedIndex == 1 ? "lsb" : "msb");
+            }
+            ModbusRtuDecoder modbusRtu = decoder as ModbusRtuDecoder;
+            ModbusAsciiDecoder modbusAscii = decoder as ModbusAsciiDecoder;
+            if (modbusRtu != null || modbusAscii != null)
+            {
+                // The same serial vocabulary as UART — the shared panel feeds
+                // baud/bits/parity into the byte engine.
+                config.SetOption(ModbusRtuDecoder.BaudOption, BaudBox.Text.Trim());
+                config.SetOption(ModbusRtuDecoder.DataBitsOption,
+                    (DataBitsCombo.SelectedIndex + 5).ToString(CultureInfo.InvariantCulture));
+                config.SetOption(ModbusRtuDecoder.StopBitsOption,
+                    (StopBitsCombo.SelectedIndex + 1).ToString(CultureInfo.InvariantCulture));
+                string[] modbusParities = { "none", "even", "odd" };
+                config.SetOption(ModbusRtuDecoder.ParityOption,
+                    modbusParities[Math.Max(0, ParityCombo.SelectedIndex)]);
+            }
+            LinDecoder lin = decoder as LinDecoder;
+            if (lin != null)
+            {
+                config.SetOption(LinDecoder.BaudOption, BaudBox.Text.Trim());
+            }
+            CanWireDecoder canWire = decoder as CanWireDecoder;
+            if (canWire != null)
+            {
+                // CAN: the bit rate comes from the serial panel's baud box.
+                config.SetOption(CanWireDecoder.BitrateOption, BaudBox.Text.Trim());
+            }
+            I2sDecoder i2s = decoder as I2sDecoder;
+            if (i2s != null)
+            {
+                config.SetOption(I2sDecoder.FormatOption,
+                    I2sFormatCombo.SelectedIndex == 1 ? "left" : "i2s");
+                config.SetOption(I2sDecoder.WordBitsOption, I2sBitsBox.Text.Trim());
+            }
+            ManchesterDecoder manchester = decoder as ManchesterDecoder;
+            if (manchester != null)
+            {
+                config.SetOption(ManchesterDecoder.BitrateOption, BaudBox.Text.Trim());
+                config.SetOption(ManchesterDecoder.ConventionOption,
+                    ManchesterConventionCombo.SelectedIndex == 1 ? "thomas" : "ieee8023");
+            }
+            SmbusDecoder smbus = decoder as SmbusDecoder;
+            if (smbus != null)
+            {
+                config.SetOption(SmbusDecoder.PecOption,
+                    SmbusPecCheck.IsChecked == true ? "on" : "off");
+            }
+            NecIrDecoder necIr = decoder as NecIrDecoder;
+            if (necIr != null)
+            {
+                config.SetOption(NecIrDecoder.ToleranceOption,
+                    NecToleranceBox.Text.Trim());
+            }
+            DmxDecoder dmx = decoder as DmxDecoder;
+            if (dmx != null)
+            {
+                config.SetOption(DmxDecoder.BaudOption, DmxBaudBox.Text.Trim());
+            }
+            CanFdWireDecoder canFd = decoder as CanFdWireDecoder;
+            if (canFd != null)
+            {
+                // CAN FD: the arbitration and data rates come from the FD
+                // panel's two boxes.
+                config.SetOption(CanFdWireDecoder.BitrateOption,
+                    FdArbBox.Text.Trim());
+                config.SetOption(CanFdWireDecoder.DataBitrateOption,
+                    FdDataBox.Text.Trim());
+            }
+            return config;
+        }
+
+        /// <summary>Build the explicit pin map for the current decoder type —
+        /// one lane combo per role (any lane, any order). Defaults: required
+        /// = consecutive lanes from the marker lane (the pre-D-1
+        /// convention), optional = unmapped; a selected instance restores
+        /// its own mapping.</summary>
+        private void RebuildPinMap()
+        {
+            if (PinMapPanel == null) return;
+            _pinMapCombos.Clear();
+            PinMapPanel.Children.Clear();
+            if (DecoderCombo.SelectedIndex < 0 || DecoderCombo.SelectedIndex >= _decoders.Length)
+            {
+                UpdateDecodeHint();
+                return;
+            }
+            IDecoder decoder = _decoders[DecoderCombo.SelectedIndex];
+            DecoderInstanceCfg inst = _selectedInstance >= 0 && _selectedInstance < _instances.Count
+                ? _instances[_selectedInstance] : null;
+            int lane = Math.Max(0, LaneCombo.SelectedIndex);
+            DecoderPin[] pins = decoder.Pins;
+            var dimBrush = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush;
+            if (pins == null || pins.Length == 0)
+            {
+                PinMapPanel.Children.Add(new TextBlock
+                {
+                    Text = "(this decoder reads all lanes — no pins to map)",
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = dimBrush
+                });
+            }
+            else
+            {
+                int offset = 0;
+                for (int i = 0; i < pins.Length; i++)
+                {
+                    string role = pins[i].Role;
+                    PinMapPanel.Children.Add(new TextBlock
+                    {
+                        Text = role + (pins[i].Required ? "*" : "") + " →",
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(i == 0 ? 0 : 10, 0, 4, 0),
+                        Foreground = dimBrush
+                    });
+                    var combo = new ComboBox { MinWidth = 62, FontSize = 11 };
+                    combo.Items.Add("—");   // unmapped
+                    for (int l = 0; l < ChannelCatalog.DigitalInputCount; l++)
+                    {
+                        combo.Items.Add(ChannelCatalog.DigitalInputName(l));
+                    }
+                    int selected = 0;   // "—": an optional pin starts unmapped
+                    if (pins[i].Required)
+                    {
+                        int def = lane + offset;
+                        if (def < ChannelCatalog.DigitalInputCount) selected = def + 1;
+                        offset++;
+                    }
+                    int? stored = inst != null ? inst.Config.LaneOf(role) : (int?)null;
+                    if (stored != null && stored.Value >= 0 && stored.Value < ChannelCatalog.DigitalInputCount)
+                    {
+                        selected = stored.Value + 1;   // the instance's own mapping wins
+                    }
+                    combo.SelectedIndex = selected;
+                    combo.SelectionChanged += delegate { UpdateDecodeHint(); };
+                    _pinMapCombos[role] = combo;
+                    PinMapPanel.Children.Add(combo);
+                }
+            }
+            UpdateDecodeHint();
+        }
+
+        /// <summary>The dynamic lane-map hint: every role with its currently
+        mapped lane (replaces the old static '+1/+2' convention text).</summary>
+        private void UpdateDecodeHint()
+        {
+            if (DecodeHint == null) return;
+            if (DecoderCombo.SelectedIndex < 0 || DecoderCombo.SelectedIndex >= _decoders.Length) return;
+            var sb = new StringBuilder();
+            IDecoder decoder = _decoders[DecoderCombo.SelectedIndex];
+            DecoderPin[] pins = decoder.Pins;
+            if (pins != null)
+            {
+                for (int i = 0; i < pins.Length; i++)
+                {
+                    if (i > 0) sb.Append(" · ");
+                    sb.Append(pins[i].Role).Append(pins[i].Required ? "*" : "").Append(" → ");
+                    ComboBox combo;
+                    int lane = -1;
+                    if (_pinMapCombos.TryGetValue(pins[i].Role, out combo) && combo != null)
+                    {
+                        lane = combo.SelectedIndex - 1;
+                    }
+                    sb.Append(lane >= 0 ? ChannelCatalog.DigitalInputName(lane) : "—");
+                }
+                sb.Append("  (* = required). ");
+            }
+            sb.Append("Map any pin to any lane — and stack several decoders: every instance decodes on Decode.");
+            DecodeHint.Text = sb.ToString();
+        }
+
+        /// <summary>Load an instance into the editor (type, pin map,
+        /// options). The loading flag keeps OnDecoderChanged from
+        /// re-harvesting mid-load.</summary>
+        private void LoadEditor(DecoderInstanceCfg inst)
+        {
+            if (inst == null) return;
+            _loadingEditor = true;
+            try
+            {
+                int di = inst.DecoderIndex >= 0 && inst.DecoderIndex < _decoders.Length
+                    ? inst.DecoderIndex : 0;
+                if (DecoderCombo.SelectedIndex != di) DecoderCombo.SelectedIndex = di;
+                RebuildPinMap();   // restores the combos from inst.Config
+                ApplyOptionsToPanels(inst.Config);
+            }
+            finally
+            {
+                _loadingEditor = false;
+            }
+            RebuildInstanceList();
+        }
+
+        /// <summary>An instance's stored options back onto the panels (the
+        /// LoadEditor half; every key optional — a missing key keeps the
+        /// panel's current value).</summary>
+        private void ApplyOptionsToPanels(DecoderConfig config)
+        {
+            if (config == null) return;
+            BaudBox.Text = config.Option(UartDecoder.BaudOption, BaudBox.Text);
+            int dataBits;
+            if (int.TryParse(config.Option(UartDecoder.DataBitsOption, "8"), out dataBits)
+                && dataBits >= 5 && dataBits <= 8)
+            {
+                DataBitsCombo.SelectedIndex = dataBits - 5;
+            }
+            int stopBits;
+            if (int.TryParse(config.Option(UartDecoder.StopBitsOption, "1"), out stopBits)
+                && stopBits >= 1 && stopBits <= 2)
+            {
+                StopBitsCombo.SelectedIndex = stopBits - 1;
+            }
+            string parity = config.Option(UartDecoder.ParityOption, "none");
+            ParityCombo.SelectedIndex = parity == "even" ? 1 : (parity == "odd" ? 2 : 0);
+            int cpol;
+            if (int.TryParse(config.Option(SpiDecoder.CpolOption, "0"), out cpol))
+            {
+                CpolCombo.SelectedIndex = Math.Min(1, Math.Max(0, cpol));
+            }
+            int cpha;
+            if (int.TryParse(config.Option(SpiDecoder.CphaOption, "0"), out cpha))
+            {
+                CphaCombo.SelectedIndex = Math.Min(1, Math.Max(0, cpha));
+            }
+            BitOrderCombo.SelectedIndex =
+                config.Option(SpiDecoder.BitOrderOption, "msb") == "lsb" ? 1 : 0;
+            I2sFormatCombo.SelectedIndex =
+                config.Option(I2sDecoder.FormatOption, "i2s") == "left" ? 1 : 0;
+            I2sBitsBox.Text = config.Option(I2sDecoder.WordBitsOption, I2sBitsBox.Text);
+            ManchesterConventionCombo.SelectedIndex =
+                config.Option(ManchesterDecoder.ConventionOption, "ieee8023") == "thomas" ? 1 : 0;
+            SmbusPecCheck.IsChecked = config.Option(SmbusDecoder.PecOption, "off") == "on";
+            NecToleranceBox.Text = config.Option(NecIrDecoder.ToleranceOption, NecToleranceBox.Text);
+            DmxBaudBox.Text = config.Option(DmxDecoder.BaudOption, DmxBaudBox.Text);
+            FdArbBox.Text = config.Option(CanFdWireDecoder.BitrateOption, FdArbBox.Text);
+            FdDataBox.Text = config.Option(CanFdWireDecoder.DataBitrateOption, FdDataBox.Text);
+        }
+
+        /// <summary>The chip list: one line per instance (the selected one
+        /// marked). Rebuilt whenever an instance's state may have moved.</summary>
+        private void RebuildInstanceList()
+        {
+            if (InstanceList == null) return;
+            _rebuildingInstanceList = true;
+            try
+            {
+                InstanceList.Items.Clear();
+                for (int i = 0; i < _instances.Count; i++)
+                {
+                    DecoderInstanceCfg inst = _instances[i];
+                    IDecoder d = inst.DecoderIndex >= 0 && inst.DecoderIndex < _decoders.Length
+                        ? _decoders[inst.DecoderIndex] : null;
+                    var sb = new StringBuilder();
+                    if (i == _selectedInstance) sb.Append("▶ ");
+                    sb.Append(d == null ? "?" : d.Name).Append(" — ");
+                    if (inst.DecoderIndex >= 0 && inst.DecoderIndex < _decoders.Length
+                        && _decoders[inst.DecoderIndex].Pins != null)
+                    {
+                        DecoderPin[] pins = _decoders[inst.DecoderIndex].Pins;
+                        bool any = false;
+                        for (int p = 0; p < pins.Length; p++)
+                        {
+                            int? mapped = inst.Config.LaneOf(pins[p].Role);
+                            if (mapped == null) continue;
+                            if (any) sb.Append(' ');
+                            sb.Append(pins[p].Role).Append("=D").Append(mapped.Value);
+                            any = true;
+                        }
+                        if (!any) sb.Append("no pins mapped");
+                    }
+                    InstanceList.Items.Add(sb.ToString());
+                }
+                if (_selectedInstance >= 0 && _selectedInstance < _instances.Count)
+                {
+                    InstanceList.SelectedIndex = _selectedInstance;
+                }
+            }
+            finally
+            {
+                _rebuildingInstanceList = false;
+            }
+        }
+
+        private void OnInstanceSelected(object sender, SelectionChangedEventArgs e)
+        {
+            if (_rebuildingInstanceList || InstanceList == null) return;
+            HarvestEditor();   // the editor's current state belongs to the OUTGOING selection
+            int idx = InstanceList.SelectedIndex;
+            if (idx < 0 || idx >= _instances.Count) return;
+            _selectedInstance = idx;
+            LoadEditor(_instances[idx]);
+        }
+
+        private void OnInstanceAdd(object sender, RoutedEventArgs e)
+        {
+            HarvestEditor();
+            DecoderInstanceCfg inst = new DecoderInstanceCfg();
+            if (_selectedInstance >= 0 && _selectedInstance < _instances.Count)
+            {
+                DecoderInstanceCfg src = _instances[_selectedInstance];
+                inst.DecoderIndex = src.DecoderIndex;
+                DecoderPin[] srcPins = src.DecoderIndex >= 0 && src.DecoderIndex < _decoders.Length
+                    ? _decoders[src.DecoderIndex].Pins : null;
+                if (srcPins != null)
+                {
+                    foreach (DecoderPin pin in srcPins)
+                    {
+                        int? lane = src.Config.LaneOf(pin.Role);
+                        if (lane != null) inst.Config.MapPin(pin.Role, lane.Value);
+                    }
+                }
+                // the option keys this decoder type reads (the panel set)
+                CopyOptionsIfPresent(src.Config, inst.Config, UartDecoder.BaudOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, UartDecoder.DataBitsOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, UartDecoder.StopBitsOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, UartDecoder.ParityOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.CpolOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.CphaOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.BitOrderOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, I2sDecoder.FormatOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, I2sDecoder.WordBitsOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, ManchesterDecoder.BitrateOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, ManchesterDecoder.ConventionOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, SmbusDecoder.PecOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, NecIrDecoder.ToleranceOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, DmxDecoder.BaudOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, CanFdWireDecoder.BitrateOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, CanFdWireDecoder.DataBitrateOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, LinDecoder.BaudOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, CanWireDecoder.BitrateOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, ModbusRtuDecoder.BaudOption);
+            }
+            _instances.Add(inst);
+            _selectedInstance = _instances.Count - 1;
+            LoadEditor(inst);
+            HintText.Text = "Instance " + _instances.Count.ToString(CultureInfo.InvariantCulture)
+                + " added — change its decoder, pins and options; Decode runs them all.";
+        }
+
+        private static void CopyOptionsIfPresent(DecoderConfig src, DecoderConfig dst, string key)
+        {
+            string value = src.Option(key, null);
+            if (value != null) dst.SetOption(key, value);
+        }
+
+        private void OnInstanceRemove(object sender, RoutedEventArgs e)
+        {
+            if (_selectedInstance < 0 || _selectedInstance >= _instances.Count) return;
+            _instances.RemoveAt(_selectedInstance);
+            if (_instances.Count == 0)
+            {
+                _instances.Add(new DecoderInstanceCfg());   // the stack never goes empty
+            }
+            _selectedInstance = Math.Min(_selectedInstance, _instances.Count - 1);
+            LoadEditor(_instances[_selectedInstance]);
+            HintText.Text = "Instance removed — "
+                + _instances.Count.ToString(CultureInfo.InvariantCulture) + " left in the stack.";
+        }
+
+        /// <summary>A demo preset's explicit pin wiring: the optional roles
+        /// start UNMAPPED now, so the demos that need them set them here
+        /// (after the decoder selection built the map).</summary>
+        private void MapDemoPin(string role, int lane)
+        {
+            ComboBox combo;
+            if (_pinMapCombos.TryGetValue(role, out combo) && combo != null
+                && lane >= 0 && lane < ChannelCatalog.DigitalInputCount)
+            {
+                combo.SelectedIndex = lane + 1;   // index 0 = "—"
+            }
         }
 
         // ==================================================================
@@ -983,6 +1333,7 @@ namespace Enf.OcsFFT.App.Views
             _rebuildingTable = true;
             DecodeList.Items.Clear();
             _visibleRows.Clear();
+            _visibleSources.Clear();
             string filter = DecodeFilterBox != null ? DecodeFilterBox.Text : "";
             filter = (filter ?? "").Trim();
             const int tableCap = 5000;   // display cap only — export ignores it
@@ -994,8 +1345,9 @@ namespace Enf.OcsFFT.App.Views
                 if (filter.Length == 0 || RowMatches(row, filter)) matched++;
             }
             bool overflow = false;
-            foreach (DecoderRow row in _decodeRows)
+            for (int rowIndex = 0; rowIndex < _decodeRows.Count; rowIndex++)
             {
+                DecoderRow row = _decodeRows[rowIndex];
                 if (_visibleRows.Count >= tableCap)
                 {
                     overflow = true;
@@ -1003,14 +1355,17 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (filter.Length > 0 && !RowMatches(row, filter)) continue;
                 _visibleRows.Add(row);
+                _visibleSources.Add(rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "");
                 DecodeList.Items.Add(new DecodeRowItem(
                     row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture),
                     row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture),
-                    row.Kind, row.Text));
+                    row.Kind,
+                    rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "",
+                    row.Text));
             }
             if (overflow)
             {
-                DecodeList.Items.Add(new DecodeRowItem("…", "…", "…",
+                DecodeList.Items.Add(new DecodeRowItem("…", "…", "…", "…",
                     "… and " + (matched - _visibleRows.Count).ToString("N0", CultureInfo.InvariantCulture)
                     + " more matching rows (Export writes them all)"));
             }
@@ -1190,11 +1545,13 @@ namespace Enf.OcsFFT.App.Views
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
             _decodeRows.Clear();
+            _rowSources.Clear();
             _visibleRows.Clear();
+            _visibleSources.Clear();
             DecodeCountText.Text = "0 rows";
             ExportDecodeButton.IsEnabled = false;
             LaneChart.ClearDecoderBands();
-            RebuildTimeline(null, null);
+            RebuildTimeline(null);
             FillLaneStatistics();
             ApplySessionConfig(document.Config);
             HintText.Text = "Session loaded — " + System.IO.Path.GetFileName(dialog.FileName)
@@ -1217,10 +1574,30 @@ namespace Enf.OcsFFT.App.Views
             config["databits"] = (long)Math.Max(0, DataBitsCombo.SelectedIndex);
             config["stopbits"] = (long)Math.Max(0, StopBitsCombo.SelectedIndex);
             config["parity"] = (long)Math.Max(0, ParityCombo.SelectedIndex);
-            config["tx"] = TxCheck.IsChecked == true;
             config["cpol"] = (long)Math.Max(0, CpolCombo.SelectedIndex);
             config["cpha"] = (long)Math.Max(0, CphaCombo.SelectedIndex);
             config["bitorder"] = (long)Math.Max(0, BitOrderCombo.SelectedIndex);
+            // D-1: the explicit pin map replaces the old "tx = lane+1" flag —
+            // one "pin.<role>" scalar per mapped role of the selected
+            // instance (unknown keys survive round-trips by the document
+            // contract, so older/newer sessions interoperate).
+            HarvestEditor();
+            if (_selectedInstance >= 0 && _selectedInstance < _instances.Count)
+            {
+                DecoderInstanceCfg inst = _instances[_selectedInstance];
+                if (inst.DecoderIndex >= 0 && inst.DecoderIndex < _decoders.Length
+                    && _decoders[inst.DecoderIndex].Pins != null)
+                {
+                    foreach (DecoderPin pin in _decoders[inst.DecoderIndex].Pins)
+                    {
+                        int? lane = inst.Config.LaneOf(pin.Role);
+                        if (lane != null)
+                        {
+                            config["pin." + pin.Role] = (long)lane.Value;
+                        }
+                    }
+                }
+            }
             return config;
         }
 
@@ -1241,15 +1618,43 @@ namespace Enf.OcsFFT.App.Views
             ApplyCombo(DataBitsCombo, config, "databits");
             ApplyCombo(StopBitsCombo, config, "stopbits");
             ApplyCombo(ParityCombo, config, "parity");
-            object tx;
-            if (config.TryGetValue("tx", out tx) && tx is bool)
-            {
-                TxCheck.IsChecked = (bool)tx;
-            }
             ApplyCombo(CpolCombo, config, "cpol");
             ApplyCombo(CphaCombo, config, "cpha");
             ApplyCombo(BitOrderCombo, config, "bitorder");
             OnDecoderChanged(DecoderCombo, null);
+            // D-1: the explicit pin map ("pin.<role>" = lane) — applied AFTER
+            // the decoder change so the combos exist. The pre-D-1 "tx" bool
+            // still loads (an old session maps tx = rx lane + 1 when no
+            // pin.tx key is present).
+            if (DecoderCombo.SelectedIndex >= 0 && DecoderCombo.SelectedIndex < _decoders.Length)
+            {
+                DecoderPin[] pins = _decoders[DecoderCombo.SelectedIndex].Pins;
+                if (pins != null)
+                {
+                    foreach (DecoderPin pin in pins)
+                    {
+                        int lane = Dicts.AsInt(config, "pin." + pin.Role, -1);
+                        if (lane >= 0 && lane < ChannelCatalog.DigitalInputCount)
+                        {
+                            MapDemoPin(pin.Role, lane);
+                        }
+                    }
+                    if (!config.ContainsKey("pin." + UartDecoder.TxPin))
+                    {
+                        object tx;
+                        if (config.TryGetValue("tx", out tx) && tx is bool && (bool)tx)
+                        {
+                            int rx = Dicts.AsInt(config, "pin." + UartDecoder.RxPin, -1);
+                            int rxLane = rx >= 0 ? rx : Math.Max(0, LaneCombo.SelectedIndex);
+                            if (rxLane < ChannelCatalog.DigitalInputCount - 1)
+                            {
+                                MapDemoPin(UartDecoder.TxPin, rxLane + 1);
+                            }
+                        }
+                    }
+                }
+            }
+            UpdateDecodeHint();
         }
 
         private static void ApplyCombo(System.Windows.Controls.Primitives.Selector combo,
@@ -1420,14 +1825,16 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             string filter = (DecodeFilterBox.Text ?? "").Trim();
             var sb = new StringBuilder();
-            sb.AppendLine("start_s,end_s,kind,text");
+            sb.AppendLine("start_s,end_s,kind,src,text");
             int written = 0;
-            foreach (DecoderRow row in _decodeRows)
+            for (int rowIndex = 0; rowIndex < _decodeRows.Count; rowIndex++)
             {
+                DecoderRow row = _decodeRows[rowIndex];
                 if (filter.Length > 0 && !RowMatches(row, filter)) continue;
                 sb.Append(row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)).Append(',');
                 sb.Append(row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture)).Append(',');
                 sb.Append(EscapeCsv(row.Kind)).Append(',');
+                sb.Append(EscapeCsv(rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "")).Append(',');
                 sb.AppendLine(EscapeCsv(row.Text));
                 written++;
             }
@@ -1453,14 +1860,15 @@ namespace Enf.OcsFFT.App.Views
 
         private sealed class DecodeRowItem
         {
-            private readonly string _start, _end, _kind, _text;
-            public DecodeRowItem(string start, string end, string kind, string text)
+            private readonly string _start, _end, _kind, _source, _text;
+            public DecodeRowItem(string start, string end, string kind, string source, string text)
             {
-                _start = start; _end = end; _kind = kind; _text = text;
+                _start = start; _end = end; _kind = kind; _source = source ?? ""; _text = text;
             }
             public string Start { get { return _start; } }
             public string End { get { return _end; } }
             public string Kind { get { return _kind; } }
+            public string Source { get { return _source; } }
             public string Text { get { return _text; } }
         }
 

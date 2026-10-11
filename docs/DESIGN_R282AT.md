@@ -3609,3 +3609,58 @@ still looked wrong there, that is a NEW witness and needs its
 own video; this log holds no persistence convict.
 
 Battery: static #253, mirror M63, stamp R282.55 / 0.1.55.
+
+## PART D-1 — the DIGITAL round: the explicit pin map + the simultaneous decoder stack (his order: «از جاهای سادهٔ دیجیتال شروع کنیم»)
+
+The analog hunt is parked while the cloud-debug prompt (B56)
+does its work. His order for the meantime: finish the digital
+side itself — «باید من ورودی‌ها رو بهش بدم» (the +1/+2
+hard-wiring had to die), «شاید من همزمان چند تا دیکدر رو
+خوام اجرا کنم» (several decoders at once), and the Logic
+Analyzer's own health. What shipped:
+
+**(1) THE EXPLICIT PIN MAP (the UI was the only liar).** The
+Core was already role-based — IDecoder.Pins carries
+(role, required) and DecoderConfig.MapPin maps any role to any
+lane; the LIMIT was the window's OnDecode, which hard-wired
+`SdaPin, lane+1; MosiPin, lane+1…`. Now a WrapPanel builds ONE
+lane combo per role (any lane, any order, «—» = unmapped), with
+a live hint line naming every role→lane. Defaults on a fresh
+type: required roles take consecutive lanes from the marker
+lane (the old convention survives as a DEFAULT only), optional
+roles start UNMAPPED. DecoderConfig grew UnmapPin (Core, D-1)
+so «—» is a real state, not a guess. The old `tx = lane + 1`
+CheckBox is deleted; its session key rides the new
+`pin.<role>` scalars (the legacy `tx` bool still loads — an
+old session maps tx = rx lane + 1 when no pin.tx exists).
+
+**(2) THE DECODER STACK.** `_instances` is a List of
+{DecoderIndex, Config}; the EDITOR (decoder combo + pin map +
+option panels) edits the SELECTED instance — HarvestEditor is
+the single write point, LoadEditor/ApplyOptionsToPanels the
+read-back; Add clones the selected instance (pins + the shared
+option keys), Remove keeps one alive. Decode runs EVERY
+instance, merges the rows TIME-ORDERED (stable — decode order
+breaks ties) with a parallel src list: a src column in the
+table, a src field in the CSV export, one palette colour per
+instance on the inline bands (errors stay red, always), and
+RebuildTimeline feeds every instance's rows into the same
+event timeline. An instance's error is reported honestly and
+the OTHERS still decode.
+
+**(3) THE DEMOS WIRE THEMSELVES.** The demo presets now set
+their optional pins explicitly after the decoder selection
+builds the map (UART tx=D1; SPI mosi/miso/cs=D1/D2/D3; JTAG
+tdi/tdo=D2/D3 — the expected-breakage note in the D-1 plan,
+closed). All-required protocols (I²C/PS/2/I²S/SMBus…) ride
+the consecutive defaults untouched.
+
+**WHAT THIS IS NOT (the honest boundary, same as the recon):
+the wire is still analog-only.** EnfProtocol has no digital
+command and ChannelCatalog's D0..D15 claim no wire — the LA
+still runs its 19 synthetic demos. Hardware digital input is
+the NEXT phase (protocol + firmware work, task T-15's tail).
+
+Battery: static 253/253 (after the BOM repair), mirror M63
+(63/63), stamp R282.56 / 0.1.56. His build + a manual decode
+on 2-3 protocols with 2+ instances is the acceptance meter.

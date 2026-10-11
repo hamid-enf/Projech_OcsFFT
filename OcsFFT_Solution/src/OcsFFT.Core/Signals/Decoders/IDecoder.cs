@@ -58,6 +58,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             _pinLane[role] = lane;
         }
 
+        /// <summary>Clear a role's mapping (D-1: the explicit "—" choice in
+        /// the pin-map panel). Required pins unmapped this way make Decode
+        /// report a mapping error instead of guessing a lane.</summary>
+        public void UnmapPin(string role)
+        {
+            if (string.IsNullOrWhiteSpace(role)) throw new ArgumentException("Pin role must not be blank.");
+            _pinLane.Remove(role);
+        }
+
         /// <summary>The mapped lane of a role; null when unmapped.</summary>
         public int? LaneOf(string role)
         {
