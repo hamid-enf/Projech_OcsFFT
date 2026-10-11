@@ -9796,6 +9796,7 @@ def check_r282at_b6_priority_law():
     try:
         scope = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
         fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+        spec = read_text(os.path.join(app, "Views", "SpectrogramWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     except Exception as ex:
         return ["R282at-B6 read failed: " + str(ex)]
 
@@ -9806,8 +9807,27 @@ def check_r282at_b6_priority_law():
                   "_dmmTimer = new DispatcherTimer(DispatcherPriority.Normal)"):
         if token not in scope:
             problems.append("a live-path timer still rides below Normal (missing %r)" % token)
-    if "DispatcherPriority.Background)" in scope:
+    # E-4 (his rolling bench: «در حالت رولینگ داده‌ای روی چارت STFT رسم
+    # نمیشه ریل‌تایم»): the SPECTROGRAM's live timer was the sibling B6
+    # missed — the default constructor is Background, the rolling render
+    # queue starved it to zero fires, the waterfall stayed blank while the
+    # FFT pane (Normal since B6) kept drawing. The priority law owns every
+    # window that READS the live tap.
+    if "_liveTimer = new System.Windows.Threading.DispatcherTimer(" + chr(10) \
+            + "                System.Windows.Threading.DispatcherPriority.Normal)" not in spec:
+        problems.append("the STFT's live timer must ride Normal (the B6 priority law — the default Background constructor starves under the rolling render load; his blank-waterfall report)")
+    if "DispatcherPriority.Background)" in scope or "DispatcherPriority.Background)" in spec:
         problems.append("no live-path timer may ride Background — the starved class (DispatcherPriority.Background) is retired")
+
+    # (1b) E-4: the starvation WITNESS — the survival count + the worst-gap
+    # one-shot, so a starved cadence NAMES itself in the log (B6's tf=
+    # pattern, this window's own)
+    for token in ("_liveTickFires++",
+                  "if (gapMs > _liveWorstTickMs) _liveWorstTickMs = gapMs;",
+                  "if (!_liveStarveLogged && gapMs > 300.0)",
+                  "STFT live tick starved: "):
+        if token not in spec:
+            problems.append("the STFT's starvation witness must exist (the survival count + the one-shot log — missing %r)" % token)
 
     # (2) the tick's rewrite call is RETIRED — the generation law owns the
     # rewrite; the tick keeps its own duties and counts its own survival

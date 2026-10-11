@@ -56,6 +56,17 @@ namespace Enf.OcsFFT.App.Views
         // session from the new one's. int: Interlocked + atomic reads
         // (a long tears on win-x86).
         private int _liveSession;
+        // E-4 (his rolling bench: «در حالت رولینگ داده‌ای روی چارت STFT رسم
+        // نمیشه ریل‌تایم» — the B6 starvation class, the sibling that round
+        // missed): the tick's own SURVIVAL meter + the worst observed gap
+        // between fires. The waterfall went blank with a healthy scope and
+        // zero errors because a Background-priority timer under a saturated
+        // Render queue fires NEVER — the count is the proof the next bench
+        // reads (B6's tf= pattern, this window's own).
+        private long _liveTickFires;
+        private long _liveLastTickTs;      // Stopwatch timestamps (0 = first fire)
+        private double _liveWorstTickMs;   // the worst gap between two fires
+        private bool _liveStarveLogged;    // the one-shot: the class, named in the log
         private readonly System.Collections.Generic.List<double[]> _liveRows =
             new System.Collections.Generic.List<double[]>();
         private long _liveFirstFrame;
@@ -470,7 +481,18 @@ namespace Enf.OcsFFT.App.Views
             // re-applies the range the moment the number parses.
             LiveButton.Content = "Stop live";
 
-            _liveTimer = new System.Windows.Threading.DispatcherTimer
+            // E-4 (the B6 priority law, the missed sibling): the live
+            // ANALYSIS reader rides NORMAL — above the Render queue. The
+            // default constructor is Background, and a WPF dispatcher runs
+            // Background items only when the Render queue EMPTIES; a
+            // rolling scope keeps a render permanently queued (the
+            // composition hook fires per pull), so the Background tick
+            // starved to ZERO fires for whole runs — the FFT pane (Normal
+            // since B6) kept drawing while this window's waterfall stayed
+            // blank (his report). The drain loop + the 1-second buffer
+            // (E-2/P1-6) repay whatever the cadence misses.
+            _liveTimer = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Normal)
             {
                 Interval = TimeSpan.FromMilliseconds(100)
             };
@@ -487,6 +509,27 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnLiveTick(object sender, EventArgs e)
         {
+            // E-4: the survival meter rides the VERY TOP — even a tick that
+            // returns early (no new data, a busy worker) proves the timer
+            // is ALIVE; the gap witness names the starvation class the one
+            // time it fires (a gap past 3x the 100 ms ask).
+            _liveTickFires++;
+            long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_liveLastTickTs != 0)
+            {
+                double gapMs = (nowTs - _liveLastTickTs) * 1000.0
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (gapMs > _liveWorstTickMs) _liveWorstTickMs = gapMs;
+                if (!_liveStarveLogged && gapMs > 300.0)
+                {
+                    _liveStarveLogged = true;
+                    Core.Log.Warn("STFT live tick starved: " + gapMs.ToString("F0",
+                        CultureInfo.InvariantCulture)
+                        + " ms between fires (ask 100 ms) — the render queue held the "
+                        + "dispatcher; the waterfall blanks while this holds (the B6 class)");
+                }
+            }
+            _liveLastTickTs = nowTs;
             // R257: one tick = whatever is NEW on the tap ring since the
             // last task. Only the new samples feed the streamer (the
             // frames stay continuous); a reader that fell behind is named
@@ -767,6 +810,11 @@ namespace Enf.OcsFFT.App.Views
             FloorBox.IsEnabled = true;
             HintText.Text = "Live stopped — the last " + _liveRows.Count.ToString("N0", CultureInfo.InvariantCulture)
                 + " frames stay on screen (Analyze returns to the static view)"
+                + (_liveWorstTickMs > 300.0
+                    ? " (tick fired " + _liveTickFires.ToString("N0", CultureInfo.InvariantCulture)
+                      + " times, worst gap " + _liveWorstTickMs.ToString("F0", CultureInfo.InvariantCulture)
+                      + " ms — the cadence starved)"
+                    : "")
                 + (_liveDropped > 0
                     ? " (" + _liveDropped.ToString("N0", CultureInfo.InvariantCulture)
                       + " sample(s) dropped — the reader fell behind the ring; a larger hop keeps up)"

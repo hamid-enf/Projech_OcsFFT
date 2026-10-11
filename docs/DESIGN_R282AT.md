@@ -4303,3 +4303,34 @@ sync removed, the fresh-seed removed — every one caught; the R267
 bare-deskew ban amended to spare the knob's legal call and
 re-verified it still catches a bare feed). Battery: static
 266/266. Stamp R282.67 / 0.1.67.
+
+## PART E-4 — the STFT's blank rolling waterfall (the B6 sibling his bench caught)
+
+**THE REPORT (his rolling bench, build R282.66): «در حالت رولینگ داده‌ای
+روی چارت STFT رسم نمیشه ریل‌تایم»** — the scope rolls and draws, the
+STFT window stays empty, no error anywhere. ROOT CAUSE: the
+spectrogram's live timer was created with the DEFAULT DispatcherTimer
+constructor = **DispatcherPriority.Background**. A WPF dispatcher runs
+Background items only when the Render queue EMPTIES; a rolling scope
+keeps a render permanently queued (the composition hook fires per
+pull), so the tick starved to ZERO fires for whole runs — no reads,
+no rows, a blank waterfall while the FFT pane kept drawing. This is
+EXACTLY the R282at-B6 class ("the Background default starves under
+the render load" — his «ریل تایم کار نمیکرد» / the FFT's five
+frames=0 sessions): B6 fixed the scope's three timers and the FFT
+analyzer's, and ITS CHECK pinned those — but the SPECTROGRAM was
+never in either scope. THE FIX: the timer rides the constructor
+overload `DispatcherTimer(DispatcherPriority.Normal)` — above the
+Render queue, the same lane as its working siblings; the E-2 drain
+loop + the 1-second buffer repay whatever the cadence misses. THE
+WITNESS (B6's tf= pattern, this window's own): the tick counts its
+own survival (`_liveTickFires`) and its worst observed gap; the first
+gap past 3x the 100 ms ask logs ONE named warning ("STFT live tick
+starved: … ms — the render queue held the dispatcher"), and Stop's
+hint carries the numbers when the cadence was pathological — a
+starved waterfall can never be silent again. The B6 check's law now
+owns every window that reads the live tap (the spectrogram's Normal
+shape + the Background ban + the witness pins); negative-tested
+three ways (the default constructor back, the witness removed, a
+Background priority smuggled in — every one caught). Battery:
+static 266/266. Stamp R282.68 / 0.1.68.
