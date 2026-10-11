@@ -3905,3 +3905,29 @@ than once under one parent — the MC3024 class, closed. Negative-
 tested before the battery ran. Battery: static 258/258, mirror
 M63, stamp R282.60 / 0.1.60 (the round's meter — his green
 build — still pending, so the fix rides the same round).
+
+## PART D-6 — the measurements panel: the glass regions (his Logic-2 spec: «پنجره شیشه شفاف و مستطیلی روی سیگنالش می‌کشه»)
+
+The largest open item of his Logic-2 dictation ships: the
+MEASUREMENTS tab (third tab of the decoder dock).
+
+**(1) THE GLASS.** AddMeasureRegion() on the chart: a translucent
+X-span over the WHOLE lane stack (a lane remap re-pins its Y2 to
+the new span — remap-safe), editable the way the time markers
+are (IsEditable + XyDirection.XDirection — the verified
+pattern): drag the box to move it, drag its edges to resize it;
+DragEnded normalises X1<X2 and raises MeasureRegionChanged.
+
+**(2) THE CARDS.** One card per region: [▪ measurement | lane
+combo | ×] + the readout — f (from full periods), duty, edge
+count, T1/T0 totals with min/mean/max. The card re-reads on:
+region drag-end, lane change, new capture, decode. The
+edge-clipped partial runs count as-is (a region is a WINDOW,
+not a capture boundary — honest, documented). Remove kills the
+card and the glass together; Clear kills both wholesale.
+
+Battery: static 259/259 (new #259 the measurements law,
+negative-tested twice — the first negative test caught the
+CHECK's own blind spot: the IsEditable pin must be scoped INSIDE
+the glass block, not anywhere in the file), mirror M63, stamp
+R282.61 / 0.1.61.

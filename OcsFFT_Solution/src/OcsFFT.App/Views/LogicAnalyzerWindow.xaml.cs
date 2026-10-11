@@ -65,6 +65,16 @@ namespace Enf.OcsFFT.App.Views
         private int _selectedInstance = -1;
         private readonly Dictionary<string, ComboBox> _pinMapCombos = new Dictionary<string, ComboBox>();
         private bool _loadingEditor;
+        // D-6 (his Logic-2 spec): the measurements panel state — one card
+        // per glass region; the card owns its lane, the chart owns the box.
+        private sealed class MeasureCard
+        {
+            public int RegionId;
+            public ComboBox LaneBox;
+            public TextBlock Stats;
+            public Border Card;
+        }
+        private readonly List<MeasureCard> _measureCards = new List<MeasureCard>();
         // D-3 (his order: «ریل‌تایم بگی کار کن همیشه»): the always-on stack — any
         // mutation (type, pins, options, instances, the marker lane)
         // re-decodes after this debounce; the capture path decodes at once.
@@ -155,6 +165,7 @@ namespace Enf.OcsFFT.App.Views
             // R80: clicking an inline band selects its decode row (and the
             // row-selection handler zooms the chart to that frame).
             LaneChart.DecoderBandClicked += OnBandClicked;
+            LaneChart.MeasureRegionChanged += delegate { RefreshMeasureCards(); };   // D-6: a glass box moved
             // R99: the timeline follows the chart's window; a click follows
             // the same contract as the inline bands (select the row, else zoom).
             LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); };
@@ -543,6 +554,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = HintText.Text + "  ·  " + decodeSummary;
             }
+            RefreshMeasureCards();   // D-6: the cards re-read the new capture
         }
 
         private void OnClear(object sender, RoutedEventArgs e)
@@ -559,6 +571,9 @@ namespace Enf.OcsFFT.App.Views
             ExportDecodeButton.IsEnabled = false;
             StatsList.Items.Clear();
             LaneChart.ClearLaneBadges();   // D-4: no capture, no badges
+            LaneChart.ClearMeasureRegions();   // D-6: the glass dies with the capture
+            MeasureCards.Children.Clear();
+            _measureCards.Clear();
             DecodeButton.IsEnabled = false;
             MarkerText.Text = "A @ — · B @ — · Δt = — · 1/Δt = —";
             HintText.Text = "Cleared.";
@@ -698,6 +713,200 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // A/B timing markers (edge-snapped on the selected lane)
         // ==================================================================
+        // ==================================================================
+        // D-6: THE MEASUREMENTS PANEL (his Logic-2 spec: «add measurement
+        // بزنم و بعد از یک جای تایمی رو انتخاب کنم روی هر کدوم از
+        // سیگنال‌ها ... خیلی تمیز و قشنگ»): a glass region on the chart +
+        // a card per region — pick its lane, the card reads the lane inside
+        // the region (f · duty · edges · T1/T0 totals and min/max, honest
+        // partial runs at the region edges).
+        // ==================================================================
+        private void OnAddMeasurement(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null)
+            {
+                HintText.Text = "Capture a signal first \u2014 a measurement needs samples.";
+                return;
+            }
+            double va, vb;
+            if (!LaneChart.TryGetViewWindow(out va, out vb) || vb <= va)
+            {
+                va = 0;
+                vb = (_capture.SampleCount - 1) / _capture.SampleRateHz;
+            }
+            int id = LaneChart.AddMeasureRegion(va + (vb - va) * 0.4, va + (vb - va) * 0.6);
+            MeasureCard card = BuildMeasureCard(id);
+            _measureCards.Add(card);
+            MeasureCards.Children.Add(card.Card);
+            RefreshMeasureCards();
+            HintText.Text = "Measurement " + _measureCards.Count.ToString(CultureInfo.InvariantCulture)
+                + " \u2014 drag the glass box (and its edges) on the chart; the card reads its lane inside it.";
+        }
+
+        private MeasureCard BuildMeasureCard(int regionId)
+        {
+            var laneBox = new ComboBox { MinWidth = 58, FontSize = 11 };
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                laneBox.Items.Add(ChannelCatalog.DigitalInputName(lane));
+            }
+            laneBox.SelectedIndex = Math.Max(0, Math.Min(ChannelCatalog.DigitalInputCount - 1,
+                LaneCombo.SelectedIndex));
+            var card = new MeasureCard { RegionId = regionId, LaneBox = laneBox };
+            var title = new TextBlock
+            {
+                Text = "\u25AB measurement",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xD8, 0xFF))
+            };
+            var remove = new Button
+            {
+                Content = "\u00D7",
+                MinWidth = 24,
+                Margin = new Thickness(6, 0, 0, 0),
+                ToolTip = "Remove this measurement (and its glass region)."
+            };
+            remove.Click += delegate { RemoveMeasureCard(card); };
+            var head = new StackPanel { Orientation = Orientation.Horizontal };
+            head.Children.Add(title);
+            head.Children.Add(laneBox);
+            head.Children.Add(remove);
+            card.Stats = new TextBlock
+            {
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xDC)),
+                Text = "\u2014"
+            };
+            var body = new StackPanel();
+            body.Children.Add(head);
+            body.Children.Add(card.Stats);
+            card.Card = new Border
+            {
+                Child = body,
+                Margin = new Thickness(0, 0, 0, 6),
+                Padding = new Thickness(8, 6, 8, 6),
+                Background = new SolidColorBrush(Color.FromArgb(0x30, 0x14, 0x14, 0x18)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x42)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3)
+            };
+            laneBox.SelectionChanged += delegate { RefreshMeasureCard(card); };
+            return card;
+        }
+
+        private void RemoveMeasureCard(MeasureCard card)
+        {
+            LaneChart.RemoveMeasureRegion(card.RegionId);
+            MeasureCards.Children.Remove(card.Card);
+            _measureCards.Remove(card);
+        }
+
+        private void RefreshMeasureCards()
+        {
+            foreach (MeasureCard card in _measureCards) RefreshMeasureCard(card);
+        }
+
+        /// <summary>Read the card's lane inside its glass region — the
+        /// runs, the edges, the frequency and the duty (the edge-clipped
+        /// partial runs count as-is: a region is a WINDOW, not a capture
+        /// boundary).</summary>
+        private void RefreshMeasureCard(MeasureCard card)
+        {
+            if (card == null || card.Stats == null) return;
+            if (_capture == null) { card.Stats.Text = "\u2014"; return; }
+            double a, b;
+            if (!LaneChart.TryGetMeasureRegion(card.RegionId, out a, out b) || b <= a)
+            {
+                card.Stats.Text = "(region removed)";
+                return;
+            }
+            int lane = Math.Max(0, Math.Min(ChannelCatalog.DigitalInputCount - 1,
+                card.LaneBox.SelectedIndex));
+            double dt = 1.0 / _capture.SampleRateHz;
+            int i0 = Math.Max(0, (int)Math.Ceiling(a / dt));
+            int i1 = Math.Min(_capture.SampleCount - 1, (int)Math.Floor(b / dt));
+            if (i1 - i0 < 2) { card.Stats.Text = "region too small"; return; }
+
+            int level = _capture.Level(lane, i0);
+            long edges = 0;
+            int highRuns = 0, lowRuns = 0;
+            double tHigh = 0, tLow = 0, minHigh = double.MaxValue, maxHigh = 0, minLow = double.MaxValue, maxLow = 0;
+            int runStart = i0;
+            for (int i = i0 + 1; i <= i1; i++)
+            {
+                int lv = _capture.Level(lane, i);
+                if (lv != level)
+                {
+                    AddRun(level, (i - runStart) * dt, ref tHigh, ref tLow,
+                        ref minHigh, ref maxHigh, ref minLow, ref maxLow);
+                    if (level == 1) highRuns++; else lowRuns++;
+                    edges++;
+                    level = lv;
+                    runStart = i;
+                }
+            }
+            AddRun(level, (i1 - runStart) * dt, ref tHigh, ref tLow,
+                ref minHigh, ref maxHigh, ref minLow, ref maxLow);   // the trailing partial run
+            if (level == 1) highRuns++; else lowRuns++;
+            double span = (i1 - i0) * dt;
+            double freq = span > 0 ? (edges / 2.0) / span : 0;
+            double duty = (tHigh + tLow) > 0 ? tHigh / (tHigh + tLow) * 100.0 : 0.0;
+            double meanHigh = highRuns > 0 ? tHigh / highRuns : 0;
+            double meanLow = lowRuns > 0 ? tLow / lowRuns : 0;
+            card.Stats.Text =
+                "f " + FormatMeasureHz(freq)
+                + " \u00b7 duty " + duty.ToString("F1", CultureInfo.InvariantCulture) + " %"
+                + " \u00b7 edges " + edges.ToString(CultureInfo.InvariantCulture)
+                + "\nT1 " + FormatMeasureSec(tHigh)
+                + " (min " + FormatMeasureSec(minHigh == double.MaxValue ? 0 : minHigh)
+                + " \u00b7 mean " + FormatMeasureSec(meanHigh)
+                + " \u00b7 max " + FormatMeasureSec(maxHigh) + ")"
+                + "\nT0 " + FormatMeasureSec(tLow)
+                + " (min " + FormatMeasureSec(minLow == double.MaxValue ? 0 : minLow)
+                + " \u00b7 mean " + FormatMeasureSec(meanLow)
+                + " \u00b7 max " + FormatMeasureSec(maxLow) + ")";
+        }
+
+        private static void AddRun(int level, double seconds,
+            ref double tHigh, ref double tLow,
+            ref double minHigh, ref double maxHigh, ref double minLow, ref double maxLow)
+        {
+            if (level == 1)
+            {
+                tHigh += seconds;
+                if (seconds < minHigh) minHigh = seconds;
+                if (seconds > maxHigh) maxHigh = seconds;
+            }
+            else
+            {
+                tLow += seconds;
+                if (seconds < minLow) minLow = seconds;
+                if (seconds > maxLow) maxLow = seconds;
+            }
+        }
+
+        private static string FormatMeasureSec(double s)
+        {
+            if (s <= 0) return "0 s";
+            if (s < 1e-6) return (s * 1e9).ToString("F1", CultureInfo.InvariantCulture) + " ns";
+            if (s < 1e-3) return (s * 1e6).ToString("F2", CultureInfo.InvariantCulture) + " \u00b5s";
+            if (s < 1.0) return (s * 1e3).ToString("F2", CultureInfo.InvariantCulture) + " ms";
+            return s.ToString("F3", CultureInfo.InvariantCulture) + " s";
+        }
+
+        private static string FormatMeasureHz(double hz)
+        {
+            if (hz <= 0) return "\u2014";
+            if (hz >= 1e6) return (hz / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " MHz";
+            if (hz >= 1e3) return (hz / 1e3).ToString("F2", CultureInfo.InvariantCulture) + " kHz";
+            return hz.ToString("F2", CultureInfo.InvariantCulture) + " Hz";
+        }
+
         /// <summary>D-5: the A/B markers are born INSIDE the visible
         /// window — A at 30 %, B at 70 % of the CURRENT view (the R271
         /// cursor-basis law, LA edition); the whole-capture quarters were

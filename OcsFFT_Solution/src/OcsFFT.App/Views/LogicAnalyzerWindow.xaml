@@ -378,6 +378,22 @@
                         </ListView.View>
                     </ListView>
                         </TabItem>
+                        <TabItem Header="Measurements">
+                            <!-- D-6 (his Logic-2 spec: «add measurement بزنم و بعد از یک
+                                 جای تایمی رو انتخاب کنم روی هر کدوم از سیگنال‌ها ... پنجره
+                                 شیشه شفاف و مستطیلی روی سیگنالش می‌کشه»): the glass regions —
+                                 add one, drag/resize it ON the chart, each card reads its
+                                 lane inside its region (f · duty · edges · T1/T0 min/mean/max). -->
+                            <StackPanel>
+                                <Button x:Name="AddMeasurementButton" Content="&#xFF0B; Add measurement" MinWidth="130" Margin="4,8,0,4"
+                                        HorizontalAlignment="Left" Click="OnAddMeasurement"
+                                        ToolTip="Add a glass region on the chart (over the middle of the current view); drag it or its edges to move/resize; the card reads the selected lane inside it." />
+                                <StackPanel x:Name="MeasureCards" Margin="4,4,4,4" />
+                                <TextBlock Text="Each card: pick its lane; the region is the glass box on the chart — drag to move, drag the edges to resize."
+                                           FontSize="10.5" TextWrapping="Wrap" Margin="4,6,4,4"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </TabItem>
                         <TabItem Header="Lane stats">
 <ListView x:Name="StatsList" Grid.Column="1" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                         <ListView.View>

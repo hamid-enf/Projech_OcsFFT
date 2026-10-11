@@ -12774,6 +12774,54 @@ def check_r28260_d5_markers_and_editor():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# 259. R282.61 D-6 — the measurements panel law (the glass regions)
+# ---------------------------------------------------------------------------
+def check_r28261_d6_measurements():
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    x = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                               "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    # (1) the chart owns the GLASS: editable X-span regions over the stack.
+    for tok in ("public int AddMeasureRegion(double startSeconds, double endSeconds)",
+                "public bool TryGetMeasureRegion(int id",
+                "public void RemoveMeasureRegion(int id)",
+                "public void ClearMeasureRegions()",
+                "public event Action MeasureRegionChanged"):
+        if tok not in chart:
+            problems.append("the glass regions lost a pin (missing %r)" % tok)
+    glass = chart.split("public int AddMeasureRegion", 1)[1].split("public bool TryGetMeasureRegion")[0]
+    if "DragDirections = SciChart.Charting.XyDirection.XDirection" not in glass:
+        problems.append("the glass must drag in X only (the verified marker pattern)")
+    if "IsEditable = true," not in glass:
+        problems.append("the glass must be editable INSIDE AddMeasureRegion (drag + edge resize)")
+    if "box.Y2 = span;" not in chart.split("public void RemapLanes()", 1)[1].split("private void RebuildRailLayout")[0]:
+        problems.append("a lane remap must keep the glass over the whole stack")
+    if "ClearMeasureRegions();   // D-6: no capture, no glass" not in chart:
+        problems.append("ClearAll must clear the glass regions")
+    # (2) the window owns the CARDS: add / lane / refresh / remove.
+    for tok in ("private void OnAddMeasurement(object sender, RoutedEventArgs e)",
+                "private MeasureCard BuildMeasureCard(int regionId)",
+                "private void RefreshMeasureCard(MeasureCard card)",
+                "private void RemoveMeasureCard(MeasureCard card)",
+                "LaneChart.MeasureRegionChanged += delegate { RefreshMeasureCards(); };",
+                "RefreshMeasureCards();   // D-6: the cards re-read the new capture"):
+        if tok not in cs:
+            problems.append("the measurement cards lost a pin (missing %r)" % tok)
+    # (3) the tab + the button + the card host.
+    if '<TabItem Header="Measurements">' not in x or 'x:Name="AddMeasurementButton"' not in x \
+            or 'x:Name="MeasureCards"' not in x:
+        problems.append("the Measurements tab (button + card host) is missing from the dock")
+    # (4) the clear path kills the cards with the glass.
+    if "LaneChart.ClearMeasureRegions();   // D-6: the glass dies with the capture" not in cs:
+        problems.append("OnClear must kill the glass regions and the cards")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -19337,6 +19385,7 @@ CHECKS.extend([
     ("R282.58 D-3 THE HINT ID LAW (no UI .Text embeds BuildInfo.Tag — the text-wall class, nine windows)", check_r28258_hint_id_law),
     ("R282.59 D-4 THE LOGIC-2 CHANNEL-PANEL LAW (variable lane field + drag/resize rail + badges + hover timing + time browsing + duration)", check_r28259_d4_logic2_panel),
     ("R282.60 D-5 THE MARKER-BASIS + CYCLE-ARROWS + ADD-DECODER LAW (markers born in view, double-headed run arrows, the mini editor, no auto-detect)", check_r28260_d5_markers_and_editor),
+    ("R282.61 D-6 THE MEASUREMENTS PANEL LAW (glass regions + per-lane cards: f/duty/edges/T1/T0, editable boxes, remap-safe)", check_r28261_d6_measurements),
 ])
 
 

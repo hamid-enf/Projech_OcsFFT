@@ -354,6 +354,10 @@ namespace Enf.OcsFFT.Charting.Views
                 _maxTimeSeconds = savedMaxTime;
                 EmitChunk(_retainedWords, _retainedRate, _retainedT0);
             }
+            foreach (BoxAnnotation box in _measureRegions)
+            {
+                if (box != null) box.Y2 = span;   // D-6: the glass keeps covering the whole stack
+            }
             RenderBandsForViewport();
             UpdateNavRegion();
             RebuildRailLayout();
@@ -775,6 +779,89 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
+        // ==================================================================
+        // D-6: MEASUREMENT REGIONS — the glass boxes (his Logic-2 spec:
+        // «پنجره شیشه شفاف و مستطیلی روی سیگنالش
+        // می‌کشه ... قابلیت کم و زیاد کردن هم هست»): a
+        // translucent X-span over the whole lane stack — editable (drag
+        // = move, the edge handles resize; the verified marker pattern:
+        // IsEditable + XyDirection + DragEnded), raising
+        // MeasureRegionChanged when a drag ends so the cards re-read.
+        // ==================================================================
+        private readonly List<BoxAnnotation> _measureRegions = new List<BoxAnnotation>();
+
+        /// <summary>A measurement region moved or was resized (drag ended).</summary>
+        public event Action MeasureRegionChanged;
+
+        /// <summary>Add a glass region [startSeconds..endSeconds] over the
+        /// whole lane stack; returns its stable id.</summary>
+        public int AddMeasureRegion(double startSeconds, double endSeconds)
+        {
+            if (endSeconds < startSeconds)
+            {
+                double tmp = startSeconds; startSeconds = endSeconds; endSeconds = tmp;
+            }
+            var box = new BoxAnnotation
+            {
+                X1 = startSeconds,
+                X2 = endSeconds,
+                Y1 = 0,
+                Y2 = LaneFieldSpan(),
+                Background = new SolidColorBrush(Color.FromArgb(0x16, 0x9A, 0xD8, 0xFF)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x6A, 0xB8, 0xFF)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(2),
+                IsEditable = true,
+                DragDirections = SciChart.Charting.XyDirection.XDirection
+            };
+            box.DragEnded += delegate
+            {
+                // keep X1 < X2 (a drag may flip the box)
+                double a = Convert.ToDouble(box.X1), b = Convert.ToDouble(box.X2);
+                if (b < a) { box.X1 = b; box.X2 = a; }
+                var handler = MeasureRegionChanged;
+                if (handler != null) handler();
+            };
+            _measureRegions.Add(box);
+            Chart.Annotations.Add(box);
+            return _measureRegions.Count - 1;
+        }
+
+        /// <summary>The region's current span; false when the id is dead.</summary>
+        public bool TryGetMeasureRegion(int id, out double startSeconds, out double endSeconds)
+        {
+            startSeconds = endSeconds = 0;
+            if (id < 0 || id >= _measureRegions.Count || _measureRegions[id] == null) return false;
+            try
+            {
+                startSeconds = Convert.ToDouble(_measureRegions[id].X1);
+                endSeconds = Convert.ToDouble(_measureRegions[id].X2);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Remove one region (the ids stay stable; gaps are honest).</summary>
+        public void RemoveMeasureRegion(int id)
+        {
+            if (id < 0 || id >= _measureRegions.Count || _measureRegions[id] == null) return;
+            Chart.Annotations.Remove(_measureRegions[id]);
+            _measureRegions[id] = null;
+        }
+
+        /// <summary>Remove every region.</summary>
+        public void ClearMeasureRegions()
+        {
+            foreach (BoxAnnotation box in _measureRegions)
+            {
+                if (box != null) Chart.Annotations.Remove(box);
+            }
+            _measureRegions.Clear();
+        }
+
         /// <summary>Remove both time markers.</summary>
         public void RemoveTimeMarkers()
         {
@@ -1027,6 +1114,7 @@ namespace Enf.OcsFFT.Charting.Views
             for (int lane = 0; lane < LaneCount; lane++) _laneEdges[lane].Clear();
             RemoveTimeMarkers();
             ClearDecoderBands();
+            ClearMeasureRegions();   // D-6: no capture, no glass
             UpdateNavRegion();
         }
 
