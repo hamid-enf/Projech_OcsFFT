@@ -4441,3 +4441,50 @@ proof); negative-tested four ways (the raw denominator back, the
 parabola harmonic removed, the lobe-gain division removed, the
 centered-kernel sign law broken — every one caught). Battery: static
 269/269. Stamp R282.71 / 0.1.71.
+
+## PART R4-1/R4-2 — the fold's epoch-honest x laws (the sticky bucket + one boundary law)
+
+**THE AUDIT'S ITEM (the fold family — «bucket چسبیده»).** The
+RenderStreamWindow fold's sinc branch labeled its dense xs with the
+NEWEST epoch's spacing (`foldDx = dxNewest/sincFactor`) while the
+dense VALUES interpolate the EPOCH'S OWN samples — and the raw branch
+GLUED out-of-window xs into the edge buckets where the sinc branch
+SKIPPED them (two laws for one boundary). **R4-1, the real defect
+(voted on the code before a line moved):** a rate change mid-run
+opens a NEW epoch at the new Dx with the history staying (the R282ac
+law — `dx != last.Dx` opens the epoch), and the sinc fold then
+time-scaled every older epoch's curve by dxNew/dxOld: its labels ran
+PAST its true end and GLUED its values into buckets that belong to
+other times — the mirror's bench (Dx 1.0 → 4.0, sinc x4, flat 0.0 V
+then flat 10.0 V): the old epoch's 0.0 V painted TWO BUCKETS DEEP
+into the new epoch's flat 10.0 V (the seam reads min 0 / max 10 — a
+full-height band that is in NO data), and the other direction
+compressed the curve while the window guard silently truncated the
+tail. The raw branch (sinc off) always walked `ep.Dx` per sample —
+the two branches disagreed about the same data, the "two laws" class
+this project bans. **THE LAWS:** (1) the dense step is the EPOCH'S
+OWN `Dx/sincFactor` (`rdx`) — one x law with the raw branch; (2) ONE
+boundary law — an x outside the window is SKIPPED in BOTH branches,
+never glued into the edge bucket. The gate pre-clamps iLo/iHi to the
+window, so on honest inputs the raw guard changes nothing (the
+mirror's epsilon audit: every admitted index recomputes in-window
+within the gate's own 1e-9 margin) — the guard is the LAW, the cast's
+clamp stays as the FP-epsilon net (the R282ab lesson). The grid
+geometry (stride/buckets/span) still anchors on the newest dx BY
+DESIGN — the bucket grid is the window's display binning; only the x
+LABELS were wrong. **The proof lives in tools/mirrors/mirror_r41.py**
+(the fold twin, both branches): M1 the smear reproduced + the
+epoch-step law equals the ground-truth fold on EVERY bucket; M2 the
+raw branch was always epoch-honest (the smear was the sinc branch's
+alone); M3 the boundary probe (the old glue vs the skip); M4 both
+regressions (the raw pairs identical with/without the guard; a
+single-Dx pool identical under both dense-step laws — the common
+case, bit-identical) + the gate's epsilon audit; M5 the code pins.
+Check #270 pins the whole law (the rdx declaration + the epoch-step
+line, the newest-dx mislabel BAN, the guard in BOTH branches, the
+epsilon clamp in both, the raw walk's per-epoch law) and RUNS the
+mirror; negative-tested four ways (the newest-dx step back, the raw
+guard removed, the rdx declaration gone, the mirror's own verdict
+flipped — every one caught, the first three by the mirror's own M5
+before the static pins). Battery: static 270/270. Stamp
+R282.72 / 0.1.72.

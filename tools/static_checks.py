@@ -13345,6 +13345,69 @@ def check_r71_thd_one_law():
     return problems
 
 
+
+def check_r41_fold_epoch_x_laws():
+    """R4-1/R4-2 (the cloud+GPT audit's fold family — the sticky
+    bucket): the RenderStreamWindow fold's sinc branch labeled its dense
+    xs with the NEWEST epoch's spacing (foldDx = dxNewest/sinc) while
+    the dense values interpolate the EPOCH'S OWN samples — a rate change
+    mid-run (a new epoch at a new Dx, the history staying, the R282ac
+    law) time-scaled every older epoch's curve by dxNew/dxOld: its
+    labels ran past its true end and GLUED its values into buckets that
+    belong to other times (the mirror's bench: Dx 1.0 -> 4.0 with sinc
+    x4 paints the old epoch's 0.0 V two buckets deep into the new
+    epoch's flat 10.0 V — a full-height seam band that is in no data),
+    and the other direction compressed while the window guard silently
+    truncated the tail. THE LAWS: (1) the dense step is the epoch's OWN
+    Dx/sincFactor (rdx) — exactly as the raw branch always walked
+    ep.Dx; (2) ONE boundary law — an x outside the window is SKIPPED in
+    BOTH branches, never glued into the edge bucket (the gate
+    pre-clamps iLo/iHi, so on honest inputs the raw guard changes
+    nothing — it is the LAW; the cast's clamp stays as the FP-epsilon
+    net, the R282ab lesson). The grid geometry (stride/buckets/span)
+    still anchors on the newest dx BY DESIGN — the bucket grid is the
+    window's display binning; only the x LABELS were wrong. The proof
+    lives in tools/mirrors/mirror_r41.py (the fold twin: the smear
+    reproduced, the epoch-step law equals the ground-truth fold on
+    every bucket, the boundary probe, both regressions, the code pins)
+    — this check RUNS it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r41.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r41.py is missing (the sticky-bucket round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r41 must run clean:\n" + run.stdout.strip())
+    chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                              "SimpleLineChart.xaml.cs")
+    try:
+        chart = read_text(chart_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R4-1/R4-2 read failed: " + str(ex)]
+    # (1) the sinc branch's dense step is the epoch's own
+    for tok in ("double rx0 = ep.X0 + (iLo - ep.Start) * ep.Dx;",
+                "double rdx = ep.Dx / sincFactor;",
+                "double xv = rx0 + i * rdx;"):
+        if tok not in chart:
+            problems.append("the sinc fold's epoch-honest dense step (R4-1) is gone: %r" % tok)
+    # the old mislabel is BANNED
+    if "double xv = rx0 + i * foldDx;" in chart:
+        problems.append("the sinc fold still steps the dense xs by the NEWEST epoch's foldDx (R4-1) — the epoch's own rdx is the law")
+    # (2) ONE boundary law: both branches wear the window guard
+    guard = "if (xv < left || xv > right) continue;"
+    if chart.count(guard) != 2:
+        problems.append("the fold's window guard must live in BOTH branches (found %d of 2 — R4-2's one boundary law)" % chart.count(guard))
+    # the epsilon net stays (the cast clamp, both branches)
+    if chart.count("if (b < 0) b = 0;") != 2 or chart.count("if (b >= buckets) b = buckets - 1;") != 2:
+        problems.append("the fold's FP-epsilon clamp (the R282ab net) must stay in both branches")
+    # the raw walk keeps the epoch's own Dx law
+    if "double xv = ep.X0 + (g - ep.Start) * ep.Dx;" not in chart:
+        problems.append("the raw fold's per-epoch x law (ep.Dx per sample) is gone")
+    return problems
+
+
 def check_r52_record_window_ceiling():
     """R5-2 (the audit's math family, item 2 — the 1M ceiling): the rolling
     record window's cap was a stale 1 M while the memory-depth ladder
@@ -20460,6 +20523,7 @@ CHECKS.extend([
     ("R5-1 the median crossing-interval frequency (the DMM + the gate math)", check_r51_median_crossing_frequency),
     ("R5-2 the record-window ceiling (the memory ladder's top + the named clamp)", check_r52_record_window_ceiling),
     ("R7-1 THD's ratio is ONE law (the estimator the fundamental wears)", check_r71_thd_one_law),
+    ("R4-1/R4-2 the fold's epoch-honest x laws (the sticky bucket + one boundary law)", check_r41_fold_epoch_x_laws),
 ])
 
 

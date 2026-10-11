@@ -858,9 +858,27 @@ namespace Enf.OcsFFT.Charting.Views
                     double[] res = SincReconstruct.Resample(run, n, sincFactor,
                         ref _epochSinc[line], out resCount);
                     double rx0 = ep.X0 + (iLo - ep.Start) * ep.Dx;
+                    // R4-1 (the audit's sticky-bucket family): the dense
+                    // step is THIS epoch's own Dx/factor — the values the
+                    // resampler just produced interpolate the epoch's OWN
+                    // samples, so their xs ride the epoch's OWN spacing.
+                    // The old law stepped by foldDx (the NEWEST epoch's
+                    // dx/factor): a rate change mid-run opens a new epoch
+                    // at a new Dx with the history staying, and every
+                    // older epoch's curve then time-scaled by
+                    // dxNew/dxOld — its labels ran PAST its true end and
+                    // GLUED its values into buckets that belong to other
+                    // times (a full-height smear band at the seam that is
+                    // in no data; the mirror's bench: Dx 1.0 -> 4.0 with
+                    // sinc x4 paints the old epoch's 0.0 V two buckets
+                    // deep into the new epoch's flat 10.0 V), and the
+                    // other direction compressed it while the guard
+                    // silently truncated the tail. The raw branch below
+                    // always walked the epoch's own Dx — one law now.
+                    double rdx = ep.Dx / sincFactor;
                     for (int i = 0; i < resCount; i++)
                     {
-                        double xv = rx0 + i * foldDx;
+                        double xv = rx0 + i * rdx;
                         if (xv < left || xv > right) continue;
                         // the epsilon law (the R282ab lesson, live again):
                         // a sample exactly ON a bucket boundary can come
@@ -884,6 +902,16 @@ namespace Enf.OcsFFT.Charting.Views
                     for (long g = iLo; g <= iHi; g++)
                     {
                         double xv = ep.X0 + (g - ep.Start) * ep.Dx;
+                        // R4-2 (one boundary law): an x outside the window
+                        // is SKIPPED here exactly as the sinc branch skips
+                        // it — never GLUED into the edge bucket. The gate
+                        // pre-clamps iLo/iHi to the window, so on honest
+                        // inputs this guard changes nothing (the mirror's
+                        // epsilon audit: every admitted index recomputes
+                        // in-window within the gate's own 1e-9 margin) —
+                        // it is the LAW, and the cast's clamp below stays
+                        // as the FP-epsilon net it is (the R282ab lesson).
+                        if (xv < left || xv > right) continue;
                         double v = snap[g - gLo];
                         int b = (int)((xv - left) / bucketSpan + 1e-9);   // the epsilon law (above)
                         if (b < 0) b = 0;
