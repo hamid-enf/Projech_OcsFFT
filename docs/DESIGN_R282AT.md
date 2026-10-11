@@ -3284,3 +3284,94 @@ exactly. NOT A VERDICT — B59's `off` arm cuts precisely the
 heatmap handoff; the bisect decides. The honest safe-mode
 sentence until then: "the scope's line path is capped; the
 heatmap and the analyzer windows are not."
+
+---
+
+## PART B52 — the off-arm acquittal + the livelock arithmetic: the persistence drain was the hang
+
+**His verdict (the run log `9958e87`, four sessions in one
+file):** rolling mode with the same aggressive knob
+spin and the FFT pane open — NO crash, all render
+fences "survived" for ~12 minutes. Then persistence
+mode + the knob spin → the freeze again — WITH
+`OCSFFT_CHART_SINK=off` ACTIVE (build R282.51,
+Event 1002 at 10:15:42, version 0.1.51, the app
+killed ~73 s after the last census). **The whole
+SciChart ingestion was cut and it still hung: the
+chart is ACQUITTED for the hang class.** (The B49
+conviction stands for the ROLLING crash family;
+this is a different death.)
+
+**The thread evidence:** the census is written by
+the UI thread itself (UpdateStatus ->
+UpdateGcRates — "a periodic UI-thread guest"); the
+censuses stopping = the UI thread froze. The
+freeze WARN fired once and never "ended" — a
+permanent freeze, not a slow tick.
+
+**The mechanism, in the arithmetic (confirmed by
+his night census):** RenderPersistenceRolling's
+drain loop consumed one FULL map Decay (51,200
+cell multiplies) per completed window with NO
+per-tick bound. Windows complete at rate
+sampleRate/window: at a 1 ms window (100 samples
+@ 100 kS/s) that is 1,000 windows/s demanding
+~51M decay-cell-ops/s; his night census shows
+tick= climbing 4 -> 25 ms as the window shrank
+10 -> 1 ms — the loop's own cost curve, measured.
+At ~100 µs windows (10 samples) the demanded
+rate passes 5M ops/s and the consumer
+mathematically cannot keep up — the loop drains
+10 samples per ~60-100 µs iteration while the
+producer streams 100 kS/s: the UI thread never
+returns from the tick. Both hang deaths sit
+exactly there: persistence + a spin into the
+small-window rungs. (The permanent-vs-saturated
+boundary is thin at the marginal rungs — the GC
+load of the spin's ring/scratch/mirror rebuilds
+tips it; a hang dump of any RESIDUAL freeze
+remains the decisive artifact, card B60.)
+
+**The second bug, found while closing the first
+(the two-thread rebuild race):** AppendPersistCarry
+(THE DRAIN WORKER) and RenderPersistenceRolling
+(THE UI) both called EnsurePersistRings
+unsynchronized — the worker could swap
+_persistRings/_persistRingCap (and the UI's own
+_persistWindowScratch!) mid-render: torn state,
+garbage paint, a RemoveHead-vs-count hazard.
+
+**THE LAW (B52):**
+- the fade is TIME-based — ONE Decay per display
+  tick (the fade speed no longer varies with the
+  timebase; at micro-windows the old per-window
+  decay would have flashed the phosphor black
+  anyway);
+- the drain is BOUNDED — at most 16 windows per
+  tick;
+- when the producer outruns the bounded drain the
+  STALE surplus (the oldest, past the 16 painted)
+  is dropped in bulk and NAMED — a once-per-second
+  WARN with the per-tick and total counts (drops
+  are honest, never silent; the newest window
+  stays for the next tick);
+- the rebuild is GATED (_persistRingGate): the
+  worker's append-side ensure and the UI's render-
+  side ensure serialize; the ring's own leaf gate
+  still guards the data (gate -> leaf, never the
+  reverse — no cycle);
+- the SCRATCH is UI-only now (the worker never
+  reassigns the render loop's buffer);
+- the display switch is ON THE RECORD —
+  OnDisplayModeChanged logs "Display mode -> ..."
+  (in both hang sessions the switch was the one
+  unlogged variable; the diagnosis had to infer
+  it from his report plus the 3-second gap).
+
+**The acceptance card is B60:** the death game
+replayed (persistence + the spin into small
+windows) must stay responsive — the drain-cap
+WARN may speak at micro windows (honest) — and
+any residual freeze takes the hang dump (the
+rundll32 recipe, run while the app is frozen)
+before the app is killed.

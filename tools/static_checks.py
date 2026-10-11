@@ -5745,8 +5745,13 @@ def check_r234_xy_persist_rings():
         block = scope.split(opener)[1].split("\n        private ")[0]
         if "RemoveRange" in block:
             problems.append(block_name + " must not RemoveRange — the ring evicts in O(1)")
-        if "new double[" in block:
-            problems.append(block_name + " must not allocate per tick — the scratch is reused")
+        # R282at-B52 supersede: the ONE allowed allocation is the window-change
+        # scratch (it fires only when _displayWindowSamples moves — the s/div
+        # knob — exactly the old EnsurePersistRings behaviour, now UI-only)
+        allocs = [ln.strip() for ln in block.split("\n")
+                  if "new double[" in ln and "Math.Max(1, _displayWindowSamples)" not in ln]
+        if allocs:
+            problems.append(block_name + " must not allocate per tick — the scratch is reused (allowed: the window-change scratch only)")
     if "ScopeChart.TrySnapshotXyPair" not in scope:
         problems.append("RenderXy must read the index-true pair from the mirrors (R282at-B50)")
     if "_persistRings[ch].CopyHead(_persistWindowScratch);" not in scope \
@@ -12324,6 +12329,54 @@ def check_r282at_b51_heatmap_arms():
     return problems
 
 
+def check_r282at_b52_persist_drain_bound():
+    problems = []
+    if not os.path.exists(os.path.join(ROOT, "docs", "logs", "bench-2026-10-11-r28251-off-persistence-hang.log")):
+        problems.append("the off-arm persistence-hang bench must stay archived")
+    hanglog = read_text(os.path.join(ROOT, "docs", "logs", "bench-2026-10-11-r28251-off-persistence-hang.log")).decode("utf-8-sig", "replace")
+    for tok in ("R282.51", "Chart sink OFF", "0.1.51.0", "Timebase settled -> 200"):
+        if tok not in hanglog:
+            problems.append("the off-arm hang evidence lost a pin (missing %r)" % tok)
+    sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    rpr = sw.split("private void RenderPersistenceRolling()")[1].split("\n        private ")[0]
+    if "drained < 16" not in rpr:
+        problems.append("the persistence drain must be bounded (16 windows per tick)")
+    if rpr.count("map.Decay(DecayFactorFromCombo());") != 1:
+        problems.append("the decay must run exactly ONCE per display tick (time-based fade)")
+    if "persistence drain capped" not in rpr or "_persistDroppedWindows" not in rpr:
+        problems.append("the stale-surplus drop must be named (the warn + the counter)")
+    if "lock (_persistRingGate)" not in rpr:
+        problems.append("the render-side rebuild must hold the persist ring gate")
+    apc = sw.split("private void AppendPersistCarry(int ch, double[] view)")[1].split("\n        private ")[0]
+    if "lock (_persistRingGate)" not in apc:
+        problems.append("the worker's append-side ensure must hold the persist ring gate (the two-thread rebuild race)")
+    if "var ring = _persistRings[ch];" not in apc:
+        problems.append("the worker must read the ring field once (the UI swaps the array)")
+    if "Display mode -> " not in sw:
+        problems.append("the display switch must be on the record")
+    ens = sw.split("private void EnsurePersistRings()")[1].split("\n        private ")[0]
+    if "_persistWindowScratch" in ens:
+        problems.append("the scratch must be UI-only (out of EnsurePersistRings)")
+    design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
+    for tok in ("PART B52", "ACQUITTED", "51,200", "16 windows", "hang dump"):
+        if tok not in design:
+            problems.append("the B52 record lost a pin (missing %r)" % tok)
+    manual = read_text(os.path.join(ROOT, "docs", "MANUAL_TESTS.md")).decode("utf-8-sig")
+    i = manual.find("| B60 |")
+    if i < 0:
+        problems.append("card B60 (the persistence-fix acceptance) vanished")
+    else:
+        row = manual[i:manual.find("\n", i)]
+        for tok in ("R282.52", "Display mode -> persistence", "drain capped", "rundll32"):
+            if tok not in row:
+                problems.append("card B60 lost a protocol pin (missing %r)" % tok)
+    buildinfo = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m52 = re.search(r"R282\.(\d+)", buildinfo)
+    if not m52 or int(m52.group(1)) < 52:
+        problems.append("the stamp must be at least R282.52")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -18878,6 +18931,7 @@ CHECKS.extend([
     ("R282at-B49 THE HUNT IS CLOSED (the payload is the corruptor) + the support-ready bug report + the budget safe-mode arm + the witness precision fix", check_r282at_b49_payload_verdict),
     ("R282at-B50 THE X-Y PAIR IS INDEX-TRUE (the mirror feed + TrySnapshotXyPair + the retired private rings + the B58 card)", check_r282at_b50_xy_index_pairing),
     ("R282at-B51 THE HEATMAP ARMS (the bisect family covers the persistence/analyzer heatmap handoffs + the B59 card)", check_r282at_b51_heatmap_arms),
+    ("R282at-B52 THE PERSISTENCE DRAIN LAW (the off-arm acquittal + the bounded drain + the gated rebuild + the B60 card)", check_r282at_b52_persist_drain_bound),
 ])
 
 

@@ -571,6 +571,9 @@ namespace Enf.OcsFFT.App.Views
         // TrySnapshotXyPair.)
         private ScopeAcquisition.DeepRing[] _persistRings;
         private int _persistRingCap;
+        private readonly object _persistRingGate = new object();   // R282at-B52: the rebuild gate — the worker appends, the UI rebuilds, never unsynchronized
+        private long _persistDroppedWindows;   // R282at-B52: the honest drop meter (stale windows the bounded drain could not afford)
+        private int _persistDropWarnMs;        // the drop warn's once-per-second gate
         private double[] _persistWindowScratch;
         private int _persistWindowScratchCap;
         private PersistenceMap _persistenceMap;
@@ -9937,6 +9940,13 @@ namespace Enf.OcsFFT.App.Views
             if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null) return; // during InitializeComponent
 
             int mode = DisplayMode;
+            // R282at-B52 (the evidence hole, closed): the display switch is
+            // ON THE RECORD now — in both hang sessions the switch to
+            // persistence was the one unlogged variable (the census is
+            // UI-thread and dies with the freeze, so the mode never
+            // reached the log; the diagnosis had to infer it from his
+            // report plus the 3-second gap).
+            Core.Log.Info("Display mode -> " + (mode == 0 ? "Y-T (rolling)" : mode == 1 ? "X-Y" : "persistence"));
             // R254-a (the clean-slate law — ENF's board round: switching to
             // X-Y or Persistence left the Y-T stream series ATTACHED with
             // their whole FIFO histories, so the X-Y view drew over stale
@@ -10058,17 +10068,29 @@ namespace Enf.OcsFFT.App.Views
         /// RemoveRange shift.)</summary>
         private void AppendPersistCarry(int ch, double[] view)
         {
-            EnsurePersistRings();
-            _persistRings[ch].AddRange(view);
+            // R282at-B52 (the two-thread rebuild race, closed): the rings'
+            // REBUILD is gated now. The old call ran EnsurePersistRings from
+            // BOTH threads (the drain worker here, the UI's
+            // RenderPersistenceRolling): the worker could swap
+            // _persistRings/_persistRingCap mid-render — a torn pair and a
+            // RemoveHead-vs-count hazard. The gate serializes the (rare)
+            // rebuild against the UI's; the ring's own leaf gate still
+            // guards the data. The field is read ONCE — the UI's rebuild
+            // swaps the array between this worker's calls.
+            lock (_persistRingGate)
+            {
+                EnsurePersistRings();
+            }
+            var ring = _persistRings[ch];
+            if (ring != null) ring.AddRange(view);
         }
 
         private void EnsurePersistRings()
         {
-            if (_persistWindowScratch == null || _persistWindowScratchCap != _displayWindowSamples)
-            {
-                _persistWindowScratch = new double[Math.Max(1, _displayWindowSamples)];
-                _persistWindowScratchCap = _displayWindowSamples;
-            }
+            // R282at-B52: the SCRATCH moved out (UI-only — the worker must
+            // never reassign the render loop's own buffer mid-tick), and
+            // every caller holds _persistRingGate (the worker's append, the
+            // UI's render tick) — the rebuild is never unsynchronized.
             int cap = Math.Max(4096, _displayWindowSamples + _pointsPerTick + 1024);
             if (_persistRings != null && _persistRingCap == cap) return;
             var rings = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];   // R253: the two-channel law
@@ -10127,7 +10149,34 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderPersistenceRolling()
         {
-            EnsurePersistRings();
+            // R282at-B52 (his «persistence — not responding» verdict, round
+            // 2 — the off-arm acquittal): the drain is RATE-BOUNDED now.
+            // The old loop consumed one FULL map Decay (51,200 cells) per
+            // completed window with NO per-tick bound: at small windows the
+            // producer completes thousands of windows per second and the
+            // loop's cost explodes (his night census: tick= climbing
+            // 4 -> 25 ms as the window shrank 10 -> 1 ms; at ~100 µs
+            // windows the consumer mathematically cannot keep up — the UI
+            // thread never returns: Not Responding, Event 1002 — twice,
+            // the second time with the WHOLE SciChart ingestion cut by
+            // OCSFFT_CHART_SINK=off, which acquits the chart and convicts
+            // this loop's arithmetic). THE LAW: the fade is TIME-based
+            // (ONE decay per display tick — the fade speed no longer
+            // varies with the timebase), the drain is bounded (at most 16
+            // windows per tick), and when the producer outruns the bounded
+            // drain the STALE surplus is dropped in bulk and NAMED (the
+            // once-per-second warn + the counter — drops are honest, never
+            // silent). The phosphor paints the newest history it can
+            // afford; the UI thread always comes back.
+            lock (_persistRingGate)
+            {
+                EnsurePersistRings();   // B52: the rebuild is serialized against the worker's append-side ensure
+            }
+            if (_persistWindowScratch == null || _persistWindowScratchCap != _displayWindowSamples)
+            {
+                _persistWindowScratch = new double[Math.Max(1, _displayWindowSamples)];   // B52: UI-only — the worker never touches the scratch again
+                _persistWindowScratchCap = _displayWindowSamples;
+            }
             int firstEnabled = -1;
             long minCarry = long.MaxValue;
             for (int ch = 0; ch < _persistRings.Length; ch++)
@@ -10139,11 +10188,11 @@ namespace Enf.OcsFFT.App.Views
             if (firstEnabled < 0 || _displayWindowSamples <= 0) return;
 
             PersistenceMap map = EnsurePersistence();
-            while (minCarry >= _displayWindowSamples)
+            map.Decay(DecayFactorFromCombo());   // B52: ONE decay per display tick — the time-based fade
+            int drained = 0;
+            while (minCarry >= _displayWindowSamples && drained < 16)
             {
-                // One decay per completed acquisition, then every enabled
-                // channel paints its window into the shared phosphor map.
-                map.Decay(DecayFactorFromCombo());
+                // every enabled channel paints its window into the shared phosphor map
                 for (int ch = 0; ch < _persistRings.Length; ch++)
                 {
                     if (_sources[ch] == null) continue;
@@ -10155,11 +10204,34 @@ namespace Enf.OcsFFT.App.Views
                     _persistRings[ch].RemoveHead(_displayWindowSamples);
                     map.AddWindow(_persistWindowScratch);
                 }
+                drained++;
                 minCarry = long.MaxValue;
                 for (int ch = 0; ch < _persistRings.Length; ch++)
                 {
                     if (_sources[ch] == null) continue;
                     if (_persistRings[ch].Count < minCarry) minCarry = _persistRings[ch].Count;
+                }
+            }
+            if (minCarry >= _displayWindowSamples)
+            {
+                // B52: the producer outran the bounded drain — drop the
+                // STALE surplus (the oldest, past the 16 painted) in bulk
+                // and NAME it. The newest window stays for the next tick.
+                long dropWindows = minCarry / _displayWindowSamples;
+                int dropSamples = (int)Math.Min(int.MaxValue, dropWindows * _displayWindowSamples);
+                for (int ch = 0; ch < _persistRings.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    _persistRings[ch].RemoveHead(dropSamples);   // RemoveHead clamps at 0 — channels with less are simply emptied
+                }
+                _persistDroppedWindows += dropWindows;
+                int nowMs = Environment.TickCount;
+                if (nowMs - _persistDropWarnMs >= 1000)
+                {
+                    _persistDropWarnMs = nowMs;
+                    Log.Warn("persistence drain capped — " + dropWindows.ToString(CultureInfo.InvariantCulture)
+                        + " stale window(s) dropped this tick (total " + _persistDroppedWindows.ToString(CultureInfo.InvariantCulture)
+                        + "): the producer outran the bounded drain; the phosphor keeps the newest history it can afford (R282at-B52).");
                 }
             }
             RenderPersistenceHeatmap(0.0, _displayWindowSamples / _activeSampleRate);
