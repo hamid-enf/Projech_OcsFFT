@@ -7359,7 +7359,9 @@ def check_r282a_audit_fixes():
     # front end and the triggered windows are coupled IN PLACE before every
     # consumer; the file/search path is one domain (displayed volts)
     pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-        ["_recorder.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform",
+        # AMENDED (E-1, the audit's F-03): the Append rides the CAPTURED
+        # instance now — same site, same domain, one owner.
+        ["recCapture.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform",
          "the COUPLED window (ApplyChannelFrontEnd already",
          "ApplyChannelFrontEnd(result);   // R260 (BUG-020): coupling/probe/invert apply at capture time"],
         "F-04 (false positive, pinned): the file path's ONE domain")
@@ -10533,9 +10535,12 @@ def check_r282at_part_b_worker():
         "t.IsBackground = true;",
         't.Name = "OcsFFT rolling drain";',
         "t.Priority = System.Threading.ThreadPriority.AboveNormal;",
-        "retiree.Join(2000);",                 # the spawn overlap guard: the NEW worker waits out the retiree
-        "drainThread.Join(2000);",             # the ONE legal join: TeardownDevice, the background chain
+        # AMENDED (E-1, the audit's F-02): both joins are CHECKED now —
+        # a timed-out retiree is retained and named, never erased.
+        "if (!retiree.Join(2000))",            # the spawn overlap guard: the NEW worker waits out the retiree (or NAMES a stuck one)
+        "if (drainThread.Join(2000))",         # the ONE legal join: TeardownDevice, the background chain — the null only rides a VERIFIED exit
         "_drainWorker = null;",
+        "drain worker did not exit within 2 s",   # E-1: the retained-drain fault is never silent
     ], "the drain worker + the retire/join lifecycle (law 6/8)")
 
     # the generation gates: the head + every slice loop + the math + the publish
@@ -10552,10 +10557,17 @@ def check_r282at_part_b_worker():
     if ".Join(" in stop or "Join(2000)" in stop:
         problems.append("Stop must NEVER join the drain — the join is TeardownDevice's own (the UI path never waits)")
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private void ")[0]
-    if "drainThread.Join(2000);" not in teardown:
-        problems.append("TeardownDevice must join the drain BEFORE the trigger task + the device stop (never after DetachPump)")
-    if teardown.find("drainThread.Join(2000);") > teardown.find("device.Stop();"):
+    # AMENDED (E-1, the audit's F-01): the join is CHECKED, and the whole
+    # disposal bundle (pump -> stages -> taps) rides the teardown AFTER
+    # the join — nothing the drain read dies before the drain is gone.
+    if "if (drainThread.Join(2000))" not in teardown:
+        problems.append("TeardownDevice must CHECK the drain join's result (an unconditional null erased stuck workers — the F-02 class)")
+    if teardown.find("if (drainThread.Join(2000))") > teardown.find("device.Stop();"):
         problems.append("the drain join must precede device.Stop() — a retiree never pulls from a closed border")
+    if "DisposePumpBundle(pump, stages);" not in teardown:
+        problems.append("the deferred pump/stage disposal must ride the teardown (the E-1 order)")
+    if not (teardown.find("if (drainThread.Join(2000))") < teardown.find("DisposePumpBundle(pump, stages);") < teardown.find("device.Stop();")):
+        problems.append("the E-1 order: drain join -> pump bundle -> device stop")
 
     # StartTriggered never inherits the drain (the mode-switch seam, belt)
     st = scope.split("private void StartTriggered(bool single)")[1].split("\n        private void ")[0]
@@ -13066,6 +13078,72 @@ def check_r28261_d6_measurements():
 # ---------------------------------------------------------------------------
 # 260. R282.62 D-7 — the rail-tracks-the-view law (his verdicts)
 # ---------------------------------------------------------------------------
+def check_e1_teardown_lifecycle():
+    """E-1 (the Cloud+GPT audit, Top-3 #1+#2): the teardown lifecycle +
+    the recorder ownership. F-01: the pump/stages/taps are FROZEN on the
+    UI (never disposed there — StreamPump.Dispose joins 2 s, a hidden UI
+    freeze) and their disposal rides the background teardown AFTER the
+    checked drain join. F-02: the join's result is checked; a timed-out
+    drain is RETAINED and named, never erased from the field. F-03: the
+    recorder is captured ONCE (the check, the Append and the failure
+    path see the same instance); the disarm only lands when the field
+    still names that instance (ReferenceEquals); the finalize is
+    null-safe."""
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                        "OscilloscopeWindow.xaml.cs")
+    scope = read_text(path).decode("utf-8-sig", errors="replace")
+
+    stop_run = scope.split("private string StopRunDevice()")[1].split("\n        private ")[0]
+    teardown = scope.split("private void TeardownDevice(")[1].split("\n        private ")[0]
+    finalize_core = scope.split("private void FinalizeRecordingCore(")[1].split("\n        private ")[0]
+
+    # (1) F-01 — freeze, never dispose, on the UI path
+    for tok in ("StreamPump pump = _runPump;",
+                "PumpedSampleSource[] stages = _runPumpStages.ToArray();",
+                "DeviceStreamSource[] taps = _runDeviceTaps.ToArray();",
+                "TeardownDevice(device, previous, stopTask, pump, stages, taps);"):
+        if tok not in stop_run:
+            problems.append("the teardown freeze lost a pin (missing %r)" % tok)
+    if "tap.Dispose();" in stop_run:
+        problems.append("StopRunDevice must FREEZE the taps, not dispose them (the 2 s pump join never rides the UI — F-01)")
+    if "stage.Dispose();" in stop_run:
+        problems.append("StopRunDevice must FREEZE the stages, not dispose them (the drain's last in-flight tick reads them — F-01)")
+    # the freeze order: the pump bundle must exist BEFORE the taps freeze
+    if not (stop_run.find("StreamPump pump = _runPump;") < stop_run.find("DeviceStreamSource[] taps = _runDeviceTaps.ToArray();")):
+        problems.append("the freeze order: the pump/stages freeze precedes the taps freeze")
+
+    # (2) F-02 — the checked join + the retained drain (TeardownDevice)
+    if "if (drainThread.Join(2000))" not in teardown:
+        problems.append("the drain join must be CHECKED (an unconditional null orphaned stuck workers — F-02)")
+    if "_drainWorker = null;" not in teardown:
+        problems.append("the verified-exit arm must still clear the field")
+    if "drain worker did not exit within 2 s" not in teardown:
+        problems.append("a retained (timed-out) drain must be NAMED, never silent — F-02")
+    # the disposal order inside the teardown: join -> bundle -> taps -> device stop
+    if not (teardown.find("if (drainThread.Join(2000))") < teardown.find("DisposePumpBundle(pump, stages);")
+            < teardown.find("device.Stop();")):
+        problems.append("the E-1 order: drain join -> pump bundle -> device stop (nothing the drain read dies first)")
+    if "private static void DisposePumpBundle(StreamPump pump, PumpedSampleSource[] stages)" not in scope:
+        problems.append("the deferred disposal helper must exist (the one bundle, two call sites)")
+
+    # (3) F-03 — the recorder ownership
+    for tok in ("DeepRecorder recCapture = _recorder;",
+                "if (recCapture != null && ch == _recChannel)",
+                "recCapture.Append(chunk);",
+                "if (ReferenceEquals(_recorder, recCapture))",
+                "DeepRecorder failed = recCapture;",
+                "not re-finalized (the owner closes it)"):
+        if tok not in scope:
+            problems.append("the recorder ownership lost a pin (missing %r) — F-03" % tok)
+    if "if (rec == null) return;" not in finalize_core:
+        problems.append("FinalizeRecordingCore must be null-safe (the marshal path's SamplesWritten read — F-03)")
+    # the OLD shapes must be gone
+    if "DeepRecorder failed = _recorder;" in scope:
+        problems.append("the catch must capture the FAILED instance, never re-read the field — F-03")
+    return problems
+
+
 def check_r28262_d7_rail_tracks_view():
     problems = []
     cx = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
@@ -19344,8 +19422,10 @@ def check_r282at_chart_surgery():
                         % scope.count("_drainMsSum = 0;"))
 
     # (4) the seams — the marshal list + the published asks
+    # AMENDED (E-1, the audit's F-03): the failed recorder is the
+    # CAPTURED instance now — never a field re-read.
     pins(scope, [
-        "DeepRecorder failed = _recorder;",
+        "DeepRecorder failed = recCapture;",
         "FinalizeRecordingCore(failed);",
         "private void FinalizeRecordingCore(DeepRecorder rec)",
         "_recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);",
@@ -19680,6 +19760,7 @@ CHECKS.extend([
     ("R282.60 D-5 THE MARKER-BASIS + CYCLE-ARROWS + ADD-DECODER LAW (markers born in view, double-headed run arrows, the mini editor, no auto-detect)", check_r28260_d5_markers_and_editor),
     ("R282.61 D-6 THE MEASUREMENTS PANEL LAW (glass regions + per-lane cards: f/duty/edges/T1/T0, editable boxes, remap-safe)", check_r28261_d6_measurements),
     ("R282.62 D-7 THE RAIL-TRACKS-THE-VIEW LAW (the rail column + view-synced rows + the retired overview + the Ctrl directional zoom + flush arrows + columnar options)", check_r28262_d7_rail_tracks_view),
+("E-1 the teardown lifecycle + the recorder ownership (F-01/F-02/F-03)", check_e1_teardown_lifecycle),
 ])
 
 

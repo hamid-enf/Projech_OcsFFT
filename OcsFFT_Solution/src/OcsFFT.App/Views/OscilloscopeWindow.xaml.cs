@@ -375,7 +375,7 @@ namespace Enf.OcsFFT.App.Views
         // NEVER waits); the join happens in TeardownDevice on the
         // background chain — never on the UI path, never after
         // DetachPump.
-        private volatile Thread _drainWorker;   // UI spawns/reads, TeardownDevice (background) joins/nulls — a reference read is atomic; volatile keeps the knob's grow arm from seeing a dead owner
+        private volatile Thread _drainWorker;   // UI spawns/reads, TeardownDevice (background) joins/nulls (E-1: on a join timeout the reference is RETAINED and the fault named — a stuck drain is never erased) — a reference read is atomic; volatile keeps the knob's grow arm from seeing a dead owner
         // R282at-B6b (his build's CS0420 x7): the generation is NOT
         // volatile anymore — every worker gate reads it through
         // Volatile.Read (the API's own purpose: a fenced read of a
@@ -5591,19 +5591,52 @@ namespace Enf.OcsFFT.App.Views
             // must never talk to a board the scope is tearing down.
             ScopeTapHub.SetLiveBoard(null);
 
-            long stagingDropped = DetachPump();   // R251m: the pump stops before the border closes
-            if (_runDevice == null) return "";
+            // E-1 (the audit's F-01, the report's lifecycle order): the
+            // pump/stages/taps are FROZEN here but NOT disposed. Two
+            // reasons: (1) StreamPump.Dispose joins its thread for up to
+            // 2 s — running it on the UI was a hidden freeze the R255-b
+            // law bans; (2) the drain's LAST in-flight tick may still be
+            // pulling — disposal now rides the background teardown AFTER
+            // the drain join (retire the drain, then the pump, then the
+            // stages, then the taps, then the device). The counters are
+            // pure gated reads — safe to harvest on the UI.
+            StreamPump pump = _runPump;
+            _runPump = null;
+            PumpedSampleSource[] stages = _runPumpStages.ToArray();
+            _runPumpStages.Clear();
+            _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
+            long pumpMoved = 0, pumpStaged = 0, stagingDropped = 0;
+            foreach (PumpedSampleSource stage in stages)
+            {
+                pumpMoved += stage.PumpedSamples;
+                pumpStaged += stage.BufferedCount;
+                stagingDropped += stage.OverflowDroppedSamples;
+            }
+            if (stages.Length > 0)
+            {
+                Log.Info("Stream pump — detached: moved "
+                    + pumpMoved.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " sample(s), " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " staged undrained, "
+                    + stagingDropped.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " overflow-dropped (disposal rides the device teardown).");
+            }
+            if (_runDevice == null)
+            {
+                DisposePumpBundle(pump, stages);   // no device → no teardown task rides; the bundle is normally empty here
+                return "";
+            }
             IAcquisitionDevice device = _runDevice;
             _runDevice = null;
             int gaps = 0;
             long gapSamples = 0, dropped = 0, duplicates = 0;
-            foreach (DeviceStreamSource tap in _runDeviceTaps)
+            DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
+            foreach (DeviceStreamSource tap in taps)
             {
                 gaps += tap.GapCount;
                 gapSamples += tap.GapSamples;
                 dropped += tap.OverflowDroppedSamples;
                 duplicates += tap.DuplicatesSkipped;
-                tap.Dispose();
             }
             dropped += stagingDropped;   // R251m: staging losses are the run's losses (the account names one number)
             _runDeviceTaps.Clear();
@@ -5618,7 +5651,7 @@ namespace Enf.OcsFFT.App.Views
             _stoppingTriggerTask = null;
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask);
+                TeardownDevice(device, previous, stopTask, pump, stages, taps);
             });
             if (gaps == 0 && dropped == 0 && duplicates == 0) return "";
             return "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
@@ -5633,20 +5666,40 @@ namespace Enf.OcsFFT.App.Views
         /// accounting log, Close and Dispose. Every piece of this used to
         /// run inline on the UI thread at Stop — the freeze storm's
         /// opener.</summary>
-        private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask)
+        private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask,
+            StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps)
         {
-            // R282at part B (law 8): the drain worker's JOIN — the ONE
-            // place a wait is legal: this background chain, BEFORE the
-            // border closes and BEFORE DetachPump (the worker consumes
-            // the pump's stages; the join precedes the device's own stop
-            // so a retiree never pulls from a closed border). Bounded:
-            // Stop's generation bump already told it to leave — one
-            // iteration at most.
+            // E-1 (the audit's F-01/F-02, the report's lifecycle): the
+            // drain worker's JOIN — the ONE place a wait is legal, on
+            // this background chain, and CHECKED now. Stop's generation
+            // bump already told the drain to leave; the join only
+            // verifies the exit. On a timeout the reference is RETAINED
+            // and the fault is named — the old shape (Join then an
+            // unconditional null) erased a still-live worker from the
+            // field and let the next spawn build a second drain beside
+            // the stuck one.
             Thread drainThread = _drainWorker;
             if (drainThread != null)
             {
-                drainThread.Join(2000);
-                _drainWorker = null;   // the knob's grow arm + the next spawn see the drain as unowned
+                if (drainThread.Join(2000))
+                {
+                    _drainWorker = null;   // the knob's grow arm + the next spawn see the drain as unowned
+                }
+                else
+                {
+                    Core.ScopeDiag.FaultDump("drain worker did not exit within 2 s — reference retained (the next spawn joins it)");
+                    Core.Log.Error("Teardown — the drain worker did not exit within 2 s; the reference is retained (a stuck drain is named, never orphaned).");
+                }
+            }
+            // E-1 (F-01): NOW the pump (its own 2 s join rides the
+            // BACKGROUND — the UI never pays it), then the stages, then
+            // the taps — nothing the drain read dies before the drain
+            // itself is gone. The device's own stop follows below,
+            // unchanged.
+            DisposePumpBundle(pump, stages);
+            foreach (DeviceStreamSource tap in taps)
+            {
+                tap.Dispose();
             }
             if (triggerTask != null)
             {
@@ -6900,7 +6953,18 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (retiree != null)
                 {
-                    try { retiree.Join(2000); }
+                    try
+                    {
+                        // E-1 (the audit's F-02): a retained retiree (a
+                        // stuck drain TeardownDevice refused to erase)
+                        // must be VISIBLE, not silently raced past — the
+                        // generation gate keeps its ticks no-ops.
+                        if (!retiree.Join(2000))
+                        {
+                            Core.ScopeDiag.FaultDump("previous drain worker still alive at spawn — proceeding (its generation is dead)");
+                            Core.Log.Error("Drain — the previous worker is still alive at spawn; proceeding (its generation is dead).");
+                        }
+                    }
                     catch (Exception) { }
                 }
                 long intervalTicks = (long)(TickIntervalMs / 1000.0
@@ -6976,6 +7040,19 @@ namespace Enf.OcsFFT.App.Views
         /// condition stops it within one slice); NO JOIN here — the UI
         /// path never waits (TeardownDevice owns the join, on the
         /// background chain).</summary>
+        /// <summary>E-1 (the audit's F-01): the deferred pump disposal —
+        /// the bundle Stop froze. Runs on the background teardown (after
+        /// the drain join) or inline on the rare no-device stop; the pump
+        /// join never touches the UI thread.</summary>
+        private static void DisposePumpBundle(StreamPump pump, PumpedSampleSource[] stages)
+        {
+            if (pump != null) pump.Dispose();
+            if (stages != null)
+            {
+                foreach (PumpedSampleSource stage in stages) stage.Dispose();
+            }
+        }
+
         private void SpawnDrainWorker()
         {
             Thread retiree = _drainWorker;   // null on the normal path (TeardownDevice joined + nulled it)
@@ -7599,11 +7676,19 @@ namespace Enf.OcsFFT.App.Views
             _drainAcqRateHz = rate;   // R282as/B: the meters ride the stream's OWN rate (worker-owned; published through the block)
             AnnounceAcquiredRate(rate);   // R282as: and so does the tap header (the FFT's own clock)
 
-            if (_recorder != null && ch == _recChannel)
+            // E-1 (the audit's F-03): capture ONCE — the check, the
+            // Append and the failure path must all see the SAME
+            // instance. The old shape re-read the FIELD in the catch:
+            // after the UI's FinalizeRecording disarmed it, the catch
+            // handed FinalizeRecordingCore(null) (SamplesWritten read
+            // before any null guard), and after a quick re-arm it
+            // finalized SOMEONE ELSE'S new recording.
+            DeepRecorder recCapture = _recorder;
+            if (recCapture != null && ch == _recChannel)
             {
                 try
                 {
-                    _recorder.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
+                    recCapture.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
                 }
                 catch (Exception recEx)
                 {
@@ -7613,16 +7698,31 @@ namespace Enf.OcsFFT.App.Views
                     // (no further Append, no second failure, no second
                     // marshal), and the UI half (the finalize + the texts
                     // + the button) crosses via the file's own marshal
-                    // shape. The captured recorder is the guard: a newer
-                    // recording that started meanwhile is not touched.
-                    DeepRecorder failed = _recorder;
-                    _recorder = null;
-                    string why = recEx.Message;
-                    Dispatcher.BeginInvoke(new Action(delegate
+                    // shape. E-1: disarm ONLY when the field still names
+                    // THIS recording (ReferenceEquals — a newer recording
+                    // that started meanwhile is not touched, and an
+                    // already-handed-over one is never re-finalized: its
+                    // owner closes it).
+                    if (ReferenceEquals(_recorder, recCapture))
                     {
-                        FinalizeRecordingCore(failed);
-                        ConfigHint.Text = "Recording stopped: " + why;
-                    }));
+                        _recorder = null;
+                        DeepRecorder failed = recCapture;   // the captured instance — never the field
+                        string why = recEx.Message;
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            FinalizeRecordingCore(failed);
+                            ConfigHint.Text = "Recording stopped: " + why;
+                        }));
+                    }
+                    else
+                    {
+                        // the field no longer names this instance — the
+                        // UI's finalize (Stop/close) or a newer recording
+                        // owns it. Name the fault, never re-finalize
+                        // someone else's recorder.
+                        Core.Log.Error("Recorder append fault on a recording already handed over — not re-finalized (the owner closes it): "
+                            + recEx.Message);
+                    }
                 }
             }
 
@@ -9238,6 +9338,7 @@ namespace Enf.OcsFFT.App.Views
         /// and the button are UI-owned.</summary>
         private void FinalizeRecordingCore(DeepRecorder rec)
         {
+            if (rec == null) return;   // E-1 (F-03): the marshal path can no longer hand null — the guard stays, the class dies here
             long samples = rec.SamplesWritten;
             string fileName = Path.GetFileName(rec.Path);
             try

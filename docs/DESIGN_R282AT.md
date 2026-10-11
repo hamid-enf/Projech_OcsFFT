@@ -4065,3 +4065,63 @@ zero suspicious sites.
 Battery: static 261/261 (new #261 the double-brace law), stamp
 R282.63 / 0.1.63.
 
+## PART E-1 — the first audit round: the teardown lifecycle + the recorder ownership (the Cloud+GPT report's Top-3, items 1+2)
+
+His order: take the reports' findings forward carefully, the
+standard way — the report's own agenda puts LIFECYCLE first
+("تثبیت lifecycle و دادهٔ معتبر، سپس بهینه‌سازی"). Both reports
+converged on the same Top-3; this round closes #1 and #2. Every
+claim was re-verified against the live tree before a line moved
+(the report's line numbers were exact).
+
+**(1) F-01 — the teardown order (the report's CONFIRMED, with a
+local aggravation the report missed).** The old StopRunDevice
+disposed the pump, the stages and the taps ON THE UI THREAD —
+and StreamPump.Dispose joins its own thread for up to 2 s: a
+hidden UI freeze the R255-b law bans, sitting in plain sight.
+The teardown's own comment claimed the drain join happened
+"BEFORE DetachPump" while the call order was the opposite — the
+drain's LAST in-flight tick could read objects the UI had
+already disposed (survivable only because PumpedSampleSource's
+dispose is cooperative). THE NEW ORDER (the report's lifecycle,
+kept UI-free): StopRunDevice FREEZES the pump/stages/taps
+(reference swaps + counter harvest — pure gated reads), never
+disposes; the disposal bundle rides the background teardown
+AFTER the checked drain join: retire the drain, then the pump
+(its 2 s join now on the background chain), then the stages,
+then the taps, then the device stop. Nothing the drain read
+dies before the drain itself is gone.
+
+**(2) F-02 — the join that lied.** `drainThread.Join(2000);
+_drainWorker = null;` — the timeout case erased a STILL-LIVE
+worker from the field; the next spawn built a second drain
+beside the stuck one. The join is CHECKED now: the field clears
+only on a VERIFIED exit; a timed-out drain is RETAINED and named
+(ScopeDiag.FaultDump + Log.Error), and the spawn's own retiree
+join names a still-alive retiree before proceeding (its
+generation is dead — its ticks are no-ops, but it is never
+silent and never orphaned).
+
+**(3) F-03 — the recorder ownership race.** The drain's catch
+re-read the `_recorder` FIELD after a failed Append: after the
+UI's FinalizeRecording disarmed it, the catch marshaled
+FinalizeRecordingCore(null) — whose SamplesWritten read preceded
+any null guard; after a quick re-arm it finalized SOMEONE ELSE'S
+new recording. The comment above it even claimed "the captured
+recorder is the guard" — the code never captured anything (his
+own standing warning: code that claims to apply but doesn't).
+NOW: capture ONCE (recCapture) — the check, the Append and the
+failure path all see the SAME instance; the disarm lands only
+when the field still names that instance (ReferenceEquals); a
+handed-over instance's failure is LOGGED, never re-finalized
+(the owner closes it); FinalizeRecordingCore is null-safe.
+
+Battery: static 262/262 (new #262 the E-1 lifecycle law; the
+part-B worker law and the A6 seam pin amended with the new
+shapes; the F-04 false-positive pin followed the captured
+Append), negative-tested with six mutations — the field-re-read
+Append, the unchecked join, the UI-side tap dispose, the dropped
+ReferenceEquals, the bundle-before-join order violation, the
+missing null guard — every one caught. Same stamp R282.63 /
+0.1.63 (one round, two commits: the XAML unblock + this law).
+
