@@ -214,89 +214,112 @@
                      carry NO handlers, so nothing fires during InitializeComponent
                      (the R59b rule). DecoderCombo's index is set in the ctor. -->
                 <WrapPanel x:Name="UartOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
-                    <TextBlock Text="baud:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="BaudBox" MinWidth="72" Text="9600" VerticalAlignment="Center" />
-                    <TextBlock Text="data bits:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <ComboBox x:Name="DataBitsCombo" MinWidth="54" SelectedIndex="3">
-                        <ComboBoxItem Content="5" />
-                        <ComboBoxItem Content="6" />
-                        <ComboBoxItem Content="7" />
-                        <ComboBoxItem Content="8" />
-                    </ComboBox>
-                    <TextBlock Text="stop bits:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <ComboBox x:Name="StopBitsCombo" MinWidth="48" SelectedIndex="0">
-                        <ComboBoxItem Content="1" />
-                        <ComboBoxItem Content="2" />
-                    </ComboBox>
-                    <TextBlock Text="parity:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <ComboBox x:Name="ParityCombo" MinWidth="72" SelectedIndex="0">
-                        <ComboBoxItem Content="none" />
-                        <ComboBoxItem Content="even" />
-                        <ComboBoxItem Content="odd" />
-                    </ComboBox>
+                    <!-- D-7 (his order: the editor options go COLUMNAR —
+                         label above control, two cells per row: no long
+                         horizontal strip to widen the panel). -->
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="baud" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="BaudBox" MinWidth="72" Text="9600" />
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="data bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="DataBitsCombo" MinWidth="54" SelectedIndex="3">
+                            <ComboBoxItem Content="5" />
+                            <ComboBoxItem Content="6" />
+                            <ComboBoxItem Content="7" />
+                            <ComboBoxItem Content="8" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="stop bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="StopBitsCombo" MinWidth="48" SelectedIndex="0">
+                            <ComboBoxItem Content="1" />
+                            <ComboBoxItem Content="2" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="parity" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="ParityCombo" MinWidth="72" SelectedIndex="0">
+                            <ComboBoxItem Content="none" />
+                            <ComboBoxItem Content="even" />
+                            <ComboBoxItem Content="odd" />
+                        </ComboBox>
+                    </StackPanel>
                 </WrapPanel>
                 <!-- SPI options (stage 6.4) — visible only when SPI is selected.
                      No handlers on these combos: nothing fires during
                      InitializeComponent (the R59b rule). -->
                 <WrapPanel x:Name="SpiOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
-                    <TextBlock Text="CPOL:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="CpolCombo" MinWidth="48" SelectedIndex="0">
-                        <ComboBoxItem Content="0" />
-                        <ComboBoxItem Content="1" />
-                    </ComboBox>
-                    <TextBlock Text="CPHA:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <ComboBox x:Name="CphaCombo" MinWidth="48" SelectedIndex="0">
-                        <ComboBoxItem Content="0" />
-                        <ComboBoxItem Content="1" />
-                    </ComboBox>
-                    <TextBlock Text="bit order:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <ComboBox x:Name="BitOrderCombo" MinWidth="64" SelectedIndex="0">
-                        <ComboBoxItem Content="msb" />
-                        <ComboBoxItem Content="lsb" />
-                    </ComboBox>
-                    <TextBlock Text="SCLK = lane · MOSI = +1 · MISO = +2 · CS = +3" VerticalAlignment="Center"
-                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                    <!-- D-7: columnar (label above control). -->
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="CPOL" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="CpolCombo" MinWidth="48" SelectedIndex="0">
+                            <ComboBoxItem Content="0" />
+                            <ComboBoxItem Content="1" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="CPHA" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="CphaCombo" MinWidth="48" SelectedIndex="0">
+                            <ComboBoxItem Content="0" />
+                            <ComboBoxItem Content="1" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="bit order" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="BitOrderCombo" MinWidth="64" SelectedIndex="0">
+                            <ComboBoxItem Content="msb" />
+                            <ComboBoxItem Content="lsb" />
+                        </ComboBox>
+                    </StackPanel>
                 </WrapPanel>
                 <!-- I2S options (R177, decoder wave 2) — visible only when
                      I2S is selected. No handlers on these combos: nothing
                      fires during InitializeComponent (the R59b rule). -->
-                <StackPanel x:Name="I2sOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
-                    <TextBlock Text="format:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="I2sFormatCombo" MinWidth="150" SelectedIndex="0">
-                        <ComboBoxItem Content="I2S (Philips)" />
-                        <ComboBoxItem Content="Left-justified" />
-                    </ComboBox>
-                    <TextBlock Text="word bits:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <TextBox x:Name="I2sBitsBox" MinWidth="48" Text="16" VerticalAlignment="Center" />
-                    <TextBlock Text="SCK = lane · WS = +1 · SD = +2" VerticalAlignment="Center"
-                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                <StackPanel x:Name="I2sOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="130" Margin="0,0,10,6">
+<TextBlock Text="format" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<ComboBox x:Name="I2sFormatCombo" MinWidth="96" SelectedIndex="0">
+                            <ComboBoxItem Content="I2S (Philips)" />
+                            <ComboBoxItem Content="Left-justified" />
+                        </ComboBox>
+</StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="word bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBox x:Name="I2sBitsBox" MinWidth="48" Text="16" />
+</StackPanel>
+                    </WrapPanel>
                 </StackPanel>
                 <!-- Manchester options (R177) — the convention picker; the
                      bit rate comes from the shared serial panel's baud box. -->
-                <StackPanel x:Name="ManchesterOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
-                    <TextBlock Text="convention:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="ManchesterConventionCombo" MinWidth="120" SelectedIndex="0">
-                        <ComboBoxItem Content="IEEE 802.3" />
-                        <ComboBoxItem Content="G.E. Thomas" />
-                    </ComboBox>
+                <StackPanel x:Name="ManchesterOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="140" Margin="0,0,10,6">
+<TextBlock Text="convention" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<ComboBox x:Name="ManchesterConventionCombo" MinWidth="110" SelectedIndex="0">
+                            <ComboBoxItem Content="IEEE 802.3" />
+                            <ComboBoxItem Content="G.E. Thomas" />
+                        </ComboBox>
+</StackPanel>
+                    </WrapPanel>
                     <TextBlock Text="0 = rising mid-bit (IEEE) · the bit rate is the baud box" VerticalAlignment="Center"
-                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                               Margin="0,2,0,0" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                 <!-- SMBus options (R177) — the PEC toggle; the wiring is the
                      I2C one (SCL lane + SDA +1). -->
-                <StackPanel x:Name="SmbusOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                <StackPanel x:Name="SmbusOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <CheckBox x:Name="SmbusPecCheck" Content="verify PEC (CRC-8)" VerticalAlignment="Center" />
-                    <TextBlock Text="SCL = lane · SDA = +1" VerticalAlignment="Center"
-                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                 <!-- R188: the NEC-IR tolerance (the only option the IR decoder
                      takes — the PS/2 decoder has none). -->
-                <StackPanel x:Name="NecOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
-                    <TextBlock Text="tolerance %:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="NecToleranceBox" MinWidth="48" Text="25" VerticalAlignment="Center"
-                             ToolTip="Acceptance window around the NEC nominals (9 ms leader, 560 µs bursts, 560/1687.5 µs bit spaces). A percent in (0, 50]." />
-                    <TextBlock Text="IR = lane (demodulated)" VerticalAlignment="Center"
-                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                <StackPanel x:Name="NecOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="tolerance %" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBox x:Name="NecToleranceBox" MinWidth="48" Text="25" />
+</StackPanel>
+                    </WrapPanel>
                 </StackPanel>
                 <StackPanel x:Name="Ps2OptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
                     <TextBlock Text="CLK = lane · DAT = +1 (device → host frames; 10–16.7 kHz clock)" VerticalAlignment="Center"
@@ -304,12 +327,13 @@
                 </StackPanel>
                 <!-- R189: DMX512's baud (the bus is 250 kbaud 8N2 by spec; the
                      box exists for the nonstandard LED-pixel rates). -->
-                <StackPanel x:Name="DmxOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
-                    <TextBlock Text="baud:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="DmxBaudBox" MinWidth="72" Text="250000" VerticalAlignment="Center"
-                             ToolTip="The DMX512 rate is 250 kbaud 8N2 by spec; the box exists for the nonstandard LED-pixel rates. The break (≥ 88 µs) and MAB (≥ 8 µs) thresholds are time-based, independent of the baud." />
-                    <TextBlock Text="DMX = lane (8N2 · break ≥ 88 µs)" VerticalAlignment="Center"
-                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                <StackPanel x:Name="DmxOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="baud" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBox x:Name="DmxBaudBox" MinWidth="72" Text="250000" />
+</StackPanel>
+                    </WrapPanel>
                 </StackPanel>
                 <StackPanel x:Name="JtagOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
                     <TextBlock Text="TCK = lane · TMS/TDI/TDO = +1/+2/+3 (the 16-state TAP walk; a capture mid-stream resyncs on 5×TMS=1)" VerticalAlignment="Center"
@@ -319,15 +343,17 @@
                      box's CAN twin) and the data rate the BRS bit switches
                      to. FDF dominant = a classic frame: the decoder says so
                      and points at the CAN decoder. -->
-                <StackPanel x:Name="CanFdOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
-                    <TextBlock Text="arb:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="FdArbBox" MinWidth="72" Text="125000" VerticalAlignment="Center"
-                             ToolTip="The arbitration-phase bit rate (SOF..BRS). Together with the capture rate it must give at least 2 samples per bit." />
-                    <TextBlock Text="data:" VerticalAlignment="Center" Margin="8,0,6,0" />
-                    <TextBox x:Name="FdDataBox" MinWidth="72" Text="500000" VerticalAlignment="Center"
-                             ToolTip="The data-phase bit rate after the BRS bit (ESI..CRC). Must be at least the arbitration rate and give at least 2 samples per bit at the capture rate." />
-                    <TextBlock Text="CAN FD = lane (FDF dominant = a classic frame → the CAN decoder)" VerticalAlignment="Center"
-                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                <StackPanel x:Name="CanFdOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="arb rate" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBox x:Name="FdArbBox" MinWidth="72" Text="125000" />
+</StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="data rate" FontSize="10.5" Margin="0,0,0,2" Foreground="{{DynamicResource Brush.TextDim}}" />
+<TextBox x:Name="FdDataBox" MinWidth="72" Text="500000" />
+</StackPanel>
+                    </WrapPanel>
                 </StackPanel>
                     </StackPanel>
                         </StackPanel>

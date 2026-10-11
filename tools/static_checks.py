@@ -6247,8 +6247,10 @@ def check_r237_digital_output_round():
                   "public double LatestSeconds", 'x:Name="LaneRail"', 'x:Name="LaneRailGrid"'):
         if token not in chart and token not in chart_xaml:
             problems.append("the lane rail must carry '" + token + "'")
-    if "IsHitTestVisible=\"False\"" not in chart_xaml:
-        problems.append("the rail must never eat a zoom or a pan (hit-testing off)")
+    # AMENDED (R282.62 D-7, his Logic-2 verdict: the rail IS the interactive
+    # channel panel — drag-reorder + resize grips since D-4).
+    if "IsHitTestVisible=\"True\"" not in chart_xaml:
+        problems.append("the rail must be hit-testable (the D-4 channel panel: drag + resize)")
     if "_railRow[i].Opacity = visible ? 1.0 : 0.3;" not in chart:
         problems.append("the rail row must DIM with its hidden lane")
     for token in ('x:Name="FollowCheck"', 'x:Name="SpanCombo"', "OnFollowToggled", "OnSpanChanged",
@@ -12688,10 +12690,10 @@ def check_r28259_d4_logic2_panel():
     # (2) the rail is the interactive channel panel.
     if 'x:Name="LaneRail"' not in x or 'IsHitTestVisible="True"' not in x.split('x:Name="LaneRail"', 1)[1].split(">", 1)[0]:
         problems.append("the rail must be hit-testable (the channel panel: drag + resize)")
-    # AMENDED (R282.60 D-5, his verdict: the panel was 'too small, glued
-    # together'): the rail is 92 px with padded rows.
-    if 'Width="92"' not in x:
-        problems.append("the rail must be 92 px wide (his D-5 verdict: room + breathing space)")
+    # AMENDED (R282.60 D-5: 92 px + padded rows; R282.62 D-7: the rail moved
+    # to its OWN column and grew to 96 px, tracking the Y view).
+    if 'x:Name="LaneRail" Grid.Column="0" Width="96"' not in x:
+        problems.append("the rail must be its own 96 px column (the D-7 verdict)")
     for tok in ("private void OnRailDragMove", "private void OnRailDragUp", "PositionAtRailY",
                 "public void SetLaneBadge(int lane, string text)", "public void ClearLaneBadges()"):
         if tok not in cs:
@@ -12819,6 +12821,58 @@ def check_r28261_d6_measurements():
     # (4) the clear path kills the cards with the glass.
     if "LaneChart.ClearMeasureRegions();   // D-6: the glass dies with the capture" not in cs:
         problems.append("OnClear must kill the glass regions and the cards")
+    return problems
+
+
+
+# ---------------------------------------------------------------------------
+# 260. R282.62 D-7 — the rail-tracks-the-view law (his verdicts)
+# ---------------------------------------------------------------------------
+def check_r28262_d7_rail_tracks_view():
+    problems = []
+    cx = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
+    x = read_text(os.path.join(cx, "DigitalLaneChart.xaml")).decode("utf-8-sig")
+    c = read_text(os.path.join(cx, "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    # (1) the rail is its own COLUMN (never overlaid; the chart's marks can
+    # never fall under it) and the overview strip is RETIRED.
+    if 'x:Name="LaneRail" Grid.Column="0" Width="96"' not in x:
+        problems.append("the rail must be its own column (96 px, not an overlay)")
+    if "OverviewHost" in x or "OverviewCanvas" in x:
+        problems.append("the overview strip must be GONE (his verdict: the chart pans by mouse)")
+    if 'x:Name="ChartCell" Grid.Column="1"' not in x:
+        problems.append("the chart cell (the hover canvas' coordinate home) is missing")
+    # (2) the rail TRACKS the Y view (his verdict: glued to the signals).
+    for tok in ("private void SyncRailToView()", "VisibleRangeChanged += delegate { SyncRailToView(); };",
+                "LaneRail.SizeChanged += delegate { SyncRailToView(); };"):
+        if tok not in c:
+            problems.append("the rail lost a view-tracking pin (missing %r)" % tok)
+    sync = c.split("private void SyncRailToView()", 1)[1].split("\n        private ")[0] if "private void SyncRailToView()" in c else ""
+    if sync and "new GridLength((visibleTop - visibleBottom) * pxPerUnit)" not in sync:
+        problems.append("the row heights must be the on-screen share in pixels")
+    # (3) Ctrl+left-drag = the directional zoom (X anchored; Y the lane span).
+    for tok in ("_ctrlZoomActive", "Keyboard.Modifiers == ModifierKeys.Control",
+                "_ctrlZoomAnchorSec - anchorFrac * newXSpan"):
+        if tok not in c:
+            problems.append("the ctrl-drag zoom lost a pin (missing %r)" % tok)
+    # (4) the arrows sit flush on the run (the plot-area insets — his catch:
+    # 'a bit ahead of the cycle').
+    for tok in ("private double PlotLeftInset()", "private double PlotBottomInset()",
+                "text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity))",
+                "text.DesiredSize.Width / 2",
+                "return PlotLeftInset() + (xSec - xMin) / (xMax - xMin) * plotW;"):
+        if tok not in c:
+            problems.append("the flush-arrows law lost a pin (missing %r)" % tok)
+    # (5) the option panels are COLUMNAR (label above control).
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    uart = la.split('x:Name="UartOptionsPanel"', 1)[1].split("</WrapPanel>", 1)[0] if 'x:Name="UartOptionsPanel"' in la else ""
+    if 'Text="baud"' not in uart or '<TextBox x:Name="BaudBox"' not in uart:
+        problems.append("the UART options must stay wired in the columnar layout")
+    if uart.count('<StackPanel Width="') < 3:
+        problems.append("the option panels must be columnar cells (label above control)")
+    spi = la.split('x:Name="SpiOptionsPanel"', 1)[1].split("</WrapPanel>", 1)[0] if 'x:Name="SpiOptionsPanel"' in la else ""
+    if spi.count('<StackPanel Width="') < 2:
+        problems.append("the SPI options must be columnar cells too")
     return problems
 
 
@@ -19386,6 +19440,7 @@ CHECKS.extend([
     ("R282.59 D-4 THE LOGIC-2 CHANNEL-PANEL LAW (variable lane field + drag/resize rail + badges + hover timing + time browsing + duration)", check_r28259_d4_logic2_panel),
     ("R282.60 D-5 THE MARKER-BASIS + CYCLE-ARROWS + ADD-DECODER LAW (markers born in view, double-headed run arrows, the mini editor, no auto-detect)", check_r28260_d5_markers_and_editor),
     ("R282.61 D-6 THE MEASUREMENTS PANEL LAW (glass regions + per-lane cards: f/duty/edges/T1/T0, editable boxes, remap-safe)", check_r28261_d6_measurements),
+    ("R282.62 D-7 THE RAIL-TRACKS-THE-VIEW LAW (the rail column + view-synced rows + the retired overview + the Ctrl directional zoom + flush arrows + columnar options)", check_r28262_d7_rail_tracks_view),
 ])
 
 

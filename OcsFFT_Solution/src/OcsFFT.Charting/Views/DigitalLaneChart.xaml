@@ -26,56 +26,16 @@
          retained capture (all lanes, compressed) with the live viewport
          window. Drag the window to pan, drag its edges to resize,
          double-click to fit. -->
+    <!-- D-7 (his verdict: the rail was glued to the signal, not TRACKING
+         it, and the overview strip is redundant once the chart pans by
+         mouse): the root is two COLUMNS — the rail (its own column, never
+         overlaid) and the chart cell; no overview row. -->
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <s:SciChartSurface Grid.Row="0" x:Name="Chart"
-                           Background="#FF1E1E22"
-                           s:VisualXcceleratorEngine.IsEnabled="True"
-                           s:VisualXcceleratorEngine.DowngradeWithoutException="True"
-                           s:VisualXcceleratorEngine.AvoidBlacklistedGpu="True">
-            <s:SciChartSurface.XAxis>
-                <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
-            </s:SciChartSurface.XAxis>
-            <s:SciChartSurface.YAxis>
-                <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Never" DrawLabels="False" />
-            </s:SciChartSurface.YAxis>
-            <s:SciChartSurface.RenderableSeries>
-                <s:FastLineRenderableSeries x:Name="Lane0" Stroke="#FFFF7A00" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane1" Stroke="#FF00C8D8" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane2" Stroke="#FF7AC820" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane3" Stroke="#FFFF3DA8" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane4" Stroke="#FFFFD25A" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane5" Stroke="#FF6E9BFF" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane6" Stroke="#FFB06BE8" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane7" Stroke="#FF50E5C0" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane8" Stroke="#FFFF9E6E" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane9" Stroke="#FFB8C0D0" StrokeThickness="1" />
-                <!-- R72: lanes 10..15 — the bus grew to the 16-line bench standard. -->
-                <s:FastLineRenderableSeries x:Name="Lane10" Stroke="#FFC8E04E" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane11" Stroke="#FF4EA8E0" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane12" Stroke="#FFE04E8A" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane13" Stroke="#FF8AE04E" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane14" Stroke="#FFB04EE0" StrokeThickness="1" />
-                <s:FastLineRenderableSeries x:Name="Lane15" Stroke="#FFE0D24E" StrokeThickness="1" />
-            </s:SciChartSurface.RenderableSeries>
-            <s:SciChartSurface.ChartModifier>
-                <s:ModifierGroup>
-                    <s:MouseWheelZoomModifier />
-                    <!-- R239: the right-drag LANE PAN lives in code-behind
-                         (OnLanePanDown/Move/Up) — the stock pan modifier
-                         clamped against the data extents and pinned the
-                         view dead; see the class header. D-4 (his order:
-                         relaxed browsing): LEFT-drag is the TIME PAN in
-                         code-behind (OnTimePanDown/Move/Up) — the
-                         rubber-band zoom retired; the wheel and the toolbar
-                         own the zoom. -->
-                </s:ModifierGroup>
-            </s:SciChartSurface.ChartModifier>
-        </s:SciChartSurface>
 
         <!-- R237 (ENF: "signals must be clear and transparent — every
              signal"): THE LANE RAIL — a left column ON the chart itself:
@@ -84,26 +44,66 @@
              docked away or collapsed (the names used to live only there)
              and dims with a hidden lane. Hit-testing is off: the rail
              never eats a zoom or a pan. -->
-        <!-- D-4 (his Logic-2 order): the rail IS the channel panel —
-             hit-testable now. Drag a row to REORDER the stack, drag the
-             row's bottom edge to RESIZE the channel (4..24), the decoder
-             badges ride their lanes, and the live level badge stays. -->
-        <Border x:Name="LaneRail" Grid.Row="0" HorizontalAlignment="Left" Width="92"
+        <!-- D-4 + D-7 (his Logic-2 order): the rail IS the channel panel —
+             its OWN column beside the chart (never overlaid; the chart's
+             marks can never fall under it), hit-testable: drag a row to
+             REORDER the stack, drag the row's bottom edge to RESIZE the
+             channel (4..24), the decoder badges ride their lanes, the live
+             level badge stays, and the rows TRACK the Y view (visible
+             channels only, heights proportional to their on-screen share).
+             -->
+        <Border x:Name="LaneRail" Grid.Column="0" Width="96"
                 Background="#E5141418" BorderBrush="#FF3A3A42" BorderThickness="0,0,1,0"
                 IsHitTestVisible="True">
             <Grid x:Name="LaneRailGrid" />
         </Border>
-
-        <!-- R66: capture overview — all lanes compressed + the viewport window. -->
-        <Border x:Name="OverviewHost" Grid.Row="1" Height="68" Margin="0,4,0,0"
-                Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
-                CornerRadius="3" ClipToBounds="True">
-            <Grid>
-                <Canvas x:Name="OverviewCanvas" Background="Transparent" />
-                <TextBlock x:Name="OverviewLabel" Text="CAPTURE OVERVIEW" FontSize="9"
-                           Margin="8,3,0,0" Foreground="#FF7A7A85"
-                           IsHitTestVisible="False" />
-            </Grid>
-        </Border>
+        <!-- D-7: the chart cell (the hover canvas + box ride INSIDE it, in
+             chart-relative coordinates). -->
+        <Grid x:Name="ChartCell" Grid.Column="1">
+            <s:SciChartSurface Grid.Column="1" x:Name="Chart"
+                               Background="#FF1E1E22"
+                               s:VisualXcceleratorEngine.IsEnabled="True"
+                               s:VisualXcceleratorEngine.DowngradeWithoutException="True"
+                               s:VisualXcceleratorEngine.AvoidBlacklistedGpu="True">
+                <s:SciChartSurface.XAxis>
+                    <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
+                </s:SciChartSurface.XAxis>
+                <s:SciChartSurface.YAxis>
+                    <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Never" DrawLabels="False" />
+                </s:SciChartSurface.YAxis>
+                <s:SciChartSurface.RenderableSeries>
+                    <s:FastLineRenderableSeries x:Name="Lane0" Stroke="#FFFF7A00" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane1" Stroke="#FF00C8D8" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane2" Stroke="#FF7AC820" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane3" Stroke="#FFFF3DA8" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane4" Stroke="#FFFFD25A" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane5" Stroke="#FF6E9BFF" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane6" Stroke="#FFB06BE8" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane7" Stroke="#FF50E5C0" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane8" Stroke="#FFFF9E6E" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane9" Stroke="#FFB8C0D0" StrokeThickness="1" />
+                    <!-- R72: lanes 10..15 — the bus grew to the 16-line bench standard. -->
+                    <s:FastLineRenderableSeries x:Name="Lane10" Stroke="#FFC8E04E" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane11" Stroke="#FF4EA8E0" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane12" Stroke="#FFE04E8A" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane13" Stroke="#FF8AE04E" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane14" Stroke="#FFB04EE0" StrokeThickness="1" />
+                    <s:FastLineRenderableSeries x:Name="Lane15" Stroke="#FFE0D24E" StrokeThickness="1" />
+                </s:SciChartSurface.RenderableSeries>
+                <s:SciChartSurface.ChartModifier>
+                    <s:ModifierGroup>
+                        <s:MouseWheelZoomModifier />
+                        <!-- R239: the right-drag LANE PAN lives in code-behind
+                             (OnLanePanDown/Move/Up) — the stock pan modifier
+                             clamped against the data extents and pinned the
+                             view dead; see the class header. D-4 (his order:
+                             relaxed browsing): LEFT-drag is the TIME PAN in
+                             code-behind (OnTimePanDown/Move/Up) — the
+                             rubber-band zoom retired; the wheel and the toolbar
+                             own the zoom. -->
+                    </s:ModifierGroup>
+                </s:SciChartSurface.ChartModifier>
+            </s:SciChartSurface>
+        </Grid>
     </Grid>
 </UserControl>

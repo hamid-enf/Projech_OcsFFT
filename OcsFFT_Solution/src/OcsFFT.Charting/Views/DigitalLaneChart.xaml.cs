@@ -216,11 +216,11 @@ namespace Enf.OcsFFT.Charting.Views
                 VerticalAlignment = VerticalAlignment.Top
             };
             _hoverCanvas = new Canvas { IsHitTestVisible = false };
-            var rootGrid = Content as Grid;
-            if (rootGrid != null)
+            var chartCell = ChartCell;   // D-7: chart-relative coords (the rail owns its own column)
+            if (chartCell != null)
             {
-                rootGrid.Children.Add(_hoverCanvas);   // D-5: the cycle arrows ride UNDER the box
-                rootGrid.Children.Add(_hoverBox);
+                chartCell.Children.Add(_hoverCanvas);   // D-5: the cycle arrows ride UNDER the box
+                chartCell.Children.Add(_hoverBox);
             }
             Chart.MouseMove += OnChartHover;
             Chart.MouseLeave += delegate
@@ -232,9 +232,13 @@ namespace Enf.OcsFFT.Charting.Views
             LaneRail.MouseLeftButtonUp += OnRailDragUp;
             LaneRail.LostMouseCapture += delegate { _railDragLane = -1; _gripDragLane = -1; };
 
-            // R66: navigation wiring (axis echo detection + overview input)
-            // and the 4 Hz overview refresh (region/envelope/minimap).
-            WireNavigation();
+            // D-7: the rail TRACKS the Y view — every VisibleRange change
+            // re-lays the rows (visible channels only, heights proportional
+            // to their on-screen share; the panel is GLUED to the signals).
+            ((NumericAxis)Chart.YAxis).VisibleRangeChanged += delegate { SyncRailToView(); };
+            LaneRail.SizeChanged += delegate { SyncRailToView(); };   // D-7: px heights re-track
+            SyncRailToView();
+
             // R84 (stage 7.6): touch PINCH — two fingers drive the time axis.
             Chart.IsManipulationEnabled = true;
             Chart.ManipulationDelta += OnChartPinch;
@@ -361,6 +365,7 @@ namespace Enf.OcsFFT.Charting.Views
             RenderBandsForViewport();
             UpdateNavRegion();
             RebuildRailLayout();
+            SyncRailToView();   // D-7: the rows follow the new field
         }
 
         /// <summary>D-4 (the Logic-2 left panel): the rail rows follow the
@@ -468,6 +473,45 @@ namespace Enf.OcsFFT.Charting.Views
                     e.Handled = true;
                 };
                 LaneRailGrid.Children.Add(grip);
+            }
+        }
+
+        /// <summary>D-7 (his verdict: the rail was not glued to the
+        /// signals — all sixteen rows at fixed star heights while the view
+        /// pans/zooms): the rows now track the Y VisibleRange — a channel's
+        /// row shows only when its slot intersects the view, at a pixel
+        /// height proportional to its on-screen share. Called on every Y
+        /// range change and after every remap.</summary>
+        private void SyncRailToView()
+        {
+            if (LaneRailGrid == null || LaneRail == null || Chart == null) return;
+            var axis = (NumericAxis)Chart.YAxis;
+            if (axis == null || axis.VisibleRange == null) return;
+            double yMin = Convert.ToDouble(axis.VisibleRange.Min);
+            double yMax = Convert.ToDouble(axis.VisibleRange.Max);
+            if (yMax <= yMin || LaneRail.ActualHeight <= 0) return;
+            double span = LaneFieldSpan();
+            double pxPerUnit = LaneRail.ActualHeight / (yMax - yMin);
+            for (int p = 0; p < LaneCount; p++)
+            {
+                int lane = _order[p];
+                if (p >= LaneRailGrid.RowDefinitions.Count) break;
+                double slotTop = span;   // the top edge of position p's slot
+                double below = 0;
+                for (int q = 0; q < p; q++) below += _lanePitch[_order[q]];
+                double slotBottom = span - below - _lanePitch[lane];
+                double top = span - below;
+                double visibleTop = Math.Min(top, yMax);
+                double visibleBottom = Math.Max(slotBottom, yMin);
+                if (visibleTop <= visibleBottom)
+                {
+                    LaneRailGrid.RowDefinitions[p].Height = new GridLength(0);
+                }
+                else
+                {
+                    LaneRailGrid.RowDefinitions[p].Height =
+                        new GridLength((visibleTop - visibleBottom) * pxPerUnit);
+                }
             }
         }
 
@@ -1140,18 +1184,12 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Show the capture overview strip (default: on).</summary>
         public bool IsOverviewVisible
         {
-            get { return _overviewVisible; }
-            set
-            {
-                _overviewVisible = value;
-                if (OverviewHost != null)
-                {
-                    OverviewHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-                    if (value) RedrawOverview();
-                }
-            }
+            // D-7 (his verdict: «نیاز به این پنجره اوورویو دیگه نداریم»):
+            // the overview strip is RETIRED — the flag survives for API
+            // compatibility; there is no host to show or hide.
+            get { return false; }
+            set { }
         }
-        private bool _overviewVisible = true;
 
         private readonly NavigationModel _navX = new NavigationModel();
         private double _axisXMin, _axisXMax;               // the live view window (display truth)
@@ -1298,9 +1336,38 @@ namespace Enf.OcsFFT.Charting.Views
         // ==================================================================
         private bool _timePanActive;
         private double _timePanGrabX;
+        private bool _ctrlZoomActive;
+        private Point _ctrlZoomAnchor;
+        private double _ctrlZoomAnchorSec, _ctrlZoomAnchorY;
+        private double _ctrlZoomXMin, _ctrlZoomXMax, _ctrlZoomYMin, _ctrlZoomYMax;
 
         private void OnTimePanDown(object sender, MouseButtonEventArgs e)
         {
+            // D-7 (his order: «با کلید کنترل و کلیک چپ ... به جهت سمت راست
+            // یا پایین یا بالا ... زوم»): Ctrl+left-drag is the DIRECTIONAL
+            // ZOOM — X around the anchor (right = in, left = out), Y around
+            // the anchor lane (up = in, down = out). Without Ctrl the drag
+            // stays the relaxed time pan.
+            if (Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                _ctrlZoomActive = true;
+                _ctrlZoomAnchor = e.GetPosition(Chart);
+                var xAxis = (NumericAxis)Chart.XAxis;
+                var yAxis = (NumericAxis)Chart.YAxis;
+                _ctrlZoomXMin = Convert.ToDouble(xAxis.VisibleRange.Min);
+                _ctrlZoomXMax = Convert.ToDouble(xAxis.VisibleRange.Max);
+                _ctrlZoomYMin = Convert.ToDouble(yAxis.VisibleRange.Min);
+                _ctrlZoomYMax = Convert.ToDouble(yAxis.VisibleRange.Max);
+                double xSpan0 = _ctrlZoomXMax - _ctrlZoomXMin;
+                double ySpan0 = _ctrlZoomYMax - _ctrlZoomYMin;
+                _ctrlZoomAnchorSec = _ctrlZoomXMin
+                    + (_ctrlZoomAnchor.X / Math.Max(1.0, Chart.ActualWidth)) * xSpan0;
+                _ctrlZoomAnchorY = _ctrlZoomYMin
+                    + (1.0 - _ctrlZoomAnchor.Y / Math.Max(1.0, Chart.ActualHeight)) * ySpan0;
+                Chart.CaptureMouse();
+                e.Handled = true;
+                return;
+            }
             _timePanActive = true;
             _timePanGrabX = e.GetPosition(Chart).X;
             Chart.CaptureMouse();
@@ -1309,6 +1376,31 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnTimePanMove(object sender, MouseEventArgs e)
         {
+            if (_ctrlZoomActive)
+            {
+                var p = e.GetPosition(Chart);
+                double dx = p.X - _ctrlZoomAnchor.X;
+                double dy = p.Y - _ctrlZoomAnchor.Y;
+                // X: anchored at the grab point — right-drag zooms IN (the
+                // point under the cursor stays put), left-drag zooms OUT.
+                double xSpan = _ctrlZoomXMax - _ctrlZoomXMin;
+                double anchorFrac = xSpan > 0 ? (_ctrlZoomAnchorSec - _ctrlZoomXMin) / xSpan : 0.5;
+                double xFactor = Math.Exp(-dx / 260.0);
+                double newXSpan = Math.Max(1e-9, xSpan * xFactor);
+                double newXMin = _ctrlZoomAnchorSec - anchorFrac * newXSpan;
+                // Y: up-drag zooms IN (fewer, taller lanes), down-drag OUT.
+                double ySpan = _ctrlZoomYMax - _ctrlZoomYMin;
+                double yFactor = Math.Exp(dy / 260.0);
+                double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneFieldSpan(), ySpan * yFactor));
+                double anchorYFrac = ySpan > 0 ? (_ctrlZoomAnchorY - _ctrlZoomYMin) / ySpan : 0.5;
+                double newYMin = _ctrlZoomAnchorY - anchorYFrac * newYSpan;
+                var xAxis = (NumericAxis)Chart.XAxis;
+                xAxis.AutoRange = AutoRange.Never;
+                xAxis.VisibleRange = new DoubleRange(newXMin, newXMin + newXSpan);
+                ApplyLaneRange(newYMin, newYMin + newYSpan);
+                e.Handled = true;
+                return;
+            }
             if (!_timePanActive) return;
             double dx = e.GetPosition(Chart).X - _timePanGrabX;
             if (Chart.ActualWidth > 0 && Math.Abs(dx) > 0.5)
@@ -1321,7 +1413,8 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnTimePanUp(object sender, MouseButtonEventArgs e)
         {
-            if (!_timePanActive) return;
+            _ctrlZoomActive = false;
+            if (!_timePanActive) { if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture(); e.Handled = true; return; }
             _timePanActive = false;
             if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
             e.Handled = true;
@@ -1461,14 +1554,34 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
+        // D-7 (his catch: «یه کم جلوتره، لب به لب خود سیکلش نیست»): the
+        // arrows drew over the WHOLE control width — the Y-axis strip and
+        // the X-axis strip are NOT the plot area, so every arrow sat a few
+        // pixels ahead of its run. The plot-area insets are measured from
+        // the axes' own ActualWidth/ActualHeight — no coordinate
+        // calculators, and it tracks any axis-size change.
+        private double PlotLeftInset()
+        {
+            var yAxis = Chart.YAxis as NumericAxis;
+            return yAxis != null ? yAxis.ActualWidth : 0.0;
+        }
+
+        private double PlotBottomInset()
+        {
+            var xAxis = Chart.XAxis as NumericAxis;
+            return xAxis != null ? xAxis.ActualHeight : 0.0;
+        }
+
         private double XToPixel(double xSec, double xMin, double xMax)
         {
-            return (xSec - xMin) / (xMax - xMin) * Chart.ActualWidth;
+            double plotW = Math.Max(1.0, Chart.ActualWidth - PlotLeftInset());
+            return PlotLeftInset() + (xSec - xMin) / (xMax - xMin) * plotW;
         }
 
         private double YToPixel(double yUnits, double yMin, double yMax)
         {
-            return (1.0 - (yUnits - yMin) / (yMax - yMin)) * Chart.ActualHeight;
+            double plotH = Math.Max(1.0, Chart.ActualHeight - PlotBottomInset());
+            return (1.0 - (yUnits - yMin) / (yMax - yMin)) * plotH;
         }
 
         /// <summary>D-5: one double-headed horizontal arrow + its span label
@@ -1506,8 +1619,9 @@ namespace Enf.OcsFFT.Charting.Views
                 Foreground = brush,
                 Background = new SolidColorBrush(Color.FromArgb(0xB4, 0x1A, 0x1A, 0x20))
             };
-            Canvas.SetLeft(text, (x1 + x2) / 2 - text.Text.Length * 2.8);
-            Canvas.SetTop(text, y - 17);
+            text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(text, (x1 + x2) / 2 - text.DesiredSize.Width / 2);
+            Canvas.SetTop(text, y - text.DesiredSize.Height - 3);
             _hoverCanvas.Children.Add(text);
         }
 
@@ -1656,18 +1770,18 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void WireNavigation()
         {
-            if (_navWired || Chart == null || OverviewCanvas == null) return;
+            // D-7 (his verdict: «نیاز به این پنجره اوورویو دیگه نداریم»):
+            // the overview strip is GONE — the chart pans by mouse (left-drag
+            // time pan, right-drag lane pan, Ctrl+drag the directional zoom,
+            // the wheel zooms); only the X-axis echo law stays wired.
+            if (_navWired || Chart == null) return;
             _navWired = true;
             ((NumericAxis)Chart.XAxis).VisibleRangeChanged += OnXVisibleRangeChanged;
-            OverviewCanvas.MouseLeftButtonDown += OnOverviewDown;
-            OverviewCanvas.MouseMove += OnOverviewMove;
-            OverviewCanvas.MouseLeftButtonUp += OnOverviewUp;
-            OverviewCanvas.SizeChanged += delegate { RedrawOverview(); };
         }
 
         private void OnXVisibleRangeChanged(object sender, VisibleRangeChangedEventArgs e)
         {
-            if (Chart == null || OverviewCanvas == null) return;
+            if (Chart == null) return;
             double a, b;
             if (!TryGetRangeValues(e.NewVisibleRange, out a, out b)) return;
             _axisXMin = a;
@@ -1722,6 +1836,7 @@ namespace Enf.OcsFFT.Charting.Views
         // ------------------------------------------------------------------
         private void UpdateNavRegion()
         {
+            if (OverviewCanvas == null) return;   // D-7: the strip is retired
             double lo = double.PositiveInfinity;
             double hi = double.NegativeInfinity;
             for (int i = 0; i < LaneCount; i++)
@@ -1769,7 +1884,7 @@ namespace Enf.OcsFFT.Charting.Views
         // ------------------------------------------------------------------
         private void RedrawOverview()
         {
-            if (!_overviewVisible || OverviewCanvas == null) return;
+            if (OverviewCanvas == null) return;   // D-7: the strip is retired
             _overviewDirty = false;   // explicit redraws consume the dirty flag
             DateTime now = DateTime.UtcNow;
             if ((now - _lastEnvelopeRedraw).TotalMilliseconds >= 200)
@@ -1804,6 +1919,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void RedrawOverviewEnvelope()
         {
+            if (OverviewCanvas == null) return;   // D-7: the strip is retired
             var canvas = OverviewCanvas;
             canvas.Children.Clear();
             _viewportRect = null;
@@ -1876,7 +1992,7 @@ namespace Enf.OcsFFT.Charting.Views
         private void RedrawOverviewRect()
         {
             var canvas = OverviewCanvas;
-            if (canvas == null || !_overviewVisible) return;
+            if (canvas == null) return;   // D-7: the strip is retired
             double w = canvas.ActualWidth;
             double h = canvas.ActualHeight;
             if (w < 24 || h < 12 || _navX.Span <= 0) return;
@@ -1917,6 +2033,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnOverviewDown(object sender, MouseButtonEventArgs e)
         {
+            if (OverviewCanvas == null) return;   // D-7: the strip is retired (no callers)
             if (_navX.Span <= 0 || OverviewCanvas == null) return;
             double w = OverviewCanvas.ActualWidth;
             if (w <= 0) return;
@@ -1963,6 +2080,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnOverviewMove(object sender, MouseEventArgs e)
         {
+            if (OverviewCanvas == null) return;   // D-7: the strip is retired (no callers)
             if (_overviewDrag == OverviewDrag.None || OverviewCanvas == null) return;
             double x = PxToX(e.GetPosition(OverviewCanvas).X);
             switch (_overviewDrag)
@@ -1984,6 +2102,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnOverviewUp(object sender, MouseButtonEventArgs e)
         {
+            if (OverviewCanvas == null) return;   // D-7: the strip is retired (no callers)
             if (_overviewDrag == OverviewDrag.None) return;
             _overviewDrag = OverviewDrag.None;
             if (OverviewCanvas != null) OverviewCanvas.ReleaseMouseCapture();

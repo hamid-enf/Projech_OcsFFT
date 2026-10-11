@@ -3931,3 +3931,76 @@ negative-tested twice — the first negative test caught the
 CHECK's own blind spot: the IsEditable pin must be scoped INSIDE
 the glass block, not anywhere in the file), mirror M63, stamp
 R282.61 / 0.1.61.
+
+## PART D-7 — the UI-feedback round: the rail tracks the view, the overview retires (his five verdicts: «پنل سمت چپ کامل درست کن، چفتیده به سیگنال نیست» + «علامت می‌افته روش» + «زومش خیلی سخته، نیاز به این پنجره اوورویو دیگه نداریم»)
+
+His bench report on D-6 was five precise UI complaints; each
+became a surgical change, no more.
+
+**(1) THE RAIL BECOMES A COLUMN (the marker no longer falls on
+it).** The old rail was an overlay canvas floating over the
+chart root — his markers drew underneath it and the rail sat
+over the plot. The chart root is now a two-column Grid
+(Auto + *): the rail owns Column 0 (96 px), the SciChartSurface
+lives untouched inside Column 1. No overlay panel exists over
+the plot anymore — markers and lanes never compete for pixels.
+
+**(2) THE RAIL TRACKS THE Y VIEW (his core complaint: the panel
+was glued to fixed 16-row slots, not to the signal).**
+SyncRailToView() rebuilds the rail rows from the LIVE lane
+range: only lanes visible in the Y view get a row, each row's
+height is its pixel share on screen — slotTop/slotBottom from
+the cumulative pitch stack, GridLength((visibleTop -
+visibleBottom) * pxPerUnit), zero when the lane is out of view.
+Wired to YAxis.VisibleRangeChanged, LaneRail.SizeChanged and
+the end of RemapLanes — scroll or zoom the lanes and the rail
+scrolls/zooms with them, the way every standard LA behaves.
+
+**(3) THE OVERVIEW RETIRES (his verdict: not needed).** The
+overview host/canvas/label are deleted from the XAML forever —
+navigation happens on the chart itself now. The seven overview
+methods keep their names but guard on
+`if (OverviewCanvas == null) return;`; IsOverviewVisible decays
+to a passive property (get=false, set empty — grep confirmed no
+other window reads it). THE LAW: the overview is never coming
+back; navigation lives on the chart.
+
+**(4) CTRL+LEFT-DRAG = DIRECTIONAL ZOOM (his verdict: zooming
+was too hard).** Without Ctrl, left-drag stays the time-pan;
+right-drag stays ZoomPan. With Ctrl held, left-drag becomes a
+directional zoom: X around the anchor (drag right = zoom in,
+xFactor=Math.Exp(-dx/260), the time fraction under the cursor
+stays pinned) and Y around the anchor lane (drag up = zoom in,
+yFactor=Math.Exp(dy/260), clamped LanePitchMin..LaneFieldSpan,
+through ApplyLaneRange). One gesture, both axes, in or out by
+direction.
+
+**(5) THE FLUSH ARROWS (his report: the D1/T0 markers sat a few
+px ahead of their run).** The hover canvas mapped coordinates
+across the whole control width — it ignored the axis insets, so
+every arrow drifted. New XToPixel() adds PlotLeftInset (the Y
+axis ActualWidth) and YToPixel() adds PlotBottomInset (the X
+axis ActualHeight); labels centre via Measure/DesiredSize. The
+arrows now sit flush on their run — a few-px error was visible
+and unacceptable, exactly as he said.
+
+**(6) THE COLUMNAR OPTION PANELS (his verdict: the decoder
+editors ate horizontal space).** Eight decoder option panels
+(UART, SPI, I2S, Manchester, SMBus, NEC, DMX, CAN FD) switched
+from row-wise (label left, control right) to columnar (label
+above, control below); JTAG needed no change.
+
+AMENDMENTS: check r237's pin flipped with D-7
+(IsHitTestVisible="False" → "True" — the hover canvas must
+receive the Ctrl-drag now that the overview is gone); check D-4
+(R282.59) re-pinned from the old overlay rail (92 px) to the
+new own-column rail (x:Name="LaneRail" Grid.Column="0"
+Width="96").
+
+Battery: static 260/260 (new #260 the rail-tracks-the-view law,
+negative-tested across three attempts — the final pin anchors on
+the unique `return PlotLeftInset() + ...` line so a body
+mutation cannot slip past; the amended D-4 negative-tested
+twice: Width=92 caught, overlay-style detached from
+Grid.Column caught), stamp R282.62 / 0.1.62.
+
