@@ -215,10 +215,19 @@ namespace Enf.OcsFFT.Charting.Views
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top
             };
+            _hoverCanvas = new Canvas { IsHitTestVisible = false };
             var rootGrid = Content as Grid;
-            if (rootGrid != null) rootGrid.Children.Add(_hoverBox);
+            if (rootGrid != null)
+            {
+                rootGrid.Children.Add(_hoverCanvas);   // D-5: the cycle arrows ride UNDER the box
+                rootGrid.Children.Add(_hoverBox);
+            }
             Chart.MouseMove += OnChartHover;
-            Chart.MouseLeave += delegate { if (_hoverBox != null) _hoverBox.Visibility = Visibility.Collapsed; };
+            Chart.MouseLeave += delegate
+            {
+                if (_hoverBox != null) _hoverBox.Visibility = Visibility.Collapsed;
+                if (_hoverCanvas != null) _hoverCanvas.Children.Clear();
+            };
             LaneRail.MouseMove += OnRailDragMove;
             LaneRail.MouseLeftButtonUp += OnRailDragUp;
             LaneRail.LostMouseCapture += delegate { _railDragLane = -1; _gripDragLane = -1; };
@@ -377,7 +386,7 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     Text = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     FontFamily = new FontFamily("Consolas"),
-                    FontSize = 10.5,
+                    FontSize = 11.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xDC)),
                     VerticalAlignment = VerticalAlignment.Center
@@ -416,7 +425,7 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     Child = rowContent,
                     VerticalAlignment = VerticalAlignment.Stretch,
-                    Padding = new Thickness(4, 0, 0, 0),
+                    Padding = new Thickness(6, 1, 2, 1),   // D-5: breathing room between the channels
                     Cursor = Cursors.Hand,
                     ToolTip = "D" + lane + " — drag up/down to reorder the channel stack."
                 };
@@ -437,7 +446,7 @@ namespace Enf.OcsFFT.Charting.Views
                 // change the channel's height (4..24 units).
                 var grip = new Border
                 {
-                    Height = 6,
+                    Height = 7,
                     VerticalAlignment = VerticalAlignment.Bottom,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     Background = System.Windows.Media.Brushes.Transparent,
@@ -1240,6 +1249,7 @@ namespace Enf.OcsFFT.Charting.Views
         // ==================================================================
         private Border _hoverBox;
         private TextBlock _hoverText;
+        private Canvas _hoverCanvas;   // D-5: the cycle arrows (double-headed, per run)
 
         private void OnChartHover(object sender, MouseEventArgs e)
         {
@@ -1247,6 +1257,7 @@ namespace Enf.OcsFFT.Charting.Views
                 || _retainedRate <= 0 || Chart.ActualWidth <= 0 || Chart.ActualHeight <= 0)
             {
                 if (_hoverBox != null) _hoverBox.Visibility = Visibility.Collapsed;
+                if (_hoverCanvas != null) _hoverCanvas.Children.Clear();
                 return;
             }
             var pos = e.GetPosition(Chart);
@@ -1255,6 +1266,7 @@ namespace Enf.OcsFFT.Charting.Views
             if (yRange == null || xRange == null) return;
             double yMin = Convert.ToDouble(yRange.Min), yMax = Convert.ToDouble(yRange.Max);
             double xMin = Convert.ToDouble(xRange.Min), xMax = Convert.ToDouble(xRange.Max);
+            if (xMax <= xMin || yMax <= yMin) return;
             double yUnits = yMin + (1.0 - pos.Y / Chart.ActualHeight) * (yMax - yMin);
             double xSec = xMin + pos.X / Chart.ActualWidth * (xMax - xMin);
 
@@ -1271,6 +1283,7 @@ namespace Enf.OcsFFT.Charting.Views
             if (lane < 0)
             {
                 _hoverBox.Visibility = Visibility.Collapsed;
+                _hoverCanvas.Children.Clear();
                 return;
             }
 
@@ -1280,31 +1293,46 @@ namespace Enf.OcsFFT.Charting.Views
             if (i < 0 || i >= _retainedWords.Length)
             {
                 _hoverBox.Visibility = Visibility.Collapsed;
+                _hoverCanvas.Children.Clear();
                 return;
             }
             int level = LevelOf(_retainedWords[i], lane);
 
-            // the run boundaries around i (the edge list is sorted)
+            // D-5 (his spec, verbatim): the run UNDER the cursor and the NEXT
+            // opposite run — «اگر روی سیکل مثبت باشم، یک فلش دو جهته روی سیکل مثبت و یک فلش دو جهته روی سیکل منفی بعدی».
             var edges = _laneEdges[lane];
+            double chunkEnd = _retainedT0 + (_retainedWords.Length - 1) * dt;
             double runStart = _retainedT0;
-            double runEnd = _retainedT0 + (_retainedWords.Length - 1) * dt;
-            double prevEnd = runStart;   // the previous (opposite-level) run's end
+            double runEnd = chunkEnd;
+            double nextEnd = chunkEnd;
+            bool haveRunEnd = false;
             for (int k = 0; k < edges.Count; k++)
             {
                 double edge = edges[k];
                 if (edge <= xSec)
                 {
-                    prevEnd = runStart;
                     runStart = edge;
+                    haveRunEnd = false;   // a later edge ≤ xSec resets the run
+                }
+                else if (!haveRunEnd)
+                {
+                    runEnd = edge;
+                    haveRunEnd = true;
                 }
                 else
                 {
-                    runEnd = edge;
+                    nextEnd = edge;   // the SECOND edge past the cursor closes the next run
                     break;
                 }
             }
-            double tHigh = level == 1 ? (runEnd - runStart) : (runStart - prevEnd);
-            double tLow = level == 1 ? (runStart - prevEnd) : (runEnd - runStart);
+            if (!haveRunEnd)
+            {
+                runEnd = chunkEnd;   // the cursor sits in the final run
+            }
+            double tCur = runEnd - runStart;
+            double tNext = nextEnd - runEnd;
+            double tHigh = level == 1 ? tCur : tNext;
+            double tLow = level == 1 ? tNext : tCur;
             double period = tHigh + tLow;
             double duty = period > 0 ? tHigh / period * 100.0 : 0.0;
 
@@ -1321,6 +1349,78 @@ namespace Enf.OcsFFT.Charting.Views
             if (boxX > Chart.ActualWidth - 210) boxX = pos.X - 210;
             if (boxY > Chart.ActualHeight - 70) boxY = pos.Y - 70;
             _hoverBox.Margin = new Thickness(boxX, boxY, 0, 0);
+
+            // D-5: the two DOUBLE-HEADED ARROWS on the cycle — one on the
+            // run under the cursor, one on the NEXT opposite run, each on
+            // its own level row of THIS lane, each labelled with its span.
+            _hoverCanvas.Children.Clear();
+            double baseY = LaneBaseY(lane);
+            double ampY = LaneAmpOf(lane);
+            double rowHigh = YToPixel(baseY + ampY * 0.74, yMin, yMax);
+            double rowLow = YToPixel(baseY + ampY * 0.26, yMin, yMax);
+            Color laneColor = OverviewLaneColors[lane];
+            double a1 = XToPixel(runStart, xMin, xMax), b1 = XToPixel(runEnd, xMin, xMax);
+            double a2 = b1, b2 = XToPixel(nextEnd, xMin, xMax);
+            if (b1 - a1 >= 14)
+            {
+                DrawHoverArrow(a1, b1, level == 1 ? rowHigh : rowLow, laneColor,
+                    (level == 1 ? "1: " : "0: ") + SiSeconds(tCur));
+            }
+            if (b2 - a2 >= 14)
+            {
+                DrawHoverArrow(a2, b2, level == 1 ? rowLow : rowHigh, laneColor,
+                    (level == 1 ? "0: " : "1: ") + SiSeconds(tNext));
+            }
+        }
+
+        private double XToPixel(double xSec, double xMin, double xMax)
+        {
+            return (xSec - xMin) / (xMax - xMin) * Chart.ActualWidth;
+        }
+
+        private double YToPixel(double yUnits, double yMin, double yMax)
+        {
+            return (1.0 - (yUnits - yMin) / (yMax - yMin)) * Chart.ActualHeight;
+        }
+
+        /// <summary>D-5: one double-headed horizontal arrow + its span label
+        /// (the shaft spans the run; the heads point outward; the label sits
+        /// above the shaft centre). WPF elements on the hover canvas — no
+        /// SciChart annotation churn per mouse move.</summary>
+        private void DrawHoverArrow(double x1, double x2, double y, Color color, string label)
+        {
+            if (_hoverCanvas == null || x2 <= x1) return;
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            var shaft = new Line
+            {
+                X1 = x1 + 6, Y1 = y, X2 = x2 - 6, Y2 = y,
+                Stroke = brush, StrokeThickness = 1.4
+            };
+            _hoverCanvas.Children.Add(shaft);
+            var headL = new Polygon
+            {
+                Points = new PointCollection { new Point(x1, y), new Point(x1 + 7, y - 4), new Point(x1 + 7, y + 4) },
+                Fill = brush
+            };
+            var headR = new Polygon
+            {
+                Points = new PointCollection { new Point(x2, y), new Point(x2 - 7, y - 4), new Point(x2 - 7, y + 4) },
+                Fill = brush
+            };
+            _hoverCanvas.Children.Add(headL);
+            _hoverCanvas.Children.Add(headR);
+            var text = new TextBlock
+            {
+                Text = label,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 9.5,
+                Foreground = brush,
+                Background = new SolidColorBrush(Color.FromArgb(0xB4, 0x1A, 0x1A, 0x20))
+            };
+            Canvas.SetLeft(text, (x1 + x2) / 2 - text.Text.Length * 2.8);
+            Canvas.SetTop(text, y - 17);
+            _hoverCanvas.Children.Add(text);
         }
 
         /// <summary>D-4: compact SI formatting for the hover readout.</summary>

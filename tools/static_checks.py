@@ -6309,8 +6309,9 @@ def check_r238_guard_verdict_and_4x_lanes():
                   "private double LaneBaseY(int lane)"):
         if token not in chart:
             problems.append("the (variable-pitch) geometry must carry '" + token + "'")
-    if chart.count("double baseY = LaneBaseY(lane);") != 2:
-        problems.append("BOTH trace baseY sites (EmitChunk + the overview) must use the mapping")
+    # AMENDED (R282.60 D-5): the hover readout joined as the THIRD site.
+    if chart.count("double baseY = LaneBaseY(lane);") != 3:
+        problems.append("ALL THREE baseY sites (EmitChunk + the overview + the hover) must use the mapping")
     if chart.count("double baseY = LaneBaseY(band.Lane);") != 1:
         problems.append("the decoder bands' baseY must use the mapping (the third geometry site)")
     if chart.count("* ampY") < 5:
@@ -12672,8 +12673,10 @@ def check_r28259_d4_logic2_panel():
     # (2) the rail is the interactive channel panel.
     if 'x:Name="LaneRail"' not in x or 'IsHitTestVisible="True"' not in x.split('x:Name="LaneRail"', 1)[1].split(">", 1)[0]:
         problems.append("the rail must be hit-testable (the channel panel: drag + resize)")
-    if 'Width="74"' not in x:
-        problems.append("the rail must be 74 px wide (room for the badges)")
+    # AMENDED (R282.60 D-5, his verdict: the panel was 'too small, glued
+    # together'): the rail is 92 px with padded rows.
+    if 'Width="92"' not in x:
+        problems.append("the rail must be 92 px wide (his D-5 verdict: room + breathing space)")
     for tok in ("private void OnRailDragMove", "private void OnRailDragUp", "PositionAtRailY",
                 "public void SetLaneBadge(int lane, string text)", "public void ClearLaneBadges()"):
         if tok not in cs:
@@ -12703,6 +12706,56 @@ def check_r28259_d4_logic2_panel():
         problems.append("the results table lost the duration column")
     if 'start_s,end_s,dur_s,kind,src,text' not in la:
         problems.append("the CSV export lost the duration column")
+    return problems
+
+
+
+# ---------------------------------------------------------------------------
+# 258. R282.60 D-5 — the marker-basis + cycle-arrows + add-decoder law
+# ---------------------------------------------------------------------------
+def check_r28260_d5_markers_and_editor():
+    problems = []
+    la = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")
+    cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    x = read_text(la).decode("utf-8-sig")
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    # (1) markers are born INSIDE the visible window (his catch: a marker
+    # initialised somewhere he had to hunt for by hand).
+    if "private void PlaceMarkersInView(double captureSpan)" not in cs:
+        problems.append("PlaceMarkersInView is missing (the R271 cursor-basis law, LA edition)")
+    else:
+        body = cs.split("private void PlaceMarkersInView(double captureSpan)", 1)[1].split("\n        private ")[0]
+        if "LaneChart.TryGetViewWindow(out va, out vb)" not in body or "(vb - va) * 0.3" not in body:
+            problems.append("the A/B pair must be born at 30/70 % of the VISIBLE window")
+    if "AddTimeMarker(0, span / 4.0)" in cs or "AddTimeMarker(1, span * 3.0 / 4.0)" in cs:
+        problems.append("the whole-capture quarters are dead (they were invisible in a zoomed view)")
+    # (2) the hover cycle arrows (his spec: a double-headed arrow on the run
+    # under the cursor + one on the NEXT opposite run, each on its level row).
+    for tok in ("private Canvas _hoverCanvas", "private void DrawHoverArrow(",
+                "XToPixel", "YToPixel", "nextEnd = edge"):
+        if tok not in chart:
+            problems.append("the cycle arrows lost a pin (missing %r)" % tok)
+    if chart.count("new Polygon") < 2:
+        problems.append("the arrows must be double-headed (two heads per arrow)")
+    # (3) the add-decoder flow: Add opens the mini editor, Done hides it.
+    for tok in ('x:Name="AddDecoderButton"', 'x:Name="DecoderEditor"', 'x:Name="DoneDecoderButton"',
+                'x:Name="RemoveDecoderButton"'):
+        if tok not in x:
+            problems.append("the add-decoder flow lost a pin (missing %r)" % tok)
+    if 'x:Name="DecoderEditor"' in x and 'Visibility="Collapsed"' not in x.split('x:Name="DecoderEditor"', 1)[1].split(">", 1)[0]:
+        problems.append("the mini editor must hide by default (his order: it opens on Add, hides on Done)")
+    for tok in ("private void OnAddDecoder(object sender, RoutedEventArgs e)",
+                "private void OnDecoderDone(object sender, RoutedEventArgs e)",
+                "private void OnRemoveDecoder(object sender, RoutedEventArgs e)",
+                "DecoderEditor.Visibility = Visibility.Visible",
+                "DecoderEditor.Visibility = Visibility.Collapsed"):
+        if tok not in cs:
+            problems.append("the add-decoder machinery lost a pin (missing %r)" % tok)
+    # (4) auto-detect is GONE (his verdict: he knows what logic he connects).
+    if "AutoDetectButton" in x or "private void OnAutoDetect(" in cs:
+        problems.append("auto-detect must be gone from the LA (his verdict: useless here)")
     return problems
 
 
@@ -19268,6 +19321,7 @@ CHECKS.extend([
     ("R282.58 D-2/D-3 THE RIGHT-DOCK + ALWAYS-ON LAW (the decoder panel beside the chart, the tables tabbed, every change re-decodes)", check_r28256_d2_chart_owns_window),
     ("R282.58 D-3 THE HINT ID LAW (no UI .Text embeds BuildInfo.Tag — the text-wall class, nine windows)", check_r28258_hint_id_law),
     ("R282.59 D-4 THE LOGIC-2 CHANNEL-PANEL LAW (variable lane field + drag/resize rail + badges + hover timing + time browsing + duration)", check_r28259_d4_logic2_panel),
+    ("R282.60 D-5 THE MARKER-BASIS + CYCLE-ARROWS + ADD-DECODER LAW (markers born in view, double-headed run arrows, the mini editor, no auto-detect)", check_r28260_d5_markers_and_editor),
 ])
 
 

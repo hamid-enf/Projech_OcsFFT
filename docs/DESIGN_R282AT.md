@@ -3850,3 +3850,47 @@ Battery: static 257/257 (new #257 the Logic-2 panel law, negative-
 tested; R237/R238 AMENDED for the variable field — the rail
 method rename and the mapping-owned geometry), mirror M63, stamp
 R282.59 / 0.1.59.
+
+## PART D-5 — the marker basis + the cycle arrows + the smart decoder flow (his four-item verdict)
+
+**(1) THE MARKERS ARE BORN IN VIEW (his catch: «یه نقطهٔ دیگه اصلاً
+initial می‌شه، من باید دستی برم پیداش کنم»).** The A/B pair placed
+at quarters of the WHOLE capture was invisible whenever the view
+sat zoomed elsewhere. PlaceMarkersInView(): the pair is born at
+30/70 % of the CURRENT visible window (TryGetViewWindow), clamped
+into the capture — the R271 cursor-basis law, LA edition. Both
+creation sites (OnCapture, OnMarkersChanged) ride it.
+
+**(2) THE CYCLE ARROWS (his spec, verbatim: «یک فلش دو طرفه روی
+قسمت یکیشه، یک فلش دو طرفه هم روی قسمت صفرشه ... اگر روی سیکل
+مثبت باشم، روی سیکل منفی بعدی»).** Hovering any point now draws
+TWO double-headed arrows on that channel, WPF elements on a
+hit-test-inert canvas (no SciChart annotation churn per mouse
+move): one arrow spans the run UNDER the cursor on its own level
+row; the second spans the NEXT opposite run on the opposite row;
+each carries its span label («1: 1.20 µs», «0: 0.80 µs»). The
+hover box keeps the full numbers (T1/T0/T/f/duty/t); the run
+logic moved to current+NEXT (his spec), not current+previous.
+
+**(3) THE SMART DECODER FLOW (his order: «دکمه add decoder بیاد،
+بگذاره چه دیکدری میخوای ... یک مینی پنلی باز بشه جلوم که روی
+کدوم پینها تنظیمش کنیم ... و دیگه بره تو اونجا خودش مخفی
+بشه»).** The dock's top row is now [＋ Add decoder] + the
+DECODER LIST; the editor (type combo + pins + options + remove/
+done) is a mini panel that opens on Add or on a list click and
+hides on Done — the decoder stays attached to its pins and keeps
+decoding (the D-3 always-on law unchanged). The old ＋instance/×
+toolbar pair is gone.
+
+**(4) AUTO-DETECT IS GONE (his verdict: «وقتی خودم می‌خوام یک چیزی
+رو لاجیک کنم، مسلماً می‌دونم برای چه لاجیکی بهش وصل کنم»).**
+The button and the window handler are deleted; the Core
+ProtocolAutoDetect class stays as a library utility (no UI
+caller).
+
+**(5) THE RAIL BREATHES (his verdict: «خیلی کوچیک و کنار هم
+چسبیده»):** 92 px wide, padded rows, larger type.
+
+Battery: static 258/258 (new #258, negative-tested; #257's rail
+pin and R238's mapping-site count amended for D-5), mirror M63,
+stamp R282.60 / 0.1.60.

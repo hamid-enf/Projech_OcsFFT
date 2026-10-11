@@ -70,8 +70,6 @@
                     <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="92" Margin="16,0,0,0" Click="OnCapture"
                             ToolTip="Capture — shortcut: Space" />
                     <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
-                    <Button x:Name="AutoDetectButton" Content="Auto-detect" MinWidth="92" Margin="12,0,0,0" Click="OnAutoDetect"
-                            ToolTip="Recognise what is on the lanes (PWM / I2C / SPI / UART) with suggested settings — an unrecognised capture stays unrecognised." />
                     <Button x:Name="ExportVcdButton" Content="Export VCD…" MinWidth="96" Margin="12,0,0,0" Click="OnExportVcd"
                             ToolTip="Write the capture as a Value Change Dump (.vcd) — opens in GTKWave, Icarus, ModelSim and Vivado (the FPGA path)." />
                     <Button x:Name="SaveSessionButton" Content="Save session…" MinWidth="100" Margin="12,0,0,0" Click="OnSaveLaSession"
@@ -171,37 +169,55 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <!-- the decoder row — moved here from the toolbar (his order:
-                         the decoder lives on the right panel). -->
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- D-5 (his order: «دکمه add decoder بیاد، بگذاره چه دیکدری
+                         میخوای ... یک مینی پنلی باز بشه جلوم که روی کدوم پینها
+                         تنظیمش کنیم و دیگه بره تو اونجا خودش مخفی بشه»): the ADD
+                         button + the decoder LIST live on top; the editor (type +
+                         pins + options) opens as a mini panel and hides again. -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button x:Name="AddDecoderButton" Content="&#xFF0B; Add decoder" MinWidth="110" Click="OnAddDecoder"
+                                ToolTip="Add a decoder: pick its type, set its pins and options, then Done — it attaches to those pins and stays decoding (every capture, every change)." />
+                        <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Click a decoder to edit it; every decoder decodes on every capture and every change." />
+                    </StackPanel>
+                <!-- D-1: the simultaneous decoder STACK — every listed instance decodes on
+                     Decode; selecting one loads it into the editor above (the editor IS the
+                     selected instance — there is always one). -->
+                <ListBox x:Name="InstanceList" Grid.Row="1" MinHeight="24" MaxHeight="150" Margin="0,6,0,0" FontSize="11.5"
+                         SelectionChanged="OnInstanceSelected"
+                         ToolTip="The decoder stack. Every instance decodes simultaneously; select one to edit its type, pins and options." />
+                    <!-- D-5: the DECODER EDITOR — the mini panel (collapsed until
+                         Add or a list click opens it). Type + pins + options + the
+                         remove/done pair; Done hides it back into the list. -->
+                    <GroupBox x:Name="DecoderEditor" Grid.Row="2" Header="decoder editor" Margin="0,6,0,0" Visibility="Collapsed">
+                        <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                         <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <ComboBox x:Name="DecoderCombo" MinWidth="104" SelectionChanged="OnDecoderChanged" />
-                        <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="72" Margin="6,0,0,0" Click="OnDecode"
-                                IsEnabled="False" ToolTip="Re-run the decode (it also runs on every capture and on every stack change — the always-on law)." />
-                        <Button x:Name="InstanceAddButton" Content="&#xFF0B;" MinWidth="26" Margin="6,0,0,0" Click="OnInstanceAdd"
-                                ToolTip="Add another simultaneous decoder (a copy of this one — change its type, pins and options after). Every instance decodes on every change." />
-                        <Button x:Name="InstanceRemoveButton" Content="&#xD7;" MinWidth="26" Margin="4,0,0,0" Click="OnInstanceRemove"
-                                ToolTip="Remove the selected decoder instance (one always stays alive)." />
+                        <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="64" Margin="6,0,0,0" Click="OnDecode"
+                                IsEnabled="False" ToolTip="Re-run the decode now (it also runs on every capture and on every change)." />
+                        <Button x:Name="RemoveDecoderButton" Content="&#xD7; remove" MinWidth="66" Margin="6,0,0,0" Click="OnRemoveDecoder"
+                                ToolTip="Remove this decoder from the stack (one always stays alive)." />
+                        <Button x:Name="DoneDecoderButton" Content="&#x2713; done" MinWidth="64" Margin="6,0,0,0" Click="OnDecoderDone"
+                                ToolTip="Hide the editor — the decoder stays attached to its pins and keeps decoding." />
                     </StackPanel>
                 <!-- D-1 (R282.56, his order): the explicit PIN MAP — each decoder
                      role gets its own lane combo (any lane, any order; the old consecutive
                      '+1/+2' wiring survives only as a fresh type's DEFAULT). Built in code
                      (RebuildPinMap) from the decoder's own Pins table. -->
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,6,0,0">
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="pins:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <WrapPanel x:Name="PinMapPanel" Orientation="Horizontal" />
                 </StackPanel>
-                <!-- D-1: the simultaneous decoder STACK — every listed instance decodes on
-                     Decode; selecting one loads it into the editor above (the editor IS the
-                     selected instance — there is always one). -->
-                <ListBox x:Name="InstanceList" Grid.Row="2" MinHeight="24" MaxHeight="110" Margin="0,6,0,0" FontSize="11.5"
-                         SelectionChanged="OnInstanceSelected"
-                         ToolTip="The decoder stack. Every instance decodes simultaneously; select one to edit its type, pins and options." />
-                <!-- R208 (the small-window polish): the lane-map hint moved OUT of the decoder row - a long text inside a horizontal stack never wraps, it pushed the row ~2100 px wide. -->
-                <TextBlock x:Name="DecodeHint" Grid.Row="3" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11"
-                   Foreground="{DynamicResource Brush.TextDim}"
-                   Text="Map every decoder pin to any lane (required pins default to consecutive lanes from the marker lane; optional pins start unmapped). Stack several decoders — all instances decode on Decode." />
-                    <StackPanel Grid.Row="4">
+                    <StackPanel>
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
                      carry NO handlers, so nothing fires during InitializeComponent
@@ -323,12 +339,14 @@
                                Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                     </StackPanel>
+                        </StackPanel>
+                    </GroupBox>
                 <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.
                      Typing filters the rows live (kind or text, case-insensitive);
                      clicking a row zooms the chart to that frame; clicking an
                      inline band selects its row; Export writes every row that
                      matches the filter (not just the visible page). -->
-                <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,6,0,0">
+                <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="{DynamicResource Str.Filter}" VerticalAlignment="Center" />
                     <TextBox x:Name="DecodeFilterBox" MinWidth="150" Margin="6,0,0,0" VerticalAlignment="Center"
                              TextChanged="OnDecodeFilterChanged"
@@ -349,7 +367,7 @@
                                FontSize="11" FontFamily="Consolas"
                                Foreground="{DynamicResource Brush.TextDim}" Text="" />
                 </StackPanel>
-                    <TabControl Grid.Row="6" Margin="0,8,0,0">
+                    <TabControl Grid.Row="4" Margin="0,8,0,0">
                         <TabItem Header="Decode rows">
 <ListView x:Name="DecodeList" Grid.Column="0" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                               SelectionChanged="OnDecodeRowSelected">

@@ -525,9 +525,12 @@ namespace Enf.OcsFFT.App.Views
 
             if (MarkerCheck.IsChecked == true)
             {
+                // D-5 (his catch: «مارکر یه جای دیگه initial می‌شه، من دستی باید برم پیداش کنم»):
+                // the A/B pair is born INSIDE the VISIBLE window (30/70 % of
+                // the view — the R271 cursor-basis law, LA edition), never at a
+                // quarter of the whole capture where a zoomed view cannot see it.
                 double span = (depth - 1) / Fs;
-                LaneChart.AddTimeMarker(0, span / 4.0);
-                LaneChart.AddTimeMarker(1, span * 3.0 / 4.0);
+                PlaceMarkersInView(span);
             }
             UpdateMarkerReadout();
             // D-2 (the real-time direction, his order): the decode RIDES the
@@ -695,6 +698,31 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // A/B timing markers (edge-snapped on the selected lane)
         // ==================================================================
+        /// <summary>D-5: the A/B markers are born INSIDE the visible
+        /// window — A at 30 %, B at 70 % of the CURRENT view (the R271
+        /// cursor-basis law, LA edition); the whole-capture quarters were
+        /// invisible whenever the view sat zoomed elsewhere.</summary>
+        private void PlaceMarkersInView(double captureSpan)
+        {
+            double va, vb;
+            double a, b;
+            if (LaneChart.TryGetViewWindow(out va, out vb) && vb > va)
+            {
+                a = va + (vb - va) * 0.3;
+                b = va + (vb - va) * 0.7;
+            }
+            else
+            {
+                a = captureSpan / 4.0;
+                b = captureSpan * 3.0 / 4.0;
+            }
+            if (a < 0) a = 0;
+            if (b > captureSpan) b = captureSpan;
+            if (b <= a) b = Math.Min(captureSpan, a + captureSpan * 0.05);
+            LaneChart.AddTimeMarker(0, a);
+            LaneChart.AddTimeMarker(1, b);
+        }
+
         private void OnMarkersChanged(object sender, RoutedEventArgs e)
         {
             // The constructor sets IsChecked after InitializeComponent; with
@@ -702,14 +730,10 @@ namespace Enf.OcsFFT.App.Views
             if (_capture == null) return;
             if (MarkerCheck.IsChecked == true)
             {
-                double span = (_capture.SampleCount - 1) / Fs;
-                if (LaneChart.TimeMarkerPosition(0) == null)
+                if (LaneChart.TimeMarkerPosition(0) == null || LaneChart.TimeMarkerPosition(1) == null)
                 {
-                    LaneChart.AddTimeMarker(0, span / 4.0);
-                }
-                if (LaneChart.TimeMarkerPosition(1) == null)
-                {
-                    LaneChart.AddTimeMarker(1, span * 3.0 / 4.0);
+                    double span = (_capture.SampleCount - 1) / Fs;
+                    PlaceMarkersInView(span);   // D-5: born INSIDE the visible window
                 }
             }
             else
@@ -1349,10 +1373,11 @@ namespace Enf.OcsFFT.App.Views
             _selectedInstance = idx;
             LoadEditor(_instances[idx]);
             UpdateLaneBadges();   // D-4: the stack's mapping moved
+            if (DecoderEditor != null) DecoderEditor.Visibility = Visibility.Visible;   // D-5: edit it
             ScheduleAutoDecode();   // D-3: the new selection's pins/options ride the next decode
         }
 
-        private void OnInstanceAdd(object sender, RoutedEventArgs e)
+        private void OnAddDecoder(object sender, RoutedEventArgs e)
         {
             HarvestEditor();
             DecoderInstanceCfg inst = new DecoderInstanceCfg();
@@ -1394,8 +1419,9 @@ namespace Enf.OcsFFT.App.Views
             _instances.Add(inst);
             _selectedInstance = _instances.Count - 1;
             LoadEditor(inst);
-            HintText.Text = "Instance " + _instances.Count.ToString(CultureInfo.InvariantCulture)
-                + " added — change its decoder, pins and options (it decodes on every change).";
+            HintText.Text = "Decoder " + _instances.Count.ToString(CultureInfo.InvariantCulture)
+                + " — set its type, pins and options, then Done (it decodes on every change).";
+            if (DecoderEditor != null) DecoderEditor.Visibility = Visibility.Visible;   // D-5: the mini panel opens
             ScheduleAutoDecode();
         }
 
@@ -1405,7 +1431,7 @@ namespace Enf.OcsFFT.App.Views
             if (value != null) dst.SetOption(key, value);
         }
 
-        private void OnInstanceRemove(object sender, RoutedEventArgs e)
+        private void OnRemoveDecoder(object sender, RoutedEventArgs e)
         {
             if (_selectedInstance < 0 || _selectedInstance >= _instances.Count) return;
             _instances.RemoveAt(_selectedInstance);
@@ -1415,9 +1441,22 @@ namespace Enf.OcsFFT.App.Views
             }
             _selectedInstance = Math.Min(_selectedInstance, _instances.Count - 1);
             LoadEditor(_instances[_selectedInstance]);
-            HintText.Text = "Instance removed — "
+            HintText.Text = "Decoder removed — "
                 + _instances.Count.ToString(CultureInfo.InvariantCulture) + " left in the stack.";
+            if (DecoderEditor != null) DecoderEditor.Visibility = Visibility.Collapsed;   // D-5: nothing selected to edit
             ScheduleAutoDecode();
+        }
+
+        /// <summary>D-5 (his order: «تنظیماتش رو ست کنم و دیگه بره تو اونجا
+        /// خودش مخفی بشه»): Done hides the editor — the decoder stays
+        /// attached to its pins and keeps decoding (the always-on law).</summary>
+        private void OnDecoderDone(object sender, RoutedEventArgs e)
+        {
+            HarvestEditor();   // bake the last edits before hiding
+            UpdateLaneBadges();
+            if (DecoderEditor != null) DecoderEditor.Visibility = Visibility.Collapsed;
+            HintText.Text = _instances.Count.ToString(CultureInfo.InvariantCulture)
+                + " decoder(s) attached — they decode on every capture and every change.";
         }
 
         /// <summary>A demo preset's explicit pin wiring: the optional roles
@@ -1811,64 +1850,6 @@ namespace Enf.OcsFFT.App.Views
                 MessageBox.Show(this, ex.Message, "Cannot save the VCD",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
-        }
-
-        private void OnAutoDetect(object sender, RoutedEventArgs e)
-        {
-            if (_capture == null)
-            {
-                HintText.Text = "Capture a signal first — auto-detect reads the lanes.";
-                return;
-            }
-            List<ProtocolGuess> guesses;
-            try { guesses = ProtocolAutoDetect.Detect(_capture); }
-            catch (Exception ex)
-            {
-                HintText.Text = "Auto-detect failed: " + ex.Message;
-                return;
-            }
-            if (guesses.Count == 0)
-            {
-                HintText.Text = "Auto-detect: nothing recognised — no fabricated guesses.";
-                return;
-            }
-            var lines = new StringBuilder("Auto-detect: ");
-            for (int i = 0; i < guesses.Count; i++)
-            {
-                if (i > 0) lines.Append("  |  ");
-                lines.Append(guesses[i].Summary);
-            }
-            HintText.Text = lines.ToString();
-
-            // v1: apply the TOP UART/I2C/SPI guess to the decoder UI (PWM
-            // is informational — the LA has no PWM decoder to configure).
-            ProtocolGuess top = guesses[0];
-            bool applied = false;
-            if (top.Protocol == "UART")
-            {
-                DecoderCombo.SelectedIndex = 1;
-                LaneCombo.SelectedIndex = (int)top.Suggested["lane"];
-                object standard = top.Suggested["standard-baud"];
-                BaudBox.Text = standard is long
-                    ? ((long)standard).ToString(CultureInfo.InvariantCulture)
-                    : ((double)top.Suggested["baud"]).ToString("0.#", CultureInfo.InvariantCulture);
-                applied = true;
-            }
-            else if (top.Protocol == "I2C")
-            {
-                DecoderCombo.SelectedIndex = 2;
-                LaneCombo.SelectedIndex = (int)top.Suggested["scl-lane"];
-                applied = true;
-            }
-            else if (top.Protocol == "SPI")
-            {
-                DecoderCombo.SelectedIndex = 3;
-                LaneCombo.SelectedIndex = (int)top.Suggested["clk-lane"];
-                applied = true;
-            }
-            HintText.Text += applied
-                ? "  —  decoder mapping applied; press Decode."
-                : "  (PWM is informational — nothing to configure)";
         }
 
         private void OnDecodeFilterChanged(object sender, TextChangedEventArgs e)

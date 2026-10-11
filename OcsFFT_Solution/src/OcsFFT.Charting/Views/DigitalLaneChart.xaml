@@ -88,7 +88,7 @@
              hit-testable now. Drag a row to REORDER the stack, drag the
              row's bottom edge to RESIZE the channel (4..24), the decoder
              badges ride their lanes, and the live level badge stays. -->
-        <Border x:Name="LaneRail" Grid.Row="0" HorizontalAlignment="Left" Width="74"
+        <Border x:Name="LaneRail" Grid.Row="0" HorizontalAlignment="Left" Width="92"
                 Background="#E5141418" BorderBrush="#FF3A3A42" BorderThickness="0,0,1,0"
                 IsHitTestVisible="True">
             <Grid x:Name="LaneRailGrid" />
