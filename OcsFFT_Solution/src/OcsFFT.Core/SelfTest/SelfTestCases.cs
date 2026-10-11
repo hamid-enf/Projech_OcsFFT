@@ -7401,12 +7401,15 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(customIdentical,
                 "E-2 F-04: a CUSTOM window streams BIT-IDENTICAL to the batch (its own coherent gain, never the named window's)",
                 customIdentical ? "" : ("rows " + rowsCustom.Count + " vs " + batchCustom.FrameCount));
-            var tone = new double[4096];
-            for (int i = 0; i < tone.Length; i++)
+            // E-2 build-fix (his compiler, CS0128+CS1061 x3): the method
+            // already owns a `double? tone` local LATER in its scope (the
+            // CellDb readout below) — this block's array is e2Tone.
+            var e2Tone = new double[4096];
+            for (int i = 0; i < e2Tone.Length; i++)
             {
-                tone[i] = 0.5 * Math.Sin(2.0 * Math.PI * 16 * i / 256.0);
+                e2Tone[i] = 0.5 * Math.Sin(2.0 * Math.PI * 16 * i / 256.0);
             }
-            StftResult toneCustom = StftAnalyzer.Analyze(tone, Fs, WindowKind.Rect, 256, 64,
+            StftResult toneCustom = StftAnalyzer.Analyze(e2Tone, Fs, WindowKind.Rect, 256, 64,
                 null, false, false, custom);
             double toneAmpDb = toneCustom.Db[4][16];
             SelfTest.Check(Math.Abs(toneAmpDb - 20.0 * Math.Log10(0.5)) < 0.5,

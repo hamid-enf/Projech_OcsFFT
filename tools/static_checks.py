@@ -1626,7 +1626,14 @@ def _cs0136_nested_scope_pass(text, rel, problems):
           r"equals|by|when|not|and|or|with|init|record|global|checked|"
           r"unchecked|fixed|unsafe|volatile|extern|async|override|"
           r"virtual|abstract|sealed|stackalloc)\b)")
-    typ = r"(?:var\b|[A-Za-z_][\w.]*(?:<[^>]*>)?(?:\[\])*)"
+    # E-2 build-fix (his compiler: CS0128 + CS1061 x3 — the battery stood
+    # green): NULLABLE value types were invisible to the type pattern —
+    # `double? tone = ...` never matched, so a nullable local could collide
+    # with a same-name local in the same scope unseen. The pattern now
+    # carries the nullable marks (`?` after the type and/or after the array
+    # brackets; the ternary false-positive is impossible — a decl must sit
+    # at a statement head, never mid-expression).
+    typ = r"(?:var\b|[A-Za-z_][\w.]*(?:<[^>]*>)?(?:\?\s*)?(?:\[\])*(?:\?)?)"
     decl_init = re.compile(r"(?<![\w.])" + kw + typ + r"\s+([A-Za-z_]\w*)\s*=(?!=)")
     decl_semi = re.compile(r"(?<![\w.])" + kw + typ + r"\s+([A-Za-z_]\w*)\s*;")
     for_hdr = re.compile(r"\bfor\s*\(\s*" + kw + typ + r"\s+([A-Za-z_]\w*)\s*=")
