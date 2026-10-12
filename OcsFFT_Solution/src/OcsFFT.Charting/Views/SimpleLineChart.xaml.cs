@@ -3746,19 +3746,41 @@ namespace Enf.OcsFFT.Charting.Views
             }
             _gridDx[line] = dx;
             double[] ring = _mirrorY[line];
-            for (int i = 0; i < ys.Length; i++)
+            // R3-3 (the audit's % loop under the gate): the append cursor is
+            // CONTIGUOUS — fill writes walk (head + count) % cap forward, and
+            // the moment the ring fills, the full-ring writes continue AT
+            // head (the same cursor: (head + cap) % cap == head). ONE chunked
+            // block move replaces the per-sample modulo + branch + three
+            // field-array loads; the common streaming chunk is ONE or TWO
+            // Array.Copy calls (the audit's own claim), and an over-cap
+            // monster chunk rides the same law (later chunks overwrite the
+            // earlier — the ring keeps the NEWEST cap samples, exactly as
+            // the per-sample loop did).
+            int capR33 = ring.Length;
+            int mR33 = ys.Length;
+            int dstR33 = (_mirrorHead[line] + _mirrorCount[line]) % capR33;
+            int writtenR33 = 0;
+            while (writtenR33 < mR33)
             {
-                if (_mirrorCount[line] == ring.Length)
-                {
-                    ring[_mirrorHead[line]] = ys[i];
-                    _mirrorHead[line] = (_mirrorHead[line] + 1) % ring.Length;
-                    _mirrorStart[line]++;
-                }
-                else
-                {
-                    ring[(_mirrorHead[line] + _mirrorCount[line]) % ring.Length] = ys[i];
-                    _mirrorCount[line]++;
-                }
+                int chunkR33 = Math.Min(mR33 - writtenR33, capR33 - dstR33);
+                Array.Copy(ys, writtenR33, ring, dstR33, chunkR33);
+                writtenR33 += chunkR33;
+                dstR33 = 0;   // wrapped — the next chunk starts at the ring's front
+            }
+            long evictedR33 = (long)_mirrorCount[line] + mR33 - capR33;
+            if (evictedR33 > 0)
+            {
+                // The ring is (or just became) full: the oldest `evicted`
+                // samples scrolled out — head advances with the window, start
+                // names the new oldest, count sits at the cap (the R282at-B20
+                // law: head and window move together).
+                _mirrorHead[line] = (int)((_mirrorHead[line] + evictedR33) % capR33);
+                _mirrorStart[line] += evictedR33;
+                _mirrorCount[line] = capR33;
+            }
+            else
+            {
+                _mirrorCount[line] += mR33;
             }
             _gridTotal[line] += ys.Length;
             PruneEpochs(line);   // R282ac: retire what the ring's wrap evicted

@@ -5217,3 +5217,50 @@ now twin the self-tests' own DRIVES (R8, F7), not just the algorithms —
 the exact fixture, the exact call sequence, the exact expectation,
 ridden by checks #280/#281. The meter is UNCHANGED (tests corrected,
 none added): 2900. Battery: static 284/284. Stamp R282.86 / 0.1.86.
+
+## PART R3-3 — the ring append rides the block move (the % loop under the gate)
+
+**THE AUDIT'S ITEM:** «حلقهٔ % زیر gate در SimpleLineChart.xaml.cs:3657.
+دو Array.Copy کافی است.» THE SITE (voted on the code before a line
+moved; the anchor line drifted to :3749 through the later rounds):
+MirrorAppendLocked — the streaming ring's append, under the line's leaf
+gate (lock (_mirrorGates[line])). The old law walked the chunk ONE
+SAMPLE AT A TIME: per sample a modulo (an integer division), a
+full/not-full branch, three field-array loads (_mirrorHead/_mirrorCount/
+_mirrorStart are per-LINE arrays), one scalar store — at the live
+cadence (fs 10 k, 1024-sample slices) ten thousand modulos and branches
+per second per line, all inside the gate the render wants.
+
+**THE LAW (the audit's own claim, proven exact):** the append cursor is
+CONTIGUOUS — fill writes walk (head + count) % cap forward, and the
+moment the ring fills, the full-ring writes continue AT head (the same
+cursor: (head + cap) % cap == head). So the whole chunk is ONE chunked
+block move starting at (head + count) % cap: the common streaming
+chunk (m <= cap) is ONE or TWO Array.Copy calls — the audit's «دو
+Array.Copy کافی است»; an over-cap monster chunk rides the same chunked
+law (later chunks overwrite the earlier — the ring keeps the NEWEST cap
+samples, exactly as the per-sample loop did); the eviction arithmetic
+collapses to O(1): evicted = max(0, count + m − cap); head += evicted
+(mod cap); start += evicted; count = min(count + m, cap). The gate, the
+data-serial bump, the epoch table and the prune after the append are
+untouched — only the walk became a block move.
+
+Proven in tools/mirrors/mirror_r33.py — 11 proofs: the five regimes
+bit-exact (pure fill, the fill→full transition MID-CHUNK, the
+already-full ring, a wrap cutting the chunk in half, the monster
+m ≥ cap — plus exact-fill and the empty chunk), 200 randomized
+adversarial trials (caps 8..131072 classes, counts 0..cap including
+the force-evict's head-anywhere/count<cap shapes, chunks 1..3cap+5 —
+every end state IDENTICAL: ring content, head, count, start), the
+copy-count law (mid-ring 1 copy, wrapped 2 — the audit's own claim),
+the op-count law (10 k modulos+branches/s/line inside the gate → ≤ 20
+memmove-class copies/s), and the drain-side twin (300 varied slices,
+both laws agree at EVERY step). Check #285 (runs the mirror; pins the
+block law's tokens, forbids the old per-sample modulo loop, and holds
+the caller's gate + the prune in place); 6 negative tests (the old
+loop back, the wrap reset dropped, the eviction arithmetic gutted, the
+count law broken, the gate dropped, the mirror's equivalence broken —
+every one caught). No new self-tests (the Charting layer owns no Core
+test surface; the mirror + the static check carry the proof) — the
+meter is UNCHANGED: 2900. Battery: static 285/285. Stamp R282.87 /
+0.1.87.

@@ -15141,6 +15141,75 @@ def check_streamer_feeds_advance():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# R3-3 (the audit's % loop under the gate): the streaming ring's append
+# (MirrorAppendLocked, under lock (_mirrorGates[line])) walked the chunk
+# ONE SAMPLE AT A TIME — a modulo + a branch + three field-array loads
+# per sample inside the gate the render wants. THE LAW: the append
+# cursor is CONTIGUOUS (fill writes walk (head + count) % cap forward;
+# the moment the ring fills, the full-ring writes continue AT head —
+# the same cursor), so the whole chunk is ONE chunked block move
+# (Array.Copy) and the eviction arithmetic is O(1) (evicted =
+# max(0, count + m - cap); head += evicted; start += evicted; count =
+# min(count + m, cap)). Proven bit-exact across all five regimes in
+# tools/mirrors/mirror_r33.py — this check RUNS it.
+def check_r33_ring_block_append():
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r33.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r33.py is missing (the ring-append block-move round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r33 must run clean:\n" + run.stdout.strip())
+
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                        "SimpleLineChart.xaml.cs")
+    try:
+        chart = read_text(path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R3-3 read failed: " + str(ex)]
+
+    # (1) the block law rides the append, under the gate
+    for tok in ("R3-3 (the audit's % loop under the gate): the append cursor is",
+                "int capR33 = ring.Length;",
+                "int dstR33 = (_mirrorHead[line] + _mirrorCount[line]) % capR33;",
+                "Array.Copy(ys, writtenR33, ring, dstR33, chunkR33);",
+                "dstR33 = 0;   // wrapped — the next chunk starts at the ring's front",
+                "long evictedR33 = (long)_mirrorCount[line] + mR33 - capR33;",
+                "_mirrorHead[line] = (int)((_mirrorHead[line] + evictedR33) % capR33);",
+                "_mirrorStart[line] += evictedR33;",
+                "_mirrorCount[line] = capR33;"):
+        if tok not in chart:
+            problems.append("the ring-append block law (R3-3): SimpleLineChart lost %r" % tok)
+
+    # (2) the per-sample modulo loop is GONE
+    for tok in ("ring[(_mirrorHead[line] + _mirrorCount[line]) % ring.Length] = ys[i];",
+                "(_mirrorHead[line] + 1) % ring.Length;"):
+        if tok in chart:
+            problems.append("the per-sample modulo append must be gone (R3-3) — found %r" % tok)
+
+    # (3) the append still rides the gate (the lock lives in the CALLER
+    # MirrorAppend — MirrorAppendLocked is its held-gate body) + the
+    # epoch prune after it
+    sig = "private void MirrorAppendLocked(int line, double[] ys, double x0, double dx)"
+    caller = "private void MirrorAppend(int line, double[] ys, double x0, double dx)"
+    if sig not in chart or caller not in chart:
+        problems.append("MirrorAppend/MirrorAppendLocked missing (R3-3)")
+        return problems
+    call_body = chart.split(caller)[1].split("\n        private ")[0]
+    if "lock (_mirrorGates[line])" not in call_body or "MirrorAppendLocked(line, ys, x0, dx);" not in call_body:
+        problems.append("the append must stay under the line's leaf gate — MirrorAppend's lock around the Locked body (R3-3)")
+    body = chart.split(sig)[1].split("\n        private ")[0]
+    if "Array.Copy(ys, writtenR33, ring, dstR33, chunkR33);" not in body:
+        problems.append("the block move must live INSIDE MirrorAppendLocked (R3-3)")
+    if "PruneEpochs(line);   // R282ac: retire what the ring's wrap evicted" not in body:
+        problems.append("the epoch prune after the append is part of the law (R3-3/R282ac)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -21762,6 +21831,7 @@ CHECKS.extend([
     ("F-10b CS0127: a void method never returns a value (the user's compiler round)", check_void_value_returns),
     ("P2-11 the real-frame law (both STFT loops ride the packed core; the frozen surfaces stay frozen)", check_p211_real_frame_law),
     ("P2-11b streamer feeds advance (no overlapping re-feeds on one instance)", check_streamer_feeds_advance),
+    ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
 ])
 
 
