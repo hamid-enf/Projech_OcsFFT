@@ -1,0 +1,1171 @@
+ممیزی عمیق و برنامهٔ اصلاح اجرایی OcsFFT
+مبنای بررسی: hamid-enf/Projech_OcsFFT، شاخهٔ arena/01a0aa09-projech-ocsfft
+حالت کار: فقط‌خواندنی؛ هیچ فایلی در مخزن، هیچ commit و هیچ شاخه‌ای تغییر داده نشده است.
+تمرکز این گزارش: مسیر دریافت داده، پروتکل ENF، محور نمونه‌ها و شکاف‌ها، اسیلوسکوپ rolling/triggered، FFT/IFFT، STFT/Heatmap، قراردادهای دادهٔ live، چرخهٔ عمر threadها، payload رندر SciChart، و موارد باز رسمی MiniPrompt.
+مرز شواهد: یافته‌های «قطعی از کد» از مسیرها و خطوط مشخص استخراج شده‌اند. این نشست امکان build کردن WPF روی ویندوز، اجرای بنچ SciChart/DirectX یا آزمون با برد واقعی را نداشت؛ بنابراین برای موارد native crash، FPS و هم‌زمانی‌های وابسته به runtime، راه بازتولید و معیار پذیرش تعیین شده است و ادعای اندازه‌گیری انجام‌شده مطرح نمی‌شود. فایل‌های حدود ۳۰ پنل به‌عنوان یک مجموعهٔ کامل runtime ممیزی نشده‌اند؛ در عوض زنجیره‌های مشترک پرریسک و همهٔ موارد باز فهرست‌شده در MiniPrompt_gptAndClaude.txt مبنای این گزارش بوده‌اند.
+
+1. حکم اجرایی
+این پروژه صرفاً یک نمودار متصل به ADC نیست. کد حاضر دارای مسیرهای مهمی است: parser پروتکل ENF، sourceهای دریافت، ledger و mirror زمانی، acquisition modeها، rolling measurements، triggered captures، FFT editor، تحلیل زنده، STFT stream، رندر min/max envelope، X-Y روی grid مطلق، و ابزارهای diagnostics. بنابراین طرح درست، «بازنویسی از نو» نیست؛ باید قراردادهای بین این بخش‌ها دقیق شوند و مرزهایی که دادهٔ ناقص/تجمیع‌شده را به شکل موج معمولی جا می‌زنند، اصلاح شوند.
+اولویت واقعی اصلاح‌ها:
+1. یکپارچگی داده: افت UDP، malformed datagram و مرزهای gap باید وارد محور نمونه شوند، نه اینکه فقط شمارندهٔ diagnostic افزایش پیدا کند.
+2. صحت STFT: پس از Gap، فریم بعدی باید از موقعیت مطلق نمونه و grid فریم به دست آید؛ FramesEmitted نباید هم‌زمان شمارندهٔ performance و شمارهٔ سراسری فریم باشد.
+3. اعتبار علمی FFT/STFT زنده: باید provenance نشان دهد ورودی RAW است یا MINMAX/AVG/RMS/SUM/HighRes/Envelope؛ «نرخ مؤثر» به‌تنهایی دادهٔ تجمیع‌شده را به شکل موج یکنواخت و معتبر برای FFT تبدیل نمی‌کند.
+4. چرخهٔ عمر: timeout روی Join نباید مجوز Dispose کردن منبعی شود که thread آن هنوز ممکن است به آن دسترسی داشته باشد، یا اجازه دهد دو drain هم‌زمان روی state مشترک کار کنند.
+5. SciChart: سقف budget:N در سطح بافر نهایی و همهٔ مسیرهای append اعمال و به‌صورت عددی گزارش شود؛ «تعداد bucket» با «تعداد point ارسالی به SciChart» یکی نیست.
+6. سپس بهینه‌سازی: ringهای چندمصرف‌کننده، SPSC/MMF و چندپردازه‌ای‌کردن فقط پس از تثبیت semantics داده و تعیین علت crash انجام شوند.
+فهرست یافته‌های اولویت‌دار
+ID	موضوع	قطعیت منبع	اولویت	اندازهٔ اصلاح
+F-01	DSEQ loss در FirstSampleIndex جبران نمی‌شود	قطعی	P1	M–L
+F-02	parser datagram را اتمی parse نمی‌کند؛ caller نتیجهٔ Feed را نادیده می‌گیرد	قطعی	P1	M
+F-03	فرمت END_OF_SESSION بین firmware و host ناسازگار است	قطعی	P2	S
+F-04	FFT live هنگام شروع Run جدید RunId را کنترل نمی‌کند	قطعی از مسیر کد	P1	S–M
+F-05	aggregate transfer به‌عنوان waveform معمولی وارد FFT/STFT می‌شود	قطعی	P1	M–L
+F-06	teardown با Join timeout همچنان resource را Dispose می‌کند و successor drain ممکن است وارد شود	ریسک race قطعی از ساختار	P1	M–L
+F-07	STFT Gap محور فریم جهانی را غلط جلو می‌برد	قطعی	P1	M
+F-08	ClearFirst، _liveRows را پاک می‌کند ولی ring داخلی Heatmap را نه	قطعی	P1	S–M
+F-09	live STFT به ازای هر frame آرایه می‌سازد و Heatmap داده‌سری را مرتب بازبایند می‌کند	نقطهٔ داغ قطعی؛ impact باید بنچ شود	P2	M–L
+F-10	اعتبارسنجی sampleRateHz مقادیر NaN/+Inf را در چند API عبور می‌دهد	قطعی	P1	S
+F-11	custom window و coherent gain به‌طور کامل validate نمی‌شوند	قطعی	P1	S–M
+F-12	FftMetrics در نبود fundamental، ENOB=+∞ می‌دهد	قطعی	P1	S–M
+F-13	budget:N به bucket/point نهایی معادل نیست و همهٔ مسیرها را کنترل نمی‌کند	قطعی از قرارداد کد	P1/P2	M
+F-14	پیام FFT دربارهٔ triggered raw/pre-coupling با مسیر actual front-end ناسازگار است	متناقض در منبع	P2	S
+F-15	snapshot بزرگ ring زیر قفل producer کپی می‌شود؛ contention باید اندازه‌گیری شود	نقطهٔ داغ قابل اندازه‌گیری	P2	M–L
+
+
+2. F-01 — افت UDP در محور نمونه حفظ نمی‌شود
+شاهد اصلی
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs:531–535: اگر dseq != last + 1u باشد، فقط DseqGaps++ انجام می‌شود و _lastDseq روی همین dseq قرار می‌گیرد.
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs:1178–1183 و :1213–1218: FirstSampleIndex = _sessionEmitted و سپس _sessionEmitted += count.
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs:122–161: آزمون datagram sequence برابر 0, 1, 3 را می‌فرستد، datagram شمارهٔ 2 را حذف می‌کند، اما فریم‌ها را با indexهای 0, 16, 32 قبول می‌کند. این آزمون در شکل فعلی، فشرده‌سازی زمانی دادهٔ گم‌شده را به‌عنوان رفتار صحیح تثبیت کرده است.
+- firmware/enf/enf_stream.c:362–365: دادهٔ stream timestamp می‌گیرد؛ docs/HW_PROTOCOLS.md:231 می‌گوید timestamp زمان µs اولین نمونهٔ datagram است.
+- OscilloscopeWindow.xaml.cs:7937–7945 فقط وقتی gap را به ScopeTapHub.NoteGap می‌دهد که wireStart > _tapWireEnd[ch] باشد. اگر EnfDevice index را به‌صورت contiguous بسازد، downstream هیچ jumpی برای تشخیص ندارد.
+علت
+یک شمارندهٔ ترتیبی datagram برای تشخیص «ترتیب غیرمنتظره» کافی است، اما تعداد نمونه‌های گم‌شده را به‌تنهایی تعیین نمی‌کند. DSEQ برای datagramهای data، STATS و event مشترک است؛ datagram گم‌شده می‌تواند control/telemetry هم بوده باشد. همچنین timestamp روی دقت میکروثانیه است و در Fs بالاتر از 1 MHz الزاماً جایگزین دقیق sample counter نیست. پس دو کار جدا لازم است: (الف) طبقه‌بندی gap/order، (ب) حفظ discontinuity حتی وقتی طول آن دقیق معلوم نیست.
+تغییر دقیق پیشنهادی
+1. در EnfStreamParser، حسابداری sequence را از یک int DseqGaps به وضعیت per-SID با شمارنده‌های جدا تبدیل کنید: MissingDatagrams, DuplicateDatagrams, OutOfOrderDatagrams, MalformedDatagrams. از serial arithmetic با wraparound استفاده کنید؛ datagram قدیمی/تکراری نباید _lastDseq را عقب ببرد و باعث gap کاذب بعدی شود.
+2. برای هر datagram موفق، متادیتای آن را به ParsedDatagram بدهید: Sid, Dseq, IsData, Format, TimestampUs?, شمارندهٔ نمونه/پنجره به تفکیک کانال، و status اعتبار.
+3. در لایهٔ EnfDevice، قبل از EmitFrame یک SampleContinuityTracker بسازید که timestamp، DSEQ، نرخ درخواست‌شده/مؤثر، format و اندازهٔ chunk را با grid جاری ترکیب کند. این tracker سه وضعیت داشته باشد: Continuous, GapWithKnownLength, GapWithUnknownLength. در حالت سوم، نباید تعداد نمونهٔ ساختگی تولید کند؛ یک boundary/epoch با زمان معلوم یا نامعلوم ثبت کند.
+4. DeviceFrame (یا envelope در مرز Transport←Core) باید RunId, FirstSampleIndex, Timestamp, GapBefore/ContinuityEpoch را حمل کند. index نباید از تعداد نمونه‌های «موفق تحویل‌شده» تنها استنتاج شود، مگر تأیید شده باشد هیچ شکافی نبوده است.
+5. OscilloscopeWindow.ProcessAcquiredChunk، ScopeTapHub.NoteGap، scope mirror، FFT و STFT همه باید از همان continuity event مصرف کنند؛ هر مصرف‌کننده نباید جداگانه حدس بزند آیا gap رخ داده است.
+6. اگر فقط DSEQ پرش کرده و معلوم نیست datagram داده داشته یا نه، یک data gap فرض نکنید. وقتی timestamp/فرمت و packet trace اجازهٔ بازسازی sample span نمی‌دهد، یک epoch جدید باز کنید و نتیجهٔ تحلیلی‌ای را که از مرز gap عبور می‌کند نامعتبر کنید.
+آزمون پذیرش
+- مورد موجود 0,1,3 را اصلاح کنید: اگر هر datagram دقیقاً 16 نمونه از کانال انتخاب‌شده دارد و drop شدن data datagram تأیید است، فریم بعدی باید index حداقل 48 داشته باشد و 16 نمونه gap ثبت شود؛ اگر فقط یک event/STATS از دست رفته، index نمونه باید متصل بماند.
+- توالی 10,12,11,12، duplicate، reorder، wrap 0xFFFFFFFE, 0xFFFFFFFF, 0, 1 و datagram متعلق به SID دیگر را تست کنید.
+- ورودی FFT/STFT بعد از gap نباید frame/spectrumی بسازد که نمونه‌های دو epoch را با هم ترکیب کند.
+- produced = sent + dropped + held روی آمار firmware و host reconciliation باید با tolerance مستند قابل سنجش باشد؛ «شمارندهٔ DSEQ» را معادل «نمونه‌های گم‌شده» گزارش نکنید.
+اولویت: P1. اندازه: M–L، چون interface مشترک Transport/Core و چند مصرف‌کننده را دربرمی‌گیرد. این مورد قبل از بهینه‌سازی رندر انجام شود.
+3. F-02 — parser بسته را اتمی parse نمی‌کند
+شواهد
+- EnfProtocol.cs:510–535: header و sequence قبل از اعتبارسنجی کامل packet ثبت می‌شوند.
+- EnfProtocol.cs:539–695: در حلقهٔ chunkها، CtlResponses, Stats, EndOfSession, FftResults, _samples و SumWindows در همان حین تغییر می‌کنند؛ در صورت مشاهدهٔ chunk خراب بعدی، Feed با false برمی‌گردد.
+- EnfDevice.cs:1120: نتیجهٔ _parser.Feed(dgram) نادیده گرفته می‌شود؛ سپس خطوط 1121–1138 پاسخ‌ها/آمار/eventها را استخراج و خطوط 1186–1218 داده را emit می‌کنند.
+- برای بعضی special chunkهای نامعتبر نیز پذیرش/رد صریح کامل نیست: CTL_RESPONSE فقط وقتی len >= 3 شاخه دارد (:547)، STATS فقط len ==16 (:557)، EOS فقط len==12 (:567). طول نادرست این IDها از شرط خاص عبور کرده و چون IDها بالاتر از 0xFB هستند به شاخهٔ data نمی‌روند؛ ممکن است بی‌سروصدا skip شوند، نه اینکه consistent malformed count بگیرند.
+اثر
+Datagramی که یک chunk معتبر دارد و انتهای آن خراب است، ممکن است هم Feed() را false کند و هم بخشی از داده یا پاسخ آن قبلاً به state داخلی اضافه شده باشد. Caller نتیجه را نیز بررسی نمی‌کند. این می‌تواند دادهٔ نیمه‌قبول‌شده، response دیررس یا counterهای متناقض بسازد.
+اصلاح پیشنهادی
+Parse ← Validate ← Commit را اجباری کنید:
+Feed(datagram)
+  1. validate fixed header, version, flags, timestamp length
+  2. scan all chunks; validate complete structural envelope & lengths
+  3. decode each chunk into a local ParsedDatagram, without changing shared state
+  4. validate per-format lengths, channel IDs, session ID and special payload sizes
+  5. commit sequence/accounting + decoded events/samples as one operation
+  6. caller consumes only a successfully committed ParsedDatagram
+- هیچ shared list، _lastDseq یا EndOfSession را قبل از مرحلهٔ 5 تغییر ندهید.
+- در OnDatagram, اگر parse رد شد، یک خطای named/log با SID/DSEQ/length/offset بدهید و packet را هرگز partially emit نکنید.
+- طول دقیق special chunkها را بر اساس قرارداد مشخص کنید و هر طول ناسازگار را یک malformed datagram حساب کنید.
+- flags reserved bits را validate کنید؛ format 4 و formatهای ناشناخته باید rejection/compatibility policy مشخص داشته باشند، نه تبدیل ضمنی به default.
+آزمون پذیرش
+یک packet بسازید: data chunk معتبر، سپس CTL_RESPONSE معتبر، سپس chunk با len بریده‌شده. انتظار: هیچ sample، command response یا stats از کل packet به state عمومی commit نشود؛ malformed فقط یک بار افزایش یابد؛ sequence state بنا بر policy مستند تغییر کند یا نکند، اما رفتارش deterministic باشد. همین آزمون با STATS len=15, EOS len=8/12, CTL_RESPONSE len=2, unknown format و bytes اضافه اجرا شود.
+اولویت: P1. اندازه: M.
+4. F-03 — END_OF_SESSION بین firmware، سند و host ناسازگار است
+شواهد دقیق
+- docs/HW_PROTOCOLS.md:244: body شامل فقط [u32 produced][u32 sent] و می‌گوید SID از session مشخص است.
+- firmware/enf/enf_stream.c:125–133: dgram_header(dev<-sid, ...), طول chunk روی 8 (:129)، سپس produced و sent (:130–131).
+- EnfProtocol.cs:567–575: host فقط len == 12 می‌پذیرد و SID را از چهار بایت داخل body می‌خواند.
+- EnfProtocolSelfTest.cs:132–145: golden test با FF 0C 00 و SID تکراری در body ساخته شده؛ با firmware موجود سازگار نیست.
+- EnfDevice.OnDatagram حوالی 1120–1138 EndOfSession را از parser استخراج/منتشر نمی‌کند؛ مسیر stop فعلی بیشتر روی STOP response تکیه دارد.
+اصلاح دقیق
+قرارداد مستند و firmware فعلی را به‌عنوان مرجع نگه دارید مگر اینکه تصمیم آگاهانه‌ای برای revision پروتکل گرفته شود: len=8, SID از header، produced و sent از body. اگر backward compatibility با نسخه‌ای که 12 بایت می‌فرستد لازم است، دو layout فقط با version/capability صریح پذیرفته شوند؛ صرف len==8 || len==12 بدون اعتبارسنجی نسخه/ساختار خطرناک است.
+در host، یک EndOfSessionReceived با SID و RunId را هنگام دریافت منتشر کنید و پس از STOP نهایی، نتیجه را با produced/sent/dropped پاسخ STOP و STATS مقایسه کنید. Counterهای خروجی باید mismatch را اعلام کنند، نه اینکه EOS به‌عنوان چانک ناشناخته رد شود.
+آزمون پذیرش
+Datagram واقعی مطابق firmware با sid=3, produced=440000, sent=439000, length=8 باید parse شود. Golden فعلی len=12 را عوض کنید. آزمون end-to-end ثابت کند بعد از STOP، EOS یا response نهایی به run درست نسبت داده می‌شود و late EOS از نسل قبلی روی run جدید نمی‌نشیند.
+اولویت: P2 برای telemetry اختیاری؛ P1 اگر گزارش نهایی loss به EOS وابسته است. اندازه: S.
+5. F-04 — FFT live برای Run جدید continuity/RunId guard ندارد
+شواهد
+- ScopeTapHub.cs:288–312، ScopeTapRunHeader دارای RunId, Channels, SampleRateHz, Mode, Running, ResolutionBits است.
+- STFT از این قابلیت درست استفاده می‌کند: SpectrogramWindow.xaml.cs:568 می‌سنجد header.RunId != _liveRunId || header.SampleRateHz != _liveFs و در صورت تغییر live session را rebuild می‌کند.
+- FFT analyzer در FftAnalyzerWindow.xaml.cs:928–999 از SnapshotLatest داده می‌خواند؛ _liveBlock فقط وقتی got == 0/کمتر از 16 است حفظ می‌شود (:986 early return)، ولی این مسیر RunId را با run قبلی مقایسه نمی‌کند. _liveBlock از run قبلی می‌تواند باقی بماند.
+- در OnLiveTick (:788 به بعد) بررسی می‌شود _liveRunning, _analyzing, وضعیت editor و سپس PullLiveSnapshot() و RunAnalysis()؛ اما در منطق خوانده‌شده، کلید session مبتنی بر RunId مثل STFT وجود ندارد.
+- RunAnalysis از ScopeTapHub.Current.SampleRateHz استفاده می‌کند (:1082–1087) و block فعلی را تحلیل می‌کند؛ اگر run عوض شده و هنوز 16 نمونه هم در ring جدید نیست، دادهٔ قدیمی می‌تواند با نرخ جدید تحلیل شود.
+اصلاح دقیق
+- یک LiveSourceCursor برای FFT نگه دارید: RunId, SampleRateHz, Mode, channel, provenance signature.
+- ابتدای هر tick قبل از snapshot، header را بخوانید. اگر RunId یا نرخ یا channel/source signature تغییر کرده: _liveBlock=null, _liveRead=null/resize، reset counts، retire mask ناسازگار، clear/mark spectrum stale، و فقط پس از دریافت حداقل block معتبر اجازهٔ RunAnalysis بدهید.
+- PullLiveSnapshot باید RunId را در ابتدای و انتهای snapshot بررسی کند. اگر وسط snapshot session عوض شد، نتیجه را discard کند.
+- در RunAnalysis, samples, fs, RunId, provenance و mask را به‌صورت یک AnalysisRequest immutable snapshot کنید؛ تحلیل background نباید ScopeTapHub.Current را مجدداً بخواند و به run جدید وصل شود.
+- نتیجهٔ task فقط وقتی UI commit شود که token/RunId هنوز همان session است؛ نتیجهٔ قدیمی باید دور انداخته شود، حتی اگر تحلیل خودش درست تمام شده باشد.
+آزمون پذیرش
+با FFT Live روشن و N=65536، run A با 100kS/s و موج 1 kHz اجرا کنید؛ بدون بستن پنجره، scope را به run B با همان نرخ ولی موج 10 kHz restart کنید. در فاصلهٔ warm-up، FFT نباید run A را با header B نشان دهد. همین کار با تغییر Fs و channel را انجام دهید. تا زمانی که N نمونهٔ معتبر run B جمع نشده، حالت «warming up / block X of N» نشان داده شود؛ old spectrum یا explicit frozen/stale label داشته باشد.
+اولویت: P1. اندازه: S–M.
+6. F-05 — formatهای تجمیعی به‌عنوان waveform خام برای FFT/STFT قابل استفاده نیستند
+این مسئله تکرارِ «نرخ sample را نشان بده» نیست؛ مسئله نوع داده و تفسیر فیزیکی داده است.
+شواهد
+- EnfProtocol.cs تعریف می‌کند: I16/I8، MINMAX32، AVG16، RMS16 و SUM32.
+- EnfProtocol.cs:617–628: هر MINMAX window را به دو مقدار min و max پشت‌سرهم در stream sample تبدیل می‌کند.
+- EnfProtocol.cs:630–649: SUM32 را در لیست int جداگانه نگه می‌دارد.
+- EnfDevice.cs:1139–1184: در SUM mode، هر sum را با sum/DecimK به یک short میانگین تقریبی تبدیل می‌کند تا به waveform chart feed شود؛ raw sum به‌صورت telemetry جدا می‌ماند.
+- OscilloscopeWindow.xaml.cs:5414–5447 effective rate را از echo برد اخذ و در source می‌گذارد؛ :5470–5477 rate فعال را از effective grid محاسبه می‌کند. این کار timebase را درست‌تر می‌کند ولی ماهیت داده را به raw waveform تبدیل نمی‌کند.
+- ScopeTapRunHeader (ScopeTapHub.cs:288–312) فقط mode کلی rolling/triggered, Fs, channels و ADC bits را نگه می‌دارد؛ TransferMode, K, acquisition mode و SampleRepresentation ندارد.
+- FftAnalyzerWindow.xaml.cs:691–708 و SpectrogramWindow.xaml.cs:430–443 live tap را با نرخ/header می‌سازند و بررسی نمی‌کنند input MINMAX/AVG/RMS/SUM/Skip یا software envelope بوده است.
+تفسیر صحیح
+- MINMAX: هر K نمونه به یک envelope window تبدیل می‌شود. [min,max] یک جفت زمانی معادل دو نمونهٔ پشت‌سرهم نیست؛ ترتیب قراردادی min-then-max شکل موج جعلی می‌سازد. برای peak/glitch visualization مناسب است، نه FFT metrology به‌عنوان raw waveform.
+- AVG: دادهٔ کم‌گذر میانگین بلوکی دارد و با نرخ مؤثر پایین‌تر آمده است. پاسخ فیلتر boxcar و aliasing باید حساب شود.
+- RMS: داده غیرمنفی/مقدار مؤثر بلوک است؛ فاز و علامت موج از بین رفته، FFT معمولی waveform معیار درستی نیست.
+- SUM: raw sum ذاتاً energy/window statistic است. sum/K ممکن است mean مفید برای نمایش بسازد، اما نه جزئیات داخل بلوک را برمی‌گرداند و نه اجازه می‌دهد full-band THD/SINAD نتیجه‌گیری شود.
+- SKIP/decimation: بدون anti-alias filter، محتوای بالای Nyquist جدید alias می‌شود. effective rate به‌تنهایی band validity را تضمین نمی‌کند.
+- HighRes/PeakDetect/Envelope/Average نرم‌افزاری: این‌ها نیز representation/rate متفاوت می‌سازند؛ header فعلی همه را صریح نمی‌کند.
+اصلاح دقیق
+یک DTO immutable در مرز Core بسازید (مثلاً AcquisitionProvenance) که حداقل این فیلدها را داشته باشد:
+RunId
+RequestedSampleRateHz / EffectiveSampleRateHz
+TransferMode / K
+AcquireMode
+SampleRepresentation = RawUniform | MinMaxEnvelope | BlockMean | RmsEnvelope | BlockSum | PeakEnvelope | ...
+ChannelFrontEndApplied / ProbeRatio / Coupling
+AdcResolutionBits
+ContinuityEpoch / GapCount / GapQuality
+ValidMetrologyBandHz
+این DTO باید فقط از پیکربندی echo‌شده و actual processing path ساخته شود، نه اینکه از label UI حدس زده شود. آن را در ScopeTapRunHeader و در snapshotهای capture carry کنید.
+سپس یک policy واحد به نامی مثل SpectrumEligibility.Evaluate(provenance, requestedAnalysis) بنویسید:
+- RawUniform + continuity بدون gap در N نمونه: FFT/STFT metrology مجاز.
+- BlockMean/AVG: فقط با محدودکردن band معتبر طبق K و پاسخ میانگین‌گیری؛ UI نشان دهد block-averaged و anti-alias status.
+- MinMaxEnvelope, RmsEnvelope, PeakEnvelope: FFT معمولی را رد یا به visualization تحلیلی مخصوص envelope هدایت کند؛ اجازه ندهد UI آن را به‌عنوان waveform spectrum معرفی کند.
+- BlockSum: PowerProfiler/energy path، نه FFT waveform.
+- data gap داخل block: analysis را رد کند یا block را فقط از طرف بعد از آخرین gap پر کند؛ هیچ spectrum از block چند epoch تولید نشود.
+معیار پذیرش
+1. روی RAW، live FFT و STFT با همان block ذخیره‌شده و batch analysis تا tolerance عددی برابر باشند.
+2. MINMAX و RMS در UI یا از FFT metrology منع شوند یا نام representation در title/readout دیده شود و هیچ THD/SINAD/ENOB معمولی صادر نشود.
+3. AVG/SKIP/SUM به band limit/alias disclaimer صریح وصل شوند و tests پاسخ فرکانسی مرجع داشته باشند.
+4. تغییر Transfer/K یا acquisition mode یک provenance signature جدید تولید کند؛ mask با bin meaning ناسازگار retire شود.
+اولویت: P1. اندازه: M–L؛ این تغییر قرارداد داده است، نه صرفاً تغییر متن پنل.
+7. F-06 — چرخهٔ عمر drain/device: timeout در Join به‌جای توقف امن، Dispose را ادامه می‌دهد
+شواهد
+- OscilloscopeWindow.xaml.cs:5682–5768: StopRunDevice() bundle دریافت را detach می‌کند و teardown را در task پس‌زمینه اجرا می‌کند؛ این تصمیم درست است چون UI نباید منتظر serial STOP یا thread join بماند.
+- :5781–5802: TeardownDevice برای _drainWorker تا 2 ثانیه Join می‌کند. اگر Join موفق نباشد، log می‌کند و ref را نگه می‌دارد، اما اجرای teardown را متوقف نمی‌کند.
+- :5808–5812: پس از همان timeout، pump و stages و taps را Dispose می‌کند؛ اگر drain هنوز در RunDrainTick یا source pull باشد، منابعی که می‌خواند می‌توانند نابود شوند.
+- :5813–5817: trigger task بعد از Dispose کردن pump/taps wait می‌شود، نه پیش از آن.
+- :5818–5823: previous.Wait(8000) در catch بلعیده می‌شود و حتی اگر teardown قبلی هنوز تمام نشده باشد، مسیر به device.Stop() ادامه می‌دهد.
+- DrainWorkerLoop, خطوط 7085–7104: successor worker برای retiree تا 2s join می‌کند؛ timeout صرفاً log می‌شود و بعد وارد loop می‌شود (:7111 generation gate فقط ابتدای تیک است). SpawnDrainWorker, :7191–7201, thread جدید را start می‌کند. Generation token یک تیک جدید را متوقف می‌کند، اما نمی‌تواند اجرای فعلی‌ای را که در source/recorder/transform گیر کرده terminate کند.
+اصلاح دقیق
+از «state machine چرخه عمر» استفاده کنید؛ وضعیت‌هایی مثل Running ← StopRequested ← DrainExited ← TriggerExited ← PumpExited ← SourcesDisposed ← DeviceStopped ← Closed:
+1. Stop نسل را باطل کند و سیگنال cancellation را اعلام کند؛ UI فوراً آزاد بماند.
+2. یک orchestrator پس‌زمینه منتظر تأیید واقعی خروج از drain و trigger باشد. فقط بعد از خروج، pump/stages/taps dispose شوند.
+3. اگر timeout شد، حالت StoppingFaulted ثبت شود، شروع run جدید برای همان device/session غیرفعال بماند و diagnostics dump شود؛ timeout نباید معادل «worker مرده است» تلقی شود.
+4. زنجیرهٔ teardown قبلی اگر timeout شد، زنجیرهٔ بعدی باید منتظر تکمیل واقعی باشد یا به حالت inhibit برود؛ swallow کردن exception و ادامه روی device مشترک مجاز نیست.
+5. از TaskCompletionSource/join state صریح و generation ID استفاده کنید، نه فقط reference Thread + volatile و تصور اینکه نسل باطل‌شده بلافاصله از هر کدی بیرون می‌آید.
+6. مالکیت منابع شفاف باشد: thread فقط borrow می‌کند؛ orchestrator پس از اعلام پایان همهٔ borrowerها Dispose می‌کند.
+آزمون پذیرش
+یک IBufferedSampleSource جعلی بسازید که Pull بیش از 2.5 ثانیه block می‌کند، و یک Trigger capture جعلی که در حال استفاده از pump باشد. Stop سپس بلافاصله Run بزنید. انتظار:
+- تعداد drainهای هم‌زمان حداکثر 1 باشد؛
+- Dispose فقط بعد از خروج thread اجرا شود؛
+- هیچ ObjectDisposedException/AccessViolation ناشی از resource-after-dispose رخ ندهد؛
+- Run جدید تا آزادشدن واقعی session/device شروع نشود؛
+- UI در stop مسدود نشود و status صریح Stopping/Faulted stopping نشان داده شود.
+اولویت: P1. اندازه: M–L.
+8. F-07 — STFT Gap تعداد rowها را با index فریم جهانی اشتباه می‌گیرد
+شاهد: OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs:349–381، متد Gap(long dropped):
+- _bufCount=0 بافر overlap پیش از hole را حذف می‌کند.
+- blankFrames = dropped / _hop محاسبه می‌شود.
+- FramesEmitted += blankFrames انجام می‌شود.
+در Feed هر فریم N نمونه می‌خواند و دقیقاً hop نمونه از ابتدا حذف می‌کند؛ بنابراین قبل از Gap ممکن است بیشتر N−hop نمونهٔ pre-gap در staging باشند. پاک کردن این داده‌ها باعث می‌شود شروع اولین فریم معتبر بعدی وابسته به اندیس مطلق نمونه شود، نه صرفاً dropped/hop.
+مثال عددی
+N=4096, hop=512. اگر از sample index 0 دقیقاً 4096 نمونه feed شوند، frame 0 emit می‌شود و 3584 نمونهٔ overlap در buffer می‌ماند. اگر از index=4096 یک sample گم شود، gap [4096,4097) است. مرز شروع فریم grid بعدی باید:
+\[
+\text{nextStart}=\lceil 4097/512\rceil\times512=4608
+\]
+یعنی frame index 9 اولین شروع هم‌تراز ممکن بعد از hole است. اما Gap(1) فعلی blankFrames=0 حساب می‌کند و FramesEmitted روی 1 می‌ماند؛ staging پاک می‌شود، و داده‌های جدید بعدی می‌تواند با شمارهٔ frame=1 برگردد، در حالی که شروع نمونهٔ واقعی بعد از gap به index 4608 تعلق دارد. خطای زمانی چند hop می‌شود.
+اصلاح دقیق
+- از FramesEmitted برای دو مفهوم متفاوت استفاده نکنید. آن را به دو counter تقسیم کنید: FramesComputedCount (تعداد واقعی FFTهای انجام‌شده برای performance) و NextFrameIndex/NextFrameStartSample (position جهانی grid).
+- StftStreamer باید با position مطلق هر chunk تغذیه شود: Feed(samples, absoluteStartSample, ...). اگر API را نمی‌خواهید بشکنید، cursor مطلق در wrapper باشد و gap/feed آن را صریحاً به streamer بدهد.
+- در gap با طول معلوم:
+  1. gapStart = nextInputSampleIndex و gapEnd = gapStart + dropped.
+  2. buffer overlap را دور بریز.
+  3. nextFrameStartSample = ceil(gapEnd/hop)*hop.
+  4. تمام frame slotهای از oldNextFrameIndex تا nextFrameStartSample/hop−1 را invalid/NaN ثبت کن؛ برای نمایش محدود، materialize کردن NaNها می‌تواند cap شود، ولی شمارندهٔ جهانی/axis advance نباید cap شود.
+  5. پس از gap، اگر نمونه‌ها قبل از nextFrameStartSample وارد شدند، آن‌ها را discard کن؛ فقط از exact global aligned start یک فریم N نمونه‌ای بساز.
+- در gap با طول نامعلوم، continuity epoch را عوض کن و فریم global time را از timestamp یا segment start بساز؛ هیچ فاصلهٔ فرضی نزن.
+- callback FeedFrames باید index جهانی معتبر بدهد، نه FramesEmitted به‌عنوان شمارندهٔ تعداد خروجی.
+آزمون پذیرش
+با N=4096, hop=512، قبل از gap دقیقاً 4096 نمونه بده؛ سپس holeهای 1، 511، 512، 1000 و 1024 نمونه تزریق کن. مستقل از نحوهٔ chunk شدن Feed، اولین فریم post-gap باید از اولین ceil(gapEnd/hop)*hop grid sample شروع شود؛ هیچ frame از دو سوی gap نمونه نگیرد؛ time axis regress نکند. 2000 مسیر randomized chunking با mirror مرجع اجرا شود.
+اولویت: P1. اندازه: M.
+9. F-08 — ClearFirst فقط view-list را پاک می‌کند، نه matrix اصلی Heatmap
+شواهد
+- SpectrogramWindow.xaml.cs:695–707: DeliverLiveHole، وقتی gap بزرگ‌تر از blankهای materialized است، ClearFirst=true تنظیم می‌کند.
+- SpectrogramWindow.xaml.cs:815–840: AppendLiveRows در حالت batch.ClearFirst فقط _liveRows.Clear() می‌کند؛ سپس SpectrogramChart.PushStreamFrames(rows, firstTime) را صدا می‌زند.
+- SimpleHeatmapChart.xaml.cs:323–373: PushStreamFrames، _streamZ و _streamFrames داخلی را حفظ کرده و بر همان matrix جدیدترین ستون‌ها را اضافه/rebind می‌کند. پاک‌سازی matrix و _streamFrames=0 در BeginStream است، نه در PushStreamFrames.
+اصلاح دقیق
+یک متد اتمی در Charting اضافه کنید: ResetStreamSegment(firstFrameTime, xStep, yStep) که DataSeries را null کند، frame count را صفر کند، matrix داخلی را به مقدار نامعتبر مشخص (ترجیحاً NaN اگر SciChart رنگ‌بندی/رسم آن را قابل پیش‌بینی می‌کند، یا valid-column bitmap مستقل) reset کند، start time را عوض کند و view/axis را یک‌بار commit کند. در AppendLiveRows اگر ClearFirst true است، همین متد اجرا شود. Numeric 0 dB نباید sentinel خانهٔ خالی باشد؛ 0 dB مقدار سیگنال معتبر و پررنگ است.
+آزمون پذیرش
+قبل از gap، Heatmap را با فرکانس/رنگ متفاوت پر کنید؛ gap بزرگ‌تر از BlankRowCap * hop بدهید؛ پس از آن اولین frame جدید را تغذیه کنید. ماتریس داخلی و صفحه نباید هیچ سلول قبل از gap را با مبدأ جدید نمایش دهد. gapهای پشت‌سرهم، Auto ceiling و gapهایی با NaN نیز تست شوند.
+اولویت: P1. اندازه: S–M.
+10. F-09 — STFT live: تحلیل و رندر در یک مسیر پر‌تخصیص قرار دارند
+شواهد
+- SpectrogramWindow.xaml.cs:447–455: بافر زنده به اندازهٔ تقریباً یک ثانیهٔ داده به‌علاوهٔ 4096 sample ساخته می‌شود.
+- SpectrogramWindow.xaml.cs:514–522: DispatcherTimer اولویت Normal با interval برابر 100 ms.
+- SpectrogramWindow.xaml.cs:606–658: worker همهٔ دادهٔ موجود را در یک while-loop تا catch-up می‌خواند؛ در هر batch streamer.Feed استفاده می‌شود (:626).
+- StftStreamer.cs:216–220, :305–310: مسیر list-law لیست و آرایهٔ مستقل برای هر row می‌سازد؛ مسیر FeedFrames با row buffer reuse نیز وجود دارد اما UI live فعلی از آن استفاده نمی‌کند.
+- SpectrogramWindow.xaml.cs:712–840: rows با Dispatcher.BeginInvoke به UI تحویل داده می‌شوند؛ در هر batch مسیر chart صدا زده می‌شود.
+- SimpleHeatmapChart.xaml.cs:323–373: روی full ring، آرایه‌های هر bin با Array.Copy جابه‌جا می‌شود و هر batch UniformHeatmapDataSeries تازه ساخته و به Heatmap.DataSeries وصل می‌شود.
+هزینهٔ قابل محاسبه (نه بنچ اندازه‌گیری‌شده)
+در Fs=1 MS/s, N=4096, hop=512:
+- نظریهٔ نرخ فریم: 1,000,000/512 ≈ 1,953 frames/s.
+- bins: N/2+1=2049.
+- یک row با doubleها برابر 2049×8 = 16,392 byte ≈ 16.0 KiB.
+- فقط row arrays حدود 32 MB/s ده‌دهی، تقریباً 30.5 MiB/s تخصیص می‌دهند؛ سربار لیست‌ها، Dispatcher، شیء DataSeries و کپی matrix جدا هستند.
+- Matrix با 2049 bins × 300 frames × 8 ≈ 4.69 MiB است؛ این اندازهٔ ماتریس ثابت است، نه جریان تخصیص ردیف.
+اصلاح دقیق
+1. جداسازی تحلیل از نمایش: تحلیل پیوسته هر فریم لازم را انجام دهد؛ renderer هر 16–33ms یک بار با آخرین snapshot coherent refresh شود.
+2. از FeedFrames و row buffer reuse استفاده کنید، اما قرارداد مالکیت رعایت شود: callback row reusable است و مصرف‌کننده‌ای که آن را نگه می‌دارد باید همان لحظه در ring ثابت کپی کند.
+3. SimpleHeatmapChart به ring ستونی واقعی تبدیل شود: writeColumn=(writeColumn+1)%capacity; وقتی SciChart به دادهٔ ماتریسی پیوسته نیاز دارد، بافر render snapshot فقط در نرخ نمایش ساخته شود، نه با جابه‌جایی کامل همهٔ binها هر batch. اگر SciChart مجبور به array-backed series باشد، ابتدا بنچ کنید و فقط یک materialize/rebind در هر frame UI انجام دهید.
+4. UI handoff باید single-flight/coalesced باشد: فقط یک Dispatcher callback در صف بماند؛ اگر renderer مشغول است، watermark به آخرین snapshot منتقل شود، نه اینکه برای هر batch callback جدا اضافه شود. شمارندهٔ rows تحلیل‌شده، rows renderشده، rows skipped-for-view و gap rows مجزا باشد.
+5. نمایش drop می‌تواند مجاز باشد، اما باید از acquisition drop تفکیک شود. STFT rowهای میان‌راه در صورت نمایش coalesce‌شده نباید به‌عنوان sample data loss شمرده شوند.
+6. stop/rebuild session باید منتظر پایان worker یا از cancellation token + session generation استفاده کند تا callbackهای stale به chart جدید دست نزنند.
+آزمون پذیرش
+- 60 ثانیهٔ continuous با Fs=1MS/s و N=1024/2048/4096, hop=N, N/2, N/8.
+- ثبت FPS chart، FramesComputed, RowsDisplayed, RowsSkippedByView, GC 0/1/2، allocated bytes/s، max queue age/backlog، actual UI tick survival.
+- حافظه باید bounded بماند؛ 100ms hiccup نباید unbounded dispatcher queue بسازد؛ x-axis باید با newest absolute frame/time برابر بماند؛ no hidden acquisition gap.
+اولویت: P2 پس از F-07/F-08. اندازه: M–L.
+11. F-10 — guard نرخ نمونه‌برداری NaN و Infinity را رد نمی‌کند
+شواهد
+- SpectrumAnalyzer.cs در Analyze و MeasureFromSpectrum از if (sampleRateHz <= 0) استفاده می‌کند.
+- StftAnalyzer.cs:106, StftStreamer.cs:121, SimpleLineChart.xaml.cs:199,1314, ScopeTapHub.cs:439,466 نیز همین الگو را دارند.
+- DistortionMetrics.cs از if (!(sampleRateHz > 0)) استفاده می‌کند که NaN را رد می‌کند ولی +Infinity را قبول می‌کند.
+- FftMetrics.cs نیز صرفاً sampleRateHz <=0 را چک می‌کند.
+NaN <= 0 false است، پس NaN به بدنه راه می‌یابد؛ +Infinity نیز از guard مبتنی بر <=0 می‌گذرد. در ادامه dt=1/Fs می‌تواند 0 شود و frequency/time coordinate نامعتبر بسازد.
+اصلاح دقیق
+در مرز عمومی هر API عددی، پیش از هر array allocation/تغییر UI شرط finite && positive باشد:
+if (double.IsNaN(sampleRateHz) ||
+    double.IsInfinity(sampleRateHz) ||
+    sampleRateHz <= 0.0)
+{
+    throw new ArgumentOutOfRangeException("sampleRateHz");
+}
+در Charting، این شرط محلی بماند تا dependency layering از Charting به Core وارد نشود. در Core می‌توان helper یکنواخت ساخت، ولی public APIها همچنان باید پارامتر صحیح را در exception نشان دهند. علاوه بر Fs، فرکانس/دامنه/coef ورودی‌های عمومی هم finite check داشته باشند.
+آزمون پذیرش
+برای تمام APIهای عمومی: Fs=0, −1, NaN, +Inf, −Inf. باید قبل از ساخت series یا تغییر state همان خطای مشخص رخ دهد؛ هیچ X/Y نامعتبر وارد append نشود. تست‌های compile/runtime در هر دو target net472 و net10 اجرا شوند.
+اولویت: P1. اندازه: S.
+12. F-11 — پنجرهٔ سفارشی STFT ممکن است دامنهٔ نامعتبر را به کف dB پنهان کند
+شواهد
+- StftAnalyzer.cs:132–150: custom coefficients کپی و جمع می‌شوند و coherent gain از sum/N محاسبه می‌شود.
+- StftStreamer.cs:134–145: همین قانون در live streamer به‌کار رفته.
+- حلقهٔ dB در StftStreamer.cs حدود :295–313 مقدار amp = mag * scale / CoherentGain می‌سازد و db = amp > 0 ? 20*log10(amp) : DbFloor می‌کند. اگر amp به NaN تبدیل شود، amp > 0 false است و خروجی به‌صورت کف نمایشی در می‌آید؛ در نتیجه خطای coefficient/gain می‌تواند شبیه سیگنال بسیار ضعیف به نظر برسد.
+اصلاح دقیق
+- تمام customWindow[0..N-1] finite شوند.
+- CG finite و nonzero باشد و حداقل تلورانس زیر صفر/نزدیک صفر مشخص شود. اگر یک window غیرصفر اما با coherent mean=0 (مثلاً high-pass custom kernel) را می‌خواهید پشتیبانی کنید، amplitude metrology با coherent-gain correction مناسب آن نیست؛ باید normalization بر مبنای energy/ENBW و semantics جدا داشته باشد، نه تقسیم بر صفر.
+- پارامترهای Kaiser/Gaussian هم در WindowFunctions به بازهٔ finite و منطقی محدود شوند.
+- اگر در حین live window عوض شد، WindowSet به شکل atomic swap شود (این pattern فعلی درست است) اما ساخت fresh فقط بعد از validate موفق انجام شود؛ مقدار bad قبلی باید همچنان معتبر بماند و UI خطا نشان دهد.
+آزمون پذیرش
+custom window تمام‌صفر، شامل NaN/Inf، mean صفر، اعداد بسیار کوچک و Hann/Blackman معتبر را تست کنید؛ invalid input باید پیش از تعویض live WindowSet رد شود. برای windowهای valid amplitude سینوس coherent در همهٔ Nهای supported در tolerance مشخص بماند. خروجی نباید NaN/Inf را به DbFloor تبدیل کند بدون یک invalid-data counter/error.
+اولویت: P1. اندازه: S–M.
+13. F-12 — FftMetrics در نبود سیگنال fundamental، ENOB=+∞ می‌دهد
+شاهد: OcsFFT_Solution/src/OcsFFT.Core/Fft/FftMetrics.cs:209–228.
+در صورت signalPower <= 0، کد Snr, Sinad, Sndr, Enob را همگی PositiveInfinity می‌کند. این معنای اشتباه metrology دارد: ورودی تمام‌صفر نباید یک ADC بی‌نقص با ENOB بی‌نهایت جلوه کند.
+اصلاح دقیق
+FftMetricsResult یک status/validity field داشته باشد (Valid, NoFundamental, InvalidSpectrum, OutOfBand, InsufficientBins, NoNoiseBins). معیار ناموجود را با MetricValue + Status برگردانید یا nullable/explicit validity به UI بدهید؛ +∞ تنها وقتی مجاز است که fundamental معتبر وجود دارد و denominator طبق قرارداد اندازه‌گیری صفر است. NoSignal نباید به یک مقدار numeric شبیه نتیجهٔ برتر تبدیل شود.
+هم‌زمان ورودی‌های Compute را کنترل کنید:
+- fftSize > 0 و سازگار با طول magnitude باشد؛
+- fundamentalFrequency, fundamentalAmplitude, تک‌تک magnitude و harmonic amplitudes finite/مجاز باشند؛
+- ExclusionBins >= 0؛ تعداد هارمونیک‌ها حداکثر طول آرایه/ظرفیت مشخص باشد؛
+- bin conversion قبل از cast/integer index از overflow و فرکانس بیرون از Nyquist حفاظت کند.
+آزمون پذیرش
+تمام‌صفر، سینوس ایده‌آل، sinus+noise، harmonic distortion، تمام NaN، یک NaN در bin دور از fundamental و fftSize ناسازگار را تست کنید. خروجی «بدون سیگنال» باید در پنل و export با status مشخص شود؛ ENOB بی‌نهایت فقط برای tone معتبر ideal طبق قرارداد باشد.
+اولویت: P1. اندازه: S–M.
+14. F-13 — budget:N سقف point نهایی نیست، مگر در مرز Append اعمال شود
+شواهد
+- OscilloscopeWindow.xaml.cs:653–690: OCSFFT_CHART_SINK=budget:N به‌عنوان cap با ParseBudgetCap parse می‌شود؛ لاگ می‌گوید سقف payload/point.
+- OscilloscopeWindow.xaml.cs:8224–8241: spanBudget clamp می‌شود و hard max برابر 8192 قرار می‌گیرد؛ comment صراحتاً «8192 buckets = 16384 pts» می‌گوید.
+- SimpleLineChart.xaml.cs:687–786: RenderStreamWindow پارامتر budget را budgetPts می‌نامد (:759)، stride و bucketsNeeded را حساب می‌کند (:760–763)، سپس pts = 2 * buckets می‌سازد (:783–786). هر bucket دارای دو point min/max است.
+- SimpleLineChart.xaml.cs:1053–1075: نهایتاً series.Append(x,y) با pts جفت ارسال می‌شود.
+- SimpleLineChart.xaml.cs:195+، SetLineData نیز در envelope branch دو point در هر bucket می‌سازد؛ SetParametricData در :262–306 دادهٔ X-Y را مستقیم Clear+Append می‌کند.
+- OscilloscopeWindow.RenderXy() در :10527–10549 سقف را به بودجهٔ snapshot می‌دهد؛ اما سقف محیطی caller-level به‌خودی‌خود تضمین نمی‌کند هر SetLineData/SetParametricData یا تمام مسیرهای ثابت، trigger و file data به همان cap برسند.
+اصلاح دقیق
+- اصطلاح‌ها را تفکیک کنید: MaxAppendPoints = حداکثر point ارسالی به SciChart؛ MaxBuckets = حداکثر envelope bucket. در min/max envelope، MaxBuckets = floor(MaxAppendPoints/2) است. RenderStreamWindow در انتها pts <= MaxAppendPoints را assert کند.
+- بهترین نقطهٔ enforcement، wrapper درست قبل از هر XyDataSeries.Append در SimpleLineChart است؛ همهٔ SetLineData, AppendStream, RenderStreamWindow, SetParametricData, XY, trigger/file/static باید از آن عبور کنند. اگر محدودیت فقط برای rolling است، نام environment variable و log را هم scoped به rolling کنید؛ claim «کل برنامه» ندهید.
+- budget:2048 باید log کند: requested cap, actual x.Length, y.Length, channels/series, mode, X range, axis operation count. چون crashهای گزارش‌شده native و ممکن است به payload+axis interaction وابسته باشند، عدد cap امن را فقط با بنچ واقعی تعیین کنید؛ دو برابر بودن point در envelope را در محاسبه رعایت کنید.
+- در برابر budget:N با N<4 سیاست مشخص داشته باشید؛ envelope دو point minimum دارد و نیاز دارد cap >=2 یا >=4 بسته به قرارداد، نه clamp مبهم.
+آزمون پذیرش
+برای budget:128, 256, 1024, 2048 همهٔ نقاط handoff را instrument کنید. اگر این متغیر قرار است app-wide باشد، هیچ Append از cap عبور نکند؛ اگر rolling-only است، گزارش آن را تصریح کند و سایر مسیرها cap مستقل داشته باشند. off, slow, budget:N را روی همان ماشین و همان ورودی 60 دقیقه اجرا کنید و native dump/WER، append points، axes pushes و UI present cadence را نگه دارید.
+اولویت: P1 تا قبل از اعلام cap امن؛ اندازه: M.
+15. F-14 — پیام triggered FFT با دامنهٔ واقعی داده تناقض دارد
+شواهد
+- OscilloscopeWindow.xaml.cs:3991–3995: می‌گوید channel front-end قبلاً درجا روی window اعمال شده است.
+- OscilloscopeWindow.xaml.cs:4003–4010: کامنت نزدیک FeedChunk هنوز ادعا می‌کند triggered feed «RAW» و bypasses channel config (BUG-020 open).
+- FftAnalyzerWindow.xaml.cs:747: به کاربر گفته می‌شود triggered windows are RAW, pre-coupling.
+این کامنت‌ها/پیام‌ها با statement actual path یکسان نیستند. این را با تغییر متن به‌تنهایی نبندید؛ metadata باید truth را منتقل کند.
+اصلاح دقیق
+- provenance field ChannelFrontEndApplied اضافه کنید و در capture path از همان متغیری که واقعاً transform را انجام داده set شود.
+- عبارت RAW/pre-coupling فقط وقتی نمایش داده شود که front-end واقعاً اجرا نشده باشد؛ اگر coupling/probe اعمال شده، mode name، coupling و probe ratio نشان داده شود.
+- Remove DC را از coupling جدا توضیح دهید: Remove DC یک preprocessing انتخابی در تحلیل است، نه جبران ADC/coupling و نه اثبات RAW بودن داده.
+- comment BUG-020 open را پس از تایید آزمون end-to-end حذف/اصلاح کنید تا دور بعدی audit بر پایهٔ false trail قرار نگیرد.
+آزمون پذیرش
+یک ورودی با DC offset و known gain را با AC coupling و DC coupling capture کنید. sample array وارد ScopeTapHub و FFT باید با channel front-end contract مطابق باشد؛ hint/source label دقیقاً همین حالت را گزارش کند؛ mask bin meaning فقط با Fs/N یکسان reuse شود.
+اولویت: P2. اندازه: S.
+16. F-15 — snapshot بزرگ Tap زیر قفل مشترک می‌تواند producer را متوقف کند
+شواهد
+- ScopeTapHub.cs:48–56: هر ScopeTapChannel یک _gate و یک ring دارد.
+- ScopeTapHub.cs:166–175: CopyIn عملیات AddRange را زیر همان lock انجام می‌دهد.
+- ScopeTapHub.cs:195–282: ReadNew و SnapshotLatest نیز copy را با همین lock انجام می‌دهند؛ FftAnalyzerWindow.xaml.cs:969 SnapshotLatest(_liveRead) را صدا می‌زند.
+- ring capacity برابر 1<<19 sample است؛ copy بزرگ می‌تواند چند MiB باشد. در کد comments خود repo نیز Tap به‌صورت lock/memcpy و بدون per-sample loop توصیف شده است.
+این به خودی خود ثابت نمی‌کند lock starvation رخ داده؛ اما برای Fs بالا و هم‌زمانی FFT + STFT یک نقطهٔ اندازه‌گیری لازم است. اگر writer منتظر snapshot N=262144 است، device pull/drain هم‌زمان پشت lock متوقف می‌شود و ممکن است به overflow نزدیک شود.
+راه‌حل مرحله‌ای
+1. ابتدا lock hold time p50/p95/p99/max را برای CopyIn, SnapshotLatest, ReadNew instrument کنید و correlation آن را با overflowDropped, GapCount, pull latency ثبت کنید.
+2. اگر قفل عامل اثبات‌شده بود، یک shared single-write / multi-reader buffer با sequence-stamped slots و cursor جداگانه برای هر subscriber طراحی شود. چون FFT و STFT هم‌زمان مصرف‌کننده‌اند، یک ring استاندارد SPSC با یک read cursor کافی نیست؛ هر مصرف‌کننده باید cursor مستقل داشته باشد یا fan-out ring مستقل داشته باشید.
+3. reader باید نسخهٔ slot را قبل و بعد از copy بسنجد؛ اگر producer وسط snapshot overwrite کرده، خواندن retry یا gap-report شود، نه اینکه array torn analysis تحویل داده شود.
+4. MMF را فقط وقتی وارد کنید که process isolation واقعاً لازم شده باشد؛ نه برای رفع مشکلی که شاید صرفاً payload/lock duration است.
+معیار پذیرش
+در Fs=1MS/s با FFT N=262144 و STFT فعال، lock duration و pull gap log شود؛ اگر SPSC انتخاب شد، آزمون 10 دقیقه‌ای با دو خواننده prove کند هیچ read torn نمی‌شود، overrun/reader lag هرکدام جدا گزارش می‌شود و producer هیچ وقت برای مصرف‌کننده block نمی‌شود.
+اولویت: P2 پس از F-01/F-06/F-13. اندازه: M–L.
+17. FFT/IFFT: چه چیزی را تغییر دهیم و چه چیزی را فعلاً دست نزنیم
+آنچه در بررسی ایستا دیده شد
+- OcsFFT.Core/Fft/FftEngine.cs از iterative radix-2 Cooley–Tukey برای complex transform استفاده می‌کند؛ forward unscaled و inverse شامل 1/N است.
+- RealForward یک مسیر packed real FFT دارد و بافر scratch بدون تخصیص در هر frame دارد.
+- RealInverse طیف یک‌طرفه را Hermitian mirror می‌کند و بخش حقیقی را برمی‌گرداند.
+- SpectrumAnalyzer window + FFT + one-sided coherent-gain compensation + harmonic/interpolation را در یک Core path دارد.
+- بررسی ایستای این نوبت، شاهد کافی برای اعلام یک خطای بنیادی در butterfly FFT یا علامت نمایی پیدا نکرد؛ ادعای ریاضی نادرست‌بودن هسته را بدون oracle test مطرح نمی‌کنم.
+اصلاح لازم: آزمون مرجع مستقل، نه فقط round-trip
+FFT و IFFT اگر خطای مشترک داشته باشند ممکن است IFFT(FFT(x))≈x بماند. بنابراین golden suite باید مستقل باشد:
+- impulse: همهٔ binها magnitude یکسان طبق unscaled convention.
+- DC ثابت: فقط DC غیرصفر.
+- coherent sine در k-bin معلوم: amplitude calibration برابر مقدار peak مورد انتظار.
+- non-coherent sine با windowهای Rect/Hann/FlatTop/BlackmanHarris/Kaiser/Gaussian و interpolationهای پشتیبانی‌شده.
+- Nyquist cosine برای تعیین قرارداد bin N/2؛ DC و Nyquist در one-sided scale ضریب 1 دارند، سایر binها ضریب 2.
+- random vector: مقایسهٔ complex FFT با oracle مستقل (Python/NumPy یا reference C) و tolerance مشخص.
+- edited spectrum: DC/Nyquist imaginary component برای real signal باید policy روشن داشته باشد؛ RealInverse نباید silent inconsistency را در UI پنهان کند.
+- N=1 در SpectrumAnalyzer.Analyze: IsPowerOfTwo(1) true است؛ باید صریحاً تصمیم بگیرید و minimum N>=2 (یا محدودیت بزرگ‌تر محصول) را در API enforce کنید تا fail دیرهنگام/خطای index ایجاد نشود.
+IFFT editor contract
+در FftAnalyzerWindow، editor می‌تواند magnitude/phase/bin را edit کند و IFFT waveform قبل/بعد را overlay کند. UI باید مشخص کند آیا کاربر full complex spectrum را ویرایش می‌کند یا one-sided real signal. برای خروجی حقیقی، DC و Nyquist imaginary parts باید صفر شوند یا با خطای مشخص رد شوند؛ policy را به‌صورت silent projection اعمال نکنید مگر با یک hint از جنس “Hermitian constraint applied”.
+Acceptance: برای Nهای UI-supported، forward+inverse absolute max error و RMS error زیر threshold ثابت؛ یک مرجع مستقل برای amplitude/frequency/phase؛ spectrum نامعتبر در editor هرگز به‌عنوان round-trip سالم پذیرفته نشود.
+اندازه: S–M برای آزمون/guardها؛ M برای UI semantics. اولویت P2.
+18. STFT window parameters و live controls
+پنجره‌های parametric و تغییرات live در کد وجود دارند؛ کار درست این نیست که feature دوباره پیشنهاد شود.
+مسیرهای موجود: SpectrogramWindow.xaml.cs:1417+ برای window change، :1459–1502 debounce/UpdateWindow، StftStreamer.UpdateWindow که WindowSet را اتمی swap می‌کند؛ OnRemoveDcChanged در :396–402 flag را live می‌کند. این بخش‌ها را باید با F-11 و F-07 همراه تست کرد، نه بازنویسی کرد.
+بهبود دقیق: برای هر parameter، validation بر اساس نوع window؛ کنترل UI در زمان parse نامعتبر را فوراً نمایش دهد اما آخرین WindowSet معتبر را نگه دارد؛ debounce فقط تغییرات متنی پشت‌سرهم را coalesce کند؛ در report/result، effective window name/parameters ثبت شود تا rowهای تولیدشده پیش و پس از تغییر پنجره قابل تشخیص باشند. اگر پارامتر window در نیمهٔ یک frame swap شود، frame باید از WindowSet واحد (کد current holder pattern آن را پشتیبانی می‌کند) استفاده کند.
+Acceptance: در حین live، Kaiser β را چند بار سریع عوض کنید؛ هر frame با یک WindowSet مشخص و CG همان set محاسبه شود، NaN/zero CG وارد نشود؛ زمان refresh UI bounded؛ after stop/start مقدار جدید پایدار بماند.
+19. رندر اسیلوسکوپ، fractional timebase و «coverage»
+کد پروژه در این بخش نسبت به یک نمودار ساده پیشرفته‌تر است: SimpleLineChart.RenderStreamWindow از mirror epochs، snapshot، min/max envelope و بازسازی sinc استفاده می‌کند. OscilloscopeWindow.xaml.cs نیز cov, xe, ep, xdrift, xyg و شمارنده‌های performance برای تشخیص دارد. بنابراین مشکل رسمی «fractional drawing» را باید به‌عنوان رفتار باقیمانده بررسی کرد، نه نبود کامل موتور رسم.
+هدف اصلاحی دقیق
+- نمونهٔ اصلی به x درست بچسبد: اگر نرخ Fs و index معلوم است، x(i)=epochX0+(i−epochStart)*dt؛ نه اینکه بازهٔ موجود را در کل عرض پنجره کشیده/کشسان کند.
+- برای visible width برابر W ثانیه اگر فقط D ثانیهٔ داده در ring موجود است، coverage زمانی واقعی باید min(1,D/W) باشد (پس از احتساب شکاف‌ها و پنجره‌ای که واقعاً intersect می‌شود). filledBuckets/buckets metric دیگری است، نه coverage زمانی.
+- دادهٔ ناموجود چپ پنجره باید blank/NaN باقی بماند؛ فقط در حالت صریح Fit-to-capture اجازه دارید محور را کوچک کنید. Time/div باید 10 division را واقعاً نشان دهد.
+- RenderStreamWindow باید با نرخ تغییر دادهٔ جدید/محور هماهنگ باشد. Comments در OscilloscopeWindow.xaml.cs:8213–8279 span/slide/rewrite cadence را توضیح می‌دهند؛ باید معیارها را از بنچ و not comments تأیید کرد.
+آزمون پذیرش fractional drawing
+در هر time/div حساس، رکوردهایی به اندازه 0.1×، 0.25×، 0.5×، 1× visible window و سپس ≥window fed کنید. سنجش کنید: آخرین نقطه در زمان واقعی acquisition قرار دارد؛ محور W ثانیه است؛ coverage با D/W ± یک bucket-display error برابر است؛ نرخ 1kHz روی trace به‌دلیل resampling کشیده/فشرده نشود؛ gapها NaN seam داشته باشند؛ x-axis در تغییر نرخ یا stop/restart به جلو/عقب نپرد.
+اندازه: S–M؛ P2. وابسته به F-01 و F-13.
+20. X-Y frozen Single: از روی rolling tail جفت نسازید
+Rolling X-Y در OscilloscopeWindow.xaml.cs:10513–10549 از TrySnapshotXyPair و grid مطلق mirror استفاده می‌کند؛ کامنت‌ها نشان می‌دهند tail-alignment قدیمی کنار گذاشته شده است. این بخش را دوباره نسازید.
+باقی‌ماندهٔ فهرست رسمی ضمانت جفت‌بودن frozen shot در حالت single است:
+1. هنگام capture یک immutable XyCaptureSnapshot بسازید که RunId, TriggerAbsoluteIndex, Fs، X/Y channel IDs، pre-trigger index، sample arrays و provenance هر کانال را داشته باشد.
+2. X و Y را بر اساس absolute sample index/time intersect کنید؛ اگر دو capture window طول یا origin متفاوت دارند، فقط intersection معتبر را نگه دارید، نه اینکه صرفاً از انتهای دو array شروع کنید.
+3. snapshot به shot record متصل شود و پس از Stop, render timer، zoom و time/div تغییرات آن را با rolling mirror overwrite نکند. یک انتخاب جدا داشته باشید: Live X-Y یا Frozen capture #N.
+4. اگر gap/epoch نامتجانس در یکی از کانال‌ها هست، نقاط جفت‌شده در آن ناحیه حذف یا seam داده شوند.
+Acceptance: دو موج X=sin(ωt), Y=sin(ωt+φ) با φ معلوم؛ Single بگیرید، 10 ثانیه منتظر بمانید و stop کنید؛ دادهٔ parametric chart باید عین snapshot بماند و ellipse/reference با phase shift درست باشد. با gap فقط channel Y و با دو capture با pre-trigger متفاوت تست شود. اندازه: M؛ P1/P2 پس از F-01.
+21. Measurement glass overlays: تکمیل UI بدون دوباره‌سازی measurement engine
+این خواسته در MiniPrompt_gptAndClaude.txt:15–18 به معنی «پنل اندازه‌گیری تازه از صفر» نیست. XAML حاضر quick chips در OscilloscopeWindow.xaml:1288–1303 دارد (به‌صورت Collapsed) و handler OnQuickMeasureClick در code-behind حدود خط 2161 کاربر را به tab/پنل Measure می‌برد. Measurement/readout logic و rolling measurements هم موجود است. در Logic Analyzer نیز pattern کارت‌های measurement و region (LogicAnalyzerWindow.xaml.cs:68–81) وجود دارد.
+پیاده‌سازی
+- یک MeasurementGlassHost به‌عنوان overlay WPF در Grid میزبان waveform اضافه کنید، نه series جدید روی SciChart. هر کارت فقط از snapshot اندازه‌گیری منتشرشده بخواند؛ هیچ FFT یا crossing scan جدید در event handler هر frame انجام ندهد.
+- کارت metric/channel/units/status را انتخاب کند؛ drag/dock به لبه، pin/unpin، collapse/close و save layout در user profile.
+- 10–15Hz readout cadence موجود را حفظ کنید؛ دادهٔ stale, no signal, triggered capture/current record و no channel را statusدار نشان دهید.
+- click کارت، پنل Measure یا config همان metric را باز کند؛ hide channel، auto mode و stop state باید متن/number را هماهنگ کنند.
+- overlay hit-testing فقط روی خود کارت روشن باشد؛ pan/zoom chart در بقیهٔ فضای plot خراب نشود.
+معیار پذیرش
+2–4 کارت روی 1280×720 و 4K؛ هر metric با MEASURE tab در tolerance measurement برابر؛ layout بعد restart باقی بماند؛ تعداد SciChart appends هنگام روشن/خاموش‌کردن کارت‌ها تغییر نکند؛ متون حداکثر 15 update/s؛ وقتی trigger capture ثابت شد value تغییر نکند مگر source/new capture تغییر کند.
+اولویت: P2 (پس از صحت acquisition/provenance). اندازه: M.
+22. Trigger view: به‌جای ساختن engine دوم، یک descriptor مشترک ایجاد شود
+پنل trigger کامل‌تر از آنی است که از یک مورد backlog برداشت می‌شود. OscilloscopeWindow.xaml.cs:13208–13234 visibility مخصوص خانواده‌های trigger را نشان می‌دهد: level/edge، pulse، band/window, runt, timeout, Nth, rise/fall, combo، setup/hold، holdoff. :13237+ کامنت از family factory مشترک برای BuildAdvancedTrigger و unified trigger engine خبر می‌دهد. پس کار باقی‌مانده «ساخت trigger engine» نیست؛ تکمیل view/visibility/validation و جلوگیری از انحراف UI از engine است.
+اصلاح دقیق
+- یک catalog TriggerFamilyDescriptor در Core یا boundary مشترک تعریف کنید؛ هر descriptor شامل TriggerFamily enum ثابت، نام، field schema، units، defaults، validation، required signals، software/hardware support و builder است.
+- UI به SelectedIndex خام و magic numberهای type==1/2/... تکیه نکند؛ از enum/Tag descriptor استفاده کند. UpdateTriggerControls و BuildAdvancedTrigger باید از همان catalog تغذیه شوند.
+- فرم trigger جدا/قابل dock، با family description، status Armed / Waiting / Triggered / Timed out / Unsupported, level/current source, pre/post sample counts, holdoff و rearm policy ارائه شود؛ engine دوم ساخته نشود.
+- تغییر family تنظیمات خانوادهٔ قبلی را به صورت per-family نگه دارد؛ فیلد مخفی نباید در builder بی‌صدا فعال بماند.
+- hardware trigger support با capability واقعی device گیت شود؛ اگر نرم‌افزاری روی PC است صریح label شود و latency/jitter نشان داده شود.
+آزمون پذیرش
+- برای تک‌تک 12+ family، هر field نمایشی در builder مصرف شود؛ تغییر field فقط همان اثر را در TriggerConfig ایجاد کند.
+- هر family test waveform با edge/pulse/window/runt/glitch/timeout/Nth/rise/fall/combination/setup-hold را داشته باشد و trigger index/resolution به oracle برابر باشد.
+- gap، run restart، fast Stop/Run و Single/Holdoff تست شوند؛ هیچ trigger قدیمی از generation قبلی نمایش داده نشود.
+- XAML Combo order عوض شود، family enum mapping و خودکار self-tests نباید بشکنند.
+اولویت: P2. اندازه: M.
+23. Stream-to-terminal: بایت سریال را با رخداد تحلیلی قاطی نکنید
+TerminalView.xaml.cs:142–156 AppendChunks را با queue/pending rendering جمع می‌کند؛ :200–224 روی UI thread FlushPending می‌کند؛ :226–250 re-render byte budget را محدود و truncation view را اعلام می‌کند. این زیرساخت برای raw serial terminal است. Stream-to-terminal در backlog منظور خروجی تحلیلی زنده است (decoder rows, measurements, events)، نه اینکه تمام double[]ها را به terminal تبدیل کنیم.
+طرح پیاده‌سازی
+- در Core, DTO تغییرناپذیر AnalysisEvent تعریف کنید: RunId, Timestamp/AbsoluteSampleIndex, Channel, Severity, SourceId, EventKind, Message/typed payload.
+- انواع event: DecoderRow, MeasurementSnapshot, TriggerEvent, MaskHit, DataGap, AcquisitionStatus, Script/SCPI result.
+- App/Services/AnalysisEventRouter مصرف‌کنندگان را fan-out کند؛ terminal view فقط subscription/display داشته باشد. این stream جدا از SerialService و TerminalBuffer باشد، پس clear/export بایت RX/TX را تغییر نمی‌دهد.
+- حداکثر UI commit ~10–20 بار در ثانیه با coalesce batching؛ overflow display queue فقط شمارندهٔ display rows skipped را افزایش دهد. هیچ مسیر per-sample logging در 1MS/s مجاز نباشد.
+- جدول/stream row باید source label و sample index داشته باشد؛ click روی row بتواند scope/logic capture را به آن زمان منتقل کند.
+معیار پذیرش
+100k event/s مصنوعی برای load test، measurement snapshots با 15Hz، trigger/decoder events هم‌زمان؛ UI responsive، حافظه bounded، drop نمایش از drop acquisition جدا؛ raw terminal binary export byte-for-byte یکسان باقی بماند؛ clear کردن analysis stream روی raw bytes اثر نگذارد.
+اولویت: P2–P3. اندازه: M.
+24. Digital hardware input: مسیر مستقل word-sampled لازم است
+آنچه در کد فعلی هست:
+- LogicAnalyzerWindow.xaml.cs:37 Fs=1_000_000 را برای synthetic capture تعریف می‌کند.
+- :40–46 decoderهای Activity/UART/I2C/SPI/Modbus/LIN/OneWire/CAN/I2S/Manchester/SMBus/PS2/NEC/DMX/JTAG/CAN-FD را register می‌کند؛ multi-instance stack و pin map هم وجود دارد.
+- EnfDevice.BuildCapabilities و EnfDeviceSelfTest.cs:68–83 سخت‌افزار analog CH1/CH2/CH3 با سقف 2MS/s را اعلام می‌کنند.
+- docs/HW_PROTOCOLS.md:108–123 و firmware/enf/enf_ctl.c commandهای فعلی را ثبت می‌کنند؛ command ورودی دیجیتال وجود ندارد. enf_stream.c نیز فرمت‌های فعلی analog/aggregate را encode می‌کند.
+- DigitalScopeWindow مربوط به digital output/pattern/output generation است؛ نباید آن را با logic capture hardware اشتباه گرفت.
+قرارداد دادهٔ پیشنهادی
+دیجیتال را از double[] Analog عبور ندهید. در Core یک DigitalCapture/IDigitalSampleSource تعریف کنید:
+RunId, SampleRate (rational/clock fields), FirstSampleIndex,
+Timestamp, LaneCount, LaneMask, PackedWords (ushort/uint),
+TriggerIndex, PreTriggerCount, ContinuityEpoch, GapDescriptor, Overflow
+16 lane با wordهای 16-bit، در هر زمان یک word نمادین دارد؛ decoder از bit extraction روی wordها کار می‌کند. اگر rising/falling transition timestamp capture دارید، آن را به‌عنوان event/time-stamped transition representation جدا کنید، نه اینکه با sample-word capture یکی شود.
+Firmware / protocol plan
+1. ابتدا capability و واقعیات target را ثابت کنید: نرخ پایدار GPIO IDR sample، lane count، skew بین bitها، pre/post depth، trigger source، memory/clock و interface bitrate.
+2. روی H7 برای sampling پیوسته از timer-triggered DMA/برش بافر استفاده کنید، نه ISR به‌ازای هر edge. برای burst/finite capture، pretrigger circular buffer + hardware/software trigger + posttrigger transfer اغلب از streaming نامحدود معقول‌تر است.
+3. SET_DIGITAL_ACQ_CONFIG جدید با echo checksum/value، rate/depth/lane mask/trigger/mode ایجاد کنید؛ opcode را پس از inventory همهٔ command IDها انتخاب کنید. وجود gap، timestamp، produced/sent/dropped/DMA overrun و EOS باید شفاف باشد. هیچ opcode/bit قدیمی v1 را با معنای جدید عوض نکنید؛ اگر protocol freeze برای دستگاه‌های deployed قطعی است، extension را با version/capability جدا تعریف کنید.
+4. در stream payload، digital packed-word format صریح با payload length/sample count/lane width/bit order اضافه کنید. از analog FmtI16, MINMAX و SUM استفادهٔ مجدد نکنید.
+5. DeviceCapabilities دیجیتال بودن، lane count، rate caps، trigger capability و record depth را اعلام کند؛ App source واقعی را به Logic Analyzer وصل کند و .enfcap/capture file provenance و gap metadata را حفظ کند.
+6. پیش از ادعای ده‌ها/صدها MS/s، bitrate حساب شود. فقط 16-bit packed word در 50MS/s برابر 100MB/s بدون overhead است که از 100Mb Ethernet فاصلهٔ زیادی دارد؛ 100MS/s word bus برابر 200MB/s است. حتی packed one-bit در 100MS/s برابر 12.5MB/s خام و بالاتر از goodput عملی معمول 100Mb Ethernet است. برای سرعت‌های بالاتر باید finite capture / حافظه محلی / GbE / FPGA یا hardware مخصوص طراحی شود.
+معیار پذیرش
+- pattern walking-1, PRBS, counter, UART/SPI/I2C known traces روی ورودی واقعی؛ تمام wordها و FirstSampleIndex با golden برابر باشند.
+- lane skew اندازه‌گیری‌شده اعلام شود؛ clock/time units ثابت بمانند؛ drop/DMA overrun و wire loss جداگانه گزارش شود.
+- capture file بعد از reload، decode rows و timestamp همان‌ها را بدهد.
+- end-to-end capture در rate/depthهای قراردادی هیچ trigger/gap را پنهان نکند؛ تست overrun عمداً خطا ایجاد و گزارش صریح تولید کند.
+وابستگی: قابلیت live SWD/USB decode به digital input واقعی/transport semantics وابسته است؛ offline decoder vectorها می‌توانند زودتر ساخته شوند. اندازه: L–XL. اولویت: معماری/پروتکل P1 برای هدف محصول؛ جزئیات firmware به مشخصات سخت‌افزار نهایی وابسته است.
+25. Decoderهای SWD / MIDI / MDIO / USB: ترتیب اجرایی
+Framework decoder و stack از قبل موجود است؛ اضافه‌کردن decoder نباید به بازنویسی LogicAnalyzerWindow تبدیل شود.
+Decoder	طرح	Acceptance key	ریسک	Size	وابستگی
+MIDI	UART معادل 31.25 kbaud با running status، realtime byte interleaving و variable-length messages؛ event fields/channel/data/tempo/invalid status	golden messages، running status، realtime بین data byteها، malformed messages با sample indexes دقیق	low sample factor یا baud mismatch	M	offline LogicCapture می‌تواند پیش از hardware ساخته شود
+MDIO Clause 22/45	MDC clock + MDIO bidirectional, preamble suppression, turnaround/Z/ACK, register/address transaction	read/write frames، ACK error، turnaround collision، Clause 45 address+data	جهت lane و sample phase	M–L	DigitalCapture و role pin map
+SWD	SWCLK/SWDIO، request, turnaround, ACK, data, parity، line reset/idle و direction ownership	valid ACK/data, parity error, WAIT/FAULT, turnaround samples	timing بسیار حساس و bidirectional model	L	Hardware word capture و lane/timing provenance
+USB	full-speed differential D+/D−, sync, NRZI, bit stuffing, EOP, reset/suspend/resume; بعداً packet/CRC	golden SOF/token/data/handshake; bit-stuff/CRC errors; sample-to-packet mapping	front-end differential, oversampling/clock recovery, high data rate	XL	Digital capture با bandwidth/timebase معتبر؛ Decoder framework به‌تنهایی کافی نیست
+
+
+ترتیب: MIDI و MDIO offline vectors می‌توانند قبل از digital HW شروع شوند؛ SWD پس از digital timing و capture معتبر؛ USB آخر به دلیل front-end و bit-rate requirement. همهٔ decoderها باید DecodedEvent با start/end sample index، error status و source/instance ID بدهند تا stream-to-terminal و event database از قبل طراحی‌شده قابلیت reuse داشته باشند.
+26. معماری SPSC / MMF / سه‌فرایندی: چه زمانی ارزش دارد؟
+در SimpleLineChart.xaml.cs، mirror gates و snapshot copy وجود دارند. ScopeTapHub چند مصرف‌کنندهٔ مستقل (FFT و STFT و احتمالا analyzerهای دیگر) دارد؛ این الگو صرفاً SPSC با یک reader نیست، بلکه single producer با multi-reader است. یک ring با یک read cursor اگر هم‌زمان به FFT و STFT برسد، یا یکی را از داده محروم می‌کند یا cursor/ownership مبهم می‌سازد.
+نردبان به‌جای بازنویسی کلان
+مرحله A — metrics اول:
+- زمان lock hold و payload counts را اندازه بگیرید.
+- append point counts، axis changes، actual FPS، age of newest sample، missed UI presentations، consumer lag و acquisition drops را جدا ثبت کنید.
+- known good cap و budget:N را ثابت کنید.
+مرحله B — in-process ring فقط اگر metricها ثابت کنند lock/copy گلوگاه است:
+- producer یک write sequence داشته باشد؛ هر consumer cursor خودش را داشته باشد.
+- هر slot sequence, absoluteSampleIndex, value/word, epoch, provenance داشته باشد.
+- خواننده قبل/بعد copy sequence را verify کند؛ overwrite وسط snapshot به overrun/gap تبدیل شود، نه torn numeric block.
+- ring producer را به خاطر مصرف‌کنندهٔ کند block نکنید؛ اندازهٔ ring و رفتار overrun در contract.
+مرحله C — MMF فقط اگر process isolation لازم شده باشد:
+- Header دارای schema version, capacity, write sequence, run ID, rate/clock epoch, channel descriptors, gap journal, dropped counters باشد.
+- exact layout/atomic widths/memory order، x86/x64 interoperability، process crash/restart recovery، mapping ownership و device-owner process مستند شود.
+- hardware session فقط یک process مالک داشته باشد. Analyzer/GUI process دیگر فقط reader باشد.
+مرحله D — سه process فقط اگر SciChart crash واقعاً process را پایین می‌آورد و cap/isolated append نتواند آن را برطرف کند:
+- process acquisition باید به GUI وابسته نباشد و بتواند finite/ring capture را نگه دارد؛ GUI crash نباید device session را ناخواسته باز کند/ببندد.
+- telemetry/IPC، restart, back-pressure, capture file ownership و driver recovery cost بالاست؛ برای توسعه‌دهندهٔ واحد این مسیر پیش از اثبات ضرورت، هزینهٔ غیرضروری است.
+معیار پذیرش هر مرحله: source data integrity intact؛ دو مصرف‌کننده cursor مستقل؛ هیچ sample/epoch silent loss؛ max lag مشخص؛ stop/restart/crash cleanup deterministic. اندازه: M برای per-consumer ring، L–XL برای MMF/سه‌فرایندی. اولویت: بعد از F-01/F-06/F-13.
+27. قابلیت‌های جدیدی که تکرار موارد موجود نیستند
+27.1 Acquisition Integrity & Provenance strip
+یک نوار وضعیت مشترک در Scope/FFT/STFT شامل actual Fs، data representation، ADC bits، coupling/probe، gap/overrun/DMA counts، آخرین sample age، clock/timestamp quality و valid metrology band. این پنل نباید صرفاً decoration باشد: Spectrum Eligibility از همین provenance تصمیم می‌گیرد و اجازهٔ خروجی metrology گمراه‌کننده نمی‌دهد.
+Acceptance: روی RAW، AVG، MINMAX، stop/start و gap هر پنل یکسان actual mode/status را نشان دهد؛ export/capture metadata و UI متناظر باشند؛ طیف نامعتبر با warning/status همراه باشد.
+27.2 Calibration/deskew workflow
+پروژه already channel deskew و probe/coupling concepts دارد؛ قابلیت جدید یک wizard قابل audit است که شناسهٔ reference, frequency, observed offset/gain, per-channel deskew, probe factor, zero offset, calibration date/temperature/validity را ذخیره کند. اعمال calibration profile باید به sample provenance متصل باشد و قبل/بعد مقایسه‌پذیر بماند.
+Acceptance: known reference sine/square، measured gain/offset residual زیر limits تعریف‌شده؛ deskew residual بر حسب fraction/sample در band مشخص ثبت شود؛ profile reload عیناً پارامترها را بازگرداند؛ تغییر probe/coupling پروفایل ناسازگار را invalidate کند.
+27.3 Replay-based regression برای کل زنجیره، نه self-test جایگزین
+پروژه test suite بزرگ دارد؛ افزودهٔ لازم یک corpus versioned از captureهای واقعی .enfcap/datagram trace با expected: RunId, sample sequence/gaps, trigger index, spectrum peak/phase, STFT frame grid, decoder rows و UI diagnostics است. این تست داده را از Transport تا Core و Chart adapter می‌برد، نه فقط formula mirror.
+Acceptance: هر capture به صورت deterministic replay شود؛ toleranceها برای math و exact counts برای protocol/gaps ثبت شوند؛ هر تغییر parser/continuity/rate semantics golden diff را صریحاً require کند. این کار با ~2900 self-test موجود جمع می‌شود، جای آن‌ها را نمی‌گیرد.
+28. نقشهٔ راه با milestoneهای کوچک
+Milestone	تغییر	خروجی قابل تأیید	وابستگی	Size
+M0	قفل‌کردن branch baseline، build هر دو target، ثبت self-test baseline و env/SDK/SciChart/driver	build log + test count + binary/runtime matrix	هیچ	S
+M1	transactional parser، dseq reorder/duplicate counters، EOS layout fix	host tests malformed/reorder/EOS; firmware golden compatibility	M0	M
+M2	sample continuity envelope از EnfDevice تا ScopeTapHub/recorder/tap	test dseq gap به absolute frame/epoch، هیچ FFT block از gap عبور نکند	M1	M–L
+M3	STFT absolute sample/frame scheduler و segment reset در Heatmap	gap math oracle + no stale heatmap cells	M2	M
+M4	provenance + SpectrumEligibility؛ برای RAW/AVG/MINMAX/RMS/SUM gating	live/offline parity؛ unsupported path refuses clearly	M2	M–L
+M5	RunId guard FFT live + analysis immutable request snapshot	new-run no stale block/new Fs mismatch	M2, M4	S–M
+M6	lifecycle state machine teardown/drain/trigger	blocked mock source; one drain max; no dispose-before-exit	M0/M2	M–L
+M7	SciChart append counter + actual point cap + stress matrix	budget cap proven; crash evidence/repro or narrowed suspect	M0	M
+M8	STFT renderer bounded/coalesced buffer, allocation benchmark	60s test all dimensions; bounded memory and latency	M3, M7	M–L
+M9	Trigger descriptor shared UI/engine + glass measurement overlay	trigger family matrix + overlay no impact on append rate	M4/M7	M
+M10	AnalysisEventRouter/terminal stream	serial byte output invariant + bounded analysis event stream	M2	M
+M11	Digital input protocol/firmware/source architecture	digital HW spec, rate/buffer budget, fake-source host tests	protocol inventory + HW feasibility	L–XL
+M12	MIDI/MDIO←SWD←USB decoders; source real capture integration	golden vectors plus live-board records	offline can start earlier; live requires M11	M–XL
+M13	SPMC/SPSC/MMF decision	benchmark-backed ADR; only implement if lock/process evidence justifies	M6–M8/M7	S–XL
+
+
+Release gates: M1–M6 قبل از انتشار نسخه‌ای که نتایج متریولوژی آن قابل اعتماد معرفی می‌شود؛ M7 پیش از رفع سقف payload/ادعای stable SciChart؛ M11 پیش از ادعای digital input hardware؛ M13 صرفاً پس از دادهٔ اندازه‌گیری شده.
+29. پروتکل بنچ و گزارش اجرایی لازم
+A. Acquisition integrity
+- Config matrix: RAW I16 100k/1M; هر transfer mode معتبر (MINMAX/AVG/SKIP/RMS/SUM) با K=2/8/64؛ 1 و 3 کانال.
+- Injected faults: dropped datagram، duplicate، reorder، malformed tail، wrong session ID، UDP restart، STOP/Run races.
+- Metrics: requested/effective rate، device produced/sent/dropped, host received count, parser malformed, sequence missing/duplicate/reorder, SampleGap/epochs, overflow/staging dropped, absolute timestamp deviation.
+- Pass: هیچ افتی بی‌صدا به waveform contiguous تبدیل نشود؛ همهٔ counters reconciliation داشته باشند.
+B. Trigger/Scope
+- 50Hz, 1kHz, near-Nyquist, pulse/glitch/runt/window/Nth; each capture Single, auto rearm, stop/restart.
+- Change time/div 1/10..1/2 visible span, rate change, channels on/off, reference/math/record/persistence/X-Y.
+- Pass: true x spacing, one epoch law, no stale mirror or old run data, cov measures temporal overlap, frozen capture stays frozen.
+C. FFT/IFFT/STFT
+- Blocks N=4096/16384/65536/262144, supported windows & parameter edges.
+- RAW file and live RAW same N: peak frequency/amplitude/phase tolerance, THD/SINAD/SFDR status.
+- STFT N=1024..4096, hop N/N2/N8, random chunking, holes at N/hop boundaries; oracle checks all frame starts.
+- Pass: all results match independently generated goldens; no NaN/Inf unvalidated; gap does not span a frame.
+D. Native rendering
+- Modes: trace, XY rolling/frozen, persistence, live STFT Heatmap, triggered capture, file/zoom, all overlay panels.
+- Run conditions: chart sink normal/off/slow/budget:N, single/multiple windows, window resize/zoom/pan, long record and high data rate.
+- Metrics: actual point counts by append, series count, axis pushes, render/pass ms, FPS, data age ms, UI tick survival, GC counts/allocated bytes, process memory/handles/native crash dump.
+- Pass: no payload exceeds hard ceiling; no hidden loss; max age/latency stated; native crash either reproduced with minimal repro or bounded by certified cap on named OS/driver/SciChart build.
+30. مواردی که نباید از نو ساخته شوند یا در این مرحله ادعا شوند
+1. اسیلوسکوپ live fold: از صفر نسازید؛ پروژه mirror/epoch، min/max envelope، sinc reconstruction، X-range/slide cadence و instrumentation دارد. روی semantics/gap/cap/coverage اصلاح کنید.
+2. FFT engine: کد butterfly را بدون oracle مستقل تغییر ندهید. فعلاً مسئلهٔ مهم‌تر guards, validity statuses, provenance و live-run snapshot است.
+3. STFT live input: demo chirp قبلی از مسیر live برداشته شده و ring tap، session token، gap metadata و FeedFrames API وجود دارند؛ مشکل فعلی در absolute scheduler/segment reset/allocation handoff است.
+4. Logic Analyzer decoder stack: decoderهای متعدد، per-instance configs، pin roles و measurement cards از قبل هست؛ مورد اصلی که باز است digital hardware data path و decoderهای واقعاً جدید است.
+5. Trigger engine: خانواده‌ها و builder/engine integration وجود دارند؛ view/catalog parity و acceptance matrix تکمیل شود، نه engine دومی ساخته شود.
+6. Serial terminal: raw byte path و bounded render موجود است؛ stream-to-terminal باید event channel مجزا باشد.
+7. SPSC/MMF/سه پردازه: این‌ها تصمیم معماری مرحلهٔ بعد هستند، نه اصلاح اول. روی رندر/اتصال/native crash هنوز باید metrics و cap قابل اثبات داشته باشید.
+8. صدها MHz: هدف محصول است، نه قابلیتی که از کد host فعلی یا Fs نرم‌افزاری اثبات شود. current host/device caps در این branch برای ENF analog تا حدود 2MS/s گزارش شده‌اند؛ پهنای‌باند آنالوگ واقعی، analog front-end، probe، ADC performance، sample clock jitter، storage/transfer و hardware architecture باید جداگانه ثابت شوند.
+31. فهرست دقیق فایل‌های کلیدی بررسی‌شده
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocolSelfTest.cs
+- OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs
+- firmware/enf/enf_stream.c
+- docs/HW_PROTOCOLS.md
+- OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs
+- OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml
+- OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs
+- OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs
+- OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs
+- OcsFFT_Solution/src/OcsFFT.App/Views/TerminalView.xaml.cs
+- OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs
+- OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs
+- OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleHeatmapChart.xaml.cs
+- OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs
+- OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAnalyzer.cs
+- OcsFFT_Solution/src/OcsFFT.Core/Fft/FftMetrics.cs
+- OcsFFT_Solution/src/OcsFFT.Core/Fft/DistortionMetrics.cs
+- OcsFFT_Solution/src/OcsFFT.Core/Fft/StftAnalyzer.cs
+- OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs
+- OcsFFT_Solution/src/OcsFFT.Core/Devices/DeviceModel.cs
+- docs/ARCH_NEXTGEN_ANALOG.md
+- MiniPrompt_gptAndClaude.txt
+32. لینک به شاهدهای منبع
+لینک‌ها به همان شاخهٔ ممیزی اشاره می‌کنند:
+- MiniPrompt رسمی و backlog
+- Host ENF parser
+- Host ENF device pipeline
+- DSEQ gap self-test
+- Firmware datagram/EOS
+- Scope Tap Hub and gap ledger
+- Scope worker and teardown
+- Scope drain lifecycle
+- Scope feed / trigger front-end
+- Scope stream render span/budget
+- SciChart min/max render fold
+- SciChart series append boundary
+- FFT live snapshot and run
+- STFT live source/timer
+- STFT gap scheduler
+- STFT Heatmap append
+- FFT Metrics
+- Architecture analog roadmap
+جمع‌بندی نهایی
+برای اولین تغییرات، من این ترتیب را توصیه می‌کنم: F-02 transactional parser ← F-01 continuity index/epoch propagation ← F-07 STFT absolute frame scheduling ← F-08 Heatmap reset ← F-05 provenance/analysis eligibility ← F-04 FFT RunId guard ← F-06 lifecycle state machine ← F-13 true SciChart append cap. این ترتیب عمداً قبل از redesign معماری قرار گرفته است: اول مطمئن شوید برنامه می‌داند چه داده‌ای دارد و داده در چه زمانی نمونه‌برداری شده؛ بعد از آن دربارهٔ FPS، lock-free ring و چندفرایندی تصمیم بگیرید.
+تغییر بزرگ پیشنهادی، یک abstraction تازهٔ عظیم نیست؛ یک continuity/provenance contract مشترک است که از Transport تا capture، scope mirror، FFT و STFT carry شود. اگر این قرارداد درست باشد، gap، raw-vs-aggregate, rate changes, triggered windows و native render fallback دیگر به چند تفسیر مستقل و بالقوه متناقض تقسیم نمی‌شوند.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# گزارش ممیزی ایستای فقط‌خواندنی و نقشه راه فنی پروژه OcsFFT
+
+**مخاطب:** حمید — توسعه‌دهنده اصلی، با تخصص الکترونیک و نرم‌افزار  
+**نسخه گزارش:** 1.0  
+**تاریخ:** 2025-02-14  
+**نوع ارزیابی:** ممیزی ایستای یک Snapshot، فقط‌خواندنی  
+**مخزن:** `hamid-enf/Projech_OcsFFT`  
+**شاخه:** `arena/01a0aa09-projech-ocsfft`  
+**Snapshot SHA:** `e19551b5aa8cb03d9e922eec270795bbc82ccbe4`
+
+## 1. خلاصه اجرایی
+
+این گزارش، شواهد ساختاری، تاریخچه تغییرات و metadata در Snapshot مشخص‌شده را به نقشه‌ای قابل ممیزی برای تثبیت OcsFFT تبدیل می‌کند. این ارزیابی **تضمین کشف همه باگ‌ها نیست** و به‌دلیل نبود متن کامل همه فایل‌ها و شماره‌خط‌ها، هیچ ارجاع خطی یا ادعای اجرای آزمون ارائه نمی‌شود.
+
+نتیجه اصلی آن است که پروژه در FFT/IFFT/STFT، تجمیع ENF، Scope، نمودارسازی WPF/SciChart و decoderها سرمایه‌گذاری واقعی دارد؛ اما «وجود قابلیت» با «اثبات صحت انتها‌به‌انتها» یکسان نیست. مهم‌ترین شکاف‌ها عبارت‌اند از:
+
+1. قرارداد اندازه‌گیری و provenance هنوز باید با پنج نرخ/پهنای‌باند مستقل رسمی شود.
+2. مسیر ENF تجمیعی برای نمایش مناسب است، ولی جایگزین Raw برای تحلیل طیفی فازدار نیست.
+3. رفتار FFT/IFFT/STFT از نظر commit-level امیدوارکننده است، اما به oracle مستقل و بردارهای مرجع نیاز دارد.
+4. محدودیت امن `Append`، تأخیر رابط و رفتار LOH باید روی نسخه دقیق SciChart و سخت‌افزار هدف اندازه‌گیری شود.
+5. digital acquisition پیش‌نیاز رسمی decoderهای واقعی است؛ demoهای synthetic اثبات acquisition نیستند.
+6. معماری باید با prototype و gate تکامل یابد؛ سه‌فرآیندی فقط پس از اثبات profiling توجیه دارد.
+
+**اولویت اجرایی:** M0 حقیقت و provenance، سپس M1 Transport، M2 state در Scope، M3 عددی، M4 envelope کارایی SciChart، M5 acquisition دیجیتال، M6 decoderها و در پایان M7 ارزیابی معماری مبتنی بر شواهد.
+
+---
+
+## 2. دامنه، روش، Snapshot و محدودیت‌ها
+
+### 2.1 دامنه
+
+ممیزی حوزه‌های زیر را پوشش می‌دهد:
+
+- ENF و دریافت داده (Data Acquisition)
+- Scope و trigger
+- FFT، IFFT و تبدیل فوریه کوتاه‌مدت (STFT)
+- آرایه‌ها، بافرها و محاسبات عددی
+- WPF و SciChart
+- کنترل‌ها، گذار حالت و reset
+- acquisition آنالوگ و دیجیتال
+- QA، پوشش، معماری و نقشه راه
+
+### 2.2 روش و طبقه‌بندی ادعا
+
+| طبقه | تعریف | نحوه استفاده |
+|---|---|---|
+| **یافته قطعی** | مستقیماً با tree، path، blob یا commit داده‌شده پشتیبانی می‌شود | می‌توان مبنای اقدام یا بررسی دقیق‌تر قرار داد |
+| **محتمل؛ نیازمند بازتولید** | قرائن قوی دارد، اما رفتار runtime یا صحت عددی در این ممیزی اجرا نشده است | باید با آزمون تعریف‌شده تأیید یا رد شود |
+| **پیشنهاد** | اقدام مهندسی برای کاهش ریسک یا تکمیل evidence | ادعای وجود نقص نیست |
+
+### 2.3 هویت Snapshot و ساختار
+
+| مؤلفه | Tree SHA | وضعیت مشاهده‌شده |
+|---|---:|---|
+| `OcsFFT.Core` | `5077c8e` | هسته محاسبات و FFT/STFT |
+| `Transport` | `725b54e` | انتقال و پروتکل |
+| `Charting` | `0ee4e4c` | نمودارسازی |
+| `App` | `670ecca` | برنامه WPF و UI |
+
+commit `a10e2ee` مهاجرت opt-in را نشان می‌دهد:
+
+- Core/Transport: `net472` و `net10.0`
+- Charting/App: `net472` و `net10.0-windows`
+
+این ترکیب، ماتریس target framework و تفاوت runtime/interop را به یک gate مستقل تبدیل می‌کند؛ سازگاری یک target، اثبات سازگاری target دیگر نیست.
+
+### 2.4 محدودیت‌ها و عدم ادعا
+
+- ممیزی فقط‌خواندنی بوده است؛ هیچ فایل، شاخه، commit، PR یا issue تغییر نکرده است.
+- هیچ کد ناشناخته و هیچ test suite اجرا نشده است.
+- اتصال tree، مسیرها، blob SHA، commit و metadata در دسترس بوده، اما متن همه فایل‌ها و شماره‌خط‌ها آشکار نشده است.
+- ازاین‌رو هیچ شماره‌خطی ارائه نشده و تحلیل دقیق control flow هر فایل ادعا نمی‌شود.
+- اعداد آزمون گزارش‌شده در commitها، **self-reported** هستند و در این ممیزی بازتولید نشده‌اند.
+- شدت، confidence و impact در این سند ارزیابی مهندسی Snapshot هستند، نه اثبات رخداد در محیط تولید.
+
+---
+
+## 3. رجیستر یافته‌های اولویت‌دار
+
+### F-01 — قرارداد نرخ و پهنای‌باند اندازه‌گیری تفکیک نشده است
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | محتمل؛ نیازمند بازتولید |
+| شدت | بحرانی |
+| Confidence | بالا |
+| Evidence | هدف چند Hz تا چندصد MHz در برابر نرخ `1 MSa/s`؛ محدودیت فیزیکی Nyquist |
+| Impact | ادعای bandwidth نادرست، aliasing، تفسیر اشتباه FFT و طراحی نامتناسب UI/transport |
+| Root cause محتمل | آمیختن analog bandwidth، sample rate، throughput سیم و نرخ نمایش |
+| اندازه | M |
+
+**تحلیل:** در `1 MSa/s`، حد خام Nyquist برابر `500 kHz` است؛ پهنای‌باند آنالوگ قابل‌استفاده معمولاً کمتر است. چندصد MHz فقط با ADC سریع‌تر، down-conversion، یا equivalent-time sampling برای سیگنال تکرارشونده قابل دستیابی است. decimation نمایشی یا افزایش پهنای FFT اطلاعات ازدست‌رفته را ایجاد نمی‌کند.
+
+**راه‌حل پیشنهادی، بدون اعمال:** قرارداد هر mode را با پنج عدد مستقل ثبت کنید:
+
+1. پهنای‌باند آنالوگ (Analog BW)
+2. نرخ خام ADC (`ADC raw Fs`)
+3. نرخ مؤثر پس از decimation/interleaving (`effective Fs`)
+4. تعداد مقدار بر ثانیه روی سیم (`wire values/s`)
+5. تعداد نقطه بر ثانیه در نمایش (`display points/s`)
+
+**Acceptance test عددی:** برای هر mode، هر پنج مقدار غیرتهی و واحددار باشند؛ toneهای `0.1×Fs`، `0.45×Fs` و `0.55×Fs` تزریق شوند و alias مورد سوم مطابق قرارداد آشکار/رد شود؛ هیچ UI label پهنای‌باندی بالاتر از mode فیزیکی اعلام نکند.
+
+### F-02 — تجمیع‌های ENF ورودی هم‌ارز FFT نیستند
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | یافته قطعی برای وجود API؛ نتیجه فیزیکی قطعی |
+| شدت | بالا |
+| Confidence | بالا |
+| Evidence | commit `3e638564`: افزودن MinMax/Avg/Rms/Sum؛ Raw تنها ورودی عمومی FFT؛ `EnfProtocol` blob `9aeb08`؛ `EnfDevice` blob `536833` |
+| Impact | طیف، فاز و amplitude نادرست در صورت تحلیل aggregate به‌عنوان waveform |
+| Root cause | تجمیع، ترتیب زمانی و شکل موج یکتا را حفظ نمی‌کند |
+| اندازه | S |
+
+**راه‌حل پیشنهادی:** نوع داده و provenance را در API صریح کنید؛ فقط `Raw` به مسیر FFT عمومی وارد شود. MinMax/Avg/RMS/Sum با برچسب aggregate و semantics پنجره نمایش/آمار مصرف شوند.
+
+**Acceptance test عددی:** تلاش برای FFT عمومی روی aggregate با خطای typed رد شود؛ برای Raw، tone amplitude در پنجره‌های پشتیبانی‌شده کمتر از `0.1%` خطا داشته باشد؛ metadata شامل aggregation kind، count، start/end sequence و `Fs` باشد.
+
+### F-03 — resilience انتقال ENF نیازمند آزمون خصمانه مستقل است
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | محتمل؛ نیازمند بازتولید |
+| شدت | بالا |
+| Confidence | متوسط رو به بالا |
+| Evidence | overflow events در `e96f8fc`؛ اصلاح gaps/wrap در `d46a458`؛ command lock/reconnect race در `3e638564` |
+| Impact | frame loss خاموش، deadlock، انتساب نادرست sequence و خرابی buffer lifecycle |
+| Root cause محتمل | stateful parser، partial I/O، wrap و reconnect هم‌زمان |
+| اندازه | M |
+
+**راه‌حل پیشنهادی:** parser و session را با fault injection و state model تست کنید؛ arithmetic طول/اندین صریح و checked باشد؛ مالکیت pooled buffer قراردادی شود.
+
+**Acceptance test عددی:** fuzz درج/حذف/flip باید حداکثر ظرف `≤1 frame` resync کند؛ آزمون partial read/cancel بدون hang؛ `dseq` در wrap، reorder و duplicate deterministic؛ pooled buffer با poison detection و double-return detection؛ reconnect هم‌زمان با command طی 10,000 چرخه بدون deadlock یا پاسخ اشتباه.
+
+### F-04 — صحت FFT/IFFT امیدوارکننده است، اما oracle مستقل لازم دارد
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | یافته قطعی برای قراردادهای commit؛ صحت runtime نیازمند بازتولید |
+| شدت | بالا |
+| Confidence | بالا برای شواهد، متوسط برای صحت اجرایی |
+| Evidence | `OcsFFT.Core/Fft/FftEngine.cs` blob `1a474e4`؛ commit `5bcba326`: forward unscaled، inverse `1/N`، دامنه one-sided با CG و بدون دوبرابرکردن DC/Nyquist؛ RealForward/Inverse در `b6b28bb`؛ windows/CG/ENBW در `0a1bde4`؛ custom CG در `ea589a3` |
+| Impact | scale اشتباه، خطای endpoint، PSD ناسازگار و regression بین backendها |
+| Root cause محتمل | قرارداد normalization چندبخشی و mirror-dependent tests |
+| اندازه | M |
+
+**راه‌حل پیشنهادی:** بردارهای NumPy/SciPy را به‌عنوان oracle خارجی freeze کنید؛ complex، real، odd/even N، DC، Nyquist و windowها را پوشش دهید.
+
+**Acceptance test عددی:** خطای نسبی roundtrip در IFFT کمتر از `1e-10`؛ خطای amplitude tone کمتر از `0.1%`؛ endpointهای DC/Nyquist دقیقاً یک‌بار scale شوند؛ پایداری PSD نویز سفید در تکرارها `±0.5 dB`.
+
+### F-05 — STFT پیاده‌سازی‌شده است، اما drift گزارش‌شده بازتولید نشده
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | یافته قطعی برای وجود؛ benchmark نیازمند بازتولید |
+| شدت | متوسط رو به بالا |
+| Confidence | بالا برای وجود، متوسط برای معیار |
+| Evidence | `StftAnalyzer` blob `2e0aba6`؛ `StftStreamer` blob `7e79040`؛ packed STFT در `c3cf609`؛ drift self-reported `≤1.1e-7 dB`؛ centered-cell در `9377601` |
+| Impact | جابه‌جایی زمان، خطای onset، drift طولانی‌مدت یا اختلاف batch/stream |
+| Root cause محتمل | تعریف مرکز cell، hop/overlap و state باقیمانده |
+| اندازه | M |
+
+**راه‌حل پیشنهادی:** قرارداد timestamp و مرکز cell را رسمی و batch/stream را با oracle واحد مقایسه کنید.
+
+**Acceptance test عددی:** خطای onset حداکثر `hop/(2Fs)`؛ اختلاف magnitude بین batch و stream کمتر از `1e-9` نسبی برای ورودی deterministic؛ drift ادعاشده `≤1.1e-7 dB` در آزمون مستقل بازتولید یا معیار اصلاح شود.
+
+### F-06 — state و reset در Scope نیازمند مدل رسمی است
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | محتمل؛ نیازمند بازتولید |
+| شدت | بالا |
+| Confidence | متوسط رو به بالا |
+| Evidence | frozen/fraction trigger در `5f817b7`؛ record cap پنج میلیون در `71507fd`؛ XY autorange/freeze bug در `7822b8c`؛ combo `-1→0` در `44fccb1`؛ `b7f66ee` فقط sinc skip/minmax را اصلاح کرده و fractional باز مانده است |
+| Impact | نمایش stale، trigger ناپایدار، reset ناقص و رفتار متفاوت پس از reconnect |
+| Root cause محتمل | state پراکنده بین control، view model، acquisition و chart |
+| اندازه | M |
+
+**راه‌حل پیشنهادی:** ماشین حالت صریح با event و reset scope تعریف کنید؛ fractional trigger را تا اثبات کامل «باز» نگه دارید.
+
+**Acceptance test عددی:** برای تمام گذارهای ماتریس بخش 7، خروجی state deterministic باشد؛ پس از reset/reconnect هیچ buffer یا trigger قبلی باقی نماند؛ 1,000 چرخه freeze/unfreeze/mode-switch بدون stale frame؛ instrumentation نشان دهد هر کنترل دقیقاً اثر مورد انتظار را اعمال کرده است.
+
+### F-07 — سقف امن SciChart Append و هزینه LOH هنوز عددی نشده است
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | محتمل؛ نیازمند benchmark |
+| شدت | بالا |
+| Confidence | بالا برای سابقه مشکل، متوسط برای وضعیت جاری |
+| Evidence | commits `6e2821f` و `b7f66ee` درباره Append/LOH؛ dispatcher Normal و مطالعه priority در `eea6239`؛ کتابخانه‌های vendored در `libs/SciChart/SciChart SDK/Lib/net462` و `net6.0`؛ major v8 در `d86589e` و `0dd873f`؛ نسخه دقیق `8.x.y` تأیید نشده |
+| Impact | stall رابط، allocation burst، dropped frame و توصیه نسخه‌ای اشتباه |
+| Root cause محتمل | batch نامتناسب، allocation بزرگ، dispatcher contention و تنظیم renderer |
+| اندازه | M |
+
+**راه‌حل پیشنهادی:** ابتدا `AssemblyVersion`/`FileVersion` یا Releasenotes را استخراج کنید؛ سپس envelope را روی targetها بسنجید. ارتقا به v9 فقط پس از compatibility و benchmark؛ نه توصیه قطعی.
+
+**Acceptance test عددی:** سقف امن Append برابر `0.5×` کمترین اندازه‌ای باشد که در تکرارها failure ایجاد می‌کند؛ `p99` توقف UI کمتر از `50 ms`؛ بدون LOH growth نامحدود در آزمون 30 دقیقه؛ frozen XY هیچ autorange ناخواسته نداشته باشد.
+
+منابع رسمی برای تفسیر نتیجه:
+
+- [Data Performance Tips](https://www.scichart.com/documentation/win/current/Data%20Performance%20Tips.html)
+- [Rendering Performance Tips](https://www.scichart.com/documentation/win/current/Rendering%20Performance%20Tips.html)
+- [Visual Xccelerator Engine](https://www.scichart.com/documentation/win/current/Enabling%20The%20Visual%20Xccelerator%20Engine.html)
+- [Manipulating DataSeries Data](https://www.scichart.com/documentation/win/current/Manipulating%20DataSeries%20Data.html)
+- [SciChart WPF changelog](https://www.scichart.com/changelog/scichart-wpf/)
+
+### F-08 — acquisition دیجیتال حلقه مفقوده decoderهای واقعی است
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | یافته قطعی برای بازبودن دامنه |
+| شدت | بالا |
+| Confidence | بالا |
+| Evidence | digital acquisition رسماً باز؛ 19 demo synthetic؛ decoderهای واقعی وابسته به ENF digital acquisition |
+| Impact | demo موفق با داده مصنوعی، بدون اثبات capture واقعی، timing و loss |
+| Root cause | نبود مسیر firmware+protocol+UI کامل برای laneهای دیجیتال |
+| اندازه | L |
+
+**راه‌حل پیشنهادی:** ابتدا 8 lane acquisition و timestamp/sequence را تثبیت کنید؛ سپس decoderها به ترتیب MIDI، MDIO، SWD و USB LS/FS. USB به‌علت پیچیدگی و دامنه، `L/XL` است.
+
+**Acceptance test عددی:** 8 lane، ده دقیقه capture در نرخ هدف، `loss=0`؛ الگوی PRBS یا counter بدون reorder؛ decoder MIDI/MDIO/SWD با trace مرجع؛ USB فقط پس از gate سیگنال، sample rate و packet oracle.
+
+### F-09 — شواهد QA داخلی مستقل نیستند
+
+| ویژگی | مقدار |
+|---|---|
+| طبقه | یافته قطعی برای metadata؛ نتیجه تست نیازمند بازتولید |
+| شدت | متوسط |
+| Confidence | بالا |
+| Evidence | self-reported `2900` در `c3cf609` و `290/290 static` در `b7f66ee`؛ در این ممیزی اجرا نشده‌اند |
+| Impact | false confidence به‌علت mirror tests یا oracle مشترک |
+| Root cause محتمل | تولید expected و actual با قرارداد یا implementation هم‌ریشه |
+| اندازه | M |
+
+**راه‌حل پیشنهادی:** بردارهای مستقل NumPy/SciPy، captures سخت‌افزاری golden و تست cross-target اضافه شود.
+
+**Acceptance test عددی:** 100% بردارهای golden در هر دو target منتخب پاس شوند؛ expected artifact مستقل و versioned باشد؛ هیچ expected در runtime با همان implementation تولید نشود.
+
+---
+
+## 4. تحلیل حوزه‌ای
+
+### 4.1 ENF و Data Acquisition
+
+- وجود `EnfProtocol` و `EnfDevice` با blobهای مشخص، نقطه اتکای evidence است.
+- commits مرتبط با overflow، gap/wrap و reconnect نشان می‌دهند failure modeها شناخته شده‌اند؛ رفع commit-level به‌تنهایی اثبات robustness نیست.
+- Raw باید مسیر تحلیلی باشد؛ aggregateها باید semantics غیرقابل‌ابهام داشته باشند.
+- provenance هر frame باید حداقل device/session، sequence، timestamp، `Fs`، channel/lane، data kind و gap flags را حمل کند.
+
+### 4.2 Scope
+
+- سقف record برابر 5M وجود دارد، اما باید با memory budget، نوع sample و تعداد channel معنا شود.
+- freeze، XY، autorange و trigger یک state space مشترک دارند؛ bugهای ثبت‌شده نشانه نیاز به model-based testing است.
+- fractional trigger از نظر evidence بسته تلقی نمی‌شود؛ commit `b7f66ee` فقط sinc skip/minmax را هدف گرفته است.
+
+### 4.3 FFT، IFFT و STFT
+
+- قرارداد scaling در commitها نسبتاً روشن است: forward بدون scale و inverse با `1/N`.
+- one-sided amplitude به coherent gain (CG) وابسته است و DC/Nyquist نباید دوبار شوند.
+- ENBW برای PSD و CG برای tone amplitude دو مفهوم جدا هستند.
+- STFT باید قرارداد timestamp، center، hop، overlap، padding و flush را شفاف کند.
+
+### 4.4 Arrays و Numerics
+
+- checked arithmetic برای `length × element-size` و frame length ضروری است.
+- `NaN`، `Inf`، `Fs=0`، reference صفر، `CG=0`، hop صفر/بزرگ‌تر از window و overlap نامعتبر باید typed failure داشته باشند.
+- pooled buffer باید مالک واحد، lease و return دقیقاً یک‌باره داشته باشد.
+- تست poison و double-return برای کشف use-after-return پیشنهاد می‌شود.
+
+### 4.5 SciChart و کارایی WPF
+
+- major v8 قابل استناد است، اما exact `8.x.y` هنوز نه؛ هر توصیه نسخه‌ای پیش از استخراج نسخه دقیق ممنوع است.
+- وجود assemblyهای `net462` و `net6.0` کنار multi-targeting نیازمند ماتریس سازگاری واقعی است.
+- batch size، FIFO/rolling behavior، suspend updates، renderer و dispatcher priority باید در یک benchmark تکرارپذیر بررسی شوند.
+- frozen XY باید freeze واقعی range باشد، نه صرفاً توقف ظاهری update.
+
+### 4.6 کنترل‌ها و State Reset
+
+هر کنترل UI باید به یک command/state transition قابل مشاهده متصل باشد. instrumentation باید مقدار قبل/بعد، event id و اثر downstream را ثبت کند. resetها باید سطح‌بندی شوند: view-only، stream، analyzer، device session و full application.
+
+### 4.7 Analog و Digital
+
+- analog: مرزهای front-end، anti-alias filter، ADC و transport باید جدا ثبت شوند.
+- digital: acquisition هنوز باز است و demoهای synthetic جایگزین firmware و ورودی فیزیکی نیستند.
+- low-Hz: برای بازه چند Hz، دقت clock، timestamp drift و capture طولانی مهم‌تر از نرخ نمایش هستند.
+- high-frequency: چندصد MHz با `1 MSa/s` مستقیم ممکن نیست؛ down-conversion یا equivalent-time فقط با فرض‌ها و mode صریح.
+
+---
+
+## 5. ماتریس FFT/IFFT/STFT
+
+| محور | FFT | IFFT | STFT | Evidence | Gate پیشنهادی |
+|---|---|---|---|---|---|
+| Scaling | forward unscaled | `1/N` | وابسته به window/CG | `5bcba326` | roundtrip `<1e-10` |
+| ورودی real | RealForward | RealInverse | streamer/analyzer | `b6b28bb`، blobs STFT | odd/even و endpoint |
+| Window | CG/ENBW | N/A | windowed frames | `0a1bde4`، `ea589a3` | tone `<0.1%`، PSD `±0.5dB` |
+| One-sided | DC/Nyquist بدون doubling | بازسازی مطابق قرارداد | bin mapping | `5bcba326` | vectors مستقل |
+| Packed | — | — | packed path | `c3cf609` | batch=stream |
+| Timestamp | — | — | centered-cell | `9377601` | onset `≤hop/(2Fs)` |
+| Drift | — | — | self-reported | `c3cf609` | بازتولید `≤1.1e-7dB` |
+| ورودی نامعتبر | باید تعریف شود | باید تعریف شود | باید تعریف شود | متن کامل در دسترس نیست | NaN/Inf/zero و bounds |
+
+---
+
+## 6. ماتریس گذار حالت و Reset
+
+| حالت مبدأ | رویداد | حالت مقصد مورد انتظار | Reset لازم | مشاهده‌پذیری/معیار |
+|---|---|---|---|---|
+| Disconnected | Connect | Idle/Ready | session، sequence baseline | session جدید، stale=0 |
+| Idle | Start Raw | Running Raw | analyzer buffers | اولین frame provenance کامل |
+| Running | Freeze | Frozen | بدون reset acquisition مگر قرارداد | range و frame ثابت |
+| Frozen | Unfreeze | Running | policy backlog صریح | بدون replay ناخواسته |
+| Running | Change FFT N/window | Running/Reconfiguring | FFT/STFT state | اولین خروجی با config id جدید |
+| Running | Change trigger | Armed | trigger history طبق قرارداد | hit/miss قابل ثبت |
+| Armed | Trigger hit | Captured/Frozen | post-trigger counter | fraction عددی معتبر |
+| Any active | Reconnect | Idle/Ready | transport، parser، sequence، analysis | frame قدیمی=0 |
+| XY Frozen | Autorange event | XY Frozen | هیچ | range بدون تغییر |
+| Any | Full reset | Idle/Ready | همه stateهای transient | baseline hash برابر شروع |
+
+**Gate:** تمام خانه‌ها باید تست deterministic داشته باشند؛ حالت‌های تعریف‌نشده نباید silent transition ایجاد کنند.
+
+---
+
+## 7. ماتریس SciChart و Performance
+
+| سناریو | متغیر مستقل | خروجی‌ها | معیار پذیرش |
+|---|---|---|---|
+| Append sweep | batch، points/s، series count | failure threshold، allocation، stall | safe ceiling=`0.5×lowest repeated failure` |
+| LOH soak | buffer/batch size، 30 دقیقه | LOH size، GC pause | رشد نامحدود نداشته باشد |
+| Dispatcher | priority و producer rate | p50/p95/p99 stall | `p99<50ms` |
+| Renderer | software/accelerated در صورت پشتیبانی | FPS، latency، correctness | بدون corruption؛ نتیجه مستند |
+| Frozen XY | data arrival و resize | visible range | تغییر ناخواسته=0 |
+| Record 5M | channel/sample type | memory، load time | بدون OOM؛ budget ازپیش‌تعریف‌شده |
+| Multi-target | `net472` در برابر target جدید | throughput و parity | اختلاف functional=0 |
+
+نسخه دقیق SciChart، GPU/driver، CPU، RAM، runtime و build configuration باید بخشی از نتیجه benchmark باشند.
+
+---
+
+## 8. ماتریس Coverage
+
+| قابلیت | وضعیت evidence | سطح اطمینان | خلأ اثبات |
+|---|---|---:|---|
+| Scope | موجود، commits متعدد | بالا | state/reset انتها‌به‌انتها |
+| FFT/IFFT | موجود در Core | بالا | oracle خارجی و cross-target |
+| STFT analyzer/streamer | موجود با blob مشخص | بالا | drift/onset مستقل |
+| ENF aggregate | موجود | بالا | type safety مسیر FFT |
+| Analog acquisition | شواهد جزئی | متوسط | قرارداد پنج‌عددی و hardware validation |
+| Digital acquisition | رسماً باز | بالا | firmware/protocol/UI |
+| Synthetic demos | 19 مورد | بالا | اتصال به capture واقعی |
+| Analyzer/decoder/output/automation list | موجود در پوشش پروژه | متوسط | متن کامل و execution evidence محدود |
+| SciChart integration | vendored v8 | بالا | exact `8.x.y` و envelope |
+| FFTA native | `libs/FFT_lib`، نسخه 2.4.0 طبق `76b29a2` | بالا | parity/interop runtime |
+| CMSIS | موجود | متوسط | نسخه و مسیر مصرف دقیق |
+| Test counts | self-reported 2900 و 290/290 | بالا برای گزارش | اجرا و independence |
+
+---
+
+## 9. لجر رسمی اقلام باز
+
+هر ردیف دقیقاً شامل طرح، معیار پذیرش، ریسک و اندازه است.
+
+| شناسه/قلم باز | طرح | معیار پذیرش | ریسک | اندازه |
+|---|---|---|---|---:|
+| O-01 Glass measurements | تعریف pipeline پنج‌عددی برای هر mode و نمایش آن در metadata/UI | هر mode دارای Analog BW، raw Fs، effective Fs، wire values/s و display points/s؛ واحد و منبع مشخص | ادعای bandwidth اشتباه | M |
+| O-02 Full trigger UI | تکمیل کنترل‌های trigger، validation و instrumentation | 1,000 چرخه arm/hit/reset؛ stale trigger=0؛ fraction معتبر | state race و capture نادرست | M |
+| O-03 Analytical stream terminal | تعریف flush/cancel/end-of-stream و final partial frame | پایان stream deterministic؛ frame گمشده/تکراری=0؛ timestamp پیوسته | خروجی ناقص یا hang | M |
+| O-04 SWD/MIDI/MDIO/USB | پس از acquisition واقعی: MIDI، MDIO، SWD، سپس USB LS/FS | trace برابر oracle پروتکل؛ USB gate مستقل | دامنه USB بسیار بزرگ | MIDI S، MDIO M، SWD M/L، USB L/XL |
+| O-05 Digital ENF+firmware+UI | مسیر 8 lane با sequence/timestamp و health UI | 10 دقیقه در نرخ هدف، `loss=0`، 8 lane | coupling سخت‌افزار/firmware/UI | L |
+| O-06 Fractional 1/10..1/2 | تعریف semantics و پیاده‌سازی/آزمون همه fractions | برای `1/10..1/2` خطای محل trigger در tolerance مصوب؛ reset deterministic | فرض بسته‌شدن زودهنگام | M |
+| O-07 SciChart Append report+ceiling | ثبت exact version، benchmark و گزارش قابل بازتولید | safe ceiling=`0.5×lowest repeated failure`؛ `p99<50ms` | نسخه/سخت‌افزار وابسته | M |
+| O-08 Frozen XY | جداسازی freeze range از data update | در data/resize/autorange، تغییر range=0 تا unfreeze | regression UI | S/M |
+| O-09 SPSC/MMF/three-process/low-Hz ladder | prototype مرحله‌ای، profiling و gate؛ بدون بازنویسی کلان | هر مرحله baseline و improvement عددی؛ سه-process فقط با bottleneck اثبات‌شده؛ drift low-Hz `≤1 sample/hour` | پیچیدگی بی‌دلیل و IPC overhead | L |
+
+---
+
+## 10. ایده‌های جدید
+
+> همه موارد این بخش با qualifier الزامی ارائه می‌شوند: **در پوشش ممیزی پیدا نشد**. این عبارت به معنی نبود قطعی در مخزن نیست؛ فقط در evidence در دسترس یافت نشد.
+
+1. **در پوشش ممیزی پیدا نشد:** فایل machine-readable برای measurement contract پنج‌عددی و config id.
+2. **در پوشش ممیزی پیدا نشد:** corpus مستقل و versioned از NumPy/SciPy و captures سخت‌افزاری golden.
+3. **در پوشش ممیزی پیدا نشد:** model-based state test برای freeze/trigger/reconnect/reset.
+4. **در پوشش ممیزی پیدا نشد:** telemetry استاندارد برای gap، overflow، pool lease، UI stall و append batch.
+5. **در پوشش ممیزی پیدا نشد:** capability negotiation بین firmware، ENF protocol و UI برای lane/rate/mode.
+6. **در پوشش ممیزی پیدا نشد:** performance manifest شامل exact SciChart/runtime/GPU/driver و نتیجه envelope.
+
+موارد موجود مانند Scope، FFT، STFT، analyzerها، decoderها، output و automation در این بخش «ایده جدید» نام‌گذاری نشده‌اند.
+
+---
+
+## 11. نقشه راه وابستگی‌محور
+
+### M0 — حقیقت، provenance و baseline
+
+**وابستگی:** ندارد  
+**تحویل کوچک:** manifest شامل Snapshot، نسخه binaryها، target frameworkها، SciChart exact version و قرارداد پنج‌عددی.  
+**Gate:** هر artifact آزمون/benchmark با commit، config، platform و hardware قابل انتساب باشد.
+
+### M1 — Transport و parser resilience
+
+**وابستگی:** M0  
+**تحویل کوچک:** fuzz corpus برای insert/delete/flip، partial read/cancel، checked length/endian و dseq.  
+**Gate:** resync `≤1 frame`؛ reconnect stress بدون deadlock؛ buffer double-return=0.
+
+### M2 — Scope، trigger و state reset
+
+**وابستگی:** M1  
+**تحویل کوچک:** state model و یک vertical slice برای freeze/XY/reconnect؛ سپس fractional trigger.  
+**Gate:** ماتریس گذار deterministic؛ 1,000 چرخه بدون stale state.
+
+### M3 — صحت عددی FFT/IFFT/STFT
+
+**وابستگی:** M0؛ ورودی پایدار از M1 مطلوب است  
+**تحویل کوچک:** oracle مستقل برای یک N زوج، سپس odd N، windows، PSD و STFT stream.  
+**Gate:** IFFT `<1e-10`، tone `<0.1%`، PSD `±0.5dB`، onset `≤hop/(2Fs)`.
+
+### M4 — Envelope کارایی SciChart/WPF
+
+**وابستگی:** M0 و state تثبیت‌شده M2  
+**تحویل کوچک:** benchmark Append sweep و گزارش نسخه دقیق؛ سپس LOH soak و frozen XY.  
+**Gate:** safe ceiling رسمی؛ `p99<50ms`؛ frozen range drift=0.
+
+### M5 — Digital Acquisition
+
+**وابستگی:** M0 و M1  
+**تحویل کوچک:** یک lane counter، سپس 8 lane، سپس firmware health و UI.  
+**Gate:** 8 lane، 10 دقیقه، `loss=0` در نرخ هدف.
+
+### M6 — Decoderهای واقعی
+
+**وابستگی:** M5  
+**تحویل کوچک:** MIDI → MDIO → SWD → USB LS/FS.  
+**Gate:** هر decoder با capture فیزیکی و oracle مستقل؛ USB پروژه `L/XL` با gate جدا.
+
+### M7 — نردبان معماری مبتنی بر evidence
+
+**وابستگی:** baselineهای M1، M4 و M5  
+**تحویل کوچک:** ابتدا SPSC درون‌فرآیندی، سپس prototype MMF، سپس ارزیابی جداسازی process.  
+**Gate:** هر پله فقط با improvement عددی و هزینه complexity پذیرفته شود؛ سه-process تنها اگر profiling bottleneck را اثبات کند. low-Hz drift باید `≤1 sample/hour` باشد.
+
+---
+
+## 12. ریسک‌ها، Gates و برنامه Validation روی Windows/Hardware
+
+### 12.1 ریسک‌های اصلی
+
+| ریسک | احتمال | اثر | Gate مهار |
+|---|---:|---:|---|
+| تفسیر نادرست bandwidth | بالا | بحرانی | measurement contract |
+| frame loss خاموش | متوسط | بالا | sequence/gap/fuzz/hardware soak |
+| خطای scale عددی | متوسط | بالا | oracle مستقل |
+| UI stall/LOH | بالا | بالا | Append envelope |
+| state stale پس از reset | متوسط | بالا | model-based transition tests |
+| ناسازگاری multi-target | متوسط | متوسط/بالا | matrix build/runtime |
+| decoder بدون acquisition واقعی | بالا | بالا | M5 پیش از M6 |
+| بازنویسی معماری زودهنگام | متوسط | بالا | prototype/gate ladder |
+
+### 12.2 ماتریس Validation پیشنهادی
+
+| لایه | محیط | آزمون | خروجی ممیزی‌پذیر |
+|---|---|---|---|
+| Build | Windows، هر target پشتیبانی‌شده | clean build و dependency inventory | log، hash binaryها |
+| Numerics | x64، Debug/Release | golden vectors و property tests | CSV/JSON خطاها |
+| Transport | loopback/fault injector | fuzz، partial read، cancel، reconnect | seed و trace قابل replay |
+| WPF/SciChart | GPU/driver هدف و fallback | Append/LOH/dispatcher/freeze | ETW/GC و latency percentiles |
+| Analog hardware | generator+ADC/ENF | tone، sweep، noise، alias | config پنج‌عددی و capture |
+| Digital hardware | pattern generator/firmware | 8 lane counter/PRBS | loss/reorder report |
+| Long-run low-Hz | clock/reference مشخص | capture حداقل 1 ساعت | drift `≤1 sample/hour` |
+| Decoder | logic analyzer مرجع | MIDI/MDIO/SWD/USB captures | packet diff |
+
+### 12.3 قواعد Gate
+
+- هیچ milestone صرفاً با «تعداد تست» بسته نشود؛ معیار عددی و artifact مستقل لازم است.
+- failure باید seed/config/capture قابل بازپخش داشته باشد.
+- تغییر version SciChart، runtime، firmware یا hardware baseline نیازمند تکرار benchmark مرتبط است.
+- ارتقای SciChart v9 فقط پس از compatibility matrix و benchmark هم‌شرایط تصمیم‌گیری شود.
+
+---
+
+## 13. پرسش‌های حل‌نشده
+
+1. نسخه دقیق SciChart `8.x.y` و `AssemblyVersion/FileVersion` چیست؟
+2. پنج مقدار measurement contract برای هر mode واقعی کدام‌اند؟
+3. پهنای‌باند آنالوگ front-end و پاسخ anti-alias filter اندازه‌گیری‌شده چقدر است؟
+4. `1 MSa/s` نرخ ADC، نرخ مؤثر یا نرخ روی سیم است؟
+5. semantics دقیق fractional trigger برای `1/10..1/2` چیست؟
+6. سیاست gap/overflow برای FFT/STFT چیست: reject، zero-fill، NaN، segmentation یا flag؟
+7. timestamp در STFT به ابتدای frame، مرکز window یا cell center اشاره دارد؟
+8. مالکیت و lifetime بافرهای pooled چگونه enforce می‌شود؟
+9. target سخت‌افزاری، GPU/driver و بودجه memory/latency رسمی چیست؟
+10. 19 demo synthetic دقیقاً کدام protocol و corner caseها را پوشش می‌دهند؟
+11. نرخ هدف digital acquisition، سطح ولتاژ و clocking چیست؟
+12. فهرست self-reported `2900` و `290/290` تا چه حد oracle مستقل دارد؟
+13. FFTA 2.4.0 و CMSIS در کدام runtime path فعال می‌شوند و parity آن‌ها با C# چگونه سنجیده می‌شود؟
+14. low-Hz timestamp از کدام clock و با چه drift calibration تأمین می‌شود؟
+
+---
+
+## 14. ضمیمه A — Evidence Index
+
+| Evidence | نوع | ادعای پشتیبانی‌شده | Confidence |
+|---|---|---|---:|
+| Snapshot `e19551b5aa8cb03d9e922eec270795bbc82ccbe4` | commit SHA | هویت مبنا | بالا |
+| Core tree `5077c8e` | tree | ساختار Core | بالا |
+| Transport tree `725b54e` | tree | ساختار Transport | بالا |
+| Charting tree `0ee4e4c` | tree | ساختار Charting | بالا |
+| App tree `670ecca` | tree | ساختار App | بالا |
+| `a10e2ee` | commit | multi-target opt-in | بالا |
+| SciChart paths `net462`, `net6.0` | path | binaryهای vendored | بالا |
+| `d86589e`, `0dd873f` | commits | major v8 | بالا؛ patch نامشخص |
+| `76b29a2` | commit | FFTA 2.4.0 | بالا |
+| `OcsFFT.Core/Fft/FftEngine.cs`, blob `1a474e4` | path/blob | موتور FFT C# | بالا |
+| `StftAnalyzer`, blob `2e0aba6` | blob | analyzer STFT | بالا |
+| `StftStreamer`, blob `7e79040` | blob | streaming STFT | بالا |
+| `EnfProtocol`, blob `9aeb08` | blob | پروتکل ENF | بالا |
+| `EnfDevice`, blob `536833` | blob | device ENF | بالا |
+| `3e638564` | commit | aggregateها؛ lock/reconnect | بالا |
+| `e96f8fc` | commit | overflow events | بالا |
+| `d46a458` | commit | gaps/wrap fix | بالا |
+| `5f817b7` | commit | frozen/fraction trigger | بالا |
+| `71507fd` | commit | record cap 5M | بالا |
+| `7822b8c` | commit | XY autorange/freeze bug | بالا |
+| `44fccb1` | commit | combo `-1→0` | بالا |
+| `b7f66ee` | commit | sinc skip/minmax؛ 290/290 static؛ Append | بالا برای metadata |
+| `5bcba326` | commit | FFT scaling و one-sided | بالا |
+| `b6b28bb` | commit | RealForward/Inverse | بالا |
+| `0a1bde4` | commit | windows/CG/ENBW | بالا |
+| `ea589a3` | commit | custom CG | بالا |
+| `c3cf609` | commit | packed STFT؛ 2900؛ drift گزارش‌شده | بالا برای گزارش، متوسط برای نتیجه |
+| `9377601` | commit | centered-cell | بالا |
+| `6e2821f` | commit | SciChart Append/LOH | بالا |
+| `eea6239` | commit | dispatcher Normal/priority study | بالا |
+
+**قاعده ارجاع:** به‌دلیل نبود متن کامل و line mapping، این index عمداً شماره‌خط ندارد.
+
+---
+
+## 15. ضمیمه B — واژه‌نامه
+
+| اصطلاح | تعریف عملیاتی در این گزارش |
+|---|---|
+| Snapshot | وضعیت ثابت مخزن در SHA مبنا |
+| Static audit | بررسی ساختار و evidence بدون اجرای برنامه یا تست |
+| Confidence | میزان اتکاپذیری استنتاج از evidence موجود، نه احتمال نبود باگ |
+| Analog BW | پهنای‌باند واقعی front-end آنالوگ با معیار دامنه مشخص |
+| Raw Fs | نرخ نمونه‌برداری خام ADC |
+| Effective Fs | نرخ مؤثر داده پس از decimation/interleaving |
+| Wire values/s | تعداد مقادیر منتقل‌شده روی لینک در ثانیه |
+| Display points/s | تعداد نقاط تحویلی به نمودار در ثانیه |
+| Nyquist | نصف نرخ نمونه‌برداری برای جلوگیری ایده‌آل از alias در band-limited sampling |
+| CG | بهره همدوس (Coherent Gain) پنجره برای تصحیح amplitude tone |
+| ENBW | پهنای‌باند نویز معادل (Equivalent Noise Bandwidth) برای scaling نویز/PSD |
+| STFT | تبدیل فوریه کوتاه‌مدت روی frameهای هم‌پوشان |
+| SPSC | صف تک‌تولیدکننده/تک‌مصرف‌کننده |
+| MMF | فایل نگاشت‌شده در حافظه (Memory-Mapped File) |
+| LOH | هیپ اشیای بزرگ در .NET (Large Object Heap) |
+| Oracle | مرجع مستقل برای expected result |
+| Gate | شرط عددی و قابل اثبات برای عبور مرحله |
+| Safe Append ceiling | نصف کمترین حد failure تکرارشونده در شرایط ثبت‌شده |
+| Frozen XY | ثابت‌بودن محدوده محورهای X/Y مستقل از ورود داده |
+
+---
+
+## 16. جمع‌بندی تصمیم
+
+مسیر کم‌ریسک، «اثبات کوچک و پیوسته» است: ابتدا حقیقت نسخه‌ها و قرارداد اندازه‌گیری، سپس transport و state، بعد numerics و performance، و تنها پس از آن acquisition و decoderهای واقعی. شواهد موجود توجیه‌کننده یک بازنویسی کلان نیستند. SPSC، MMF و جداسازی process باید پله‌های prototype با gate عددی باشند؛ سه-process فقط در صورت اثبات bottleneck با profiling پذیرفته شود.
+
+
+
+
+
+
+
+
+
+
+
