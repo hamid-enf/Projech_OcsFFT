@@ -5033,5 +5033,67 @@ reshape riding the drifted carry-over, the mirror's anchor dead, the
 selftest proof deleted — every one caught). Self-tests: +3 proofs (the
 mid-wrap µV-class bound, the wrap-boundary EXACT zeros after a kV
 burst scrolls out, the segment shape's run-length independence) — the
-meter expects 2893 (2891 + 3). Battery: static 280/280. Stamp
+meter expects 2894 (2891 + 3 — the 2893 in the first pass was an arithmetic
+slip, corrected in the F-10 round). Battery: static 280/280. Stamp
 R282.82 / 0.1.82.
+
+## PART F-10 — the STFT feed allocation: the census + the zero-allocation frame-sink law
+
+**THE AUDIT'S ITEM (the P2 allocation family — «StftStreamer.Feed در هر
+فراخوانی و هر فریم allocation دارد … اول شمارش frames/feed, bytes
+allocated, Gen0/1/2 و duration را ثبت کنید. سپس API کم‌allocation
+پیشنهاد دهید: frame sink/callback, pooled rows… مالکیت بافرها باید
+شفاف باشد؛ آرایهٔ pooled نباید پیش از مصرف UI دوباره استفاده شود»).**
+THE FACTS: every Feed() call allocates one List and every frame one
+double[bins]; the _buf/_re/_im/_lastPhase work buffers were already
+reused. THE OWNERSHIP FACT the audit itself warned about: the live
+path's rows CROSS THREADS (Feed on the drain worker → LiveRowBatch →
+the UI's async consumption) — a row handed to the UI cannot be pooled
+by the streamer without risking reuse-before-consumption; the rows ARE
+the payload (and the R282ar bench verdict already acquitted GC: gen2
+median 0.0/s — the allocator was never the wall).
+
+**THE LAW (the audit's own two steps, drawn honestly).** STEP 1 —
+MEASURE: the allocation census ON THE STREAMER (RowsAllocated — the
+list law's crossing rows; bytes = rows · bins · 8) and the live run's
+STOP names it: the hint carries a compact «F-10 census: N rows → UI,
+X MB» fragment and a named Core.Log.Info line (frames, rows, MB — the
+audit's own numbers question answered where the bench reads it). STEP
+2 — THE LOW-ALLOCATION API, scoped where it is SAFE:
+FeedFrames(samples, offset, count, rowBuffer, frameSink) — the
+FRAME-SINK law, ZERO streamer allocations in the steady state: the
+caller owns the row buffer (exactly Bins long, REUSED every frame),
+the callback fires once per frame with the GLOBAL frame index (the
+batch grid's k — frame k covers [k·hop, k·hop+N), the same grid the
+P2-9 cell labels ride), and the ownership contract is explicit: the
+row is valid only INSIDE the callback; a consumer that keeps a row
+COPIES it. THE LIVE PATH STAYS ON THE LIST LAW — its rows cross
+threads; pooling them before the UI consumes them is the exact hazard
+the audit named. ONE LOOP, BOTH LAWS: Feed delegates to the new
+FeedCore (rows ≠ null = the list law, a fresh row counted by the
+census; rowBuffer ≠ null = the sink law, zero allocations) —
+bit-identical by construction, no second copy of the frame numerics
+(enforced: exactly one FftEngine.Forward site in the file).
+
+Proven in tools/mirrors/mirror_f10.py — 6 proofs: the scheduler law
+(chunk-independent frame grid, 9 adversarial chunkings), the parity
+law (the sink's rows bit-identical to the list's, the global index
+delivered), the ownership identity law (the sink hands ONE buffer —
+reuse; the list's rows are DISTINCT — they cross threads), the census
+arithmetic (75 rows = 0.29 MB over the bench; the live cadence's
+crossing cost 0.15 MB/s at fs 10 k / hop 256 — real but small against
+the gen2-0.0/s verdict), the frame-index law (a tone at the center of
+frame 30's window reads its bin in exactly the row index 30), the
+honest boundary (the un-copied reference CHANGES underfoot — the
+contract's teeth). Check #281 (runs the mirror; pins the census
+counter, the FeedFrames signature + validation, both delegations, the
+sink's row law, the census bump scoped inside FeedCore's own body, the
+ONE-loop law, the stop hint's fragment + the named log line); 8
+negative tests (Feed's delegation cut, the census bump removed, the
+sink allocating anyway, the validation dropped, a second frame loop,
+the hint and the log anonymized, the mirror's sink law broken — every
+one caught). Self-tests: +3 proofs (the bit-identical parity + the
+global index, the census (list counts, sink zero), the ownership
+contract's teeth — the un-copied reference overwritten by the next
+frame) — the meter expects 2897 (2894 + 3). Battery: static 281/281.
+Stamp R282.83 / 0.1.83.
