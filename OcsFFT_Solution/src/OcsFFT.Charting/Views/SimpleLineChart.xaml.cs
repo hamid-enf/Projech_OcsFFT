@@ -694,6 +694,7 @@ namespace Enf.OcsFFT.Charting.Views
             double[] snap;
             lock (_mirrorGates[line])
             {
+                _lineSincFactor[line] = sincFactor;   // R6-1: the readout rides the factor THIS render draws
                 if (!_gridUniform[line] || _gridLinear[line]) return;
                 long total = _gridTotal[line];
                 if (total < 2) return;
@@ -3501,6 +3502,17 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly bool[][] _bucketHas = new bool[LineCount][];
         private readonly double[][] _epochRun = new double[LineCount][];     // the sinc path's per-epoch run scratch
         private readonly double[][] _epochSinc = new double[LineCount][];    // the sinc resampler's own scratch
+        // R6-1 (the audit's cursor item): the display sinc the LAST stream
+        // render used, per line — the cursor readout must match the pixels,
+        // so the read rides the SAME factor the drawn dense curve rode.
+        // Written under the line's leaf gate at every RenderStreamWindow
+        // entry (even a bailed pass — the factor is the DISPLAY setting,
+        // not the pass's outcome); a line never stream-rendered (the FFT
+        // pane's static traces) stays 0 = the linear law, untouched.
+        private readonly int[] _lineSincFactor = new int[LineCount];
+        // R6-1: the cursor's kernel window (<= 2*Taps doubles), reused —
+        // zero steady-state allocation.
+        private double[] _cursorSincWindow;
 
         private List<MirrorEpoch> Epochs(int line)
         {
@@ -3832,6 +3844,51 @@ namespace Enf.OcsFFT.Charting.Views
                     return true;
                 }
                 if (!TryGetSample(line, i1, out y1)) return false;
+                // R6-1 (the audit's cursor item): with the display sinc on,
+                // the DRAWN line is the dense Blackman-windowed sinc curve —
+                // a linear blend of the raw neighbors disagrees with the
+                // pixels everywhere the curve bends (the between-sample
+                // peak read low by the curve's own bend). The readout rides
+                // the SAME kernel at the SAME fractional position: the
+                // window is the kernel's neighborhood [k0-Taps+1, k0+Taps]
+                // extracted from the mirror under the bounds TryGetSample
+                // honors (the epoch + the visible window — the same clamp
+                // the resampler's own edge handling applies; mid-window,
+                // where a cursor lives, this is BIT-IDENTICAL to the drawn
+                // dense node). Sinc off (factor 1, or a line never
+                // stream-rendered — the FFT pane): the linear law, unchanged.
+                int sincFactor = _lineSincFactor[line];
+                if (sincFactor > 1)
+                {
+                    long k0 = (long)Math.Floor(pos);
+                    long kLo = k0 - SincReconstruct.Taps + 1;
+                    long kHi = k0 + SincReconstruct.Taps;
+                    long boundLo = ep.Start > visibleLo ? ep.Start : visibleLo;
+                    if (kLo < boundLo) kLo = boundLo;
+                    if (kHi > eLast) kHi = eLast;
+                    if (kHi >= kLo)
+                    {
+                        int m = (int)(kHi - kLo + 1);
+                        double[] win = _cursorSincWindow;
+                        if (win == null || win.Length < m)
+                        {
+                            win = _cursorSincWindow = new double[m + (m >> 2) + 4];
+                        }
+                        bool whole = true;
+                        for (int k = 0; k < m; k++)
+                        {
+                            if (!TryGetSample(line, kLo + k, out win[k])) { whole = false; break; }
+                        }
+                        if (whole)
+                        {
+                            value = SincReconstruct.ValueAt(win, m, pos - kLo);
+                            return true;
+                        }
+                    }
+                    // the window could not be gathered (a boundary state) —
+                    // the linear blend below is the honest fallback, never a
+                    // fabricated sinc value
+                }
                 value = y0 * (1.0 - frac) + y1 * frac;
                 return true;
             }

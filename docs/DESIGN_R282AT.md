@@ -4628,3 +4628,43 @@ the invented-zero clamps banned; the direct-read ban);
 negative-tested four ways (the clamp back, the raw -1 leaking, the
 memory frozen, the mirror's law broken — every one caught).
 Battery: static 273/273. Stamp R282.75 / 0.1.75.
+
+## PART R6-1 — the cursor kernel: the readout rides the drawn sinc curve
+
+**THE AUDIT'S ITEM (the cursor family — «کرسر همیشه خطی است. شاهد:
+SimpleLineChart.xaml.cs:3755. اثر: با sinc روشن، مقدار کرسر روی قلهٔ
+بین‌نمونه‌ای با خط رسم‌شده نمی‌خواند. راه‌حل: همان SincReconstruct یا
+تغییر نام به «raw (linear)»»).** Verified on the live tree before a
+line moved: with the display sinc on, the drawn line is the DENSE
+Blackman-windowed sinc curve (SincReconstruct.Resample, factor 2/4/8)
+while the cursor readout (TryGetDrawnValueAtLocked) interpolated the
+RAW samples linearly (`y0*(1-frac)+y1*frac`) — on a between-sample
+peak the number and the pixel trace told two different stories
+everywhere the curve bends. **THE LAW (the audit's own first option —
+the readout matches the pixels): when the line's display sinc is on,
+the cursor evaluates the SAME kernel at the SAME fractional
+position** — `SincReconstruct.ValueAt` (the resample kernel factored
+out for ONE point, BIT-IDENTICAL to the drawn dense node at t: the
+same arithmetic, one value), fed a window extracted from the mirror
+under the bounds TryGetSample honors (the epoch + the visible window
+— the same clamp the resampler's own edge handling applies;
+mid-window, where a cursor lives, bit-identical to the drawn curve).
+The factor rides the RENDER: `_lineSincFactor[line]` is recorded at
+every RenderStreamWindow gate entry (even a bailed pass — it is the
+display setting, not the pass's outcome), so the readout always rides
+the factor the LAST render drew. **Sinc off (factor 1, or a line
+never stream-rendered — the FFT pane's static traces): the linear
+law, UNCHANGED** (the FFT marker readout keeps its linear contract; a
+boundary state that cannot gather the window falls back to the linear
+blend, never a fabricated sinc value). Proven in
+tools/mirrors/mirror_r61.py — 18 proofs: every dense node
+bit-identical (505 nodes at factor 8), the linear defect reproduced
+on the between-sample peak, the extracted-window law, the edge law
+(the readout matches the DRAWN edge, not the raw sample), the
+convergence proof (the denser grid converges to the readout's value).
+Check #274 (runs the mirror; the kernel-parity pins inside ValueAt's
+own body, the render's factor recording, the readout's own sinc
+branch scoped inside TryGetDrawnValueAtLocked, the linear law's
+survival); negative-tested four ways (the guard neutralized, the
+factor never recorded, the kernel drift, the mirror's parity broken —
+every one caught). Battery: static 274/274. Stamp R282.76 / 0.1.76.

@@ -13679,6 +13679,80 @@ def check_p17_xy_combo_clamp():
     return problems
 
 
+
+def check_r61_cursor_kernel():
+    """R6-1 (the audit's cursor item): the cursor was ALWAYS linear —
+    with the display sinc on, the drawn line rides the dense
+    Blackman-windowed sinc curve (SincReconstruct.Resample) while the
+    readout interpolated the RAW samples linearly: on a between-sample
+    peak the number and the pixel trace told two different stories.
+    THE LAW: the readout matches the pixels — when the line's display
+    sinc is on, the cursor evaluates the SAME kernel at the SAME
+    fractional position (SincReconstruct.ValueAt — the resample kernel
+    factored out for ONE point, bit-identical to the drawn dense node),
+    fed a window extracted from the mirror under the bounds
+    TryGetSample honors. Sinc off (factor 1, or a line never
+    stream-rendered — the FFT pane's static traces): the linear law,
+    UNCHANGED. Proven in tools/mirrors/mirror_r61.py — this check RUNS
+    it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r61.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r61.py is missing (the cursor-kernel round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r61 must run clean:\n" + run.stdout.strip())
+
+    core_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                             "ScopeAnalysis.cs")
+    chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                              "SimpleLineChart.xaml.cs")
+    try:
+        core = read_text(core_path).decode("utf-8-sig", errors="replace")
+        chart = read_text(chart_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R6-1 read failed: " + str(ex)]
+
+    # (1) the kernel's one-point form, with the SAME window formula
+    sig = "public static double ValueAt(double[] src, int count, double t)"
+    if sig not in core:
+        problems.append("SincReconstruct.ValueAt is missing (R6-1)")
+    else:
+        body = core.split(sig)[1].split("\n        }")[0]
+        for tok in ("int kk = k < 0 ? 0 : (k >= count ? count - 1 : k);   // edge clamp — the resampler's own law",
+                    "double sinc = Math.Sin(Math.PI * s) / (Math.PI * s);",
+                    "double win = 0.42 + 0.5 * Math.Cos(Math.PI * s / Taps)",
+                    "+ 0.08 * Math.Cos(2.0 * Math.PI * s / Taps);"):
+            if tok not in body:
+                problems.append("ValueAt's kernel parity broke (R6-1): lost %r" % tok)
+
+    # (2) the chart: the factor rides the render, the readout rides the factor
+    for tok in ("private readonly int[] _lineSincFactor = new int[LineCount];",
+                "_lineSincFactor[line] = sincFactor;   // R6-1: the readout rides the factor THIS render draws",
+                "private double[] _cursorSincWindow;"):
+        if tok not in chart:
+            problems.append("the cursor's sinc readout (R6-1): the chart lost %r" % tok)
+    # the sinc branch lives INSIDE the readout's own body, guard and all
+    read_sig = "private bool TryGetDrawnValueAtLocked(int line, double t, out double value)"
+    if read_sig not in chart:
+        problems.append("TryGetDrawnValueAtLocked is missing (R6-1)")
+    else:
+        rbody = chart.split(read_sig)[1].split("\n        private ")[0]
+        for tok in ("int sincFactor = _lineSincFactor[line];",
+                    "if (sincFactor > 1)",
+                    "long kLo = k0 - SincReconstruct.Taps + 1;",
+                    "value = SincReconstruct.ValueAt(win, m, pos - kLo);"):
+            if tok not in rbody:
+                problems.append("the readout's own sinc branch (R6-1): TryGetDrawnValueAtLocked lost %r" % tok)
+
+    # (3) the linear law survives for sinc-off (the fallback AND the factor-1 path)
+    if "value = y0 * (1.0 - frac) + y1 * frac;" not in chart:
+        problems.append("the linear readout law is GONE (R6-1) — sinc-off lines and the FFT pane ride it")
+    return problems
+
+
 def check_r52_record_window_ceiling():
     """R5-2 (the audit's math family, item 2 — the 1M ceiling): the rolling
     record window's cap was a stale 1 M while the memory-depth ladder
@@ -20803,6 +20877,7 @@ CHECKS.extend([
     ("R8-2 the close path (every timer dies + the wait moves to the app's exit)", check_r82_close_path_lifecycle),
     ("P1-4 the wire-hole tap (the named hole + the capped block + the gap-aware drain)", check_p14_wire_hole_tap),
     ("P1-7 the XY combo clamp (the last valid pick wins — one shared helper)", check_p17_xy_combo_clamp),
+    ("R6-1 the cursor kernel (the readout rides the drawn sinc curve)", check_r61_cursor_kernel),
 ])
 
 

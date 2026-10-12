@@ -107,6 +107,46 @@ namespace Enf.OcsFFT.Core.Signals
                 dense[i] = acc;
             }
         }
+
+        /// <summary>R6-1 (the audit's cursor item): the SAME
+        /// Blackman-windowed sinc kernel the drawn dense curve rides,
+        /// evaluated at ONE fractional position t (in samples of src) —
+        /// the cursor's readout must match the pixels. Bit-identical to
+        /// Resample's dense node at t (the same arithmetic, one value:
+        /// dense[i] is this loop at t = i/factor). The caller owns the
+        /// window: src must span the neighborhood [floor(t)-Taps+1,
+        /// floor(t)+Taps] clamped to the data's own bounds — exactly the
+        /// samples the resampler's edge clamp would read. Proven in
+        /// tools/mirrors/mirror_r61.py (every dense node bit-identical,
+        /// the linear defect reproduced, the extraction-window law).</summary>
+        public static double ValueAt(double[] src, int count, double t)
+        {
+            if (src == null) throw new ArgumentNullException("src");
+            if (count < 1) throw new ArgumentOutOfRangeException("count",
+                "The kernel needs at least one sample (got " + count + ").");
+            if (count > src.Length)
+            {
+                throw new ArgumentException("count exceeds the source length.", "count");
+            }
+            if (count == 1) return src[0];
+            int k0 = (int)Math.Floor(t);
+            double acc = 0.0;
+            for (int k = k0 - Taps + 1; k <= k0 + Taps; k++)
+            {
+                int kk = k < 0 ? 0 : (k >= count ? count - 1 : k);   // edge clamp — the resampler's own law
+                double s = t - k;
+                if (s == 0.0)
+                {
+                    acc += src[kk];
+                    continue;
+                }
+                double sinc = Math.Sin(Math.PI * s) / (Math.PI * s);
+                double win = 0.42 + 0.5 * Math.Cos(Math.PI * s / Taps)
+                    + 0.08 * Math.Cos(2.0 * Math.PI * s / Taps);
+                acc += src[kk] * sinc * win;
+            }
+            return acc;
+        }
     }
 
     /// <summary>Measurement statistics over acquisitions: Welford's
