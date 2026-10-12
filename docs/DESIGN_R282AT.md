@@ -5264,3 +5264,60 @@ every one caught). No new self-tests (the Charting layer owns no Core
 test surface; the mirror + the static check carry the proof) — the
 meter is UNCHANGED: 2900. Battery: static 285/285. Stamp R282.87 /
 0.1.87.
+
+## PART R4-3 — the window-array LOH churn: the 5-bit ladder + the bucket-scratch capacity law
+
+**THE AUDIT'S ITEM:** «new double[pts] هنگام تغییر pts (:747–752، LOH
+برای pts≥۱۰٫۶k). در حالت پایدار قانون اپسیلون جلویش را می‌گیرد.» THE
+FACTS, voted on the code before a line moved: the render window's
+scratch (RenderStreamWindow) reallocated on EVERY pts change — the x/y
+pair (exact-length double[pts], LOH at pts >= 10625 = 85000 B, the
+audit's own threshold — verified: 10625*8 = 85000 exactly) plus the
+bucket scratch (bMin/bMax/bHas). The steady state is stable (the
+audit's own note — windowSamples/foldDx constant, pts never moves);
+the churn lives in the INTERACTIONS: a time-window drag moves
+windowSamples with every pixel, and every step crossed a bucket
+boundary (the mirror's sweep: a 2x drag in the LOH range crossed 1037
+distinct pts values — each two fresh LOH arrays).
+
+**THE LAW (two pieces, drawn honestly):** (1) THE LADDER — the bucket
+count keeps its 5 most significant bits (the step is a POWER OF TWO
+per octave: nested, monotone grids; below 33 buckets no ladder at all
+— small arrays are gen0, exactness is free); the budget stays a
+CEILING (floor-shifted, never exceeded — worst overshoot 0 over 40000
+swept windows), the granularity is < 6.25% (invisible under the min/max
+envelope), and the bucket span rides the DOUBLE strideR = ws/buckets —
+the window is covered EXACTLY whole (the old int stride's ceil slack
+painted buckets past the right edge — a small coverage improvement).
+The x/y pair stays EXACT-LENGTH by SciChart's own contract — Append
+takes IEnumerable and enumerates the WHOLE array (no count overload in
+this build — verified against the shipped SciChart.Charting.xml); a
+capacity buffer would hand it a stale tail. THE LADDER IS WHAT KILLS
+THE CHURN: the 2x LOH drag now crosses 11 distinct pts values (was
+1037 — ~60x less). (2) THE CAPACITY LAW (the R282ae precedent, live
+again): the bucket scratch is consumed by count-bounded loops —
+capacity with headroom (b + b/4 + 8), never exact length; the two laws
+STACK: the drag sweep's bucket-scratch allocations 729 -> 67 (ladder)
+-> 9 (capacity).
+
+TWO HONEST CORRECTIONS the mirror's own gates caught mid-round: the
+first ladder draft (a moving step = needed>>4) built UNSTABLE grids —
+the step itself moved with the count, and the churn reduction collapsed
+to 5.8x (179 distinct values); the 5-bit power-of-two step (nested
+grids) fixed it to ~60x. And the first monotone expectation was wrong:
+at ws = budget the stride's own boundary (1 -> 2) halves the needed
+count — a PRE-EXISTING step of the budget law, not the ladder's; the
+proof now scopes monotonicity to within each stride band. Proven in
+tools/mirrors/mirror_r43.py — 7 proofs (the ceiling/floor/monotone
+law, the coverage law over 18 adversarial windows, the R71 envelope
+canon — every sample contained in its bucket's min/max, the global
+extremes bit-exact, the capacity stack, the steady state, the LOH
+arithmetic + the churn count). Check #286 (runs the mirror; pins the
+ladder block, the double-stride span + the dead int-stride law, the
+exact-length pair + its Append-contract comment, the capacity law
+tokens); 8 negative tests, all caught (the ladder removed, the
+int-stride span back, the capacity law reverted, the headroom gutted,
+the shift broken, the divisor de-laddered, the mirror's gate flipped,
+the x/y pair "upgraded" to the stale-tail hazard). No new self-tests
+(Charting has no Core test surface — the R3-3 precedent) — the meter
+is UNCHANGED: 2900. Battery: static 286/286. Stamp R282.88 / 0.1.88.
