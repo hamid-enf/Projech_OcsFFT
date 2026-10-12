@@ -40,6 +40,12 @@ namespace Enf.OcsFFT.App.Views
         // into the ring (only what is NEW feeds the streamer — the frames
         // stay continuous), one reused read buffer.
         private System.Windows.Threading.DispatcherTimer _liveTimer;
+        // P2-10 (the audit's debounce item): the trailing debounce for the
+        // parametric window boxes — a keystroke burst rebuilds the window
+        // table ONCE, 150ms after the LAST keystroke (the audit's own
+        // number), on the final text.
+        private System.Windows.Threading.DispatcherTimer _windowParamDebounce;
+        private const double WindowParamDebounceSeconds = 0.150;   // P2-10: the audit's 150ms
         private StftStreamer _liveStreamer;
         private double _liveFs;
         private Enf.OcsFFT.App.Services.ScopeTapHub.Tap _liveTap;
@@ -856,6 +862,10 @@ namespace Enf.OcsFFT.App.Views
                 _liveTimer.Stop();
                 _liveTimer = null;
             }
+            if (_windowParamDebounce != null)
+            {
+                _windowParamDebounce.Stop();   // P2-10: a pending debounced apply dies with the session (the guards would no-op it anyway)
+            }
             if (_liveTap != null)
             {
                 _liveTap.Dispose();
@@ -1434,9 +1444,50 @@ namespace Enf.OcsFFT.App.Views
         /// Mid-typing non-numbers are ignored (the last good window keeps
         /// running); the XAML-load-time TextChanged finds both boxes but
         /// no live session and is a no-op.</summary>
+        /// <summary>P2-10 (the audit's debounce item: «UpdateWindow در هر
+        /// keystroke کل پنجره را روی UI می‌سازد ... debounce ۱۵۰ms
+        /// پیشنهاد می‌شود»): the rebuild walks the FULL coefficient table
+        /// (N × WindowFunctions.Value — the parametric kinds pay a BesselI0
+        /// PER SAMPLE) on the UI thread; a keystroke burst paid it PER
+        /// CHARACTER. THE TRAILING DEBOUNCE (the audit's own 150ms): each
+        /// keystroke only RESTARTS the clock; the rebuild runs ONCE, 150ms
+        /// after the last keystroke, on the FINAL text — the intermediate
+        /// half-typed windows were garbage anyway (they would each have
+        /// shaped at most one 100ms frame before being replaced). The
+        /// R282k law is untouched: the apply still swaps the coefficients
+        /// atomically and the very next frame carries the new shaping.</summary>
         private void OnWindowParamChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         {
             if (KaiserBetaBox == null || GaussianSigmaBox == null) return;   // still parsing the XAML
+            if (!_liveRunning || _liveStreamer == null) return;
+            if (_windowParamDebounce == null)
+            {
+                // P2-10: NORMAL priority — the B6 law (his 229-line bench:
+                // a Background timer starves to ZERO fires under the live
+                // render load; the Render queue never empties while the
+                // waterfall draws, and this debounce would look exactly
+                // like the dead box it was built to fix).
+                _windowParamDebounce = new System.Windows.Threading.DispatcherTimer(
+                    System.Windows.Threading.DispatcherPriority.Normal);
+                _windowParamDebounce.Interval = TimeSpan.FromSeconds(WindowParamDebounceSeconds);
+                _windowParamDebounce.Tick += OnWindowParamDebounceTick;
+            }
+            _windowParamDebounce.Stop();   // the trailing edge: the clock restarts on EVERY keystroke
+            _windowParamDebounce.Start();
+        }
+
+        private void OnWindowParamDebounceTick(object sender, EventArgs e)
+        {
+            if (_windowParamDebounce != null) _windowParamDebounce.Stop();   // one shot
+            ApplyLiveWindowParams();
+        }
+
+        /// <summary>P2-10: the debounced apply — the R282k body verbatim
+        /// (guards re-checked at FIRE time: the session may have stopped,
+        /// the boxes may hold a mid-typing non-number — both no-ops, the
+        /// last good window keeps running).</summary>
+        private void ApplyLiveWindowParams()
+        {
             if (!_liveRunning || _liveStreamer == null) return;
             double beta, sigma;
             if (!double.TryParse((KaiserBetaBox.Text ?? "").Trim(), NumberStyles.Float,

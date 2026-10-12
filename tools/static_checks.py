@@ -15352,6 +15352,83 @@ def check_r44_pass_gate_law():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# P2-10 (the audit's UI debounce item): the parametric window boxes fired
+# TextChanged on EVERY keystroke, each fire rebuilding the FULL window
+# coefficient table (N x WindowFunctions.Value — the parametric kinds pay
+# a BesselI0 PER SAMPLE) on the UI thread. THE LAW (the audit's own
+# 150ms): the TRAILING DEBOUNCE — each keystroke only RESTARTS a 150ms
+# DispatcherTimer; the rebuild runs ONCE, 150ms after the LAST keystroke,
+# on the FINAL text; the R282k swap law is untouched (the apply still
+# swaps atomically, the next frame carries the new shaping); the guards
+# re-check at FIRE time (a stopped session or a mid-typing non-number
+# no-ops); StopLive kills a pending fire. Proven in
+# tools/mirrors/mirror_p210.py — this check RUNS it.
+def check_p210_window_debounce():
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_p210.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_p210.py is missing (the window-debounce round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_p210 must run clean:\n" + run.stdout.strip())
+
+    path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                        "SpectrogramWindow.xaml.cs")
+    try:
+        win = read_text(path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["P2-10 read failed: " + str(ex)]
+
+    # (1) the debounce field + the audit's own 150ms
+    for tok in ("private System.Windows.Threading.DispatcherTimer _windowParamDebounce;",
+                "private const double WindowParamDebounceSeconds = 0.150;   // P2-10: the audit's 150ms"):
+        if tok not in win:
+            problems.append("the window debounce (P2-10): SpectrogramWindow lost %r" % tok)
+
+    # (2) the handler: cheap guards FIRST, then the lazily-built timer and
+    # the restart pair (Stop + Start — the trailing edge itself)
+    h_at = win.find("private void OnWindowParamChanged")
+    a_at = win.find("private void ApplyLiveWindowParams()")
+    if h_at < 0 or a_at < 0:
+        return problems + ["the window debounce (P2-10): the handler/apply pair is missing"]
+    handler = win[h_at:a_at]
+    for tok in ("if (!_liveRunning || _liveStreamer == null) return;",
+                "if (_windowParamDebounce == null)",
+                "System.Windows.Threading.DispatcherPriority.Normal",
+                "_windowParamDebounce.Interval = TimeSpan.FromSeconds(WindowParamDebounceSeconds);",
+                ".Tick += OnWindowParamDebounceTick;",
+                "_windowParamDebounce.Stop();   // the trailing edge: the clock restarts on EVERY keystroke",
+                "_windowParamDebounce.Start();"):
+        if tok not in handler:
+            problems.append("the handler's restart law (P2-10): lost %r" % tok)
+
+    # (3) the tick: ONE shot, then the apply
+    t_at = win.find("private void OnWindowParamDebounceTick")
+    if t_at < 0:
+        problems.append("the window debounce (P2-10): the Tick handler is missing")
+    else:
+        tick = win[t_at:a_at if a_at > t_at else len(win)]
+        if "_windowParamDebounce.Stop();   // one shot" not in tick or "ApplyLiveWindowParams();" not in tick:
+            problems.append("the tick's one-shot law (P2-10): the Tick must stop the timer then apply — a non-one-shot re-fires every 150ms forever")
+
+    # (4) the apply: the R282k body with the guards RE-CHECKED at fire time
+    apply_body = win[a_at:win.find("private WindowKind SelectedWindow()")]
+    for tok in ("if (!_liveRunning || _liveStreamer == null) return;",
+                "mid-typing: the last good window keeps shaping the frames",
+                "_liveStreamer.UpdateWindow(SelectedWindow(), BuildWindowParams())"):
+        if tok not in apply_body:
+            problems.append("the debounced apply (P2-10): the R282k body lost %r" % tok)
+
+    # (5) StopLive kills a pending fire
+    if "_windowParamDebounce.Stop();   // P2-10: a pending debounced apply dies with the session" not in win:
+        problems.append("the stop law (P2-10): StopLive must stop a pending debounced apply")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -21975,6 +22052,7 @@ CHECKS.extend([
     ("P2-11b streamer feeds advance (no overlapping re-feeds on one instance)", check_streamer_feeds_advance),
     ("R4-3 the window-array ladder + the bucket-scratch capacity law (the LOH churn of a drag)", check_r43_window_array_ladder),
     ("R4-4 the pass-gate law (the all-gate hold covers only the anchor scalars; every fold rides its own leaf)", check_r44_pass_gate_law),
+    ("P2-10 the window-rebuild debounce (the 150ms trailing edge; the R282k swap law untouched)", check_p210_window_debounce),
     ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
 ])
 

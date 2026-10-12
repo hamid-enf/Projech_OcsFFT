@@ -5370,3 +5370,53 @@ the render's leaf dropped; the anchor edge reverted; End out of the
 finally; the mirror's stall gate flipped; the verdict comment
 anonymized; the render 'upgraded' to hold all gates). The meter is
 UNCHANGED: 2900. Battery: static 287/287. Stamp R282.89 / 0.1.89.
+
+## PART P2-10 — the window-rebuild debounce: 150 ms after the LAST keystroke
+
+**THE AUDIT'S ITEM:** «UpdateWindow در هر keystroke کل پنجره را روی UI
+می‌سازد (SpectrogramWindow.xaml.cs:1134 ← StftStreamer.cs:177–181).
+debounce ۱۵۰ms پیشنهاد می‌شود.» THE FACTS, voted on the code before a
+line moved: the parametric window boxes (β/σ) fired TextChanged on
+EVERY keystroke, each fire calling UpdateWindow -> BuildWindowSet — the
+FULL coefficient table (N × WindowFunctions.Value; the parametric
+kinds pay a BesselI0 PER SAMPLE, twice — the I0(β√(1−r²))/I0(β) ratio)
+on the UI thread. A 3-character retyping of "8.6" paid the table three
+times; every intermediate half-typed value was garbage that would
+shape at most one frame before being replaced.
+
+**THE LAW (the audit's own 150 ms, drawn honestly):** the TRAILING
+DEBOUNCE — each keystroke only RESTARTS a 150 ms DispatcherTimer at
+NORMAL priority; the rebuild runs ONCE, 150 ms after the LAST
+keystroke, on the FINAL text (the intermediates never touch the
+streamer). The R282k law is untouched: the apply still swaps the
+coefficients atomically (one volatile reference write; the very next
+frame carries the new shaping). The guards re-check at FIRE time — a
+stopped session or a mid-typing non-number no-ops (the last good
+window keeps running); StopLive kills a pending fire; the XAML-load
+TextChanged (no session) never touches the clock.
+
+**THE ROUND'S OWN BATTERY CAUGHT ITS OWN FIRST DRAFT** — the honest
+lesson: the debounce timer was first built at DispatcherPriority
+.Background, and check R282at-B6 (the priority law, HIS 229-line
+bench's verdict) failed the round: a Background timer starves to ZERO
+fires under the live render load (the Render queue never empties while
+the waterfall draws) — the debounce would have looked exactly like the
+dead box it was built to fix (the R282k complaint reborn). NORMAL
+priority, the B6 law's own lane; the site comment names the lesson.
+Proven in tools/mirrors/mirror_p210.py (a deterministic clock twin, 7
+proofs): the burst law (3 keystrokes -> ONE table, at last+150 ms),
+the quiet law (400 ms-apart keystrokes each fire — nothing coalesced
+away), the final-value law (only the final text applied), the parse
+law (a burst ending in "-" fires and no-ops), the stop law (both
+paths: the pending fire dies with the session; the fire-time guard),
+the cost arithmetic (N=16384 Kaiser: 32768 I0 evals per build; a
+k-char burst paid k builds, the debounce pays ONE), the XAML-load law.
+Check #288 (runs the mirror; pins the field + the 150 ms const, the
+handler's cheap-guards-first + lazily-built timer + the Stop/Start
+restart pair, the Tick's one-shot law, the apply's fire-time guards +
+the R282k body, StopLive's pending-fire stop); 8 negative tests all
+caught (the interval gutted, the trailing edge dead, the fire-time
+guards dropped, the tick not one-shot, the debounce bypassed, the
+stop removed, the mirror's gate flipped, the timer recreated per
+keystroke). The meter is UNCHANGED: 2900. Battery: static 288/288.
+Stamp R282.90 / 0.1.90.
