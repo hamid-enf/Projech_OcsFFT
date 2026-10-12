@@ -10257,14 +10257,47 @@ namespace Enf.OcsFFT.App.Views
             get { return DisplayCombo == null ? 0 : Math.Max(0, DisplayCombo.SelectedIndex); }
         }
 
+        // P1-7 (the audit's XY clamp item): the pair's LAST VALID picks —
+        // the shared helper's memory. Seeded with the XAML's own
+        // SelectedIndex attributes (X=0, Y=1), so the early-init answers
+        // are exactly the old null-branch defaults.
+        private int _xyXLastValid = 0;
+        private int _xyYLastValid = 1;
+
+        /// <summary>P1-7 (the audit's XY clamp item): ONE law for both
+        /// X-Y combos — the LAST VALID read wins. A WPF reflow sets
+        /// SelectedIndex=-1; the old clamps turned that into 0 on BOTH
+        /// sides (the Y helper's Min ceiling only capped the top), the
+        /// chart's same-line guard fired (xyg=1) and the X-Y view
+        /// silently refused to draw though the user never touched a
+        /// thing. THE LAW: a valid selection (0 &lt;= idx &lt; the combo's
+        /// OWN item count) updates the memory and returns; anything else
+        /// (-1, a transient out-of-range, a null combo during init)
+        /// returns the memory — NEVER an invented 0. A deliberate
+        /// same-line pick still reaches the guard: the guard is honest,
+        /// the FEED of it was the bug. Proven in
+        /// tools/mirrors/mirror_p17.py.</summary>
+        private int SelectedXyChannel(System.Windows.Controls.ComboBox combo, ref int lastValid)
+        {
+            if (combo != null)
+            {
+                int idx = combo.SelectedIndex;
+                if (idx >= 0 && idx < combo.Items.Count)
+                {
+                    lastValid = idx;   // the memory rides every valid read
+                }
+            }
+            return lastValid;
+        }
+
         private int SelectedXyXChannel()
         {
-            return XyXCombo == null ? 0 : Math.Max(0, XyXCombo.SelectedIndex);
+            return SelectedXyChannel(XyXCombo, ref _xyXLastValid);
         }
 
         private int SelectedXyYChannel()
         {
-            return XyYCombo == null ? 1 : Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, XyYCombo.SelectedIndex));   // R253
+            return SelectedXyChannel(XyYCombo, ref _xyYLastValid);
         }
 
         private double DecayFactorFromCombo()

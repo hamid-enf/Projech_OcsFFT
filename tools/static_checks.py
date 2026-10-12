@@ -13619,6 +13619,66 @@ def check_p14_wire_hole_tap():
     return problems
 
 
+
+def check_p17_xy_combo_clamp():
+    """P1-7 (the audit's XY clamp item): xyg=1 came from the combo
+    clamps — a WPF reflow sets SelectedIndex=-1 and BOTH helpers clamped
+    it to 0 (the Y helper's Min ceiling only capped the top), so the
+    pair degenerated to (CH1, CH1), the chart's same-line guard fired
+    and the X-Y view silently refused to draw. THE LAW: ONE shared
+    helper, the LAST VALID read wins — a valid selection (0 <= idx <
+    the combo's OWN item count) updates a per-combo memory and returns;
+    anything else (-1, a transient out-of-range, a null combo during
+    init) returns the memory, NEVER an invented 0. The memories seed
+    with the XAML's own SelectedIndex attributes (X=0, Y=1 — the old
+    null-branch answers preserved). A deliberate same-line pick still
+    fires the guard: the guard is honest, the FEED of it was the bug.
+    Proven in tools/mirrors/mirror_p17.py — this check RUNS it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_p17.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_p17.py is missing (the XY clamp round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_p17 must run clean:\n" + run.stdout.strip())
+
+    scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                              "OscilloscopeWindow.xaml.cs")
+    try:
+        scope = read_text(scope_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["P1-7 read failed: " + str(ex)]
+
+    # (1) the shared helper + the memories
+    for tok in ("private int _xyXLastValid = 0;",
+                "private int _xyYLastValid = 1;",
+                "private int SelectedXyChannel(System.Windows.Controls.ComboBox combo, ref int lastValid)",
+                "if (idx >= 0 && idx < combo.Items.Count)",
+                "lastValid = idx;   // the memory rides every valid read",
+                "return SelectedXyChannel(XyXCombo, ref _xyXLastValid);",
+                "return SelectedXyChannel(XyYCombo, ref _xyYLastValid);"):
+        if tok not in scope:
+            problems.append("the shared last-valid helper (P1-7): the scope lost %r" % tok)
+
+    # (2) the invented-zero clamps are GONE (both sides)
+    for gone in ("Math.Max(0, XyXCombo.SelectedIndex)",
+                 "Math.Min(ChannelCatalog.AnalogInputCount - 1, XyYCombo.SelectedIndex)"):
+        if gone in scope:
+            problems.append("the invented-zero clamp is back (P1-7): %r" % gone)
+
+    # (3) the helpers are the ONLY readers of the pair's SelectedIndex
+    import re as _re_p17
+    for m in _re_p17.finditer(r"Xy[XY]Combo\.SelectedIndex", scope):
+        line_start = scope.rfind("\n", 0, m.start()) + 1
+        line = scope[line_start:scope.find("\n", m.start())]
+        if "int idx = combo.SelectedIndex;" in line or "SelectedXyChannel" in line:
+            continue
+        problems.append("a direct read of the XY combo's SelectedIndex outside the shared helper (P1-7): %r" % line.strip()[:80])
+    return problems
+
+
 def check_r52_record_window_ceiling():
     """R5-2 (the audit's math family, item 2 — the 1M ceiling): the rolling
     record window's cap was a stale 1 M while the memory-depth ladder
@@ -20742,6 +20802,7 @@ CHECKS.extend([
     ("R4-1/R4-2 the fold's epoch-honest x laws (the sticky bucket + one boundary law)", check_r41_fold_epoch_x_laws),
     ("R8-2 the close path (every timer dies + the wait moves to the app's exit)", check_r82_close_path_lifecycle),
     ("P1-4 the wire-hole tap (the named hole + the capped block + the gap-aware drain)", check_p14_wire_hole_tap),
+    ("P1-7 the XY combo clamp (the last valid pick wins — one shared helper)", check_p17_xy_combo_clamp),
 ])
 
 

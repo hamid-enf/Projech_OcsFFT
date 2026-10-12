@@ -4592,3 +4592,39 @@ anchor); negative-tested six ways (the hole never named, the skip
 does not advance, the cap gone, the watermark misses the clamp, the
 chunk fed before the ledger, the FFT trim silent — every one caught).
 Battery: static 272/272. Stamp R282.74 / 0.1.74.
+
+## PART P1-7 — the X-Y combo clamp: the last valid pick wins
+
+**THE AUDIT'S ITEM (the xyg family — «xyg=1 احتمالاً از clamp کمبو
+می‌آید … وقتی SelectedIndex=-1 شود هر دو کمبو ۰ می‌شوند. سقف بالا
+فقط روی Y است. راه‌حل: برای <0 آخرین مقدار معتبر برگردد؛ یک helper
+مشترک بنویس»).** Verified on the live tree before a line moved: the
+X helper clamped `Math.Max(0, SelectedIndex)` and the Y helper
+`Math.Max(0, Math.Min(AnalogInputCount-1, …))` — the Min ceiling
+caps only the TOP, so a WPF reflow's `SelectedIndex = -1` landed as 0
+on BOTH sides, the pair degenerated to (CH1, CH1), the chart's
+same-line guard fired (xyg bit 1) and the X-Y view silently refused
+to draw — though the user picked CH1 x CH2 (the XAML's own defaults)
+and never touched a thing. The Y helper's null-branch also answered a
+hard-coded 1 while the X helper's answered 0 — two laws for one
+pair. **THE LAW: ONE shared helper, the LAST VALID read wins** — a
+valid selection (`0 <= idx <` the combo's OWN item count, not a
+foreign ceiling) updates a per-combo memory and returns; anything
+else (-1, a transient out-of-range, a null combo during init)
+returns the memory, NEVER an invented 0. The memories seed with the
+XAML's own SelectedIndex attributes (X=0, Y=1 — the early-init
+answers are exactly the old null-branch defaults). A DELIBERATE
+same-line pick still fires the guard: the guard is honest, the FEED
+of it was the bug. The helpers are the pair's ONLY SelectedIndex
+readers (enforced). Proven in tools/mirrors/mirror_p17.py — 18
+proofs: the reflow reproduced on the old clamps (the (0,0) pair, the
+guard firing), the new law green (the user's pair kept, the draw
+proceeds, the published DrainInputs pair stable across the reflow),
+the recover-after-reflow, the deliberate same-line preserved, the
+out-of-range never inventing a pick, the null-combo regression
+bit-identical, the combo's-own-items bound. Check #273 (runs the
+mirror; the shared helper + the memories + the valid-read law pinned;
+the invented-zero clamps banned; the direct-read ban);
+negative-tested four ways (the clamp back, the raw -1 leaking, the
+memory frozen, the mirror's law broken — every one caught).
+Battery: static 273/273. Stamp R282.75 / 0.1.75.
