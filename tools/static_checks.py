@@ -9349,7 +9349,8 @@ def check_r282ae_round():
                   "denseCount + (denseCount >> 2) + 4"):
         if token not in core:
             problems.append("the sinc capacity law is gone from Core (missing %r)" % token)
-    for token in ("SincReconstruct.Resample(run, n, sincFactor,",
+    # F-row evolution: the effective factor owns the branch (the skip law)
+    for token in ("SincReconstruct.Resample(run, n, effSinc,",
                   "run.Length < n",
                   "out resCount"):
         if token not in chart:
@@ -13391,8 +13392,9 @@ def check_r41_fold_epoch_x_laws():
     except Exception as ex:
         return ["R4-1/R4-2 read failed: " + str(ex)]
     # (1) the sinc branch's dense step is the epoch's own
+    # F-row evolution: the effective factor owns the dense step
     for tok in ("double rx0 = ep.X0 + (iLo - ep.Start) * ep.Dx;",
-                "double rdx = ep.Dx / sincFactor;",
+                "double rdx = ep.Dx / effSinc;",
                 "double xv = rx0 + i * rdx;"):
         if tok not in chart:
             problems.append("the sinc fold's epoch-honest dense step (R4-1) is gone: %r" % tok)
@@ -15491,6 +15493,68 @@ def check_r83_normal_priority_starvation_verdict():
         problems.append("the Normal timers (R8-3): the census timer must ride Normal")
     if "_liveTimer = new System.Windows.Threading.DispatcherTimer(\n                System.Windows.Threading.DispatcherPriority.Normal)" not in spec:
         problems.append("the FFT live timer (R8-3/E-4): SpectrogramWindow's live timer must ride Normal (the fully-qualified construction)")
+    return problems
+
+
+
+# ---------------------------------------------------------------------------
+# F-row (the audit's 12-row table — the sinc-at-stride hypothesis:
+# «وقتی stride≥2 احتمالاً هزینهٔ بی‌فایده است»): when the fold's stride
+# reaches the sinc FACTOR, every bucket already holds >= 1 RAW sample —
+# the reconstruction's dense output is bucketed away while its full
+# cost is paid ((n-1)*factor+1 dense points x 24 taps, per epoch, per
+# pass). THE SKIP LAW (the honest boundary — the audit's blanket
+# stride>=2 would open ABSENT buckets below the factor): effSinc =
+# (sincFactor > 1 && stride >= sincFactor) ? 1 : sincFactor; the fold's
+# sinc branch rides effSinc, and the readout factor rides the EFFECTIVE
+# state (the R6-1 law stays coherent — the cursor's kernel matches the
+# drawn line's own). The display delta is the kernel's ringing ONLY
+# (measured in the mirror: 13.2% on an ideal step — the skip NARROWS
+# the envelope to the TRUE sample extremes, removing the artifact).
+# Rows B/E of the same table are verdicts (the constants 8/10 are the
+# B7 span law's scale-free W/8 and W/10; the 350 ms dwell is the B32
+# bench-based constant). Proven in tools/mirrors/mirror_ftbl.py — this
+# check RUNS it.
+def check_ftbl_sinc_skip_law():
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_ftbl.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_ftbl.py is missing (the audit-table sweep's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_ftbl must run clean:\n" + run.stdout.strip())
+
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                        "SimpleLineChart.xaml.cs")
+    try:
+        chart = read_text(path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["F-row read failed: " + str(ex)]
+
+    # the render body (the readout's own sinc branch at :3933 rides the
+    # _lineSincFactor FIELD — it must stay; only the RENDER's branch rides effSinc)
+    r_at = chart.find("public void RenderStreamWindow")
+    m_next = re.search(r"\n        (?:public|private|internal) [^=]+\(", chart[r_at + 10:]) if r_at >= 0 else None
+    body = chart[r_at:r_at + 10 + m_next.start()] if (r_at >= 0 and m_next) else ""
+
+    # (1) the skip decision + the effective-factor readout law
+    for tok in ("int effSinc;      // F-row (the audit's table): the EFFECTIVE sinc factor — the skip law below decides it",
+                "effSinc = (sincFactor > 1 && stride >= sincFactor) ? 1 : sincFactor;",
+                "_lineSincFactor[line] = effSinc;   // R6-1: the EFFECTIVE factor THIS render draws",
+                "if (effSinc > 1)",
+                "SincReconstruct.Resample(run, n, effSinc,",
+                "double rdx = ep.Dx / effSinc;",
+                "F-row (the audit's table: «وقتی stride≥2 احتمالاً هزینهٔ"):
+        if tok not in body:
+            problems.append("the sinc skip law (F-row): RenderStreamWindow lost %r" % tok)
+
+    # (2) the old unconditional branch must not ride the PASSED factor in
+    # the render body (the readout's own branch at :3933 is a different
+    # method and stays)
+    if "if (sincFactor > 1)" in body:
+        problems.append("the sinc skip law (F-row): the render's branch still rides the PASSED factor — the effective factor owns the branch")
     return problems
 
 
@@ -22119,6 +22183,7 @@ CHECKS.extend([
     ("R4-4 the pass-gate law (the all-gate hold covers only the anchor scalars; every fold rides its own leaf)", check_r44_pass_gate_law),
     ("P2-10 the window-rebuild debounce (the 150ms trailing edge; the R282k swap law untouched)", check_p210_window_debounce),
     ("R8-3 the Normal-priority starvation verdict (the mechanism real, the magnitude acquitted by the bench)", check_r83_normal_priority_starvation_verdict),
+    ("F-row the sinc skip law (stride >= factor folds raw; the readout rides the effective factor)", check_ftbl_sinc_skip_law),
     ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
 ])
 

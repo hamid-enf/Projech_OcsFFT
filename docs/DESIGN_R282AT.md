@@ -5472,3 +5472,59 @@ live timer's fully-qualified construction); 7 negative tests all caught
 gone, the stream/census timers dropped to Background, the FFT timer
 dropped, the mirror's V1 gate flipped). The meter is UNCHANGED: 2900.
 Battery: static 289/289. Stamp R282.91 / 0.1.91.
+
+## PART F-row — the audit table's final sweep: the sinc skip + the verdicts
+
+**THE TABLE (the audit's 12-row closing table; J/K closed as R3-2/R3-1,
+A as R4-1, G/H/I/L unread by the auditor — no claims).** ROW F (the
+auditor's hypothesis: «فرضیه؛ وقتی stride≥2 احتمالاً هزینهٔ بی‌فایده
+است»): when the fold's stride reaches the sinc FACTOR, every bucket
+already holds >= 1 RAW sample — the reconstruction's dense output is
+bucketed away while its full cost is paid: (n-1)·factor+1 dense points
+x 24 taps, per epoch, per pass (the 1 MS/s bench: 65533 x 24 = 1.57M
+tap visits per pass — 4x more fold inputs than data, every pass, all
+bucketed away). THE SKIP LAW (the honest boundary): effSinc =
+(sincFactor > 1 && stride >= sincFactor) ? 1 : sincFactor — NOT the
+audit's blanket stride>=2, because below the factor the blanket skip
+opens ABSENT buckets (stride 2 at factor 4 leaves half the buckets
+unfilled — honest holes that look like data loss); at the boundary
+every bucket keeps >= 1 raw sample. The fold's sinc branch rides
+effSinc, and the readout factor rides the EFFECTIVE state — the R6-1
+law stays coherent (the cursor's kernel matches the drawn line's own).
+THE DISPLAY DELTA, measured honestly with the repo's own kernel: the
+skip can only NARROW the envelope (the raw envelope is a subset of the
+dense one), and the narrowing is the kernel's ringing ONLY — the
+Blackman kernel overshoots a unit step 13.2% under and 13.2% over
+(half a sample from the edge; the DC-gain ripple is 0.004% — the 13%
+is the true step response). The zoomed-out display today shows spikes
+up to 13% beyond the real samples; the skip shows the TRUE sample
+extremes — a display-TRUTH improvement, named here.
+
+ROWS B/E (the constants, verdicts): row B — the 8192 bucket cap the
+audit confirmed stands; the constants 8 and 10 are the B7 span law's
+own W/8 and W/10 (slide = min(W/8, max(lookahead, 48ms, W/10))) —
+empirical but SCALE-FREE: they ride the window's own magnitude at
+every rung (20 µs .. 10 s, always a fraction of W), and their basis
+is his ser=4k/vis=20 bench. Row E — the 350 ms dwell is the B32 law's
+constant (the applied window changes at most 2.9 times/s; his bench
+drove 5 retargets in 171 ms = 29/s before it); adaptive remains the
+audit's own unverified future suggestion. Rows C («درست») and D
+(«تجربی ولی نسبی بودنش منطقی») — the audit's own acquittals, seconded.
+
+Proven in tools/mirrors/mirror_ftbl.py — 7 proofs (the absent-bucket
+law at the boundary + the blanket's failure, the measured ringing
+bound, the cost arithmetic, the below-boundary regression, the readout
+coherence, row B's scale-free sweep, row E's dwell arithmetic). Check
+#290 (runs the mirror; pins the effSinc declaration, the decision, the
+effective-factor readout write, the branch + the Resample + the rdx on
+effSinc, the verdict comment, and the old passed-factor branch BANNED
+from the render body). THE ROUND'S OWN TEETH: the change tripped THREE
+older pins (mirror_r282ac/r282ae/r41 + the R282ae/R4-1 static checks
+pinned the passed-factor tokens) — every one amended to the effective
+factor, the same evolution amendment P2-11 made to #281; and two of
+the round's own first-draft mirror gates were mis-mutated (the
+negative tests caught the mutations were still-passing, not that the
+check was weak — re-mutated to truly-breaking forms). 8 negative
+tests, all caught. No new self-tests (Charting has no Core test
+surface) — the meter is UNCHANGED: 2900. Battery: static 290/290.
+Stamp R282.92 / 0.1.92.

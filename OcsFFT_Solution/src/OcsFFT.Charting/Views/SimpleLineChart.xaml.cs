@@ -703,6 +703,7 @@ namespace Enf.OcsFFT.Charting.Views
             double left, right, foldDx;
             int buckets, pts;
             double strideR;   // R4-3: the bucket grid's own DOUBLE stride (the ladder's) — the int stride died with its ceil slack
+            int effSinc;      // F-row (the audit's table): the EFFECTIVE sinc factor — the skip law below decides it
             // R282at (his build's CS0136 x3 — the compiler is the judge):
             // the snapshot locals are DECLARED HERE, at method scope, and
             // only ASSIGNED inside the gate — a second declaration after
@@ -783,6 +784,24 @@ namespace Enf.OcsFFT.Charting.Views
                 if (buckets < 2) buckets = 2;
                 strideR = windowSamples / buckets;
                 pts = 2 * buckets;
+                // F-row (the audit's table: «وقتی stride≥2 احتمالاً هزینهٔ
+                // بی‌فایده است» — the sinc hypothesis): when the fold's
+                // stride reaches the sinc FACTOR, every bucket already holds
+                // >= 1 RAW sample — the reconstruction's dense output is
+                // bucketed away (its only trace is the ringing INFLATION of
+                // the envelope at sharp edges) while its full cost is paid:
+                // (n-1)*factor+1 dense points x 24 taps each, per epoch, per
+                // pass. THE SKIP LAW (the honest boundary — the audit's
+                // blanket stride>=2 would open ABSENT buckets below the
+                // factor: stride 2 at factor 4 leaves half the buckets
+                // unfilled, honest holes that look like data loss): skip
+                // iff stride >= sincFactor — no bucket that was filled goes
+                // absent, the envelope narrows only by the kernel's ringing
+                // overshoot (the mirror's bound), and the readout rides the
+                // EFFECTIVE factor so the R6-1 law stays coherent (the
+                // cursor's kernel matches the drawn line's own).
+                effSinc = (sincFactor > 1 && stride >= sincFactor) ? 1 : sincFactor;
+                _lineSincFactor[line] = effSinc;   // R6-1: the EFFECTIVE factor THIS render draws
                 // the per-epoch fold ranges, precomputed under the gate with
                 // the same clamps the fold applies — the sample copy touches
                 // exactly what the fold will read
@@ -884,8 +903,8 @@ namespace Enf.OcsFFT.Charting.Views
                 long iLo = eLoArr[ei];
                 long iHi = eHiArr[ei];
                 long eLast = (ei + 1 < view.EpochCount ? pool[ei + 1].Start : view.Total) - 1;
-                if (sincFactor > 1)
-                {
+                if (effSinc > 1)
+                {   // F-row: effSinc — the skip law folded this epoch's RAW samples at stride >= factor
                     // display-only, PER EPOCH: the resample can never ring
                     // across a hole (the run is one contiguous wire segment)
                     int n = (int)(iHi - iLo + 1);
@@ -906,7 +925,7 @@ namespace Enf.OcsFFT.Charting.Views
                         run[i] = snap[iLo - gLo + i];
                     }
                     int resCount;
-                    double[] res = SincReconstruct.Resample(run, n, sincFactor,
+                    double[] res = SincReconstruct.Resample(run, n, effSinc,
                         ref _epochSinc[line], out resCount);
                     double rx0 = ep.X0 + (iLo - ep.Start) * ep.Dx;
                     // R4-1 (the audit's sticky-bucket family): the dense
@@ -926,7 +945,7 @@ namespace Enf.OcsFFT.Charting.Views
                     // other direction compressed it while the guard
                     // silently truncated the tail. The raw branch below
                     // always walked the epoch's own Dx — one law now.
-                    double rdx = ep.Dx / sincFactor;
+                    double rdx = ep.Dx / effSinc;
                     for (int i = 0; i < resCount; i++)
                     {
                         double xv = rx0 + i * rdx;

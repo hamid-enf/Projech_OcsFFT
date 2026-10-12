@@ -354,7 +354,7 @@ def main():
 
     # ---- M5: the code pins (the C# carries the laws) ----------------
     chart = read(CHART)
-    has_rdx = "double rdx = ep.Dx / sincFactor;" in chart
+    has_rdx = "double rdx = ep.Dx / effSinc;" in chart   # F-row evolution: the effective factor owns the step (the skip law)
     has_step = "double xv = rx0 + i * rdx;" in chart
     has_raw_guard = chart.count("if (xv < left || xv > right) continue;") == 2
     ban_old_step = "double xv = rx0 + i * foldDx;" not in chart

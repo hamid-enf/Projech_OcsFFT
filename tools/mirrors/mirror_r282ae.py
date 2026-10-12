@@ -337,7 +337,7 @@ ok_d4 = ("public static double[] Resample(double[] src, int count, int factor," 
          and core.count("ResampleKernel(src, count, factor, scratch, denseCount);") == 1
          and "public static double[] Resample(double[] src, int factor, ref double[] scratch)" in core
          and "scratch = new double[dense];" in core
-         and "SincReconstruct.Resample(run, n, sincFactor," in chart
+         and "SincReconstruct.Resample(run, n, effSinc," in chart
          and "if (run == null || run.Length < n)" in chart
          and "out resCount" in chart
          and "for (int i = 0; i < resCount; i++)" in chart)

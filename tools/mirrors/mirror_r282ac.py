@@ -439,7 +439,7 @@ def main():
              and "private sealed class MirrorEpoch" in chart
              and "public void RenderStreamWindow(" in chart
              and "y[w] = bHas[b] ? bMin[b] : double.NaN;" in chart
-             and "SincReconstruct.Resample(run, n, sincFactor," in chart
+             and "SincReconstruct.Resample(run, n, effSinc," in chart
              and "public int CopyMirrorWindow(" not in chart
              and "public void SetStreamWindow(" not in chart)
     check("C1: the chart carries the epoch table + the one-call render "
