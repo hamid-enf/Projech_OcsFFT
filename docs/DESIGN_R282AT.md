@@ -5420,3 +5420,55 @@ guards dropped, the tick not one-shot, the debounce bypassed, the
 stop removed, the mirror's gate flipped, the timer recreated per
 keystroke). The meter is UNCHANGED: 2900. Battery: static 288/288.
 Stamp R282.90 / 0.1.90.
+
+## PART R8-3 — the starvation hypothesis: the mechanism real, the magnitude acquitted
+
+**THE AUDIT'S ITEM (its LAST numbered item, marked «فرضیه، اثبات‌نشده» by
+the audit itself):** «_streamTimer و تایمر FFT هر دو Normalاند (:1264)؛
+می‌توانند رندر را گرسنه کنند.» THE VERDICT, drawn against the tree and
+the benches: THE MECHANISM IS REAL — WPF's dispatcher runs Normal(9)
+ABOVE Render(7), so every tick preempts queued render work — but THE
+MAGNITUDE IS ACQUITTED, twice over: (1) HIS OWN 229-LINE BENCH held a
+healthy 49 fps through the very seconds these Normal timers ran — the
+same log that caught the Background timers starving to ZERO fires
+(utk=0 for 104 straight seconds): BOTH LANES ALIVE is the fix's own
+evidence; (2) the starvation SHAPE needs a Normal handler whose cost
+approaches its interval, and FOUR LAWS bound this lane: the demand law
+(TickIntervalMs = max(16, FrameIntervalMs) — never faster than a
+frame), the B6 retirement (the tick's rewrite call is GONE — a full
+rewrite per tick was the one 60+/s storm that could have starved
+render; the composition hook owns rewrites, coalesced per pass), the
+E-2 buffer cap (the FFT tick's backlog is bounded at one second), and
+the UI-freeze watchdog (a pathological handler gets NAMED, never a
+silent stall). NORMAL IS THE DELIBERATE TRADE: below render
+(Background) the timers die under load — his «ریل تایم کار نمیکرد»
+verdict; above render (Normal) they preempt briefly and live.
+
+NO BEHAVIOR CHANGED (the R4-4/R5-4 verdict precedent) — the verdict is
+documented at the site and proven in tools/mirrors/mirror_r83.py, a
+deterministic dispatcher-queue twin (one server, the real priority
+order, WPF coalescing — at most one pending tick per timer; the B6
+PERMANENT-QUEUE condition: each render pass's append invalidates the
+visuals, the next frame queues at once). FIVE PROOFS, and the twin's
+numbers land on the benches: V1 the real shape — render holds 52.7 fps
+(his bench: 49) with every Normal timer at >= 95% of its cadence; V2
+the hypothesis shape — a Normal handler at cost == interval collapses
+render to 0.1 fps (the mechanism, reproduced and named honestly); V3
+the Background alternative — zero Background fires under the render
+load while render holds 66.7 fps (the B6 verdict, reproduced by the
+same twin); V4 the demand law over the profile sweep; V5 the occupancy
+arithmetic (the Normal lane's steady budget ~21% of the UI thread —
+the starvation edge sits at cost == interval, the shipped costs sit at
+~19% of it). TWO OF THE TWIN'S OWN FIRST-DRAFT BUGS were caught by its
+own gates (the missing permanent-queue condition — without it
+Background never starved and the twin contradicted the bench; and a
+serve loop that ran time backwards), plus the horizon guard the
+starvation shape itself forced. Check #289 (runs the mirror; pins the
+verdict comment's three tokens, the demand law's exact getter, the B6
+retirement token, the stream/census timers' exact Normal constructions
+(a bare count is forgeable — three sites share the shape), the FFT
+live timer's fully-qualified construction); 7 negative tests all caught
+(the verdict anonymized, the demand law gutted, the retirement comment
+gone, the stream/census timers dropped to Background, the FFT timer
+dropped, the mirror's V1 gate flipped). The meter is UNCHANGED: 2900.
+Battery: static 289/289. Stamp R282.91 / 0.1.91.

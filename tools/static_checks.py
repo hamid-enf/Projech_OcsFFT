@@ -15429,6 +15429,71 @@ def check_p210_window_debounce():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# R8-3 (the audit's LAST numbered item — the starvation HYPOTHESIS the
+# audit itself marked «فرضیه، اثبات‌نشده»): «_streamTimer و تایمر FFT هر
+# دو Normalاند؛ می‌توانند رندر را گرسنه کنند.» THE VERDICT: the
+# MECHANISM is real (WPF runs Normal(9) above Render(7)) but the
+# MAGNITUDE is ACQUITTED, twice over — his own 229-line bench held a
+# healthy 49 fps through the very seconds these Normal timers ran (the
+# same log that caught the Background timers starving to ZERO fires),
+# and the starvation shape (a Normal handler at cost == interval) is
+# forbidden by four laws: the demand law (TickIntervalMs =
+# max(16, FrameIntervalMs)), the B6 retirement (the tick's rewrite call
+# is gone), the E-2 buffer cap (the FFT tick's backlog is bounded at
+# one second), and the UI-freeze watchdog (a pathological handler gets
+# named). Proven in tools/mirrors/mirror_r83.py (the dispatcher-queue
+# twin reproduces BOTH bench verdicts + the collapse shape) — this
+# check RUNS it.
+def check_r83_normal_priority_starvation_verdict():
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r83.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r83.py is missing (the starvation-hypothesis round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r83 must run clean:\n" + run.stdout.strip())
+
+    def rd(*parts):
+        return read_text(os.path.join(SOLUTION, "src", *parts)).decode("utf-8-sig", errors="replace")
+
+    try:
+        win = rd("OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+        spec = rd("OcsFFT.App", "Views", "SpectrogramWindow.xaml.cs")
+    except Exception as ex:
+        return ["R8-3 read failed: " + str(ex)]
+
+    # (1) the verdict documented at the site
+    for tok in ("R8-3 (the audit's starvation HYPOTHESIS",
+                "THE MECHANISM IS REAL",
+                "the MAGNITUDE IS ACQUITTED"):
+        if tok not in win:
+            problems.append("the starvation verdict (R8-3): OscilloscopeWindow lost %r" % tok)
+
+    # (2) the four bounding laws
+    for tok in ("private double TickIntervalMs",
+                "return Math.Max(16.0, _profile.FrameIntervalMs);",
+                "the tick's REWRITE call is RETIRED"):
+        if tok not in win:
+            problems.append("the bounding laws (R8-3): OscilloscopeWindow lost %r" % tok)
+    if "UI-freeze watchdog" not in win:
+        problems.append("the bounding laws (R8-3): the UI-freeze watchdog's mention is gone from the verdict comment")
+
+    # (3) the timers ride Normal (the deliberate trade — both scope + FFT).
+    # The stream timer's construction is pinned EXACTLY (a bare count is
+    # forgeable — three sites share the shape).
+    if "_streamTimer = new DispatcherTimer(DispatcherPriority.Normal)" not in win:
+        problems.append("the Normal timers (R8-3): the scope's stream timer must ride Normal (the B6 trade — the deliberate choice above Render)")
+    if "_statusTimer = new DispatcherTimer(DispatcherPriority.Normal)" not in win:
+        problems.append("the Normal timers (R8-3): the census timer must ride Normal")
+    if "_liveTimer = new System.Windows.Threading.DispatcherTimer(\n                System.Windows.Threading.DispatcherPriority.Normal)" not in spec:
+        problems.append("the FFT live timer (R8-3/E-4): SpectrogramWindow's live timer must ride Normal (the fully-qualified construction)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -22053,6 +22118,7 @@ CHECKS.extend([
     ("R4-3 the window-array ladder + the bucket-scratch capacity law (the LOH churn of a drag)", check_r43_window_array_ladder),
     ("R4-4 the pass-gate law (the all-gate hold covers only the anchor scalars; every fold rides its own leaf)", check_r44_pass_gate_law),
     ("P2-10 the window-rebuild debounce (the 150ms trailing edge; the R282k swap law untouched)", check_p210_window_debounce),
+    ("R8-3 the Normal-priority starvation verdict (the mechanism real, the magnitude acquitted by the bench)", check_r83_normal_priority_starvation_verdict),
     ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
 ])
 

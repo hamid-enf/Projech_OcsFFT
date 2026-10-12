@@ -1328,6 +1328,32 @@ namespace Enf.OcsFFT.App.Views
             // Background (the default) it printed 7 lines in ~475
             // run-seconds under the per-pull rewrite (0.015 Hz); Normal
             // keeps the second honest.
+            //
+            // R8-3 (the audit's starvation HYPOTHESIS, marked «فرضیه،
+            // اثبات‌نشده» by the audit itself — verdict drawn against the
+            // benches): «_streamTimer و تایمر FFT هر دو Normalاند؛ می‌توانند
+            // رندر را گرسنه کنند». THE MECHANISM IS REAL — WPF runs
+            // Normal(9) ABOVE Render(7), so every tick preempts queued
+            // render work — but the MAGNITUDE IS ACQUITTED, twice over:
+            // (1) HIS OWN 229-LINE BENCH held a healthy 49 fps through the
+            // very seconds these Normal timers ran (the same log that
+            // caught Background starving to zero fires — both lanes alive
+            // is the fix's own evidence); (2) the starvation SHAPE needs a
+            // Normal handler whose cost approaches its interval, and four
+            // laws bound this lane: the demand law (TickIntervalMs =
+            // max(16, FrameIntervalMs) — never faster than a frame), the
+            // B6 retirement (the tick's rewrite call is GONE — a full
+            // rewrite per tick was the one 60+/s storm that could have
+            // starved render; the composition hook owns rewrites now,
+            // coalesced per pass), the E-2 buffer cap (the FFT tick's
+            // backlog is bounded — one second's worth, drained in
+            // bounded slices), and the UI-freeze watchdog (a pathological
+            // handler gets NAMED, never a silent stall). Normal is the
+            // deliberate trade: below render (Background) the timers die
+            // under load — his knobs' «ریل تایم کار نمیکرد»; above render
+            // (Normal) they preempt briefly and stay alive. Proven in
+            // tools/mirrors/mirror_r83.py (the dispatcher-queue twin
+            // reproduces BOTH bench verdicts and the starvation shape).
             _statusTimer = new DispatcherTimer(DispatcherPriority.Normal)
             { Interval = TimeSpan.FromMilliseconds(500) };
             _statusTimer.Tick += OnStatusTick;
