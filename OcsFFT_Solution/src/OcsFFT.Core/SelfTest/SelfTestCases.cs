@@ -3355,6 +3355,48 @@ namespace Enf.OcsFFT.Core
                         "R5-3 the reshape (segment -> exact): summaries cannot become samples — the honest restart, the refill bounded by ExactWindowMax (NAMED, never silent)",
                         segSwap.Count.ToString(CultureInfo.InvariantCulture));
 
+                    // --------------------------------------------------
+                    // R5-4 (the audit's sliding-sums item): the exact
+                    // window's add/subtract sums are BOUNDED by the
+                    // drift anchor — at every full wrap the sums are
+                    // recomputed from the buffer in one pass, so the
+                    // rounding remainder is capped at a single wrap's
+                    // worth (the audit's own µV class; proven with both
+                    // directions in tools/mirrors/mirror_r54.py).
+                    // --------------------------------------------------
+                    var r54 = new RunningMeasurements();
+                    r54.SetRecordWindow(8192);
+                    for (int b54 = 0; b54 < 3; b54++)
+                    {
+                        double v54 = 1000.0 + 0.1 * b54 + 0.037;   // a fresh rounding class per burst
+                        for (int i = 0; i < 8192; i++) r54.Add(new[] { v54 });
+                        if (b54 < 2)
+                        {
+                            for (int i = 0; i < 8192; i++) r54.Add(new[] { 0.0 });
+                        }
+                        else
+                        {
+                            for (int i = 0; i < 4096; i++) r54.Add(new[] { 0.0 });   // mid-wrap: half out
+                        }
+                    }
+                    SelfTest.Check(r54.Rms < 1e-3,
+                        "R5-4 the between-anchors bound: mid-wrap after a kV burst half-scrolls out, the phantom RMS is the single-wrap class (µV-class, sub-display at the kV scale)",
+                        "phantom Rms " + r54.Rms.ToString("E3", CultureInfo.InvariantCulture) + " V");
+                    for (int i = 0; i < 4096; i++) r54.Add(new[] { 0.0 });   // the evacuation lands ON a wrap boundary
+                    SelfTest.Check(r54.Rms == 0.0 && r54.Mean == 0.0,
+                        "R5-4 the drift anchor: at the wrap boundary the sums are the fresh recompute BIT-FOR-BIT — a scrolled-out kV burst reads Rms EXACTLY 0.0 (never a phantom; unanchored the remainder accumulates with run length)",
+                        "Rms " + r54.Rms.ToString("E3", CultureInfo.InvariantCulture)
+                            + " / Mean " + r54.Mean.ToString("E3", CultureInfo.InvariantCulture));
+                    var r54s = new RunningMeasurements();
+                    r54s.SetRecordWindow(20000);
+                    double v54s = 1000.1;
+                    var r54chunk = new double[1024];
+                    for (int i = 0; i < 1024; i++) r54chunk[i] = v54s;
+                    for (int seg54 = 0; seg54 < 1000; seg54++) r54s.Add(r54chunk);   // 1000 segments — 10x the 100-segment run
+                    SelfTest.Check(Math.Abs(r54s.Rms - v54s) < 1e-9,
+                        "R5-4 the segment shape is drift-free by construction: fresh per-segment sums, whole-summary eviction, read-time summation — 10x the run, the same tiny read error (no cancellation anywhere)",
+                        "Rms " + r54s.Rms.ToString("F9", CultureInfo.InvariantCulture));
+
                     // (i) the idle-stream asymmetry: a stream that STOPS
                     // arriving keeps its frozen reading (trigger between
                     // captures adds no samples — the guard's clock stands

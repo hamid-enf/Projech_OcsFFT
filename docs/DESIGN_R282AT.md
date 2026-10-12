@@ -4981,3 +4981,57 @@ proofs (the parity + the 1.31 dB gap, the contracts + the untouched
 raw fields, the gate on the real leakage slope, the skirt marker) —
 the meter expects 2891 (2887 + 4). Battery: static 279/279. Stamp
 R282.81 / 0.1.81.
+
+## PART R5-4 — the sliding sums: the drift anchor bounds the add/subtract remainder at one wrap
+
+**THE AUDIT'S ITEM (the numeric-remainder family — «مجموع‌های لغزان با
+جمع/تفریق (:895–898)؛ باقی‌ماندهٔ گرد کردن بعد از گذار kV حدود µV
+(برآورد)»).** THE SITE: the exact sliding window's sums (W ≤
+ExactWindowMax = 8192) are maintained by ADD/SUBTRACT per sample
+(RunningMeasurements.RecordAdd) — the classic cancellation drift: after
+a kV-class transition the subtracted leaving terms and the added new
+ones differ by ~6 orders of magnitude, and every op leaves an
+~eps·|sum| remainder.
+
+**THE VERDICT, proven with BOTH DIRECTIONS in
+tools/mirrors/mirror_r54.py: THE LAW ALREADY IN THE TREE BOUNDS IT —
+the R275-era DRIFT ANCHOR.** At every full wrap the sums are
+RECOMPUTED from the buffer in one pass (amortized one op/sample, the
+R251c hot-path law intact), so the add/subtract rounding is bounded to
+a SINGLE WRAP'S WORTH. The honest bench law, learned the hard way (the
+first draft's clean 1000.0/±1000.0 benches read EXACTLY zero drift —
+integer-valued doubles under 2^53 and identical repeated bursts return
+to the same residual instead of accumulating): the benches that show
+the truth use a DIFFERENT kV-class non-representable tone per burst.
+Without the anchor the remainder ACCUMULATES with run length (30
+varying bursts drift 1.91e-6 vs 4.77e-7 at 5 — 4x, riding across
+bursts, unbounded in principle; the boundary carries 3.4e-7 of
+survivor drift). With the anchor: bounded at the single-wrap class
+independent of run length (9.24e-7 over 30 bursts, still the one-wrap
+class), at EVERY wrap boundary the sums are the fresh recompute
+BIT-FOR-BIT (a scrolled-out kV burst reads Rms EXACTLY 0.0 — never a
+phantom), and the worst between-anchors residual is 10.6 µV of phantom
+RMS against the 1000 V bursts (1.1e-8 relative) — the audit's own µV
+class, sub-display at the bench's scale, erased at the next wrap. THE
+SEGMENT SHAPE (W > 8192) is drift-free BY CONSTRUCTION: each closed
+1024-segment's summary is a FRESH accumulation from zero, eviction
+drops WHOLE summaries, the read sums the live ring at read time — no
+cancellation anywhere (100 vs 1000 segments: the same 1.44e-6 read
+error, 10x the run, ZERO growth). The anchor's cadence is pinned too:
+it fires exactly at wrap boundaries, never mid-wrap; the R5-3 reshape
+rides the same bound (its one-pass re-anchor restarts the drift clock
+at zero).
+
+Check #280 (runs the mirror; pins the anchor's trigger + the one-pass
+recompute + both sums scoped inside RecordAdd's own body, the segment
+close's fresh start, RecordSum's read-time ring summation, the BAN on
+any sliding subtraction over the segment summaries, the reshape's
+one-pass re-anchor, the class header's documented bound); 7 negative
+tests (the trigger removed, the recompute hollowed, the segment's
+fresh start removed, a sliding segment subtraction introduced, the
+reshape riding the drifted carry-over, the mirror's anchor dead, the
+selftest proof deleted — every one caught). Self-tests: +3 proofs (the
+mid-wrap µV-class bound, the wrap-boundary EXACT zeros after a kV
+burst scrolls out, the segment shape's run-length independence) — the
+meter expects 2893 (2891 + 3). Battery: static 280/280. Stamp
+R282.82 / 0.1.82.

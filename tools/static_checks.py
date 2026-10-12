@@ -13838,6 +13838,92 @@ def check_p29_frame_cell_labels():
 
 
 
+
+def check_r54_sliding_sums_anchor():
+    """R5-4 (the audit's numeric-remainder item): the exact sliding
+    window's sums are maintained by add/subtract — the classic
+    cancellation drift after kV-class transitions. THE VERDICT, proven
+    with both directions in tools/mirrors/mirror_r54.py: the law
+    ALREADY IN THE TREE (the R275-era DRIFT ANCHOR) bounds the
+    remainder at a SINGLE WRAP'S WORTH — at every full wrap the sums
+    are recomputed from the buffer in one pass (amortized one
+    op/sample, the R251c hot-path law intact); without it the drift
+    ACCUMULATES with run length (30 varying kV bursts drift 4x the
+    5-burst run), with it the wrap boundary is BIT-EXACT (a scrolled-
+    out burst reads Rms exactly 0.0) and the worst between-anchors
+    residual is the audit's own µV class. The segment shape is
+    drift-free BY CONSTRUCTION (fresh per-segment sums, whole-summary
+    eviction, read-time summation — no cancellation anywhere). This
+    check RUNS the mirror and pins the anchor, the segment freshness
+    and the bans."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r54.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r54.py is missing (the sliding-sums round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r54 must run clean:\n" + run.stdout.strip())
+
+    rm_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                           "RunningMeasurements.cs")
+    st_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                           "SelfTestCases.cs")
+    try:
+        rm = read_text(rm_path).decode("utf-8-sig", errors="replace")
+        st = read_text(st_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R5-4 read failed: " + str(ex)]
+
+    # (1) the drift anchor, scoped inside RecordAdd's own body
+    sig = "private void RecordAdd(double sample)"
+    if sig not in rm:
+        return ["RecordAdd is missing (R5-4)"]
+    ra = rm.split(sig)[1].split("\n        private ")[0]
+    for tok in ("// the drift anchor: at every full wrap the sums are",
+                "if (_recOpenCount == cap && (_recTotal + 1) % cap == 0)",
+                "for (int i = 0; i < cap; i++)",
+                "_recOpenSum = s;",
+                "_recOpenSumSq = ss;",
+                "_recOpenSum = 0;"):   # the segment close: the next summary starts from ZERO (the freshness)
+        if tok not in ra:
+            problems.append("the drift anchor / segment freshness (R5-4): RecordAdd lost %r" % tok)
+
+    # (2) the segment shape never slides: whole summaries only — a
+    # sliding subtraction on the ring would reintroduce the drift class
+    for tok in (" -= _segSum", " -= _segSumSq", " -= _segMin", " -= _segMax"):
+        if tok in rm:
+            problems.append("the segment shape must not slide (R5-4): %r found — whole-summary "
+                            "eviction only (fresh sums, read-time summation)" % tok)
+    # the read-time summation
+    if "s += _segSum[(_segRingHead + i) % _segRingCap];" not in rm:
+        problems.append("RecordSum's read-time ring summation lost (R5-4)")
+
+    # (3) the reshape's one-pass re-anchor (the R5-3 law rides the same
+    # bound: the reshape restarts the drift clock at zero)
+    rsig = "private void ReshapeRecordLocked(long w)"
+    if rsig not in rm:
+        problems.append("ReshapeRecordLocked is missing (R5-4/R5-3)")
+    else:
+        body = rm.split(rsig)[1].split("\n        private ")[0]
+        if "double s = 0, ss = 0;" not in body or "_recOpenSum = s;" not in body:
+            problems.append("the reshape's one-pass re-anchor lost (R5-4) — the kept tail's "
+                            "sums must be a fresh accumulation, never the drifted carry-over")
+
+    # (4) the header documents the bound
+    if "sums re-anchored by a full recompute every wrap" not in rm:
+        problems.append("the class header's anchor law lost (R5-4)")
+
+    # (5) the selftest proofs
+    for tok in ("R5-4 the between-anchors bound:",
+                "R5-4 the drift anchor:",
+                "R5-4 the segment shape is drift-free by construction"):
+        if tok not in st:
+            problems.append("the sliding-sums selftests (R5-4): lost %r" % tok)
+    return problems
+
+
 def check_f09_marker_refined_readout():
     """F-09 (the audit's P1 design-limit item): the manual FFT markers
     read NEAREST-BIN — honest, but TWO CONTRACTS lived on one chart (the
@@ -21341,6 +21427,7 @@ CHECKS.extend([
     ("R7-2 the noise floor (the median core + the exact Rayleigh mean-power correction)", check_r72_noise_floor),
     ("R7-3..R7-5 the FFTA parity family (the parity surface verdict + lroundf's exact midpoint law)", check_r73_fft_parity_family),
     ("F-09 the marker contract (the peak-refined readout rides the analyzer's own estimator)", check_f09_marker_refined_readout),
+    ("R5-4 the sliding sums (the drift anchor bounds the add/subtract remainder at one wrap)", check_r54_sliding_sums_anchor),
 ])
 
 
