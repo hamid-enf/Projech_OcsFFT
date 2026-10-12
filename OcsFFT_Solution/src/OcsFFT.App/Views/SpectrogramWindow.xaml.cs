@@ -45,6 +45,7 @@ namespace Enf.OcsFFT.App.Views
         private Enf.OcsFFT.App.Services.ScopeTapHub.Tap _liveTap;
         private int _liveChannel;
         private long _liveReadPosition;   // the ring cursor: only NEW samples feed the streamer
+        private long _liveGapFed;         // P1-4: the gap watermark — the wire holes this session already handed to the streamer's Gap
         private double[] _liveBuffer;     // the reused read buffer (sized to one tick's load)
         private long _liveDropped;        // samples the reader fell behind on (ring wrapped past them)
         private long _liveRunId;          // the run the cursor belongs to (a new run re-zeros it)
@@ -442,6 +443,7 @@ namespace Enf.OcsFFT.App.Views
             // the cursor starts at the ring's NOW — the waterfall begins
             // with the frames that arrive from this moment on
             _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[_liveChannel].Written;
+            _liveGapFed = _liveReadPosition;   // P1-4: the watermark rides the cursor (a fresh session consumed nothing)
             _liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
 
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
@@ -557,6 +559,7 @@ namespace Enf.OcsFFT.App.Views
             if (streamer == null || buffer == null || buffer.Length == 0) return;
             if (ring.Written - _liveReadPosition <= 0) return;
             long cursor = _liveReadPosition;
+            long gapFed = _liveGapFed;   // P1-4: the gap watermark rides the cursor
             int session = _liveSession;
             _liveBusy = true;
             System.Threading.Tasks.Task.Run(delegate
@@ -571,54 +574,69 @@ namespace Enf.OcsFFT.App.Views
                     // E-2 (P1-6): the DRAIN LOOP — read until the ring's
                     // Written; a stall's backlog is repaid in ONE pass,
                     // buffer-load by buffer-load, no tick cadence in between.
+                    // P1-4 (the audit's wire-hole item): the read is the
+                    // gap-aware one — the ring's own continuity would sew a
+                    // wire hole shut (the scope NAMED it: a mark at the
+                    // boundary), so the read STOPS at the first unconsumed
+                    // mark and the loop hands it to the streamer's Gap: the
+                    // staged half-frame dies, the hole's duration becomes
+                    // BLANK rows, the axis stays honest. The cursor law is
+                    // completed too: the wrap-skip ADVANCES the cursor
+                    // (skipped + got — the E-2 shape advanced by got alone
+                    // and re-fed the same oldest block, one Gap per pass,
+                    // an axis that raced whole screens ahead).
                     while (true)
                     {
                         if (session != _liveSession) return;   // F-07: the session died — the straggler leaves whole
-                        long skipped;
-                        int got = ring.ReadNew(cursor, buffer, out skipped);
-                        if (got <= 0) break;
-                        cursor += got;
+                        long skipped, gapAt, gapMissing;
+                        int got = ring.ReadNew(cursor, gapFed, buffer, out skipped, out gapAt, out gapMissing);
                         if (skipped > 0)
                         {
                             // E-2 (P1-3): the ring wrapped past the cursor —
-                            // an honest HOLE. The streamer drops its staged
-                            // half-frame and the hole's duration becomes
-                            // BLANK rows (the axis stays true).
+                            // an honest HOLE (the reader fell behind). One
+                            // big Gap covers everything below the clamp,
+                            // wire holes included — the watermark rises with
+                            // the cursor so none of them fires twice.
+                            cursor += skipped;
+                            gapFed = cursor;
                             droppedTotal += skipped;
-                            long startFrame = streamer.FramesEmitted;
-                            System.Collections.Generic.List<double[]> blanks = streamer.Gap(skipped);
-                            long advanced = streamer.FramesEmitted - startFrame;
-                            if (blanks.Count > 0)
-                            {
-                                // a capped monster hole (advanced > rows)
-                                // forces a fresh segment — the pre-hole
-                                // rows must never render adjacent to it.
-                                DeliverLiveBatch(session, new LiveRowBatch(blanks,
-                                    streamer.FramesEmitted - blanks.Count,
-                                    advanced > blanks.Count,
-                                    double.NegativeInfinity));
-                            }
+                            DeliverLiveHole(session, streamer, skipped);
                         }
-                        long feedStart = streamer.FramesEmitted;
-                        System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got);
-                        if (rows != null && rows.Count > 0)
+                        if (got > 0)
                         {
-                            // R258: the batch's loudest bin — the worker
-                            // scans the rows so the UI thread never does
-                            // (the ceiling rides it). NaN blanks never lift
-                            // it (NaN > x is false).
-                            double frameMax = double.NegativeInfinity;
-                            for (int i = 0; i < rows.Count; i++)
+                            long feedStart = streamer.FramesEmitted;
+                            System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got);
+                            cursor += got;
+                            if (rows != null && rows.Count > 0)
                             {
-                                double[] row = rows[i];
-                                for (int k = 0; k < row.Length; k++)
+                                // R258: the batch's loudest bin — the worker
+                                // scans the rows so the UI thread never does
+                                // (the ceiling rides it). NaN blanks never lift
+                                // it (NaN > x is false).
+                                double frameMax = double.NegativeInfinity;
+                                for (int i = 0; i < rows.Count; i++)
                                 {
-                                    if (row[k] > frameMax) frameMax = row[k];
+                                    double[] row = rows[i];
+                                    for (int k = 0; k < row.Length; k++)
+                                    {
+                                        if (row[k] > frameMax) frameMax = row[k];
+                                    }
                                 }
+                                DeliverLiveBatch(session, new LiveRowBatch(rows, feedStart, false, frameMax));
                             }
-                            DeliverLiveBatch(session, new LiveRowBatch(rows, feedStart, false, frameMax));
                         }
-                        if (ring.Written - cursor <= 0) break;
+                        if (gapMissing > 0)
+                        {
+                            // P1-4: a WIRE hole the ring survived — the data
+                            // before it is fed, the staged half-frame dies
+                            // NOW, and the watermark passes the mark (the
+                            // cursor does not move: a hole occupies no fed
+                            // samples).
+                            DeliverLiveHole(session, streamer, gapMissing);
+                            gapFed = gapAt;
+                        }
+                        if (got <= 0 && gapMissing <= 0 && skipped <= 0) break;
+                        if (ring.Written - cursor <= 0) break;   // E-2 (P1-6): the drain ends caught-up (a frontier hole rides the next tick's data)
                     }
                 }
                 catch (Exception ex)
@@ -630,6 +648,7 @@ namespace Enf.OcsFFT.App.Views
                 finally
                 {
                     long finalCursor = cursor;
+                    long finalGapFed = gapFed;
                     long finalDropped = droppedTotal;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
@@ -639,12 +658,34 @@ namespace Enf.OcsFFT.App.Views
                             // dead task's stale cursor would re-feed its
                             // old samples into the rebuilt session.
                             _liveReadPosition = finalCursor;
+                            _liveGapFed = finalGapFed;   // P1-4: the watermark lands with the cursor
                             if (finalDropped > 0) _liveDropped += finalDropped;
                         }
                         _liveBusy = false;   // E-2 (F-06): ALWAYS — even when the session died
                     }));
                 }
             });
+        }
+
+        /// <summary>P1-4/E-2 (the audit's holes, one delivery): hand a
+        /// hole — the ring's wrap-skip or a named wire hole — to the live
+        /// streamer. The staged half-frame dies (a frame is never sewn
+        /// across a hole), the hole's duration becomes BLANK rows (the
+        /// axis stays honest), and a capped monster hole forces a fresh
+        /// segment (the pre-hole rows must never render adjacent to
+        /// it).</summary>
+        private void DeliverLiveHole(int session, StftStreamer streamer, long skipped)
+        {
+            long startFrame = streamer.FramesEmitted;
+            System.Collections.Generic.List<double[]> blanks = streamer.Gap(skipped);
+            long advanced = streamer.FramesEmitted - startFrame;
+            if (blanks.Count > 0)
+            {
+                DeliverLiveBatch(session, new LiveRowBatch(blanks,
+                    streamer.FramesEmitted - blanks.Count,
+                    advanced > blanks.Count,
+                    double.NegativeInfinity));
+            }
         }
 
         /// <summary>E-2 (F-07): hand one row batch to the UI — it lands
@@ -703,6 +744,12 @@ namespace Enf.OcsFFT.App.Views
             _liveDropped = 0;
             _liveBuffer = new double[(int)Math.Ceiling(_liveFs * 1.0) + 4096];
             _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub
+                .Channels[_liveChannel].Written;
+            // P1-4: the fresh session's watermark starts at the cursor —
+            // a hole landing exactly AT the frontier is semantically
+            // consumed for a FRESH streamer (nothing is staged to sew);
+            // anything later fires.
+            _liveGapFed = Enf.OcsFFT.App.Services.ScopeTapHub
                 .Channels[_liveChannel].Written;
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
                 hop / _liveFs, _liveFs / n);

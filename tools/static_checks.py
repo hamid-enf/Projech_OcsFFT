@@ -13178,7 +13178,10 @@ def check_e2_stft_session_law():
             problems.append("the rebuild must clear the rows, restart the chart and re-zero the cursor: missing %r" % tok)
 
     # (5) P1-3 — the honest hole (both sides)
-    for tok in ("public int ReadNew(long from, double[] dest, out long skippedFromOldest)",
+    # AMENDED (P1-4): the skip-counting overload evolved into the gap-aware
+    # read (the watermark + the wire-hole boundary ride the same lock); the
+    # skip-naming line itself is the law, unchanged.
+    for tok in ("public int ReadNew(long from, long gapsFedUpTo, double[] dest,",
                 "skippedFromOldest = from < oldest ? oldest - from : 0;"):
         if tok not in hub:
             problems.append("the ring read must NAME its skip (P1-3): missing %r" % tok)
@@ -13264,10 +13267,11 @@ def check_e3_drain_geometry_snapshot():
             problems.append("the snapshot geometry lost a pin (R8-1): missing %r" % tok)
 
     # (3) R3-2 — the divisions round
+    # AMENDED (P1-4): the anchor is computed ONCE, hoisted above every
+    # consumer (the tap's ledger reads it too); the XY branch's duplicate
+    # twin (wireStartXy) is retired — one arithmetic, one verdict.
     for tok in ("wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;",
-                "wireStart = (wireStart + 1) / 2;",
-                "wireStartXy = (wireStartXy + geo.DecimFactor / 2) / geo.DecimFactor;",
-                "wireStartXy = (wireStartXy + 1) / 2;"):
+                "wireStart = (wireStart + 1) / 2;"):
         if tok not in block:
             problems.append("the wire-start division must ROUND to the nearest output slot (R3-2): missing %r" % tok)
     if "wireStart /= _decimFactor" in block or "wireStartXy /= _decimFactor" in block:
@@ -13473,6 +13477,145 @@ def check_r82_close_path_lifecycle():
                 "a device teardown did not finish within 5 s"):
         if tok not in app:
             problems.append("the App's exit drain (R8-2): App.xaml.cs lost %r" % tok)
+    return problems
+
+
+
+def check_p14_wire_hole_tap():
+    """P1-4 (the audit's wire-hole item): the FFT/STFT tap did not know
+    about wire holes — FeedChunk ran BEFORE the wire-clock logic, the
+    ring's own continuity sewed the hole shut, and the FFT block / STFT
+    frame drew a fabricated phase jump the mirror itself would never
+    draw (it opens an epoch on the same jump). THE LAWS: (1) METADATA
+    ONLY, never a parallel data path — the scope's drain NAMES the hole
+    (NoteGap, a mark at the ring's write frontier) BEFORE the post-gap
+    chunk is fed, from ONE hoisted wire anchor that feeds the tap's
+    ledger, the mirror and the XY pair alike (the tap's holes ARE the
+    mirror's epoch breaks — one arithmetic, one verdict); the ledger
+    rebases on a rate change (a new grid never compares against the old
+    one's end). (2) SnapshotLatest caps the take at the post-gap tail
+    (the length since the LAST gap; no marks = the whole retained run)
+    and the FFT NAMES the trim, once per hole. (3) The STFT read is
+    gap-aware: it stops at the first UNCONSUMED mark (the reader's
+    watermark; it rises to the clamp when the wrap fires — the skip's
+    one big Gap subsumes every hole at or below the oldest retained
+    sample, so nothing fires twice) and the loop hands the hole to the
+    streamer's Gap — the staged half-frame dies, the hole's duration
+    becomes blank rows, the axis stays honest. (4) The wrap-skip
+    ADVANCES the cursor (skipped + got — the E-2 shape advanced by got
+    alone and re-fed the same oldest block, one Gap per pass, an axis
+    that raced whole screens ahead). The proof lives in
+    tools/mirrors/mirror_p14.py (the sew + the re-feed reproduced on
+    the old laws, the new laws green, the no-hole regression
+    bit-identical) — this check RUNS it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_p14.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_p14.py is missing (the wire-hole round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_p14 must run clean:\n" + run.stdout.strip())
+
+    hub_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Services",
+                            "ScopeTapHub.cs")
+    scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                              "OscilloscopeWindow.xaml.cs")
+    spec_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                             "SpectrogramWindow.xaml.cs")
+    fft_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                            "FftAnalyzerWindow.xaml.cs")
+    try:
+        hub = read_text(hub_path).decode("utf-8-sig", errors="replace")
+        scope = read_text(scope_path).decode("utf-8-sig", errors="replace")
+        spec = read_text(spec_path).decode("utf-8-sig", errors="replace")
+        fft = read_text(fft_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["P1-4 read failed: " + str(ex)]
+
+    # (1) the channel's hole metadata (the marks, the merge, the prune)
+    for tok in ("private sealed class WireGapMark",
+                "public void NoteGap(long missingSamples)",
+                "_wireGaps[_wireGaps.Count - 1].Missing += missingSamples;",
+                "private void PruneWireGapsLocked()",
+                "public long GapSeq",
+                "public long LastWireGapSamples",
+                "_wireGaps.Clear();   // P1-4: a new run is a new signal"):
+        if tok not in hub:
+            problems.append("the channel's hole metadata (P1-4): ScopeTapHub lost %r" % tok)
+
+    # (2) SnapshotLatest: the post-gap tail cap (and the no-marks run)
+    for tok in ("long cap = _written - held;   // the oldest retained",
+                "cap = _wireGaps[_wireGaps.Count - 1].FedAt;",
+                "long tail = _written - cap;"):
+        if tok not in hub:
+            problems.append("SnapshotLatest's contiguous-run cap (P1-4): lost %r" % tok)
+
+    # (3) the gap-aware read: the watermark, the clamp law, the belt
+    for tok in ("public int ReadNew(long from, long gapsFedUpTo, double[] dest,",
+                "if (skippedFromOldest > 0 && oldest > thresh) thresh = oldest;",
+                "if (gi >= 0 && _wireGaps[gi].FedAt < from)",
+                "want = _wireGaps[gi].FedAt - from;",
+                "gapAt = _wireGaps[gi].FedAt;",
+                "gapMissing = _wireGaps[gi].Missing;"):
+        if tok not in hub:
+            problems.append("the gap-aware read (P1-4): ScopeTapHub lost %r" % tok)
+    # the retired reads stay retired (one read law, not three)
+    for gone in ("public int ReadNew(long from, double[] dest)",
+                 "public int ReadNew(long from, double[] dest, out long skippedFromOldest)"):
+        if gone in hub:
+            problems.append("the retired read shape is back (P1-4): %r" % gone)
+
+    # (4) the scope's ledger: the fields, the run-start seed, the rebase,
+    #     and the ORDER (anchor -> NoteGap -> FeedChunk, inside the
+    #     ProcessAcquiredChunk body — the mark must land BEFORE the chunk)
+    for tok in ("private long[] _tapWireEnd;",
+                "private double[] _tapWireRate;",
+                "_tapWireEnd[twi] = -1;",
+                "if (rate == _tapWireRate[ch] && _tapWireEnd[ch] >= 0",
+                "ScopeTapHub.NoteGap(ch, wireStart - _tapWireEnd[ch]);",
+                "_tapWireEnd[ch] = wireStart + chunk.Length;"):
+        if tok not in scope:
+            problems.append("the tap's wire ledger (P1-4): the scope lost %r" % tok)
+    mstart = scope.find("private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,")
+    if mstart < 0:
+        problems.append("ProcessAcquiredChunk (the 4-arg body) is missing (P1-4)")
+    else:
+        mend = scope.find("\n        private ", mstart)
+        body = scope[mstart:mend if mend > 0 else len(scope)]
+        anchor_i = body.find("bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);")
+        note_i = body.find("ScopeTapHub.NoteGap(ch, wireStart - _tapWireEnd[ch]);")
+        feed_i = body.find("ScopeTapHub.FeedChunk(ch, chunk);")
+        if anchor_i < 0 or note_i < 0 or feed_i < 0 or not (anchor_i < note_i < feed_i):
+            problems.append("the P1-4 order law broke: the anchor, the NoteGap and the FeedChunk must run in that order inside ProcessAcquiredChunk")
+    # ONE anchor feeds every consumer (the display/XY duplicates are gone)
+    if scope.count("TryGetWireStart(ch, generated, out wireStart)") != 1:
+        problems.append("the wire anchor must be computed ONCE per chunk (P1-4) — found %d"
+                        % scope.count("TryGetWireStart(ch, generated, out wireStart)"))
+
+    # (5) the spectrogram's gap-aware drain (the watermark + the cursor law)
+    for tok in ("private long _liveGapFed;",
+                "long gapFed = _liveGapFed;",
+                "int got = ring.ReadNew(cursor, gapFed, buffer, out skipped, out gapAt, out gapMissing);",
+                "cursor += skipped;",
+                "gapFed = cursor;",
+                "DeliverLiveHole(session, streamer, gapMissing);",
+                "gapFed = gapAt;",
+                "_liveGapFed = finalGapFed;",
+                "_liveGapFed = Enf.OcsFFT.App.Services.ScopeTapHub",
+                "private void DeliverLiveHole(int session, StftStreamer streamer, long skipped)",
+                "streamer.Gap(skipped);"):
+        if tok not in spec:
+            problems.append("the gap-aware drain loop (P1-4): SpectrogramWindow lost %r" % tok)
+
+    # (6) the FFT's honest trim (named, once per hole)
+    for tok in ("private long _liveHoleSeqSaid;",
+                "LastWireGapSamples;",
+                ".GapSeq;",
+                "stitching it would fake the spectrum."):
+        if tok not in fft:
+            problems.append("the FFT's named trim (P1-4): FftAnalyzerWindow lost %r" % tok)
     return problems
 
 
@@ -17987,16 +18130,20 @@ def check_r257_live_tap():
     if not os.path.exists(hub_cs):
         return ["Services/ScopeTapHub.cs is missing (the live tap hub)"]
     hub = read_text(hub_cs).decode("utf-8-sig", errors="replace")
+    # AMENDED (P1-4, the audit's wire-hole item): the plain 2-arg ReadNew is
+    # retired — the cursor read is the gap-aware one (the reader's watermark
+    # + the boundary report), and the hub gained the hole metadata contract.
     pins("ScopeTapHub.cs", hub,
         ["public static bool HasSubscribers",
          "public static Tap Subscribe()",
          "public static void RunStarted(",
          "public static void RunStopped()",
          "public static void FeedChunk(",
-         "public int ReadNew(long from, double[] dest)",
+         "public static void NoteGap(int channel, long missingSamples)",
+         "public int ReadNew(long from, long gapsFedUpTo, double[] dest,",
          "public int SnapshotLatest(double[] dest)",
          "public sealed class ScopeTapRunHeader"],
-        "the hub contract: the subscriber gate, the run header, the cursor/snapshot readers")
+        "the hub contract: the subscriber gate, the run header, the gap-aware cursor read, the snapshot reader")
 
     scope = read_text(scope_cs).decode("utf-8-sig", errors="replace")
     if scope.count("if (ScopeTapHub.HasSubscribers)") < 3:
@@ -18028,12 +18175,13 @@ def check_r257_live_tap():
 
     spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
     specx = read_text(spec_xaml).decode("utf-8-sig", errors="replace")
-    # AMENDED (E-2, the audit's P0-2/F-05/P1-3/P1-6): the read rides the
-    # skip-counting overload inside the task's DRAIN LOOP; a new run (or a
-    # mid-run rate change) rebuilds the session whole.
+    # AMENDED (E-2, the audit's P0-2/F-05/P1-3/P1-6; then P1-4): the read
+    # rides the GAP-AWARE overload inside the task's DRAIN LOOP (the
+    # watermark + the boundary report); a new run (or a mid-run rate
+    # change) rebuilds the session whole.
     pins("SpectrogramWindow.xaml.cs", spec_code,
         ["ScopeTapHub.Channels[_liveChannel].Written;",
-         "int got = ring.ReadNew(cursor, buffer, out skipped);",   # the skip-counting read (the hole is named, never silent)
+         "int got = ring.ReadNew(cursor, gapFed, buffer, out skipped, out gapAt, out gapMissing);",   # the gap-aware read (the hole is named, never silent)
          "streamer.Feed(buffer, 0, got)",   # the WORKER feed (UI-thread freeze law at high rates)
          "header.RunId != _liveRunId || header.SampleRateHz != _liveFs",   # a new run OR a rate change rebuilds
          "_liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();"],
@@ -20593,6 +20741,7 @@ CHECKS.extend([
     ("R7-1 THD's ratio is ONE law (the estimator the fundamental wears)", check_r71_thd_one_law),
     ("R4-1/R4-2 the fold's epoch-honest x laws (the sticky bucket + one boundary law)", check_r41_fold_epoch_x_laws),
     ("R8-2 the close path (every timer dies + the wait moves to the app's exit)", check_r82_close_path_lifecycle),
+    ("P1-4 the wire-hole tap (the named hole + the capped block + the gap-aware drain)", check_p14_wire_hole_tap),
 ])
 
 

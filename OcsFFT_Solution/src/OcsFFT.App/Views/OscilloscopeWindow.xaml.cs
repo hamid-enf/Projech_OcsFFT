@@ -218,6 +218,16 @@ namespace Enf.OcsFFT.App.Views
         private bool[] _drainRoundHadData;
         private int[] _drainStuckTicks;
         private int _drainRoundSliceLen;
+        // P1-4 (the audit's wire-hole item): the tap's wire ledger, per
+        // channel — the OUTPUT-grid end of the last fed chunk and the
+        // rate it landed on. The drain compares each chunk's wire start
+        // against it and NAMES the jump (ScopeTapHub.NoteGap) before the
+        // post-gap chunk is fed: the tap's holes ARE the mirror's epoch
+        // breaks (the same hoisted anchor feeds both — one law, one
+        // verdict). A rate change rebases (a new grid never compares
+        // against the old one's end); -1/never-set = no wire clock yet.
+        private long[] _tapWireEnd;
+        private double[] _tapWireRate;
         // R251s (the lockstep ledger): per-tick flags — which registered
         // channel rides a LOCKSTEP source (the ENF board's pump stages and
         // device taps: one grid position = one instant of EVERY channel).
@@ -3168,6 +3178,16 @@ namespace Enf.OcsFFT.App.Views
             // stream's rate (HighRes halves it) — the header and the
             // chunks must agree on the clock from sample zero.
             double tapRate = AcquiredRateHz(_activeSampleRate);
+            // P1-4: the tap's wire ledger starts with the run — every
+            // channel's first chunk just seeds it (no hole before the
+            // first sample), and the OLD run's holes died with its rings.
+            _tapWireEnd = new long[_sources.Length];
+            _tapWireRate = new double[_sources.Length];
+            for (int twi = 0; twi < _tapWireEnd.Length; twi++)
+            {
+                _tapWireEnd[twi] = -1;
+                _tapWireRate[twi] = -1.0;
+            }
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", AdcResolutionBits());
             _tapRateHz = tapRate;
             // R280: publish the run's live board — the FFT analyzer's
@@ -7781,6 +7801,51 @@ namespace Enf.OcsFFT.App.Views
             _drainAcqRateHz = rate;   // R282as/B: the meters ride the stream's OWN rate (worker-owned; published through the block)
             AnnounceAcquiredRate(rate);   // R282as: and so does the tap header (the FFT's own clock)
 
+            // P1-4 (the audit's wire-hole item): the chunk's wire anchor,
+            // hoisted ABOVE every consumer — the tap's ledger, the mirror
+            // and the XY pair all read ONE arithmetic, so the tap's holes
+            // ARE the mirror's epoch breaks (one law, one verdict). The
+            // old shape computed the anchor INSIDE the draw branch, AFTER
+            // the tap had already been fed: the ring's own continuity sewed
+            // the hole shut and the FFT block / STFT frame drew a fabricated
+            // phase jump the mirror itself would never draw.
+            long wireStart = 0;   // R177b: initialized at the declaration (the hint below re-assigns inside a bare if)
+            bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
+            if (wireStartHint >= 0)
+            {
+                // R282at-B22 (the audit's F1, fixed at the feed): the
+                // pull's OWN wireStartIndex is the truth; the
+                // reconstruction above is hole-blind at a pull boundary
+                // (AdvanceWire already jumped the index across the gap,
+                // so it returns S+G where the truth is S). The hint
+                // wins — and when the two disagree, the discrepancy
+                // (the hole's own length) lands in the diag ring with
+                // numbers: the bug's magnitude, visible.
+                if (haveWireStart && wireStartHint != wireStart
+                    && Core.ScopeDiag.Enabled)
+                {
+                    Core.ScopeDiag.Mark(Core.ScopeDiag.SiteWireAnchor,
+                        ch, wireStartHint, wireStart);
+                }
+                wireStart = wireStartHint;
+                haveWireStart = true;
+            }
+            if (haveWireStart)
+            {
+                // R282as (his bench verdict, the exactly-2x round):
+                // the feed's clock counts OUTPUTS. The raw wire index
+                // and the fed rate share units only on the raw grid —
+                // a reshaping stream lands on its OWN output clock:
+                // the device's index divided by the raw-per-output
+                // ratio. The division keeps the R282aa law (drop-
+                // immune, channels locked, holes honest) and the
+                // E-3 (R3-2) ROUNDING halves the worst post-hole
+                // seam while keeping the between-pulls steps exact
+                // (the pulls are fixed slices).
+                if (geo.DecimFactor > 1) wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;
+                if (geo.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;
+            }
+
             // E-1 (the audit's F-03): capture ONCE — the check, the
             // Append and the failure path must all see the SAME
             // instance. The old shape re-read the FIELD in the catch:
@@ -7836,8 +7901,23 @@ namespace Enf.OcsFFT.App.Views
             // this costs one volatile bool read (the drain law untouched);
             // with a taker it is one memcpy of the slice. This is the same
             // ACQUIRED data the measurements and the recorder see.
+            // P1-4: NAME the hole before the post-gap chunk lands — the
+            // ring's own continuity would sew it shut (the mirror opens an
+            // epoch on the same jump; one law, one verdict). The ledger
+            // rebases when the output grid's rate changes: a new grid
+            // never compares against the old one's end.
             if (ScopeTapHub.HasSubscribers)
             {
+                if (haveWireStart && _tapWireEnd != null && ch < _tapWireEnd.Length)
+                {
+                    if (rate == _tapWireRate[ch] && _tapWireEnd[ch] >= 0
+                        && wireStart > _tapWireEnd[ch])
+                    {
+                        ScopeTapHub.NoteGap(ch, wireStart - _tapWireEnd[ch]);
+                    }
+                    _tapWireRate[ch] = rate;
+                    _tapWireEnd[ch] = wireStart + chunk.Length;
+                }
                 ScopeTapHub.FeedChunk(ch, chunk);
             }
 
@@ -7887,52 +7967,11 @@ namespace Enf.OcsFFT.App.Views
                 // the PRE-reshape length — the old view.Length under-
                 // advanced HighRes' start by half a chunk, opening a fresh
                 // epoch on every pull).
-                long wireStart = 0;   // R177b: initialized at the declaration (the hint below re-assigns inside a bare if)
-                bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
-                if (wireStartHint >= 0)
-                {
-                    // R282at-B22 (the audit's F1, fixed at the feed): the
-                    // pull's OWN wireStartIndex is the truth; the
-                    // reconstruction above is hole-blind at a pull boundary
-                    // (AdvanceWire already jumped the index across the gap,
-                    // so it returns S+G where the truth is S). The hint
-                    // wins — and when the two disagree, the discrepancy
-                    // (the hole's own length) lands in the diag ring with
-                    // numbers: the bug's magnitude, visible.
-                    if (haveWireStart && wireStartHint != wireStart
-                        && Core.ScopeDiag.Enabled)
-                    {
-                        Core.ScopeDiag.Mark(Core.ScopeDiag.SiteWireAnchor,
-                            ch, wireStartHint, wireStart);
-                    }
-                    wireStart = wireStartHint;
-                    haveWireStart = true;
-                }
-                if (haveWireStart)
-                {
-                    // R282as (his bench verdict, the exactly-2x round):
-                    // the feed's clock counts OUTPUTS. The raw wire index
-                    // and the fed rate share units only on the raw grid —
-                    // a reshaping stream lands on its OWN output clock:
-                    // the device's index divided by the raw-per-output
-                    // ratio. The division keeps the R282aa law (drop-
-                    // immune, channels locked, holes honest) and the
-                    // floor rounding leaves at most a one-slot seam
-                    // between pulls — far under the ledger's one-slice
-                    // tolerance. The old raw-index feed drew HighRes at
-                    // exactly 2x its true time (his 50 Hz read 40 ms
-                    // between cursors) and a decimated stream at D-times
-                    // pace.
-                    // E-3 (the audit's R3-2): the division ROUNDS to the
-                    // nearest output slot now. Truncation biased every
-                    // post-hole segment up to one slot LOW (a hole can land
-                    // the wire index on ANY residue mod D) — the seam the
-                    // old comment tolerated; rounding halves the worst
-                    // error and keeps the between-pulls steps exact when
-                    // the pulls are D-multiples (they are: fixed slices).
-                    if (geo.DecimFactor > 1) wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;
-                    if (geo.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;
-                }
+                // P1-4: the anchor is the ONE hoisted at the method's
+                // top — the tap's ledger, this mirror feed and the XY
+                // pair below all read the same arithmetic (the tap's
+                // holes ARE the mirror's epoch breaks). The old duplicate
+                // computation lived here, AFTER the tap had been fed.
                 double xOffset = di != null ? di.XOffsetSeconds[ch]
                     : _chanSkew[ch];   // R282at-B21: the skew only — the X-position is pure view (the B17 law completed)
                 if (haveWireStart)
@@ -7958,19 +7997,14 @@ namespace Enf.OcsFFT.App.Views
                 int ych = di != null ? di.XyY : SelectedXyYChannel();
                 if (ch == xch || ch == ych)
                 {
-                    long wireStartXy = 0;
-                    bool haveWireStartXy = TryGetWireStart(ch, generated, out wireStartXy);
-                    if (wireStartHint >= 0)
-                    {
-                        wireStartXy = wireStartHint;   // R282at-B22: the pull's own index is the truth (hole-blind reconstruction loses)
-                        haveWireStartXy = true;
-                    }
-                    if (geo.DecimFactor > 1) wireStartXy = (wireStartXy + geo.DecimFactor / 2) / geo.DecimFactor;   // E-3 (R3-2): round — the output grid's clock
-                    if (geo.AcquireMode == AcquireMode.HighRes) wireStartXy = (wireStartXy + 1) / 2;
+                    // P1-4: the XY pair rides the SAME hoisted anchor as
+                    // the tap's ledger and the main mirror feed — one
+                    // arithmetic, one verdict (the old local twin
+                    // recomputed it here; identical values, two laws).
                     double xOffsetXy = di != null ? di.XOffsetSeconds[ch] : _chanSkew[ch];
-                    if (haveWireStartXy)
+                    if (haveWireStart)
                     {
-                        ScopeChart.FeedStreamMirror(ch, view, rate, xOffsetXy, wireStartXy);
+                        ScopeChart.FeedStreamMirror(ch, view, rate, xOffsetXy, wireStart);
                     }
                     else
                     {

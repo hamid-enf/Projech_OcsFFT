@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 _ring.RemoveHead(int.MaxValue);
                 _written = 0;
+                _wireGaps.Clear();   // P1-4: a new run is a new signal — the old run's holes are stale
             }
         }
 
@@ -80,6 +81,88 @@ namespace Enf.OcsFFT.App.Services
             get { return Volatile.Read(ref _lastChunkLength); }
         }
 
+        // ---- P1-4 (the audit's wire-hole item): the tap's own hole
+        // metadata. The ring's continuity HIDES a wire hole: the scope's
+        // staging ledger knows the device jumped (the mirror opens an
+        // epoch on the same jump, the render shows an honest absent
+        // pair), but the ring just appends the post-gap chunk behind the
+        // pre-gap tail — an FFT block or an STFT frame SEWED across the
+        // device's lost samples (splatter and spurs, the report's P-E
+        // family). THE LAW: metadata only, never a parallel data path —
+        // the scope NAMES the hole (NoteGap) before the post-gap chunk
+        // is fed; the readers consult the marks (SnapshotLatest caps at
+        // the post-gap tail; the STFT read stops at the boundary and
+        // hands the hole to the streamer's Gap — blank rows, the axis
+        // honest). The marks die when the ring wraps past them (the
+        // wrap-skip's own Gap subsumes them then). Proven in
+        /// tools/mirrors/mirror_p14.py (the sew reproduced on the old
+        /// law, the new law green, the no-hole regression bit-identical).
+        private sealed class WireGapMark
+        {
+            public long FedAt;      // the fed position where the post-gap data begins
+            public long Missing;    // the hole's size, in output-grid samples
+        }
+        private readonly System.Collections.Generic.List<WireGapMark> _wireGaps =
+            new System.Collections.Generic.List<WireGapMark>();
+        private long _wireGapSeq;   // the holes ever noted (monotonic — the FFT hint's once-per-hole dedup)
+
+        /// <summary>P1-4: the scope names a wire hole on this channel —
+        /// called BEFORE the post-gap chunk is fed (the mark lands at
+        /// the ring's write frontier, the readers' boundary).
+        /// Back-to-back holes merge: there is no data between them to
+        /// save.</summary>
+        public void NoteGap(long missingSamples)
+        {
+            if (missingSamples <= 0) return;
+            lock (_gate)
+            {
+                _wireGapSeq++;
+                if (_wireGaps.Count > 0 && _wireGaps[_wireGaps.Count - 1].FedAt == _written)
+                {
+                    _wireGaps[_wireGaps.Count - 1].Missing += missingSamples;
+                }
+                else
+                {
+                    WireGapMark mark = new WireGapMark();
+                    mark.FedAt = _written;
+                    mark.Missing = missingSamples;
+                    _wireGaps.Add(mark);
+                }
+                PruneWireGapsLocked();
+            }
+        }
+
+        /// <summary>The holes ever noted on this channel (monotonic —
+        /// the FFT hint's once-per-hole dedup).</summary>
+        public long GapSeq
+        {
+            get { lock (_gate) { return _wireGapSeq; } }
+        }
+
+        /// <summary>The newest retained wire hole's size in output-grid
+        /// samples (0 when none) — the honest number for the trimmed
+        /// live block.</summary>
+        public long LastWireGapSamples
+        {
+            get { lock (_gate) { return _wireGaps.Count > 0 ? _wireGaps[_wireGaps.Count - 1].Missing : 0; } }
+        }
+
+        private void PruneWireGapsLocked()
+        {
+            long held = _written < RingCapacity ? _written : RingCapacity;
+            long oldest = _written - held;
+            // a mark whose post-gap data has fully wrapped away dies —
+            // the wrap-skip's one big Gap subsumes it (the reader's
+            // clamp lands at or past it). A mark exactly AT the oldest
+            // retained sample stays: the skip covers it too (the
+            // watermark rises to the clamp), but it must not vanish
+            // while its boundary is still the retention edge.
+            while (_wireGaps.Count > 0 && _wireGaps[0].FedAt < oldest)
+            {
+                _wireGaps.RemoveAt(0);
+            }
+        }
+
         public void CopyIn(double[] chunk)
         {
             if (chunk == null || chunk.Length == 0) return;
@@ -88,43 +171,86 @@ namespace Enf.OcsFFT.App.Services
                 _ring.AddRange(chunk);
                 _written += chunk.Length;
                 _lastChunkLength = chunk.Length;
+                if (_wireGaps.Count > 0) PruneWireGapsLocked();
             }
         }
 
-        /// <summary>Read the samples NEW since absolute position `from`
-        /// (up to dest.Length) into dest[0..n). Returns n; the caller
-        /// advances its cursor by n. A position the ring has already
-        /// wrapped past is clamped to the oldest retained (the gap is
-        /// honest: the reader fell behind, the data is gone).</summary>
-        public int ReadNew(long from, double[] dest)
+        /// <summary>P1-4 (the audit's wire-hole item) + E-2's skip law,
+        /// ONE read: the samples NEW since absolute position `from`,
+        /// read as ONE contiguous run — capped at the first UNCONSUMED
+        /// wire hole. The reader's `gapsFedUpTo` watermark names the
+        /// holes it already handed to its streamer's Gap (the rebuild
+        /// and every cursor jump raise it). Returns the count copied
+        /// into dest[0..n); the caller advances its cursor by
+        /// `skippedFromOldest + n` (the E-2 loop advanced by n alone —
+        /// the wrapped oldest block re-fed forever). When the run ends
+        /// exactly at a hole's boundary — or the cursor sits on an
+        /// unconsumed hole — `gapMissing` names it and `gapAt` is its
+        /// fed position: the caller feeds the data it got, hands
+        /// gapMissing to its streamer's Gap, and raises its watermark
+        /// to `gapAt` (the cursor does NOT move: a hole occupies no fed
+        /// samples). `skippedFromOldest` is the wrap: the samples (and
+        /// holes) the ring no longer holds — one big Gap covers
+        /// everything below the clamp, so the watermark rises with it.</summary>
+        public int ReadNew(long from, long gapsFedUpTo, double[] dest,
+            out long skippedFromOldest, out long gapAt, out long gapMissing)
         {
-            long ignored;
-            return ReadNew(from, dest, out ignored);
-        }
-
-        /// <summary>E-2 (the audit's P1-3, the read side): the SKIP-counting
-        /// overload — when the ring has already wrapped past the cursor,
-        /// `skippedFromOldest` names the sacrifice (the samples the ring no
-        /// longer holds). The old shape clamped silently: the STFT reader
-        /// fed the post-gap batch contiguously behind the pre-gap tail and
-        /// the hole vanished (a phase jump the scope's own staging ledger
-        /// would never allow).</summary>
-        public int ReadNew(long from, double[] dest, out long skippedFromOldest)
-        {
-            if (dest == null || dest.Length == 0)
-            {
-                skippedFromOldest = 0;
-                return 0;
-            }
+            gapAt = 0;
+            gapMissing = 0;
+            skippedFromOldest = 0;
+            if (dest == null || dest.Length == 0) return 0;
             lock (_gate)
             {
                 long held = _written < RingCapacity ? _written : RingCapacity;
                 long oldest = _written - held;
                 skippedFromOldest = from < oldest ? oldest - from : 0;
                 if (from < oldest) from = oldest;
+                // the first UNCONSUMED hole: past the watermark — and
+                // past the clamp when the wrap fired (the skip's one big
+                // Gap subsumes every hole at or below the oldest
+                // retained sample; a mark exactly AT the frontier still
+                // fires: the reader parked there has pre-gap samples
+                // staged — the sew this round exists to kill).
+                long thresh = gapsFedUpTo;
+                if (skippedFromOldest > 0 && oldest > thresh) thresh = oldest;
+                int gi = -1;
+                for (int i = 0; i < _wireGaps.Count; i++)
+                {
+                    if (_wireGaps[i].FedAt > thresh) { gi = i; break; }
+                }
+                // the belt: an unconsumed hole the cursor already passed
+                // (the invariant says never — every jump raises the
+                // watermark — the belt still names it BEFORE any data:
+                // a sew must not compound)
+                if (gi >= 0 && _wireGaps[gi].FedAt < from)
+                {
+                    gapAt = _wireGaps[gi].FedAt;
+                    gapMissing = _wireGaps[gi].Missing;
+                    return 0;
+                }
                 long available = _written - from;
-                if (available <= 0) return 0;
+                if (available <= 0 || (gi >= 0 && _wireGaps[gi].FedAt <= from))
+                {
+                    // nothing new to read — but a hole AT the cursor
+                    // still reports (the parked-reader case)
+                    if (gi >= 0 && _wireGaps[gi].FedAt == from)
+                    {
+                        gapAt = from;
+                        gapMissing = _wireGaps[gi].Missing;
+                    }
+                    return 0;
+                }
                 long want = available < dest.Length ? available : dest.Length;
+                if (gi >= 0 && from + want > _wireGaps[gi].FedAt)
+                {
+                    want = _wireGaps[gi].FedAt - from;
+                }
+                if (gi >= 0 && from + want == _wireGaps[gi].FedAt)
+                {
+                    gapAt = _wireGaps[gi].FedAt;
+                    gapMissing = _wireGaps[gi].Missing;
+                }
+                if (want <= 0) return 0;
                 int skipTail = (int)(available - want);
                 return _ring.CopyTail(dest, skipTail, (int)want);
             }
@@ -133,14 +259,27 @@ namespace Enf.OcsFFT.App.Services
         /// <summary>Copy the NEWEST min(count, held) samples into dest.
         /// Returns the count copied (0 when the ring is empty). The live
         /// FFT's per-refresh block — a spectrum analyzer re-analyzes the
-        /// newest window every refresh, overlapping is its nature.</summary>
+        /// newest window every refresh, overlapping is its nature.
+        /// P1-4: the block is the newest CONTIGUOUS run — a retained
+        /// wire hole caps the take at the post-gap tail (the length
+        /// since the LAST gap; every older hole sits before it by
+        /// construction). A block spanning the hole would be a
+        /// fabricated signal — the R270 stitching law, wire-side.</summary>
         public int SnapshotLatest(double[] dest)
         {
             if (dest == null || dest.Length == 0) return 0;
             lock (_gate)
             {
-                int n = _ring.CopyTail(dest, 0, dest.Length);
-                return n;
+                long held = _written < RingCapacity ? _written : RingCapacity;
+                long cap = _written - held;   // the oldest retained — no marks: the whole ring is one run
+                if (_wireGaps.Count > 0 && _wireGaps[_wireGaps.Count - 1].FedAt > cap)
+                {
+                    cap = _wireGaps[_wireGaps.Count - 1].FedAt;
+                }
+                long tail = _written - cap;
+                long want = dest.Length < tail ? dest.Length : tail;
+                if (want <= 0) return 0;
+                return _ring.CopyTail(dest, 0, (int)want);
             }
         }
     }
@@ -348,6 +487,18 @@ namespace Enf.OcsFFT.App.Services
         {
             if (channel < 0 || channel >= _channels.Length) return;
             _channels[channel].CopyIn(chunk);
+        }
+
+        /// <summary>P1-4 (the audit's wire-hole item): the scope names a
+        /// channel's wire hole — the output-grid samples missing between
+        /// the last fed chunk and the next. Called BEFORE the post-gap
+        /// chunk is fed; the readers' boundary metadata, never a parallel
+        /// data path (the mirror opens an epoch on the same jump — one
+        /// law, one verdict).</summary>
+        public static void NoteGap(int channel, long missingSamples)
+        {
+            if (channel < 0 || channel >= _channels.Length) return;
+            _channels[channel].NoteGap(missingSamples);
         }
 
         // ---- R282q (his «اگر اف اف تی فعال بود ... همون فرکانسی که اینجا

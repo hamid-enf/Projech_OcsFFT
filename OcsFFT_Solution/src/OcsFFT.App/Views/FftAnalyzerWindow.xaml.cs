@@ -875,6 +875,7 @@ namespace Enf.OcsFFT.App.Views
 
         private string _liveStateKey = "";   // R269: the last announced live state (a state changes once)
         private int _liveWindowAt;           // R270: the last announced triggered-window size
+        private long _liveHoleSeqSaid;       // P1-4: the last announced wire hole (the trim hint fires once per hole)
 
         /// <summary>R269: the live loop's honest state line — the scope
         /// stopped / the tapped channel is not in the run / waiting for
@@ -965,6 +966,22 @@ namespace Enf.OcsFFT.App.Views
                 _liveRead = new double[wanted];
             }
             int got = ScopeTapHub.Channels[_liveChannel].SnapshotLatest(_liveRead);
+            // P1-4 (the audit's wire-hole item): a retained wire hole TRIMS
+            // the block to the post-gap tail — stitching it would fake the
+            // spectrum (splatter and spurs, the R270 law wire-side). The
+            // trim is NAMED, once per hole (the honest-naming law).
+            {
+                long holeMissing = ScopeTapHub.Channels[_liveChannel].LastWireGapSamples;
+                long holeSeq = ScopeTapHub.Channels[_liveChannel].GapSeq;
+                if (holeMissing > 0 && got < wanted && holeSeq != _liveHoleSeqSaid)
+                {
+                    _liveHoleSeqSaid = holeSeq;
+                    HintText.Text = "Wire hole: " + holeMissing.ToString("N0", CultureInfo.InvariantCulture)
+                        + " sample(s) never arrived — the live block is the post-hole tail ("
+                        + got.ToString("N0", CultureInfo.InvariantCulture)
+                        + "); stitching it would fake the spectrum.";
+                }
+            }
             if (got < 16) return;   // not enough signal yet — wait for the next tick
             _liveFrameCount++;
             if (got == _liveRead.Length)

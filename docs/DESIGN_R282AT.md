@@ -4530,3 +4530,65 @@ negative-tested four ways (the orphan stops removed, the UI-blocking
 wait back in the close, the teardown unregistered, the App's drain
 gone — every one caught). Battery: static 271/271. Stamp
 R282.73 / 0.1.73.
+
+## PART P1-4 — the wire-hole tap: the named hole, the capped block, the gap-aware drain
+
+**THE AUDIT'S ITEM (the tap family — «تپ FFT/STFT از wire hole خبر
+ندارد. FeedChunk پیش از منطق hole صدا زده می‌شود؛ mirror شکاف را NaN
+می‌کند، تپ نه. اثر: بلوک FFT یا فریم STFT روی hole دوخته می‌شود و
+splatter و spur کاذب می‌سازد»).** Verified on the live tree before a
+line moved: the drain's ProcessAcquiredChunk fed the tap ring BEFORE
+the wire clock was ever consulted, and the ring's own continuity lands
+the post-gap chunk contiguously behind the pre-gap tail — an FFT block
+(SnapshotLatest) or an STFT frame (the live drain loop) SEWED ACROSS
+the device's lost samples, a fabricated phase jump the scope's own
+mirror would never draw (it opens an epoch on the same jump). The
+0-to-100 read also found a LATENT second defect in the very loop this
+round owns: E-2's wrap-skip path advanced the reader's cursor by `got`
+alone while ReadNew returns data starting at the CLAMPED oldest — the
+same oldest block re-fed on every pass, each pass firing another
+Gap(~backlog): duplicated rows and an axis that races whole screens
+ahead (reachable only after a multi-second reader stall; E-4's
+zero-fire bug used to be its main trigger). **THE LAWS: (1) METADATA
+ONLY, never a parallel data path** — the drain NAMES the hole
+(ScopeTapHub.NoteGap: a mark at the ring's write frontier,
+back-to-back holes merge) BEFORE the post-gap chunk is fed, from ONE
+wire anchor hoisted above every consumer (the tap's ledger, the mirror
+feed and the XY pair all read the same arithmetic — the tap's holes ARE
+the mirror's epoch breaks; the XY branch's duplicate anchor computation
+is retired); the per-channel ledger rebases on a rate change (a new
+grid never compares against the old one's end). **(2) SnapshotLatest
+caps the take at the post-gap tail** — the length since the LAST gap
+(every older hole sits before it by construction); with no marks the
+whole retained ring is one run (the mirror's own first draft zeroed
+this tail — caught by the mirror BEFORE any C# moved); the FFT NAMES
+the trim, once per hole (the honest-naming law). **(3) The STFT read
+is gap-aware** — ReadNew carries the reader's gap WATERMARK (the holes
+it already handed to its streamer's Gap; the session rebuild and every
+cursor jump raise it), stops at the first unconsumed mark, and reports
+it; the loop feeds the pre-gap run, hands the hole to Gap (the staged
+half-frame dies, the hole's duration becomes blank rows, the axis stays
+honest — the E-2 P1-3 delivery, factored into DeliverLiveHole), and
+raises the watermark to the mark (the cursor does not move: a hole
+occupies no fed samples). **The watermark rises to the clamp when the
+wrap fires** — the skip's one big Gap subsumes every hole at or below
+the oldest retained sample, so nothing fires twice (a mark exactly AT
+the frontier still fires: the parked reader has pre-gap samples
+staged — that sew is the round's subject). **(4) The wrap-skip
+ADVANCES the cursor** (skipped + got — the E-2 re-feed dies; every
+retained sample now fed exactly once). The proof lives in
+tools/mirrors/mirror_p14.py — 42 proofs: the sew and the re-feed
+REPRODUCED on the old laws, the new laws green (the named hole, the
+capped tail bit-exact, the parked-reader frontier case, two holes in
+one pass, the rebase, the wrap interplay both ways, the merge, the
+belt, the no-hole regression bit-identical). Check #272 pins the whole
+law (the metadata contract, the cap, the watermark + the clamp law,
+the ORDER anchor→NoteGap→FeedChunk inside ProcessAcquiredChunk, the
+ONE-anchor count, the retired read shapes banned, the drain loop's
+cursor law, the FFT's named trim) and RUNS the mirror; the R257/E-2/E-3
+pins were amended with the law (the 2-arg/3-arg reads retired, the
+gap-aware call, the XY division twin retired for the one hoisted
+anchor); negative-tested six ways (the hole never named, the skip
+does not advance, the cap gone, the watermark misses the clamp, the
+chunk fed before the ledger, the FFT trim silent — every one caught).
+Battery: static 272/272. Stamp R282.74 / 0.1.74.
