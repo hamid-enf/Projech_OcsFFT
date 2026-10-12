@@ -131,6 +131,14 @@ def peak_detect(mag, phase, fft_size, fs, cfg, noise_floor):
     return peaks
 
 
+def lround(x):
+    """lroundf's law (the C): half AWAY FROM ZERO. R7-3..R7-5 — the C
+    bin conversions (search centre, fundamental, harmonic centres) all
+    ride lroundf; Math.Round's default half-to-even diverges at exactly
+    x.5-bin targets (proven in mirror_r73.py)."""
+    return int(math.floor(x + 0.5)) if x >= 0 else int(math.ceil(x - 0.5))
+
+
 def alias_frequency(f, fs):
     """FFTA_AliasFrequencyF32 — fold into 0..fs/2."""
     if fs <= 0:
@@ -168,7 +176,7 @@ def harmonic_extract(mag, phase, fft_size, fs, fundamental, cfg):
         h = {"order": order, "freq": search_freq, "amp": 0.0, "rms": 0.0,
              "phase": 0.0, "found": False}
         if found:
-            center = int(round(search_freq / df))
+            center = lround(search_freq / df)   # R7-3..R7-5: lroundf's law
             lo = max(0, center - cfg.get("search_width_bins", 0))
             hi = min(len(mag) - 1, center + cfg.get("search_width_bins", 0))
             if lo <= hi:
@@ -192,14 +200,14 @@ def compute_metrics(time_samples, mag, harmonics, fundamental_amp,
     """FFTA_ComputeMetricsF32 — the twin (the double-accumulator path)."""
     df = fs / fft_size
     spectrum_length = len(mag)
-    fundamental_bin = int(round(fundamental_freq / df))
+    fundamental_bin = lround(fundamental_freq / df)   # R7-3..R7-5: lroundf's law
     if fundamental_bin >= spectrum_length:
         fundamental_bin = spectrum_length - 1
 
     excl = [0, fundamental_bin]
     for h in harmonics:
         if h["found"]:
-            excl.append(int(round(h["freq"] / df)))
+            excl.append(lround(h["freq"] / df))   # R7-3..R7-5: lroundf's law
 
     def db10(x):
         return 10.0 * math.log10(x) if x > 0 else float("-inf")

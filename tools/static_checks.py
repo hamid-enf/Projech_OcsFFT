@@ -13836,6 +13836,127 @@ def check_p29_frame_cell_labels():
 
 
 
+
+def check_r73_fft_parity_family():
+    """R7-3..R7-5 (the audit's dead-code family): FftPeakDetector.Detect,
+    FftHarmonics.Extract and FftMetrics have no production caller — the
+    audit read that as dead code with three defects. THE VERDICT, voted
+    on the C sources IN THE REPO (libs/FFT_lib) before a line moved:
+    the three classes are the FFTA PARITY SURFACE (the R240/R241
+    architectural directive maps every public FFTA function to a C#
+    twin; the UI rides its own richer EXTRA forms) — NOT a retirement
+    case. All three "defects" are the C library's OWN laws, ported
+    exact (proven by two independent twins — one ported from the C
+    sources, one from the C# sources — held to agreement in
+    mirror_r73): the scan-order tie-break (ffta_peak.c's
+    too_close_to_selected), the Nyquist edge (is_local_max returns
+    false at the last bin), the gateless extract (ffta_harmonic.c's
+    h->found = true; the gate lives in the metrics' exclusion). The
+    family round's OWN find, fixed: the C converts frequencies to bins
+    with lroundf = HALF AWAY FROM ZERO; the C# port rode Math.Round's
+    default half-to-even — at exactly x.5-bin targets the two picked
+    DIFFERENT bins (a behaviour-exact break at three sites). The fix:
+    MidpointRounding.AwayFromZero everywhere a frequency becomes a bin
+    in these twins; mirror_r241's twins amended with the same law."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r73.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r73.py is missing (the parity-family round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r73 must run clean:\n" + run.stdout.strip())
+
+    def rd(*parts):
+        return read_text(os.path.join(SOLUTION, "src", *parts)).decode("utf-8-sig", errors="replace")
+
+    try:
+        peakd = rd("OcsFFT.Core", "Fft", "FftPeakDetector.cs")
+        harm = rd("OcsFFT.Core", "Fft", "FftHarmonics.cs")
+        metrics = rd("OcsFFT.Core", "Fft", "FftMetrics.cs")
+        cases = rd("OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    except Exception as ex:
+        return ["R7-3..R7-5 read failed: " + str(ex)]
+
+    # (1) the midpoint law, all three sites
+    for tok in ("int center = (int)Math.Round(searchFreq / df, MidpointRounding.AwayFromZero);",):
+        if tok not in harm:
+            problems.append("the extractor's centre conversion lost lroundf's law (R7-4): %r" % tok)
+    for tok in ("int fundamentalBin = (int)Math.Round(fundamentalFrequency / df, MidpointRounding.AwayFromZero);",
+                "centres[centreCount++] = (int)Math.Round(h.Frequency / df, MidpointRounding.AwayFromZero);"):
+        if tok not in metrics:
+            problems.append("the metrics' bin conversion lost lroundf's law (R7-5): %r" % tok)
+
+    # (2) NO bare Math.Round in the twins — every frequency-to-bin
+    # conversion rides the away-from-zero law
+    import re as _re
+    for name, text in (("FftHarmonics.cs", harm), ("FftMetrics.cs", metrics),
+                       ("FftPeakDetector.cs", peakd)):
+        bare = _re.findall(r"Math\.Round\((?![^)]*MidpointRounding)[^)]*\)", text)
+        if bare:
+            problems.append("%s carries a bare Math.Round (the C's lroundf is half AWAY FROM ZERO — R7-3..R7-5): %r"
+                            % (name, bare[:2]))
+
+    # (3) the parity-surface verdict lives in each header
+    for tok in ("R7-3 (the audit's dead-code family), voted on the C sources in",
+                "No behavior change: changing either would BREAK parity."):
+        if tok not in peakd:
+            problems.append("FftPeakDetector's header lost the parity verdict (R7-3): %r" % tok)
+    for tok in ("R7-3..R7-5 (the audit's dead-code family), voted on the C sources in",):
+        if tok not in harm or tok not in metrics:
+            problems.append("a twin's header lost the parity verdict (R7-3..R7-5): %r" % tok)
+    if "is FFTA's OWN law" not in harm:
+        problems.append("FftHarmonics' header must name the gateless law as FFTA's own (R7-4)")
+
+    # (4) the C ground truth is pinned — if the library's laws ever
+    # change, the parity verdicts must be re-voted
+    try:
+        c_peak = read_text(os.path.join(ROOT, "libs", "FFT_lib", "src", "ffta_peak.c")).decode("utf-8-sig", errors="replace")
+        c_harm = read_text(os.path.join(ROOT, "libs", "FFT_lib", "src", "ffta_harmonic.c")).decode("utf-8-sig", errors="replace")
+        c_metrics = read_text(os.path.join(ROOT, "libs", "FFT_lib", "src", "ffta_metrics.c")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return problems + ["the FFTA C sources must stay in the repo (the parity ground truth): " + str(ex)]
+    for tok in ("if (k == 0u || k + 1u >= length) return false;",
+                "if (too_close_to_selected(peaks, *peakCountInOut, k, minDistance)) continue;"):
+        if tok not in c_peak:
+            problems.append("ffta_peak.c drifted (the C laws the R7-3 verdicts were voted on): %r" % tok)
+    for tok in ("h.found = true;",
+                "(int32_t)lroundf(searchFreq / df);"):
+        if tok not in c_harm:
+            problems.append("ffta_harmonic.c drifted (the C laws the R7-4 verdicts were voted on): %r" % tok)
+    for tok in ("(uint32_t)lroundf(result->FundamentalFrequency / df);",
+                "(uint32_t)lroundf(h->frequency / df);"):
+        if tok not in c_metrics:
+            problems.append("ffta_metrics.c drifted (the C laws the R7-5 verdicts were voted on): %r" % tok)
+
+    # (5) the parity table carries the verdicts
+    parity = read_text(os.path.join(ROOT, "docs", "FFTA_PARITY.md")).decode("utf-8-sig", errors="replace")
+    for tok in ("R7-3: the audit's scan-order tie-break and Nyquist-edge items are the C's OWN laws",
+                "R7-4: the gateless Found is the C's own law",
+                "R7-5: both bin conversions ride lroundf EXACTLY now"):
+        if tok not in parity:
+            problems.append("FFTA_PARITY.md lost the parity-family verdict: %r" % tok)
+
+    # (6) mirror_r241's twins ride the same law
+    m241_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r241.py")
+    if not os.path.exists(m241_path):
+        problems.append("tools/mirrors/mirror_r241.py is missing (the R241 twin)")
+    else:
+        m241 = read_text(m241_path).decode("utf-8-sig", errors="replace")
+        for tok in ("lround(search_freq / df)", "lround(fundamental_freq / df)", 'lround(h["freq"] / df)'):
+            if tok not in m241:
+                problems.append("mirror_r241's twin lost lroundf's law (R7-3..R7-5): %r" % tok)
+
+    # (7) the selftest proofs
+    for tok in ("R7-3 the audit's two peak items are FFTA's own laws",
+                "R7-4 the midpoint law (lroundf: half AWAY FROM ZERO)",
+                "R7-5 the metrics' midpoint law"):
+        if tok not in cases:
+            problems.append("the parity-family selftests (R7-3..R7-5): lost %r" % tok)
+    return problems
+
+
 def check_r72_noise_floor():
     """R7-2 (the audit's floor item): NoiseFloorDb was the MEDIAN of the
     one-sided dB band — a robust core, but as a POWER estimate it read
@@ -21132,6 +21253,7 @@ CHECKS.extend([
     ("P2-9 the STFT frame-cell labels (the centered cell + SciChart's own floor)", check_p29_frame_cell_labels),
     ("R5-3 the record reshape (a window change keeps the overlap)", check_r53_record_reshape),
     ("R7-2 the noise floor (the median core + the exact Rayleigh mean-power correction)", check_r72_noise_floor),
+    ("R7-3..R7-5 the FFTA parity family (the parity surface verdict + lroundf's exact midpoint law)", check_r73_fft_parity_family),
 ])
 
 

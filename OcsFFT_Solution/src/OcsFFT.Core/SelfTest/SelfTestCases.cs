@@ -31306,6 +31306,52 @@ steps:
                 && Math.Abs(mres.NoiseFloor - 0.001) < 1e-15,
                 "the metrics set: THD, SNR, SINAD (=SNDR), ENOB = (SINAD-1.76)/6.02, SFDR 60 dB, crest 32, the mean floor over the un-excluded bins");
 
+            // --------------------------------------------------------------
+            // R7-3..R7-5 (the audit's dead-code family): the three FFTA
+            // twins are the PARITY SURFACE, not dead weight — and the
+            // audit's three "defects" are the C library's OWN laws
+            // (voted on libs/FFT_lib's sources, proven by the two
+            // independent twins in tools/mirrors/mirror_r73.py). The
+            // family round's own find: the bin conversions now ride
+            // lroundf's exact law — half AWAY FROM ZERO.
+            // --------------------------------------------------------------
+            var magLate = new double[N / 2 + 1];
+            magLate[300] = 1.0;
+            magLate[305] = 1.5;          // the later peak STRONGER, 5 bins away
+            var magNyq = new double[N / 2 + 1];
+            magNyq[N / 2] = 1.0;         // the only tone, AT Nyquist (the last bin)
+            var cfgR73 = new PeakConfig { Method = PeakMethod.Threshold, Threshold = 0.01,
+                ThresholdRelativeToMax = 0, AdaptiveMultiplier = 1,
+                MinDistanceBins = 10, ExcludeDc = true, MaxPeaks = 8 };
+            SelfTest.Check(
+                FftPeakDetector.Detect(magLate, null, N, Fs, cfgR73, 0).Count == 1
+                && FftPeakDetector.Detect(magLate, null, N, Fs, cfgR73, 0)[0].BinIndex == 300
+                && FftPeakDetector.Detect(magNyq, null, N, Fs,
+                    new PeakConfig { Method = PeakMethod.LocalMaximum, Threshold = 0.01,
+                        MinDistanceBins = 1, ExcludeDc = true, MaxPeaks = 8 }, 0).Count == 0
+                && FftPeakDetector.Detect(magNyq, null, N, Fs,
+                    new PeakConfig { Method = PeakMethod.Max, Threshold = 0.01,
+                        MinDistanceBins = 1, ExcludeDc = true, MaxPeaks = 8 }, 0)[0].BinIndex == N / 2,
+                "R7-3 the audit's two peak items are FFTA's own laws (the port is exact, changing them would break parity): within minDistance the FIRST-SEEN peak wins even against a stronger later one (the scan-order tie-break), and the last bin — Nyquist — is never a local max (the Max method still finds it)");
+
+            double f0Half = 4.5 * df;   // exactly 4.5 bins (df = 46.875 is binary-exact)
+            var magHalf = new double[N / 2 + 1];
+            magHalf[5] = 1.0;           // the tone at the AWAY bin; bin 4 is empty
+            var hHalf = FftHarmonics.Extract(magHalf, null, N, Fs, f0Half,
+                new HarmonicConfig { MaxHarmonics = 1, SearchWidthBins = 0, EnableAliasing = false });
+            SelfTest.Check(hHalf[0].Found && Math.Abs(hHalf[0].Frequency - 5 * df) < 1e-9
+                && hHalf[0].AmplitudePeak == 1.0,
+                "R7-4 the midpoint law (lroundf: half AWAY FROM ZERO): a fundamental at exactly 4.5 bins searches bin 5 — the old half-to-even law searched bin 4 and read the empty bin",
+                "found at " + (hHalf[0].Frequency / df).ToString("F1", CultureInfo.InvariantCulture) + " bins");
+
+            var magSfdr = new double[N / 2 + 1];
+            magSfdr[5] = 100.0;         // a giant bin at the fundamental's AWAY bin
+            var mresHalf = FftMetrics.Compute(null, magSfdr, null, 1.0, f0Half, Fs, N,
+                new FftMetricsConfig { HarmonicCount = 0, ExclusionBins = 0 });
+            SelfTest.Check(double.IsPositiveInfinity(mresHalf.Sfdr),
+                "R7-5 the metrics' midpoint law: a 4.5-bin fundamental excludes bin 5 (lroundf) — the giant bin there is the fundamental itself, NOT a spur (the old half-to-even law excluded bin 4 and read SFDR -40 dB)",
+                "SFDR " + mresHalf.Sfdr.ToString(CultureInfo.InvariantCulture));
+
             // (7) THE GAUSSIAN NOTCH — centred ON a bin.
             double dfBin = Fs / N;
             double centre = 107 * dfBin;

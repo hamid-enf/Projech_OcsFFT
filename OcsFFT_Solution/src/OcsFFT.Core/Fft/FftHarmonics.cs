@@ -14,6 +14,17 @@
 //     enableAliasing = false reports the harmonic honestly NOT FOUND;
 //   * per-harmonic frequency (the WINNING bin, not the ideal),
 //     peak/RMS amplitude and phase.
+//
+// R7-3..R7-5 (the audit's dead-code family), voted on the C sources in
+// libs/FFT_lib before a line moved: this class is NOT dead weight — it
+// is the parity twin of FFTA_HarmonicExtractF32 (the R240/R241
+// architectural directive: every public FFTA function maps to a C#
+// twin; the UI rides its own richer EXTRA forms). The audit's «هارمونیک
+// بدون گیت نویز است» is FFTA's OWN law — ffta_harmonic.c sets
+// h->found = true whenever the search window has bins; the noise gate
+// lives in the CONSUMER (FftMetrics' exclusion law). The one REAL
+// parity break the family round found is fixed here: the centre
+// conversion now rides lroundf's exact law (half away from zero).
 // =====================================================================
 
 using System;
@@ -106,7 +117,11 @@ namespace Enf.OcsFFT.Core.Fft
 
                 if (found)
                 {
-                    int center = (int)Math.Round(searchFreq / df);
+                    // R7-4: lroundf's law — half AWAY FROM ZERO (the C's
+                    // centre conversion; Math.Round's default half-to-even
+                    // picked the WRONG bin at exactly x.5-bin targets —
+                    // proven in tools/mirrors/mirror_r73.py)
+                    int center = (int)Math.Round(searchFreq / df, MidpointRounding.AwayFromZero);
                     int lo = center - cfg.SearchWidthBins;
                     int hi = center + cfg.SearchWidthBins;
                     if (lo < 0) lo = 0;

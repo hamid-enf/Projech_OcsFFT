@@ -4843,3 +4843,77 @@ pure-add regression at 1e-12, the empty band at the clamp) + the P2
 preset pin re-pinned with the constant — the meter expects 2884
 (2874 + 6 R5-3 + 4 R7-2). Battery: static 277/277. Stamp
 R282.79 / 0.1.79.
+
+## PART R7-3..R7-5 — the FFTA parity family: the parity-surface verdict + lroundf's exact midpoint law
+
+**THE AUDIT'S ITEM (the dead-code family — «R7-3 تا R7-5 (در مسیر زنده
+نیستند): FftPeakDetector.Detect، FftHarmonics.Extract و FftMetrics در
+تولید فراخوانی ندارند. حذف قله به ترتیب bin است نه دامنه
+(FftPeakDetector.cs:146–156)، قلهٔ Nyquist هرگز local-max نیست (:85)،
+هارمونیک بدون گیت نویز است (FftHarmonics.cs:117–131)»).** ALL OF IT
+voted on the C sources IN THE REPO (libs/FFT_lib — the ground truth)
+before a line moved.
+
+**THE "DEAD CODE" VERDICT: NOT DEAD — THE PARITY SURFACE.** The three
+classes are the parity twins the R240/R241 architectural directive
+demands («سخت‌افزار رو صرفاً می‌خوام نمونه بهمون بده و FFT رو همین‌جا
+محاسبه کنیم»): FFTA_PARITY.md maps FFTA_PeakDetectF32,
+FFTA_HarmonicExtractF32 and FFTA_ComputeMetricsF32 to these twins, the
+selftest goldens pin them, and the UI rides its own richer EXTRA forms
+(SpectrumMarkers, the analyzer's THD, the presets). "No production
+caller" is BY DESIGN — their consumer is the parity contract. Retirement
+would break the standing directive; the verdict is now pinned in each
+file's header so the question never reopens.
+
+**THE THREE "DEFECTS": FFTA'S OWN LAWS, EVERY ONE.** Proven by TWO
+INDEPENDENT TWINS in tools/mirrors/mirror_r73.py — one ported from the
+C sources, one from the C# sources — held to bit-for-bit agreement on
+the audit's own scenarios and randomized sweeps (400 spectra, all four
+methods, ties, last-bin tones): (1) the SCAN-ORDER tie-break — within
+minDistance the first-seen peak wins even against a stronger later one
+(ffta_peak.c's too_close_to_selected → continue; the audit's
+«حذف قله به ترتیب bin»); (2) the NYQUIST EDGE — the last bin is never
+a local max (ffta_peak.c's is_local_max returns false at
+k+1 >= length; the Max method still finds it); (3) the GATELESS EXTRACT
+— a search window of pure grass reports Found at the grass bin
+(ffta_harmonic.c's h.found = true; the noise gate lives in the CONSUMER
+— the metrics' exclusion law). Changing any of them would BREAK
+parity: no behavior change.
+
+**THE REAL FIND (the round's own 0-to-100): THE MIDPOINT LAW.** The C
+converts frequencies to bins with lroundf = HALF AWAY FROM ZERO; the C#
+port rode Math.Round's default HALF TO EVEN — at exactly x.5-bin
+targets the two picked DIFFERENT bins, a behaviour-exact break at three
+sites (the extractor's search centre, the metrics' fundamental bin, the
+metrics' harmonic centres). The extractor's case is brutal at width 0:
+a 4.5-bin fundamental searched bin 4 (empty) while the C searched bin 5
+(the tone); the metrics' case mis-excluded: the giant bin AT the away
+bin counted as the largest spur (SFDR -40 dB) where the C reads the
+fundamental itself (SFDR infinite). THE FIX:
+MidpointRounding.AwayFromZero at all three sites (one law); the third
+site is midpoint-safe by construction in the standard flow (Extract's
+reported frequency inverts to the integer bin EXACTLY in IEEE double —
+proven over five rate/size grids), the law still guarding hand-built
+inputs. The regression is pure: every non-midpoint target bit-identical
+(300 random spectra), and at the 499 in-band midpoints the fixed law
+matches the C at every one while the old law diverged at exactly the
+even floors (249 — half-to-even rounds odd floors up to the bin the C
+picks). mirror_r241's twins amended with the same law.
+
+Proven in tools/mirrors/mirror_r73.py — 10 proofs: the three verdicts
+on the audit's own scenarios (C twin and C# twin agreeing), the peak
+parity sweep, the midpoint defect reproduced (extractor + metrics), the
+harmonic-centre round-trip exactness, the regression law, the fixed-law
+parity sweep (quarter/half/three-quarter-bin targets included), the
+capacity clamps. Check #278 (runs the mirror; pins the three
+AwayFromZero sites, bans every bare Math.Round in the twins, pins the
+parity verdicts in the three headers, PINS THE C GROUND TRUTH — the
+edge law, the too-close line, the gateless found, the three lroundf
+conversions, so a library drift re-opens the vote — plus the parity
+table's rows, mirror_r241's amended twins, and the selftest proofs);
+8 negative tests (both midpoint reverts, the header verdict deleted, the
+C ground truth drifted, the parity row removed, the mirror's law broken,
+the r241 twin reverted, the selftest proof deleted — every one caught).
+Self-tests: +3 proofs (the two C-law pins as FFTA's own + the two
+midpoint laws) — the meter expects 2887 (2884 + 3). Battery: static
+278/278. Stamp R282.80 / 0.1.80.

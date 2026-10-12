@@ -34,12 +34,12 @@ software counterpart is the double engine itself).
 | ffta_spectrum | FFTA_ComputePhaseF32 | `SpectrumAnalyzer.ComputePhase` (R241) + `StftAnalyzer` phase rows | EQUIVALENT |
 | ffta_spectrum | FFTA_NormalizeOneSidedAmplitudeF32 (RAW/PEAK/RMS) | `SpectrumAnalyzer.NormalizeOneSidedAmplitude` + `AmplitudeUnit` (R241) | EQUIVALENT |
 | ffta_spectrum | FFTA_OneSidedLength / BinToFrequency | `N/2+1` / `k*fs/N` (inlined everywhere) | EQUIVALENT |
-| ffta_peak | FFTA_PeakDetectF32 (4 methods, full config) | `FftPeakDetector.Detect` (R241) + `SpectrumMarkers` (the UI's prominence search — an EXTRA) | EQUIVALENT + EXTRA |
+| ffta_peak | FFTA_PeakDetectF32 (4 methods, full config) | `FftPeakDetector.Detect` (R241; R7-3: the audit's scan-order tie-break and Nyquist-edge items are the C's OWN laws — proven by two independent twins in mirror_r73, no behavior change) + `SpectrumMarkers` (the UI's prominence search — an EXTRA) | EQUIVALENT + EXTRA |
 | ffta_interpolation | FFTA_InterpolatePeakF32/Peaks (4 methods) | `PeakInterpolation` (R240; wired into the analyzer's f0) | EQUIVALENT |
 | ffta_harmonic | FFTA_AliasFrequencyF32 | `FftHarmonics.AliasFrequency` (R241) | EQUIVALENT |
-| ffta_harmonic | FFTA_HarmonicExtractF32 (search width, aliasing, phase) | `FftHarmonics.Extract` (R241) | EQUIVALENT |
+| ffta_harmonic | FFTA_HarmonicExtractF32 (search width, aliasing, phase) | `FftHarmonics.Extract` (R241; R7-4: the gateless Found is the C's own law — the gate lives in the metrics' exclusion; the centre conversion rides lroundf EXACTLY now: half away from zero, was half-to-even) | EQUIVALENT |
 | ffta_metrics | FFTA_CrestFactorF32 | `FftMetrics.CrestFactor` (R241) | EQUIVALENT |
-| ffta_metrics | FFTA_ComputeMetricsF32 (THD/SNR/SINAD/SNDR/ENOB/SFDR/floor + exclusion) | `FftMetrics.Compute` (R241) + the presets (`SpectrumPresets`, `DistortionMetrics` — EXTRA forms) | EQUIVALENT + EXTRA |
+| ffta_metrics | FFTA_ComputeMetricsF32 (THD/SNR/SINAD/SNDR/ENOB/SFDR/floor + exclusion) | `FftMetrics.Compute` (R241; R7-5: both bin conversions ride lroundf EXACTLY now — a 4.5-bin fundamental excluded the wrong bin before) + the presets (`SpectrumPresets`, `DistortionMetrics` — EXTRA forms) | EQUIVALENT + EXTRA |
 | ffta_noise | FFTA_EstimateNoiseFloorMeanF32 (exclude mask) | `SpectrumAnalyzer.EstimateNoiseFloorMean` (R241) + the median floor (EXTRA, the robust default) | EQUIVALENT + EXTRA |
 | ffta_average | FFTA_Averager* (5 modes) | `SpectrumAverager` (R240; RMS + exponential wired as analyzer holds) | EQUIVALENT |
 | ffta_mask | Unity / DeleteBins / ExtractBins / Low/High/BandPass/BandStop/Notch (shaped transitions) | `SpectrumMask.*` (the pre-existing mirror, all 7 shapes incl. Kaiser/Gaussian) | EQUIVALENT |

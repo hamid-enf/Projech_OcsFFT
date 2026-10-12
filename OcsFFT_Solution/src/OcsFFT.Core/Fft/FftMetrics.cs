@@ -18,6 +18,15 @@
 // THE EXCLUSION LAW (the audit's real find): ±exclusionBins around DC,
 // the fundamental and every FOUND harmonic are excluded from the noise
 // and spur scans — FFTA builds a bitmap for O(1) per-bin tests.
+//
+// R7-3..R7-5 (the audit's dead-code family), voted on the C sources in
+// libs/FFT_lib before a line moved: this class is NOT dead weight — it
+// is the parity twin of FFTA_ComputeMetricsF32 (the R240/R241
+// architectural directive; the UI rides its own EXTRA forms — the
+// presets and DistortionMetrics). The R7-3..R7-5 round's own find, fixed
+// here: the two bin conversions now ride lroundf's exact law (half away
+// from zero — Math.Round's default half-to-even picked the wrong bin at
+// exactly x.5-bin targets, mis-excluding the spur the C excludes).
 // =====================================================================
 
 using System;
@@ -114,7 +123,10 @@ namespace Enf.OcsFFT.Core.Fft
             double df = sampleRateHz / fftSize;
             int spectrumLength = magnitude.Length;
 
-            int fundamentalBin = (int)Math.Round(fundamentalFrequency / df);
+            // R7-5: lroundf's law — half AWAY FROM ZERO (the C's bin
+            // conversion; half-to-even excluded the WRONG bin at exactly
+            // x.5-bin fundamentals — proven in tools/mirrors/mirror_r73.py)
+            int fundamentalBin = (int)Math.Round(fundamentalFrequency / df, MidpointRounding.AwayFromZero);
             if (fundamentalBin >= spectrumLength) fundamentalBin = spectrumLength - 1;
 
             // The exclusion centres: DC, the fundamental, every FOUND harmonic.
@@ -133,7 +145,10 @@ namespace Enf.OcsFFT.Core.Fft
                 FftHarmonic h = harmonics[i];
                 if (h.Found)
                 {
-                    centres[centreCount++] = (int)Math.Round(h.Frequency / df);
+                    // R7-5: the same away-from-zero law (Extract's
+                    // frequencies invert to exact integer bins, so this
+                    // site sees a fraction only from hand-built inputs)
+                    centres[centreCount++] = (int)Math.Round(h.Frequency / df, MidpointRounding.AwayFromZero);
                 }
             }
 

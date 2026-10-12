@@ -16,6 +16,18 @@
 //     the amplitude-sorted insertion.
 // Frequencies are filled after selection (one division per PEAK, never
 // per candidate bin — FFTA's own Cortex-M cost note, kept).
+//
+// R7-3 (the audit's dead-code family), voted on the C sources in
+// libs/FFT_lib before a line moved: this class is NOT dead weight — it
+// is the parity twin of FFTA_PeakDetectF32 (the R240/R241 architectural
+// directive; the UI rides its own EXTRA form — SpectrumMarkers). Both
+// of the audit's items are FFTA's OWN laws, ported exact (proven by the
+// two independent twins in tools/mirrors/mirror_r73.py): the SCAN-ORDER
+// tie-break — within minDistance the first-seen peak wins even against
+// a stronger later one (ffta_peak.c's too_close_to_selected → continue);
+// the NYQUIST EDGE — the last bin is never a local max (ffta_peak.c's
+// is_local_max returns false at k+1 >= length; the Max method still
+// finds it). No behavior change: changing either would BREAK parity.
 // =====================================================================
 
 using System;
