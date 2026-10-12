@@ -133,7 +133,7 @@ namespace Enf.OcsFFT.Transport
             stats.Feed(Unhex(
                 "454E465301030100070000003F420F0000000000" +
                 "FE1000C0B60600D8B20600E803000005000000" +
-                "FF0C0003000000C0B60600D8B20600"));
+                "FF0800C0B60600D8B20600"));
             bool okStats = stats.Stats.Count == 1
                 && stats.Stats[0].Produced == 440000u && stats.Stats[0].Sent == 439000u
                 && stats.Stats[0].Dropped == 1000u && stats.Stats[0].DmaOverruns == 5u;
@@ -142,7 +142,7 @@ namespace Enf.OcsFFT.Transport
                 && stats.EndOfSession.Sid == 3u
                 && stats.EndOfSession.Produced == 440000u
                 && stats.EndOfSession.Sent == 439000u,
-                "STREAM: END_OF_SESSION decodes (sid 3, produced/sent reconcile)");
+                "STREAM: F-03 END_OF_SESSION decodes the FIRMWARE's shape (len 8, sid 3 from the header, produced/sent reconcile)");
 
             // ---- 7. garbage + the 8-bit format -------------------------------
             var noisy = new EnfStreamParser();
@@ -165,6 +165,109 @@ namespace Enf.OcsFFT.Transport
                 && i8.Samples[5].TryGetValue((byte)0, out i8Samples)
                 && i8Samples.Count == 2 && i8Samples[0] == -128 && i8Samples[1] == 127;
             SelfTest.Check(okI8, "STREAM: the 8-bit format decodes (-128, +127)");
+
+            // ---- 7b. GPT-F02/F-03: the transactional parser + the EOS truth
+            // A datagram whose valid chunks are followed by a broken tail
+            // commits NOTHING (the old shape half-committed: the CTL
+            // response and the samples were already live when the reject
+            // fired, and the device ignored the false return).
+            var tx = new EnfStreamParser();
+            byte[] txGood = new byte[]
+            {
+                0x45, 0x4E, 0x46, 0x53, 0x01, 0x01, 0x01, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+                // CTL_RESPONSE: cmd 0x01, seq 0x07, status 0x00, body "AB"
+                0xFD, 0x06, 0x00, 0x01, 0x07, 0x00, 0x41, 0x42,
+                // data ch0: two i16 samples (1, 2)
+                0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00
+            };
+            byte[] txBroken = new byte[txGood.Length + 2];
+            Array.Copy(txGood, 0, txBroken, 0, txGood.Length);
+            txBroken[txGood.Length] = 0x00;      // a truncated chunk header —
+            txBroken[txGood.Length + 1] = 0x20;  // off+3 walks past the end
+            SelfTest.Check(!tx.Feed(txBroken)
+                && tx.CtlResponses.Count == 0
+                && tx.Samples.Count == 0 && tx.TotalSamples(1) == 0
+                && tx.EndOfSession == null
+                && tx.MalformedDatagrams == 1 && tx.Garbage == 1,
+                "STREAM: F-02 a broken tail rejects the datagram WHOLE — zero partial commit, malformed counted once");
+            SelfTest.Check(tx.Feed(txGood)
+                && tx.CtlResponses.Count == 1
+                && tx.CtlResponses[0].Cmd == 0x01 && tx.CtlResponses[0].Seq == 0x07
+                && tx.TotalSamples(1) == 2,
+                "STREAM: F-02 the same datagram without the tail commits fully (CTL + samples land together)");
+
+            // wrong-length special chunks: the WHOLE datagram is malformed
+            var badLen = new EnfStreamParser();
+            badLen.Feed(new byte[]
+            {
+                0x45, 0x4E, 0x46, 0x53, 0x01, 0x01, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00,
+                0xFE, 0x0F, 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15   // STATS with len 15
+            });
+            badLen.Feed(new byte[]
+            {
+                0x45, 0x4E, 0x46, 0x53, 0x01, 0x01, 0x00, 0x00,
+                0x01, 0x00, 0x00, 0x00,
+                0xFD, 0x02, 0x00, 0x01, 0x07                                        // CTL_RESPONSE with len 2
+            });
+            SelfTest.Check(badLen.MalformedDatagrams == 2 && badLen.Stats.Count == 0
+                && badLen.CtlResponses.Count == 0 && badLen.Garbage == 2,
+                "STREAM: F-02 wrong-length special chunks (STATS 15, CTL 2) reject whole, commit nothing");
+
+            // the retired host-invented EOS shape (len 12, SID in the body)
+            var oldEos = new EnfStreamParser();
+            oldEos.Feed(new byte[]
+            {
+                0x45, 0x4E, 0x46, 0x53, 0x01, 0x03, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00,
+                0xFF, 0x0C, 0x00, 3, 0, 0, 0, 0xC0, 0xB6, 0x06, 0x00, 0xD8, 0xB2, 0x06, 0x00
+            });
+            SelfTest.Check(oldEos.MalformedDatagrams == 1 && oldEos.EndOfSession == null,
+                "STREAM: F-03 the retired len-12/SID-in-body EOS shape is rejected (the firmware never sent it)");
+
+            // the DSEQ policy: a reject never advances the sequence — the
+            // loss is counted exactly once, at the next ACCEPT
+            Func<uint, byte[]> txDataDg = delegate(uint d)
+            {
+                byte[] dg = new byte[]
+                {
+                    0x45, 0x4E, 0x46, 0x53, 0x01, 0x01, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00
+                };
+                dg[8] = (byte)(d & 0xFF);
+                dg[9] = (byte)((d >> 8) & 0xFF);
+                dg[10] = (byte)((d >> 16) & 0xFF);
+                dg[11] = (byte)((d >> 24) & 0xFF);
+                return dg;
+            };
+            var dseqTx = new EnfStreamParser();
+            dseqTx.Feed(txDataDg(5));
+            byte[] dg6 = txDataDg(6);
+            Array.Resize(ref dg6, dg6.Length - 1);   // broken tail
+            dseqTx.Feed(dg6);
+            dseqTx.Feed(txDataDg(7));
+            SelfTest.Check(dseqTx.DseqGaps == 1 && dseqTx.DataDatagrams == 2
+                && dseqTx.TotalSamples(1) == 4,
+                "STREAM: F-02 the dseq law: a rejected datagram never advances _lastDseq (the loss counted once at the next accept — the old shape silently skipped it)");
+
+            // the FIRMWARE's EOS law, standalone: enf_stream.c writes
+            // chunk len 8 = [u32 produced][u32 sent], SID from the header
+            var fwEos = new EnfStreamParser();
+            fwEos.Feed(new byte[]
+            {
+                0x45, 0x4E, 0x46, 0x53, 0x01, 0x07, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00,
+                0xFF, 0x08, 0x00,
+                0xC0, 0xB6, 0x06, 0x00,      // produced 440000
+                0xD8, 0xB2, 0x06, 0x00       // sent 439000
+            });
+            SelfTest.Check(fwEos.EndOfSession != null
+                && fwEos.EndOfSession.Sid == 7
+                && fwEos.EndOfSession.Produced == 440000u
+                && fwEos.EndOfSession.Sent == 439000u,
+                "STREAM: F-03 the FIRMWARE's EOS law (enf_stream.c: chunk len 8, SID from the header — [u32 produced][u32 sent]) decodes");
 
             // ---- 8. the config-echo law (checksum + VALUES) ------------------
             // The twin's canonical echo for this config, ck = 0x6773 (the

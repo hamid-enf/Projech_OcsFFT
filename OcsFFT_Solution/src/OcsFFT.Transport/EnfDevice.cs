@@ -257,6 +257,7 @@ namespace Enf.OcsFFT.Transport
         private DeviceChannel[] _sessionChannels;
         private byte[] _sessionChannelBytes;
         private long _sessionEmitted;         // samples handed to the app this session
+        private bool _malformedAnnounced;     // GPT-F02: the once-per-session malformed naming
         private bool _errorFired;
         private bool _streamSubscribed;
 
@@ -308,6 +309,11 @@ namespace Enf.OcsFFT.Transport
         // ---- honesty accounting (read after Stop; parser counters) --------
         public int DseqGaps { get { lock (_gate) { return _parser.DseqGaps; } } }
         public int GarbageDatagrams { get { lock (_gate) { return _parser.Garbage; } } }
+        /// <summary>GPT-F02: the datagrams that carried a VALID header but
+        /// were rejected at the CHUNK level (a broken tail, a wrong-length
+        /// special chunk). The parser is transactional now — a reject
+        /// commits NOTHING; this counter names the class beside Garbage.</summary>
+        public int MalformedDatagrams { get { lock (_gate) { return _parser.MalformedDatagrams; } } }
         /// <summary>R280: the board's overflow EVENTS received (ev 0x01 —
         /// its own loss reports, once silently counted as garbage). Read
         /// after Stop beside the wire diagnostics.</summary>
@@ -339,6 +345,15 @@ namespace Enf.OcsFFT.Transport
         /// pump thread — the panel marshals to its own thread.</summary>
         public event EventHandler<EnfFftResultsEventArgs> FftResultsReceived;
 
+        /// <summary>GPT-F03 (the external audit's EOS item): the board's
+        /// END_OF_SESSION — its own produced/sent truth for the session,
+        /// in the FIRMWARE's shape (chunk len 8; the SID from the datagram
+        /// header). Raised on the receive pump thread beside the frames;
+        /// the wire line beside it reconciles the host's counters against
+        /// the board's own count (the old shape never read the chunk at
+        /// all — the real device's EOS was counted garbage).</summary>
+        public event Action<EnfEndOfSession> EndOfSessionReceived;
+
         /// <summary>R281 (his order: print the board's wire traffic in the
         /// serial console, in its own color — the console's serial link and
         /// the scope's UDP link are TWO units): one line per datagram that
@@ -348,7 +363,8 @@ namespace Enf.OcsFFT.Transport
         public event Action<string> WireLine;
 
         /// <summary>Never raised — a live ENF session has no completion event
-        /// the app consumes (EOS is reconciled inside Stop).</summary>
+        /// the app consumes (the board's EOS surfaces via
+        /// EndOfSessionReceived, GPT-F03 — with the reconcile line).</summary>
         public event EventHandler Completed { add { } remove { } }
 
         // ------------------------------------------------------------------
@@ -928,6 +944,7 @@ namespace Enf.OcsFFT.Transport
                     throw new InvalidOperationException("START returned sid 0.");
                 }
                 _sessionEmitted = 0;
+                _malformedAnnounced = false;   // GPT-F02: the naming resets with the session
                 _parser.Reset();
                 lock (_respGate) { _pending.Clear(); }
                 _state = DeviceState.Streaming;
@@ -1091,6 +1108,8 @@ namespace Enf.OcsFFT.Transport
             List<EnfCtlResponse> responses = null;
             EnfStats stats = null;
             List<EnfFftResults> fftEvents = null;
+            EnfEndOfSession eos = null;       // GPT-F03: the session's own truth
+            string eosWireLine = null;
             lock (_gate)
             {
                 _datagramsReceived++;   // every arrival counts — the diagnostic wire
@@ -1117,7 +1136,25 @@ namespace Enf.OcsFFT.Transport
                             : CountChannelSamples(sessionChannelBytes[i]);
                     }
                 }
-                _parser.Feed(dgram);
+                // GPT-F02: the parser is TRANSACTIONAL — a rejected
+                // datagram leaves ZERO state behind (the old shape
+                // half-committed its valid chunks and this call site
+                // ignored the false, so the half-datagram EMITTED while
+                // being counted garbage). The result is consumed now: the
+                // malformed datagram is counted by the parser and named
+                // ONCE per session on the wire.
+                if (!_parser.Feed(dgram))
+                {
+                    if (!_malformedAnnounced)
+                    {
+                        _malformedAnnounced = true;
+                        if (wireTap != null)
+                        {
+                            wireTap("ENF stream: a malformed datagram was rejected WHOLE (len "
+                                + dgram.Length + ") — its valid chunks committed nothing; the count rides MalformedDatagrams");
+                        }
+                    }
+                }
                 if (_parser.CtlResponses.Count > 0)
                 {
                     responses = new List<EnfCtlResponse>(_parser.CtlResponses);
@@ -1135,6 +1172,21 @@ namespace Enf.OcsFFT.Transport
                     // under the lock, fire on the pump thread below.
                     fftEvents = new List<EnfFftResults>(_parser.FftResults);
                     _parser.FftResults.Clear();
+                }
+                // GPT-F03: consume the session's own truth — the board's
+                // EOS (the FIRMWARE's shape: chunk len 8, SID from the
+                // datagram header). Read and CLEARED under the lock: a
+                // stale EOS never re-fires; the event and the reconcile
+                // line ride below, beside the frames (the pump thread).
+                if (_parser.EndOfSession != null)
+                {
+                    eos = _parser.EndOfSession;
+                    _parser.EndOfSession = null;
+                    eosWireLine = "EOS: device produced=" + eos.Produced + " sent=" + eos.Sent
+                        + " — host datagrams=" + _datagramsReceived
+                        + " malformed=" + _parser.MalformedDatagrams
+                        + " dseqGaps=" + _parser.DseqGaps
+                        + " samplesEmitted=" + _sessionEmitted;
                 }
                 if (live && TransferMode == EnfProtocol.TmSum)
                 {
@@ -1255,6 +1307,23 @@ namespace Enf.OcsFFT.Transport
                         }
                     }
                 }
+            }
+            if (eos != null)
+            {
+                // GPT-F03: surface the board's session truth — the event
+                // beside the frames, and the reconcile line on the wire
+                // (the old shape never read the chunk at all).
+                Action<EnfEndOfSession> eosHandler = EndOfSessionReceived;
+                if (eosHandler != null)
+                {
+                    try { eosHandler(eos); }
+                    catch (Exception ex)
+                    {
+                        FireError("EndOfSessionReceived consumer failed: "
+                            + ex.Message, ex);
+                    }
+                }
+                if (wireTap != null) wireTap(eosWireLine);
             }
         }
 

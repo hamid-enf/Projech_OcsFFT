@@ -702,6 +702,67 @@ namespace Enf.OcsFFT.Transport
                         whyOld);
                 }
             }
+
+            // ---- GPT-F02/F-03: the transactional parser + the EOS truth --
+            {
+                var fakeTx = new FakeEnfBoard();
+                using (EnfDevice deviceTx = new EnfDevice(fakeTx, fakeTx.Source, null))
+                {
+                    deviceTx.Open();
+                    var requestTx = new AcquisitionRequest();
+                    requestTx.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    requestTx.SampleRateHz = 1000000;
+                    deviceTx.Configure(requestTx);
+                    var framesTx = new List<DeviceFrame>();
+                    EnfEndOfSession eosSeen = null;
+                    deviceTx.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                    {
+                        lock (framesTx) framesTx.Add(e.Frame);
+                    };
+                    deviceTx.EndOfSessionReceived += delegate(EnfEndOfSession eos)
+                    {
+                        eosSeen = eos;
+                    };
+                    deviceTx.Start();
+                    SelfTest.Check(deviceTx.State == DeviceState.Streaming,
+                        "GPT-F02/F-03: start -> Streaming");
+
+                    fakeTx.PushData(DatagramWithDseq(0));
+                    // the F-02 law: a datagram with a broken tail is
+                    // rejected WHOLE — its valid chunks commit NOTHING
+                    // (the old shape half-committed and the ignored false
+                    // let the half-datagram EMIT while counted garbage).
+                    byte[] whole = DatagramWithDseq(1);
+                    byte[] chopped = new byte[whole.Length - 2];
+                    Array.Copy(whole, 0, chopped, 0, chopped.Length);
+                    fakeTx.PushData(chopped);
+                    fakeTx.PushData(DatagramWithDseq(2));
+                    // the F-03 law: the FIRMWARE's EOS shape (len 8, SID
+                    // from the header) surfaces with the board's own
+                    // produced/sent truth (the old shape never read the
+                    // chunk at all — the real EOS was counted garbage).
+                    fakeTx.PushEos(3, 32, 32);
+                    WaitFor(delegate
+                    {
+                        int frameCount;
+                        lock (framesTx) frameCount = framesTx.Count;
+                        return frameCount >= 2 && eosSeen != null;
+                    }, 5000);
+
+                    SelfTest.Check(framesTx.Count == 2
+                        && framesTx[0].FirstSampleIndex == 0
+                        && framesTx[1].FirstSampleIndex == 16,
+                        "GPT-F02: the broken-tail datagram emitted NOTHING (two frames, 0/16 — the F-01 contiguous-index law is still the open frontier, unchanged this round)",
+                        framesTx.Count.ToString(CultureInfo.InvariantCulture));
+                    SelfTest.Check(eosSeen != null && eosSeen.Sid == 1
+                        && eosSeen.Produced == 32u && eosSeen.Sent == 32u,
+                        "GPT-F03: the FIRMWARE's EOS (len 8, SID from the header) surfaces — produced/sent 32/32",
+                        eosSeen == null ? "no EOS" : (eosSeen.Sid + "/" + eosSeen.Produced + "/" + eosSeen.Sent));
+                    SelfTest.Check(deviceTx.MalformedDatagrams == 1 && deviceTx.DseqGaps == 1,
+                        "GPT-F02/F-03: malformed counted once, the dseq loss counted once at the next ACCEPT (never at the reject)",
+                        "malformed=" + deviceTx.MalformedDatagrams + " gaps=" + deviceTx.DseqGaps);
+                }
+            }
         }
 
         // ------------------------------------------------------------------
@@ -1156,6 +1217,17 @@ namespace Enf.OcsFFT.Transport
             byte[] dgram = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, dseq),
                 EnfProtocol.Chunk(EnfProtocol.ChStats,
                     EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000), EnfTestBytes.U32(5))));
+            Source.Raise(dgram);
+        }
+
+        /// <summary>Test-side: push the FIRMWARE's END_OF_SESSION (GPT-F03:
+        /// enf_stream.c writes chunk len 8 — [u32 produced][u32 sent] — the
+        /// SID rides the datagram header, never the body).</summary>
+        public void PushEos(uint dseq, uint produced, uint sent)
+        {
+            byte[] dgram = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, dseq),
+                EnfProtocol.Chunk(EnfProtocol.ChEndOfSession,
+                    EnfTestBytes.Concat(EnfTestBytes.U32(produced), EnfTestBytes.U32(sent))));
             Source.Raise(dgram);
         }
 

@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 mirror_r282g.py — the R282g round's own twin (his no-drop law + the SUM
@@ -367,7 +367,12 @@ def law_d_pins():
     check("D4 the per-channel SUM store + its run reset",
           "public readonly Dictionary<byte, List<int>> SumWindowsByChannel" in proto
           and "SumWindowsByChannel.TryGetValue" in proto
-          and "SumWindowsByChannel[ch] = chSums;" in proto
+          # GPT-F02 evolution: the store now lands via the COMMIT pass
+          # (the parser is transactional — staging, then one atomic
+          # landing); the pre-round token wrote it directly inside the
+          # chunk walk
+          and "stSumsByChannel[ch] = chSums;" in proto
+          and "SumWindowsByChannel[stagedSum.Key] = stagedSum.Value;" in proto
           and "SumWindowsByChannel.Clear();" in proto)
 
     dev = src("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")

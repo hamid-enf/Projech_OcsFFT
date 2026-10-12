@@ -15558,6 +15558,76 @@ def check_ftbl_sinc_skip_law():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# GPT-F02/F-03: the transactional parser + the EOS firmware truth
+# ---------------------------------------------------------------------------
+def check_gpt_f02_f03_transactional_parser():
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f02.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f02.py is missing (the transactional-parser mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f02 must run clean:\n" + run.stdout.strip())
+
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    proto = pins("src/OcsFFT.Transport/EnfProtocol.cs",
+        ["public int MalformedDatagrams;",
+         "// ---- the STAGING pass (GPT-F02)",
+         "// ---- the COMMIT pass (GPT-F02)",
+         "else if (ch == EnfProtocol.ChEndOfSession && len == 8)",
+         "Sid = sid,",
+         "MalformedDatagrams++;",
+         "if (stCtl != null) CtlResponses.AddRange(stCtl);",
+         "// The DSEQ law rides the commit (GPT-F02's documented policy):",
+         "if (sid >= 1 && hasData) DataDatagrams++;"],
+        "the transactional parser: staging -> commit, the len-8 EOS, the commit-phase dseq")
+
+    # the retired host-invented EOS shape must be gone
+    if "ChEndOfSession && len == 12" in proto:
+        problems.append("the retired len==12 EOS shape is back (the firmware writes len 8 — enf_stream.c)")
+
+    # the staging pass must come BEFORE the commit pass
+    if proto.find("// ---- the STAGING pass (GPT-F02)") > proto.find("// ---- the COMMIT pass (GPT-F02)"):
+        problems.append("the staging pass must precede the commit pass (parse, validate, then commit)")
+
+    pins("src/OcsFFT.Transport/EnfDevice.cs",
+        ["if (!_parser.Feed(dgram))",
+         "public event Action<EnfEndOfSession> EndOfSessionReceived;",
+         "public int MalformedDatagrams { get { lock (_gate) { return _parser.MalformedDatagrams; } } }",
+         "_malformedAnnounced = false;   // GPT-F02: the naming resets with the session",
+         "eosWireLine = \"EOS: device produced=\"",
+         "try { eosHandler(eos); }"],
+        "the device: the Feed result is consumed, the EOS surfaces with the reconcile line")
+
+    pins("src/OcsFFT.Transport/EnfProtocolSelfTest.cs",
+        ['"FF0800C0B60600D8B20600"',
+         "STREAM: F-02 a broken tail rejects the datagram WHOLE",
+         "STREAM: F-03 the FIRMWARE's EOS law"],
+        "the protocol battery: the golden EOS bytes + the transactional proofs")
+    proto_st = read_text(os.path.join(SOLUTION, "src/OcsFFT.Transport/EnfProtocolSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "FF0C00" in proto_st:
+        problems.append("the retired len-12 EOS golden bytes survive in the self-test (the firmware shape is FF 08 00)")
+
+    pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
+        ["public void PushEos(uint dseq, uint produced, uint sent)",
+         "GPT-F02: the broken-tail datagram emitted NOTHING",
+         "GPT-F03: the FIRMWARE's EOS (len 8, SID from the header) surfaces"],
+        "the device battery: the firmware-shaped EOS push + the end-to-end proofs")
+
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -22185,6 +22255,7 @@ CHECKS.extend([
     ("R8-3 the Normal-priority starvation verdict (the mechanism real, the magnitude acquitted by the bench)", check_r83_normal_priority_starvation_verdict),
     ("F-row the sinc skip law (stride >= factor folds raw; the readout rides the effective factor)", check_ftbl_sinc_skip_law),
     ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
+    ("GPT-F02/F-03 the transactional parser + the EOS firmware truth (staging->commit; the len-8 law; the caller consumes the result)", check_gpt_f02_f03_transactional_parser),
 ])
 
 

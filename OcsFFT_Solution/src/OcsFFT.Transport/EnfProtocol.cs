@@ -455,6 +455,12 @@ namespace Enf.OcsFFT.Transport
         public int DataDatagrams; // datagrams that carried sample chunks
         public int UnknownEvents;   // 0xFC events this build does not know
         public int OverflowEvents;  // the board's overflow reports (ev 0x01)
+        /// <summary>GPT-F02 (the external audit's transactional item): the
+        /// datagrams that carried a VALID header but were rejected at the
+        /// CHUNK level (a broken tail, a wrong-length special chunk, an
+        /// unknown chunk id). Garbage keeps counting every reject; this
+        /// counter names the class the caller can announce.</summary>
+        public int MalformedDatagrams;
 
         /// <summary>R280: the FFT-results events, arrival order (the
         /// hardware-parity panel's feed).</summary>
@@ -505,9 +511,28 @@ namespace Enf.OcsFFT.Transport
             DataDatagrams = 0;
             UnknownEvents = 0;
             OverflowEvents = 0;
+            MalformedDatagrams = 0;   // GPT-F02: the malformed class resets with the run
         }
 
         /// <summary>Feed one UDP datagram. Returns true when it parsed.</summary>
+        /// <remarks>GPT-F02 (the external audit's transactional law): the
+        /// datagram is decoded into STAGING state first; every shared list,
+        /// the samples, the sums and the DSEQ accounting are touched ONLY
+        /// when the WHOLE datagram parsed — parse, validate, then commit
+        /// as one operation. A datagram whose valid chunks are followed by
+        /// a broken tail can no longer half-commit (the old shape left its
+        /// valid chunks in the live lists, returned false, and the device
+        /// ignored the false — the half-datagram EMITTED while the
+        /// datagram was counted garbage). THE DSEQ POLICY: _lastDseq
+        /// advances only on ACCEPTED datagrams — a rejected one leaves no
+        /// trace in the sequence, so its loss is counted exactly ONCE, at
+        /// the next accepted datagram (the old shape silently advanced
+        /// through a reject and the loss never reached the gap counter).
+        /// GPT-F03: END_OF_SESSION carries the FIRMWARE's shape (chunk
+        /// len 8 = [u32 produced][u32 sent]; the SID rides the datagram
+        /// header, never the body — enf_stream.c + HW_PROTOCOLS.md are
+        /// the reference; the old len==12 host-invented shape is
+        /// rejected).</remarks>
         public bool Feed(byte[] dgram)
         {
             if (dgram == null || dgram.Length < 12) { Garbage++; return false; }
@@ -527,22 +552,27 @@ namespace Enf.OcsFFT.Transport
                 if (dgram.Length < 20) { Garbage++; return false; }
                 off = 20;                       // the u64 timestamp was there
             }
-            uint last;
-            if (sid >= 1 && _lastDseq.TryGetValue(sid, out last))
-            {
-                if (dseq != last + 1u) DseqGaps++;
-            }
-            if (sid >= 1) _lastDseq[sid] = dseq;
-
             int fmt = (flags >> 1) & 0x07;
+
+            // ---- the STAGING pass (GPT-F02): decode every chunk locally;
+            // nothing shared is touched until the whole datagram has passed.
             bool hasData = false;
+            bool malformed = false;
+            List<EnfCtlResponse> stCtl = null;
+            List<EnfStats> stStats = null;
+            EnfEndOfSession stEos = null;
+            List<EnfFftResults> stFft = null;
+            Dictionary<byte, List<short>> stChannels = null;
+            List<int> stFlatSums = null;
+            Dictionary<byte, List<int>> stSumsByChannel = null;
+            int stUnknown = 0, stOverflow = 0;
             while (off < dgram.Length)
             {
-                if (off + 3 > dgram.Length) { Garbage++; return false; }
+                if (off + 3 > dgram.Length) { malformed = true; break; }
                 byte ch = dgram[off];
                 int len = dgram[off + 1] | (dgram[off + 2] << 8); // DATA BYTE length
                 off += 3;
-                if (off + len > dgram.Length) { Garbage++; return false; }
+                if (off + len > dgram.Length) { malformed = true; break; }
 
                 if (ch == EnfProtocol.ChCtlResponse && len >= 3)
                 {
@@ -552,11 +582,13 @@ namespace Enf.OcsFFT.Transport
                     r.Status = dgram[off + 2];
                     r.Body = new byte[len - 3];
                     Buffer.BlockCopy(dgram, off + 3, r.Body, 0, len - 3);
-                    CtlResponses.Add(r);
+                    if (stCtl == null) stCtl = new List<EnfCtlResponse>();
+                    stCtl.Add(r);
                 }
                 else if (ch == EnfProtocol.ChStats && len == 16)
                 {
-                    Stats.Add(new EnfStats
+                    if (stStats == null) stStats = new List<EnfStats>();
+                    stStats.Add(new EnfStats
                     {
                         Produced = ReadU32(dgram, off),
                         Sent = ReadU32(dgram, off + 4),
@@ -564,13 +596,21 @@ namespace Enf.OcsFFT.Transport
                         DmaOverruns = ReadU32(dgram, off + 12)
                     });
                 }
-                else if (ch == EnfProtocol.ChEndOfSession && len == 12)
+                else if (ch == EnfProtocol.ChEndOfSession && len == 8)
                 {
-                    EndOfSession = new EnfEndOfSession
+                    // GPT-F03: the FIRMWARE is the reference —
+                    // ENF_EmitEndOfSession (firmware/enf/enf_stream.c)
+                    // writes chunk len 8 = [u32 produced][u32 sent]; the
+                    // SID rides the DATAGRAM HEADER, never the body. The
+                    // old len==12 + SID-in-body shape was a host-side
+                    // invention: the real device's EOS was counted GARBAGE
+                    // and the session truth (produced/sent reconcile)
+                    // never happened.
+                    stEos = new EnfEndOfSession
                     {
-                        Sid = ReadU32(dgram, off),
-                        Produced = ReadU32(dgram, off + 4),
-                        Sent = ReadU32(dgram, off + 8)
+                        Sid = sid,
+                        Produced = ReadU32(dgram, off),
+                        Sent = ReadU32(dgram, off + 4)
                     };
                 }
                 else if (ch <= 0xFB)
@@ -587,18 +627,13 @@ namespace Enf.OcsFFT.Transport
                         case EnfProtocol.FmtSum32: per = 4; break;
                         default: per = 0; break;
                     }
-                    if (per == 0 || len % per != 0) { Garbage++; return false; }
-                    Dictionary<byte, List<short>> channels;
-                    if (!_samples.TryGetValue(sid, out channels))
-                    {
-                        channels = new Dictionary<byte, List<short>>();
-                        _samples[sid] = channels;
-                    }
+                    if (per == 0 || len % per != 0) { malformed = true; break; }
+                    if (stChannels == null) stChannels = new Dictionary<byte, List<short>>();
                     List<short> values;
-                    if (!channels.TryGetValue(ch, out values))
+                    if (!stChannels.TryGetValue(ch, out values))
                     {
                         values = new List<short>();
-                        channels[ch] = values;
+                        stChannels[ch] = values;
                     }
                     if (fmt == EnfProtocol.FmtI16)
                     {
@@ -638,12 +673,14 @@ namespace Enf.OcsFFT.Transport
                         {
                             int sumVal = (int)(dgram[off + i] | (dgram[off + i + 1] << 8)
                                 | (dgram[off + i + 2] << 16) | (dgram[off + i + 3] << 24));
-                            SumWindows.Add(sumVal);
+                            if (stFlatSums == null) stFlatSums = new List<int>();
+                            stFlatSums.Add(sumVal);
+                            if (stSumsByChannel == null) stSumsByChannel = new Dictionary<byte, List<int>>();
                             List<int> chSums;
-                            if (!SumWindowsByChannel.TryGetValue(ch, out chSums))
+                            if (!stSumsByChannel.TryGetValue(ch, out chSums))
                             {
                                 chSums = new List<int>();
-                                SumWindowsByChannel[ch] = chSums;
+                                stSumsByChannel[ch] = chSums;
                             }
                             chSums.Add(sumVal);
                         }
@@ -670,29 +707,98 @@ namespace Enf.OcsFFT.Transport
                     if (ev == EnfProtocol.EvFftResults && len == 47
                         && EnfFftResults.TryParse(dgram, off, out fft))
                     {
-                        FftResults.Add(fft);
+                        if (stFft == null) stFft = new List<EnfFftResults>();
+                        stFft.Add(fft);
                     }
                     else if (ev == EnfProtocol.EvFftResults)
                     {
-                        Garbage++;                // 0x05 but not 47 bytes
-                        return false;
+                        malformed = true;         // 0x05 but not 47 bytes
+                        break;
                     }
                     else if (ev == EnfProtocol.EvOverflow)
                     {
-                        OverflowEvents++;         // the board's own loss report — never garbage again
+                        stOverflow++;             // the board's own loss report — never garbage again
                     }
                     else
                     {
-                        UnknownEvents++;
+                        stUnknown++;
                     }
                 }
                 else
                 {
-                    Garbage++;                    // unknown chunk id
-                    return false;
+                    malformed = true;             // unknown chunk id
+                    break;
                 }
                 off += len;
             }
+
+            if (malformed)
+            {
+                // GPT-F02: NOTHING commits — the staging dies with the
+                // datagram. MalformedDatagrams names the class (a
+                // header-valid datagram rejected at the chunk level);
+                // Garbage keeps counting every reject as before.
+                Garbage++;
+                MalformedDatagrams++;
+                return false;
+            }
+
+            // ---- the COMMIT pass (GPT-F02): one atomic landing — every
+            // staged artifact touches the shared state here, or none does.
+            if (stCtl != null) CtlResponses.AddRange(stCtl);
+            if (stStats != null) Stats.AddRange(stStats);
+            if (stEos != null) EndOfSession = stEos;
+            if (stFft != null) FftResults.AddRange(stFft);
+            if (stChannels != null)
+            {
+                Dictionary<byte, List<short>> channels;
+                if (!_samples.TryGetValue(sid, out channels))
+                {
+                    channels = new Dictionary<byte, List<short>>();
+                    _samples[sid] = channels;
+                }
+                foreach (KeyValuePair<byte, List<short>> staged in stChannels)
+                {
+                    List<short> values;
+                    if (!channels.TryGetValue(staged.Key, out values))
+                    {
+                        channels[staged.Key] = staged.Value;   // a fresh channel: the staged list IS the live one
+                    }
+                    else
+                    {
+                        values.AddRange(staged.Value);
+                    }
+                }
+            }
+            if (stFlatSums != null) SumWindows.AddRange(stFlatSums);
+            if (stSumsByChannel != null)
+            {
+                foreach (KeyValuePair<byte, List<int>> stagedSum in stSumsByChannel)
+                {
+                    List<int> chSums;
+                    if (!SumWindowsByChannel.TryGetValue(stagedSum.Key, out chSums))
+                    {
+                        SumWindowsByChannel[stagedSum.Key] = stagedSum.Value;
+                    }
+                    else
+                    {
+                        chSums.AddRange(stagedSum.Value);
+                    }
+                }
+            }
+            UnknownEvents += stUnknown;
+            OverflowEvents += stOverflow;
+
+            // The DSEQ law rides the commit (GPT-F02's documented policy):
+            // only an ACCEPTED datagram advances the sequence — a reject
+            // never moves _lastDseq, so the loss surfaces exactly once, at
+            // the next accepted datagram.
+            uint last;
+            if (sid >= 1 && _lastDseq.TryGetValue(sid, out last))
+            {
+                if (dseq != last + 1u) DseqGaps++;
+            }
+            if (sid >= 1) _lastDseq[sid] = dseq;
             if (sid >= 1 && hasData) DataDatagrams++;
             return true;
         }

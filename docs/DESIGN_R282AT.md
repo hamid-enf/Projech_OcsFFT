@@ -5528,3 +5528,82 @@ check was weak — re-mutated to truly-breaking forms). 8 negative
 tests, all caught. No new self-tests (Charting has no Core test
 surface) — the meter is UNCHANGED: 2900. Battery: static 290/290.
 Stamp R282.92 / 0.1.92.
+
+## PART GPT-F02/F-03 — the transactional parser + the EOS firmware truth (the new GPT report's opening pair)
+
+**THE NEW REPORT (Repot_gptAnd...txt — the GPT half of the mini-prompt
+round; Claude's report is still pending). Fifteen numbered findings,
+F-01..F-15, over the receive path, the protocol, the sample axis,
+FFT/STFT, lifecycles and the SciChart payload. The full verification
+sweep confirmed nearly all of them on the tree (F-06 partially closed
+by E-1 already, F-13 partially by the budget law, F-09/F-15 are the
+report's own measure-first items). This round closes the two the
+report itself orders FIRST (its own recommendation: F-02 then F-01;
+M1 in its roadmap), plus F-03 which lives in the same parser.**
+
+**F-02 — THE TRANSACTIONAL PARSER.** The old Feed committed as it
+walked: a datagram whose valid chunks were followed by a broken tail
+left its CTL responses, stats and samples ALREADY in the live lists
+when the reject fired — and EnfDevice's call site ignored the false
+return (`_parser.Feed(dgram);` — the report's exact catch), so the
+half-datagram EMITTED while being counted garbage: contradictory
+accounting, torn data on the wire path. THE LAW NOW: staging ->
+commit. Every chunk decodes into LOCAL state (stCtl/stStats/stEos/
+stFft/stChannels/stFlatSums/stSumsByChannel); nothing shared is
+touched until the WHOLE datagram has passed; the commit lands
+atomically (AddRange/merge + the dseq accounting) or nothing lands.
+MalformedDatagrams names the class (header-valid, chunk-level reject)
+beside Garbage. THE DSEQ POLICY (the report asked for a documented
+deterministic choice): only an ACCEPTED datagram advances _lastDseq —
+a rejected one leaves no trace in the sequence, so its loss is
+counted exactly ONCE, at the next accepted datagram. The old shape
+silently advanced through a reject and the loss never reached the gap
+counter (the mirror's T4b counterfactual: old policy = 0 gaps on the
+same series; the new law = 1, at the accept). EnfDevice now CONSUMES
+the result: the malformed datagram is named ONCE per session on the
+wire (SID/DSEQ ride the parser's counters; the once-per-session law,
+reset with the run).
+
+**F-03 — THE EOS FIRMWARE TRUTH.** The firmware writes chunk len 8 =
+[u32 produced][u32 sent] (ENF_EmitEndOfSession, enf_stream.c:129-131)
+and HW_PROTOCOLS.md §2.2 says the same; the host demanded len==12
+with the SID in the body — a host-side invention that never rode the
+wire. The real device's END_OF_SESSION was counted GARBAGE (0xFF >
+0xFB falls to the unknown-chunk reject), the golden self-test encoded
+the invention, and EnfDevice never surfaced EOS at all (grep: zero
+readers — the report's "session truth never happens", confirmed).
+NOW: len==8 is the law (SID from the datagram header), the retired
+len-12 shape is REJECTED, the golden carries the firmware bytes, and
+EnfDevice consumes the parser's EOS — a new EndOfSessionReceived event
+(pump thread, beside the frames) plus the reconcile wire line
+(produced/sent vs the host's own datagrams/malformed/dseqGaps/
+samplesEmitted). The stale Completed comment ("EOS is reconciled
+inside Stop") — which lied, Stop never read it — now points at the
+truth.
+
+Proven in tools/mirrors/mirror_f02.py — 11 proofs (atomicity + zero
+partial commit; wrong-length specials; the retired shape rejected +
+the firmware shape decoded; the dseq policy with the OLD-policy
+counterfactual; the four-chunk single commit; a 500-trial truncation
+fuzz — zero-commit or EXACT chunk-prefix, never torn; the enf_stream.c
+writer's own bytes byte-exact). Check #291 (runs the mirror; pins the
+staging/commit anchors IN ORDER, the len-8 EOS branch, the Malformed
+counters, the commit-phase dseq, the consumed Feed result, the
+EndOfSessionReceived event + reconcile line, the firmware-shaped
+golden; BANS the len==12 branch and the FF0C00 golden bytes). THE
+ROUND'S OWN TEETH, honestly: the battery's first run caught TWO
+legacy collisions — the edit tool stripped the BOM from the four
+Transport files (restored), and mirror_r282g's D4 pin held the
+pre-round direct-write token (amended to the commit-pass tokens with
+an evolution note, the F-row/P2-11 precedent); and the mirror's own
+first draft died on its gates twice (the OldParser counterfactual
+double-counted the dseq; the fuzz compared counters instead of the
+committed state — and caught a third bug, the mirror creating an
+empty sid entry the C# never makes). 10 new self-tests (meter: 2910
+= 2900 + 10 — six parser proofs + four end-to-end device proofs:
+the broken-tail datagram emits NOTHING, the EOS surfaces with
+produced/sent 32/32, malformed and the dseq loss each counted once).
+8 negative tests, all caught. F-01 (the contiguous FirstSampleIndex
+— the time-compression of lost datagrams) is named in the tests as
+the OPEN FRONTIER and is the next round. Battery: static 291/291.
+Stamp R282.93 / 0.1.93.
