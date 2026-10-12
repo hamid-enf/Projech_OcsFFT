@@ -4712,5 +4712,9 @@ silent, the live axis offsetless, the mirror's center law broken —
 every one caught). Self-tests: the 2.75 → 3.125 metadata pin re-pinned
 with the law, the CellDb block's time expectations ride the cell, +3
 new proofs (the floor verdict with the named cell, the midline law,
-the N==hop regression) — the meter expects 2879. Battery: static
+the N==hop regression) — the meter expects 2874 (2871 + 3; the 2879 in
+the first pass was a static count, corrected by the bench's own run).
+The export round-trip self-test (the one that parses the CSV TEXT, not
+the field — missed by the round's grep) was re-pinned with the cell law
+in P2-9b: frame 0's time_s IS the offset now. Battery: static
 275/275. Stamp R282.77 / 0.1.77.

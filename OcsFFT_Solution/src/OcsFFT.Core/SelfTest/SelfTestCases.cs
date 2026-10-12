@@ -5368,9 +5368,11 @@ namespace Enf.OcsFFT.Core
                 && double.Parse(header[33], CultureInfo.InvariantCulture) == 32.0,
                 "STFT CSV header maps columns to bin frequencies");
             string[] frame0 = stftLines[1].Split(',');
-            SelfTest.Check(double.Parse(frame0[0], CultureInfo.InvariantCulture) == 0.0
-                && double.Parse(frame0[33], CultureInfo.InvariantCulture) == st.Db[0][32],
-                "STFT CSV frame 0: time 0 and the tone cell round-trips exactly");
+            SelfTest.Check(double.Parse(frame0[0], CultureInfo.InvariantCulture)
+                    == StftAnalyzer.CellStartOffsetSeconds(Ns, 64, Ns)
+                    && double.Parse(frame0[0], CultureInfo.InvariantCulture) == st.FrameStartSeconds[0]
+                    && double.Parse(frame0[33], CultureInfo.InvariantCulture) == st.Db[0][32],
+                "STFT CSV frame 0: time = the cell law's offset (P2-9: (N-hop)/2fs = 0.375 here — the cell centered on its window, NOT the window's start) and the tone cell round-trips exactly");
 
             string stftJson = SpectrumExport.StftToJson(st, "demo", "two-tone", null);
             var stftRoot = (Dictionary<string, object>)Json.Read(stftJson);
