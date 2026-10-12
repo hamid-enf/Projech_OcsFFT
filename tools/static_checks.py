@@ -13835,6 +13835,83 @@ def check_p29_frame_cell_labels():
 
 
 
+
+def check_r72_noise_floor():
+    """R7-2 (the audit's floor item): NoiseFloorDb was the MEDIAN of the
+    one-sided dB band — a robust core, but as a POWER estimate it read
+    1.5917 dB below the MEAN NOISE POWER (for Gaussian noise the bin
+    power is exponential: E[P] = median(P)/ln 2 — the audit's own
+    1.6 dB), and it sorted a fresh band copy every frame. THE LAW: the
+    robust core STAYS the median (a display floor on an unknown
+    spectrum cannot take the mean power — a full-scale stranger tone
+    +90 dB over the grass reads the mean +54 dB high; proven in the
+    mirror), the reported floor carries the EXACT Rayleigh correction
+    (+10*log10(1/ln 2), one owner), the correction rides statistics
+    never the clamp artifact, the median comes from the in-place Hoare
+    selection (no per-frame sort), and ONE law serves three sites: the
+    analyzer's floor, the SNR preset's floor (the old SNR read 1.59 dB
+    optimistic) and the mask editor's level fit. Proven in
+    tools/mirrors/mirror_r72.py — this check RUNS it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r72.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r72.py is missing (the noise-floor round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r72 must run clean:\n" + run.stdout.strip())
+
+    sa_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft", "SpectrumAnalyzer.cs")
+    sp_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft", "SpectrumPresets.cs")
+    win_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+    st_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    try:
+        sa = read_text(sa_path).decode("utf-8-sig", errors="replace")
+        sp = read_text(sp_path).decode("utf-8-sig", errors="replace")
+        win = read_text(win_path).decode("utf-8-sig", errors="replace")
+        st = read_text(st_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R7-2 read failed: " + str(ex)]
+
+    # (1) the law's spine — one owner
+    for tok in ("public static readonly double RayleighMedianToMeanPowerDb",
+                "10.0 * Math.Log10(1.0 / Math.Log(2.0));",
+                "public static double MedianNoiseFloorDb(double[] band)",
+                "double m = SelectKth(band, band.Length / 2);",
+                "return m > DbFloor ? m + RayleighMedianToMeanPowerDb : m;",
+                "private static double SelectKth(double[] a, int k)",
+                "double p = a[(lo + hi) >> 1];",
+                "if (k <= j) hi = j;",
+                "result.NoiseFloorDb = MedianNoiseFloorDb(dbCopy);"):
+        if tok not in sa:
+            problems.append("the noise-floor law (R7-2): SpectrumAnalyzer lost %r" % tok)
+
+    # (2) the retired shapes are gone: no per-frame sort of the band, no
+    # raw-median report, no MedianDb in the window
+    if "Array.Sort(dbCopy)" in sa or "result.NoiseFloorDb = dbCopy[dbCopy.Length / 2];" in sa:
+        problems.append("the old sorted-median floor is back (R7-2) — the selection owns the median")
+    if "private static double MedianDb" in win or "MedianDb(_originalDb)" in win:
+        problems.append("MedianDb must stay retired (R7-2) — the level fit rides the one law")
+
+    # (3) ONE law, three sites: the preset's floor and the editor fit
+    # ride the same constant
+    if "Median(others) + SpectrumAnalyzer.RayleighMedianToMeanPowerDb" not in sp:
+        problems.append("the SNR preset's floor must ride the same Rayleigh constant (R7-2)")
+    if "SpectrumAnalyzer.MedianNoiseFloorDb((double[])_originalDb.Clone())" not in win:
+        problems.append("the mask editor's level fit must ride the same floor law (R7-2)")
+
+    # (4) the selftest proofs
+    for tok in ("R7-2 the floor reads the MEAN noise power",
+                "R7-2 the floor's median core is ROBUST",
+                "R7-2 the regression: the median core is bit-identical",
+                "R7-2 the numerically empty band reports the clamp itself",
+                "floor the median -60 dB + the R7-2 Rayleigh mean-power "):
+        if tok not in st:
+            problems.append("the noise-floor selftests (R7-2): lost %r" % tok)
+    return problems
+
+
 def check_r53_record_reshape():
     """R5-3 (the audit's stats item): SetRecordWindow restarted the whole
     measurement history on every Time/Div change — Vpp/mean/RMS read an
@@ -16548,7 +16625,9 @@ def check_r266_display_round():
         tower and the masked MEDIAN floor collapsed (half the bins zeroed)
         stretching the span to the 160 dB clamp. The fit now serves both
         traces: the ceiling from the taller, the floor from the BEFORE
-        spectrum's median (MedianDb — the honest analog floor).
+        spectrum's median (R7-2: the same corrected floor law —
+        MedianNoiseFloorDb, so the fit does not jump 1.59 dB when the
+        editor opens).
     (2) THE PEAK CHIPS OPTIONAL (his ask: the auto markers that land on
         the harmonics — default OFF, he turns them on himself; the user
         markers M1..M12 and the A/B cursors are untouched).
@@ -16579,8 +16658,7 @@ def check_r266_display_round():
     fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["double yMax = refMaxDb + 6.0;",
-         "floorDb = MedianDb(_originalDb);",
-         "private static double MedianDb(double[] db)",
+         "floorDb = SpectrumAnalyzer.MedianNoiseFloorDb((double[])_originalDb.Clone());",
          "if (SpectrumPeakCheck == null || SpectrumPeakCheck.IsChecked != true)",
          "_waveformXIsFreq = WaveformXCombo.SelectedIndex == 1;",
          "WaveformChart.SetXRange(0, _analysisFs / 2);",
@@ -21053,6 +21131,7 @@ CHECKS.extend([
     ("R6-1 the cursor kernel (the readout rides the drawn sinc curve)", check_r61_cursor_kernel),
     ("P2-9 the STFT frame-cell labels (the centered cell + SciChart's own floor)", check_p29_frame_cell_labels),
     ("R5-3 the record reshape (a window change keeps the overlap)", check_r53_record_reshape),
+    ("R7-2 the noise floor (the median core + the exact Rayleigh mean-power correction)", check_r72_noise_floor),
 ])
 
 

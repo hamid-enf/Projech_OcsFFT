@@ -1590,7 +1590,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_originalDb[k] > refMaxDb) refMaxDb = _originalDb[k];
                 }
-                floorDb = MedianDb(_originalDb);
+                // R7-2: the same corrected floor law (the helper mutates
+                // its band — the clone is the fit's own copy) — the fit
+                // must not jump 1.59 dB the moment the editor opens.
+                floorDb = SpectrumAnalyzer.MedianNoiseFloorDb((double[])_originalDb.Clone());
             }
             double yMax = refMaxDb + 6.0;
             double yMin = floorDb - 6.0;
@@ -2766,13 +2769,6 @@ namespace Enf.OcsFFT.App.Views
         /// the BEFORE spectrum's floor instead. A copy + sort on the UI
         /// thread is ~1-2 ms at the largest block — paid only while an
         /// edit is on screen, once per refresh.</summary>
-        private static double MedianDb(double[] db)
-        {
-            if (db == null || db.Length == 0) return SpectrumAnalyzer.DbFloor;
-            var sorted = (double[])db.Clone();
-            System.Array.Sort(sorted);
-            return sorted[sorted.Length / 2];
-        }
 
         /// <summary>R268: a preset's refusal in one short parenthesised
         /// phrase — the QUALITY lines stay within the panel's default

@@ -80,10 +80,16 @@ def amplitude_spectrum(x, name):
 
 
 def median_floor_db(x, name):
-    """NoiseFloorDb: the median of bins 1..N/2-1 of the dB spectrum."""
+    """NoiseFloorDb (the R7-2 law): the median of bins 1..N/2-1 of the
+    dB spectrum, corrected to the MEAN NOISE POWER by the exact Rayleigh
+    constant (E[P] = median(P)/ln(2) for exponential bin powers — the
+    raw median read 1.59 dB low); at the display clamp the floor IS the
+    clamp (the correction rides statistics, never the clamp artifact)."""
     a = amplitude_spectrum(x, name)
     db = 20.0 * np.log10(np.maximum(a[1:-1], 1e-300))
-    return float(np.median(db))
+    m = float(np.median(db))
+    c = 10.0 * math.log10(1.0 / math.log(2.0))
+    return m + c if m > -240.0 else m
 
 
 def snr_power_ratio_db(x, name, harmonic_exclusion=True):

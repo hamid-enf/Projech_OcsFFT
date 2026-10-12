@@ -4782,3 +4782,64 @@ Vpp, the fill to capacity, the immediate shrink Vpp ≈ 3.0, the no-op,
 segment→segment count in [12000, 13023] with Vpp unchanged,
 segment→exact count 0) — the meter expects 2880 (2874 + 6). Battery:
 static 276/276. Stamp R282.78 / 0.1.78.
+
+## PART R7-2 — the noise floor: the median core + the exact Rayleigh mean-power correction
+
+**THE AUDIT'S ITEM (the analyzer family — «NoiseFloorDb میانهٔ dB است
+(SpectrumAnalyzer.cs:655–661)، حدود ۱٫۶ dB زیر میانگین توان؛ sort هر
+فریم»).** TWO FACTS, both true on the tree: the floor was the MEDIAN of
+the one-sided dB band (bins 1..N/2−1) — a robust core, but as a POWER
+estimate it read LOW (for Gaussian noise the FFT bin power is
+EXPONENTIAL, so E[P] = median(P)/ln 2 — the raw median sits
+10·log10(1/ln 2) = 1.5917 dB below the MEAN NOISE POWER, the audit's
+own 1.6 dB, verified analytically and over 40 trials in the mirror) —
+and it Array.Sorted a fresh band copy EVERY FRAME on the live FFT path.
+
+**THE VERDICT, both halves with numbers.** The robust core STAYS THE
+MEDIAN: a display floor on an UNKNOWN spectrum cannot take the mean
+power — a full-scale stranger tone +90 dB over the grass reads the
+band's mean power +54 dB high (10⁹/4096 on a 4096-bin band — the floor
+would sit at the tone's skirt, not the grass; the mirror's R4: the
+mean chases the tone +58.6 dB, the median moves 0.001 dB). Plain
+mean-power was REJECTED with that arithmetic. THE LAW: the reported
+floor carries the EXACT Rayleigh correction (+10·log10(1/ln 2), ONE
+owner: SpectrumAnalyzer.RayleighMedianToMeanPowerDb) — the floor now
+reads the MEAN-POWER ESTIMATE (the DANL convention; for Gaussian noise
+it is UNBIASED — the mirror's R2: per-trial |dev| < 0.24 dB, the
+trial-mean −0.01 dB) with the median's contamination immunity intact.
+The correction rides STATISTICS, never the clamp artifact: at the
+display clamp (a numerically empty band) the floor IS the clamp
+(DbFloor itself). THE SORT DIES: the median comes from the in-place
+Hoare selection (middle-element pivot, expected O(band), graceful on
+the clamp's duplicate sea) — the SAME element the sort's middle picked,
+bit-identical (the mirror's R5: 584 shapes — every length 1..64, the
+clamp seas, sorted/reversed/sawtooth, 200 random lengths to 4096 —
+zero mismatches). ONE LAW, THREE SITES: the SNR preset's floor (the
+old SNR read 1.59 dB OPTIMISTIC — signal minus a low-biased floor) and
+the mask editor's level fit (the fit must not jump 1.59 dB the moment
+the editor opens; MedianDb honestly retired) ride the same constant.
+The R277 D2 property (the per-bin floor is a window-RELATIVE display
+density — the ENBW span, not an integrated power) is INVARIANT under a
+constant shift: that honest property survives untouched, and
+mirror_r277_audit's own twin was amended with the law. The regression:
+new == old + 1.5917 on EVERY spectrum (the median core bit-identical,
+the correction a pure add).
+
+Proven in tools/mirrors/mirror_r72.py — 9 proofs: the audit's own
+number reproduced on the old law (1.596 dB over 40 trials), the
+corrected law unbiased for the mean power, the Rayleigh law exact
+(E[P]/median(P) == 1/ln 2 on 8 M exponential draws), the rejection
+with numbers (the +92 dB tone: mean +58.6 dB, median 0.001 dB), the
+selection bit-identity, the clamp guard, the preset's ride, the
+pure-add regression, the window-swing invariance. Check #277 (runs
+the mirror; pins the constant's formula, the helper, the selection's
+pivot and branches, all three sites, the sort/raw-median/MedianDb
+bans); the R266 pins amended with the law; 7 negative tests (the
+correction removed, the constant inverted, the sort back, the clamp
+guard removed, the preset dropped, the editor fit off the law, the
+mirror broken — every one caught). Self-tests: +4 proofs (the floor
+reads the mean power within 0.5 dB, the stranger-tone robustness, the
+pure-add regression at 1e-12, the empty band at the clamp) + the P2
+preset pin re-pinned with the constant — the meter expects 2884
+(2874 + 6 R5-3 + 4 R7-2). Battery: static 277/277. Stamp
+R282.79 / 0.1.79.

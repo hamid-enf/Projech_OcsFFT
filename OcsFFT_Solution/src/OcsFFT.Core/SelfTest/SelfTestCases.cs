@@ -4035,6 +4035,50 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(r.ThdPercent < 1e-6, "pure sine THD ~ 0", r.ThdPercent.ToString("E2", CultureInfo.InvariantCulture));
             SelfTest.Check(r.NoiseFloorDb < -180, "numerical noise floor below -180 dB",
                 r.NoiseFloorDb.ToString("F1", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // R7-2 (the audit's floor item): the floor is a MEAN-POWER
+            // estimate — the median core (robust against any
+            // contamination under half the band) + the exact Rayleigh
+            // constant (for Gaussian noise the bin power is exponential:
+            // E[P] = median(P)/ln 2 — the raw median read 1.59 dB low,
+            // the audit's own 1.6 dB).
+            // --------------------------------------------------------------
+            const int Nr72 = 4096;
+            var rng72 = new Random(72053);
+            var noise72 = new double[Nr72];
+            for (int i = 0; i < Nr72; i++) noise72[i] = rng72.NextDouble() * 2.0 - 1.0;
+            SpectrumResult r72n = SpectrumAnalyzer.Analyze(noise72, Fs1, WindowKind.Hann, 8);
+            double pow72 = 0;
+            for (int k = 1; k < Nr72 / 2; k++) pow72 += Math.Pow(10.0, r72n.Db[k] / 10.0);
+            double meanPow72 = 10.0 * Math.Log10(pow72 / (Nr72 / 2 - 1));
+            SelfTest.Check(Math.Abs(r72n.NoiseFloorDb - meanPow72) < 0.5,
+                "R7-2 the floor reads the MEAN noise power (the median + the exact Rayleigh constant — the old median read 1.59 dB low)",
+                "floor " + r72n.NoiseFloorDb.ToString("F2", CultureInfo.InvariantCulture)
+                    + " dB vs mean power " + meanPow72.ToString("F2", CultureInfo.InvariantCulture) + " dB");
+            var toned72 = new double[Nr72];
+            for (int i = 0; i < Nr72; i++)
+            {
+                toned72[i] = noise72[i] + 1200.0 * Math.Sin(2.0 * Math.PI * 1000 * i / Nr72);
+            }
+            SpectrumResult r72t = SpectrumAnalyzer.Analyze(toned72, Fs1, WindowKind.Hann, 8);
+            SelfTest.Check(Math.Abs(r72t.NoiseFloorDb - r72n.NoiseFloorDb) < 0.5,
+                "R7-2 the floor's median core is ROBUST — a full-scale stranger tone does not own it (the band's mean power would read it tens of dB high)",
+                "clean " + r72n.NoiseFloorDb.ToString("F2", CultureInfo.InvariantCulture)
+                    + " dB vs toned " + r72t.NoiseFloorDb.ToString("F2", CultureInfo.InvariantCulture) + " dB");
+            var band72 = new double[Nr72 / 2 - 1];
+            for (int k = 1; k < Nr72 / 2; k++) band72[k - 1] = r72n.Db[k];
+            Array.Sort(band72);
+            double rawMedian72 = band72[band72.Length / 2];
+            SelfTest.Check(Math.Abs(r72n.NoiseFloorDb
+                    - (rawMedian72 + SpectrumAnalyzer.RayleighMedianToMeanPowerDb)) < 1e-12,
+                "R7-2 the regression: the median core is bit-identical, the correction a pure add of the one constant",
+                "floor " + r72n.NoiseFloorDb.ToString("F4", CultureInfo.InvariantCulture)
+                    + " = raw median " + rawMedian72.ToString("F4", CultureInfo.InvariantCulture)
+                    + " + " + SpectrumAnalyzer.RayleighMedianToMeanPowerDb.ToString("F4", CultureInfo.InvariantCulture));
+            SelfTest.Check(r.NoiseFloorDb == SpectrumAnalyzer.DbFloor,
+                "R7-2 the numerically empty band reports the clamp itself (the correction rides statistics, never the clamp artifact)",
+                r.NoiseFloorDb.ToString("F1", CultureInfo.InvariantCulture));
             SelfTest.Check(Math.Abs(r.DcOffset) < 1e-9, "sine DC ~ 0");
             SelfTest.Check(Math.Abs(r.TotalRms - Math.Sqrt(0.5)) < 1e-9, "sine RMS = 0.7071");
 
@@ -27822,11 +27866,12 @@ steps:
             SnrResult snr = SpectrumPresets.SnrAnalyze(re, im, fs);
             SelfTest.Check(
                 Math.Abs(snr.SignalDb) < 1e-9
-                && Math.Abs(snr.NoiseFloorDb - (-60.0)) < 1e-9
-                && Math.Abs(snr.SnrDb - 60.0) < 1e-9,
+                && Math.Abs(snr.NoiseFloorDb - (-60.0 + SpectrumAnalyzer.RayleighMedianToMeanPowerDb)) < 1e-9
+                && Math.Abs(snr.SnrDb - (60.0 - SpectrumAnalyzer.RayleighMedianToMeanPowerDb)) < 1e-9,
                 "snr on the deterministic floor: signal exactly 0 dB, the "
-                + "median floor exactly -60 dB (the median of equal "
-                + "values), SNR exactly 60 dB");
+                + "floor the median -60 dB + the R7-2 Rayleigh mean-power "
+                + "constant (one law with the analyzer's floor), SNR 60 dB "
+                + "minus the same constant");
 
             // ---- P3: the -3 dB width of a flat band ------------------
             re = new double[n / 2 + 1];

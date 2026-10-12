@@ -103,6 +103,55 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary> dB floor for display (amplitude 0 maps here).</summary>
         public const double DbFloor = -240.0;
 
+        /// <summary>R7-2 (the audit's floor item): the exact Rayleigh law
+        /// the noise floor's correction rides — for Gaussian noise the FFT
+        /// bin POWER is exponential, so the mean power is the median power
+        /// divided by ln(2): +1.5917 dB (the audit's own 1.6 dB). ONE
+        /// owner; the analyzer's floor, the SNR preset's floor and the
+        /// mask editor's level fit all ride it.</summary>
+        public static readonly double RayleighMedianToMeanPowerDb =
+            10.0 * Math.Log10(1.0 / Math.Log(2.0));
+
+        /// <summary>R7-2: the noise floor's ONE law — the median dB of the
+        /// band, corrected to the MEAN NOISE POWER by the exact Rayleigh
+        /// constant (the raw median read 1.59 dB low as a power estimate);
+        /// at the display clamp the floor IS the clamp (the correction
+        /// rides statistics, never the clamp artifact — a numerically
+        /// empty band reports DbFloor itself). MUTATES the band: the
+        /// median comes from the in-place Hoare selection — no sorted
+        /// copy, no per-frame sort (the audit's sort-every-frame).</summary>
+        public static double MedianNoiseFloorDb(double[] band)
+        {
+            if (band == null || band.Length == 0) return DbFloor;
+            double m = SelectKth(band, band.Length / 2);
+            return m > DbFloor ? m + RayleighMedianToMeanPowerDb : m;
+        }
+
+        /// <summary>R7-2: the in-place k-th smallest (Hoare selection, the
+        /// middle-element pivot — expected O(n), graceful on the display
+        /// clamp's duplicate sea). Returns the SAME element a full sort's
+        /// index k would — bit-identical, never a sorted copy.</summary>
+        private static double SelectKth(double[] a, int k)
+        {
+            int lo = 0, hi = a.Length - 1;
+            while (lo < hi)
+            {
+                double p = a[(lo + hi) >> 1];
+                int i = lo - 1, j = hi + 1;
+                while (true)
+                {
+                    do { i++; } while (a[i] < p);
+                    do { j--; } while (a[j] > p);
+                    if (i >= j) break;
+                    double t = a[i]; a[i] = a[j]; a[j] = t;
+                }
+                if (k <= j) hi = j;
+                else lo = j + 1;
+            }
+            return a[k];
+        }
+
+
         /// <summary>
         /// R258 (ENF's bench verdict: "the dB numbers pile on top of each
         /// other"): the strongest LOCAL maxima of a one-sided dB trace,
@@ -711,14 +760,29 @@ namespace Enf.OcsFFT.Core.Fft
                 result.InterpolatedFundamentalHz = 0;
             }
 
-            // Noise floor: median of the dB spectrum over bins 1..half-1.
+            // R7-2 (the audit's floor item): the floor's robust core STAYS
+            // the median of the band's dB (bins 1..half-1) — immune to any
+            // contamination under half the band; a display floor on an
+            // UNKNOWN spectrum cannot take the mean power (a full-scale
+            // stranger tone +90 dB over the grass reads the mean +54 dB
+            // high on a 4096-bin band — proven in the mirror). What the
+            // audit flagged, fixed: (1) THE BIAS — for Gaussian noise the
+            // bin power is exponential, so E[P] = median(P)/ln(2): the raw
+            // median read 1.5917 dB below the MEAN NOISE POWER (the
+            // audit's own 1.6 dB); the reported floor carries the exact
+            // Rayleigh correction and reads the mean-power estimate now
+            // (the DANL convention), the median's robustness intact.
+            // (2) THE SORT — the median no longer sorts the band every
+            // frame: the in-place Hoare selection picks the SAME element
+            // the sort's middle picked, bit-identical (proven in the
+            // mirror). One law, three sites (the SNR preset's floor and
+            // the mask editor's level fit ride the same constant).
             var dbCopy = new double[Math.Max(1, half - 1)];
             for (int k = 1; k < half; k++)
             {
                 dbCopy[k - 1] = result.Db[k];
             }
-            Array.Sort(dbCopy);
-            result.NoiseFloorDb = dbCopy[dbCopy.Length / 2];
+            result.NoiseFloorDb = MedianNoiseFloorDb(dbCopy);
 
             return result;
         }

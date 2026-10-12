@@ -187,7 +187,12 @@ namespace Enf.OcsFFT.Core.Fft
                 throw new ArgumentException("SNR needs a signal clearly "
                     + "above the noise floor.");
             }
-            double floor = Median(others);
+            // R7-2: the floor rides the SAME mean-power law as the
+            // analyzer's NoiseFloorDb (the raw median read 1.59 dB below
+            // the mean noise power — the SNR was 1.59 dB optimistic); no
+            // clamp guard here: the preset's PowerDb has no display clamp
+            // (-inf stays -inf, the refusal below already names it).
+            double floor = Median(others) + SpectrumAnalyzer.RayleighMedianToMeanPowerDb;
             double signal = PowerDb(re, im, peak);
             if (double.IsNegativeInfinity(floor) || signal <= floor + 6.0)
             {
