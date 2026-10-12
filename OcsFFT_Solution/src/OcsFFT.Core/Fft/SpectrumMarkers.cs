@@ -235,6 +235,19 @@ namespace Enf.OcsFFT.Core.Fft
         public double SnappedHz;
         public double Db;
         public double Amplitude;
+        /// <summary>F-09: the peak-refined contract. False (and the refined
+        /// fields default) whenever no estimator exists (None) or no local
+        /// max sits in the marker's ±1 window — the BIN readout above is
+        /// then the whole answer, never silently replaced.</summary>
+        public bool Refined;
+        /// <summary>The refined frequency ((peakBin + delta) · fs/N).</summary>
+        public double RefinedHz;
+        /// <summary>The refined dB (the amplitude contract's estimator).</summary>
+        public double RefinedDb;
+        /// <summary>The refined amplitude (the analyzer's own per-method
+        /// contract: WindowMatched = the lobe fit's scale; Parabolic = the
+        /// parabola's correction; Jacobsen/Quinn = the raw bin).</summary>
+        public double RefinedAmplitude;
     }
 
     /// <summary>A delta readout between two markers.</summary>
@@ -266,6 +279,123 @@ namespace Enf.OcsFFT.Core.Fft
                 Db = spectrum.Db[bin],
                 Amplitude = spectrum.Amplitudes[bin]
             };
+        }
+
+        /// <summary>F-09 (the audit's P1 design-limit item): the
+        /// PEAK-REFINED readout — the same estimator the analyzer's own f0
+        /// path rides (the caller's InterpCombo selection, ONE law, parity
+        /// by construction: the same PeakInterpolation functions on the
+        /// same re/im), applied to the LOCAL MAX the marker sits on or is
+        /// within the estimator's own ±1 window of. THE AMPLITUDE CONTRACT
+        /// follows the analyzer's own per-method law (WindowMatched = the
+        /// lobe fit's scale, its failure or a parametric window falling
+        /// back to Jacobsen's frequency + the RAW bin amplitude; Parabolic
+        /// = the 3-point parabola's correction; Jacobsen/Quinn = the
+        /// frequency refined, the amplitude raw). THE HONESTY GATE: no
+        /// estimator (None) or no local max in the window → the plain BIN
+        /// readout with Refined = false — a refined value never appears
+        /// without a peak under it, and the raw fields above are NEVER
+        /// touched. Proven in tools/mirrors/mirror_f09.py.</summary>
+        public static SpectrumMarkerReadout ReadRefined(SpectrumResult spectrum,
+            SpectrumMarker marker, InterpolationMethod interpolation, bool clampDelta)
+        {
+            SpectrumMarkerReadout readout = Read(spectrum, marker);
+            if (interpolation == InterpolationMethod.None) return readout;
+            int length = spectrum.Db.Length;
+            int bin = (int)Math.Round(marker.FrequencyHz / spectrum.BinWidthHz);
+            if (bin < 0) bin = 0;
+            if (bin > length - 1) bin = length - 1;
+            // the local-max window (the estimator's own ±1): the marker's
+            // own bin first, else the strongest valid neighbour — a marker
+            // on the tone's skirt still reads the tone
+            int peakK = -1;
+            if (IsLocalMax(spectrum.Amplitudes, bin))
+            {
+                peakK = bin;
+            }
+            else
+            {
+                for (int c = bin - 1; c <= bin + 1; c += 2)
+                {
+                    if (IsLocalMax(spectrum.Amplitudes, c)
+                        && (peakK < 0 || spectrum.Amplitudes[c] > spectrum.Amplitudes[peakK]))
+                    {
+                        peakK = c;
+                    }
+                }
+            }
+            if (peakK < 1 || spectrum.Re == null || spectrum.Im == null) return readout;
+            // R177b: initialized at the declaration (the analyzer's own
+            // fallback contract as the seed — every branch rewrites them)
+            double delta = 0;
+            double amplitude = spectrum.Amplitudes[peakK];
+            if (interpolation == InterpolationMethod.WindowMatched)
+            {
+                double[] coefficients = null;
+                try
+                {
+                    coefficients = WindowFunctions.Coefficients(spectrum.Window);
+                }
+                catch (ArgumentException)
+                {
+                    // Kaiser/Gaussian: no cosine coefficients — the classic
+                    // fallback, the analyzer's own path
+                }
+                if (coefficients != null)
+                {
+                    double lobeAmplitude;
+                    delta = PeakInterpolation.EstimateDeltaWindowMatched(
+                        spectrum.Re, spectrum.Im, peakK, coefficients, clampDelta,
+                        out lobeAmplitude);
+                    if (lobeAmplitude > 0)
+                    {
+                        amplitude = lobeAmplitude;
+                    }
+                    else
+                    {
+                        delta = PeakInterpolation.EstimateDelta(
+                            spectrum.Re, spectrum.Im, spectrum.Amplitudes, peakK,
+                            InterpolationMethod.Jacobsen, clampDelta);
+                        amplitude = spectrum.Amplitudes[peakK];
+                    }
+                }
+                else
+                {
+                    delta = PeakInterpolation.EstimateDelta(
+                        spectrum.Re, spectrum.Im, spectrum.Amplitudes, peakK,
+                        InterpolationMethod.Jacobsen, clampDelta);
+                    amplitude = spectrum.Amplitudes[peakK];
+                }
+            }
+            else
+            {
+                delta = PeakInterpolation.EstimateDelta(
+                    spectrum.Re, spectrum.Im, spectrum.Amplitudes, peakK,
+                    interpolation, clampDelta);
+                amplitude = spectrum.Amplitudes[peakK];
+                if (interpolation == InterpolationMethod.Parabolic)
+                {
+                    amplitude = PeakInterpolation.ParabolicAmplitude(
+                        spectrum.Amplitudes[peakK - 1], spectrum.Amplitudes[peakK],
+                        spectrum.Amplitudes[peakK + 1], delta);
+                }
+            }
+            double db = amplitude > 0 ? 20.0 * Math.Log10(amplitude) : SpectrumAnalyzer.DbFloor;
+            if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
+            readout.Refined = true;
+            readout.RefinedHz = (peakK + delta) * spectrum.BinWidthHz;
+            readout.RefinedDb = db;
+            readout.RefinedAmplitude = amplitude;
+            return readout;
+        }
+
+        /// <summary>F-09: the local-max law (FFTA's own is_local_max —
+        /// the estimator's window needs both neighbours and a strict
+        /// right-edge beat).</summary>
+        private static bool IsLocalMax(double[] amplitudes, int k)
+        {
+            if (k <= 0 || k + 1 >= amplitudes.Length) return false;
+            return amplitudes[k] >= amplitudes[k - 1] && amplitudes[k] > amplitudes[k + 1];
         }
 
         /// <summary>The delta between two markers (moving − reference),

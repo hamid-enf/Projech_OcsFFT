@@ -18410,6 +18410,54 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && Math.Abs(third.Db - (-6.0206)) < 0.05,
                 "readout integration: a live 1 kHz + 3 kHz pair - markers read 0 dB and -6.02 dB at the exact bins (chains the analyzer's pinned amplitudes)");
 
+            // ---- F-09 (the audit's P1 design-limit item): the
+            // peak-refined marker contract — the same estimator the
+            // analyzer's own f0 path rides, applied to the local max
+            // under the marker; two NAMED contracts, never a silent
+            // substitution (proven in tools/mirrors/mirror_f09.py) ----
+            const int nF09 = 4096;
+            const double fsF09 = 10000.0;
+            double bwF09 = fsF09 / nF09;
+            double fTrueF09 = 20.48 * bwF09;   // exactly 50 Hz — the R270/R272 bench class
+            var toneF09 = new double[nF09];
+            for (int i = 0; i < nF09; i++) toneF09[i] = Math.Sin(2.0 * Math.PI * fTrueF09 * i / fsF09);
+            SpectrumResult specF09 = SpectrumAnalyzer.Analyze(toneF09, fsF09, WindowKind.Hann, 8,
+                null, InterpolationMethod.WindowMatched, true, false, false);
+            var mkF09 = new SpectrumMarker { Number = 1, FrequencyHz = 20 * bwF09 };
+            SpectrumMarkerReadout rawF09 = SpectrumMarkers.Read(specF09, mkF09);
+            SpectrumMarkerReadout refF09 = SpectrumMarkers.ReadRefined(specF09, mkF09,
+                InterpolationMethod.WindowMatched, true);
+            SelfTest.Check(refF09.Refined
+                && Math.Abs(refF09.RefinedHz - specF09.InterpolatedFundamentalHz) < 1e-9
+                && Math.Abs(refF09.RefinedAmplitude - specF09.LobeFitAmplitude) < 1e-12
+                && Math.Abs(refF09.RefinedAmplitude - 1.0) < 0.02
+                && rawF09.Amplitude < 0.92,
+                "F-09 the refined marker rides the analyzer's OWN numbers (parity by construction): the lobe fit reads the TRUE 1.000 V tone while the raw bin reads the scalloped 0.86 — the 1.3 dB two-contracts gap this round closes",
+                "refined " + refF09.RefinedAmplitude.ToString("F4", CultureInfo.InvariantCulture)
+                    + " V @ " + refF09.RefinedHz.ToString("F2", CultureInfo.InvariantCulture)
+                    + " Hz / raw " + rawF09.Amplitude.ToString("F4", CultureInfo.InvariantCulture) + " V");
+            SpectrumMarkerReadout jacF09 = SpectrumMarkers.ReadRefined(specF09, mkF09,
+                InterpolationMethod.Jacobsen, true);
+            SelfTest.Check(refF09.SnappedHz == rawF09.SnappedHz && refF09.Db == rawF09.Db
+                && refF09.Amplitude == rawF09.Amplitude
+                && !SpectrumMarkers.ReadRefined(specF09, mkF09, InterpolationMethod.None, true).Refined
+                && jacF09.Refined && jacF09.RefinedAmplitude == rawF09.Amplitude
+                && Math.Abs(jacF09.RefinedHz - rawF09.SnappedHz) > 1e-9,
+                "F-09 the contracts: the raw fields are NEVER touched (the regression is pure), None = no refinement (honest — no estimator exists), Jacobsen = the frequency refined with the RAW amplitude (the analyzer's own per-method contract)");
+            var mkSlopeF09 = new SpectrumMarker { Number = 2, FrequencyHz = 5 * bwF09 };
+            SpectrumMarkerReadout gateF09 = SpectrumMarkers.ReadRefined(specF09, mkSlopeF09,
+                InterpolationMethod.WindowMatched, true);
+            SelfTest.Check(!gateF09.Refined && Math.Abs(gateF09.SnappedHz - 5 * bwF09) < 1e-9,
+                "F-09 the honesty gate: a marker on the monotone leakage slope (no local max in its ±1 window) reads the plain BIN — never a fabricated refined value",
+                "snapped " + gateF09.SnappedHz.ToString("F2", CultureInfo.InvariantCulture) + " Hz");
+            var mkSkirtF09 = new SpectrumMarker { Number = 3, FrequencyHz = 21 * bwF09 };
+            SpectrumMarkerReadout skirtF09 = SpectrumMarkers.ReadRefined(specF09, mkSkirtF09,
+                InterpolationMethod.WindowMatched, true);
+            SelfTest.Check(skirtF09.Refined
+                && Math.Abs(skirtF09.RefinedHz - refF09.RefinedHz) < 1e-12
+                && Math.Abs(skirtF09.RefinedAmplitude - refF09.RefinedAmplitude) < 1e-12,
+                "F-09 the estimator's own ±1 window: a marker ONE BIN off the peak (on the skirt) still reads the tone");
+
             // ---- max/min hold ----------------------------------------------------
             var maxHold = new SpectrumHold(SpectrumHoldKind.Max);
             bool feed1 = maxHold.Feed(result);

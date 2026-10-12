@@ -224,6 +224,7 @@ namespace Enf.OcsFFT.App.Views
         private SpectrumCisprDetector _avgHold;
         private bool? _lastEmcPass;
         private bool _markerDelta;
+        private bool _markerRefined;   // F-09: the peak-refined readout mode (default off — the nearest-bin law)
         private string _lastSourceKind;
         private string _lastSourceName;
         private double _rawVpp;
@@ -3209,19 +3210,42 @@ namespace Enf.OcsFFT.App.Views
                 var xs = new List<double>();
                 var labels = new List<string>();
                 var lines = new List<string>();
+                // F-09 (the audit's P1 design-limit item): TWO NAMED
+                // CONTRACTS on one chart. The default (Bin) is bit-identical
+                // to the old law; Peak-refined rides the SAME estimator the
+                // analyzer's own f0 path rides (the Interp combo's selection,
+                // ONE law) applied to the local max under the marker — the
+                // raw fields are never touched, the refined line is marked
+                // '·ref' (presence IS the contract, never a silent
+                // substitution), and the delta rides the SHOWN numbers.
+                SpectrumMarkerReadout refRead = null;
+                if (reference != null)
+                {
+                    refRead = _markerRefined
+                        ? SpectrumMarkers.ReadRefined(m, reference, SelectedInterpolation(), true)
+                        : SpectrumMarkers.Read(m, reference);
+                }
                 foreach (SpectrumMarker marker in _markers.Markers)
                 {
-                    SpectrumMarkerReadout read = SpectrumMarkers.Read(m, marker);
-                    string text = "M" + marker.Number + " " + FormatFreqHz(read.SnappedHz) + " "
-                        + read.Db.ToString("0.0", CultureInfo.InvariantCulture) + "dB";
-                    if (reference != null && marker.Number != reference.Number)
+                    SpectrumMarkerReadout read = _markerRefined
+                        ? SpectrumMarkers.ReadRefined(m, marker, SelectedInterpolation(), true)
+                        : SpectrumMarkers.Read(m, marker);
+                    double showHz = read.Refined ? read.RefinedHz : read.SnappedHz;
+                    double showDb = read.Refined ? read.RefinedDb : read.Db;
+                    string text = "M" + marker.Number + " " + FormatFreqHz(showHz) + " "
+                        + showDb.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                        + (read.Refined ? " ·ref" : "");
+                    if (refRead != null && marker.Number != reference.Number)
                     {
-                        SpectrumDeltaReadout delta = SpectrumMarkers.Delta(m, reference, marker);
-                        text += "  d" + (delta.DeltaHz >= 0 ? "+" : "-")
-                            + FormatFreqHz(Math.Abs(delta.DeltaHz)) + "  d"
-                            + delta.DeltaDb.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + "dB";
+                        double refHz = refRead.Refined ? refRead.RefinedHz : refRead.SnappedHz;
+                        double refDb = refRead.Refined ? refRead.RefinedDb : refRead.Db;
+                        double deltaHz = showHz - refHz;
+                        double deltaDb = showDb - refDb;
+                        text += "  d" + (deltaHz >= 0 ? "+" : "-")
+                            + FormatFreqHz(Math.Abs(deltaHz)) + "  d"
+                            + deltaDb.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + "dB";
                     }
-                    xs.Add(read.SnappedHz);
+                    xs.Add(read.SnappedHz);   // the marker's own anchor — the user's placement, never moved by the readout
                     labels.Add(text);
                     lines.Add(text);
                 }
@@ -3386,6 +3410,13 @@ namespace Enf.OcsFFT.App.Views
         {
             if (DeltaCheck == null) return; // during InitializeComponent
             _markerDelta = DeltaCheck.IsChecked == true;
+            if (_lastMeasure != null) RenderSpectrumPointMarkers(_lastMeasure);
+        }
+
+        private void OnMarkerRefineChanged(object sender, RoutedEventArgs e)
+        {
+            if (RefineCheck == null) return; // during InitializeComponent
+            _markerRefined = RefineCheck.IsChecked == true;
             if (_lastMeasure != null) RenderSpectrumPointMarkers(_lastMeasure);
         }
 

@@ -4917,3 +4917,67 @@ the r241 twin reverted, the selftest proof deleted — every one caught).
 Self-tests: +3 proofs (the two C-law pins as FFTA's own + the two
 midpoint laws) — the meter expects 2887 (2884 + 3). Battery: static
 278/278. Stamp R282.80 / 0.1.80.
+
+## PART F-09 — the marker contract: the peak-refined readout rides the analyzer's own estimator
+
+**THE AUDIT'S ITEM (the P1 design-limit family — «نشانگرهای دستی FFT
+خوانش nearest-bin دارند … دو حالت مجزا در UI: Bin و Peak-refined (فقط
+وقتی peak detector معتبر و قله در محدودهٔ مناسب وجود دارد). مقدار
+refined نباید بی‌صدا جایگزین اندازه‌گیری bin شود»).** THE FACT, voted on
+the code: the manual markers (M1..M12) snap to the nearest bin and read
+its RAW Db/Amplitude — the API honest about it («nearest bin», SnappedHz
+reported, never hidden). The real gap is the TWO-CONTRACTS-ON-ONE-CHART
+break: the auto peak chips ride the analyzer's REFINED numbers (R272 —
+the interpolated f0 + the lobe-fit amplitude), so a manual marker on
+the SAME tone reads DIFFERENT numbers than the chip above it — on the
+20.48-bin Hann bench tone (50 Hz at 10 kS/s, N=4096, the R270/R272
+class) the marker reads the scalloped raw bin 0.860 V while the panel
+reads the fitted 1.000 V: a 1.31 dB gap between two chips about the
+same tone (the readout-vs-panel family R6-1 killed on the scope cursor
+and R7-1 killed on THD's denominator).
+
+**THE LAW (the audit's own proposal, drawn honestly):** TWO NAMED MODES
+in the UI — Bin (the DEFAULT, bit-identical to the old law: the
+regression is pure) and Peak-refined (a checkbox in the markers row).
+The refined readout (SpectrumMarkers.ReadRefined) rides the SAME
+estimator the analyzer's own f0 path rides — the Interp combo's
+selection, ONE law, parity by construction (the same
+PeakInterpolation functions on the same re/im) — applied to the LOCAL
+MAX the marker sits on or is within the estimator's own ±1 window of
+(a marker on the tone's skirt still reads the tone). THE AMPLITUDE
+CONTRACT follows the analyzer's per-method law: WindowMatched = the
+lobe fit's scale (the fit's failure or a parametric window falls back
+to Jacobsen's frequency + the RAW bin amplitude — the analyzer's own
+fallback); Parabolic = the 3-point parabola's correction;
+Jacobsen/Quinn = the frequency refined, the amplitude raw; None = NO
+refinement (no estimator exists — the honest bin). THE HONESTY GATE:
+no local max in the marker's ±1 window (a slope, a plateau, the DC
+bin, the last bin, a peak two bins away) → the plain BIN readout,
+Refined = false — a refined value never appears without a peak under
+it. THE LABEL NAMES THE CONTRACT: the refined line carries the « ·ref»
+mark, the bin line carries none (presence IS the contract — never a
+silent substitution); the raw fields (SnappedHz/Db/Amplitude) are
+NEVER touched. THE DELTA rides the SHOWN numbers (both ends refined →
+the refined delta; any end unrefined → the bin delta), signs
+preserved; the marker chip's x stays at the user's own placement.
+
+Proven in tools/mirrors/mirror_f09.py — 10 proofs: the design limit
+quantified on the bench tone (0.860 raw vs 1.000 fitted, 1.31 dB), the
+parity law bit-for-bit on every estimator (WindowMatched/Parabolic/
+Jacobsen/Quinn — the marker's refined numbers == the analyzer's own),
+the amplitude contracts, the skirt marker, the honesty gate (five
+gate cases), the pure regression + the label law, the delta on the
+shown numbers. Check #279 (runs the mirror; pins the Core law — the
+signature, the None gate, the local-max window, the estimator
+dispatch, the Parabolic contract, the gate return — and the UI branch:
+the checkbox, the ReadRefined call, the shown numbers, the « ·ref»
+mark, the delta off the SHOWN numbers with the render's bin-only Delta
+banned, the chip's anchor); 7 negative tests (the None gate removed,
+the honesty gate removed, the Parabolic contract dropped, the render
+never refining, the label's mark dropped, the delta off the shown
+numbers, the mirror's gate opened — every one caught; the honesty
+gate's pin was added after its first negative MISSED). Self-tests: +4
+proofs (the parity + the 1.31 dB gap, the contracts + the untouched
+raw fields, the gate on the real leakage slope, the skirt marker) —
+the meter expects 2891 (2887 + 4). Battery: static 279/279. Stamp
+R282.81 / 0.1.81.

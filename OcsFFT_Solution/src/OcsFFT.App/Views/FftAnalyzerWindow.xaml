@@ -269,6 +269,9 @@
                 <CheckBox x:Name="DeltaCheck" Content="Delta vs M1" Margin="0,8,0,0"
                           Checked="OnMarkerDeltaChanged" Unchecked="OnMarkerDeltaChanged"
                           ToolTip="Show the frequency and level difference against marker M1 on every other marker." />
+                <CheckBox x:Name="RefineCheck" Content="Peak-refined readout" Margin="0,6,0,0"
+                          Checked="OnMarkerRefineChanged" Unchecked="OnMarkerRefineChanged"
+                          ToolTip="F-09: the marker readout rides the SAME estimator the analyzer's f0 path rides (the Interp combo's selection) applied to the local max under the marker — the refined line is marked '·ref'; without a peak in the marker's ±1-bin window the plain nearest-bin readout answers (never a fabricated value). Default off: the nearest-bin law." />
                 <TextBlock Text="Hold:" Margin="0,8,0,2" />
                 <ComboBox x:Name="HoldCombo" SelectedIndex="0" SelectionChanged="OnHoldChanged">
                     <ComboBoxItem Content="Off (live trace only)" />

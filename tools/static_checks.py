@@ -13837,6 +13837,92 @@ def check_p29_frame_cell_labels():
 
 
 
+
+def check_f09_marker_refined_readout():
+    """F-09 (the audit's P1 design-limit item): the manual FFT markers
+    read NEAREST-BIN — honest, but TWO CONTRACTS lived on one chart (the
+    auto chips ride the analyzer's REFINED f0/lobe-fit numbers — R272 —
+    while a manual marker on the SAME tone reads the scalloped raw bin:
+    0.86 V vs the fitted 1.000 V on the 20.48-bin bench tone, a 1.3 dB
+    gap). THE LAW (the audit's own proposal): TWO NAMED MODES — Bin (the
+    default, bit-identical to the old law) and Peak-refined; the refined
+    readout rides the SAME estimator the analyzer's own f0 path rides
+    (the Interp combo's selection, ONE law — parity by construction),
+    applied to the local max under the marker (the estimator's own +/-1
+    window); the amplitude contract follows the analyzer's per-method
+    law; the honesty gate (no estimator / no local max) answers the
+    plain bin, Refined = false — never a fabricated value; the label
+    NAMES the contract ('ref' present iff refined); the raw fields are
+    never touched; the delta rides the SHOWN numbers. Proven in
+    tools/mirrors/mirror_f09.py — this check RUNS it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f09.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f09.py is missing (the marker-contract round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f09 must run clean:\n" + run.stdout.strip())
+
+    def rd(*parts):
+        return read_text(os.path.join(SOLUTION, "src", *parts)).decode("utf-8-sig", errors="replace")
+
+    try:
+        core = rd("OcsFFT.Core", "Fft", "SpectrumMarkers.cs")
+        win = rd("OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+        xaml = rd("OcsFFT.App", "Views", "FftAnalyzerWindow.xaml")
+        cases = rd("OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    except Exception as ex:
+        return ["F-09 read failed: " + str(ex)]
+
+    # (1) the Core law
+    for tok in ("public static SpectrumMarkerReadout ReadRefined(SpectrumResult spectrum,",
+                "SpectrumMarkerReadout readout = Read(spectrum, marker);",
+                "if (interpolation == InterpolationMethod.None) return readout;",
+                "int peakK = -1;",
+                "if (IsLocalMax(spectrum.Amplitudes, bin))",
+                "if (peakK < 1 || spectrum.Re == null || spectrum.Im == null) return readout;",
+                "PeakInterpolation.EstimateDeltaWindowMatched(",
+                "InterpolationMethod.Jacobsen, clampDelta);",
+                "PeakInterpolation.ParabolicAmplitude(",
+                "readout.RefinedHz = (peakK + delta) * spectrum.BinWidthHz;",
+                "private static bool IsLocalMax(double[] amplitudes, int k)",
+                "public bool Refined;"):
+        if tok not in core:
+            problems.append("the refined-readout law (F-09): SpectrumMarkers lost %r" % tok)
+
+    # (2) the UI: the checkbox + the render branch + the label + the delta
+    for tok in ('x:Name="RefineCheck"',):
+        if tok not in xaml:
+            problems.append("FftAnalyzerWindow.xaml lost the refined-mode checkbox (F-09): %r" % tok)
+    for tok in ("private bool _markerRefined;",
+                "private void OnMarkerRefineChanged(object sender, RoutedEventArgs e)",
+                "SpectrumMarkers.ReadRefined(m, marker, SelectedInterpolation(), true)",
+                "double showHz = read.Refined ? read.RefinedHz : read.SnappedHz;",
+                '(read.Refined ? " \u00b7ref" : "");',
+                "double deltaHz = showHz - refHz;",
+                "xs.Add(read.SnappedHz);   // the marker's own anchor"):
+        if tok not in win:
+            problems.append("the refined render branch (F-09): FftAnalyzerWindow lost %r" % tok)
+
+    # (3) the honest-retirement ban: Delta's own bin law stays for its
+    # callers, but the RENDER must not call it anymore (the delta rides
+    # the shown numbers)
+    render = win.split("private void RenderSpectrumPointMarkers")[1].split("\n        private void")[0]
+    if "SpectrumMarkers.Delta(" in render:
+        problems.append("the marker render's delta must ride the SHOWN numbers (F-09), not the bin-only Delta")
+
+    # (4) the selftest proofs
+    for tok in ("F-09 the refined marker rides the analyzer's OWN numbers",
+                "F-09 the contracts: the raw fields are NEVER touched",
+                "F-09 the honesty gate: a marker on the monotone leakage slope",
+                "F-09 the estimator's own \u00b11 window: a marker ONE BIN off the peak"):
+        if tok not in cases:
+            problems.append("the marker-contract selftests (F-09): lost %r" % tok)
+    return problems
+
+
 def check_r73_fft_parity_family():
     """R7-3..R7-5 (the audit's dead-code family): FftPeakDetector.Detect,
     FftHarmonics.Extract and FftMetrics have no production caller — the
@@ -21254,6 +21340,7 @@ CHECKS.extend([
     ("R5-3 the record reshape (a window change keeps the overlap)", check_r53_record_reshape),
     ("R7-2 the noise floor (the median core + the exact Rayleigh mean-power correction)", check_r72_noise_floor),
     ("R7-3..R7-5 the FFTA parity family (the parity surface verdict + lroundf's exact midpoint law)", check_r73_fft_parity_family),
+    ("F-09 the marker contract (the peak-refined readout rides the analyzer's own estimator)", check_f09_marker_refined_readout),
 ])
 
 
