@@ -326,7 +326,9 @@ namespace Enf.OcsFFT.Core.Fft
                 if (keep > 0) Array.Copy(_buf, _hop, _buf, 0, keep);
                 _bufCount = keep;
             }
-            return rows;
+            // F-10b: this was `return rows;` — the tail of the OLD Feed body,
+            // left behind when the loop became the shared void FeedCore (the
+            // user's compiler caught it: CS0127, a value on a void return).
         }
 
         /// <summary>E-2 (the audit's P1-3): a HOLE in the stream — the

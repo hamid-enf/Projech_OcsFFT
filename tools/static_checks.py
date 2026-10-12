@@ -14886,6 +14886,114 @@ def check_r28262_d7_rail_tracks_view():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# F-10b (CS0127 — the user's compiler round): a void method's OWN body
+# never carries a value on `return`. THE BUG THIS LAW WAS DRAWN FROM: the
+# F-10 refactor moved the old Feed body into the shared void FeedCore and
+# left the old tail (`return rows;`) behind — the sandbox has no C#
+# compiler, so the user's build caught it (CS0127 at StftStreamer.cs:329).
+# SOUND BY CONSTRUCTION: only the method's own statement level is judged.
+# Value-returns inside nested UNKNOWN-contract scopes are skipped —
+# statement-bodied lambdas (`=> {`), anonymous methods (`delegate {`),
+# local functions and ctor/initializer blocks (`Ident(...) {`): there the
+# DELEGATE's return type decides, not the enclosing void method. Control
+# blocks (if/for/while/using/lock/...) are NOT unknown scopes — a value
+# on return there is still CS0127.
+def check_void_value_returns():
+    decl = re.compile(
+        r"\b(?:private|internal|public|protected|static|async|override|"
+        r"virtual|sealed|extern|partial|new|unsafe|\s)*void\s+(\w+)\s*(?:<[^<>]*>)?\s*\(")
+    control = {"if", "for", "foreach", "while", "switch", "catch", "using",
+               "lock", "fixed", "do", "else", "try", "finally", "return",
+               "throw", "yield", "new", "typeof", "nameof", "sizeof", "base",
+               "this", "checked", "unchecked"}
+    problems = []
+    for path in iter_files(SOLUTION, (".cs",)):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = _strip_keep_positions(code)
+        for m in decl.finditer(stripped):
+            # paren-match the parameter list
+            j = m.end() - 1
+            depth = 0
+            while j < len(stripped):
+                if stripped[j] == "(":
+                    depth += 1
+                elif stripped[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if depth != 0:
+                continue
+            k = j + 1
+            while k < len(stripped) and stripped[k] in " \t\r\n":
+                k += 1
+            if stripped.startswith("where", k):      # generic constraints before the body
+                k = stripped.find("{", k)
+                if k == -1:
+                    continue
+                while k > 0 and stripped[k - 1] in " \t\r\n":
+                    k -= 1
+                k += 1
+            while k < len(stripped) and stripped[k] in " \t\r\n":
+                k += 1
+            if k >= len(stripped) or stripped[k] != "{":
+                continue          # ';' (abstract/interface/partial decl) or '=>' — no block body
+            e = k
+            bdepth = 0
+            while e < len(stripped):
+                if stripped[e] == "{":
+                    bdepth += 1
+                elif stripped[e] == "}":
+                    bdepth -= 1
+                    if bdepth == 0:
+                        break
+                e += 1
+            if bdepth != 0:
+                continue
+            body = stripped[k:e + 1]
+            # the UNKNOWN-contract scopes (their return type is not the
+            # void method's): lambdas, anonymous methods, local functions,
+            # object/collection initializer blocks after a ctor call.
+            skip = []
+            for sm in re.finditer(
+                    r"=>\s*\{|(?<![\w.])delegate(?:\s*\([^()]*\))?\s*\{"
+                    r"|(?<![\w.])(\w+)\s*(?:<[^<>]*>)?\s*\([^;{}()]*\)\s*\{",
+                    body):
+                ident = sm.group(1)
+                if ident is not None and ident in control:
+                    continue       # control blocks ride the method's own contract
+                a = sm.end() - 1
+                d = 0
+                b2 = a
+                while b2 < len(body):
+                    if body[b2] == "{":
+                        d += 1
+                    elif body[b2] == "}":
+                        d -= 1
+                        if d == 0:
+                            break
+                    b2 += 1
+                if d == 0:
+                    skip.append((a, b2))
+            for rm in re.finditer(r"\breturn\b", body):
+                q = rm.end()
+                while q < len(body) and body[q] in " \t\r\n":
+                    q += 1
+                if q < len(body) and body[q] == ";":
+                    continue        # the bare return — the void contract kept
+                if any(a <= rm.start() <= b for a, b in skip):
+                    continue        # an unknown-contract scope's own business
+                line = code.count("\n", 0, k + rm.start()) + 1
+                problems.append(
+                    "%s:%d: %s() is void — `return` carries no value here "
+                    "(CS0127): %r"
+                    % (os.path.relpath(path, SOLUTION), line, m.group(1),
+                       code[k + rm.start():k + rm.start() + 45].split("\n")[0]))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -21504,6 +21612,7 @@ CHECKS.extend([
     ("F-09 the marker contract (the peak-refined readout rides the analyzer's own estimator)", check_f09_marker_refined_readout),
     ("R5-4 the sliding sums (the drift anchor bounds the add/subtract remainder at one wrap)", check_r54_sliding_sums_anchor),
     ("F-10 the STFT feed allocation (the census + the zero-allocation frame-sink law)", check_f10_stft_feed_allocation),
+    ("F-10b CS0127: a void method never returns a value (the user's compiler round)", check_void_value_returns),
 ])
 
 

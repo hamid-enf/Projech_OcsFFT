@@ -5097,3 +5097,32 @@ global index, the census (list counts, sink zero), the ownership
 contract's teeth — the un-copied reference overwritten by the next
 frame) — the meter expects 2897 (2894 + 3). Battery: static 281/281.
 Stamp R282.83 / 0.1.83.
+
+## PART F-10b — the user's compiler round: CS0127 + the void-return static law
+
+THE EVENT: the user's first build of R282.83 failed — StftStreamer.cs:329,
+`return rows;` inside the void FeedCore (CS0127, on BOTH targets — net472
+and net10). THE ROOT: the F-10 refactor moved the old Feed body into the
+shared void FeedCore and left the old tail behind; the sandbox has no C#
+compiler, so the battery could not see it — the mirrors re-implement the
+ALGORITHM, not the syntax. THE FIX: the line is gone, and a comment at
+the site names the lesson. THE LAW (the standing rule — every error
+class gets a static check): check #282 — a void method's OWN body never
+carries a value on `return`. SOUND BY CONSTRUCTION: only the method's
+own statement level is judged; value-returns inside nested
+UNKNOWN-contract scopes are skipped (statement-bodied lambdas `=> {`,
+anonymous methods `delegate {`, local functions and ctor/initializer
+blocks `Ident(...) {` — there the DELEGATE's return type decides, not
+the enclosing void method), while control blocks (if/for/while/using/
+lock) stay judged — a value on return there is still CS0127. Proof: 4
+negatives all CAUGHT (the exact line back; `return null;` in the
+one-line Info style; a value return deep inside if+for control flow; an
+App-side event handler) + 2 soundness guards (a legal value-returning
+lambda + anonymous method + local function inside a void method stay
+SILENT — and the real CS0127 is still CAUGHT when mixed among them).
+Also audited honestly: the App-side F-10 diff had NEVER been compiled
+(Core failed first, App never started) — every reference verified by
+hand (Core.Log.Info already used by OscilloscopeWindow; _liveSession
+:59; RowsAllocated/FramesEmitted long; CultureInfo already in that
+method). Battery: static 282/282. The meter is UNCHANGED (no new
+self-tests): 2897. Stamp R282.84 / 0.1.84.
