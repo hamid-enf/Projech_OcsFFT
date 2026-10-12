@@ -15275,6 +15275,83 @@ def check_r43_window_array_ladder():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# R4-4 (the audit's pass-gate item): «BeginStreamRenderPass همهٔ gateها را
+# تا پایان فولد نگه می‌دارد ... در حالی که snapshot زیر gate کپی می‌شود.
+# نیاز به بازبینی B16 دارد.» THE VERDICT (the re-check the audit asked
+# for): the claim described the PRE-B16 shape — in the CURRENT tree the
+# all-gate hold covers ONLY the anchor scalars (microseconds), every
+# gate is released in Begin's finally BEFORE any fold runs, each fold
+# takes only ITS OWN line's leaf for the snapshot copy (~0.1-0.3 ms, the
+# A2 arithmetic) and folds outside it, and the call site rides Begin ->
+# try { folds } -> finally { End }. THE LAW THIS CHECK PINS (proven in
+# tools/mirrors/mirror_r44.py — this check RUNS it): the anchor-first
+# release shape, the per-line-leaf fold, the anchor-edge law (a newer
+# snapshot still folds to the anchor instant), the pass hygiene (an
+# exception mid-pass ends it; the live-edge fallback outside a pass).
+def check_r44_pass_gate_law():
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r44.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r44.py is missing (the pass-gate round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r44 must run clean:\n" + run.stdout.strip())
+
+    def rd(*parts):
+        return read_text(os.path.join(SOLUTION, "src", *parts)).decode("utf-8-sig", errors="replace")
+
+    try:
+        chart = rd("OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
+        win = rd("OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    except Exception as ex:
+        return ["R4-4 read failed: " + str(ex)]
+
+    # (1) Begin's shape: the all-gate hold, the finally's full release,
+    # and the flag ONLY after the release (gates free before anything else)
+    for tok in ("for (int i = 0; i < LineCount; i++) Monitor.Enter(_mirrorGates[i]);",
+                "for (int i = LineCount - 1; i >= 0; i--) Monitor.Exit(_mirrorGates[i]);",
+                "R4-4 (the audit's gate item, re-checked against B16 as it"):
+        if tok not in chart:
+            problems.append("the pass-gate law (R4-4): SimpleLineChart lost %r" % tok)
+    enter_at = chart.find("Monitor.Enter(_mirrorGates[i]);")
+    exit_at = chart.find("Monitor.Exit(_mirrorGates[i]);")
+    flag_at = chart.find("_passAnchorsValid = true;")
+    if not (0 <= enter_at < exit_at < flag_at):
+        problems.append("Begin's shape (R4-4): the gates must be RELEASED (the finally's Exit loop) BEFORE the pass flag is set — the all-gate hold covers only the anchor scalars")
+
+    # (2) the fold's own-leaf-only law + the anchor edge + the fallback.
+    # The lock token is scoped to the RENDER BODY itself — the bare token
+    # lives at 14 other leaf sites (the drain, the heal, the XY pair), so
+    # a check on the bare token proves nothing about the render.
+    r_at = chart.find("public void RenderStreamWindow")
+    m_next = re.search(r"\n        (?:public|private|internal) [^=]+\(", chart[r_at + 10:]) if r_at >= 0 else None
+    render_body = chart[r_at:r_at + 10 + m_next.start()] if (r_at >= 0 and m_next) else ""
+    if "lock (_mirrorGates[line])" not in render_body:
+        problems.append("the fold's gate law (R4-4): RenderStreamWindow must take ITS OWN line's leaf for the snapshot copy — the leaf lock is gone from the render body")
+    if "Monitor.Enter" in render_body:
+        problems.append("the fold's gate law (R4-4): RenderStreamWindow must never take gates directly (Monitor.Enter) — its own leaf lock only, never the pass's all-gate hold")
+    for tok in ("right = _passAnchorX[line] - endOffsetSeconds;   // R282at-B17: same law — no clamp",
+                "The live xNewest stays the fallback for callers"):
+        if tok not in chart:
+            problems.append("the fold's gate law (R4-4): SimpleLineChart lost %r" % tok)
+
+    # (3) the call site's hygiene: Begin before the try, End in the
+    # finally BLOCK (the bare word 'finally' also lives in comments —
+    # the exact block shape is the pin)
+    begin_tok = "if (!ChartSinkOff) ScopeChart.BeginStreamRenderPass();"
+    end_block = ("\n                finally\n                {\n"
+                 "                    if (!ChartSinkOff) ScopeChart.EndStreamRenderPass();")
+    if begin_tok not in win:
+        problems.append("the pass call site (R4-4): OscilloscopeWindow lost the Begin call")
+    if end_block not in win:
+        problems.append("the pass call site (R4-4): EndStreamRenderPass must ride the finally BLOCK — an exception mid-pass still ends the pass (the anchors go stale, the fallback law takes over)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -21897,6 +21974,7 @@ CHECKS.extend([
     ("P2-11 the real-frame law (both STFT loops ride the packed core; the frozen surfaces stay frozen)", check_p211_real_frame_law),
     ("P2-11b streamer feeds advance (no overlapping re-feeds on one instance)", check_streamer_feeds_advance),
     ("R4-3 the window-array ladder + the bucket-scratch capacity law (the LOH churn of a drag)", check_r43_window_array_ladder),
+    ("R4-4 the pass-gate law (the all-gate hold covers only the anchor scalars; every fold rides its own leaf)", check_r44_pass_gate_law),
     ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
 ])
 

@@ -5321,3 +5321,52 @@ the shift broken, the divisor de-laddered, the mirror's gate flipped,
 the x/y pair "upgraded" to the stale-tail hazard). No new self-tests
 (Charting has no Core test surface — the R3-3 precedent) — the meter
 is UNCHANGED: 2900. Battery: static 286/286. Stamp R282.88 / 0.1.88.
+
+## PART R4-4 — the pass-gate verdict: the claim described the pre-B16 shape
+
+**THE AUDIT'S ITEM:** «BeginStreamRenderPass همهٔ gateها را تا پایان فولد
+نگه می‌دارد (:550–579، OscilloscopeWindow.xaml.cs:8040–8075) در حالی که
+snapshot زیر gate کپی می‌شود. نیاز به بازبینی B16 دارد.» THE VERDICT
+(the re-check against B16 the audit itself asked for): the claim
+describes the PRE-B16 shape — the audit's own line anchors predate the
+rewrite. THE CURRENT LAW, verified on the tree: BeginStreamRenderPass
+takes ALL line gates at once (ascending, the A2 leaf law: no writer
+ever holds two gates, so no inversion) for the ANCHOR SCALARS ONLY (a
+handful of field reads per line — microseconds), releases every gate
+in its finally BEFORE any fold runs; each fold (RenderStreamWindow)
+takes only ITS OWN line's leaf for the snapshot copy (~0.1-0.3 ms, the
+A2 arithmetic — folding under a gate was rejected at ~76 ms) and folds
+OUTSIDE the gate; the call site rides Begin -> try { folds } ->
+finally { End } — an exception mid-pass cannot leave the anchors valid;
+and the B16 anchor keeps the folds honest anyway: a line's snapshot may
+be NEWER than the anchor instant (the drain kept feeding between Begin
+and the line's render), and the fold's right edge rides the ANCHOR X —
+the extra samples land beyond the window and are never drawn.
+
+NO BEHAVIOR CHANGED (the R5-4 precedent: the law was already in the
+tree) — the verdict is documented AT THE SITE (the R4-4 comment on
+Begin), proven in tools/mirrors/mirror_r44.py (a deterministic
+discrete-event schedule twin, 5 proofs): the stall law (the drain
+writer's worst stall per pass ~0.21 ms under the current law vs ~31 ms
+under the claimed shape — the all-gate hold covers only the anchor
+scalars, ~151x), the anchor consistency law (a snapshot 3 ms newer —
+3000 extra samples at 1 MS/s — folds to the EXACT same window), the
+pass hygiene law (the thrown-pass finally; the live-edge fallback
+outside a pass; the fresh re-anchor), the deadlock law (the A2
+discipline at every phase of the schedule: a waiter holding nothing
+cannot close a cycle), and the skew arithmetic (B16's own numbers: the
+adjacent CH1->CH2 pair skews one 119 ms fold — the observed
+«یک‌دهم تا یک‌پونزده» 100-122 ms verdict — one instant spreads 0).
+TWO OF THE MIRROR'S OWN FIRST-DRAFT BUGS were caught by its own gates
+(the anchor X modeled one sample past the newest — the clamp bit
+asymmetrically; an uninitialized loop variable) — the twin's teeth,
+again. Check #287 (runs the mirror; pins Begin's Enter/Exit shape with
+the release BEFORE the flag, the render body's OWN leaf lock — scoped
+to the body, the bare token lives at 14 other sites — and its
+no-Monitor.Enter law, the anchor-edge token, the call site's exact
+finally BLOCK shape); 8 negative tests all caught (the release moved
+to End — the claimed shape itself; the flag set before the release;
+the render's leaf dropped; the anchor edge reverted; End out of the
+finally; the mirror's stall gate flipped; the verdict comment
+anonymized; the render 'upgraded' to hold all gates). The meter is
+UNCHANGED: 2900. Battery: static 287/287. Stamp R282.89 / 0.1.89.

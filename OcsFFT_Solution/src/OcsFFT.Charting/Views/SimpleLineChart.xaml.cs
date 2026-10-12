@@ -601,7 +601,25 @@ namespace Enf.OcsFFT.Charting.Views
         {
             // hold every line's leaf gate at once, ascending order (the
             // A2 leaf law: no writer ever holds two gates, so no
-            // inversion is possible) — one instant for ALL heads
+            // inversion is possible) — one instant for ALL heads.
+            //
+            // R4-4 (the audit's gate item, re-checked against B16 as it
+            // asked): the claim — «BeginStreamRenderPass همهٔ gateها را تا
+            // پایان فولد نگه می‌دارد در حالی که snapshot زیر gate کپی
+            // می‌شود» — described the PRE-B16 shape (the audit's own line
+            // anchors predate the rewrite). THE CURRENT LAW: the all-gate
+            // hold covers ONLY the anchor scalars (a handful of field
+            // reads per line — microseconds), every gate is released in
+            // the finally BELOW, BEFORE any fold runs; each fold then
+            // takes only ITS OWN line's leaf for the snapshot copy
+            // (~0.1-0.3 ms, the A2 arithmetic — folding under a gate was
+            // rejected at ~76 ms) and folds outside it. The drain writer
+            // stalls at most one anchor read + one snapshot copy per pass
+            // (the mirror's schedule twin: ~0.2 ms vs the claimed whole-
+            // pass ~30 ms — ~145x). The B16 anchor keeps the folds honest
+            // anyway: a line's snapshot may be NEWER than the anchor
+            // instant, and the fold's right edge rides the ANCHOR X — the
+            // extra samples land beyond the window and are never drawn.
             for (int i = 0; i < LineCount; i++) Monitor.Enter(_mirrorGates[i]);
             try
             {
