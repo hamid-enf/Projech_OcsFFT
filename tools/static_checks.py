@@ -13834,6 +13834,96 @@ def check_p29_frame_cell_labels():
     return problems
 
 
+
+def check_r53_record_reshape():
+    """R5-3 (the audit's stats item): SetRecordWindow restarted the whole
+    measurement history on every Time/Div change — Vpp/mean/RMS read an
+    empty (then partial) record until a full W of NEW samples arrived,
+    seconds of knowingly wrong numbers after one knob turn. THE LAW: a
+    window change KEEPS THE OVERLAP — the record is the stream's own
+    contiguous history, not the knob's shadow. exact->exact keeps the
+    newest min(held, W) samples (time order, the sums re-anchored in
+    one pass, the clock riding the kept count); exact->segment folds
+    them through RecordAdd's OWN arithmetic; segment->segment keeps
+    the per-1024 summaries whole (W-independent) with the open segment
+    and the clock, the new W's own eviction dropping the stale tail;
+    segment->exact restarts HONESTLY (summaries cannot become samples
+    — the NAMED lossy corner, the refill bounded by ExactWindowMax);
+    to/from zero restarts (the since-Reset clock is that law). The
+    no-op guard survives. Proven in tools/mirrors/mirror_r53.py — this
+    check RUNS it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r53.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r53.py is missing (the record-reshape round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r53 must run clean:\n" + run.stdout.strip())
+
+    rm_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                           "RunningMeasurements.cs")
+    st_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                           "SelfTestCases.cs")
+    try:
+        rm = read_text(rm_path).decode("utf-8-sig", errors="replace")
+        st = read_text(st_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R5-3 read failed: " + str(ex)]
+
+    # (1) the law's spine
+    for tok in ("_recWindow = w;   // R5-3: the reshape's eviction reads the NEW law",
+                "ReshapeRecordLocked(w);",
+                "private void AllocateRecordShapeLocked(long w)",
+                "private void ReshapeRecordLocked(long w)",
+                "bool oldExact = _recOpenBuf != null;",
+                "int start = (int)(_recTotal % cap);   // the next write slot holds the OLDEST",
+                "Array.Copy(samples, live - keep, kept, 0, keep);",
+                "RecordAdd(kept[i]);",
+                "_recTotal = keep;",
+                "int keepSegs = _segRingCount > newCap ? newCap : _segRingCount;",
+                "int from = (_segRingHead + dropSegs + i) % _segRingCap;",
+                "if (w == _recWindow && (w == 0 || RecordShapeAllocated(w))) return;   // same law, no restart"):
+        if tok not in rm:
+            problems.append("the reshape law (R5-3): RunningMeasurements lost %r" % tok)
+
+    # (2) the branch discipline, scoped inside ReshapeRecordLocked's own body
+    sig = "private void ReshapeRecordLocked(long w)"
+    if sig not in rm:
+        problems.append("ReshapeRecordLocked is missing (R5-3)")
+    else:
+        body = rm.split(sig)[1].split("\n        /// <summary>")[0]
+        # the plain tail (the honest restarts) clears + allocates
+        plain = body.split("if (oldExact)")[0]
+        if "ClearWindowedRecord();" not in plain or "AllocateRecordShapeLocked(w);" not in plain:
+            problems.append("the plain tail (to-0 / segment->exact / first set) must clear and allocate (R5-3)")
+        # exact->exact keeps the data: NO clear, the clock rides the kept count
+        ex = body.split("// exact -> exact:")[1].split("// segment -> segment:")[0] if "// exact -> exact:" in body else ""
+        if "ClearWindowedRecord" in ex:
+            problems.append("exact->exact must KEEP the data (a ClearWindowedRecord crept in — R5-3)")
+        # segment->segment keeps the summaries: NO clear
+        sg = body.split("// segment -> segment:")[1] if "// segment -> segment:" in body else ""
+        if "ClearWindowedRecord" in sg:
+            problems.append("segment->segment must KEEP the summaries (a ClearWindowedRecord crept in — R5-3)")
+        if "end <= _recTotal - _recWindow" not in sg:
+            problems.append("segment->segment must run the NEW W's own eviction (R5-3)")
+
+    # (3) the old restart's doc sentence is gone
+    if "restarts the record (the reading rebuilds within one window" in rm:
+        problems.append("the old restart law's doc is back (R5-3) — the change keeps the overlap now")
+
+    # (4) the selftest proofs
+    for tok in ("R5-3 the reshape (grow): a window change KEEPS the held record",
+                "R5-3 the reshape (shrink): the newest W2 samples answer immediately",
+                "R5-3 the reshape (segment -> segment): the summaries cross the change",
+                "R5-3 the reshape (segment -> exact): summaries cannot become samples",
+                "R5-3 the no-op guard survives the reshape law"):
+        if tok not in st:
+            problems.append("the reshape selftests (R5-3): lost %r" % tok)
+    return problems
+
+
 def check_r52_record_window_ceiling():
     """R5-2 (the audit's math family, item 2 — the 1M ceiling): the rolling
     record window's cap was a stale 1 M while the memory-depth ladder
@@ -20962,6 +21052,7 @@ CHECKS.extend([
     ("P1-7 the XY combo clamp (the last valid pick wins — one shared helper)", check_p17_xy_combo_clamp),
     ("R6-1 the cursor kernel (the readout rides the drawn sinc curve)", check_r61_cursor_kernel),
     ("P2-9 the STFT frame-cell labels (the centered cell + SciChart's own floor)", check_p29_frame_cell_labels),
+    ("R5-3 the record reshape (a window change keeps the overlap)", check_r53_record_reshape),
 ])
 
 

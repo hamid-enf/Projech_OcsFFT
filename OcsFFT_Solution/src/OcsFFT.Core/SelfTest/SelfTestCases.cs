@@ -3292,6 +3292,69 @@ namespace Enf.OcsFFT.Core
                     SelfTest.CheckEqual(winWhole.Count, pieceStats.Count, "windowed chunked count identical");
                     SelfTest.CheckEqual(winWhole.FrequencyHz(fs), pieceStats.FrequencyHz(fs), "windowed chunked frequency identical");
 
+                    // --------------------------------------------------
+                    // R5-3 (the audit's stats item): the RESHAPE — a window
+                    // change KEEPS THE OVERLAP. The old law restarted the
+                    // record from zero on every Time/Div turn: Vpp/mean/
+                    // RMS read an empty (then partial) record until a full
+                    // W of NEW samples arrived. The record is the stream's
+                    // own history, not the knob's shadow.
+                    // --------------------------------------------------
+                    var reshape = new RunningMeasurements();
+                    reshape.SetRecordWindow(200);
+                    reshape.Add(new[] { 4.4 });      // the transient (scrolled out by the window)
+                    reshape.Add(tone);
+                    reshape.Add(tone);               // 1200 samples at W=200: Vpp = the tone's 3.0
+                    double vppBefore = reshape.Vpp;
+                    reshape.SetRecordWindow(1000);   // GROW (exact -> exact)
+                    SelfTest.Check(reshape.Count == 200
+                        && Math.Abs(reshape.Vpp - vppBefore) < 1e-12,
+                        "R5-3 the reshape (grow): a window change KEEPS the held record — the old law restarted it to zero",
+                        "count " + reshape.Count.ToString(CultureInfo.InvariantCulture)
+                            + " / Vpp " + reshape.Vpp.ToString("F3", CultureInfo.InvariantCulture));
+                    reshape.Add(tone);
+                    reshape.Add(tone);
+                    reshape.Add(tone);
+                    reshape.Add(tone);               // 800 more: the young window reaches 1000
+                    SelfTest.Check(reshape.Count == 1000,
+                        "R5-3 the reshape (grow): the young grown window fills honestly (the partial coverage is real data, not a gap)",
+                        reshape.Count.ToString(CultureInfo.InvariantCulture));
+                    reshape.SetRecordWindow(200);    // SHRINK (exact -> exact)
+                    SelfTest.Check(reshape.Count == 200
+                        && Math.Abs(reshape.Vpp - 3.0) < 0.02,
+                        "R5-3 the reshape (shrink): the newest W2 samples answer immediately (the true window Vpp, never an empty record)",
+                        "count " + reshape.Count.ToString(CultureInfo.InvariantCulture)
+                            + " / Vpp " + reshape.Vpp.ToString("F3", CultureInfo.InvariantCulture));
+                    long countAtNoop = reshape.Count;
+                    double vppAtNoop = reshape.Vpp;
+                    reshape.SetRecordWindow(200);    // the no-op (the same law)
+                    SelfTest.Check(reshape.Count == countAtNoop && reshape.Vpp == vppAtNoop,
+                        "R5-3 the no-op guard survives the reshape law (a live knob drag never churns the record)");
+
+                    // segment -> segment (the common Time/Div path at real
+                    // rates): the summaries are W-independent — they cross.
+                    var segSwap = new RunningMeasurements();
+                    segSwap.SetRecordWindow(20000);
+                    segSwap.Add(new[] { 9.9 });
+                    double[] segTone = new double[43000];
+                    for (int i = 0; i < segTone.Length; i++)
+                    {
+                        segTone[i] = 1.5 * Math.Sin(2.0 * Math.PI * f0 * i / fs);
+                    }
+                    segSwap.Add(segTone);            // the spike long gone; Vpp = 3.0
+                    double segVpp = segSwap.Vpp;
+                    long segCount = segSwap.Count;
+                    segSwap.SetRecordWindow(12000);  // SHRINK (segment -> segment)
+                    SelfTest.Check(segSwap.Count >= 12000 && segSwap.Count <= 13023
+                        && Math.Abs(segSwap.Vpp - segVpp) < 1e-9,
+                        "R5-3 the reshape (segment -> segment): the summaries cross the change — the same coverage, the same Vpp, the new W's own eviction",
+                        "count " + segSwap.Count.ToString(CultureInfo.InvariantCulture)
+                            + " / Vpp " + segSwap.Vpp.ToString("F3", CultureInfo.InvariantCulture));
+                    segSwap.SetRecordWindow(5000);   // segment -> exact: the NAMED lossy corner
+                    SelfTest.Check(segSwap.Count == 0,
+                        "R5-3 the reshape (segment -> exact): summaries cannot become samples — the honest restart, the refill bounded by ExactWindowMax (NAMED, never silent)",
+                        segSwap.Count.ToString(CultureInfo.InvariantCulture));
+
                     // (i) the idle-stream asymmetry: a stream that STOPS
                     // arriving keeps its frozen reading (trigger between
                     // captures adds no samples — the guard's clock stands

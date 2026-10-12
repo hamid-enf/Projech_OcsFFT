@@ -487,15 +487,28 @@ namespace Enf.OcsFFT.Core.Signals
         /// run's rate); the trigger/AUTO paths never call it (window 0 =
         /// the R256 per-capture law, bit-identical). The value is capped
         /// at RecWindowCap (the deep-memory class) and CLAMPED, not
-        /// refused: at rates where the visible window exceeds a million
-        /// samples the record covers the last million — the same honest
-        /// bound the deep buffer itself lives under. A CHANGE of value
-        /// restarts the record (the reading rebuilds within one window —
-        /// what a bench scope does when you change s/div in roll mode);
-        /// setting the value it already has is a no-op, so a live knob
-        /// drag never churns the record. The edge rings, the Schmitt
-        /// state and the run-continuous reference all survive: this law
-        /// touches the RECORD only.</summary>
+        /// refused. Setting the value it already has is a no-op, so a
+        /// live knob drag never churns the record. The edge rings, the
+        /// Schmitt state and the run-continuous reference all survive:
+        /// this law touches the RECORD only.
+        /// R5-3 (the audit's stats item): a CHANGE of value KEEPS THE
+        /// OVERLAP — the record is the stream's own contiguous history,
+        /// not the knob's shadow (the mirror's rate-change philosophy:
+        /// the pre-change history STAYS at its own truth). The old law
+        /// restarted the record from ZERO on every change: Vpp/mean/RMS
+        /// read an empty (then partial) record until a full W of NEW
+        /// samples arrived — seconds of knowingly wrong numbers after one
+        /// knob turn. The reshape (ReshapeRecordLocked) keeps the newest
+        /// min(held, W) samples (exact-to-exact, sums re-anchored in one
+        /// pass), folds them into segment summaries (exact-to-segment,
+        /// RecordAdd's own arithmetic), or keeps the summaries whole
+        /// (segment-to-segment — the per-1024 summaries are W-independent;
+        /// the stale tail drops by the new W's own eviction). ONE lossy
+        /// corner, NAMED: segment-to-exact restarts honestly (summaries
+        /// cannot become samples; the refill is bounded by
+        /// ExactWindowMax samples), and so does a to/from-zero change
+        /// (the since-Reset clock is that law's own semantics). Proven in
+        /// tools/mirrors/mirror_r53.py.</summary>
         public void SetRecordWindow(long windowSamples)
         {
             lock (_gate)
@@ -503,32 +516,177 @@ namespace Enf.OcsFFT.Core.Signals
             if (windowSamples < 0) throw new ArgumentOutOfRangeException("windowSamples");
             long w = windowSamples > RecWindowCap ? RecWindowCap : windowSamples;
             if (w == _recWindow && (w == 0 || RecordShapeAllocated(w))) return;   // same law, no restart
-            _recWindow = w;
-            // drop the old shape (a different window is a different shape)
-            _recOpenBuf = null;
-            _segMin = null;
-            _segMax = null;
-            _segSum = null;
-            _segSumSq = null;
-            _segEnd = null;
-            _segRingCap = 0;
-            ClearWindowedRecord();
-            if (_recWindow > ExactWindowMax)
+            _recWindow = w;   // R5-3: the reshape's eviction reads the NEW law
+            ReshapeRecordLocked(w);
+            }
+        }
+
+        /// <summary>R5-3: the record's shape allocation (the plain tail —
+        /// the first set, the honest restarts). The segment ring:
+        /// floor(W/1024) + 3 — the eviction keeps at most
+        /// floor((W+1023)/1024)+1 live summaries, so the ring can never
+        /// legitimately overflow; the +3 is the head-room guard.</summary>
+        private void AllocateRecordShapeLocked(long w)
+        {
+            if (w > ExactWindowMax)
             {
-                // the segment ring: floor(W/1024) + 3 — the eviction keeps at
-                // most floor((W+1023)/1024)+1 live summaries, so the ring can
-                // never legitimately overflow; the +3 is the head-room guard.
-                _segRingCap = (int)(_recWindow / RecSegment) + 3;
+                _segRingCap = (int)(w / RecSegment) + 3;
                 _segMin = new double[_segRingCap];
                 _segMax = new double[_segRingCap];
                 _segSum = new double[_segRingCap];
                 _segSumSq = new double[_segRingCap];
                 _segEnd = new long[_segRingCap];
             }
-            else if (_recWindow > 0)
+            else if (w > 0)
             {
-                _recOpenBuf = new double[(int)_recWindow];   // the exact sliding window (int-cast: an array index is int)
+                _recOpenBuf = new double[(int)w];   // the exact sliding window (int-cast: an array index is int)
             }
+        }
+
+        /// <summary>R5-3 (the audit's stats item): the RESHAPE — carry the
+        /// record's live data across a window change (the caller owns the
+        /// gate and has already set _recWindow to the NEW law). The exact
+        /// shape's live samples gather in TIME ORDER (young: slots
+        /// 0..live-1; full: the oldest sits at the next write slot); the
+        /// newest min(live, W) survive. A window change is a rare user
+        /// action — the O(W) gather and the fresh shape allocation are the
+        /// change's own cost, never the per-sample hot path's (the R251c
+        /// law).</summary>
+        private void ReshapeRecordLocked(long w)
+        {
+            bool oldExact = _recOpenBuf != null;
+            bool oldSegment = _segMin != null;
+
+            if (w == 0 || (oldSegment && w <= ExactWindowMax) || (!oldExact && !oldSegment))
+            {
+                // the plain tail: to-zero (the since-Reset clock is that
+                // law's own semantics), segment-to-exact (the NAMED lossy
+                // corner — summaries cannot become samples; the refill is
+                // bounded by ExactWindowMax samples), or the shapeless
+                // first set.
+                _recOpenBuf = null;
+                _segMin = null;
+                _segMax = null;
+                _segSum = null;
+                _segSumSq = null;
+                _segEnd = null;
+                _segRingCap = 0;
+                ClearWindowedRecord();
+                AllocateRecordShapeLocked(w);
+                return;
+            }
+
+            if (oldExact)
+            {
+                // gather the live samples, oldest first
+                int cap = _recOpenBuf.Length;
+                int live = (int)(_recOpenCount < cap ? _recOpenCount : cap);
+                var samples = new double[live];
+                if (live == cap)
+                {
+                    int start = (int)(_recTotal % cap);   // the next write slot holds the OLDEST
+                    for (int i = 0; i < live; i++)
+                    {
+                        samples[i] = _recOpenBuf[(start + i) % cap];
+                    }
+                }
+                else
+                {
+                    Array.Copy(_recOpenBuf, samples, live);   // young: already in time order
+                }
+                int keep = live > w ? (int)w : live;   // w <= RecWindowCap fits an int
+                var kept = new double[keep];
+                Array.Copy(samples, live - keep, kept, 0, keep);
+                double s = 0, ss = 0;
+                for (int i = 0; i < keep; i++)
+                {
+                    s += kept[i];
+                    ss += kept[i] * kept[i];
+                }
+
+                if (w > ExactWindowMax)
+                {
+                    // exact -> segment: fold the kept samples through
+                    // RecordAdd's OWN arithmetic (the fresh-construction
+                    // parity — the mirror's R4 proof)
+                    _recOpenBuf = null;
+                    _segMin = null;
+                    _segMax = null;
+                    _segSum = null;
+                    _segSumSq = null;
+                    _segEnd = null;
+                    _segRingCap = 0;
+                    ClearWindowedRecord();
+                    AllocateRecordShapeLocked(w);
+                    for (int i = 0; i < keep; i++)
+                    {
+                        RecordAdd(kept[i]);
+                    }
+                    // nothing evicts: keep <= ExactWindowMax < w
+                    return;
+                }
+
+                // exact -> exact: the kept tail in time order at slots
+                // 0..keep-1, the sums re-anchored in one pass, the clock
+                // riding the kept count
+                _recOpenBuf = new double[(int)w];
+                Array.Copy(kept, _recOpenBuf, keep);
+                _segMin = null;
+                _segMax = null;
+                _segSum = null;
+                _segSumSq = null;
+                _segEnd = null;
+                _segRingCap = 0;
+                _recOpenCount = keep;
+                _recTotal = keep;
+                _recOpenSum = s;
+                _recOpenSumSq = ss;
+                _recOpenMin = 0;
+                _recOpenMax = 0;
+                return;
+            }
+
+            // segment -> segment: the summaries are per-1024 INDEPENDENT of
+            // W — keep the live ones (the oldest beyond the new capacity
+            // drop), keep the OPEN segment and the record clock, then let
+            // the new W's own eviction drop the now-stale tail
+            int newCap = (int)(w / RecSegment) + 3;
+            int keepSegs = _segRingCount > newCap ? newCap : _segRingCount;
+            int dropSegs = _segRingCount - keepSegs;
+            var nMin = new double[newCap];
+            var nMax = new double[newCap];
+            var nSum = new double[newCap];
+            var nSumSq = new double[newCap];
+            var nEnd = new long[newCap];
+            for (int i = 0; i < keepSegs; i++)
+            {
+                int from = (_segRingHead + dropSegs + i) % _segRingCap;
+                nMin[i] = _segMin[from];
+                nMax[i] = _segMax[from];
+                nSum[i] = _segSum[from];
+                nSumSq[i] = _segSumSq[from];
+                nEnd[i] = _segEnd[from];
+            }
+            _segMin = nMin;
+            _segMax = nMax;
+            _segSum = nSum;
+            _segSumSq = nSumSq;
+            _segEnd = nEnd;
+            _segRingCap = newCap;
+            _segRingHead = 0;
+            _segRingCount = keepSegs;
+            while (_segRingCount > 0)
+            {
+                long end = _segEnd[_segRingHead];
+                if (end <= _recTotal - _recWindow)
+                {
+                    _segRingHead = (_segRingHead + 1) % _segRingCap;
+                    _segRingCount--;
+                }
+                else
+                {
+                    break;
+                }
             }
         }
 

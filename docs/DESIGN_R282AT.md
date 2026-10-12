@@ -4718,3 +4718,67 @@ The export round-trip self-test (the one that parses the CSV TEXT, not
 the field — missed by the round's grep) was re-pinned with the cell law
 in P2-9b: frame 0's time_s IS the offset now. Battery: static
 275/275. Stamp R282.77 / 0.1.77.
+
+## PART R5-3 — the record reshape: a window change keeps the overlap
+
+**THE AUDIT'S ITEM (the stats family — «تغییر Time/Div وسط ران، تاریخچهٔ
+record را پاک می‌کند؛ Vpp/mean/RMS تا W ثانیهٔ بعد صفر/ناقص می‌خوانند»).**
+CONFIRMED ON THE TREE: SetRecordWindow (RunningMeasurements.cs) dropped
+the whole record shape on every change — ClearWindowedRecord plus a
+fresh allocation, the R275 round's own «what a bench scope does»
+restart. The knob turn cost SECONDS of knowingly wrong numbers: Vpp
+read 0 then a partial window while the stream's own history sat
+discarded. No self-test pinned the restart directly (every test in
+3138-3270 starts from a fresh instance); the callers were read in full
+first — ApplyRecordWindow (App :6108, the R5-2 owner), the pending
+seconds (:6337), the three feed paths (:2930/:4021/:8019) — and
+RecordAdd/RecordCount/RecordMin/Max/ClearWindowedRecord/
+RecordShapeAllocated were read whole before a line moved.
+
+**THE LAW: the record is the stream's own contiguous history, not the
+knob's shadow — a window change KEEPS THE OVERLAP.** SetRecordWindow now
+reads `_recWindow = w;` (the NEW law first — the reshape's eviction
+reads it) then `ReshapeRecordLocked(w)` with four honest corners:
+
+- **exact → exact:** the newest min(held, W2) samples are gathered in
+  TIME ORDER (the young tail by Array.Copy; the full ring walked from
+  the oldest slot `_recTotal % cap`), the one-pass sums re-anchored on
+  the kept set, `_recTotal = keep` — the clock rides the kept count.
+  Shrink answers IMMEDIATELY (the newest W2 samples are already
+  held); grow keeps everything held and fills forward.
+- **exact → segment:** the kept samples fold through RecordAdd's OWN
+  arithmetic (`RecordAdd(kept[i])`) — no parallel reimplementation of
+  the segment fold, the one law stays the one law.
+- **segment → segment:** the per-1024 summaries are W-INDEPENDENT —
+  they cross the change whole (copied to the new ring, the ones past
+  the new capacity dropped), the OPEN segment and its clock kept, the
+  new W's own eviction (`end <= _recTotal - _recWindow`) dropping the
+  stale tail on the next fold.
+- **segment → exact: the NAMED LOSSY CORNER** — summaries cannot
+  become samples; the restart is honest (ClearWindowedRecord +
+  AllocateRecordShapeLocked), the refill bounded by ExactWindowMax.
+  To/from zero restarts too (the since-Reset clock IS that law); the
+  no-op guard survives unchanged (`w == _recWindow &&
+  RecordShapeAllocated(w)` → return).
+
+Proven in tools/mirrors/mirror_r53.py — 22 proofs: R1 the defect
+(the old law zeroed the history on the change; the new law keeps the
+overlap and the window's TRUE Vpp answers immediately), R2 the exact
+shrink (the newest W2 bit-identical), R3 grow, R4 exact→segment (the
+twin by RecordAdd's own arithmetic), R5 segment→segment (the summaries
+kept whole; shrink == fresh), R6 segment→exact (the honest restart),
+R7 zero, R8 no-op, R9 reset, R10 the no-change regression. Check #276
+(runs the mirror; pins the spine — `_recWindow = w;` BEFORE the
+reshape, AllocateRecordShapeLocked/ReshapeRecordLocked's signatures,
+the oldest-slot gather, the RecordAdd fold, `_recTotal = keep`, the
+segment copy + the new-W eviction — and the BRANCH DISCIPLINE scoped
+inside ReshapeRecordLocked's own body: the plain tail clears and
+allocates, exact→exact and segment→segment must NOT clear, the old
+restart's doc sentence banned); 6 negative tests (the restart back,
+the gather's time order lost, the segment reshape clearing, the no-op
+guard dead, the fold bypassing RecordAdd, the mirror's keep-law broken
+— every one caught). Self-tests: +6 R5-3 proofs (grow keeps count and
+Vpp, the fill to capacity, the immediate shrink Vpp ≈ 3.0, the no-op,
+segment→segment count in [12000, 13023] with Vpp unchanged,
+segment→exact count 0) — the meter expects 2880 (2874 + 6). Battery:
+static 276/276. Stamp R282.78 / 0.1.78.
