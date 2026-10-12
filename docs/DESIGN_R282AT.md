@@ -5678,3 +5678,57 @@ test text — amended with the evolution note). 9 new self-tests (meter:
 STATS-only discriminator, the board-side loss, the fallback presumption,
 and the ledger's wrap/duplicate/late/once-at-accept. 8 negative tests,
 all caught. Battery: static 292/292. Stamp R282.94 / 0.1.94.
+
+## PART GPT-F07 — the STFT absolute frame grid: the index IS the position
+
+**THE REPORT'S #3 ITEM (its recommended order: F-02, F-01, then F-07;
+M3 of its roadmap).** The E-2 Gap law advanced the frame index by
+dropped/hop alone. That is only right when the staging front sits
+exactly on a grid line: the staged overlap (up to N-hop samples) and the
+sub-hop residue were silently lost, and the post-gap frames RESTARTED at
+the arrival point under the old index math — the time axis lied by up to
+ceil((N-1+dropped)/hop) - floor(dropped/hop) frames. THE REPORT'S OWN
+EXAMPLE, now the self-test's: N=4096, hop=512, exactly 4096 fed (frame
+0 emitted, 3584 staged), then a ONE-sample hole. The old law: zero
+blanks, the index stays 1, the post-gap frame lands at index 1 — while
+the first buildable frame's true slot is 9 (its window [1472, 5184) is
+the first that neither spans the hole nor sits inside it). An
+EIGHT-frame time lie, from a single lost sample.
+
+**THE LAW.** The next valid frame starts at the FIRST GRID SLOT at/after
+the hole's end — nextStart = ceil(gapEnd/hop)*hop — and the frame index
+IS the grid: FramesEmitted*hop == the next frame's start, ALWAYS (the
+invariant, now named in the field's own doc:
+FramesEmitted*hop == Max(SamplesConsumed, _gridSkipUntil) - _bufCount).
+Every slot from the old front to nextStart is BLANK (NaN — a hole of
+even one sample kills the frame whose window covers it); the
+materialization stays capped at BlankRowCap while the INDEX advances the
+full distance (the E-2 law, preserved); the grid never moves backward
+(a sub-grid hole inside a pending discard zone adds no blanks). THE
+ALIGNMENT DISCARD: Feed consumes-but-discards the post-gap samples
+below the grid front — they belong to blanked partial frames — so a
+frame is built only from the exact global aligned start; the discard
+rides FeedCore (both laws share it, the P2-11 law). The downstream
+(DeliverLiveHole's advanced-count, the ClearFirst signal, the frame-time
+axis) rides the same FramesEmitted — unchanged, now honest.
+
+Proven in tools/mirrors/mirror_f07.py — 7 proofs (the report's matrix
+1/511/512/1000/1024 -> 9/9/9/10/10; the OLD-law counterfactual — the
+eight-frame lie itself; 2000 randomized trials with four oracles —
+grid-aligned starts, no window ever spanning a hole, the invariant
+after every op, every slot covered exactly once + every sample
+accounted; chunking independence — 1-sample vs 97-sample chunks emit
+identical rows; the monster hole — 8197 blanks counted, 4096
+materialized, the index at 8206 = ceil(525152/64); consecutive
+sub-grid holes — no regression; the discard's bookkeeping). Check #293
+(runs the mirror; pins the grid spine, the discard INSIDE FeedCore, the
+reset, the invariant text, the self-test tokens; BANS the dropped/hop
+advance). THE ROUND'S OWN TEETH: the E-2 static pin held the old
+advance token — amended to the grid tokens with the evolution note (the
+F-02/F-row precedent), and the three E-2 self-tests whose numbers the
+grid law moved (10->14 blanks at 224 staged; the bit-identity proof now
+rides the 32-sample discard — the fresh streamer is fed from the
+aligned offset; the monster 8202->8206) were amended with the math
+named in each. 2 new self-tests (meter: 2921 = 2919 + 2 — the report's
+matrix + the chunking/discard proof). 8 negative tests, all caught.
+Battery: static 293/293. Stamp R282.95 / 0.1.95.

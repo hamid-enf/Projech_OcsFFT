@@ -52,6 +52,17 @@ namespace Enf.OcsFFT.Core.Fft
         private volatile WindowSet _windowSet;
         private readonly double[] _buf;
         private int _bufCount;
+        /// <summary>GPT-F07 (the external audit's STFT grid item): the
+        /// ABSOLUTE GRID FRONT — after a gap, the position the staging must
+        /// reach before a frame is built (the first grid slot at/after the
+        /// hole's end). Feed CONSUMES-but-discards the post-gap samples that
+        /// fall before it (they belong to blanked partial frames): a frame
+        /// is built only from the exact global aligned start. THE INVARIANT
+        /// the whole streamer now carries:
+        /// FramesEmitted*hop == Max(SamplesConsumed, _gridSkipUntil) - _bufCount
+        /// — the frame index IS the grid position, before and after every
+        /// hole.</summary>
+        private long _gridSkipUntil;
         private readonly double[] _re;
         private readonly double[] _im;
         // P2-11: the packed real transform's own buffers — the windowed
@@ -262,6 +273,17 @@ namespace Enf.OcsFFT.Core.Fft
                 throw new ArgumentOutOfRangeException("count");
             }
             int taken = 0;
+            // GPT-F07: the ALIGNMENT DISCARD — after a gap the grid front
+            // sits ahead of the arrival data; the samples below it belong
+            // to blanked partial frames (their window would sit before the
+            // grid or span the hole). Consumed, never staged — a frame is
+            // built only from the exact global aligned start.
+            if (_gridSkipUntil > SamplesConsumed)
+            {
+                long pending = _gridSkipUntil - SamplesConsumed;
+                if (pending > count) pending = count;
+                taken = (int)pending;
+            }
             SamplesConsumed += count;
             while (true)
             {
@@ -346,31 +368,57 @@ namespace Enf.OcsFFT.Core.Fft
             // user's compiler caught it: CS0127, a value on a void return).
         }
 
-        /// <summary>E-2 (the audit's P1-3): a HOLE in the stream — the
-        /// samples [cursor, cursor+dropped) never arrived (the tap ring
-        /// wrapped past them). The staged half-frame is PRE-hole data:
-        /// keeping it would sew the post-gap frames onto the pre-hole
-        /// tail (exactly the seam the scope's staging ledger bans). THE
-        /// LAW: (1) the staged samples are dropped — a frame is never
-        /// built across a hole; (2) FramesEmitted advances by
-        /// dropped / hop so the time axis stays honest — the hole's
-        /// duration becomes BLANK rows (double.NaN = "no data", never a
-        /// fabricated silence); (3) at most BlankRowCap PHYSICAL rows are
-        /// materialized (the newest of the range — the display keeps a
-        /// few hundred anyway; a monster hole must not allocate a row per
-        /// hop). The sub-hop residue (dropped mod hop) is an honest skew
-        /// of at most one frame period. Returns the blank rows, oldest
-        /// first; row i is global frame (FramesEmitted - Count + i).</summary>
+        /// <summary>E-2 (the audit's P1-3) + GPT-F07 (the external audit's
+        /// STFT grid item): a HOLE in the stream — the samples
+        /// [cursor, cursor+dropped) never arrived (the tap ring wrapped
+        /// past them, or the wire lost them — the F-01 honest axis). The
+        /// staged half-frame is PRE-hole data: keeping it would sew the
+        /// post-gap frames onto the pre-hole tail (exactly the seam the
+        /// scope's staging ledger bans). THE LAWS: (1) the staged samples
+        /// are dropped — a frame is never built across a hole; (2) THE
+        /// ABSOLUTE GRID (GPT-F07): the next valid frame starts at the
+        /// FIRST GRID SLOT at/after the hole's end —
+        /// nextStart = ceil(gapEnd/hop)*hop — and the frame index IS the
+        /// grid: FramesEmitted*hop == the next frame's start, always. The
+        /// old law advanced the index by dropped/hop alone, which is only
+        /// right when the staging front sits exactly on a grid line: the
+        /// staged overlap (up to N-hop samples) and the sub-hop residue
+        /// were lost, and the post-gap frames restarted at the ARRIVAL
+        /// point under the old index math — the time axis lied by up to
+        /// ceil((N-1+dropped)/hop)-floor(dropped/hop) frames (the report's
+        /// 4096/512 example: EIGHT frames). Every slot from the old front
+        /// to nextStart is BLANK (double.NaN = "no data", never a
+        /// fabricated silence) — a hole of even ONE sample kills the frame
+        /// whose window covers it; (3) at most BlankRowCap PHYSICAL rows
+        /// are materialized (the newest of the range) while the FRAME INDEX
+        /// advances the FULL distance — the axis stays honest even when
+        /// rows are capped; (4) Feed discards the post-gap samples below
+        /// nextStart (the _gridSkipUntil law) — a frame is built only from
+        /// the exact global aligned start. THE INVARIANT after every Gap:
+        /// FramesEmitted*hop == Max(SamplesConsumed, _gridSkipUntil).
+        /// Returns the blank rows, oldest first; row i is global frame
+        /// (FramesEmitted - Count + i).</summary>
         public List<double[]> Gap(long dropped)
         {
             var rows = new List<double[]>();
             if (dropped <= 0) return rows;
             _bufCount = 0;   // the staged half-frame is pre-hole — gone
-            SamplesConsumed += dropped;
-            long blankFrames = dropped / _hop;
+            // GPT-F07: the hole is [SamplesConsumed, SamplesConsumed+dropped)
+            long gapEnd = SamplesConsumed + dropped;
+            long nextStart = (gapEnd + _hop - 1) / _hop * _hop;   // the first grid slot at/after the hole's end
+            long gridFront = FramesEmitted * _hop;
+            if (nextStart < gridFront)
+            {
+                // a sub-grid hole inside a pending discard zone — the grid
+                // never moves BACKWARD (the axis-never-regresses law)
+                nextStart = gridFront;
+            }
+            long blankFrames = nextStart / _hop - FramesEmitted;
+            SamplesConsumed = gapEnd;             // the hole itself is consumed
+            _gridSkipUntil = nextStart;           // Feed discards the alignment tail below the grid front
             long materialized = blankFrames;
             if (materialized > BlankRowCap) materialized = BlankRowCap;
-            FramesEmitted += blankFrames;   // the FULL advance — the axis stays honest even when rows are capped
+            FramesEmitted = nextStart / _hop;     // THE GRID — the index IS the position (the FULL advance, even when rows are capped)
             int bins = Bins;
             for (long i = blankFrames - materialized; i < blankFrames; i++)
             {
@@ -390,6 +438,7 @@ namespace Enf.OcsFFT.Core.Fft
         public void Reset()
         {
             _bufCount = 0;
+            _gridSkipUntil = 0;   // GPT-F07: the grid front resets with the stream
             FramesEmitted = 0;
             SamplesConsumed = 0;
         }

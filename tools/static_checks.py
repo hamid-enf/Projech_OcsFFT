@@ -13187,7 +13187,12 @@ def check_e2_stft_session_law():
         if tok not in hub:
             problems.append("the ring read must NAME its skip (P1-3): missing %r" % tok)
     for tok in ("public List<double[]> Gap(long dropped)",
-                "FramesEmitted += blankFrames;",
+                # GPT-F07 evolution: the axis-advance law moved onto the
+                # ABSOLUTE GRID — the index lands at the first grid slot
+                # at/after the hole's end (the old dropped/hop advance lost
+                # the staged overlap + the sub-hop residue)
+                "long nextStart = (gapEnd + _hop - 1) / _hop * _hop;",
+                "FramesEmitted = nextStart / _hop;",
                 "row[k] = double.NaN;",
                 "public const int BlankRowCap = 4096;"):
         if tok not in streamer:
@@ -15710,6 +15715,72 @@ def check_gpt_f01_continuity_ledger():
          "GPT-F01: without an arbitrating timestamp the DSEQ PRESUMPTION",
          "return DatagramWithDseq(dseq, 1000000UL + (ulong)dseq * 16UL);"],
         "the device battery: the firmware-timestamp fixture + the three discriminators")
+
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# GPT-F07: the STFT absolute frame grid after a gap
+# ---------------------------------------------------------------------------
+def check_gpt_f07_stft_grid():
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f07.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f07.py is missing (the STFT grid mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f07 must run clean:\n" + run.stdout.strip())
+
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft", "StftStreamer.cs")
+    try:
+        streamer = read_text(path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["GPT-F07 read failed: " + str(ex)]
+
+    # the grid law's spine
+    for tok in ("private long _gridSkipUntil;",
+                "// GPT-F07: the hole is [SamplesConsumed, SamplesConsumed+dropped)",
+                "long nextStart = (gapEnd + _hop - 1) / _hop * _hop;",
+                "long gridFront = FramesEmitted * _hop;",
+                "nextStart = gridFront;",
+                "_gridSkipUntil = nextStart;",
+                "FramesEmitted = nextStart / _hop;",
+                # the alignment discard in FeedCore
+                "if (_gridSkipUntil > SamplesConsumed)",
+                "taken = (int)pending;",
+                # the reset
+                "_gridSkipUntil = 0;   // GPT-F07: the grid front resets with the stream",
+                # the invariant, named
+                "FramesEmitted*hop == Max(SamplesConsumed, _gridSkipUntil) - _bufCount"):
+        if tok not in streamer:
+            problems.append("the STFT grid law (GPT-F07) lost %r" % tok)
+
+    # THE OLD LAW IS BANNED: the index must never advance by dropped/hop alone
+    if "FramesEmitted += blankFrames;" in streamer or "FramesEmitted += dropped / _hop;" in streamer:
+        problems.append("the old dropped/hop index advance is back (GPT-F07: the index lands on the ABSOLUTE grid, not on dropped/hop)")
+
+    # the discard must ride the ONE core both laws share (the P2-11 law)
+    feed_core_at = streamer.find("private void FeedCore(")
+    feed_at = streamer.find("public List<double[]> Feed(")
+    if feed_core_at < 0 or feed_at < 0:
+        problems.append("FeedCore/Feed not found (GPT-F07)")
+    else:
+        core = streamer[feed_core_at:]
+        if "if (_gridSkipUntil > SamplesConsumed)" not in core[:core.find("public List<double[]> Gap(") - feed_core_at]:
+            problems.append("the alignment discard must live INSIDE FeedCore (both laws ride it — the P2-11 law)")
+
+    # the self-test battery: the report's matrix + the chunking proof
+    st = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for tok in ("GPT-F07: the report's own matrix",
+                "GPT-F07: chunking-independent",
+                "the frame index lands ON THE GRID (23*64 = 1472 = ceil(1440/64)*64)",
+                "index 8206 = ceil(525152/64)"):
+        if tok not in st:
+            problems.append("the self-test battery lost the GPT-F07 proof %r" % tok)
 
     return problems
 
@@ -22343,6 +22414,7 @@ CHECKS.extend([
     ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
     ("GPT-F02/F-03 the transactional parser + the EOS firmware truth (staging->commit; the len-8 law; the caller consumes the result)", check_gpt_f02_f03_transactional_parser),
     ("GPT-F01 the honest sample axis (the sequence ledger + the timestamp-measured continuity; the sewn shape banned)", check_gpt_f01_continuity_ledger),
+    ("GPT-F07 the STFT absolute frame grid (the first grid slot at/after the hole; the alignment discard; the dropped/hop advance banned)", check_gpt_f07_stft_grid),
 ])
 
 

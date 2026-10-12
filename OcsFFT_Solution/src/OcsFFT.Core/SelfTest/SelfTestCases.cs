@@ -7857,9 +7857,17 @@ namespace Enf.OcsFFT.Core
             var g = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
             g.Feed(block, 0, 800);
             long preEmitted = g.FramesEmitted;
-            System.Collections.Generic.List<double[]> blanks = g.Gap(640);   // exactly 10 hops
-            bool gapShape = blanks.Count == 10
-                && g.FramesEmitted == preEmitted + 10
+            System.Collections.Generic.List<double[]> blanks = g.Gap(640);   // exactly 10 hops of HOLE
+            // GPT-F07 (the grid amendment): the 800 fed samples left 224
+            // staged (the front sat at 576 = 9*64, NOT on a grid line the
+            // hole can respect) — the TRUE next grid slot is
+            // ceil((800+640)/64)*64 = 1472, so the blank range is frames
+            // 9..22 = 14 slots, not the old law's dropped/hop = 10 (the
+            // staged overlap + the sub-hop residue were lost — the axis
+            // lied by 4 frames here, EIGHT in the report's 4096/512 case).
+            bool gapShape = blanks.Count == 14
+                && g.FramesEmitted == 23
+                && g.FramesEmitted * Hop == 1472   // THE INVARIANT: the index IS the grid position
                 && g.SamplesConsumed == 800 + 640;
             for (int i = 0; i < blanks.Count && gapShape; i++)
             {
@@ -7869,36 +7877,118 @@ namespace Enf.OcsFFT.Core
                 }
             }
             SelfTest.Check(gapShape,
-                "E-2 P1-3: Gap(640) at hop 64 -> 10 blank NaN rows, the axis advances 10 frames, the samples are accounted",
+                "E-2 P1-3 + GPT-F07: Gap(640) at hop 64 with 224 staged -> 14 blank NaN rows, the frame index lands ON THE GRID (23*64 = 1472 = ceil(1440/64)*64), the samples are accounted",
                 "blanks " + blanks.Count + ", emitted " + g.FramesEmitted);
-            var tail = new double[256];
-            for (int i = 0; i < 256; i++)
+            var tail = new double[288];
+            for (int i = 0; i < 288; i++)
             {
                 tail[i] = 0.6 * Math.Sin(2.0 * Math.PI * 20 * i / N);
             }
-            System.Collections.Generic.List<double[]> after = g.Feed(tail, 0, 256);
+            // GPT-F07: the alignment discard — the grid front (1472) sits 32
+            // samples past the cursor (1440); those 32 post-gap samples
+            // belong to the blanked slot 22 and are consumed, never staged.
+            // The first post-gap frame is built from the EXACT aligned
+            // start: tail[32..288).
+            System.Collections.Generic.List<double[]> after = g.Feed(tail, 0, 288);
             var fresh = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
-            System.Collections.Generic.List<double[]> freshRows = fresh.Feed(tail, 0, 256);
+            System.Collections.Generic.List<double[]> freshRows = fresh.Feed(tail, 32, 256);
             bool afterMatches = after.Count == 1 && freshRows.Count == 1;
             for (int k = 0; k < after[0].Length && afterMatches; k++)
             {
                 if (after[0][k] != freshRows[0][k]) afterMatches = false;
             }
             SelfTest.Check(afterMatches,
-                "E-2 P1-3: the first post-gap frame is BIT-IDENTICAL to a fresh streamer's (no sewing across the hole)",
+                "E-2 P1-3 + GPT-F07: the first post-gap frame is BIT-IDENTICAL to a fresh streamer fed from the aligned start (the 32-sample discard rides the grid, no sewing across the hole)",
                 "after " + after.Count + " rows");
             var g3 = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
             g3.Feed(block, 0, 800);
             g3.Gap(640);
             SelfTest.Check(g3.Feed(new double[255], 0, 255).Count == 0,
-                "E-2 P1-3: the staged half-frame is GONE after a gap (255 more < N emit nothing; uncleaned it held 224 staged and this Feed would complete a SEWN pre-hole frame)");
+                "E-2 P1-3: the staged half-frame is GONE after a gap (GPT-F07: 32 of the 255 discard to the grid front, 223 staged < N emit nothing; uncleaned the 224 pre-hole staged would complete a SEWN frame)");
             var g2 = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
             g2.Feed(block, 0, 800);
             System.Collections.Generic.List<double[]> monster = g2.Gap((long)StftStreamer.BlankRowCap * Hop * 2 + Hop);
+            // GPT-F07: the monster hole's grid math — gapEnd = 800 + 524352
+            // = 525152; nextStart = ceil(525152/64)*64 = 525184; the frame
+            // index lands at 8206 (the old law said 8202: the staged 224
+            // and the sub-hop residue were lost).
             SelfTest.Check(monster.Count == StftStreamer.BlankRowCap
-                && g2.FramesEmitted == 9 + StftStreamer.BlankRowCap * 2 + 1,
-                "E-2 P1-3: a monster hole advances the axis WHOLE, materializes at most BlankRowCap rows",
+                && g2.FramesEmitted == 8206
+                && g2.FramesEmitted * Hop == 525184,
+                "E-2 P1-3 + GPT-F07: a monster hole advances the axis WHOLE ON THE GRID (index 8206 = ceil(525152/64)), materializes at most BlankRowCap rows",
                 "rows " + monster.Count + ", emitted " + g2.FramesEmitted);
+
+            // --------------------------------------------------------------
+            // GPT-F07 (the external audit's STFT grid item): the report's
+            // own acceptance numbers — N=4096, hop=512, exactly 4096 fed
+            // (frame 0 emitted, 3584 staged), then holes of 1 / 511 / 512 /
+            // 1000 / 1024 samples. The first post-gap frame must start at
+            // the FIRST GRID SLOT at/after the hole's end —
+            // ceil(gapEnd/512)*512 — independent of how the feed chunks.
+            // --------------------------------------------------------------
+            int GN = 4096, GHop = 512;
+            long[] holes = new long[] { 1, 511, 512, 1000, 1024 };
+            long[] wantIndex = new long[] { 9, 9, 9, 10, 10 };
+            long[] wantBlanks = new long[] { 8, 8, 8, 9, 9 };
+            bool gridOk = true;
+            string gridWhy = "";
+            for (int hi = 0; hi < holes.Length && gridOk; hi++)
+            {
+                var gs = new StftStreamer(GN, GHop, WindowKind.Hann, Fs);
+                gs.Feed(new double[GN], 0, GN);   // frame 0 only; 3584 staged
+                System.Collections.Generic.List<double[]> gb = gs.Gap(holes[hi]);
+                long gapEnd = GN + holes[hi];
+                long nextStart = (gapEnd + GHop - 1) / GHop * GHop;
+                if (gb.Count != wantBlanks[hi] || gs.FramesEmitted != wantIndex[hi]
+                    || gs.FramesEmitted * GHop != nextStart)
+                {
+                    gridOk = false;
+                    gridWhy = "hole " + holes[hi] + ": blanks " + gb.Count
+                        + " (want " + wantBlanks[hi] + "), emitted " + gs.FramesEmitted
+                        + " (want " + wantIndex[hi] + "), front " + gs.FramesEmitted * GHop
+                        + " (want " + nextStart + ")";
+                }
+            }
+            SelfTest.Check(gridOk,
+                "GPT-F07: the report's own matrix (N=4096/hop=512, holes 1/511/512/1000/1024) — the next frame index lands on the FIRST GRID SLOT at/after the hole's end (9/9/9/10/10), the axis never regresses",
+                gridWhy);
+
+            // The chunking independence + the discard: hole 1 -> grid front
+            // 4608 (511 post-gap samples discarded). Fed in 7-sample chunks,
+            // frame 9 must emit at the aligned start and be bit-identical to
+            // a fresh streamer fed the same buffer from the aligned offset —
+            // and NOTHING may emit before it.
+            {
+                var gs = new StftStreamer(GN, GHop, WindowKind.Hann, Fs);
+                gs.Feed(new double[GN], 0, GN);
+                gs.Gap(1);
+                var post = new double[511 + GN];
+                for (int i = 0; i < post.Length; i++) post[i] = 0.3 * Math.Sin(2.0 * Math.PI * 40 * i / GN);
+                int fed = 0;
+                bool emittedEarly = false;
+                System.Collections.Generic.List<double[]> lastRows = null;
+                while (fed < post.Length)
+                {
+                    int take = Math.Min(7, post.Length - fed);
+                    var rowsNow = gs.Feed(post, fed, take);
+                    if (fed + take < 511 + GN && rowsNow.Count > 0) emittedEarly = true;
+                    if (rowsNow.Count > 0) lastRows = rowsNow;
+                    fed += take;
+                }
+                var fresh2 = new StftStreamer(GN, GHop, WindowKind.Hann, Fs);
+                var fresh2Rows = fresh2.Feed(post, 511, GN);
+                bool chunkOk = !emittedEarly
+                    && gs.FramesEmitted == 10
+                    && lastRows != null && lastRows.Count == 1
+                    && fresh2Rows.Count == 1;
+                for (int k = 0; chunkOk && k < lastRows[0].Length; k++)
+                {
+                    if (lastRows[0][k] != fresh2Rows[0][k]) chunkOk = false;
+                }
+                SelfTest.Check(chunkOk,
+                    "GPT-F07: chunking-independent — fed in 7-sample chunks through the 511-sample discard, frame 9 emits ONLY at the aligned start and is BIT-IDENTICAL to a fresh streamer fed from offset 511",
+                    "emitted " + gs.FramesEmitted + ", early=" + emittedEarly);
+            }
 
             // Validation mirrors the batch analyzer.
             SelfTest.CheckThrows<ArgumentException>(
