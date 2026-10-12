@@ -291,6 +291,32 @@ def main():
           and np.array_equal(kept[0], kept[1]) and kept[0] is kept[1],
           "the same buffer handed every frame — the contract's teeth")
 
+    # F7 — THE OWNERSHIP TEST'S OWN DRIVE (the user's runtime round):
+    # the C# self-test's exact sequence, twinned. The first draft fed
+    # the second call at offset 0 — the WRONG samples — and its 13-cycle
+    # fixture was exactly 256-periodic, so no row could differ
+    # meaningfully. The fixture now carries a non-integer rider and the
+    # feed advances honestly: [0,384) then [384,512).
+    aperiodic = np.array([0.7 * math.sin(2 * math.pi * 13.0 * i / 256.0)
+                          + 0.2 * math.sin(2 * math.pi * 29.7 * i / 256.0)
+                          for i in range(4096)])
+    ref7 = StreamerTwin(256, 128)
+    ref_rows = ref7.feed(aperiodic)
+    hazard7 = StreamerTwin(256, 128)
+    hbuf = np.empty(hazard7.bins)
+    un_kept = [None]
+
+    def keep_frame0(row, index):
+        if index == 0:
+            un_kept[0] = row                  # NO copy — the hazard itself
+    hazard7.feed_frames(aperiodic[0:384], hbuf, keep_frame0)   # frames 0 and 1
+    more7 = hazard7.feed_frames(aperiodic[384:512], hbuf, lambda row, index: None)   # frame 2 — the honest continuation
+    check("F7 the ownership drive (the C# test's own sequence, twinned): the un-copied reference IS the working buffer, now holding frame 2's values BIT-FOR-BIT — and DIFFERENT from frame 0's (the aperiodic fixture's whole point; the first draft's offset-0 re-feed built frame 2 from the head, not the continuation)",
+          more7 == 1 and un_kept[0] is hbuf
+          and np.array_equal(hbuf, ref_rows[2])
+          and not np.array_equal(hbuf, ref_rows[0]),
+          "frames fed by the second call: %d" % more7)
+
     print()
     if FAILURES:
         print("FAILED: %d of %d" % (len(FAILURES), COUNT[0]))

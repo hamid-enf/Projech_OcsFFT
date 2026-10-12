@@ -3379,9 +3379,19 @@ namespace Enf.OcsFFT.Core
                             for (int i = 0; i < 4096; i++) r54.Add(new[] { 0.0 });   // mid-wrap: half out
                         }
                     }
-                    SelfTest.Check(r54.Rms < 1e-3,
-                        "R5-4 the between-anchors bound: mid-wrap after a kV burst half-scrolls out, the phantom RMS is the single-wrap class (µV-class, sub-display at the kV scale)",
-                        "phantom Rms " + r54.Rms.ToString("E3", CultureInfo.InvariantCulture) + " V");
+                    // P2-11b (the user's runtime round): the first draft expected a
+                    // near-zero RMS here — but HALF the burst is still IN the window:
+                    // the true reading is v/sqrt(2) = 707.27 V (the user's 707.3 was
+                    // CORRECT; the mirror twin reads the same to the digit). THE
+                    // PHANTOM is the ERROR vs the live window's fresh recompute, not
+                    // the reading itself — 0.0 at this point, the single-wrap class
+                    // in general (sub-display at the kV scale).
+                    double v54Last = 1000.0 + 0.1 * 2 + 0.037;
+                    double trueRms54 = Math.Sqrt(v54Last * v54Last * 4096.0 / 8192.0);
+                    SelfTest.Check(Math.Abs(r54.Rms - trueRms54) < 1e-6,
+                        "R5-4 the between-anchors bound: mid-wrap after a kV burst half-scrolls out, the measured RMS is the TRUE half-burst value (v/sqrt(2)) — the phantom, the error vs the live window, is the single-wrap class (sub-display at the kV scale)",
+                        "phantom " + Math.Abs(r54.Rms - trueRms54).ToString("E3", CultureInfo.InvariantCulture)
+                            + " V (true " + trueRms54.ToString("F3", CultureInfo.InvariantCulture) + " V)");
                     for (int i = 0; i < 4096; i++) r54.Add(new[] { 0.0 });   // the evacuation lands ON a wrap boundary
                     SelfTest.Check(r54.Rms == 0.0 && r54.Mean == 0.0,
                         "R5-4 the drift anchor: at the wrap boundary the sums are the fresh recompute BIT-FOR-BIT — a scrolled-out kV burst reads Rms EXACTLY 0.0 (never a phantom; unanchored the remainder accumulates with run length)",
@@ -4378,25 +4388,42 @@ namespace Enf.OcsFFT.Core
                     "F-10 the allocation census: the list law counts its crossing rows, the sink law allocates ZERO (the caller's buffer, reused every frame)",
                     "list " + listF10.RowsAllocated.ToString(CultureInfo.InvariantCulture)
                     + " / sink " + sinkF10.RowsAllocated.ToString(CultureInfo.InvariantCulture));
+                // P2-11b (the user's runtime round): the first draft fed the
+                // second call at offset 0 — the WRONG samples (frame 2 was built
+                // from a re-feed of the head, not the continuation), its 13-cycle
+                // fixture was exactly 256-periodic (no row could differ
+                // meaningfully), and the differs-leg initialised TRUE (asserting
+                // nothing). The fixture now carries a non-integer rider (aperiodic
+                // — frame 0 and frame 2 genuinely differ), the feed advances
+                // honestly ([0,384) then [384,512)), and both legs initialise at
+                // their neutral value.
                 double[] unKeptF10 = null;
+                var hazSigF10 = new double[4096];
+                for (int i = 0; i < hazSigF10.Length; i++)
+                {
+                    hazSigF10[i] = 0.7 * Math.Sin(2.0 * Math.PI * 13.0 * i / 256.0)
+                                 + 0.2 * Math.Sin(2.0 * Math.PI * 29.7 * i / 256.0);
+                }
+                var hazRefF10 = new StftStreamer(256, 128, WindowKind.Hann, Fsp, null, false);
+                System.Collections.Generic.List<double[]> hazRowsF10 = hazRefF10.Feed(hazSigF10, 0, hazSigF10.Length);
                 var hazardF10 = new StftStreamer(256, 128, WindowKind.Hann, Fsp, null, false);
                 var hazardBufF10 = new double[hazardF10.Bins];
-                hazardF10.FeedFrames(sigF10, 0, 384, hazardBufF10,   // frames 0 and 1
+                hazardF10.FeedFrames(hazSigF10, 0, 384, hazardBufF10,   // frames 0 and 1
                     delegate(double[] row, long index)
                     {
                         if (index == 0) unKeptF10 = row;   // NO copy — the hazard itself
                     });
-                int hazardMoreF10 = hazardF10.FeedFrames(sigF10, 0, 128, hazardBufF10, delegate { });   // frame 2 — the buffer is REUSED
+                int hazardMoreF10 = hazardF10.FeedFrames(hazSigF10, 384, 128, hazardBufF10, delegate { });   // frame 2 — the buffer is REUSED (offset 384: the honest continuation)
                 bool overwrittenF10 = unKeptF10 != null && hazardMoreF10 == 1;
                 bool matchesFrame2F10 = overwrittenF10;
-                bool differsFromFrame0F10 = overwrittenF10;
-                for (int k = 0; matchesFrame2F10 && k < keptF10[2].Length; k++)
+                bool differsFromFrame0F10 = false;   // neutral: the loop must FIND the difference
+                for (int k = 0; matchesFrame2F10 && k < hazRowsF10[2].Length; k++)
                 {
-                    if (unKeptF10[k] != keptF10[2][k]) matchesFrame2F10 = false;
+                    if (unKeptF10[k] != hazRowsF10[2][k]) matchesFrame2F10 = false;
                 }
-                for (int k = 0; k < keptF10[0].Length; k++)
+                for (int k = 0; k < hazRowsF10[0].Length; k++)
                 {
-                    if (unKeptF10[k] != keptF10[0][k]) { differsFromFrame0F10 = true; break; }
+                    if (unKeptF10[k] != hazRowsF10[0][k]) { differsFromFrame0F10 = true; break; }
                 }
                 SelfTest.Check(ReferenceEquals(unKeptF10, hazardBufF10) && matchesFrame2F10 && differsFromFrame0F10,
                     "F-10 the ownership contract's teeth: the un-copied reference IS the caller's working buffer — the next frame OVERWRITES it (now frame 2's values; copy to keep is mandatory; the live UI path stays on the list law: its rows cross threads, they ARE the payload)",

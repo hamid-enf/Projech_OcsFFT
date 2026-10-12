@@ -15097,6 +15097,50 @@ def check_p211_real_frame_law():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# P2-11b (the user's runtime round — the F-10 ownership slip): a
+# StftStreamer's frame grid ADVANCES with every fed sample; re-feeding
+# OVERLAPPING samples of the same signal duplicates data (the ownership
+# test's second call rode offset 0 — frame 2 was built from a re-feed of
+# the head, not the continuation; masked at first by a 256-periodic
+# fixture, caught by the user's runtime). THE LAW: on one streamer
+# instance, a later Feed/FeedFrames of the SAME signal variable must
+# start at or past the previous feed's end (literal offsets only —
+# variable-driven chunk loops are out of static reach; a fresh
+# `new StftStreamer` assignment to the receiver resets the grid, a new
+# epoch).
+def check_streamer_feeds_advance():
+    import bisect
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    code = read_text(path).decode("utf-8-sig")
+    stripped = _strip_keep_positions(code)
+    assigns = {}
+    for m in re.finditer(r"\b(\w+)\s*=\s*new StftStreamer\s*\(", stripped):
+        assigns.setdefault(m.group(1), []).append(m.start())
+    fed = {}      # (receiver, signal, epoch) -> [(start, end)]
+    for m in re.finditer(r"\b(\w+)\.Feed(?:Frames)?\(\s*(\w+)\s*,\s*(\d+)\s*,\s*(\d+)",
+                         stripped):
+        recv, sig = m.group(1), m.group(2)
+        if recv not in assigns:
+            continue          # not a streamer (another type's Feed)
+        off, cnt = int(m.group(3)), int(m.group(4))
+        epoch = bisect.bisect(assigns[recv], m.start())
+        key = (recv, sig, epoch)
+        for (pstart, pend) in fed.get(key, []):
+            if off < pend and pstart < off + cnt:
+                line = code.count("\n", 0, m.start()) + 1
+                problems.append(
+                    "%s:%d: %s.Feed(%s, %d, %d) overlaps the earlier feed "
+                    "[..%d) on the SAME streamer — the frame grid advances; "
+                    "overlapping re-feeds duplicate data (the F-10 ownership "
+                    "slip class)" % (os.path.relpath(path, SOLUTION), line,
+                                     recv, sig, off, cnt, pend))
+        fed.setdefault(key, []).append((off, off + cnt))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -21717,6 +21761,7 @@ CHECKS.extend([
     ("F-10 the STFT feed allocation (the census + the zero-allocation frame-sink law)", check_f10_stft_feed_allocation),
     ("F-10b CS0127: a void method never returns a value (the user's compiler round)", check_void_value_returns),
     ("P2-11 the real-frame law (both STFT loops ride the packed core; the frozen surfaces stay frozen)", check_p211_real_frame_law),
+    ("P2-11b streamer feeds advance (no overlapping re-feeds on one instance)", check_streamer_feeds_advance),
 ])
 
 

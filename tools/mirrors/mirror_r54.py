@@ -41,6 +41,7 @@ THE VERDICT, both directions with numbers:
     (fresh sums, whole-summary eviction — the structure has no
     subtraction to drift)."""
 
+import math
 import sys
 
 FAILURES = []
@@ -303,6 +304,39 @@ def main():
           err_long == err_short and err_long < 1e-4,
           "the structure has no subtraction to drift — the anchor is "
           "not even needed here")
+
+    # R8 — THE USER'S RUNTIME ROUND (the C# self-test's own drive,
+    # twinned): three kV bursts, the first two fully evacuated, the
+    # last HALF-evacuated. THE FIRST DRAFT'S SLIP: it expected a
+    # near-zero RMS at the half-evacuation point — but half the burst
+    # is still IN the window: the TRUE reading is v/sqrt(2) ~ 707.27 V
+    # (the user's runtime printed 707.3 — CORRECT). The phantom is the
+    # ERROR vs the live window's fresh recompute, not the reading
+    # itself. Then the boundary leg: the last 4096 zeros land ON a wrap
+    # — the anchor's fresh recompute reads Rms EXACTLY 0.0.
+    twin8 = ExactTwin(W, anchor=True)
+    for b in range(3):
+        v8 = 1000.0 + 0.1 * b + 0.037
+        for _ in range(W):
+            twin8.add(v8)
+        for _ in range(W if b < 2 else W // 2):
+            twin8.add(0.0)
+    v_last = 1000.0 + 0.1 * 2 + 0.037
+    true_rms = math.sqrt(v_last * v_last * (W // 2) / W)      # v/sqrt(2)
+    measured_rms = math.sqrt(twin8.ss / W)
+    phantom8 = abs(measured_rms - true_rms)
+    for _ in range(W // 2):
+        twin8.add(0.0)
+    check("R8 the half-evacuation read (the C# test's own drive, twinned): "
+          "the measured RMS is the TRUE half-burst value (v/sqrt(2) = "
+          "%.4f V, the user's 707.3) — the phantom, the ERROR vs the live "
+          "window, is %.1e V (the single-wrap class, sub-display at the kV "
+          "scale); and the wrap-boundary leg reads EXACTLY 0.0"
+          % (true_rms, phantom8),
+          phantom8 < 1e-6 and twin8.ss == 0.0 and twin8.s == 0.0,
+          "the first draft expected a near-zero READING with half the "
+          "burst still in the window — the reading was right, the "
+          "expectation was wrong")
 
     print()
     if FAILURES:

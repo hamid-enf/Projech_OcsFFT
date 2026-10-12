@@ -5177,3 +5177,43 @@ reference, so the golden is measured forever, not assumed; the floor law
 to the public one + the live/batch parity through the packed core) —
 the meter expects 2900 (2897 + 3). Battery: static 283/283. Stamp
 R282.85 / 0.1.85.
+
+## PART P2-11b — the user's runtime round: the two first-draft self-tests, corrected
+
+THE EVENT: the user's first full self-test run of the new rounds read
+2898/2900 — two FAILs, both in self-tests that had never executed
+anywhere (the sandbox has no C# runtime; the mirrors verify the
+ALGORITHM, the user's machine is the tests' first and only executor —
+the CS0127 lesson, now at runtime). NEITHER was a product bug:
+
+* **R5-4 the between-anchors bound** — the first draft expected a
+  near-zero RMS at the half-evacuation point, but HALF the kV burst is
+  still IN the window: the TRUE reading is v/√2 = 707.27 V (the user's
+  707.3 was CORRECT; the anchor code was right all along — the
+  wrap-boundary leg beside it read EXACTLY 0.0 and PASSED). THE FIX:
+  the phantom is the ERROR vs the live window's true content, not the
+  reading itself — the test now compares against the analytic
+  v/√2 (mirror twin: phantom 9.5e-12 V, the bound 1e-6 — five orders
+  of margin; proof R8 in mirror_r54 twins the C# drive exactly).
+* **F-10 the ownership contract's teeth** — the first draft's second
+  feed rode offset 0 (frame 2 was built from a re-feed of the HEAD,
+  not the continuation), its 13-cycle fixture was exactly 256-periodic
+  (no frame's row could differ meaningfully), and the differs-leg
+  initialised TRUE (asserting nothing). THE FIX: the fixture carries a
+  non-integer 29.7-cycle rider (aperiodic — frames 0 and 2 genuinely
+  differ), the feed advances honestly ([0,384) then [384,512)), both
+  legs initialise at their neutral value (proof F7 in mirror_f10 twins
+  the drive: the working buffer holds frame 2 BIT-FOR-BIT, DIFFERENT
+  from frame 0).
+
+THE SYSTEMIC LAW (twice now the user's machine has caught what the
+sandbox could not): (1) check #284 — a streamer's frame grid ADVANCES;
+a later Feed/FeedFrames of the SAME signal on one instance must start
+at or past the previous feed's end (literal offsets; a fresh
+  `new StftStreamer` assignment resets the grid — a new epoch); 2
+negatives caught (the exact offset-0 slip + an overlapping feed), the
+fresh-instance guard silent. (2) THE MIRROR-TWIN EXTENSION: the mirrors
+now twin the self-tests' own DRIVES (R8, F7), not just the algorithms —
+the exact fixture, the exact call sequence, the exact expectation,
+ridden by checks #280/#281. The meter is UNCHANGED (tests corrected,
+none added): 2900. Battery: static 284/284. Stamp R282.86 / 0.1.86.
