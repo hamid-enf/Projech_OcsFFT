@@ -79,6 +79,14 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>Total samples consumed since construction/Reset.</summary>
         public long SamplesConsumed { get; private set; }
 
+        /// <summary>F-10 (the audit's allocation item): the allocation
+        /// census — the CROSSING rows allocated for callers on the LIST
+        /// law (Feed/Gap) since construction. The sink law (FeedFrames)
+        /// allocates none. bytes = RowsAllocated * Bins * 8; the live
+        /// run's stop names the number (the audit's own measure-first
+        /// step).</summary>
+        public long RowsAllocated { get; private set; }
+
         /// <summary>
         /// Create a streamer. Throws the same ArgumentExceptions as
         /// StftAnalyzer.Analyze for an invalid window/hop.
@@ -197,12 +205,52 @@ namespace Enf.OcsFFT.Core.Fft
         /// </summary>
         public List<double[]> Feed(double[] samples, int offset, int count)
         {
+            var rows = new List<double[]>();
+            FeedCore(samples, offset, count, rows, null, null);
+            return rows;
+        }
+
+        /// <summary>F-10 (the audit's allocation item): the FRAME-SINK
+        /// law — ZERO streamer allocations in the steady state. The
+        /// caller owns the row buffer (exactly Bins long, REUSED every
+        /// frame); frameSink fires once per frame with (row, the GLOBAL
+        /// frame index — the same grid the batch analyzer labels: frame
+        /// k covers [k·hop, k·hop+N)). THE OWNERSHIP CONTRACT: the row is
+        /// the working buffer — valid only INSIDE the callback; a
+        /// consumer that keeps a row must COPY it. (The live UI path
+        /// stays on the LIST law: its rows cross threads, they ARE the
+        /// payload — named by the census, never silently pooled before
+        /// the UI consumes them.) Returns the frames emitted this
+        /// call.</summary>
+        public int FeedFrames(double[] samples, int offset, int count,
+                              double[] rowBuffer, Action<double[], long> frameSink)
+        {
+            if (rowBuffer == null) throw new ArgumentNullException("rowBuffer");
+            if (frameSink == null) throw new ArgumentNullException("frameSink");
+            if (rowBuffer.Length != Bins)
+            {
+                throw new ArgumentException("The row buffer must hold exactly N/2+1 bins ("
+                    + Bins + "), got " + rowBuffer.Length + ".");
+            }
+            long before = FramesEmitted;
+            FeedCore(samples, offset, count, null, rowBuffer, frameSink);
+            return (int)(FramesEmitted - before);
+        }
+
+        /// <summary>F-10: the ONE frame loop both laws ride (bit-identical
+        /// by construction — there is no second copy of the numerics).
+        /// rows != null = the LIST law (a fresh row per frame, counted by
+        /// the census); rowBuffer != null = the SINK law (the caller's
+        /// buffer, reused — zero allocations).</summary>
+        private void FeedCore(double[] samples, int offset, int count,
+                              List<double[]> rows, double[] rowBuffer,
+                              Action<double[], long> frameSink)
+        {
             if (samples == null) throw new ArgumentNullException("samples");
             if (offset < 0 || count < 0 || offset + count > samples.Length)
             {
                 throw new ArgumentOutOfRangeException("count");
             }
-            var rows = new List<double[]>();
             int taken = 0;
             SamplesConsumed += count;
             while (true)
@@ -236,7 +284,19 @@ namespace Enf.OcsFFT.Core.Fft
                 FftEngine.Forward(_re, _im);
 
                 int bins = Bins;
-                var row = new double[bins];
+                // F-10: the row law — the LIST law allocates the crossing
+                // row (counted by the census); the SINK law reuses the
+                // caller's buffer, zero allocations.
+                double[] row;
+                if (rows != null)
+                {
+                    row = new double[bins];
+                    RowsAllocated++;
+                }
+                else
+                {
+                    row = rowBuffer;
+                }
                 if (_computePhase)
                 {
                     if (_lastPhase == null || _lastPhase.Length != bins) _lastPhase = new double[bins];
@@ -251,7 +311,14 @@ namespace Enf.OcsFFT.Core.Fft
                     if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
                     row[k] = db;
                 }
-                rows.Add(row);
+                if (rows != null)
+                {
+                    rows.Add(row);
+                }
+                else if (frameSink != null)
+                {
+                    frameSink(row, FramesEmitted);   // the global frame index, delivered before the counter moves
+                }
                 FramesEmitted++;
 
                 // Drop exactly hop samples (the scheduler's overlap rule).

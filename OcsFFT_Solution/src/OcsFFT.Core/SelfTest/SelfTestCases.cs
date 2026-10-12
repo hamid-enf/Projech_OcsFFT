@@ -4337,6 +4337,70 @@ namespace Enf.OcsFFT.Core
                     "R282h the STFT live tick: remove-DC turned MID-STREAM drops the next frame's DC bin > 40 dB",
                     "off=" + bin0Off.ToString("F1", CultureInfo.InvariantCulture)
                     + " dB on=" + bin0On.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+
+                // --------------------------------------------------------------
+                // F-10 (the audit's allocation item): the frame-sink law —
+                // ZERO streamer allocations in the steady state, ONE loop
+                // with the list law (bit-identical by construction), the
+                // ownership contract explicit (the row is valid only
+                // inside the callback), and the allocation census
+                // (proven in tools/mirrors/mirror_f10.py).
+                // --------------------------------------------------------------
+                var listF10 = new StftStreamer(256, 128, WindowKind.Hann, Fsp, null, false);
+                var sigF10 = new double[4096];
+                for (int i = 0; i < sigF10.Length; i++)
+                {
+                    sigF10[i] = Math.Sin(2.0 * Math.PI * 13.0 * i / 256.0);
+                }
+                System.Collections.Generic.List<double[]> rowsF10 = listF10.Feed(sigF10, 0, sigF10.Length);
+                var sinkF10 = new StftStreamer(256, 128, WindowKind.Hann, Fsp, null, false);
+                var rowBufF10 = new double[sinkF10.Bins];
+                var keptF10 = new System.Collections.Generic.List<double[]>();
+                long lastIndexF10 = -1;
+                int framesThisCallF10 = sinkF10.FeedFrames(sigF10, 0, sigF10.Length, rowBufF10,
+                    delegate(double[] row, long index)
+                    {
+                        keptF10.Add((double[])row.Clone());   // the contract: COPY to keep
+                        lastIndexF10 = index;
+                    });
+                bool parityF10 = framesThisCallF10 == rowsF10.Count && keptF10.Count == rowsF10.Count;
+                for (int i = 0; parityF10 && i < rowsF10.Count; i++)
+                {
+                    for (int k = 0; k < rowsF10[i].Length; k++)
+                    {
+                        if (rowsF10[i][k] != keptF10[i][k]) { parityF10 = false; break; }
+                    }
+                }
+                SelfTest.Check(parityF10 && lastIndexF10 == rowsF10.Count - 1,
+                    "F-10 the frame-sink law: ONE loop, both storage laws — the sink's rows are bit-identical to the list law's over the same stream, the global frame index delivered at each",
+                    framesThisCallF10.ToString(CultureInfo.InvariantCulture) + " frames");
+                SelfTest.Check(listF10.RowsAllocated == rowsF10.Count && sinkF10.RowsAllocated == 0,
+                    "F-10 the allocation census: the list law counts its crossing rows, the sink law allocates ZERO (the caller's buffer, reused every frame)",
+                    "list " + listF10.RowsAllocated.ToString(CultureInfo.InvariantCulture)
+                    + " / sink " + sinkF10.RowsAllocated.ToString(CultureInfo.InvariantCulture));
+                double[] unKeptF10 = null;
+                var hazardF10 = new StftStreamer(256, 128, WindowKind.Hann, Fsp, null, false);
+                var hazardBufF10 = new double[hazardF10.Bins];
+                hazardF10.FeedFrames(sigF10, 0, 384, hazardBufF10,   // frames 0 and 1
+                    delegate(double[] row, long index)
+                    {
+                        if (index == 0) unKeptF10 = row;   // NO copy — the hazard itself
+                    });
+                int hazardMoreF10 = hazardF10.FeedFrames(sigF10, 0, 128, hazardBufF10, delegate { });   // frame 2 — the buffer is REUSED
+                bool overwrittenF10 = unKeptF10 != null && hazardMoreF10 == 1;
+                bool matchesFrame2F10 = overwrittenF10;
+                bool differsFromFrame0F10 = overwrittenF10;
+                for (int k = 0; matchesFrame2F10 && k < keptF10[2].Length; k++)
+                {
+                    if (unKeptF10[k] != keptF10[2][k]) matchesFrame2F10 = false;
+                }
+                for (int k = 0; k < keptF10[0].Length; k++)
+                {
+                    if (unKeptF10[k] != keptF10[0][k]) { differsFromFrame0F10 = true; break; }
+                }
+                SelfTest.Check(ReferenceEquals(unKeptF10, hazardBufF10) && matchesFrame2F10 && differsFromFrame0F10,
+                    "F-10 the ownership contract's teeth: the un-copied reference IS the caller's working buffer — the next frame OVERWRITES it (now frame 2's values; copy to keep is mandatory; the live UI path stays on the list law: its rows cross threads, they ARE the payload)",
+                    "hazard frames fed: " + hazardMoreF10.ToString(CultureInfo.InvariantCulture));
             }
         }
     }

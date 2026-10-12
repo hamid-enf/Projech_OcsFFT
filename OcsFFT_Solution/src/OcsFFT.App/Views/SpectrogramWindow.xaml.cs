@@ -882,7 +882,27 @@ namespace Enf.OcsFFT.App.Views
                     ? " (" + _liveDropped.ToString("N0", CultureInfo.InvariantCulture)
                       + " sample(s) dropped — the reader fell behind the ring; a larger hop keeps up)"
                     : "")
+                + (_liveStreamer != null && _liveStreamer.RowsAllocated > 0
+                    ? " (F-10 census: " + _liveStreamer.RowsAllocated.ToString("N0", CultureInfo.InvariantCulture)
+                      + " rows allocated for the UI — "
+                      + (_liveStreamer.RowsAllocated * (_liveStreamer.Bins * 8L) / (1024.0 * 1024.0)).ToString("F1", CultureInfo.InvariantCulture)
+                      + " MB; the rows are the crossing data)"
+                    : "")
                 + ".";
+            if (_liveStreamer != null && _liveStreamer.RowsAllocated > 0)
+            {
+                // F-10 (the audit's measure-first step): the allocation
+                // census, named in the log — the frames, the crossing rows
+                // and their bytes (the sink law serves synchronous
+                // consumers at zero; the live path's rows ARE the payload).
+                Core.Log.Info("STFT live census (session "
+                    + _liveSession.ToString(CultureInfo.InvariantCulture) + "): "
+                    + _liveStreamer.FramesEmitted.ToString("N0", CultureInfo.InvariantCulture)
+                    + " frames, " + _liveStreamer.RowsAllocated.ToString("N0", CultureInfo.InvariantCulture)
+                    + " rows allocated for the UI ("
+                    + (_liveStreamer.RowsAllocated * (_liveStreamer.Bins * 8L) / (1024.0 * 1024.0)).ToString("F1", CultureInfo.InvariantCulture)
+                    + " MB) — the rows cross threads; F-10's sink law (FeedFrames) serves synchronous consumers at zero.");
+            }
         }
 
         private void OnMarkersChanged(object sender, RoutedEventArgs e)

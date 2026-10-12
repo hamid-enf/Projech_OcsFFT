@@ -13839,6 +13839,81 @@ def check_p29_frame_cell_labels():
 
 
 
+
+def check_f10_stft_feed_allocation():
+    """F-10 (the audit's P2 allocation item): StftStreamer.Feed allocated
+    a List per call and a double[bins] per frame. THE LAW (the audit's
+    own two steps, drawn honestly): (1) MEASURE — the allocation census
+    on the streamer (RowsAllocated, the list law's crossing rows) and
+    the live run's STOP names it (the hint + a named log line: frames,
+    rows, MB — bytes = rows * bins * 8); (2) THE LOW-ALLOCATION API,
+    scoped where it is SAFE — FeedFrames(samples, offset, count,
+    rowBuffer, frameSink): the frame-sink law, ZERO streamer
+    allocations in the steady state (the caller's buffer, reused every
+    frame; the callback fires once per frame with the GLOBAL frame
+    index), the ownership contract explicit (the row is valid only
+    inside the callback — copy to keep). The LIVE PATH STAYS ON THE
+    LIST LAW: its rows cross threads, they ARE the payload (a pooled
+    row handed to the UI before consumption is the exact hazard the
+    audit itself named). ONE loop, both laws — bit-identical by
+    construction (no second copy of the frame numerics). Proven in
+    tools/mirrors/mirror_f10.py — this check RUNS it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f10.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f10.py is missing (the STFT-feed allocation round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f10 must run clean:\n" + run.stdout.strip())
+
+    def rd(*parts):
+        return read_text(os.path.join(SOLUTION, "src", *parts)).decode("utf-8-sig", errors="replace")
+
+    try:
+        stft = rd("OcsFFT.Core", "Fft", "StftStreamer.cs")
+        win = rd("OcsFFT.App", "Views", "SpectrogramWindow.xaml.cs")
+        cases = rd("OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    except Exception as ex:
+        return ["F-10 read failed: " + str(ex)]
+
+    # (1) the census + the sink law + the ONE loop
+    for tok in ("public long RowsAllocated { get; private set; }",
+                "public int FeedFrames(double[] samples, int offset, int count,",
+                "private void FeedCore(double[] samples, int offset, int count,",
+                "FeedCore(samples, offset, count, rows, null, null);",
+                "FeedCore(samples, offset, count, null, rowBuffer, frameSink);",
+                "The row buffer must hold exactly N/2+1 bins (",
+                "row = rowBuffer;",
+                "frameSink(row, FramesEmitted);   // the global frame index, delivered before the counter moves"):
+        if tok not in stft:
+            problems.append("the frame-sink law (F-10): StftStreamer lost %r" % tok)
+
+    # (2) the census bump, scoped inside FeedCore's own body
+    core = stft.split("private void FeedCore")[1].split("\n        /// <summary>")[0] if "private void FeedCore" in stft else ""
+    if "RowsAllocated++;" not in core:
+        problems.append("the allocation census bump (F-10) must live inside FeedCore's own body (the list law's rows)")
+
+    # (3) ONE loop — no second copy of the frame numerics
+    if stft.count("FftEngine.Forward(") != 1:
+        problems.append("StftStreamer must carry exactly ONE frame loop (F-10) — found %d FftEngine.Forward sites"
+                        % stft.count("FftEngine.Forward("))
+
+    # (4) the live stop names the census (the hint + the log)
+    for tok in ("F-10 census: ", 'Core.Log.Info("STFT live census (session "'):
+        if tok not in win:
+            problems.append("the live stop's allocation census (F-10): SpectrogramWindow lost %r" % tok)
+
+    # (5) the selftest proofs
+    for tok in ("F-10 the frame-sink law: ONE loop, both storage laws",
+                "F-10 the allocation census: the list law counts its crossing rows",
+                "F-10 the ownership contract's teeth"):
+        if tok not in cases:
+            problems.append("the frame-sink selftests (F-10): lost %r" % tok)
+    return problems
+
+
 def check_r54_sliding_sums_anchor():
     """R5-4 (the audit's numeric-remainder item): the exact sliding
     window's sums are maintained by add/subtract — the classic
@@ -21428,6 +21503,7 @@ CHECKS.extend([
     ("R7-3..R7-5 the FFTA parity family (the parity surface verdict + lroundf's exact midpoint law)", check_r73_fft_parity_family),
     ("F-09 the marker contract (the peak-refined readout rides the analyzer's own estimator)", check_f09_marker_refined_readout),
     ("R5-4 the sliding sums (the drift anchor bounds the add/subtract remainder at one wrap)", check_r54_sliding_sums_anchor),
+    ("F-10 the STFT feed allocation (the census + the zero-allocation frame-sink law)", check_f10_stft_feed_allocation),
 ])
 
 
