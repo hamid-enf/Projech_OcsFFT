@@ -170,8 +170,22 @@ namespace Enf.OcsFFT.Core.Fft
                 Phase = computePhase ? new double[frames][] : null
             };
 
-            var re = new double[n];
-            var im = new double[n];
+            // P2-11 (the audit's real-FFT item): the STFT frame is REAL by
+            // construction — it rides the PACKED real transform (the R241
+            // surface) at ~1.65-1.76x fewer multiplies (mirror_p211's
+            // butterfly count). The one-sided bins are the SAME spectrum:
+            // the row drift vs the old complex path is <= ~1e-7 dB on the
+            // adversarial family (a kV tone over uV noise — the
+            // cancellation-heavy case), silence stays BIT-EXACT at the
+            // floor, and the batch/live bit-parity contract is untouched
+            // (both frame loops ride the SAME packed core). The packing
+            // buffers live HERE, outside the frame loop — the packed path
+            // allocates nothing per frame.
+            var frame = new double[n];
+            var re = new double[bins];
+            var im = new double[bins];
+            var zr = new double[n / 2];
+            var zi = new double[n / 2];
             for (int f = 0; f < frames; f++)
             {
                 int start = f * hop;
@@ -185,19 +199,17 @@ namespace Enf.OcsFFT.Core.Fft
                     frameMean /= n;
                     for (int i = 0; i < n; i++)
                     {
-                        re[i] = (samples[start + i] - frameMean) * w[i];
-                        im[i] = 0;
+                        frame[i] = (samples[start + i] - frameMean) * w[i];
                     }
                 }
                 else
                 {
                     for (int i = 0; i < n; i++)
                     {
-                        re[i] = samples[start + i] * w[i];
-                        im[i] = 0;
+                        frame[i] = samples[start + i] * w[i];
                     }
                 }
-                FftEngine.Forward(re, im);
+                FftEngine.RealForward(frame, re, im, zr, zi);
 
                 var row = new double[bins];
                 double[] phaseRow = computePhase ? new double[bins] : null;

@@ -90,6 +90,29 @@ namespace Enf.OcsFFT.Core.Fft
             int half = n / 2;
             var zr = new double[half];
             var zi = new double[half];
+            RealForward(samples, re, im, zr, zi);
+        }
+
+        /// <summary>P2-11 (the audit's real-FFT item): the ALLOCATION-FREE
+        /// packed core. The STFT frame loops own the packing buffers
+        /// (allocated once, OUTSIDE the loop) so the packed path allocates
+        /// nothing per frame — the F-10 sink law's zero-allocation steady
+        /// state survives the switch. zr/zi must hold at least N/2 doubles
+        /// each; their contents are scratch (the packing overwrites them
+        /// whole).</summary>
+        public static void RealForward(double[] samples, double[] re, double[] im,
+                                       double[] zr, double[] zi)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            int n = samples.Length;
+            if (n < 2 || !IsPowerOfTwo(n))
+                throw new ArgumentException("Real FFT length must be a power of two >= 2, got " + n + ".");
+            int half = n / 2;
+            if (re == null || im == null || re.Length < half + 1 || im.Length < half + 1
+                || zr == null || zi == null || zr.Length < half || zi.Length < half)
+            {
+                throw new ArgumentException("The output arrays must hold N/2+1 bins and the packing buffers N/2.");
+            }
             for (int j = 0; j < half; j++)
             {
                 zr[j] = samples[2 * j];

@@ -5126,3 +5126,54 @@ hand (Core.Log.Info already used by OscilloscopeWindow; _liveSession
 :59; RowsAllocated/FramesEmitted long; CultureInfo already in that
 method). Battery: static 282/282. The meter is UNCHANGED (no new
 self-tests): 2897. Stamp R282.84 / 0.1.84.
+
+## PART P2-11 — the real frame rides the packed transform (the audit's ~2x FFT item)
+
+**THE AUDIT'S ITEM:** «RealForward (FftEngine.cs:81) هیچ کالر غیرتستی
+ندارد؛ STFT/FFT از Forward با im=0 استفاده می‌کنند (StftAnalyzer.cs:180).
+مسیر real-FFT حدود ۲× محاسبه کمتر دارد (ریسک: golden).» THE FACTS: the
+STFT frame is REAL by construction, yet both frame loops (the batch
+StftAnalyzer and the live StftStreamer.FeedCore) burned a FULL complex
+transform on it — half the butterflies multiplied zeros; FftEngine's
+packed real path (the R241 surface) had NO non-test caller — verified
+dead perf.
+
+**THE LAW (the switch, drawn honestly):** both STFT frame loops ride the
+PACKED core TOGETHER — the batch/live bit-parity contract is untouched
+(they share the same routine; still ONE loop per side). The packing
+buffers are CALLER-OWNED, allocated once OUTSIDE the loops:
+FftEngine.RealForward gains the 5-arg allocation-free core (the F-10
+sink law's zero-allocation steady state survives; only the public 3-arg
+overload allocates, for one-shot callers). THE GOLDEN RISK, answered by
+measurement (mirror_p211, 9 proofs): the packed rows are the SAME
+spectrum — the drift vs the old complex path is <= 1.1e-7 dB on the
+cancellation-heavy family (a kV tone over uV noise plus an off-bin
+rider), the two-tone golden gates hold with SIX orders of margin (worst
+1.0e-15 vs the 1e-9 limit — the packed path is slightly MORE accurate
+there), silence stays BIT-EXACT at the floor (zeros pack to zeros), the
+tone phase drifts <= 8.9e-16 rad, and the chunked live twin stays
+bit-identical to the batch rows through the packed core. THE HONEST
+COMPUTE CLAIM: 1.65-1.76x fewer multiplies over the display sizes
+N=256..4096 (the audit's rounded "2x" is the asymptote — the fixup and
+the halved butterfly tree keep a slice; the first scratch count said
+1.79x off an asymmetric +2n slip, caught and corrected by the mirror's
+own gate). THE FROZEN SURFACES STAY FROZEN (the honest boundary):
+SpectrumAnalyzer's transform is the spectrum EDITOR's two-sided payload
+(SpectrumEditor inverse-transforms the full arrays), and CorrelationMath
+/ JitterDecomposition feed complex cross-terms — none of them switched.
+
+Check #283 (runs the mirror; pins both frame-loop switches with the
+caller-owned buffers OUTSIDE the loops, the 5-arg core + its validation
++ the 3-arg delegation, the frozen surfaces' exact Forward counts so the
+switch cannot leak, the three self-test tokens); check #281's ONE-loop
+law moved its token with the switch (RealForward now). 8 negative tests
+(the batch loop reverted, the live loop reverted, the allocating 3-arg
+overload inside the loop, the buffers moved inside the loop, the leak
+into SpectrumAnalyzer, the self-test anonymized, the mirror's bound
+broken, the core's validation dropped — every one caught). Self-tests:
++3 (the real-frame law — the COMPLEX path stays inside the test as the
+reference, so the golden is measured forever, not assumed; the floor law
+— silence bit-exact; the work-buffer law — the 5-arg core bit-identical
+to the public one + the live/batch parity through the packed core) —
+the meter expects 2900 (2897 + 3). Battery: static 283/283. Stamp
+R282.85 / 0.1.85.

@@ -54,6 +54,13 @@ namespace Enf.OcsFFT.Core.Fft
         private int _bufCount;
         private readonly double[] _re;
         private readonly double[] _im;
+        // P2-11: the packed real transform's own buffers — the windowed
+        // REAL frame (the packed input) and the N/2 packing scratch. All
+        // instance-owned, allocated once in the ctor: the packed path
+        // allocates nothing per frame (the F-10 sink law survives).
+        private readonly double[] _frame;
+        private readonly double[] _zr;
+        private readonly double[] _zi;
 
         /// <summary>FFT size N (power of two, >= 8).</summary>
         public int FftSize { get { return _n; } }
@@ -141,8 +148,11 @@ namespace Enf.OcsFFT.Core.Fft
                 _windowSet = BuildWindowSet(window, fftSize, windowParams);
             }
             _buf = new double[fftSize];
-            _re = new double[fftSize];
-            _im = new double[fftSize];
+            _frame = new double[fftSize];
+            _re = new double[fftSize / 2 + 1];
+            _im = new double[fftSize / 2 + 1];
+            _zr = new double[fftSize / 2];
+            _zi = new double[fftSize / 2];
         }
 
         /// <summary>The window coefficients and their coherent gain —
@@ -276,12 +286,17 @@ namespace Enf.OcsFFT.Core.Fft
                     frameMean /= _n;
                 }
                 WindowSet windowSet = _windowSet;   // R282k: one read — a live swap lands between frames, whole
+                // P2-11: the frame is REAL by construction — it rides the
+                // packed core (FftEngine.RealForward) at ~1.65-1.76x fewer
+                // multiplies; the work buffers are the instance's own, so
+                // the F-10 sink law's zero-allocation steady state
+                // survives. The old complex Forward with im=0 burned half
+                // its butterflies on zeros (the audit's P2-11 item).
                 for (int i = 0; i < _n; i++)
                 {
-                    _re[i] = (_buf[i] - frameMean) * windowSet.Coefficients[i];
-                    _im[i] = 0;
+                    _frame[i] = (_buf[i] - frameMean) * windowSet.Coefficients[i];
                 }
-                FftEngine.Forward(_re, _im);
+                FftEngine.RealForward(_frame, _re, _im, _zr, _zi);
 
                 int bins = Bins;
                 // F-10: the row law — the LIST law allocates the crossing

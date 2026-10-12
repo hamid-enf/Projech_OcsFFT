@@ -13895,10 +13895,12 @@ def check_f10_stft_feed_allocation():
     if "RowsAllocated++;" not in core:
         problems.append("the allocation census bump (F-10) must live inside FeedCore's own body (the list law's rows)")
 
-    # (3) ONE loop — no second copy of the frame numerics
-    if stft.count("FftEngine.Forward(") != 1:
-        problems.append("StftStreamer must carry exactly ONE frame loop (F-10) — found %d FftEngine.Forward sites"
-                        % stft.count("FftEngine.Forward("))
+    # (3) ONE loop — no second copy of the frame numerics (P2-11: the
+    # loop rides the PACKED real core now — the law is the same, the
+    # token moved)
+    if stft.count("FftEngine.RealForward(") != 1 or stft.count("FftEngine.Forward(") != 0:
+        problems.append("StftStreamer must carry exactly ONE frame loop (F-10/P2-11) — found %d FftEngine.RealForward / %d FftEngine.Forward sites"
+                        % (stft.count("FftEngine.RealForward("), stft.count("FftEngine.Forward(")))
 
     # (4) the live stop names the census (the hint + the log)
     for tok in ("F-10 census: ", 'Core.Log.Info("STFT live census (session "'):
@@ -14991,6 +14993,107 @@ def check_void_value_returns():
                     "(CS0127): %r"
                     % (os.path.relpath(path, SOLUTION), line, m.group(1),
                        code[k + rm.start():k + rm.start() + 45].split("\n")[0]))
+    return problems
+
+
+
+# ---------------------------------------------------------------------------
+# P2-11 (the audit's real-FFT item): the STFT frame is REAL by
+# construction — both frame loops (the batch StftAnalyzer and the live
+# StftStreamer.FeedCore) ride the PACKED real transform (the R241
+# surface) with CALLER-OWNED packing buffers allocated once OUTSIDE the
+# loops (the F-10 sink law's zero-allocation steady state survives).
+# The frozen surfaces stay frozen: SpectrumAnalyzer's transform is the
+# spectrum EDITOR's two-sided payload (SpectrumEditor inverse-transforms
+# the full arrays) and CorrelationMath/JitterDecomposition feed complex
+# cross-terms — none of them switched. The golden risk is answered by
+# measurement: tools/mirrors/mirror_p211.py (this check RUNS it) proves
+# the packed rows are the SAME spectrum (drift <= ~1e-7 dB on the
+# kV-over-uV family, the two-tone golden gates hold with six orders of
+# margin, silence BIT-EXACT at the floor, phase <= 1e-14 rad, and the
+# batch/live bit-parity through the packed core).
+def check_p211_real_frame_law():
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_p211.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_p211.py is missing (the real-frame round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_p211 must run clean:\n" + run.stdout.strip())
+
+    def rd(*parts):
+        return read_text(os.path.join(SOLUTION, "src", *parts)).decode("utf-8-sig", errors="replace")
+
+    try:
+        stfta = rd("OcsFFT.Core", "Fft", "StftAnalyzer.cs")
+        stfts = rd("OcsFFT.Core", "Fft", "StftStreamer.cs")
+        engine = rd("OcsFFT.Core", "Fft", "FftEngine.cs")
+        spec = rd("OcsFFT.Core", "Fft", "SpectrumAnalyzer.cs")
+        corr = rd("OcsFFT.Core", "Signals", "CorrelationMath.cs")
+        jitter = rd("OcsFFT.Core", "Signals", "JitterDecomposition.cs")
+        cases = rd("OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    except Exception as ex:
+        return ["P2-11 read failed: " + str(ex)]
+
+    # (1) the batch loop rides the packed core, buffers OUTSIDE the loop
+    for tok in ("FftEngine.RealForward(frame, re, im, zr, zi);",
+                "var frame = new double[n];",
+                "var re = new double[bins];",
+                "var im = new double[bins];",
+                "var zr = new double[n / 2];",
+                "var zi = new double[n / 2];"):
+        if tok not in stfta:
+            problems.append("the batch frame loop (P2-11): StftAnalyzer lost %r" % tok)
+    if stfta.count("FftEngine.Forward(") != 0:
+        problems.append("StftAnalyzer must not carry the complex frame path anymore (P2-11) — found %d FftEngine.Forward sites"
+                        % stfta.count("FftEngine.Forward("))
+    loop_at = stfta.find("for (int f = 0; f < frames; f++)")
+    zr_at = stfta.find("var zr = new double[n / 2];")
+    if not (0 <= zr_at < loop_at):
+        problems.append("the packing buffers must be allocated OUTSIDE the batch frame loop (P2-11 — zero allocations per frame)")
+
+    # (2) the live loop rides the SAME packed core, instance-owned buffers
+    for tok in ("FftEngine.RealForward(_frame, _re, _im, _zr, _zi);",
+                "_frame = new double[fftSize];",
+                "_re = new double[fftSize / 2 + 1];",
+                "_im = new double[fftSize / 2 + 1];",
+                "_zr = new double[fftSize / 2];",
+                "_zi = new double[fftSize / 2];",
+                "private readonly double[] _frame;"):
+        if tok not in stfts:
+            problems.append("the live frame loop (P2-11): StftStreamer lost %r" % tok)
+    if stfts.count("FftEngine.Forward(") != 0:
+        problems.append("StftStreamer must not carry the complex frame path anymore (P2-11)")
+
+    # (3) the engine: the allocation-free 5-arg core + the 3-arg delegation
+    for tok in ("public static void RealForward(double[] samples, double[] re, double[] im,\n                                       double[] zr, double[] zi)",
+                "The output arrays must hold N/2+1 bins and the packing buffers N/2.",
+                "RealForward(samples, re, im, zr, zi);"):
+        if tok not in engine:
+            problems.append("the packed core (P2-11): FftEngine lost %r" % tok)
+    if engine.count("public static void RealForward(") != 2:
+        problems.append("FftEngine must carry exactly the two RealForward overloads (P2-11) — found %d"
+                        % engine.count("public static void RealForward("))
+
+    # (4) the frozen surfaces stay frozen (the switch must not leak)
+    if "FftEngine.Forward(re, im);" not in spec:
+        problems.append("SpectrumAnalyzer's transform is the EDITOR's two-sided payload — it must stay complex (P2-11's honest boundary)")
+    if corr.count("FftEngine.Forward(") != 3:
+        problems.append("CorrelationMath feeds complex cross-terms — its 3 Forward sites are frozen (P2-11's honest boundary) — found %d"
+                        % corr.count("FftEngine.Forward("))
+    if jitter.count("FftEngine.Forward(") != 1:
+        problems.append("JitterDecomposition's Forward site is frozen (P2-11's honest boundary) — found %d"
+                        % jitter.count("FftEngine.Forward("))
+
+    # (5) the self-test proofs (the golden stays honest: the complex
+    # path rides INSIDE the test as the reference)
+    for tok in ("P2-11 the real-frame law",
+                "P2-11 the floor law",
+                "P2-11 the work-buffer law"):
+        if tok not in cases:
+            problems.append("the real-frame selftests (P2-11): lost %r" % tok)
     return problems
 
 
@@ -21613,6 +21716,7 @@ CHECKS.extend([
     ("R5-4 the sliding sums (the drift anchor bounds the add/subtract remainder at one wrap)", check_r54_sliding_sums_anchor),
     ("F-10 the STFT feed allocation (the census + the zero-allocation frame-sink law)", check_f10_stft_feed_allocation),
     ("F-10b CS0127: a void method never returns a value (the user's compiler round)", check_void_value_returns),
+    ("P2-11 the real-frame law (both STFT loops ride the packed core; the frozen surfaces stay frozen)", check_p211_real_frame_law),
 ])
 
 
