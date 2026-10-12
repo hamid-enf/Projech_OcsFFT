@@ -15589,7 +15589,11 @@ def check_gpt_f02_f03_transactional_parser():
          "Sid = sid,",
          "MalformedDatagrams++;",
          "if (stCtl != null) CtlResponses.AddRange(stCtl);",
-         "// The DSEQ law rides the commit (GPT-F02's documented policy):",
+         # F-01 evolution: the commit-phase dseq law now rides the per-SID
+         # ledger (the _lastDseq dictionary is gone) — the policy is
+         # unchanged, the head is the ledger's
+         "// The DSEQ law rides the commit (GPT-F02's documented policy,",
+         "GPT-F01's ledger):",
          "if (sid >= 1 && hasData) DataDatagrams++;"],
         "the transactional parser: staging -> commit, the len-8 EOS, the commit-phase dseq")
 
@@ -15621,9 +15625,91 @@ def check_gpt_f02_f03_transactional_parser():
 
     pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
         ["public void PushEos(uint dseq, uint produced, uint sent)",
-         "GPT-F02: the broken-tail datagram emitted NOTHING",
+         # F-01 evolution: the broken-tail proof now rides the honest axis
+         # (the reject's samples are a MEASURED hole — 0/32, not the sewn 16)
+         "GPT-F02/F-01: the broken-tail datagram emitted NOTHING",
          "GPT-F03: the FIRMWARE's EOS (len 8, SID from the header) surfaces"],
         "the device battery: the firmware-shaped EOS push + the end-to-end proofs")
+
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# GPT-F01: the honest sample axis (the sequence ledger + the continuity tracker)
+# ---------------------------------------------------------------------------
+def check_gpt_f01_continuity_ledger():
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f01.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f01.py is missing (the continuity-ledger mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f01 must run clean:\n" + run.stdout.strip())
+
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    proto = pins("src/OcsFFT.Transport/EnfProtocol.cs",
+        ["public sealed class EnfDatagramInfo",
+         "public int HoleBeforeData;",
+         "public int FirstChunkLen;",
+         "public int DuplicateDatagrams;",
+         "public int OutOfOrderDatagrams;",
+         "public EnfDatagramInfo LastAccepted;",
+         "private sealed class EnfSidLedger",
+         "seqDiff = dseq - ledger.LastDseq;   // wrap-safe",
+         "if (seqDiff > 0x80000000u)",
+         "tstamp = ReadU64(dgram, 12);",
+         "info.HoleBeforeData = ledger.MissingSinceData;",
+         "ledger.MissingSinceData = 0;"],
+        "the sequence ledger: serial arithmetic, the metadata, the once-at-accept missing")
+
+    dev = pins("src/OcsFFT.Transport/EnfDevice.cs",
+        ["private long _sessionWireIndex;",
+         "public long WireGapSamples",
+         "_boardRateHz = echoed.RateHz;",
+         "long gapAxis = ContinuityGapAxis(info, out gapMeasured);",
+         "double tolUs = 1.0 + 1e6 / fs;",
+         "measured from the board's timestamp",
+         "estimated from the dseq hole",
+         "private long ContinuityGapAxis(",
+         "private long GridRealSamples(",
+         "FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)"],
+        "the device: the honest axis, the tracker, the naming line")
+
+    # the honest-axis token must ride BOTH frame sites (SUM + lockstep)
+    if dev.count("FirstSampleIndex = _sessionWireIndex,") != 2:
+        problems.append("the honest axis must ride BOTH frame sites (SUM + lockstep) — found %d"
+                        % dev.count("FirstSampleIndex = _sessionWireIndex,"))
+
+    # THE SEWN SHAPE IS BANNED: the delivered count must never position frames again
+    # (the ban rides the ASSIGNMENT forms — the explanatory comment at the
+    # law's head names the old shape in prose and must stay)
+    if "FirstSampleIndex = _sessionEmitted," in dev or "FirstSampleIndex = _sessionEmitted;" in dev:
+        problems.append("the sewn shape is back: FirstSampleIndex = _sessionEmitted (the delivered count time-compresses wire holes)")
+
+    pins("src/OcsFFT.Transport/EnfProtocolSelfTest.cs",
+        ["STREAM: F-01 the u32 wrap",
+         "STREAM: F-01 a duplicate datagram is dropped WHOLE",
+         "STREAM: F-01 a late datagram is dropped WHOLE"],
+        "the protocol battery: the ledger proofs")
+
+    pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
+        ["GPT-F01: frames land on the HONEST axis (0/16/48",
+         "GPT-F01: the wire hole is COUNTED",
+         "GPT-F01: a STATS-only loss keeps the sample axis CONTIGUOUS",
+         "GPT-F01: a BOARD-side loss",
+         "GPT-F01: without an arbitrating timestamp the DSEQ PRESUMPTION",
+         "return DatagramWithDseq(dseq, 1000000UL + (ulong)dseq * 16UL);"],
+        "the device battery: the firmware-timestamp fixture + the three discriminators")
 
     return problems
 
@@ -22256,6 +22342,7 @@ CHECKS.extend([
     ("F-row the sinc skip law (stride >= factor folds raw; the readout rides the effective factor)", check_ftbl_sinc_skip_law),
     ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
     ("GPT-F02/F-03 the transactional parser + the EOS firmware truth (staging->commit; the len-8 law; the caller consumes the result)", check_gpt_f02_f03_transactional_parser),
+    ("GPT-F01 the honest sample axis (the sequence ledger + the timestamp-measured continuity; the sewn shape banned)", check_gpt_f01_continuity_ledger),
 ])
 
 

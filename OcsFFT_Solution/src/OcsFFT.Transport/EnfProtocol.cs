@@ -438,10 +438,54 @@ namespace Enf.OcsFFT.Transport
         public uint Sid, Produced, Sent;
     }
 
+    /// <summary>GPT-F01 (the external audit's sample-axis item): the
+    /// accepted datagram's own metadata. The device's continuity tracker
+    /// reads it right after a successful Feed — the timestamp is the
+    /// FIRMWARE's own law (enf_stream.c: tstamp = t0_us + n*1e6/rate, the
+    /// µs of the datagram's FIRST sample; HW_PROTOCOLS.md §2.1: present on
+    /// every data datagram in v1), and it is the only truth source that
+    /// can arbitrate whether a dseq hole lost SAMPLES or only a
+    /// STATS/EVENT datagram.</summary>
+    public sealed class EnfDatagramInfo
+    {
+        public byte Sid;
+        public uint Dseq;
+        public bool HasData;
+        public int Format;
+        public bool TimestampPresent;
+        public ulong TimestampUs;
+        /// <summary>The missing datagrams between the previous ACCEPTED
+        /// data datagram on this sid and this one (the dseq ledger's
+        /// accumulation) — the fallback presumption's input when no
+        /// usable timestamp arbitrates.</summary>
+        public int HoleBeforeData;
+        /// <summary>The first data chunk's DATA BYTE length — with the
+        /// format and K it gives the datagram's REAL-sample grid advance
+        /// (every session channel rides one packing grid).</summary>
+        public int FirstChunkLen;
+    }
+
     public sealed class EnfStreamParser
     {
-        private readonly Dictionary<byte, uint> _lastDseq =
-            new Dictionary<byte, uint>();
+        /// <summary>GPT-F01: the per-SID sequence ledger. Serial
+        /// arithmetic (wrap-safe): a datagram exactly one ahead is
+        /// contiguous; equal is a DUPLICATE; behind the head is
+        /// OUT-OF-ORDER (late — its data is already accounted, committing
+        /// it again would scramble the order); a forward jump's missing
+        /// datagrams are counted at the COMMIT of the datagram that
+        /// revealed them — exactly once, never at a reject.</summary>
+        private sealed class EnfSidLedger
+        {
+            public bool HasLast;
+            public uint LastDseq;
+            public int Missing;           // total missing datagrams (forward jumps)
+            public int Duplicates;
+            public int OutOfOrder;
+            public int MissingSinceData;  // missing accumulated since the last accepted DATA datagram
+        }
+
+        private readonly Dictionary<byte, EnfSidLedger> _ledgers =
+            new Dictionary<byte, EnfSidLedger>();
         private readonly Dictionary<byte, Dictionary<byte, List<short>>> _samples =
             new Dictionary<byte, Dictionary<byte, List<short>>>();
 
@@ -451,7 +495,7 @@ namespace Enf.OcsFFT.Transport
         public EnfEndOfSession EndOfSession;   // the last one seen
 
         public int Garbage;       // malformed datagrams (skipped whole)
-        public int DseqGaps;      // per sid: dseq != last + 1 (one count per datagram)
+        public int DseqGaps;      // per sid: MISSING datagrams on forward jumps (counted once, at the revealing accept)
         public int DataDatagrams; // datagrams that carried sample chunks
         public int UnknownEvents;   // 0xFC events this build does not know
         public int OverflowEvents;  // the board's overflow reports (ev 0x01)
@@ -461,6 +505,19 @@ namespace Enf.OcsFFT.Transport
         /// unknown chunk id). Garbage keeps counting every reject; this
         /// counter names the class the caller can announce.</summary>
         public int MalformedDatagrams;
+        /// <summary>GPT-F01: retransmissions/replays (dseq == the ledger
+        /// head) — dropped WHOLE, counted; committing them again would
+        /// double-append their samples onto the axis.</summary>
+        public int DuplicateDatagrams;
+        /// <summary>GPT-F01: late datagrams (dseq behind the ledger head)
+        /// — dropped WHOLE, counted; the hole they would fill was already
+        /// counted when the head passed them, and committing them now
+        /// would scramble the sample order (no reorder buffer in v1).</summary>
+        public int OutOfOrderDatagrams;
+        /// <summary>GPT-F01: the metadata of the most recently ACCEPTED
+        /// datagram (set at its commit). The device's continuity tracker
+        /// reads it right after a successful Feed.</summary>
+        public EnfDatagramInfo LastAccepted;
 
         /// <summary>R280: the FFT-results events, arrival order (the
         /// hardware-parity panel's feed).</summary>
@@ -498,7 +555,7 @@ namespace Enf.OcsFFT.Transport
 
         public void Reset()
         {
-            _lastDseq.Clear();
+            _ledgers.Clear();
             _samples.Clear();
             CtlResponses.Clear();
             Stats.Clear();
@@ -512,6 +569,9 @@ namespace Enf.OcsFFT.Transport
             UnknownEvents = 0;
             OverflowEvents = 0;
             MalformedDatagrams = 0;   // GPT-F02: the malformed class resets with the run
+            DuplicateDatagrams = 0;   // GPT-F01: the sequence ledger resets with the run
+            OutOfOrderDatagrams = 0;
+            LastAccepted = null;
         }
 
         /// <summary>Feed one UDP datagram. Returns true when it parsed.</summary>
@@ -547,12 +607,50 @@ namespace Enf.OcsFFT.Transport
             uint dseq = (uint)(dgram[8] | (dgram[9] << 8)
                 | (dgram[10] << 16) | (dgram[11] << 24));
             int off = 12;
+            ulong tstamp = 0;
             if ((flags & 0x0001) != 0)
             {
                 if (dgram.Length < 20) { Garbage++; return false; }
+                tstamp = ReadU64(dgram, 12);   // GPT-F01: the first sample's µs (the firmware's own law)
                 off = 20;                       // the u64 timestamp was there
             }
             int fmt = (flags >> 1) & 0x07;
+
+            // ---- GPT-F01: the SEQUENCE PRE-CLASS (before the walk). Serial
+            // arithmetic against the per-SID ledger head: a duplicate or a
+            // late datagram is rejected WHOLE — its samples are already on
+            // the axis (or were counted missing when the head passed them);
+            // committing them again would double-append or scramble the
+            // order. The MISSING count is NOT touched here — it lands at
+            // the commit of the datagram that revealed the hole, exactly
+            // once (a malformed datagram in the hole's place must not
+            // count it twice).
+            EnfSidLedger ledger = null;
+            uint seqDiff = 0;
+            if (sid >= 1)
+            {
+                if (!_ledgers.TryGetValue(sid, out ledger))
+                {
+                    ledger = new EnfSidLedger();
+                    _ledgers[sid] = ledger;
+                }
+                if (ledger.HasLast)
+                {
+                    seqDiff = dseq - ledger.LastDseq;   // wrap-safe
+                    if (seqDiff == 0)
+                    {
+                        ledger.Duplicates++;
+                        DuplicateDatagrams++;
+                        return false;
+                    }
+                    if (seqDiff > 0x80000000u)
+                    {
+                        ledger.OutOfOrder++;
+                        OutOfOrderDatagrams++;
+                        return false;
+                    }
+                }
+            }
 
             // ---- the STAGING pass (GPT-F02): decode every chunk locally;
             // nothing shared is touched until the whole datagram has passed.
@@ -566,6 +664,7 @@ namespace Enf.OcsFFT.Transport
             List<int> stFlatSums = null;
             Dictionary<byte, List<int>> stSumsByChannel = null;
             int stUnknown = 0, stOverflow = 0;
+            int stFirstChunkLen = 0;   // GPT-F01: the first data chunk's DATA BYTE length (the one-grid law)
             while (off < dgram.Length)
             {
                 if (off + 3 > dgram.Length) { malformed = true; break; }
@@ -628,7 +727,11 @@ namespace Enf.OcsFFT.Transport
                         default: per = 0; break;
                     }
                     if (per == 0 || len % per != 0) { malformed = true; break; }
-                    if (stChannels == null) stChannels = new Dictionary<byte, List<short>>();
+                    if (stChannels == null)
+                    {
+                        stChannels = new Dictionary<byte, List<short>>();
+                        stFirstChunkLen = len;   // GPT-F01: the first data chunk sets the grid advance
+                    }
                     List<short> values;
                     if (!stChannels.TryGetValue(ch, out values))
                     {
@@ -789,23 +892,57 @@ namespace Enf.OcsFFT.Transport
             UnknownEvents += stUnknown;
             OverflowEvents += stOverflow;
 
-            // The DSEQ law rides the commit (GPT-F02's documented policy):
-            // only an ACCEPTED datagram advances the sequence — a reject
-            // never moves _lastDseq, so the loss surfaces exactly once, at
-            // the next accepted datagram.
-            uint last;
-            if (sid >= 1 && _lastDseq.TryGetValue(sid, out last))
+            // The DSEQ law rides the commit (GPT-F02's documented policy,
+            // GPT-F01's ledger): only an ACCEPTED datagram advances the
+            // sequence — a reject never moves the head, and the hole it
+            // leaves is counted exactly once, here, by the datagram that
+            // revealed it.
+            if (sid >= 1 && ledger != null)
             {
-                if (dseq != last + 1u) DseqGaps++;
+                if (ledger.HasLast && seqDiff > 1u)
+                {
+                    int missing = (int)(seqDiff - 1u);
+                    ledger.Missing += missing;
+                    ledger.MissingSinceData += missing;
+                    DseqGaps += missing;
+                }
+                ledger.LastDseq = dseq;
+                ledger.HasLast = true;
             }
-            if (sid >= 1) _lastDseq[sid] = dseq;
             if (sid >= 1 && hasData) DataDatagrams++;
+
+            // GPT-F01: the accepted datagram's metadata — the continuity
+            // tracker's input. A data datagram CONVERTS the hole
+            // accumulated since the previous data datagram (a STATS/EVENT
+            // loss leaves it waiting; the timestamp arbitrates).
+            var info = new EnfDatagramInfo
+            {
+                Sid = sid,
+                Dseq = dseq,
+                HasData = hasData,
+                Format = fmt,
+                TimestampPresent = (flags & 0x0001) != 0,
+                TimestampUs = tstamp,
+                FirstChunkLen = stFirstChunkLen,
+                HoleBeforeData = 0
+            };
+            if (sid >= 1 && ledger != null && hasData)
+            {
+                info.HoleBeforeData = ledger.MissingSinceData;
+                ledger.MissingSinceData = 0;
+            }
+            LastAccepted = info;
             return true;
         }
 
         private static uint ReadU32(byte[] d, int o)
         {
             return (uint)(d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24));
+        }
+
+        private static ulong ReadU64(byte[] d, int o)
+        {
+            return (ulong)ReadU32(d, o) | ((ulong)ReadU32(d, o + 4) << 32);
         }
     }
 

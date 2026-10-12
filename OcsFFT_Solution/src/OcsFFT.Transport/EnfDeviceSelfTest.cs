@@ -143,11 +143,19 @@ namespace Enf.OcsFFT.Transport
                     frames.Count.ToString(CultureInfo.InvariantCulture));
                 if (frames.Count == 3)
                 {
+                    // GPT-F01 (the external audit's F-01, its exact catch):
+                    // the lost datagram (dseq 2) is a HOLE on the axis now —
+                    // the third frame lands at 48, MEASURED from the board's
+                    // own timestamp (expected 1000032 µs, arrived 1000048).
+                    // The old shape sewed the stream shut: 0/16/32 — the
+                    // post-gap samples time-compressed into the lost
+                    // datagram's slot and the downstream (which detects
+                    // JUMPS, not losses) never saw a thing.
                     SelfTest.Check(frames[0].FirstSampleIndex == 0
                         && frames[1].FirstSampleIndex == 16
-                        && frames[2].FirstSampleIndex == 32
+                        && frames[2].FirstSampleIndex == 48
                         && frames[0].SampleRateHz == 1000000.0,
-                        "frames in FirstSampleIndex order (0/16/32) at the requested rate");
+                        "GPT-F01: frames land on the HONEST axis (0/16/48 — the lost datagram is a measured hole, never sewn to 32)");
                     SelfTest.Check(frames[0].Channels[0].ChannelId == "CH1"
                         && frames[0].Channels[0].Unit == "V"
                         && frames[0].Channels[0].Analog.Length == 16
@@ -159,6 +167,9 @@ namespace Enf.OcsFFT.Transport
                 SelfTest.Check(device.DseqGaps == 1,
                     "the dseq gap (0,1,3) is counted — never silent",
                     device.DseqGaps.ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(device.WireGapSamples == 16,
+                    "GPT-F01: the wire hole is COUNTED (16 samples, measured from the board's timestamp)",
+                    device.WireGapSamples.ToString(CultureInfo.InvariantCulture));
                 SelfTest.Check(device.LastStats != null
                     && device.LastStats.Produced == 440000u
                     && device.LastStats.Dropped == 1000u,
@@ -751,8 +762,8 @@ namespace Enf.OcsFFT.Transport
 
                     SelfTest.Check(framesTx.Count == 2
                         && framesTx[0].FirstSampleIndex == 0
-                        && framesTx[1].FirstSampleIndex == 16,
-                        "GPT-F02: the broken-tail datagram emitted NOTHING (two frames, 0/16 — the F-01 contiguous-index law is still the open frontier, unchanged this round)",
+                        && framesTx[1].FirstSampleIndex == 32,
+                        "GPT-F02/F-01: the broken-tail datagram emitted NOTHING and its samples are a MEASURED hole (two frames, 0/32 — the reject left the axis honest; the F-01 ledger jumped it, the old sewn shape said 16)",
                         framesTx.Count.ToString(CultureInfo.InvariantCulture));
                     SelfTest.Check(eosSeen != null && eosSeen.Sid == 1
                         && eosSeen.Produced == 32u && eosSeen.Sent == 32u,
@@ -761,6 +772,121 @@ namespace Enf.OcsFFT.Transport
                     SelfTest.Check(deviceTx.MalformedDatagrams == 1 && deviceTx.DseqGaps == 1,
                         "GPT-F02/F-03: malformed counted once, the dseq loss counted once at the next ACCEPT (never at the reject)",
                         "malformed=" + deviceTx.MalformedDatagrams + " gaps=" + deviceTx.DseqGaps);
+                }
+            }
+
+            // ---- GPT-F01: the continuity ledger's three discriminators ----
+            // (1) a dseq hole whose missing datagram was STATS — the
+            // timestamp ARBITRATES: the sample axis is contiguous, no
+            // fabricated hole (the audit's exact acceptance clause).
+            {
+                var fakeStats = new FakeEnfBoard();
+                using (EnfDevice deviceStats = new EnfDevice(fakeStats, fakeStats.Source, null))
+                {
+                    deviceStats.Open();
+                    var requestStats = new AcquisitionRequest();
+                    requestStats.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    requestStats.SampleRateHz = 1000000;
+                    deviceStats.Configure(requestStats);
+                    var framesStats = new List<DeviceFrame>();
+                    deviceStats.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                    {
+                        lock (framesStats) framesStats.Add(e.Frame);
+                    };
+                    deviceStats.Start();
+                    fakeStats.PushData(DatagramWithDseq(0, 2000000UL));
+                    fakeStats.PushData(DatagramWithDseq(1, 2000016UL));
+                    // [dseq 2 was a STATS datagram — lost in transit]
+                    fakeStats.PushData(DatagramWithDseq(3, 2000032UL));
+                    WaitFor(delegate
+                    {
+                        int n;
+                        lock (framesStats) n = framesStats.Count;
+                        return n >= 3;
+                    }, 5000);
+                    SelfTest.Check(framesStats.Count == 3
+                        && framesStats[0].FirstSampleIndex == 0
+                        && framesStats[1].FirstSampleIndex == 16
+                        && framesStats[2].FirstSampleIndex == 32,
+                        "GPT-F01: a STATS-only loss keeps the sample axis CONTIGUOUS (0/16/32 — the timestamp proves the samples never skipped)");
+                    SelfTest.Check(deviceStats.WireGapSamples == 0 && deviceStats.DseqGaps == 1,
+                        "GPT-F01: the datagram loss is still counted (dseq 1) while the SAMPLE axis stays honest (gap 0 — never a fabricated hole)",
+                        "gap=" + deviceStats.WireGapSamples + " dseqGaps=" + deviceStats.DseqGaps);
+                }
+            }
+
+            // (2) a dseq-CONTIGUOUS stream whose BOARD lost samples before
+            // packing (its own overrun) — invisible to dseq, caught by the
+            // timestamp (the case the dseq counter can never see).
+            {
+                var fakeBoard = new FakeEnfBoard();
+                using (EnfDevice deviceBoard = new EnfDevice(fakeBoard, fakeBoard.Source, null))
+                {
+                    deviceBoard.Open();
+                    var requestBoard = new AcquisitionRequest();
+                    requestBoard.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    requestBoard.SampleRateHz = 1000000;
+                    deviceBoard.Configure(requestBoard);
+                    var framesBoard = new List<DeviceFrame>();
+                    deviceBoard.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                    {
+                        lock (framesBoard) framesBoard.Add(e.Frame);
+                    };
+                    deviceBoard.Start();
+                    fakeBoard.PushData(DatagramWithDseq(0, 3000000UL));
+                    fakeBoard.PushData(DatagramWithDseq(1, 3000032UL));   // dseq contiguous, the board skipped 16 samples
+                    WaitFor(delegate
+                    {
+                        int n;
+                        lock (framesBoard) n = framesBoard.Count;
+                        return n >= 2;
+                    }, 5000);
+                    SelfTest.Check(framesBoard.Count == 2
+                        && framesBoard[0].FirstSampleIndex == 0
+                        && framesBoard[1].FirstSampleIndex == 32
+                        && deviceBoard.WireGapSamples == 16,
+                        "GPT-F01: a BOARD-side loss (dseq contiguous, timestamp jumped) is a measured hole (0/32, gap 16) — the case dseq can never see",
+                        "gap=" + deviceBoard.WireGapSamples);
+                }
+            }
+
+            // (3) no usable timestamp (the pre-v1 fixture shape: zero
+            // bytes) — the DSEQ PRESUMPTION: the hole's datagrams are
+            // presumed data; a hole is never sewn shut.
+            {
+                var fakeFall = new FakeEnfBoard();
+                using (EnfDevice deviceFall = new EnfDevice(fakeFall, fakeFall.Source, null))
+                {
+                    deviceFall.Open();
+                    var requestFall = new AcquisitionRequest();
+                    requestFall.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    requestFall.SampleRateHz = 1000000;
+                    deviceFall.Configure(requestFall);
+                    var framesFall = new List<DeviceFrame>();
+                    deviceFall.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                    {
+                        lock (framesFall) framesFall.Add(e.Frame);
+                    };
+                    deviceFall.Start();
+                    short[] payload = new short[16];
+                    for (int i = 0; i < payload.Length; i++) payload[i] = (short)(i * 100);
+                    fakeFall.PushData(MultiChannelDatagram(0, I16Data(payload)));   // zero tstamp = unusable
+                    fakeFall.PushData(MultiChannelDatagram(1, I16Data(payload)));
+                    fakeFall.PushData(MultiChannelDatagram(3, I16Data(payload)));   // the dseq hole
+                    WaitFor(delegate
+                    {
+                        int n;
+                        lock (framesFall) n = framesFall.Count;
+                        return n >= 3;
+                    }, 5000);
+                    SelfTest.Check(framesFall.Count == 3
+                        && framesFall[0].FirstSampleIndex == 0
+                        && framesFall[1].FirstSampleIndex == 16
+                        && framesFall[2].FirstSampleIndex == 48
+                        && deviceFall.WireGapSamples == 16,
+                        "GPT-F01: without an arbitrating timestamp the DSEQ PRESUMPTION speaks (0/16/48, gap 16 estimated — never a sewn 32)",
+                        framesFall.Count.ToString(CultureInfo.InvariantCulture)
+                            + " gap=" + deviceFall.WireGapSamples);
                 }
             }
         }
@@ -811,6 +937,20 @@ namespace Enf.OcsFFT.Transport
         /// with a caller-chosen DSEQ.</summary>
         private static byte[] DatagramWithDseq(uint dseq)
         {
+            // GPT-F01: the firmware's own law (enf_stream.c) — tstamp =
+            // t0_us + n*1e6/rate; 16 samples per datagram at 1 MHz ->
+            // t0 + dseq*16 µs (t0 = 1 s). The board writes the FIRST
+            // sample's µs on every data datagram (HW_PROTOCOLS §2.1) and
+            // the continuity ledger MEASURES the wire holes with it.
+            return DatagramWithDseq(dseq, 1000000UL + (ulong)dseq * 16UL);
+        }
+
+        /// <summary>GPT-F01: the data datagram with an explicit first-sample
+        /// timestamp (µs) — the discriminator fixture: a STATS-lost hole and
+        /// a data-lost hole look IDENTICAL on dseq; only the timestamp
+        /// arbitrates.</summary>
+        private static byte[] DatagramWithDseq(uint dseq, ulong tstampUs)
+        {
             byte[] dgram = Unhex(
                 "454E4653010301000000000040E2010000000000" +
                 "0020000080009000A000B000C000D000E000F000000010002000300040005000600070");
@@ -819,6 +959,10 @@ namespace Enf.OcsFFT.Transport
             dgram[9] = (byte)((dseq >> 8) & 0xFF);
             dgram[10] = (byte)((dseq >> 16) & 0xFF);
             dgram[11] = (byte)((dseq >> 24) & 0xFF);
+            for (int i = 0; i < 8; i++)
+            {
+                dgram[12 + i] = (byte)((tstampUs >> (8 * i)) & 0xFF);
+            }
             return dgram;
         }
 

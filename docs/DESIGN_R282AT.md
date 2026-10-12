@@ -5607,3 +5607,74 @@ produced/sent 32/32, malformed and the dseq loss each counted once).
 — the time-compression of lost datagrams) is named in the tests as
 the OPEN FRONTIER and is the next round. Battery: static 291/291.
 Stamp R282.93 / 0.1.93.
+
+## PART GPT-F01 — the honest sample axis: the sequence ledger + the timestamp-measured continuity
+
+**THE REPORT'S #1 ITEM (its own recommended order put F-02 first, F-01
+second; M1+M2 of its roadmap).** The old axis: EnfDevice positioned every
+frame at the DELIVERED count (`FirstSampleIndex = _sessionEmitted`) — a
+lost datagram time-compressed the stream: the post-gap samples landed in
+the lost datagram's slot (the report's exact catch: the 0,1,3 self-test
+asserted 0/16/32 and "frozen the time-compression as correct behavior"),
+and the downstream — which detects JUMPS, not losses (DeviceStreamSource's
+gap ledger, the R282ac segment ledger, the P1-4 wire holes, the FFT/STFT
+gap laws — the whole envelope was ALREADY BUILT) — never saw a thing.
+
+**THE SEQUENCE LEDGER (the parser).** Per-SID, serial arithmetic
+(wrap-safe): exactly one ahead = contiguous; equal = a DUPLICATE (dropped
+whole — re-appending would double-land its samples); behind the head =
+OUT-OF-ORDER (dropped whole — its hole was already counted when the head
+passed it; committing it now would scramble the order — no reorder buffer
+in v1); a forward jump's missing datagrams are counted ONCE, at the
+commit of the datagram that revealed the hole (a malformed datagram in
+the hole's place never double-counts — the F-02 transactional law and
+the F-01 ledger compose). New counters: DuplicateDatagrams,
+OutOfOrderDatagrams; DseqGaps is now the MISSING-DATAGRAM count (the
+honest unit). The accepted datagram's metadata (EnfDatagramInfo): sid,
+dseq, hasData, format, the u64 timestamp, the first data chunk's byte
+length, and the hole accumulated since the previous accepted DATA
+datagram.
+
+**THE CONTINUITY TRACKER (the device).** THE PRIMARY LAW — the board's
+own timestamp (enf_stream.c: tstamp = t0_us + n*1e6/rate, the µs of the
+datagram's FIRST sample; HW_PROTOCOLS §2.1: on every data datagram in
+v1; the rate is the ECHOED cfg->rate, stored at Configure): expected
+start of this datagram = the previous data datagram's timestamp + its
+REAL-sample grid advance (the format law: i16 len/2, i8 len, minmax
+len/4×K, avg/rms len/2×K, sum len/4×K — the axis conversion doubles the
+minmax envelope and divides the aggregates by K). The timestamp
+arbitrates BOTH directions a bare dseq counter cannot: a dseq hole whose
+missing datagram was STATS/EVENT (the axis is CONTIGUOUS — no fabricated
+hole; dseq still counts the datagram) and a dseq-CONTIGUOUS stream whose
+BOARD lost samples before packing (its own overrun — invisible to dseq,
+caught here). The µs tolerance (1µs + one sample) keeps integer
+timestamps from fabricating sub-sample gaps. THE FALLBACK (no usable
+timestamp — absent, zero, non-monotonic): the dseq hole's datagrams are
+PRESUMED data (the steady packing law) — between fabricating continuity
+and showing the hole, the hole is shown; never sewn.
+
+**THE AXIS.** FirstSampleIndex = _sessionWireIndex (emitted + gaps) at
+BOTH frame sites (SUM + lockstep); WireGapSamples counts the loss; each
+hole is NAMED once on the wire (measured|estimated, the index, "the axis
+jumps, nothing is sewn"). The downstream envelope engages on its own —
+exactly the report's item 5, through the axis that already existed. The
+F-02 proof AMENDED by this law (honest evolution): the broken-tail
+reject's samples are now a MEASURED hole (0/32, not the sewn 16).
+
+Proven in tools/mirrors/mirror_f01.py — 14 proofs (the wrap, the
+duplicate drop, the late drop, the once-at-accept missing; the measured
+hole 0/16/48 — the report's own acceptance number; the STATS-only loss
+contiguous; the board-side loss; the fallback presumption; the µs
+tolerance; the minmax/avg axis conversions; the per-format grid advance;
+the unarmed first datagram; and the OLD-law counterfactual — the same
+series sews to 0/16/32, the time compression, the proof the change is
+real). Check #292 (runs the mirror; pins the ledger, the metadata, the
+tracker, the tolerance, BOTH honest-axis sites, the naming line, the
+test tokens; BANS the sewn assignment shape). The battery's own first
+draft caught my check bugs (the ban fired on the law's own explanatory
+comment — narrowed to the assignment forms; the F-02 pin wanted the old
+test text — amended with the evolution note). 9 new self-tests (meter:
+2919 = 2910 + 9): the honest axis 0/16/48 + the counted hole, the
+STATS-only discriminator, the board-side loss, the fallback presumption,
+and the ledger's wrap/duplicate/late/once-at-accept. 8 negative tests,
+all caught. Battery: static 292/292. Stamp R282.94 / 0.1.94.

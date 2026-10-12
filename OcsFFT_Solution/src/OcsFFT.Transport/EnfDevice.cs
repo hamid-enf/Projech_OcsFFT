@@ -258,6 +258,13 @@ namespace Enf.OcsFFT.Transport
         private byte[] _sessionChannelBytes;
         private long _sessionEmitted;         // samples handed to the app this session
         private bool _malformedAnnounced;     // GPT-F02: the once-per-session malformed naming
+        // ---- GPT-F01: the continuity ledger (the honest sample axis) ------
+        private long _sessionWireIndex;       // the axis frames land on: emitted + wire gaps
+        private long _wireGapSamples;         // total axis samples lost to wire/board holes
+        private double _boardRateHz;          // the echoed cfg->rate — the firmware's own tstamp grid
+        private ulong _prevDataT;             // the previous data datagram's first-sample timestamp
+        private bool _prevDataTValid;
+        private long _prevGridReal;           // its grid advance in REAL samples
         private bool _errorFired;
         private bool _streamSubscribed;
 
@@ -331,6 +338,11 @@ namespace Enf.OcsFFT.Transport
         /// answer to "is the plane delivering the demand".</summary>
         public long BytesReceived { get { lock (_gate) { return _bytesReceived; } } }
         public long SamplesEmitted { get { lock (_gate) { return _sessionEmitted; } } }
+        /// <summary>GPT-F01: total axis samples lost to wire/board holes
+        /// this session — the honest axis jumps by exactly this much; the
+        /// downstream envelope (DeviceStreamSource's segment ledger, the
+        /// tap's wire holes, the FFT/STFT gap laws) rides the jumps.</summary>
+        public long WireGapSamples { get { lock (_gate) { return _wireGapSamples; } } }
         public EnfStats LastStats { get { lock (_gate) { return LastStatsValue; } } }
         private EnfStats LastStatsValue;
 
@@ -662,6 +674,7 @@ namespace Enf.OcsFFT.Transport
             // effective rate the app receives
             TransferMode = echoed.Transfer;
             DecimK = (ushort)(echoed.Transfer == EnfProtocol.TmRaw ? 1 : echoed.K);
+            _boardRateHz = echoed.RateHz;   // GPT-F01: the tstamp grid — the firmware's own cfg->rate (enf_stream.c)
             // R282q: the board's OWN word is the grid — the meters, the
             // FFT axis and every frequency read from the ECHOED rate (an
             // off-ladder run at 109 991 Hz must never be measured on a
@@ -945,6 +958,13 @@ namespace Enf.OcsFFT.Transport
                 }
                 _sessionEmitted = 0;
                 _malformedAnnounced = false;   // GPT-F02: the naming resets with the session
+                // GPT-F01: the continuity ledger resets with the run — the
+                // axis starts at zero, the tracker starts unarmed.
+                _sessionWireIndex = 0;
+                _wireGapSamples = 0;
+                _prevDataT = 0;
+                _prevDataTValid = false;
+                _prevGridReal = 0;
                 _parser.Reset();
                 lock (_respGate) { _pending.Clear(); }
                 _state = DeviceState.Streaming;
@@ -1110,6 +1130,7 @@ namespace Enf.OcsFFT.Transport
             List<EnfFftResults> fftEvents = null;
             EnfEndOfSession eos = null;       // GPT-F03: the session's own truth
             string eosWireLine = null;
+            string gapWireLine = null;        // GPT-F01: the wire-hole naming (fires outside the lock)
             lock (_gate)
             {
                 _datagramsReceived++;   // every arrival counts — the diagnostic wire
@@ -1188,6 +1209,33 @@ namespace Enf.OcsFFT.Transport
                         + " dseqGaps=" + _parser.DseqGaps
                         + " samplesEmitted=" + _sessionEmitted;
                 }
+                // GPT-F01: THE CONTINUITY LEDGER — before this datagram's
+                // frame is built, the wire hole (if any) jumps the axis.
+                // The old shape set FirstSampleIndex = _sessionEmitted (the
+                // DELIVERED count): a lost datagram time-compressed the
+                // stream — the post-gap samples landed where the lost ones
+                // should have been, and the downstream (which detects
+                // jumps, not losses) never saw a thing. The hole is now
+                // MEASURED from the board's own timestamp when it can
+                // arbitrate (it also catches the dseq-invisible BOARD-side
+                // loss), else ESTIMATED from the dseq hole — never sewn.
+                if (live)
+                {
+                    EnfProtocol.EnfDatagramInfo info = _parser.LastAccepted;
+                    if (info != null && info.HasData && info.Sid == _sid)
+                    {
+                        bool gapMeasured;
+                        long gapAxis = ContinuityGapAxis(info, out gapMeasured);
+                        if (gapAxis > 0)
+                        {
+                            _sessionWireIndex += gapAxis;
+                            _wireGapSamples += gapAxis;
+                            gapWireLine = "ENF wire hole: " + gapAxis + " samples ("
+                                + (gapMeasured ? "measured from the board's timestamp" : "estimated from the dseq hole")
+                                + ") before index " + _sessionWireIndex + " — the axis jumps, nothing is sewn";
+                        }
+                    }
+                }
                 if (live && TransferMode == EnfProtocol.TmSum)
                 {
                     // R282g (his SUM bench verdict — the chart was BLANK in
@@ -1227,12 +1275,13 @@ namespace Enf.OcsFFT.Transport
                         {
                             new PendingFrame
                             {
-                                FirstSampleIndex = _sessionEmitted,
+                                FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
                                 Channels = sessionChannels,
                                 RawChannels = rawChannels
                             }
                         };
                         _sessionEmitted += count;
+                        _sessionWireIndex += count;
                     }
                 }
                 else if (live)
@@ -1262,12 +1311,13 @@ namespace Enf.OcsFFT.Transport
                         {
                             new PendingFrame
                             {
-                                FirstSampleIndex = _sessionEmitted,
+                                FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
                                 Channels = sessionChannels,
                                 RawChannels = rawChannels
                             }
                         };
                         _sessionEmitted += count;
+                        _sessionWireIndex += count;
                     }
                 }
                 // The flat-memory law: whatever the parser buffered and we
@@ -1325,6 +1375,103 @@ namespace Enf.OcsFFT.Transport
                 }
                 if (wireTap != null) wireTap(eosWireLine);
             }
+            if (gapWireLine != null && wireTap != null)
+            {
+                // GPT-F01: the hole's naming — one line per hole, the same
+                // wire the console already reads.
+                wireTap(gapWireLine);
+            }
+        }
+
+        /// <summary>GPT-F01: this datagram's advance in REAL samples on the
+        /// board's grid — the format + the first data chunk's DATA BYTE
+        /// length + the decimation K (every session channel rides one
+        /// packing grid, the lockstep law).</summary>
+        private long GridRealSamples(int fmt, int chunkLen)
+        {
+            if (chunkLen <= 0) return 0;
+            int k = DecimK > 0 ? DecimK : 1;
+            switch (fmt)
+            {
+                case EnfProtocol.FmtI16: return chunkLen / 2;
+                case EnfProtocol.FmtI8: return chunkLen;
+                case EnfProtocol.FmtMinmax32: return (long)(chunkLen / 4) * k;
+                case EnfProtocol.FmtAvg16:
+                case EnfProtocol.FmtRms16: return (long)(chunkLen / 2) * k;
+                case EnfProtocol.FmtSum32: return (long)(chunkLen / 4) * k;
+                default: return 0;
+            }
+        }
+
+        /// <summary>GPT-F01: the continuity gap, in AXIS units, before this
+        /// data datagram's samples. THE PRIMARY LAW — the board's own
+        /// timestamp (enf_stream.c: tstamp = t0_us + n*1e6/rate, the µs of
+        /// the datagram's FIRST sample) MEASURES the gap: expected start of
+        /// this datagram = the previous data datagram's timestamp + its
+        /// real-sample advance at the echoed rate. This arbitrates BOTH
+        /// directions a bare dseq counter cannot: a dseq hole whose missing
+        /// datagram was STATS/EVENT (the sample axis is CONTIGUOUS — no
+        /// fabricated hole) and a dseq-contiguous stream whose BOARD lost
+        /// samples before packing (its own overrun — invisible to dseq,
+        /// caught here). THE FALLBACK — no usable timestamp (absent, zero,
+        /// or non-monotonic): the dseq hole's datagrams are PRESUMED data
+        /// (the steady packing law) — the honest choice between fabricating
+        /// continuity and showing the hole; a hole is never sewn shut. The
+        /// µs-rounding tolerance keeps integer timestamps from fabricating
+        /// sub-sample gaps. Called under _gate.</summary>
+        private long ContinuityGapAxis(EnfProtocol.EnfDatagramInfo info, out bool measured)
+        {
+            measured = false;
+            long gridReal = GridRealSamples(info.Format, info.FirstChunkLen);
+            long gapReal = -1;
+            if (info.TimestampPresent && info.TimestampUs > 0 && _prevDataTValid
+                && info.TimestampUs > _prevDataT)
+            {
+                double fs = _boardRateHz > 0 ? _boardRateHz
+                    : (_request != null ? _request.SampleRateHz : 0.0);
+                if (fs > 0)
+                {
+                    double expectedUs = (double)_prevDataT + (double)_prevGridReal * 1e6 / fs;
+                    double du = (double)info.TimestampUs - expectedUs;
+                    double tolUs = 1.0 + 1e6 / fs;   // the u64 µs rounding + one sample
+                    if (du > tolUs)
+                    {
+                        gapReal = (long)Math.Round(du * fs / 1e6);
+                        measured = true;
+                    }
+                    else if (du >= -tolUs)
+                    {
+                        gapReal = 0;                  // contiguous — the timestamp ARBITRATED
+                        measured = true;
+                    }
+                    // du < -tolUs: the clock went backward — unusable, the fallback speaks
+                }
+            }
+            if (!measured)
+            {
+                // THE DSEQ PRESUMPTION: without an arbitrating timestamp the
+                // hole's datagrams are presumed data.
+                gapReal = (long)info.HoleBeforeData * gridReal;
+            }
+            // the axis unit: the minmax envelope doubles its windows; the
+            // aggregates ride K real samples per axis point
+            long gapAxis;
+            if (info.Format == EnfProtocol.FmtI16 || info.Format == EnfProtocol.FmtI8)
+            {
+                gapAxis = gapReal;
+            }
+            else
+            {
+                int k = DecimK > 0 ? DecimK : 1;
+                gapAxis = gapReal * (info.Format == EnfProtocol.FmtMinmax32 ? 2 : 1) / k;
+            }
+            if (info.TimestampPresent && info.TimestampUs > 0)
+            {
+                _prevDataT = info.TimestampUs;
+                _prevDataTValid = true;
+            }
+            _prevGridReal = gridReal;
+            return gapAxis > 0 ? gapAxis : 0;
         }
 
         private void EmitFrame(PendingFrame pending)

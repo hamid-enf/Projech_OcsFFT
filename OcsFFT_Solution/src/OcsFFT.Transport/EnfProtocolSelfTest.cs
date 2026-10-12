@@ -269,6 +269,44 @@ namespace Enf.OcsFFT.Transport
                 && fwEos.EndOfSession.Sent == 439000u,
                 "STREAM: F-03 the FIRMWARE's EOS law (enf_stream.c: chunk len 8, SID from the header — [u32 produced][u32 sent]) decodes");
 
+            // ---- 7c. GPT-F01: the sequence ledger (wrap / duplicate /
+            // reorder) — serial arithmetic, drops whole, counts by name ---
+            var led = new EnfStreamParser();
+            Func<uint, byte[]> ledDg = delegate(uint d)
+            {
+                byte[] dg = new byte[]
+                {
+                    0x45, 0x4E, 0x46, 0x53, 0x01, 0x01, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00   // ch0, two i16 samples
+                };
+                dg[8] = (byte)(d & 0xFF);
+                dg[9] = (byte)((d >> 8) & 0xFF);
+                dg[10] = (byte)((d >> 16) & 0xFF);
+                dg[11] = (byte)((d >> 24) & 0xFF);
+                return dg;
+            };
+            // wrap-contiguous: FFFFFFFE -> FFFFFFFF -> 0 -> 1 (serial arithmetic)
+            led.Feed(ledDg(0xFFFFFFFEu));
+            led.Feed(ledDg(0xFFFFFFFFu));
+            led.Feed(ledDg(0u));
+            led.Feed(ledDg(1u));
+            SelfTest.Check(led.DseqGaps == 0 && led.DuplicateDatagrams == 0
+                && led.OutOfOrderDatagrams == 0 && led.TotalSamples(1) == 8,
+                "STREAM: F-01 the u32 wrap (FFFFFFFE->FFFFFFFF->0->1) is contiguous — serial arithmetic, 8 samples");
+            // a replay of the HEAD datagram: a duplicate — dropped whole, counted, nothing re-appended
+            led.Feed(ledDg(1u));
+            SelfTest.Check(led.DuplicateDatagrams == 1 && led.TotalSamples(1) == 8 && led.Garbage == 0,
+                "STREAM: F-01 a duplicate datagram is dropped WHOLE (counted by name, never re-appended onto the axis)");
+            // a forward jump 1 -> 5: three missing, counted once at the accept
+            led.Feed(ledDg(5u));
+            SelfTest.Check(led.DseqGaps == 3 && led.TotalSamples(1) == 10,
+                "STREAM: F-01 the forward jump's missing datagrams are counted at the accept (3 — a malformed in the hole's place never double-counts)");
+            // a late arrival (4, behind the head 5): out-of-order — dropped whole
+            led.Feed(ledDg(4u));
+            SelfTest.Check(led.OutOfOrderDatagrams == 1 && led.TotalSamples(1) == 10 && led.DseqGaps == 3,
+                "STREAM: F-01 a late datagram is dropped WHOLE (its hole was already counted; re-committing would scramble the order)");
+
             // ---- 8. the config-echo law (checksum + VALUES) ------------------
             // The twin's canonical echo for this config, ck = 0x6773 (the
             // documented cfg_checksum of the R243 card).
