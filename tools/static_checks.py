@@ -15210,6 +15210,71 @@ def check_r33_ring_block_append():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# R4-3 (the audit's LOH item): the render window's scratch reallocated on
+# EVERY pts change — two fresh double[pts] (LOH at pts >= 10625 = 85000 B)
+# plus the bucket scratch, on every pixel of a window drag. THE LAW (two
+# pieces, proven in tools/mirrors/mirror_r43.py — this check RUNS it):
+# (1) THE LADDER — the bucket count keeps its 5 most significant bits (the
+# step is a power of two per octave: nested, monotone, stable grids; the
+# budget stays a CEILING, floor-shifted, never exceeded), and the bucket
+# span rides the DOUBLE strideR = ws/buckets — the window covered exactly
+# whole (the old int stride's ceil slack painted past the right edge). The
+# x/y pair stays EXACT-LENGTH by SciChart's own contract (Append
+# enumerates the WHOLE IEnumerable — no count overload in this build; a
+# capacity buffer would hand it a stale tail). (2) THE CAPACITY LAW (the
+# R282ae precedent): the bucket scratch is consumed by count-bounded
+# loops — capacity with headroom, never exact length.
+def check_r43_window_array_ladder():
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r43.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r43.py is missing (the window-array LOH round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r43 must run clean:\n" + run.stdout.strip())
+
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                        "SimpleLineChart.xaml.cs")
+    try:
+        chart = read_text(path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R4-3 read failed: " + str(ex)]
+
+    # (1) the ladder + the double stride
+    for tok in ("int bucketsNeeded = (int)Math.Ceiling(windowSamples / stride);",
+                "if (bucketsNeeded < 2) bucketsNeeded = 2;",
+                "int ladderShift = 0;",
+                "int probe = bucketsNeeded;",
+                "while (probe > 32) { probe >>= 1; ladderShift++; }",
+                "buckets = (bucketsNeeded >> ladderShift) << ladderShift;",
+                "if (buckets < 2) buckets = 2;",
+                "strideR = windowSamples / buckets;",
+                "double bucketSpan = strideR * foldDx;",
+                "double strideR;"):
+        if tok not in chart:
+            problems.append("the ladder / double-stride law (R4-3): SimpleLineChart lost %r" % tok)
+    if "stride * foldDx" in chart:
+        problems.append("the old int-stride bucket span is back (R4-3) — the ladder's double strideR owns the span now")
+
+    # (2) the x/y pair stays EXACT-length (the Append contract), the
+    # bucket scratch takes the capacity law
+    for tok in ("x == null || x.Length != pts",
+                "series.Append(x, y);"):
+        if tok not in chart:
+            problems.append("the window pair's exact-length law (R4-3 — SciChart's Append enumerates the whole array): lost %r" % tok)
+    for tok in ("bMin == null || bMin.Length < buckets",
+                "new double[buckets + (buckets >> 2) + 8]"):
+        if tok not in chart:
+            problems.append("the bucket scratch's capacity law (R4-3, the R282ae precedent): lost %r" % tok)
+    if "bMin.Length != buckets" in chart:
+        problems.append("the bucket scratch's exact-length check is back (R4-3) — capacity with headroom, never exact")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -21831,6 +21896,7 @@ CHECKS.extend([
     ("F-10b CS0127: a void method never returns a value (the user's compiler round)", check_void_value_returns),
     ("P2-11 the real-frame law (both STFT loops ride the packed core; the frozen surfaces stay frozen)", check_p211_real_frame_law),
     ("P2-11b streamer feeds advance (no overlapping re-feeds on one instance)", check_streamer_feeds_advance),
+    ("R4-3 the window-array ladder + the bucket-scratch capacity law (the LOH churn of a drag)", check_r43_window_array_ladder),
     ("R3-3 the ring-append block move (the % loop under the gate is gone)", check_r33_ring_block_append),
 ])
 

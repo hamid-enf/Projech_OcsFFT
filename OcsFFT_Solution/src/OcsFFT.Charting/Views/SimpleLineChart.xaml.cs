@@ -683,7 +683,8 @@ namespace Enf.OcsFFT.Charting.Views
             // series Clear/Append below stay outside.
             MirrorView view = View(line);
             double left, right, foldDx;
-            int stride, buckets, pts;
+            int buckets, pts;
+            double strideR;   // R4-3: the bucket grid's own DOUBLE stride (the ladder's) — the int stride died with its ceil slack
             // R282at (his build's CS0136 x3 — the compiler is the judge):
             // the snapshot locals are DECLARED HERE, at method scope, and
             // only ASSIGNED inside the gate — a second declaration after
@@ -737,10 +738,32 @@ namespace Enf.OcsFFT.Charting.Views
                 double windowSamples = (right - left) / foldDx + 1.0;
                 if (windowSamples < 2.0) return;
                 int budgetPts = Math.Max(2, budget);
-                stride = (int)Math.Ceiling(windowSamples / budgetPts);
+                int stride = (int)Math.Ceiling(windowSamples / budgetPts);
                 if (stride < 1) stride = 1;
-                buckets = (int)Math.Ceiling(windowSamples / stride);
+                int bucketsNeeded = (int)Math.Ceiling(windowSamples / stride);
+                if (bucketsNeeded < 2) bucketsNeeded = 2;
+                // R4-3 (the audit's LOH item: «new double[pts] هنگام تغییر
+                // pts (LOH برای pts>=10.6k)»): pts moved with EVERY pixel of
+                // a window drag — each step two fresh double[pts] (LOH at
+                // pts >= 10625 = 85000 B) plus the bucket scratch, all to
+                // hand SciChart an exact-length pair. THE LADDER: the bucket
+                // count keeps its 5 most significant bits — the step is a
+                // POWER OF TWO per octave (nested grids: monotone, and a
+                // drag crosses a ladder line ~60x less often at the cap;
+                // the granularity is < 6.25%, invisible under the min/max
+                // envelope), the budget stays a CEILING (floor-shifted,
+                // never exceeded), the min/max envelope keeps every extremum
+                // visible (the R71 canon), and the bucket span rides the
+                // DOUBLE strideR = ws/buckets — the window is covered
+                // EXACTLY whole (the old int stride's ceil slack painted
+                // buckets past the right edge). Below 33 buckets no ladder
+                // at all — small arrays are gen0, exactness is free.
+                int ladderShift = 0;
+                int probe = bucketsNeeded;
+                while (probe > 32) { probe >>= 1; ladderShift++; }
+                buckets = (bucketsNeeded >> ladderShift) << ladderShift;
                 if (buckets < 2) buckets = 2;
+                strideR = windowSamples / buckets;
                 pts = 2 * buckets;
                 // the per-epoch fold ranges, precomputed under the gate with
                 // the same clamps the fold applies — the sample copy touches
@@ -795,6 +818,11 @@ namespace Enf.OcsFFT.Charting.Views
             }
             double[] x = _windowX[line];
             double[] y = _windowY[line];
+            // R4-3: the pair stays EXACT-LENGTH — series.Append takes
+            // IEnumerable and enumerates the WHOLE array (no count overload
+            // in this SciChart build), so a capacity buffer would hand it a
+            // stale tail; the ladder above is what kills the churn. The
+            // allocation now fires only on a ladder crossing.
             if (x == null || x.Length != pts)
             {
                 x = new double[pts];
@@ -805,11 +833,15 @@ namespace Enf.OcsFFT.Charting.Views
             double[] bMin = _bucketMin[line];
             double[] bMax = _bucketMax[line];
             bool[] bHas = _bucketHas[line];
-            if (bMin == null || bMin.Length != buckets)
+            // R4-3 (the R282ae capacity law, live again): the bucket scratch
+            // is consumed by count-bounded loops — capacity with headroom,
+            // never exact length; a growing window reuses the arrays until
+            // the headroom runs out, the steady state allocates NOTHING.
+            if (bMin == null || bMin.Length < buckets)
             {
-                bMin = new double[buckets];
-                bMax = new double[buckets];
-                bHas = new bool[buckets];
+                bMin = new double[buckets + (buckets >> 2) + 8];
+                bMax = new double[bMin.Length];
+                bHas = new bool[bMin.Length];
                 _bucketMin[line] = bMin;
                 _bucketMax[line] = bMax;
                 _bucketHas[line] = bHas;
@@ -821,7 +853,7 @@ namespace Enf.OcsFFT.Charting.Views
             // locals the gate filled above. The UI-owned scratch (buckets,
             // the run and sinc buffers, the window arrays) lives here
             // alone.
-            double bucketSpan = stride * foldDx;
+            double bucketSpan = strideR * foldDx;   // R4-3: the ladder's double stride — the window covered exactly whole
             long[] eLoArr = view.ELo;
             long[] eHiArr = view.EHi;
             bool any = false;
