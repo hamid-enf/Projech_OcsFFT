@@ -5046,8 +5046,8 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckEqual(129, r.Bins, "two-tone bins = N/2 + 1");
             SelfTest.Check(Math.Abs(r.HopSeconds - 64.0 / 256.0) < 1e-12
                 && Math.Abs(r.BinWidthHz - 1.0) < 1e-12
-                && Math.Abs(r.FrameStartSeconds[11] - 2.75) < 1e-12,
-                "hop/bin/time metadata exact");
+                && Math.Abs(r.FrameStartSeconds[11] - 3.125) < 1e-12,
+                "hop/bin/time metadata exact (P2-9: the frame's CELL start — (11*64 + (256-64)/2)/256 = 3.125, the cell centered on its window; the old window-start label read 2.75)");
             double worst32 = 0, worst96 = 0, worstOff = 0;
             for (int f = 0; f < r.FrameCount; f++)
             {
@@ -7617,23 +7617,70 @@ namespace Enf.OcsFFT.Core
             // uniform cells [k*hop, (k+1)*hop) x [j*bw, (j+1)*bw); the
             // Nyquist bin is the last cell and stays readable).
             // --------------------------------------------------------------
-            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.0, 0.0) == batch.Db[0][0]
-                && StftAnalyzer.CellDb(batch, 0.064, 0.0) == batch.Db[1][0],
-                "CellDb: origin -> frame 0; t exactly at k*hop/fs -> frame k (cell boundary)");
-            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.0, 3.90625) == batch.Db[0][1],
+            // P2-9: the time axis rides the CELL law — the offset
+            // (N-hop)/(2fs) = 0.096 s centers each cell on its window, so
+            // [0, 0.096) sits BEFORE the first cell (the honest null) and
+            // the first cell starts AT the offset.
+            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.0, 0.0) == null
+                && StftAnalyzer.CellDb(batch, 0.095, 0.0) == null
+                && StftAnalyzer.CellDb(batch, 0.096, 0.0) == batch.Db[0][0]
+                && StftAnalyzer.CellDb(batch, 0.096 + 0.064, 0.0) == batch.Db[1][0],
+                "CellDb (P2-9): [0, offset) -> null; t at offset + k*hop/fs -> frame k (the cell boundary)");
+            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.096, 3.90625) == batch.Db[0][1],
                 "CellDb: f exactly at a bin edge -> the NEXT bin (uniform-cell span)");
-            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.0, Fs / 2) == batch.Db[0][batch.Bins - 1]
-                && StftAnalyzer.CellDb(batch, 0.0, batch.Bins * (Fs / N)) == null,
+            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.096, Fs / 2) == batch.Db[0][batch.Bins - 1]
+                && StftAnalyzer.CellDb(batch, 0.096, batch.Bins * (Fs / N)) == null,
                 "CellDb: the Nyquist bin stays readable; above the grid -> null");
             SelfTest.Check(StftAnalyzer.CellDb(batch, -0.001, 0.0) == null
-                && StftAnalyzer.CellDb(batch, 0.0, -1.0) == null
-                && StftAnalyzer.CellDb(batch, batch.FrameCount * batch.HopSeconds, 0.0) == null
-                && StftAnalyzer.CellDb(batch, 0.0, double.NaN) == null,
+                && StftAnalyzer.CellDb(batch, 0.096, -1.0) == null
+                && StftAnalyzer.CellDb(batch, StftAnalyzer.CellStartOffsetSeconds(N, Hop, Fs)
+                    + batch.FrameCount * batch.HopSeconds, 0.0) == null
+                && StftAnalyzer.CellDb(batch, 0.096, double.NaN) == null,
                 "CellDb: negative time/frequency, past the grid and NaN -> honest null");
             double? tone = StftAnalyzer.CellDb(batch, 0.5, 20 * (Fs / N));
             SelfTest.Check(tone != null && tone.Value > -4.6 && tone.Value < -4.3,
                 "CellDb: the 20-bin tone reads 20*log10(0.6) = -4.44 dB at its cell (Hann, exact bin, A=0.6 — ENF's run confirmed the engine; the old expectation forgot the 0.6 amplitude)",
                 tone == null ? "null" : tone.Value.ToString("F3", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // P2-9 (the audit's STFT cell item, both halves):
+            //  (A) the BIN mapping STAYS Math.floor — SciChart's own
+            //      uniform-heatmap hit-test law (getNearestUniformHeatmap
+            //      Point: index = floor((v - start)/step)); the audit's
+            //      round would read the NEIGHBOR cell the marker is NOT on
+            //      (1950 Hz with bw 976.56 sits INSIDE cell 1's span
+            //      [976.56, 1953.12)). The out-cell overload NAMES the cell.
+            //  (B) the frame label is the CELL start — the cell is centered
+            //      on its window (N == hop: bit-identical to the old law).
+            // --------------------------------------------------------------
+            int cellFrame, cellBin;
+            double? nearEdge = StftAnalyzer.CellDb(batch, 0.096, 2 * (Fs / N) - 0.01,
+                out cellFrame, out cellBin);
+            SelfTest.Check(nearEdge == batch.Db[0][1] && cellFrame == 0 && cellBin == 1,
+                "P2-9 (A): the bin mapping STAYS floor — a marker just below bin 2's edge reads CELL 1 (the span it sits in; SciChart's own hit-test law — the audit's round rejected)",
+                "cellFrame=" + cellFrame.ToString(CultureInfo.InvariantCulture)
+                    + " cellBin=" + cellBin.ToString(CultureInfo.InvariantCulture));
+            double centerWorst = 0;
+            for (int f = 0; f < batch.FrameCount; f++)
+            {
+                double cellMid = batch.FrameStartSeconds[f] + batch.HopSeconds / 2.0;
+                double windowMid = (f * Hop + N / 2.0) / Fs;
+                double d = Math.Abs(cellMid - windowMid);
+                if (d > centerWorst) centerWorst = d;
+            }
+            SelfTest.Check(centerWorst < 1e-12,
+                "P2-9 (B): every frame's CELL midline equals its WINDOW's midline (the label centers the cell on its data)",
+                "worst=" + centerWorst.ToString("E3", CultureInfo.InvariantCulture));
+            var noOverlap = new double[512];
+            for (int i = 0; i < noOverlap.Length; i++) noOverlap[i] = Math.Sin(2.0 * Math.PI * i / 64.0);
+            StftResult aligned = StftAnalyzer.Analyze(noOverlap, 1000, WindowKind.Hann, 64, 64);
+            bool alignedOld = true;
+            for (int f = 0; f < aligned.FrameCount; f++)
+            {
+                if (Math.Abs(aligned.FrameStartSeconds[f] - f * 64.0 / 1000.0) > 1e-15) { alignedOld = false; break; }
+            }
+            SelfTest.Check(alignedOld,
+                "P2-9 (B): N == hop -> the offset is ZERO and every label keeps the old window-start law bit-identical (the perfect regression)");
         }
     }
 

@@ -4668,3 +4668,49 @@ branch scoped inside TryGetDrawnValueAtLocked, the linear law's
 survival); negative-tested four ways (the guard neutralized, the
 factor never recorded, the kernel drift, the mirror's parity broken —
 every one caught). Battery: static 274/274. Stamp R282.76 / 0.1.76.
+
+## PART P2-9 — the STFT frame-cell labels: the centered cell + SciChart's own floor
+
+**THE AUDIT'S ITEM (the STFT cell family — «CellDb با Math.Floor برای bin
+به‌جای round؛ مثلاً ۱۹۵۰ Hz با bw=976.56 به bin 1 می‌رود نه 2. زمان فریم
+به شروع فریم نگاشت می‌شود؛ داده N/2 بعد از برچسب است»).** TWO HALVES,
+OPPOSITE VERDICTS — both voted on the code (and on SciChart's own source)
+before a line moved. **(A) The bin rounding: REJECTED WITH EVIDENCE.**
+SciChart's own hit-test (getNearestUniformHeatmapPoint, fetched from its
+source) maps a hit value to the cell with `Math.floor((v - start) /
+step)`, and the uniform heatmap's data range spans `[start, start +
+count*step]` — the cells are EDGE-SPANNED: bin j covers [j*bw, (j+1)*bw).
+A marker at 1950 Hz with bw 976.56 sits INSIDE cell 1's span
+[976.56, 1953.12) — reading bin 1 IS reading the pixel under the marker;
+rounding would read the neighbor cell the marker is NOT on (the exact
+readout-vs-pixels break the R6-1 round just killed on the scope cursor).
+THE LAW: the bin mapping STAYS floor, and the honesty the audit was
+really pointing at lands as a NAMED CELL — the new out-cell CellDb
+overload (the live LiveCellDb twin) makes the marker readout SAY which
+cell it read («-4.4 dB @ 0.977 kHz cell»). **(B) The frame label: REAL,
+FIXED.** FrameStartSeconds labeled the WINDOW's start (k*hop/fs) while
+the window's data spans [k*hop, k*hop + N) — its center N/2 after the
+label; a burst's onset read early by up to (N − hop). THE LAW (scipy's
+segment-center convention, drawn honestly): the frame's CELL — one hop
+wide — is CENTERED on its window's center, `label = (k*hop +
+(N−hop)/2)/fs` (ONE owner: StftAnalyzer.CellStartOffsetSeconds), and the
+batch axis (SetData's xStart), the live push (firstTime/lastTime +
+PinAxes), the slice, the default markers and BOTH readouts invert the
+SAME cell — the worst onset error halves from N/2 to hop/2. N == hop:
+the offset is zero and every label is BIT-IDENTICAL to the old law (the
+perfect regression). The export's `time_s` column rides the field (the
+semantics documented). Proven in tools/mirrors/mirror_p29.py — 15
+proofs: the N==hop bit-identity, the midline law (every N/hop), the
+inversion with boundaries, the onset worst-case (N/2 → hop/2, swept),
+the part-A verdict (the audit's own 1950 Hz numbers + the SciChart
+formula equality), the batch/live parity, the boundary honesty ([0,
+offset) → null). Check #275 (runs the mirror; the ONE owner + the label
+law + both inversions + the named cell + the old start-based shapes
+banned); the R259 marker pin amended with the law; 5 negative tests
+(the window-start label back, CellDb's offset lost, the named cell
+silent, the live axis offsetless, the mirror's center law broken —
+every one caught). Self-tests: the 2.75 → 3.125 metadata pin re-pinned
+with the law, the CellDb block's time expectations ride the cell, +3
+new proofs (the floor verdict with the named cell, the midline law,
+the N==hop regression) — the meter expects 2879. Battery: static
+275/275. Stamp R282.77 / 0.1.77.

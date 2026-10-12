@@ -118,7 +118,11 @@ namespace Enf.OcsFFT.Core.Fft
         // ------------------------------------------------------------------
         // Spectrogram CSV (matrix: time rows x frequency columns)
         // ------------------------------------------------------------------
-        /// <summary>Matrix export: header `time_s` + bin frequencies; one dB row per frame.</summary>
+        /// <summary>Matrix export: header `time_s` + bin frequencies; one dB
+        /// row per frame. P2-9: `time_s` is the frame's CELL start —
+        /// (k·hop + (N−hop)/2)/fs, the cell [t, t + hop/fs) centered on its
+        /// window (the same law the heatmap draws and the markers read;
+        /// N == hop keeps the old window-start values bit-identical).</summary>
         public static string StftToCsv(StftResult r)
         {
             if (r == null) throw new ArgumentNullException("r");

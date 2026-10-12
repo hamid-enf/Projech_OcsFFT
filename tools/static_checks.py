@@ -13753,6 +13753,87 @@ def check_r61_cursor_kernel():
     return problems
 
 
+
+def check_p29_frame_cell_labels():
+    """P2-9 (the audit's STFT cell item) — TWO HALVES, OPPOSITE VERDICTS.
+    (A) The bin rounding: REJECTED with evidence — SciChart's OWN
+    hit-test (getNearestUniformHeatmapPoint) maps a hit value to the
+    cell with Math.floor((v - start) / step), and the uniform
+    heatmap's cells are EDGE-SPANNED: bin j covers [j*bw, (j+1)*bw).
+    A marker at 1950 Hz with bw 976.56 sits INSIDE cell 1's span —
+    reading bin 1 IS reading the pixel; rounding would read the
+    neighbor cell the marker is NOT on (the readout-vs-pixels break
+    the R6-1 round killed on the scope cursor). The law: the bin
+    mapping STAYS floor, and the readout NAMES its cell (the out-cell
+    CellDb overload + the live twin).
+    (B) The frame label: REAL, fixed — the old FrameStartSeconds
+    labeled the WINDOW's start (k*hop/fs) while the data sat N/2
+    after its label (an onset read early by up to N - hop). The law:
+    the frame's CELL (one hop wide) is CENTERED on its window's
+    center — label = (k*hop + (N-hop)/2)/fs (scipy's segment-center
+    convention; N == hop keeps the old law bit-identical) — and the
+    axis, the slice, the markers and CellDb all invert the SAME cell
+    (ONE owner: StftAnalyzer.CellStartOffsetSeconds). Proven in
+    tools/mirrors/mirror_p29.py — this check RUNS it."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_p29.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_p29.py is missing (the frame-label round's mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_p29 must run clean:\n" + run.stdout.strip())
+
+    ana_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft",
+                            "StftAnalyzer.cs")
+    spec_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                             "SpectrogramWindow.xaml.cs")
+    try:
+        ana = read_text(ana_path).decode("utf-8-sig", errors="replace")
+        spec = read_text(spec_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["P2-9 read failed: " + str(ex)]
+
+    # (1) the ONE owner + the label law + the readout inversions
+    for tok in ("public static double CellStartOffsetSeconds(int fftSize, int hop, double sampleRateHz)",
+                "return (fftSize - hop) / (2.0 * sampleRateHz);",
+                "result.FrameStartSeconds[f] = (start + (n - hop) / 2.0) / sampleRateHz;",
+                "public static double? CellDb(StftResult result, double timeSeconds, double frequencyHz,",
+                "int frame = (int)Math.Floor((timeSeconds * result.SampleRateHz",
+                "- (result.FftSize - result.Hop) / 2.0) / result.Hop);",
+                "int bin = (int)Math.Floor(frequencyHz / result.BinWidthHz);",
+                "cellFrame = frame;",
+                "cellBin = bin;"):
+        if tok not in ana:
+            problems.append("the analyzer's cell laws (P2-9): StftAnalyzer lost %r" % tok)
+    # the old window-start label is gone
+    if "result.FrameStartSeconds[f] = (double)start / sampleRateHz;" in ana:
+        problems.append("the old window-start frame label is back (P2-9) — the cell is centered on its window now")
+
+    # (2) the window: the axis, the push, the readouts and the markers all
+    #     ride the ONE helper (batch AND live)
+    for tok in ("SpectrogramChart.SetData(z,",
+                "CellStartOffsetSeconds(r.FftSize, r.Hop, r.SampleRateHz),",
+                "double liveCellOffset = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(",
+                "SpectrogramChart.AddTimeMarker(liveCellOffset);",
+                "double firstTime = _liveFirstFrame * hop / _liveFs + liveOff;",
+                "private double? LiveCellDb(double t, double f, out int cellFrame, out int cellBin)",
+                "db = LiveCellDb(t.Value, f.Value, out cellFrame, out cellBin);",
+                "db = StftAnalyzer.CellDb(_lastResult, t.Value, f.Value, out cellFrame, out cellBin);",
+                "+ \" dB\"",
+                "+ \" @ \" + FormatFreq(cellHz) + \" cell\""):
+        if tok not in spec:
+            problems.append("the spectrogram's cell laws (P2-9): SpectrogramWindow lost %r" % tok)
+    # the readouts' old start-based inversions are gone
+    for gone in ("int frame = (int)Math.Floor(t.Value * _liveFs / _liveStreamer.Hop);",
+                 "int frame = (int)Math.Floor(t.Value / _lastResult.HopSeconds);",
+                 "int frame = (int)Math.Floor(t * _liveFs / hop);"):
+        if gone in spec:
+            problems.append("a start-based frame inversion is back (P2-9): %r" % gone)
+    return problems
+
+
 def check_r52_record_window_ceiling():
     """R5-2 (the audit's math family, item 2 — the 1M ceiling): the rolling
     record window's cap was a stale 1 M while the memory-depth ladder
@@ -18477,8 +18558,10 @@ def check_r259_hands_on():
         "the manual span boxes (ENF: from where to where)")
 
     spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
+    # AMENDED (P2-9): the marker still starts at the FIRST frame — which the
+    # cell law now places AT the offset (the cell is centered on its window).
     pins("SpectrogramWindow.xaml.cs", spec_code,
-        ["SpectrogramChart.AddTimeMarker(0.0);",                       # starts at the first frame
+        ["SpectrogramChart.AddTimeMarker(liveCellOffset);",            # starts at the first frame (P2-9: the cell law)
          "markerT.Value < firstTime || markerT.Value > lastTime",      # the ride detects the exit
          "SpectrogramChart.AddTimeMarker(0.5 * (firstTime + lastTime));"],
         "the time marker rides the scrolling waterfall (the slice never goes permanently empty)")
@@ -20878,6 +20961,7 @@ CHECKS.extend([
     ("P1-4 the wire-hole tap (the named hole + the capped block + the gap-aware drain)", check_p14_wire_hole_tap),
     ("P1-7 the XY combo clamp (the last valid pick wins — one shared helper)", check_p17_xy_combo_clamp),
     ("R6-1 the cursor kernel (the readout rides the drawn sinc curve)", check_r61_cursor_kernel),
+    ("P2-9 the STFT frame-cell labels (the centered cell + SciChart's own floor)", check_p29_frame_cell_labels),
 ])
 
 

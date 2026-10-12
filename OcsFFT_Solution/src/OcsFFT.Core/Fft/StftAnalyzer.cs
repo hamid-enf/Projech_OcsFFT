@@ -49,7 +49,14 @@ namespace Enf.OcsFFT.Core.Fft
         public double WindowSeconds;
         /// <summary>dB spectrogram: [frame][bin], floored at -240.</summary>
         public double[][] Db;
-        /// <summary>Start time of each frame (k·hop / fs).</summary>
+        /// <summary>P2-9 (the audit's frame-label item): the start time of
+        /// each frame's DRAWN CELL — (k·hop + (N−hop)/2)/fs. The cell
+        /// [t, t + hop/fs) is centered on its window's center (the
+        /// window itself spans [k·hop, k·hop + N) — its midline is the
+        /// cell's midline; scipy's segment-center convention). The old law
+        /// labeled the WINDOW's start: the data sat N/2 after its label and
+        /// an onset read early by up to (N − hop). N == hop: the offset is
+        /// zero and every label is bit-identical to the old law.</summary>
         public double[] FrameStartSeconds;
         /// <summary>Strongest dB value in the spectrogram (color-scale ceiling reference).</summary>
         public double MaxDb;
@@ -207,7 +214,11 @@ namespace Enf.OcsFFT.Core.Fft
                 }
                 result.Db[f] = row;
                 if (computePhase) result.Phase[f] = phaseRow;
-                result.FrameStartSeconds[f] = (double)start / sampleRateHz;
+                // P2-9: the frame's CELL is centered on its window's center —
+                // the label is the cell's left edge, so the drawn cell (one
+                // hop wide) sits where its data is (the midlines coincide;
+                // N == hop keeps the old label bit-identical).
+                result.FrameStartSeconds[f] = (start + (n - hop) / 2.0) / sampleRateHz;
             }
             return result;
         }
@@ -229,29 +240,67 @@ namespace Enf.OcsFFT.Core.Fft
             return db;
         }
 
+        /// <summary>P2-9: the frame-cell offset — (N − hop)/(2·fs), the
+        /// distance from a window's start to its cell's left edge. ONE
+        /// owner: the analyzer's labels, the heatmap axes and every marker
+        /// readout (batch and live alike) read THIS law, so the readout
+        /// always inverts the cell the renderer drew.</summary>
+        public static double CellStartOffsetSeconds(int fftSize, int hop, double sampleRateHz)
+        {
+            if (fftSize < 2) throw new ArgumentOutOfRangeException("fftSize");
+            if (hop < 1 || hop > fftSize) throw new ArgumentOutOfRangeException("hop");
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            return (fftSize - hop) / (2.0 * sampleRateHz);
+        }
+
         /// <summary>
         /// Stage 5.7: the cell readout under a (time, frequency) point, for
         /// the draggable spectrogram markers. Uniform-grid semantics (the
-        /// heatmap's own mapping): frame k covers [k·hop, (k+1)·hop) in
-        /// time, bin j covers [j·fs/N, (j+1)·fs/N) in frequency — the
-        /// Nyquist bin is the LAST cell and stays readable. Returns null
-        /// anywhere outside the grid (honest "—"), including negative time
-        /// or frequency.
+        /// heatmap's own mapping): frame k's CELL covers
+        /// [offset + k·hop/fs, offset + (k+1)·hop/fs) in time — the offset
+        /// centers each cell on its window (P2-9) — and bin j covers
+        /// [j·fs/N, (j+1)·fs/N) in frequency — the Nyquist bin is the LAST
+        /// cell and stays readable. Returns null anywhere outside the grid
+        /// (honest "—"), including negative time or frequency and the
+        /// [0, offset) span before the first cell.
         /// </summary>
         public static double? CellDb(StftResult result, double timeSeconds, double frequencyHz)
         {
+            int ignoredFrame, ignoredBin;
+            return CellDb(result, timeSeconds, frequencyHz, out ignoredFrame, out ignoredBin);
+        }
+
+        /// <summary>P2-9: the cell readout that NAMES its cell — the out
+        /// parameters carry the (frame, bin) the value came from, so the
+        /// marker readout can say WHICH cell it read (a marker at 1950 Hz
+        /// with bw 976.56 sits inside cell 1's span [976.56, 1953.12) — the
+        /// readout matches the pixels, and now it says so). The BIN mapping
+        /// is Math.floor — SciChart's own uniform-heatmap hit-test law
+        /// (getNearestUniformHeatmapPoint: index = floor((v − start)/step));
+        /// rounding would read the neighbor cell the marker is NOT on.</summary>
+        public static double? CellDb(StftResult result, double timeSeconds, double frequencyHz,
+            out int cellFrame, out int cellBin)
+        {
+            cellFrame = -1;
+            cellBin = -1;
             if (result == null || result.Db == null || result.FrameCount == 0 || result.Bins == 0)
             {
                 return null;
             }
             if (double.IsNaN(timeSeconds) || double.IsNaN(frequencyHz)) return null;
             if (timeSeconds < 0 || frequencyHz < 0) return null;
-            int frame = (int)Math.Floor(timeSeconds * result.SampleRateHz / result.Hop);
+            // P2-9: the time inversion rides the SAME cell law the axis
+            // draws (offset + k·hop); the bin inversion is SciChart's own
+            // floor. One law each, renderer and readout.
+            int frame = (int)Math.Floor((timeSeconds * result.SampleRateHz
+                - (result.FftSize - result.Hop) / 2.0) / result.Hop);
             int bin = (int)Math.Floor(frequencyHz / result.BinWidthHz);
             if (frame < 0 || frame >= result.FrameCount || bin < 0 || bin >= result.Bins)
             {
                 return null;
             }
+            cellFrame = frame;
+            cellBin = bin;
             return result.Db[frame][bin];
         }
     }

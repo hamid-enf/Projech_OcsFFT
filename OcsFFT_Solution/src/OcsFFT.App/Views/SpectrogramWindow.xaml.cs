@@ -288,7 +288,11 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            SpectrogramChart.SetData(z, 0.0, r.HopSeconds, 0.0, r.BinWidthHz);
+            // P2-9: the frame cells ride the center law — the first cell's
+            // left edge is the offset (the cell is centered on its window).
+            SpectrogramChart.SetData(z,
+                Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(r.FftSize, r.Hop, r.SampleRateHz),
+                r.HopSeconds, 0.0, r.BinWidthHz);
             // R282h: the manual ceiling (empty box = the honest auto: the
             // loudest bin). His faint-line-at-zero mystery was the AUTO
             // ceiling's: with DC present and remove-DC off, the DC bin owns
@@ -329,7 +333,9 @@ namespace Enf.OcsFFT.App.Views
             SpectrogramChart.ShowLegend(true);
             if (MarkerCheck.IsChecked == true)
             {
-                SpectrogramChart.AddTimeMarker(r.FrameCount * r.HopSeconds / 2.0);
+                SpectrogramChart.AddTimeMarker(
+                    Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(r.FftSize, r.Hop, r.SampleRateHz)
+                    + r.FrameCount * r.HopSeconds / 2.0);   // P2-9: the axis spans [offset, offset + frames*hop]
                 SpectrogramChart.AddFreqMarker(fs / 4.0);
             }
             UpdateMarkerReadout();
@@ -459,15 +465,21 @@ namespace Enf.OcsFFT.App.Views
                 _freqMaxHz = Math.Min(_freqMaxHz, _liveFs / 2);
                 if (_freqMaxHz <= _freqMinHz) _freqManual = false;
             }
-            PinAxes(0.0, _liveCapacity * hop / _liveFs,
+            // P2-9: the live cells ride the SAME center law as the batch —
+            // the first cell's left edge is the offset (N==hop: zero, the
+            // old axis bit-identical).
+            double liveCellOffset = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs);
+            PinAxes(liveCellOffset, liveCellOffset + _liveCapacity * hop / _liveFs,
                 _freqManual ? _freqMinHz : 0.0, _freqManual ? _freqMaxHz : _liveFs / 2);
             SpectrogramChart.ShowLegend(true);
             if (MarkerCheck.IsChecked == true)
             {
                 // R259: the marker starts at the FIRST frame — the data
-                // grows from t=0; the old capacity-midpoint start sat in
-                // the not-yet-arrived future (the slice opened EMPTY).
-                SpectrogramChart.AddTimeMarker(0.0);
+                // grows from the first cell's edge; the old capacity-midpoint
+                // start sat in the not-yet-arrived future (the slice opened
+                // EMPTY). P2-9: the first cell now starts AT the offset.
+                SpectrogramChart.AddTimeMarker(liveCellOffset);
                 SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
             }
 
@@ -812,8 +824,12 @@ namespace Enf.OcsFFT.App.Views
                     _liveFirstFrame++;
                 }
 
-                double firstTime = _liveFirstFrame * hop / _liveFs;
-                double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs;
+                // P2-9: the live axis rides the same cell law (the offset
+                // centers each cell on its window — batch/live parity).
+                double liveOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                    _liveStreamer.FftSize, hop, _liveFs);
+                double firstTime = _liveFirstFrame * hop / _liveFs + liveOff;
+                double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs + liveOff;
                 SpectrogramChart.PushStreamFrames(rows, firstTime);
                 PinLiveAxes(firstTime, lastTime);   // R261: the band rides, a manual view is the user's
                 // R259 (ENF's verdict: «اسلاید و اون کپچر زیرش ... یه واری
@@ -881,12 +897,18 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_liveRunning)
                 {
-                    SpectrogramChart.AddTimeMarker((_liveFirstFrame + _liveRows.Count / 2.0) * _liveStreamer.Hop / _liveFs);
+                    SpectrogramChart.AddTimeMarker(
+                        (_liveFirstFrame + _liveRows.Count / 2.0) * _liveStreamer.Hop / _liveFs
+                        + Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                            _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs));   // P2-9: the cell law
                     SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
                 }
                 else if (_lastResult != null)
                 {
-                    SpectrogramChart.AddTimeMarker(_lastResult.FrameCount * _lastResult.HopSeconds / 2.0);
+                    SpectrogramChart.AddTimeMarker(
+                        Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                            _lastResult.FftSize, _lastResult.Hop, _lastResult.SampleRateHz)
+                        + _lastResult.FrameCount * _lastResult.HopSeconds / 2.0);   // P2-9: the cell law
                     SpectrogramChart.AddFreqMarker(_lastResult.SampleRateHz / 4.0);
                 }
             }
@@ -911,17 +933,26 @@ namespace Enf.OcsFFT.App.Views
             if (t != null && f != null)
             {
                 double? db = null;
+                int cellFrame = -1, cellBin = -1;
+                double cellHz = 0.0;
                 if (_liveRows.Count > 0)
                 {
-                    db = LiveCellDb(t.Value, f.Value);
+                    db = LiveCellDb(t.Value, f.Value, out cellFrame, out cellBin);
+                    if (cellBin >= 0) cellHz = cellBin * (_liveFs / _liveStreamer.FftSize);
                 }
                 else if (_lastResult != null)
                 {
-                    db = StftAnalyzer.CellDb(_lastResult, t.Value, f.Value);
+                    db = StftAnalyzer.CellDb(_lastResult, t.Value, f.Value, out cellFrame, out cellBin);
+                    if (cellBin >= 0) cellHz = cellBin * _lastResult.BinWidthHz;
                 }
                 if (db != null)
                 {
-                    levelText = db.Value.ToString("F1", CultureInfo.InvariantCulture) + " dB";
+                    // P2-9: the level NAMES its cell — a marker at 1950 Hz
+                    // with bw 976.56 reads cell 1 [976.56, 1953.12) (the
+                    // pixel it sits on); the readout says so, never a silent
+                    // neighbor.
+                    levelText = db.Value.ToString("F1", CultureInfo.InvariantCulture) + " dB"
+                        + " @ " + FormatFreq(cellHz) + " cell";
                 }
             }
             MarkerText.Text = "markers: t = " + (t == null ? "—" : t.Value.ToString("F3", CultureInfo.InvariantCulture) + " s")
@@ -929,17 +960,28 @@ namespace Enf.OcsFFT.App.Views
                 + " · level = " + levelText;
         }
 
-        private double? LiveCellDb(double t, double f)
+        /// <summary>P2-9: the LIVE cell readout — the same two laws the
+        /// static CellDb rides: the time inverts the drawn cell (offset +
+        /// k·hop; the offset centers each cell on its window), the bin is
+        /// SciChart's own floor (the cell the pixel shows). The out
+        /// parameters NAME the cell (the marker readout says which one it
+        /// read).</summary>
+        private double? LiveCellDb(double t, double f, out int cellFrame, out int cellBin)
         {
+            cellFrame = -1;
+            cellBin = -1;
             int hop = _liveStreamer.Hop;
             int n = _liveStreamer.FftSize;
-            int frame = (int)Math.Floor(t * _liveFs / hop);
+            int frame = (int)Math.Floor((t * _liveFs
+                - Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(n, hop, _liveFs) * _liveFs) / hop);
             int bin = (int)Math.Floor(f / (_liveFs / n));
             int index = frame - (int)_liveFirstFrame;
             if (index < 0 || index >= _liveRows.Count || bin < 0 || bin >= _liveStreamer.Bins)
             {
                 return null;
             }
+            cellFrame = frame;
+            cellBin = bin;
             return _liveRows[index][bin];
         }
 
@@ -1202,7 +1244,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_liveRows.Count > 0 && _liveStreamer != null)
                 {
-                    int frame = (int)Math.Floor(t.Value * _liveFs / _liveStreamer.Hop);
+                    // P2-9: the slice reads the cell the marker sits on —
+                    // the same inversion LiveCellDb rides.
+                    int frame = (int)Math.Floor((t.Value * _liveFs
+                        - Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                            _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs) * _liveFs)
+                        / _liveStreamer.Hop);
                     int index = frame - (int)_liveFirstFrame;
                     if (index >= 0 && index < _liveRows.Count)
                     {
@@ -1212,7 +1259,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (_lastResult != null)
                 {
-                    int frame = (int)Math.Floor(t.Value / _lastResult.HopSeconds);
+                    // P2-9: the static slice rides the same cell law.
+                    int frame = (int)Math.Floor((t.Value
+                        - Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                            _lastResult.FftSize, _lastResult.Hop, _lastResult.SampleRateHz))
+                        / _lastResult.HopSeconds);
                     if (frame >= 0 && frame < _lastResult.FrameCount)
                     {
                         row = _lastResult.Db[frame];
