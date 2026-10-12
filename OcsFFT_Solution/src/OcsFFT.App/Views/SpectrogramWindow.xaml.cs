@@ -834,9 +834,21 @@ namespace Enf.OcsFFT.App.Views
                 // centers each cell on its window — batch/live parity).
                 double liveOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
                     _liveStreamer.FftSize, hop, _liveFs);
-                double firstTime = _liveFirstFrame * hop / _liveFs + liveOff;
-                double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs + liveOff;
-                SpectrogramChart.PushStreamFrames(rows, firstTime);
+            double firstTime = _liveFirstFrame * hop / _liveFs + liveOff;
+            double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs + liveOff;
+            if (batch.ClearFirst)
+            {
+                // GPT-F08: THE MATRIX DIES WITH THE VIEW LIST — the old
+                // shape cleared only _liveRows (above) while the chart's
+                // internal matrix kept the pre-hole columns; the push below
+                // appended the new rows into the OLD matrix and rebound the
+                // series at the NEW origin — the dead segment's cells
+                // rendered at the new times (a time-shifted ghost). The
+                // reset restores the BeginStream blank at the new origin;
+                // the push lands from column 0.
+                SpectrogramChart.ResetStreamSegment(firstTime);
+            }
+            SpectrogramChart.PushStreamFrames(rows, firstTime);
                 PinLiveAxes(firstTime, lastTime);   // R261: the band rides, a manual view is the user's
                 // R259 (ENF's verdict: «اسلاید و اون کپچر زیرش ... یه واری
                 // میاد بعدش میره»): the time marker is a FIXED t, but the

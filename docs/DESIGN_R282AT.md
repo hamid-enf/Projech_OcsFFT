@@ -5732,3 +5732,50 @@ aligned offset; the monster 8202->8206) were amended with the math
 named in each. 2 new self-tests (meter: 2921 = 2919 + 2 — the report's
 matrix + the chunking/discard proof). 8 negative tests, all caught.
 Battery: static 293/293. Stamp R282.95 / 0.1.95.
+
+## PART GPT-F08 — the heatmap segment reset: the matrix dies with the view list
+
+**THE REPORT'S #4 ITEM (M3's heatmap half; its recommended order:
+F-02, F-01, F-07, F-08).** A monster hole sets ClearFirst — and
+AppendLiveRows cleared only the WINDOW's _liveRows. The chart's OWN
+matrix (_streamZ) kept the pre-hole columns; the next
+PushStreamFrames appended the new rows into the OLD matrix and
+rebound the series at the NEW origin — the dead segment's cells
+rendered at the new times: a time-shifted GHOST of data that never
+existed there, exactly the report's catch.
+
+**THE LAW.** ResetStreamSegment(firstFrameTimeSeconds) in
+SimpleHeatmapChart: the matrix is restored to the BeginStream blank —
+the R83 -240 dB sentinel (below any display floor, the darkest color;
+0 dB is a VALID strong signal value, never the empty marker — the
+report's sentinel clause, already the tree's own law since R83, now
+riding the reset too), the valid count returns to zero, and the series
+REBINDS at the new origin immediately (the old columns die NOW, not
+when the next push happens to arrive). The next push lands from column
+0. One series allocation per segment reset — the monster-hole path is
+rare; the steady-state R83 ring law (grow to capacity, overflow falls
+off the left, zero per-frame allocations) is untouched. The call site:
+AppendLiveRows fires the reset BETWEEN the view-list clear and the
+push, under the ClearFirst flag.
+
+Proven in tools/mirrors/mirror_f08.py — 6 proofs (the OLD-shape
+counterfactual — the ghost is real: pre-gap columns survive into the
+new-origin series; the law — blank matrix, count 0, origin = the new
+firstTime, the push lands at column 0, no pre-gap cell anywhere; the
+sentinel law — -240 everywhere, never 0.0; repeated monster gaps — a
+second reset restarts clean; the R83 ring rides the reset state — 9
+frames into a capacity-4 segment keep the newest 4; the E-2 NaN blank
+rows land unchanged through a NORMAL push — the reset path never
+touches them). Check #294 (runs the mirror; pins the reset method
+body — the sentinel fill with its law comment, the zeroed count, the
+immediate rebind — the -240 fill in BOTH BeginStream and the reset,
+the call site with its ORDERING: view-list clear < reset < push; the
+doc header). THE ROUND'S OWN TEETH: the mirror's first draft failed
+its own T4 gate (the tag gradient pushed a cell above the test's own
+threshold — the gate was tightened to the actual value), and the
+check's first draft demanded the doc token INSIDE the method body
+where only the signature-forward slice lives — moved to the
+whole-file pin. No new self-tests (Charting has no Core test surface —
+the standing verdict): the meter is UNCHANGED at 2921. 8 negative
+tests, all caught (including the ordering mutation — the reset moved
+after the push). Battery: static 294/294. Stamp R282.96 / 0.1.96.

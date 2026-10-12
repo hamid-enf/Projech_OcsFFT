@@ -372,6 +372,41 @@ namespace Enf.OcsFFT.Charting.Views
             Heatmap.DataSeries = series;
         }
 
+        /// <summary>GPT-F08 (the external audit's heatmap item): the
+        /// SEGMENT RESET — a monster hole killed the view list
+        /// (ClearFirst); the chart's own matrix must die with it. The old
+        /// shape cleared only the window's _liveRows while this matrix
+        /// kept the pre-hole columns: the next PushStreamFrames appended
+        /// the new rows into the OLD matrix and rebound the series at the
+        /// NEW origin — the dead segment's cells rendered at the new
+        /// times (a time-shifted ghost of data that never existed there).
+        /// THE LAW: the matrix dies with the view list — the reset
+        /// restores the BeginStream blank (the R83 -240 dB sentinel: 0 dB
+        /// is a VALID strong signal value, never the empty marker), the
+        /// valid count returns to zero, and the series rebinds at the new
+        /// origin so the next push lands from column 0. One series
+        /// allocation per segment reset — the monster-hole path is rare,
+        /// the steady-state push law (R83 ring, zero per-frame
+        /// allocations) is untouched.</summary>
+        public void ResetStreamSegment(double firstFrameTimeSeconds)
+        {
+            if (_streamZ == null) throw new InvalidOperationException("Call BeginStream first.");
+            int bins = _streamBins;
+            int capacity = _streamZ.GetLength(1);
+            for (int b = 0; b < bins; b++)
+            {
+                for (int c = 0; c < capacity; c++)
+                {
+                    _streamZ[b, c] = -240.0;   // GPT-F08: the R83 blank — 0 dB is a VALID signal value, never the sentinel
+                }
+            }
+            _streamFrames = 0;   // GPT-F08: the segment starts empty — the next push lands at column 0
+            var series = new SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries
+                .UniformHeatmapDataSeries<double, double, double>(
+                    _streamZ, firstFrameTimeSeconds, _streamXStep, 0.0, _streamYStep, null);
+            Heatmap.DataSeries = series;   // the old columns die NOW, at the new origin — not when the next push arrives
+        }
+
         /// <summary>Leave live mode (the chart goes blank).</summary>
         public void EndStream()
         {

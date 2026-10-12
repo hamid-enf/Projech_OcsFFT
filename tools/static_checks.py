@@ -15785,6 +15785,80 @@ def check_gpt_f07_stft_grid():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# GPT-F08: the heatmap segment reset (the matrix dies with the view list)
+# ---------------------------------------------------------------------------
+def check_gpt_f08_heatmap_segment_reset():
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f08.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f08.py is missing (the heatmap segment-reset mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f08 must run clean:\n" + run.stdout.strip())
+
+    def body_of(text, anchor):
+        at = text.find(anchor)
+        if at < 0:
+            return None
+        nxt = re.search(r"\n        (?:public|private|internal) [^=]+ [A-Za-z_]", text[at + 10:])
+        return text[at:at + 10 + nxt.start()] if nxt else text[at:]
+
+    chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                              "SimpleHeatmapChart.xaml.cs")
+    try:
+        chart = read_text(chart_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["GPT-F08 read failed: " + str(ex)]
+
+    # (1) the reset method + its law (body-scoped)
+    reset = body_of(chart, "public void ResetStreamSegment(double firstFrameTimeSeconds)")
+    if reset is None:
+        problems.append("SimpleHeatmapChart lost ResetStreamSegment (GPT-F08: ClearFirst must reset the matrix, not just the view list)")
+    else:
+        for tok in ("_streamZ[b, c] = -240.0;   // GPT-F08: the R83 blank",
+                    "_streamFrames = 0;   // GPT-F08: the segment starts empty",
+                    "Heatmap.DataSeries = series;   // the old columns die NOW"):
+            if tok not in reset:
+                problems.append("ResetStreamSegment lost its law token %r" % tok)
+        # the doc header rides ABOVE the signature — the whole file carries it
+        if "GPT-F08 (the external audit's heatmap item)" not in chart:
+            problems.append("ResetStreamSegment lost its doc header (GPT-F08)")
+
+    # (2) the R83 sentinel fill must live in BOTH places (BeginStream + the reset)
+    if chart.count("_streamZ[b, c] = -240.0;") != 2:
+        problems.append("the -240 sentinel fill must ride BOTH BeginStream and ResetStreamSegment (found %d)"
+                        % chart.count("_streamZ[b, c] = -240.0;"))
+
+    # (3) the call site: the reset must sit between the view-list clear and the push
+    spec_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                             "SpectrogramWindow.xaml.cs")
+    try:
+        spec = read_text(spec_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["GPT-F08 read failed: " + str(ex)]
+    append_body = body_of(spec, "private void AppendLiveRows(")
+    if append_body is None:
+        problems.append("AppendLiveRows not found (GPT-F08)")
+    else:
+        if "SpectrogramChart.ResetStreamSegment(firstTime);" not in append_body:
+            problems.append("AppendLiveRows must call ResetStreamSegment on ClearFirst (GPT-F08: the matrix dies with the view list)")
+        else:
+            i_clear = append_body.find("_liveRows.Clear();")
+            i_reset = append_body.find("SpectrogramChart.ResetStreamSegment(firstTime);")
+            i_push = append_body.find("SpectrogramChart.PushStreamFrames(rows, firstTime);")
+            if not (0 <= i_clear < i_reset < i_push):
+                problems.append("the reset must sit BETWEEN the view-list clear and the push (found clear@%d reset@%d push@%d)"
+                                % (i_clear, i_reset, i_push))
+        if "GPT-F08: THE MATRIX DIES WITH THE VIEW LIST" not in append_body:
+            problems.append("the call site lost its law comment (GPT-F08)")
+
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -22415,6 +22489,7 @@ CHECKS.extend([
     ("GPT-F02/F-03 the transactional parser + the EOS firmware truth (staging->commit; the len-8 law; the caller consumes the result)", check_gpt_f02_f03_transactional_parser),
     ("GPT-F01 the honest sample axis (the sequence ledger + the timestamp-measured continuity; the sewn shape banned)", check_gpt_f01_continuity_ledger),
     ("GPT-F07 the STFT absolute frame grid (the first grid slot at/after the hole; the alignment discard; the dropped/hop advance banned)", check_gpt_f07_stft_grid),
+    ("GPT-F08 the heatmap segment reset (the matrix dies with the view list; the -240 sentinel; the reset between the clear and the push)", check_gpt_f08_heatmap_segment_reset),
 ])
 
 
