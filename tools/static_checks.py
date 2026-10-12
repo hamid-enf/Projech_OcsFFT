@@ -8413,8 +8413,8 @@ def check_r282m_awg_main_phase():
             ("the loop armor", "the post-capture armor")):
         if needle not in win:
             problems.append("the single's %s (%s) left the window" % (needle, why))
-    if win.count("if (_singleArmTimer != null) _singleArmTimer.Stop();") != 3:
-        problems.append("the watchdog must silence thrice: its own tick, the first capture, the stop")
+    if win.count("if (_singleArmTimer != null) _singleArmTimer.Stop();") != 4:
+        problems.append("the watchdog must silence four times: its own tick, the first capture, the stop, the window's close (R8-2 — a closed window owns nothing that ticks)")
 
     # the batteries pin it all
     host_c = read_text(os.path.join(FIRMWARE, "tests", "test_host.c")).decode("utf-8-sig", errors="replace")
@@ -13405,6 +13405,74 @@ def check_r41_fold_epoch_x_laws():
     # the raw walk keeps the epoch's own Dx law
     if "double xv = ep.X0 + (g - ep.Start) * ep.Dx;" not in chart:
         problems.append("the raw fold's per-epoch x law (ep.Dx per sample) is gone")
+    return problems
+
+
+
+def check_r82_close_path_lifecycle():
+    """R8-2 (the audit's close-path item): OnWindowClosed did not stop
+    the settle/dwell/re-arm timers (ghost ticks on a dead window — the
+    dwell tick re-arms the settle timer, the re-arm tick even calls
+    RestartAfterTeardown, safe only by the _running side-effect
+    ordering, never by law), and _deviceTeardown.Wait(5000) froze the
+    closing UI up to five seconds on EVERY window close. THE LAWS:
+    (1) a closed window owns NOTHING that ticks — the close stops the
+    settle/dwell/re-arm trio + AUTO's sweep + the single's armed
+    watchdog (the stream/status/DMM ticks were already covered), and
+    the dwell's pending flag dies with the window (no ghost
+    dwell->settle chain); (2) the close path NEVER blocks the UI on
+    the board's teardown — the teardown chain serializes sessions on
+    its own (the ticket law), and R255-b's blind-STOP-before-exit law
+    lives where it belongs: App.OnExit drains the STATIC
+    live-teardown registry (every scope window's teardown), bounded
+    per session (the same 5 s), NAMING a stuck teardown — never
+    silent, never on the closing window's UI."""
+    problems = []
+    win_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                            "OscilloscopeWindow.xaml.cs")
+    app_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "App.xaml.cs")
+    try:
+        win = read_text(win_path).decode("utf-8-sig", errors="replace")
+        app = read_text(app_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R8-2 read failed: " + str(ex)]
+
+    # scope the close handler's own body (the law lives THERE, not in a
+    # sibling that may or may not run on close)
+    anchor = "private void OnWindowClosed(object sender, EventArgs e)"
+    ai = win.find(anchor)
+    if ai < 0:
+        return ["OnWindowClosed is missing (R8-2) — the close path is the round's whole subject"]
+    body_end = win.find("\n        private ", ai)
+    body = win[ai:body_end if body_end > 0 else len(win)]
+
+    # (1) every timer the window owns dies with it
+    for tok in ("_rearmTimer.Stop();",
+                "_timebaseSettleTimer.Stop();",
+                "_timebaseDwellTimer.Stop();",
+                "_timebaseDwellPending = false;",
+                "if (_autoTimer != null) _autoTimer.Stop();",
+                "if (_singleArmTimer != null) _singleArmTimer.Stop();"):
+        if tok not in body:
+            problems.append("the close path must stop the window's every timer (R8-2): OnWindowClosed lost %r" % tok)
+
+    # (2) the UI-blocking wait is GONE from the window's close
+    if "try { _deviceTeardown.Wait(5000); }" in win:
+        problems.append("the window still blocks its closing UI on the device teardown (R8-2) — the bounded wait belongs to the app's exit")
+
+    # (3) the registry (the exit drain's eyes)
+    for tok in ("private static void RegisterDeviceTeardown(Task teardown)",
+                "RegisterDeviceTeardown(_deviceTeardown);",
+                "public static Task[] LiveDeviceTeardowns()"):
+        if tok not in win:
+            problems.append("the live-teardown registry (R8-2): OscilloscopeWindow lost %r" % tok)
+
+    # (4) the App's exit carries the bounded drain + the honest naming
+    for tok in ("LiveDeviceTeardowns()",
+                "if (!teardown.Wait(5000))",
+                "a device teardown did not finish within 5 s"):
+        if tok not in app:
+            problems.append("the App's exit drain (R8-2): App.xaml.cs lost %r" % tok)
     return problems
 
 
@@ -20524,6 +20592,7 @@ CHECKS.extend([
     ("R5-2 the record-window ceiling (the memory ladder's top + the named clamp)", check_r52_record_window_ceiling),
     ("R7-1 THD's ratio is ONE law (the estimator the fundamental wears)", check_r71_thd_one_law),
     ("R4-1/R4-2 the fold's epoch-honest x laws (the sticky bucket + one boundary law)", check_r41_fold_epoch_x_laws),
+    ("R8-2 the close path (every timer dies + the wait moves to the app's exit)", check_r82_close_path_lifecycle),
 ])
 
 

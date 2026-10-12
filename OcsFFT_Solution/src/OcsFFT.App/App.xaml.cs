@@ -267,6 +267,27 @@ namespace Enf.OcsFFT.App
             {
                 Log.Error("Exit save failed", ex);
             }
+            // R8-2 (the audit's close-path item): the app's exit is the
+            // ONE place the board's teardown gets a bounded wait — R255-b's
+            // blind-STOP-before-exit law ("a leftover session must not
+            // outlive the app"), moved here from the window's close (which
+            // froze the closing UI up to five seconds on EVERY close). The
+            // registry holds every scope window's live teardown; each gets
+            // the same 5 s bound the close path used to pay, and a stuck
+            // teardown is NAMED, never silent.
+            try
+            {
+                foreach (Task teardown in Enf.OcsFFT.App.Views.OscilloscopeWindow.LiveDeviceTeardowns())
+                {
+                    if (!teardown.Wait(5000))
+                    {
+                        Log.Error("App exit: a device teardown did not finish within 5 s — the board's session is named, never silently orphaned (R8-2).");
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
             // R94: stop the freeze watchdog's timers (tidy shutdown).
             if (_freezeMonitorTimer != null)
             {

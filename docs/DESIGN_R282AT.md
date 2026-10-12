@@ -4488,3 +4488,45 @@ guard removed, the rdx declaration gone, the mirror's own verdict
 flipped — every one caught, the first three by the mirror's own M5
 before the static pins). Battery: static 270/270. Stamp
 R282.72 / 0.1.72.
+
+## PART R8-2 — the close path: every timer dies + the wait moves to the app's exit
+
+**THE AUDIT'S ITEM (the close-path family — «OnWindowClosed تایمرهای
+settle/dwell/rearm را متوقف نمی‌کند، و _deviceTeardown.Wait(5000) تا ۵
+ثانیه UI را قفل می‌کند»).** Two defects, both verified on the live
+tree before a line moved. **(1) The orphan timers:** OnWindowClosed
+stopped only the stream/status pair (the DMM logger's tick rode
+StopDmmLogger), while the settle/dwell/re-arm trio (+ AUTO's sweep
+timer and the single's armed watchdog) kept firing on a DEAD window —
+rooting it until the next tick and scheduling ghost chains (the dwell
+tick re-arms the settle timer; the re-arm tick even calls
+RestartAfterTeardown, safe today only by the `_running = false`
+side-effect ordering at the bottom of the close handler, never by
+law). **(2) The UI-blocking wait:** `_deviceTeardown.Wait(5000)` ran
+ON the UI thread inside OnWindowClosed — up to five seconds of frozen
+closing UI on EVERY window close (the teardown chain itself only uses
+BeginInvoke, so no hard deadlock — but the freeze was real, and the
+teardown can legitimately take seconds: the drain join 2 s + the
+trigger task 1.5 s + the previous teardown 8 s). THE LAWS: **(1) a
+closed window owns NOTHING that ticks** — the close stops the
+settle/dwell/re-arm trio + AUTO's sweep + the single's armed watchdog
+(null-guarded, like the Stop path's own shape), and the dwell's
+pending flag dies with the window (no ghost dwell→settle chain can
+even schedule); **(2) the window's close NEVER blocks the UI on the
+board's teardown** — the R255-b chain serializes sessions on its own
+(a later Run joins the chain — the ticket law; StartTriggered's
+one-session refusal names a busy board), and the blind-STOP-before-
+exit law ("a leftover session must not outlive the app") lives where
+it belongs: **App.OnExit drains a STATIC live-teardown registry**
+(every scope window's teardown, completed ones pruned), bounded per
+session at the same 5 s, NAMING a stuck teardown (never silent — the
+E-1 honest-naming law). The R282m watchdog pin evolved with the law
+(the single's watchdog now silences FOUR times: its own tick, the
+first capture, the stop, the window's close). Check #271 pins the
+whole law (the five stops + the pending-flag clear scoped INSIDE
+OnWindowClosed's own body, the UI-wait ban in the window, the
+registry trio, the App's exit drain + the honest naming);
+negative-tested four ways (the orphan stops removed, the UI-blocking
+wait back in the close, the teardown unregistered, the App's drain
+gone — every one caught). Battery: static 271/271. Stamp
+R282.73 / 0.1.73.

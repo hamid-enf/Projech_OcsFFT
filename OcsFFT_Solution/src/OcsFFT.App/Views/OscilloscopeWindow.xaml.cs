@@ -151,6 +151,40 @@ namespace Enf.OcsFFT.App.Views
         // thread used to run the whole sequence inline; ENF's freeze log
         // caught it blocking for seconds at every Stop.
         private Task _deviceTeardown;
+        // R8-2 (the audit's close-path item): the live device teardowns —
+        // a STATIC registry. The window's close NEVER blocks the UI on the
+        // board's teardown any more (the old OnWindowClosed Wait(5000)
+        // froze the closing UI up to five seconds); the teardown chain
+        // serializes sessions on its own (a later Run joins the chain —
+        // the ticket law; the window is already closed, nothing on the UI
+        // side needs the board). The ONE place a bounded wait is honest is
+        // the APP'S EXIT — R255-b's blind-STOP-before-exit law ("a
+        // leftover session must not outlive the app"), moved to its owner:
+        // App.OnExit drains this registry, bounded, naming any stuck
+        // teardown.
+        private static readonly object s_teardownLock = new object();
+        private static readonly List<Task> s_liveTeardowns = new List<Task>();
+
+        private static void RegisterDeviceTeardown(Task teardown)
+        {
+            lock (s_teardownLock)
+            {
+                s_liveTeardowns.RemoveAll(delegate(Task t) { return t == null || t.IsCompleted; });
+                s_liveTeardowns.Add(teardown);
+            }
+        }
+
+        /// <summary>R8-2: the live device teardowns across every scope
+        /// window (completed ones pruned) — the App's OnExit drains them
+        /// bounded; the window's close never waits.</summary>
+        public static Task[] LiveDeviceTeardowns()
+        {
+            lock (s_teardownLock)
+            {
+                s_liveTeardowns.RemoveAll(delegate(Task t) { return t == null || t.IsCompleted; });
+                return s_liveTeardowns.ToArray();
+            }
+        }
         private readonly List<DeviceStreamSource> _runDeviceTaps = new List<DeviceStreamSource>();
         // R282at (part A — agents 1 F-10 / 3 F-09): the frozen publishes.
         // The Lists are the UI's build side (attach/detach); the READERS
@@ -5681,6 +5715,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 TeardownDevice(device, previous, stopTask, pump, stages, taps);
             });
+            RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             if (gaps == 0 && dropped == 0 && duplicates == 0) return "";
             return "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
                 + " sample(s) lost, " + dropped + " overflow-dropped, " + duplicates
@@ -13368,15 +13403,33 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Interlocked.Increment(ref _drainGeneration);
             FinalizeRecording();   // stage 4.7: never lose a recording on close
             StopRunDevice();       // R115: never leak a device on close
-            // R255-b (the closing law): the teardown is async now, but the
-            // blind-STOP MUST go out before the process exits — a leftover
-            // session must not outlive the app. A bounded wait here is
-            // invisible to the bench (the window is already closing).
-            if (_deviceTeardown != null)
-            {
-                try { _deviceTeardown.Wait(5000); }
-                catch (Exception) { }
-            }
+            // R8-2 (the audit's close-path item): the close path NEVER
+            // blocks the UI on the board's teardown — the old
+            // _deviceTeardown.Wait(5000) froze the closing UI up to five
+            // seconds on EVERY window close. The teardown chain serializes
+            // sessions on its own (a later Run joins the chain — the ticket
+            // law; StartTriggered's one-session refusal names a busy
+            // board), and R255-b's blind-STOP-before-exit law ("a leftover
+            // session must not outlive the app") now lives where it
+            // belongs: App.OnExit drains the live-teardown registry,
+            // bounded, naming any stuck teardown. The window is already
+            // closing — nothing on the UI side needs to wait here.
+            //
+            // R8-2 (the timers): a closed window owns NOTHING that ticks.
+            // The settle/dwell/re-arm trio (+ AUTO's sweep and the single's
+            // armed watchdog) used to keep firing on a dead window —
+            // rooting it until the next tick and scheduling ghost chains
+            // (the dwell tick re-arms the settle timer; the re-arm tick
+            // even calls RestartAfterTeardown, safe today only by the
+            // _running side-effect ordering below, never by law). The
+            // stream/status timers and the DMM logger's tick were already
+            // stopped here; these five join them.
+            _rearmTimer.Stop();
+            _timebaseSettleTimer.Stop();
+            _timebaseDwellTimer.Stop();
+            _timebaseDwellPending = false;   // the ghost chain's head — no pending rung outlives the window
+            if (_autoTimer != null) _autoTimer.Stop();
+            if (_singleArmTimer != null) _singleArmTimer.Stop();
             StopDmmLogger();       // R192: never leak the CSV logger on close
             _running = false;
             _stopTriggered = true;
