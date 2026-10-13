@@ -6442,3 +6442,79 @@ procedure predicts. 5 new self-tests (meter: 2966 = 2961 + 5 — the
 snapshot law, the passthrough verdict, the acceptance pair, the RAW
 verdict, the immutability law). 10 negative tests + 2 variants, all
 caught. Battery: static 302/302. Stamp R282.104 / 0.1.104.
+
+
+## PART GPT-F15 — the tap-lock instrument, stage 1: measurement first
+
+**THE REPORT'S TAP-LOCK ITEM (P2, size M–L, STAGE 1).** The big Tap
+snapshot (a 2 MiB take at FFT N=262144) runs under the SAME
+per-channel gate as the producer's CopyIn — and the report itself
+says the redesign is NOT the first move: "instrument lock hold times
+p50/p95/p99/max for CopyIn, SnapshotLatest, ReadNew and correlate
+them with overflowDropped, GapCount, pull latency" FIRST; the
+sequence-stamped shared buffer only if the lock is PROVEN the cause.
+
+**THE LAW (the instrument).** (1) LockMeter (Core, beside
+NumericGuard): a fixed 256-sample circular window of hold times plus
+running count/total/max, recorded under the CALLER'S gate (the hub's
+per-channel lock — the only writer; a meter that took its own lock
+would measure itself), snapshotted to an immutable LockMeterReport
+with NEAREST-RANK percentiles (r = ceil(p·n), the classic order
+statistic — no interpolation: a p99 you can defend on a bench log).
+The window is the RECENT shape (what a bench correlates with a
+freeze); the totals keep the whole run. (2) The hub instruments its
+three gated copies + the producer's WAIT — the correlations, on the
+channel's own numbers: CopyInWait is the pull-latency correlation
+(the drain blocks on the gate exactly as long as a reader holds it);
+_lagSamplesTotal (the summed skippedFromOldest) is the overflow
+correlation — the samples the ring wrapped past unread cursors, the
+tap's own overflowDropped; GapSeq is the hole count. ReadNew and
+SnapshotLatest split into wrapper + Locked core so the hold records
+at ONE point (their pinned public signatures unchanged). (3) THE
+EVIDENCE SURFACE: ScopeTapLockReport (all four meters + lag + gaps,
+Describe() culture-stable); RunStopped logs one line per fed channel
+("Tap lock stats CHn: feeds … · wait … · reads … · snapshots … · lag
+… smp · gaps …" — the bench's acceptance readout at Fs=1MS/s, FFT
+N=262144, STFT live); the FFT's own StopLive logs the session's
+evidence beside its frames count (the per-session correlation — and
+LockStats's real caller, the dead-code census's own demand); LockStats
+stays readable after Stop (the rings do too). RunStarted resets the
+meters with the rings (a new run is a new measurement). (4) THE
+HONEST SCOPE: this is measurement, not a redesign — the arithmetic
+ acquits the current gate of the naive charge (a single 2 MiB take
+holds ~210 µs at 10 GB/s; at 1 MS/s the producer accrues ~210 samples
+= 0.04 percent of the 524288-sample ring: one big take can never
+overflow it); the risk is the REPEATED-hold shape, exactly what the
+p99/max + wait + lag meters watch, and the redesign is justified only
+by these numbers on a real bench.
+
+Proven in tools/mirrors/mirror_gptf15.py — 6 proofs (T1 the
+percentile law on the exact 0..100 ramp — nearest-rank, interpolation
+forbidden; T2 the circular window — the last 256 vs the whole-run
+totals, by number: p50=871/p95=987/p99=997/max=999, count 1000, total
+499500; T3 the headline suspect by number — the 2 MiB take's ~210 µs
+hold vs the ring's 0.04% fill margin; T4 the single-gate bound —
+every wait is bounded by the concurrent max hold, the two meters
+bound each other; T5 the honest verdict — the threshold function:
+honest numbers (250 µs worst wait → 0.05% of the ring) ACQUIT, a
+pathological 50 ms hold (10% of the ring) CONVICTS — only the bench
+can produce the second kind; T6 the evidence line — every key the
+report demanded present). Check #303 (runs the mirror; pins the meter
+— the ranks line-led so a p95/p99 swap fails — and the hub's four
+meters, the instrumented bodies, the wrapper signatures, the report
+class, the four Resets, the RunStopped line-led log, the live caller
+line-led in StopLive, the self-tests and the registration). THE
+ROUND'S OWN TEETH: the dead-code census (R282u/v, his own standing
+gate) caught LockStats with no caller — the on-demand read was dead
+weight until StopLive's session-evidence log became its real
+consumer; the using-census caught the missing 'using Enf.OcsFFT.Core'
+(the hub's fully-qualified style dodged it until LockMeterReport
+appeared unqualified); the negative battery caught the substring pin
+(N6: a commented Log.Info still matched — re-pinned line-lead, twice,
+because the first lead was indented 16 where the code sits at 24);
+and the round's own brace surgery left an orphaned close-brace from
+ReadNew's old lock block (the raw count caught it — 84/85 — before
+any check ran). 5 new self-tests (meter: 2971 = 2966 + 5 — the
+percentile law, the circular window, the empty meter, the immutable
+report, Reset + the conversion law). 10 negative tests + 2 variants +
+N11, all caught. Battery: static 303/303. Stamp R282.105 / 0.1.105.

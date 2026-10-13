@@ -240,6 +240,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The custom window validation (GPT-F11)", StftWindowValidationTests.Run);
             RunCase("The metrics status law (GPT-F12)", FftMetricsStatusTests.Run);
             RunCase("The front-end provenance law (GPT-F14)", FrontEndProvenanceTests.Run);
+            RunCase("The lock meter (GPT-F15)", LockMeterTests.Run);
             RunCase("The FFT/SFFT software parity (R240)", FftParityTests.Run);
             RunCase("The FFT full-parity closing set (R241)", FftFullParityTests.Run);
             RunCase("FFT export", FftExportTests.Run);

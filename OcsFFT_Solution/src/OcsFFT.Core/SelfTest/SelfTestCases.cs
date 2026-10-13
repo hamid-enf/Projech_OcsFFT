@@ -33821,4 +33821,97 @@ steps:
         }
     }
 
+    // ====================================================================
+    // GPT-F15 (the report's tap-lock item, STAGE 1 — MEASUREMENT FIRST):
+    // the big Tap snapshot (a 2 MiB take at FFT N=262144) runs under the
+    // SAME per-channel gate as the producer's CopyIn — the report demands
+    // the instrument BEFORE any redesign: lock hold time p50/p95/p99/max
+    // for CopyIn, SnapshotLatest and ReadNew, correlated with the
+    // overflow (the reader lag), the hole count and the pull latency
+    // (the producer's wait). THE LAW: LockMeter (Core) — a fixed
+    // 256-sample circular window of hold times plus running
+    // count/total/max, recorded under the caller's gate (the hub's
+    // per-channel lock, the only writer), snapshotted to an immutable
+    // report with NEAREST-RANK percentiles (the classic order
+    // statistic — no interpolation). The hub instruments its three
+    // gated copies + the producer's wait, accumulates the wrap-skip
+    // lag, and RunStopped logs one evidence line per fed channel; a
+    // redesign (sequence-stamped slots, per-subscriber cursors) is
+    // justified only by numbers this instrument produces on a real
+    // bench. The mirror twin is tools/mirrors/mirror_gptf15.py.
+    // ====================================================================
+    internal static class LockMeterTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The lock meter (GPT-F15)");
+
+            // (1) THE PERCENTILE LAW — the exact ramp: 0..100 ticks,
+            // nearest-rank (r = ceil(p*n), value = sorted[r-1]): p50 = 50,
+            // p95 = 95, p99 = 99 (an interpolation-based percentile would
+            // read 50.5/95.95/99.99 — the law forbids it).
+            var ramp = new LockMeter();
+            for (long t = 0; t <= 100; t++) ramp.Record(t);
+            LockMeterReport r1 = ramp.Snapshot();
+            SelfTest.Check(r1.Count == 101
+                && Math.Abs(r1.P50Ns - LockMeter.TicksToNs(50)) < 1e-6
+                && Math.Abs(r1.P95Ns - LockMeter.TicksToNs(95)) < 1e-6
+                && Math.Abs(r1.P99Ns - LockMeter.TicksToNs(99)) < 1e-6
+                && Math.Abs(r1.MaxNs - LockMeter.TicksToNs(100)) < 1e-6,
+                "GPT-F15: the percentile law — on the exact 0..100 ramp the nearest-rank p50/p95/p99 read exactly 50/95/99 and the max 100 (interpolation is forbidden; the classic order statistic is the defensible bench number)",
+                "p50=" + r1.P50Ns.ToString("F1", CultureInfo.InvariantCulture)
+                    + " p95=" + r1.P95Ns.ToString("F1", CultureInfo.InvariantCulture)
+                    + " p99=" + r1.P99Ns.ToString("F1", CultureInfo.InvariantCulture));
+
+            // (2) THE CIRCULAR WINDOW — 1000 records: the percentile
+            // window holds the LAST 256 (744..999), but the totals keep
+            // the WHOLE story (count 1000, total sum(0..999) = 499500).
+            var wrap = new LockMeter();
+            for (long t = 0; t < 1000; t++) wrap.Record(t);
+            LockMeterReport r2 = wrap.Snapshot();
+            SelfTest.Check(r2.Count == 1000
+                && Math.Abs(r2.TotalNs - LockMeter.TicksToNs(499500)) < 1e-3
+                && Math.Abs(r2.P50Ns - LockMeter.TicksToNs(871)) < 1e-6
+                && Math.Abs(r2.P95Ns - LockMeter.TicksToNs(987)) < 1e-6
+                && Math.Abs(r2.P99Ns - LockMeter.TicksToNs(997)) < 1e-6
+                && Math.Abs(r2.MaxNs - LockMeter.TicksToNs(999)) < 1e-6,
+                "GPT-F15: the circular window — after 1000 records the percentiles read the LAST 256 (p50=871, p95=987, p99=997, max=999: the RECENT shape) while the totals keep the whole run (count 1000, total 499500 ticks)",
+                "count=" + r2.Count + " p50=" + r2.P50Ns.ToString("F1", CultureInfo.InvariantCulture));
+
+            // (3) THE EMPTY METER — no records, no lies: every field 0.
+            var empty = new LockMeter();
+            LockMeterReport r3 = empty.Snapshot();
+            SelfTest.Check(r3.Count == 0 && r3.TotalNs == 0 && r3.MaxNs == 0
+                && r3.P50Ns == 0 && r3.P95Ns == 0 && r3.P99Ns == 0 && r3.AvgNs == 0,
+                "GPT-F15: the empty meter reads all zeros — a channel nobody fed reports nothing, never a fabricated percentile",
+                "count=" + r3.Count);
+
+            // (4) THE IMMUTABLE REPORT — a snapshot never drifts: records
+            // after the snapshot leave it unchanged (the evidence of a
+            // run cannot be rewritten by the next run's traffic).
+            var freeze = new LockMeter();
+            for (long t = 0; t < 50; t++) freeze.Record(t);
+            LockMeterReport frozen = freeze.Snapshot();
+            for (long t = 1000; t < 1100; t++) freeze.Record(t);
+            SelfTest.Check(frozen.Count == 50
+                && Math.Abs(frozen.MaxNs - LockMeter.TicksToNs(49)) < 1e-6
+                && freeze.Snapshot().Count == 150,
+                "GPT-F15: the immutable report — a snapshot survives later records unchanged (count 50, max 49) while a fresh snapshot reads the new state (count 150)",
+                "frozen=" + frozen.Count + " fresh=" + freeze.Snapshot().Count);
+
+            // (5) RESET + THE CONVERSION LAW — a new run is a new
+            // measurement; the ticks-to-ns conversion is the one every
+            // report rides (zero maps to zero, doubling ticks doubles ns).
+            freeze.Reset();
+            LockMeterReport r5 = freeze.Snapshot();
+            double nsOne = LockMeter.TicksToNs(1);
+            SelfTest.Check(r5.Count == 0
+                && LockMeter.TicksToNs(0) == 0
+                && Math.Abs(LockMeter.TicksToNs(2) - 2 * nsOne) < 1e-9
+                && nsOne > 0,
+                "GPT-F15: Reset forgets everything (a new run is a new measurement) and the ticks-to-ns law is linear — zero maps to zero, doubling ticks doubles the nanoseconds",
+                "nsPerTick=" + nsOne.ToString("F3", CultureInfo.InvariantCulture));
+        }
+    }
+
 }

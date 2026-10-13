@@ -1118,6 +1118,16 @@ namespace Enf.OcsFFT.App.Views
                 Log.Info("FFT live stop frames=" + _liveFrameCount.ToString(CultureInfo.InvariantCulture)
                     + " skipped=" + _liveSkippedTicks.ToString(CultureInfo.InvariantCulture)
                     + " tickmax=" + ScopeTapHub.LiveTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms");   // R282at-B9: the session's own worst tick
+                // GPT-F15 (stage 1 — measurement first): the session's own
+                // lock evidence — the reads/snapshots THIS analyzer drove,
+                // beside the frames it ran (the bench's per-session
+                // correlation; the run's full line logs at RunStopped).
+                ScopeTapLockReport locks = ScopeTapHub.LockStats(_liveChannel);
+                if (locks != null && locks.ReadNewHold.Count + locks.SnapshotHold.Count > 0)
+                {
+                    Log.Info("FFT live lock evidence CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                        + ": " + locks.Describe() + " — GPT-F15 stage 1");
+                }
             }
             if (_liveTap != null)
             {

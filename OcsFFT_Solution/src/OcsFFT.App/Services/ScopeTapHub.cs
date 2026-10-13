@@ -31,6 +31,8 @@
 // =====================================================================
 
 using System;
+using System.Globalization;   // GPT-F15: the lock-evidence line is culture-stable
+using Enf.OcsFFT.Core;   // GPT-F15: LockMeter/Log/LockMeterReport (the lock instrument)
 using System.Threading;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Signals;
@@ -67,6 +69,32 @@ namespace Enf.OcsFFT.App.Services
         // it).
         private volatile ChannelFrontEndState _frontEnd;
 
+        // GPT-F15 (the report's tap-lock item, STAGE 1 — MEASUREMENT
+        // FIRST): the report's own staged solution demands the instrument
+        // BEFORE any redesign — "lock hold time p50/p95/p99/max for
+        // CopyIn, SnapshotLatest, ReadNew, correlated with
+        // overflowDropped, GapCount, pull latency". THE CORRELATIONS, on
+        // this channel's own numbers: the producer's WAIT meter is the
+        // pull-latency correlation (the drain blocks on this gate exactly
+        // as long as a reader holds it — a 2 MiB SnapshotLatest is
+        // hundreds of microseconds of hold); the reader-lag accumulator
+        // (_lagSamplesTotal, the summed skippedFromOldest) is the
+        // overflow correlation — the samples the ring wrapped past an
+        // unread cursor, the tap's own overflowDropped; GapSeq is the
+        // hole count. All meters record under this channel's gate (the
+        // only writer — a meter that took its own lock would measure
+        // itself); RunStarted resets them with the rings; RunStopped
+        // LOGS them (one line per fed channel) — the bench's acceptance
+        // readout (Fs=1MS/s, FFT N=262144, STFT live). THE HONEST SCOPE:
+        // this is measurement, not a redesign — sequence-stamped slots
+        // and per-subscriber cursors are justified only by numbers this
+        // instrument produces on a real bench.
+        private readonly Enf.OcsFFT.Core.LockMeter _copyInHold = new Enf.OcsFFT.Core.LockMeter();
+        private readonly Enf.OcsFFT.Core.LockMeter _copyInWait = new Enf.OcsFFT.Core.LockMeter();
+        private readonly Enf.OcsFFT.Core.LockMeter _readNewHold = new Enf.OcsFFT.Core.LockMeter();
+        private readonly Enf.OcsFFT.Core.LockMeter _snapshotHold = new Enf.OcsFFT.Core.LockMeter();
+        private long _lagSamplesTotal;   // GPT-F15: the summed wrap-skips (the reader-lag/overflow correlation)
+
         /// <summary>GPT-F14: the front-end provenance of this channel's
         /// data (null before the first feed names it). The analyzers'
         /// source label reads this — the RAW/pre-coupling phrase may
@@ -90,6 +118,11 @@ namespace Enf.OcsFFT.App.Services
                 _ring.RemoveHead(int.MaxValue);
                 _written = 0;
                 _wireGaps.Clear();   // P1-4: a new run is a new signal — the old run's holes are stale
+                _copyInHold.Reset();   // GPT-F15: ...and a new measurement (the old run's lock evidence
+                _copyInWait.Reset();   // died with its run — RunStopped already logged it)
+                _readNewHold.Reset();
+                _snapshotHold.Reset();
+                _lagSamplesTotal = 0;
             }
         }
 
@@ -192,12 +225,16 @@ namespace Enf.OcsFFT.App.Services
         public void CopyIn(double[] chunk)
         {
             if (chunk == null || chunk.Length == 0) return;
+            long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();   // GPT-F15: the pull-latency clock
             lock (_gate)
             {
+                long entered = System.Diagnostics.Stopwatch.GetTimestamp();
+                _copyInWait.Record(entered - waitStart);   // GPT-F15: how long the producer WAITED (a reader's hold, from the other side)
                 _ring.AddRange(chunk);
                 _written += chunk.Length;
                 _lastChunkLength = chunk.Length;
                 if (_wireGaps.Count > 0) PruneWireGapsLocked();
+                _copyInHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);   // GPT-F15: the memcpy under the gate
             }
         }
 
@@ -225,8 +262,21 @@ namespace Enf.OcsFFT.App.Services
             gapMissing = 0;
             skippedFromOldest = 0;
             if (dest == null || dest.Length == 0) return 0;
+            long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();   // GPT-F15: the reader-side clock
             lock (_gate)
             {
+                long entered = System.Diagnostics.Stopwatch.GetTimestamp();
+                int read = ReadNewLocked(from, gapsFedUpTo, dest,
+                    ref skippedFromOldest, ref gapAt, ref gapMissing);
+                _lagSamplesTotal += skippedFromOldest;   // GPT-F15: the overflow correlation — the samples the ring wrapped past this cursor
+                _readNewHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);   // GPT-F15: the cursor read's hold
+                return read;
+            }
+        }
+
+        private int ReadNewLocked(long from, long gapsFedUpTo, double[] dest,
+            ref long skippedFromOldest, ref long gapAt, ref long gapMissing)
+        {
                 long held = _written < RingCapacity ? _written : RingCapacity;
                 long oldest = _written - held;
                 skippedFromOldest = from < oldest ? oldest - from : 0;
@@ -279,7 +329,6 @@ namespace Enf.OcsFFT.App.Services
                 if (want <= 0) return 0;
                 int skipTail = (int)(available - want);
                 return _ring.CopyTail(dest, skipTail, (int)want);
-            }
         }
 
         /// <summary>Copy the NEWEST min(count, held) samples into dest.
@@ -294,8 +343,18 @@ namespace Enf.OcsFFT.App.Services
         public int SnapshotLatest(double[] dest)
         {
             if (dest == null || dest.Length == 0) return 0;
+            long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();   // GPT-F15: the big-copy clock (a 2 MiB take holds the gate)
             lock (_gate)
             {
+                long entered = System.Diagnostics.Stopwatch.GetTimestamp();
+                int taken = SnapshotLatestLocked(dest);
+                _snapshotHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);   // GPT-F15: the snapshot's hold — the report's headline number
+                return taken;
+            }
+        }
+
+        private int SnapshotLatestLocked(double[] dest)
+        {
                 long held = _written < RingCapacity ? _written : RingCapacity;
                 long cap = _written - held;   // the oldest retained — no marks: the whole ring is one run
                 if (_wireGaps.Count > 0 && _wireGaps[_wireGaps.Count - 1].FedAt > cap)
@@ -306,7 +365,69 @@ namespace Enf.OcsFFT.App.Services
                 long want = dest.Length < tail ? dest.Length : tail;
                 if (want <= 0) return 0;
                 return _ring.CopyTail(dest, 0, (int)want);
+        }
+
+        /// <summary>GPT-F15: the channel's lock-evidence reading — the
+        /// three gated copies' hold p50/p95/p99/max, the producer's wait,
+        /// the reader lag and the hole count, one immutable object. Call
+        /// RARELY (the window sorts ride the gate for a few
+        /// microseconds — nothing against the copies being measured,
+        /// but a stats read is not a hot path).</summary>
+        public ScopeTapLockReport LockReport()
+        {
+            lock (_gate)
+            {
+                return new ScopeTapLockReport(
+                    _copyInHold.Snapshot(), _copyInWait.Snapshot(),
+                    _readNewHold.Snapshot(), _snapshotHold.Snapshot(),
+                    _lagSamplesTotal, _wireGapSeq);
             }
+        }
+    }
+
+    /// <summary>GPT-F15 (the report's tap-lock item, stage 1): one
+    /// channel's tap-lock evidence — the instrument the report demanded
+    /// BEFORE any ring redesign (hold p50/p95/p99/max for the three
+    /// gated copies, the producer's wait = the pull-latency
+    /// correlation, the reader lag = the overflow correlation, and the
+    /// hole count). Immutable; built under the channel's gate.</summary>
+    public sealed class ScopeTapLockReport
+    {
+        /// <summary>CopyIn's hold (the producer's memcpy under the gate).</summary>
+        public readonly LockMeterReport CopyInHold;
+        /// <summary>CopyIn's WAIT (the producer blocked on a reader's hold — the pull-latency correlation).</summary>
+        public readonly LockMeterReport CopyInWait;
+        /// <summary>ReadNew's hold (the STFT cursor read).</summary>
+        public readonly LockMeterReport ReadNewHold;
+        /// <summary>SnapshotLatest's hold (the FFT's big take — the report's headline suspect).</summary>
+        public readonly LockMeterReport SnapshotHold;
+        /// <summary>The summed wrap-skips (skippedFromOldest) — the samples the ring wrapped past unread cursors: the tap's own overflowDropped.</summary>
+        public readonly long LagSamplesTotal;
+        /// <summary>The wire holes ever noted on this channel (GapSeq).</summary>
+        public readonly long GapsNoted;
+
+        internal ScopeTapLockReport(LockMeterReport copyInHold, LockMeterReport copyInWait,
+            LockMeterReport readNewHold, LockMeterReport snapshotHold,
+            long lagSamplesTotal, long gapsNoted)
+        {
+            CopyInHold = copyInHold;
+            CopyInWait = copyInWait;
+            ReadNewHold = readNewHold;
+            SnapshotHold = snapshotHold;
+            LagSamplesTotal = lagSamplesTotal;
+            GapsNoted = gapsNoted;
+        }
+
+        /// <summary>The one-line bench form: every meter's n/p50/p95/p99/max
+        /// plus the two correlation counters, culture-stable.</summary>
+        public string Describe()
+        {
+            return "feeds " + CopyInHold.DescribeUs()
+                + " · wait " + CopyInWait.DescribeUs()
+                + " · reads " + ReadNewHold.DescribeUs()
+                + " · snapshots " + SnapshotHold.DescribeUs()
+                + " · lag " + LagSamplesTotal.ToString(CultureInfo.InvariantCulture)
+                + " smp · gaps " + GapsNoted.ToString(CultureInfo.InvariantCulture);
         }
     }
 
@@ -549,6 +670,36 @@ namespace Enf.OcsFFT.App.Services
             Volatile.Write(ref _header,
                 new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
                     now.Mode, false, now.ResolutionBits, now.Provenance));
+            // GPT-F15 (stage 1 — MEASUREMENT FIRST): the run's lock
+            // evidence, one line per fed channel. This is the bench's
+            // acceptance readout: at Fs=1MS/s with FFT N=262144 and STFT
+            // live, THESE are the hold/wait/lag/gap numbers that convict
+            // or acquit the shared gate — and a redesign (sequence-
+            // stamped slots, per-subscriber cursors) is justified only
+            // by them. The stats stay readable after Stop (the rings do
+            // too — the bench habit); the next RunStarted resets them.
+            if (now.RunId != 0)
+            {
+                for (int ch = 0; ch < _channels.Length; ch++)
+                {
+                    ScopeTapLockReport r = _channels[ch].LockReport();
+                    if (r != null && r.CopyInHold.Count > 0)
+                    {
+                        Enf.OcsFFT.Core.Log.Info("Tap lock stats CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + ": " + r.Describe()
+                            + " — GPT-F15 stage 1 (measurement first; the redesign needs these numbers)");
+                    }
+                }
+            }
+        }
+
+        /// <summary>GPT-F15: one channel's tap-lock evidence, live (the
+        /// bench's on-demand read; RunStopped logs the same line at
+        /// stop). Null for an out-of-range channel.</summary>
+        public static ScopeTapLockReport LockStats(int channel)
+        {
+            if (channel < 0 || channel >= _channels.Length) return null;
+            return _channels[channel].LockReport();
         }
 
         /// <summary>GPT-F14 (the report's provenance item): feed one

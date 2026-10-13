@@ -16905,6 +16905,135 @@ def check_gpt_f14_front_end_provenance():
     return problems
 
 
+
+def check_gpt_f15_lock_instrument():
+    """GPT-F15 (the report's tap-lock item, STAGE 1 — MEASUREMENT
+    FIRST): the big Tap snapshot (a 2 MiB take at FFT N=262144) runs
+    under the SAME per-channel gate as the producer's CopyIn, and the
+    report's own staged solution demands the INSTRUMENT before any
+    redesign — lock hold time p50/p95/p99/max for CopyIn,
+    SnapshotLatest and ReadNew, correlated with the overflow (the
+    reader lag), the hole count and the pull latency (the producer's
+    wait). THE LAW: LockMeter (Core) — a 256-sample circular window of
+    hold times plus running count/total/max, recorded under the
+    caller's gate, snapshotted to an immutable report with
+    NEAREST-RANK percentiles. The hub instruments its three gated
+    copies + the producer's wait, accumulates the wrap-skip lag, and
+    RunStopped logs one evidence line per fed channel; a redesign is
+    justified only by these numbers on a real bench (the honest scope
+    — measurement, not a rewrite)."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_gptf15.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_gptf15.py is missing (the lock-instrument mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_gptf15 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        lm = rd("OcsFFT.Core/LockMeter.cs")
+        hub = rd("OcsFFT.App/Services/ScopeTapHub.cs")
+        fftw = rd("OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs")
+    except Exception as ex:
+        return ["GPT-F15 read failed: " + str(ex)]
+
+    # (1) the meter (Core)
+    for tok in ("public sealed class LockMeter",
+                "public const int WindowCapacity = 256;",
+                "public void Record(long ticks)",
+                "public LockMeterReport Snapshot()",
+                "public void Reset()",
+                "public static double TicksToNs(long ticks)",
+                "int r50 = (int)Math.Ceiling(0.50 * n);",
+                "int r95 = (int)Math.Ceiling(0.95 * n);",
+                "int r99 = (int)Math.Ceiling(0.99 * n);",
+                "public readonly double P50Ns;",
+                "public readonly double P95Ns;",
+                "public readonly double P99Ns;",
+                "public readonly double MaxNs;",
+                "would measure itself"):
+        if tok not in lm:
+            problems.append("LockMeter lost the token %r (GPT-F15)" % tok)
+
+    # (2) the hub's meters + the honest scope
+    for tok in ("private readonly Enf.OcsFFT.Core.LockMeter _copyInHold = new Enf.OcsFFT.Core.LockMeter();",
+                "private readonly Enf.OcsFFT.Core.LockMeter _copyInWait = new Enf.OcsFFT.Core.LockMeter();",
+                "private readonly Enf.OcsFFT.Core.LockMeter _readNewHold = new Enf.OcsFFT.Core.LockMeter();",
+                "private readonly Enf.OcsFFT.Core.LockMeter _snapshotHold = new Enf.OcsFFT.Core.LockMeter();",
+                "private long _lagSamplesTotal;",
+                "MEASUREMENT",
+                "this is measurement, not a redesign"):
+        if tok not in hub:
+            problems.append("ScopeTapHub lost the token %r (GPT-F15)" % tok)
+
+    # (3) the instrumented bodies
+    for tok in ("_copyInWait.Record(entered - waitStart);",
+                "_copyInHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);",
+                "int read = ReadNewLocked(from, gapsFedUpTo, dest,",
+                "_lagSamplesTotal += skippedFromOldest;",
+                "_readNewHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);",
+                "int taken = SnapshotLatestLocked(dest);",
+                "_snapshotHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);",
+                "private int ReadNewLocked(",
+                "private int SnapshotLatestLocked("):
+        if tok not in hub:
+            problems.append("the instrumented lock body lost %r (GPT-F15)" % tok)
+    # the wrapper must keep the pinned public signatures
+    if "public int ReadNew(long from, long gapsFedUpTo, double[] dest," not in hub:
+        problems.append("ReadNew's pinned public signature is gone (GPT-F15 kept it)")
+    if "public int SnapshotLatest(double[] dest)" not in hub:
+        problems.append("SnapshotLatest's pinned public signature is gone (GPT-F15 kept it)")
+
+    # (4) the report + the RunStopped evidence line + the reset law
+    for tok in ("public sealed class ScopeTapLockReport",
+                "public readonly LockMeterReport CopyInHold;",
+                "public readonly LockMeterReport CopyInWait;",
+                "public readonly long LagSamplesTotal;",
+                "public readonly long GapsNoted;",
+                "public string Describe()",
+                "public ScopeTapLockReport LockReport()",
+                "public static ScopeTapLockReport LockStats(int channel)",
+                "\n                        Enf.OcsFFT.Core.Log.Info(\"Tap lock stats CH\"",
+                "the redesign needs these numbers",
+                "_copyInHold.Reset();",
+                "_lagSamplesTotal = 0;"):
+        if tok not in hub:
+            problems.append("the evidence surface lost %r (GPT-F15)" % tok)
+    if hub.count(".Reset();") != 4:
+        problems.append("Clear() must reset all FOUR meters with the rings (GPT-F15) - found %d Resets"
+                        % hub.count(".Reset();"))
+
+    # (4b) the LIVE caller — the FFT session's own evidence log (the
+    # real consumer of LockStats; the dead-code census demands one)
+    for tok in ("\n                ScopeTapLockReport locks = ScopeTapHub.LockStats(_liveChannel);",
+                "\n                    Log.Info(\"FFT live lock evidence CH\"",
+                "\n                if (locks != null && locks.ReadNewHold.Count + locks.SnapshotHold.Count > 0)"):
+        if tok not in fftw:
+            problems.append("the FFT session's own evidence log lost %r (GPT-F15 — line-led: a commented call does not count)" % tok)
+
+    # (5) the self-tests + the registration
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for tok in ("internal static class LockMeterTests",
+                u"the percentile law — on the exact 0..100 ramp",
+                u"the circular window — after 1000 records",
+                u"the empty meter reads all zeros",
+                u"the immutable report — a snapshot survives later records",
+                u"Reset forgets everything"):
+        if tok not in cases:
+            problems.append("SelfTestCases lost the lock-meter test token %r (GPT-F15)" % tok)
+    runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "\n            RunCase(\"The lock meter (GPT-F15)\", LockMeterTests.Run);" not in runner:
+        problems.append("LockMeterTests is not registered in SelfTest.cs (GPT-F15)")
+
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -23550,6 +23679,7 @@ CHECKS.extend([
     ("GPT-F11 the custom STFT window validation (the ONE shared boundary rejects non-finite coefficients and sub-floor/non-positive coherent gains BEFORE any state is built; the never-silent InvalidAmplitudeCells counter; the survivor law; the verified-closed parametric clamps)", check_gpt_f11_custom_window_validation),
     ("GPT-F12 the metrics status law (an absent metric reads NaN + FftMetricsStatus — the no-signal +inf was the PORT's own invention, the C leaves the four unwritten; the argument boundary: fftSize consistency, finite frequency/amplitudes, the capacity; the bin casts run only in band; +inf ONLY for a valid ideal tone)", check_gpt_f12_metrics_status),
     ("GPT-F14 the front-end provenance law (the latched ChannelFrontEndState rides the FEED — the 3-arg FeedChunk names the transformer, the silent 2-arg form is gone; the RAW phrase displays ONLY for a bypassed front end; the applied chain is named; Remove DC explained as analysis preprocessing; the stale BUG-020-open comment gone)", check_gpt_f14_front_end_provenance),
+    ("GPT-F15 the tap-lock instrument, stage 1 MEASUREMENT FIRST (LockMeter: the 256-window nearest-rank p50/p95/p99/max under the caller's gate; the hub's three gated copies + the producer's wait + the lag accumulator; RunStopped's evidence line; a redesign only by these numbers)", check_gpt_f15_lock_instrument),
 ])
 
 
