@@ -7182,3 +7182,60 @@ mirror run. NEGATIVE BATTERY 10/10 RED on the first run — the R21
 lesson (prefix anchors, both-path pins, cadence pins) was applied
 BEFORE the battery this time. Battery: static 313/313. Firmware
 untouched. Stamp R282.114 / 0.1.114.
+
+## PART R23 — the setup & hold clock surface (V2 S8-02, and the edge twin)
+
+The V2 audit's UX finding: the Setup & Hold trigger's CLOCK LEVEL was
+invisible. UpdateTriggerControls showed the shared level row only for
+types 0/1/4/5/6; the SetupHoldTrigPanel carries Data, Data level,
+Setup, Hold — no clock level; yet BuildAdvancedTrigger case 11 read
+the clock level from that same HIDDEN box (rawLevel). The user could
+neither see nor change the voltage the clock is sampled against — it
+silently rode whatever the last level family left behind.
+
+THE TWIN (this round's own catch, the same disease one control over):
+the CLOCK EDGE. Case 11 passes _trigEdge to the engine while the edge
+combo was hidden for type 11 too — a stale "Rising" silently blinded
+the trigger on a falling-edge clock.
+
+THE LAW (the R171 family catalog, restored — "each family shows
+exactly the boxes it reads"): type 11 joins the level families AND
+the edge families. The level label swaps to "Clock level:" for type
+11 (the row's ROLE is named; every other family keeps "Level:"), the
+label carries the clock-threshold tooltip, and the edge combo carries
+the clock-edge tooltip. The wiring is untouched and PINNED: the case
+11 ctor still takes rawLevel (the visible row's value) and _trigEdge
+(the visible combo's) — visibility and wiring name the same two
+inputs.
+
+THE ENGINE WITNESS (self-tests h/i, the numbers): a ringing clock
+edge that only reaches 0.7 V is a REAL rising edge at the stale 0.5
+level (the data move at 19 sits in its setup window (18, 20] — the
+trigger FIRES at sample 20 on a clock that never really toggled) and
+is correctly ignored at the honest 1.2 level (the real edge at 40
+finds the data long settled — never fires). The spurious fire rides a
+ring at 58 % of the intended threshold: an invisible level is not a
+neutral default, it is a WRONG instrument. The edge twin: a
+falling-edge clock is BLIND under a stale Rising (its only priming
+edge at index 0 finds no data edge to convict) and convicts at 30
+under Falling. FIXTURE LAW (the mirror's catch, before any battery
+ran): the engine counts the priming sample as an edge in the
+direction of whatever side it starts on — a 0.0-start data line
+plants lastDataEdge = 0 and the index-0 window fires; the edge
+fixture's data line starts EXACTLY at its level (0.5 — neither above
+nor below, nothing armed) so the transition at 29 is the only data
+edge.
+
+METERS: mirror_r23.py, 10 proofs — M1 the stale-level disease with
+numbers (fires at 20 / never; the 58 % ring), M2 the edge twin (blind
+Rising / convicting Falling, one combo position apart), M3 the
+visibility matrix (the OLD matrix hid 2 of setup & hold's 7 inputs
+while still reading them, every other family already exact; the NEW
+matrix reads == shows for every family, row 11 the only change), M4
+the label law (one relabel site, no collateral). GUARDS (check #314):
+the visibility tokens (both matrix lines, the label swap, both
+tooltips), the OLD hidden shapes BANNED (the exact old lines with
+their terminating semicolons), the case-11 ctor wiring pinned (the
+visible inputs ARE the wired inputs), the self-test prefixes, the
+mirror run. NEGATIVE BATTERY 6/6 RED. Battery: static 314/314.
+Firmware untouched. Stamp R282.115 / 0.1.115.

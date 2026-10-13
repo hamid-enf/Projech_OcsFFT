@@ -24876,9 +24876,79 @@ def check_r22_lazy_scan_round():
     return problems
 
 
+
+
+def check_r23_setup_hold_surface_round():
+    """R23 (V2 S8-02 -- the setup & hold clock-surface round). The Setup &
+    Hold trigger's CLOCK LEVEL was invisible: UpdateTriggerControls showed
+    the shared level row only for types 0/1/4/5/6, the panel has
+    Data/Data level/Setup/Hold but no clock level, while
+    BuildAdvancedTrigger case 11 read the clock level from that same
+    HIDDEN box (rawLevel) -- the user could neither see nor change the
+    voltage the clock is sampled against; it silently rode whatever the
+    last level family left behind. THE TWIN (this round's own catch):
+    the CLOCK EDGE -- case 11 reads _trigEdge from the edge combo that
+    was hidden for type 11 too; a stale Rising blinded the trigger on a
+    falling-edge clock (the self-test proves it with numbers). THE LAW
+    (the R171 family catalog restored): each family shows exactly the
+    boxes it reads -- type 11 joins the level families AND the edge
+    families, the label swapped to 'Clock level:' so the row's ROLE is
+    named, and the edge combo carries the clock-edge tooltip."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r23.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r23.py is missing (the setup-hold surface mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r23 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        cases = rd("OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    except Exception as ex:
+        return ["R23 read failed: " + str(ex)]
+
+    # (1) the visibility matrix: setup & hold shows BOTH hidden inputs
+    for tok in ("bool levelType = type == 0 || type == 1 || type == 4 || type == 5 || type == 6 || type == 11;",
+                'TrigLevelLabel.Text = type == 11 ? "Clock level:" : "Level:";',
+                "bool edgeType = type == 0 || type == 1 || type == 6 || type == 11;",
+                "The threshold the CLOCK (the trigger channel) is sampled against",
+                "The CLOCK edge — the trigger channel's edge the setup/hold windows hang from."):
+        if tok not in scope:
+            problems.append("the scope lost the clock-surface token %r (R23)" % tok)
+
+    # (2) the old hidden shapes must be GONE (the exact old lines, with
+    # their terminating semicolons -- the new lines continue past type 6)
+    for banned in ("bool levelType = type == 0 || type == 1 || type == 4 || type == 5 || type == 6;",
+                   "bool edgeType = type == 0 || type == 1 || type == 6;"):
+        if banned in scope:
+            problems.append("the old hidden-clock shape is back (R23): %r" % banned)
+
+    # (3) the wiring: the VISIBLE row and combo feed case 11's ctor (the
+    # clock level IS the level row's rawLevel; the clock edge IS _trigEdge)
+    for tok in ("sampleRateHz, _shSetup, _shHold, rawLevel,",
+                "RawLevel(_shDataLevel), 0, _trigEdge)"):
+        if tok not in scope:
+            problems.append("the case-11 ctor wiring lost %r (R23 -- the visible inputs must be the wired inputs)" % tok)
+
+    # (4) the self-tests (anchored at each Check's own PREFIX)
+    for tok in ("R23 clock level:",
+                "R23 clock edge:"):
+        if tok not in cases:
+            problems.append("the R23 self-test lost its token: %r" % tok)
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
+    ("R23 the setup-hold clock-surface round (V2 S8-02 -- the setup & hold CLOCK LEVEL is VISIBLE and labelled: type 11 joins the level families with the label swapped to Clock level:, and the CLOCK EDGE twin is visible too (a stale hidden Rising blinded a falling-edge clock); the case-11 ctor wiring pins that the visible row/combo ARE the wired inputs; the old hidden shapes are BANNED)", check_r23_setup_hold_surface_round),
 ])
 
 

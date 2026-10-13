@@ -13824,12 +13824,27 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateTriggerControls()
         {
             int type = Math.Max(0, TrigTypeCombo.SelectedIndex);
-            bool levelType = type == 0 || type == 1 || type == 4 || type == 5 || type == 6;
+            // R23/V2 S8-02: setup & hold joins the level families — the
+            // shared level row ALWAYS fed case 11's CLOCK level, it was
+            // just invisible (riding whatever the last level family left
+            // in the hidden box). The label says which role it plays now.
+            bool levelType = type == 0 || type == 1 || type == 4 || type == 5 || type == 6 || type == 11;
             TrigLevelLabel.Visibility = levelType ? Visibility.Visible : Visibility.Collapsed;
             TrigLevelBox.Visibility = levelType ? Visibility.Visible : Visibility.Collapsed;
             TrigLevelUnit.Visibility = levelType ? Visibility.Visible : Visibility.Collapsed;
-            bool edgeType = type == 0 || type == 1 || type == 6;
+            TrigLevelLabel.Text = type == 11 ? "Clock level:" : "Level:";
+            TrigLevelLabel.ToolTip = type == 11
+                ? "The threshold the CLOCK (the trigger channel) is sampled against — this row always fed the clock level; now you can see and change it."
+                : null;
+            // R23: the CLOCK edge is the same disease's twin — case 11
+            // reads _trigEdge (this combo) while it was hidden; a stale
+            // "Rising" silently blinded the trigger on a falling-edge
+            // clock. Visible for setup & hold too.
+            bool edgeType = type == 0 || type == 1 || type == 6 || type == 11;
             TrigEdgeCombo.Visibility = edgeType ? Visibility.Visible : Visibility.Collapsed;
+            TrigEdgeCombo.ToolTip = type == 11
+                ? "The CLOCK edge — the trigger channel's edge the setup/hold windows hang from."
+                : null;
             PulseTrigPanel.Visibility = type == 1 ? Visibility.Visible : Visibility.Collapsed;
             BandTrigPanel.Visibility = (type == 2 || type == 3 || type == 7 || type == 8)
                 ? Visibility.Visible : Visibility.Collapsed;

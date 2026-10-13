@@ -32965,6 +32965,74 @@ steps:
             try { new SetupHoldTrigger(fs, -0.001, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising); }
             catch (System.ArgumentOutOfRangeException) { threw = true; }
             SelfTest.Check(threw, "a negative setup time is refused at construction", "accepted");
+
+            // (h) R23/V2 S8-02: the CLOCK LEVEL is a first-class input. A
+            // ringing clock edge that only reaches 0.7 V is a REAL rising
+            // edge at level 0.5 (the stale hidden-box default) and is
+            // correctly ignored at level 1.2 — the level row must be
+            // VISIBLE for exactly this reason (the UI round's engine
+            // witness; the numbers are the mirror's own fixture).
+            double[] ringClock = new double[100];
+            double[] ringData = new double[100];
+            for (int i = 0; i < 100; i++)
+            {
+                ringClock[i] = 0.0;
+                ringData[i] = i < 19 ? 0.0 : 1.0;   // the data rises at 19, near the ring
+            }
+            ringClock[20] = 0.7;    // the ring: one sample, never a real toggle
+            ringClock[40] = 1.5; ringClock[41] = 1.5; ringClock[42] = 1.5;   // the real edge, far from the data move
+            SetupHoldTrigger stale = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising);
+            long staleFire = -1;
+            for (int i = 0; i < 100; i++)
+            {
+                long f = stale.Feed(i, ringClock[i], ringData[i]);
+                if (f >= 0 && staleFire < 0) staleFire = f;
+            }
+            SetupHoldTrigger honest = new SetupHoldTrigger(fs, 0.002, 0.003, 1.2, 0.5, 0, TriggerEdge.Rising);
+            long honestFire = -1;
+            for (int i = 0; i < 100; i++)
+            {
+                long f = honest.Feed(i, ringClock[i], ringData[i]);
+                if (f >= 0 && honestFire < 0) honestFire = f;
+            }
+            SelfTest.Check(staleFire == 20 && honestFire == -1,
+                "R23 clock level: the 0.7 V ring is a SPURIOUS edge at the stale 0.5 level (fires at 20) and noise at 1.2 (never fires) — the clock threshold is a real input, it must be visible",
+                "stale=" + staleFire + " honest=" + honestFire);
+
+            // (i) R23: the CLOCK EDGE is the same disease's twin — the
+            // edge combo fed case 11 while hidden. A falling-edge clock
+            // with a stale "Rising" never fires; "Falling" convicts the
+            // setup violation at the falling edge. FIXTURE LAW: the data
+            // line starts EXACTLY at its level (0.5) — the engine counts
+            // the priming sample as an edge in the direction of whatever
+            // side it starts on, so a 0.0-start would plant lastDataEdge
+            // = 0 and the index-0 window would fire (the mirror caught
+            // this fixture bug before the battery ran). Starting AT the
+            // level arms nothing; the real transition at 29 is the only
+            // data edge.
+            double[] fallClock = new double[100];
+            double[] fallData = new double[100];
+            for (int i = 0; i < 100; i++)
+            {
+                fallClock[i] = i < 30 ? 1.0 : 0.0;   // the clock starts HIGH, FALLS at 30
+                fallData[i] = i < 29 ? 0.5 : 1.0;    // starts AT the level (no priming edge); rises at 29, inside (28, 30]
+            }
+            SetupHoldTrigger rising = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising);
+            bool risingFired = false;
+            for (int i = 0; i < 100; i++)
+            {
+                if (rising.Feed(i, fallClock[i], fallData[i]) >= 0) risingFired = true;
+            }
+            SetupHoldTrigger falling = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Falling);
+            long fallingFire = -1;
+            for (int i = 0; i < 100; i++)
+            {
+                long f = falling.Feed(i, fallClock[i], fallData[i]);
+                if (f >= 0 && fallingFire < 0) fallingFire = f;
+            }
+            SelfTest.Check(!risingFired && fallingFire == 30,
+                "R23 clock edge: a falling-edge clock is BLIND under a stale Rising (never fires — its only priming edge at index 0 finds no data edge to convict) and convicts at 30 under Falling — the edge combo is a real input, it must be visible",
+                "rising=" + risingFired + " falling=" + fallingFire);
         }
     }
 
