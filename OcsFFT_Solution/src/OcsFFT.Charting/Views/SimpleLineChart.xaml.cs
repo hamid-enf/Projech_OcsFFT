@@ -75,6 +75,76 @@ namespace Enf.OcsFFT.Charting.Views
             string.Equals(Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK"), "drop", StringComparison.OrdinalIgnoreCase);
         private static bool _nonFiniteWitnessNamed;
 
+        // GPT-F13 (the report's point-cap item): budget:N was not a final
+        // point cap — the arm clamped the fold's BUCKETS while the log
+        // said "pts/line" (the min/max envelope sends TWO points per
+        // bucket, so budget:2048 handed SciChart up to 4096 points), and
+        // the static/file/trigger/X-Y/heal handoffs rode
+        // ScopeMaxPointsPerRender with NO cap at all (up to 2,000,000
+        // points per Append). THE LAW: MaxAppendPoints — the maximum
+        // POINTS handed to a series in ONE Append, enforced at the Append
+        // boundary itself (the ONE wrapper every handoff passes); the
+        // envelope's bucket ceiling is floor(cap/2); a cap below the
+        // envelope's 4-point floor is REFUSED at parse (never a vague
+        // clamp). The unit migration is honest: the pre-F13 arm counted
+        // buckets, so its budget:4096 is this arm's budget:8192.
+        private static readonly int MaxAppendPoints =
+            Enf.OcsFFT.Core.Streams.AppendPointCap.Parse(
+                Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK") ?? string.Empty);
+        // the one-shot witness per handoff class (rolling/static/parametric/
+        // heal/legacy): a clamped handoff is NAMED, never silent — the
+        // bench reads the requested cap against what actually landed
+        private static readonly object _capWitnessGate = new object();
+        private static readonly HashSet<string> _capWitnesses = new HashSet<string>();
+
+        /// <summary>GPT-F13: THE APPEND BOUNDARY — the ONE place this
+        /// chart hands points to a SciChart series. Every path (the
+        /// rolling window fold, the static/file/trigger rewrites, the X-Y
+        /// parametric pairs, the mirror heal, the legacy append) routes
+        /// through here. When the budget arm is OFF (or the payload fits)
+        /// the handoff is EXACT — the wrapper is identity, today's
+        /// behavior untouched. When the arm is armed and the payload
+        /// exceeds the cap: a SORTED handoff is re-folded min/max (the
+        /// envelope of an envelope preserves every extremum — the R71
+        /// canon) and an UNSORTED one (X-Y: the x is a measurement) is
+        /// stride-sampled with its pairs in lockstep. The fold math lives
+        /// in Core (AppendPointCap) where the self-tests can reach
+        /// it.</summary>
+        private static void AppendCapped(XyDataSeries<double, double> series,
+            double[] x, double[] y, bool unsorted, string mode)
+        {
+            int cap = MaxAppendPoints;
+            if (cap > 0 && x != null && x.Length > cap)
+            {
+                double[] fx;
+                double[] fy;
+                if (unsorted)
+                {
+                    Enf.OcsFFT.Core.Streams.AppendPointCap.StrideSample(x, y, cap, out fx, out fy);
+                }
+                else
+                {
+                    Enf.OcsFFT.Core.Streams.AppendPointCap.FoldEnvelope(x, y, cap, out fx, out fy);
+                }
+                lock (_capWitnessGate)
+                {
+                    if (!_capWitnesses.Contains(mode))
+                    {
+                        _capWitnesses.Add(mode);
+                        Core.Log.Info("GPT-F13 append cap (" + mode + "): the handoff exceeded the budget — requested cap="
+                            + cap.ToString(CultureInfo.InvariantCulture) + " pts, actual="
+                            + x.Length.ToString(CultureInfo.InvariantCulture) + " pts, handed="
+                            + fx.Length.ToString(CultureInfo.InvariantCulture)
+                            + " pts (the min/max re-fold keeps every extremum visible; the X-Y path stride-samples its pairs).");
+                    }
+                }
+                x = fx;
+                y = fy;
+            }
+            series.Append(x, y);   // the ONE handoff (R4-3's exact-length law rides the wrapper's own arrays)
+        }
+
+
         /// <summary>
         /// Lines 0..3 = the analog channels (CH1..CH4); line 4 = the reference (dashed); line 5 = math (R104).
         /// reference waveform overlay (stage 4.9).
@@ -243,7 +313,7 @@ namespace Enf.OcsFFT.Charting.Views
                     y[b * 2 + 1] = hi;
                 }
             }
-            series.Append(x, y);
+            AppendCapped(series, x, y, false, "static");   // GPT-F13: the boundary (the envelope re-fold keeps every extremum)
             _lines[line].DataSeries = series;
             MirrorStatic(line, y, t0Seconds, stride / sampleRateHz);
             UpdateNavRegion();
@@ -300,7 +370,7 @@ namespace Enf.OcsFFT.Charting.Views
                 series.Clear();
                 if (xs.Length > 0)
                 {
-                    series.Append(xs, ys);
+                    AppendCapped(series, xs, ys, true, "parametric");   // GPT-F13: unsorted — the stride-sample, never a fold
                 }
             }
             _streaming = false;
@@ -434,6 +504,26 @@ namespace Enf.OcsFFT.Charting.Views
                 MirrorEpoch[] pool = view.EpochPool;
                 double[] snap = view.Samples;
                 long gLo = view.gLo;
+                // GPT-F13: the heal owns ONE point budget — the epochs walk
+                // separately but the cap covers the REBUILD, allocated by
+                // each epoch's share of the remaining span (the allocator's
+                // own law; the total never exceeds the cap by more than one
+                // pair per epoch). Unarmed (the normal shape): the allocator
+                // is null and every epoch rebuilds 1:1, exactly as before.
+                Enf.OcsFFT.Core.Streams.AppendPointCap.HealAllocator healBudget = null;
+                if (MaxAppendPoints > 0)
+                {
+                    long totalSpan = 0;
+                    for (int ei = 0; ei < view.EpochCount; ei++)
+                    {
+                        MirrorEpoch ep = pool[ei];
+                        long eLo = Math.Max(ep.Start, gLo);
+                        long eHi = Math.Min((ei + 1 < view.EpochCount ? pool[ei + 1].Start : view.Total) - 1,
+                            view.Total - 1);
+                        if (eHi >= eLo) totalSpan += eHi - eLo + 1;
+                    }
+                    healBudget = new Enf.OcsFFT.Core.Streams.AppendPointCap.HealAllocator(MaxAppendPoints, totalSpan);
+                }
                 for (int ei = 0; ei < view.EpochCount; ei++)
                 {
                     MirrorEpoch ep = pool[ei];
@@ -450,7 +540,22 @@ namespace Enf.OcsFFT.Charting.Views
                         xs[j] = ep.X0 + (g - ep.Start) * ep.Dx;   // the epoch's own true x (the offset already inside — the skew law)
                         ys[j] = snap[g - gLo];
                     }
-                    series.Append(xs, ys);
+                    if (healBudget != null)
+                    {
+                        int alloc = healBudget.Next(n);   // every epoch takes its share, even when it already fits
+                        if (n > alloc)
+                        {
+                            // the armed shape: fold THIS epoch to its own share
+                            // (the min/max re-fold keeps every extremum the
+                            // epoch's 1:1 walk would have drawn)
+                            double[] fxs;
+                            double[] fys;
+                            Enf.OcsFFT.Core.Streams.AppendPointCap.FoldEnvelope(xs, ys, alloc, out fxs, out fys);
+                            xs = fxs;
+                            ys = fys;
+                        }
+                    }
+                    AppendCapped(series, xs, ys, false, "heal");   // GPT-F13: the boundary
                 }
             }
         }
@@ -756,8 +861,18 @@ namespace Enf.OcsFFT.Charting.Views
                 foldDx = sincFactor > 1 ? dx / sincFactor : dx;
                 double windowSamples = (right - left) / foldDx + 1.0;
                 if (windowSamples < 2.0) return;
-                int budgetPts = Math.Max(2, budget);
-                int stride = (int)Math.Ceiling(windowSamples / budgetPts);
+                // GPT-F13 (the report's term separation): the budget param
+                // is MaxAppendPoints — POINTS, the payload's own unit (the
+                // pre-F13 shape used it as a BUCKET count while the arm's
+                // log said "pts/line": the envelope's two-points-per-bucket
+                // doubled every number). The envelope's bucket ceiling is
+                // HALF of it: MaxBuckets = floor(MaxAppendPoints/2); the
+                // ladder below can only floor-shift further, so
+                // pts = 2*buckets stays <= budget by construction — and the
+                // AppendCapped boundary at the handoff is the assert that
+                // never lets a bug in this arithmetic reach the series.
+                int maxBuckets = Math.Max(2, budget / 2);   // 2 = the line floor (the honest minimum is one pair at each end)
+                int stride = (int)Math.Ceiling(windowSamples / maxBuckets);
                 if (stride < 1) stride = 1;
                 int bucketsNeeded = (int)Math.Ceiling(windowSamples / stride);
                 if (bucketsNeeded < 2) bucketsNeeded = 2;
@@ -1071,7 +1186,7 @@ namespace Enf.OcsFFT.Charting.Views
                 series.Clear();
                 if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
                     Core.ScopeDiag.SiteRenderAppend, line, pts, buckets);   // R282at-B22: the per-rewrite census (the audit's own ask)
-                series.Append(x, y);   // w == pts by construction (2 points per bucket, NaN pairs included)
+                AppendCapped(series, x, y, false, "rolling");   // GPT-F13: the boundary — pts <= budget by construction, the wrapper is the assert
             }
         }
 
@@ -1327,7 +1442,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 x[i] = t0 + i * dt;
             }
-            series.Append(x, samples);
+            AppendCapped(series, x, samples, false, "legacy-append");   // GPT-F13: the boundary (this path appends per-chunk; each handoff honors the cap)
             _streamPosition[line] += samples.Length;
             MirrorAppend(line, samples, x[0], 1.0 / sampleRateHz);
             // R233 (the industrial-performance round): NO per-append nav

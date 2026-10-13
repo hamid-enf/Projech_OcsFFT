@@ -33102,4 +33102,179 @@ steps:
         }
     }
 
+    // ====================================================================
+    // GPT-F13 (the report's point-cap item): the append point-cap policy.
+    // budget:N clamped the fold's BUCKETS while the log said "pts/line"
+    // (the min/max envelope sends TWO points per bucket — budget:2048
+    // handed SciChart up to 4096 points), and the static/file/trigger/
+    // X-Y/heal handoffs rode ScopeMaxPointsPerRender with NO cap at all.
+    // The law: MaxAppendPoints — POINTS, enforced at the chart's ONE
+    // Append boundary; MaxBuckets = floor(MaxAppendPoints/2); a cap below
+    // the envelope's 4-point floor is REFUSED at parse; a sorted handoff
+    // re-folds min/max (the envelope of an envelope preserves every
+    // extremum); an unsorted one stride-samples its pairs in lockstep;
+    // the heal allocates ONE budget across its epochs. The mirror twin
+    // is tools/mirrors/mirror_f13.py.
+    // ====================================================================
+    internal static class AppendPointCapTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The append point cap (GPT-F13)");
+
+            // (1) THE PARSE — the grammar's every verdict.
+            SelfTest.Check(
+                Streams.AppendPointCap.Parse(null) == 0
+                && Streams.AppendPointCap.Parse("") == 0
+                && Streams.AppendPointCap.Parse("off") == 0
+                && Streams.AppendPointCap.Parse("budget") == Streams.AppendPointCap.DefaultProbeCap
+                && Streams.AppendPointCap.Parse("budget:4096") == 4096
+                && Streams.AppendPointCap.Parse("Budget: 8192 ") == 8192
+                && Streams.AppendPointCap.Parse("budget:3") == 0
+                && Streams.AppendPointCap.Parse("budget:2") == 0
+                && Streams.AppendPointCap.Parse("budget:-8") == 0
+                && Streams.AppendPointCap.Parse("budget:2o48") == 0
+                && Streams.AppendPointCap.Parse("budget:4") == 4,
+                "GPT-F13: the parse — a bare budget arms at the default probe, N >= 4 arms at N POINTS, a cap below the envelope's 4-point floor is REFUSED and garbage is never a default",
+                "budget=4096:" + Streams.AppendPointCap.Parse("budget:4096") + " budget:3:" + Streams.AppendPointCap.Parse("budget:3") + " budget:2o48:" + Streams.AppendPointCap.Parse("budget:2o48"));
+
+            // (2) THE ENVELOPE RE-FOLD on raw samples — the extremes are
+            // EXACT (the fold can never hide one) and the output honors
+            // the cap with the pair shape.
+            Random rng = new Random(20261013);
+            double[] raw = new double[5000];
+            for (int i = 0; i < raw.Length; i++) raw[i] = rng.NextDouble() * 2.0 - 1.0;
+            raw[1234] = -7.5;   // planted extremes — the fold must keep them
+            raw[3777] = 9.25;
+            double[] rx = new double[5000];
+            for (int i = 0; i < rx.Length; i++) rx[i] = 0.001 * i;
+            double[] fx;
+            double[] fy;
+            Streams.AppendPointCap.FoldEnvelope(rx, raw, 256, out fx, out fy);
+            double foldedMin = double.MaxValue, foldedMax = double.MinValue;
+            for (int i = 0; i < fy.Length; i++)
+            {
+                if (double.IsNaN(fy[i])) continue;
+                if (fy[i] < foldedMin) foldedMin = fy[i];
+                if (fy[i] > foldedMax) foldedMax = fy[i];
+            }
+            SelfTest.Check(fx.Length == fy.Length && fx.Length <= 256 && fx.Length % 2 == 0
+                && foldedMin == -7.5 && foldedMax == 9.25
+                && fx[0] == rx[0],
+                "GPT-F13: the re-fold — every planted extremum survives (min-of-min, max-of-max), the output is a min/max PAIR sequence that honors the cap, and the pair's x is its bucket's own left edge",
+                "len=" + fx.Length + " min=" + foldedMin.ToString("G", CultureInfo.InvariantCulture) + " max=" + foldedMax.ToString("G", CultureInfo.InvariantCulture));
+
+            // (3) THE ENVELOPE OF AN ENVELOPE — folding an already-folded
+            // pair sequence (the static path's own shape) preserves the
+            // drawn extremes exactly.
+            double[] pairX = new double[fx.Length];
+            Array.Copy(fx, pairX, fx.Length);
+            double[] fx2;
+            double[] fy2;
+            Streams.AppendPointCap.FoldEnvelope(pairX, fy, 64, out fx2, out fy2);
+            double foldedMin2 = double.MaxValue, foldedMax2 = double.MinValue;
+            for (int i = 0; i < fy2.Length; i++)
+            {
+                if (double.IsNaN(fy2[i])) continue;
+                if (fy2[i] < foldedMin2) foldedMin2 = fy2[i];
+                if (fy2[i] > foldedMax2) foldedMax2 = fy2[i];
+            }
+            SelfTest.Check(fx2.Length <= 64 && foldedMin2 == -7.5 && foldedMax2 == 9.25,
+                "GPT-F13: the envelope-of-envelope law — re-folding a folded handoff keeps every extremum (a double decimation never narrows the truth)",
+                "len=" + fx2.Length + " min=" + foldedMin2.ToString("G", CultureInfo.InvariantCulture) + " max=" + foldedMax2.ToString("G", CultureInfo.InvariantCulture));
+
+            // (4) THE HOLES — an all-NaN bucket stays an honest NaN pair;
+            // a mixed bucket shows its real points' extremes.
+            double[] hx = new double[100];
+            double[] hy = new double[100];
+            for (int i = 0; i < 100; i++) hx[i] = i;
+            for (int i = 0; i < 100; i++) hy[i] = double.NaN;
+            hy[50] = 5.0;   // one real point inside a NaN field
+            double[] ox4;
+            double[] oy4;
+            Streams.AppendPointCap.FoldEnvelope(hx, hy, 20, out ox4, out oy4);   // 10 buckets of 10
+            bool holeKept = false;
+            bool loneSurvivor = false;
+            for (int b = 0; b < oy4.Length / 2; b++)
+            {
+                if (double.IsNaN(oy4[b * 2]) && double.IsNaN(oy4[b * 2 + 1])) holeKept = true;
+                if (oy4[b * 2] == 5.0 && oy4[b * 2 + 1] == 5.0) loneSurvivor = true;
+            }
+            SelfTest.Check(holeKept && loneSurvivor && ox4.Length <= 20,
+                "GPT-F13: the hole law — an empty bucket stays an honest NaN pair (a hole is data, not a zero) and a lone real point in a bucket survives as its own pair",
+                "holeKept=" + holeKept + " survivor=" + loneSurvivor);
+
+            // (5) THE X-Y STRIDE-SAMPLE — unsorted pairs stay in lockstep
+            // (x[i] keeps ITS y[i]) and the output honors the cap.
+            double[] pxs = new double[3000];
+            double[] pys = new double[3000];
+            for (int i = 0; i < 3000; i++)
+            {
+                double t = 0.01 * i;
+                pxs[i] = Math.Sin(t);          // the Lissajous x oscillates — folding is meaningless
+                pys[i] = Math.Sin(2.0 * t);
+            }
+            double[] sx;
+            double[] sy;
+            Streams.AppendPointCap.StrideSample(pxs, pys, 300, out sx, out sy);
+            // the DIRECT lockstep proof: the sampler's own stride, walked
+            // again — every sampled pair is the source's OWN (x[i], y[i])
+            bool lockstep = sx.Length == sy.Length && sx.Length <= 300;
+            int expectedStride = (3000 + 300 - 1) / 300;
+            int w5 = 0;
+            for (int i = 0; i < 3000; i += expectedStride)
+            {
+                if (w5 >= sx.Length || sx[w5] != pxs[i] || sy[w5] != pys[i])
+                {
+                    lockstep = false;
+                    break;
+                }
+                w5++;
+            }
+            if (w5 != sx.Length) lockstep = false;
+            SelfTest.Check(lockstep,
+                "GPT-F13: the X-Y stride-sample — an unsorted handoff is never folded (the x is a measurement); the sampled pairs stay in lockstep and the output honors the cap",
+                "len=" + sx.Length);
+
+            // (6) THE HEAL'S ALLOCATION — one budget across the epochs:
+            // every epoch gets at least a pair, none exceeds the cap, and
+            // the total never exceeds the cap by more than one pair per
+            // epoch (the tiny-epoch floor).
+            long[] spans = new long[] { 40000, 30000, 20000, 9999 };
+            Streams.AppendPointCap.HealAllocator alloc = new Streams.AppendPointCap.HealAllocator(2048, 99999);
+            long total = 0;
+            int biggest = 0;
+            bool allAtLeastPair = true;
+            for (int e = 0; e < spans.Length; e++)
+            {
+                int share = alloc.Next(spans[e]);
+                if (share < 2) allAtLeastPair = false;
+                if (share > biggest) biggest = share;
+                total += share;
+            }
+            SelfTest.Check(allAtLeastPair && biggest <= 2048 && total <= 2048 + 2 * spans.Length
+                && biggest >= 700,   // the biggest epoch's share is proportional, not a flat split.
+                "GPT-F13: the heal's allocation — every epoch keeps at least one honest pair, no epoch exceeds the cap, the total stays under the cap plus one pair per epoch, and the shares follow the spans",
+                "total=" + total + " biggest=" + biggest);
+
+            // (7) THE OLD-LAW COUNTERFACTUAL, by number — the pre-F13
+            // shape used the budget as a BUCKET count, so budget:2048
+            // handed SciChart ~4096 points; the new law hands at most
+            // 2048. The arithmetic both ways, on the 1 s rung's own
+            // window count.
+            double windowSamples = 104800.0;
+            int capPts = 2048;
+            int oldStride = (int)Math.Ceiling(windowSamples / capPts);            // the OLD shape: the cap AS buckets
+            int oldBuckets = (int)Math.Ceiling(windowSamples / oldStride);
+            int oldPts = 2 * oldBuckets;
+            int newMaxBuckets = Math.Max(2, capPts / 2);                          // the NEW law: MaxBuckets = floor(cap/2)
+            int newStride = (int)Math.Ceiling(windowSamples / newMaxBuckets);
+            int newBuckets = (int)Math.Ceiling(windowSamples / newStride);
+            int newPts = 2 * newBuckets;
+            SelfTest.Check(oldPts > capPts && newPts <= capPts,
+                "GPT-F13: the old-law counterfactual — the pre-F13 arithmetic handed " + oldPts + " points under a 2048 cap (the bucket/point conflation the report caught); the term-separated law hands " + newPts,
+                "old=" + oldPts + " new=" + newPts);
+        }
+    }
+
 }

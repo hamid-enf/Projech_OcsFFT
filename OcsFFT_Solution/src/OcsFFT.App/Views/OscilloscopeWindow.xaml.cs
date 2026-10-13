@@ -694,13 +694,17 @@ namespace Enf.OcsFFT.App.Views
         // survives, it IS the interim safe mode while SciChart fixes the bug.
         private static readonly int ChartSinkBudgetCap = ParseBudgetCap(ChartSinkMode);
 
+        // GPT-F13: the grammar lives in Core now (AppendPointCap.Parse — the
+        // ONE definition the App and the chart's Append boundary share).
+        // The honest changes: the cap is POINTS (the payload's own unit; the
+        // pre-F13 arm clamped BUCKETS while this log said "pts/line" — the
+        // envelope's two-points-per-bucket doubled every number, so the old
+        // budget:4096 is this arm's budget:8192); a cap below the envelope's
+        // 4-point floor is REFUSED, and so is garbage — a typo never
+        // silently becomes 2048 anymore.
         private static int ParseBudgetCap(string mode)
         {
-            if (mode == null || !mode.StartsWith("budget", StringComparison.Ordinal)) return 0;
-            int sep = mode.IndexOf(':');
-            int cap;
-            if (sep >= 0 && int.TryParse(mode.Substring(sep + 1).Trim(), out cap) && cap >= 2) return cap;
-            return 2048;   // the default probe cap
+            return Enf.OcsFFT.Core.Streams.AppendPointCap.Parse(mode);
         }
         // R232: the acquisition modes (the researched canon) + the hot-path
         // scratch (no per-tick allocation: the transform buffers, the math
@@ -957,7 +961,16 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (ChartSinkBudgetCap > 0)
             {
-                Log.Info("Chart sink BUDGET (OCSFFT_CHART_SINK=budget:" + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + ") — the B49 payload cap: the full path at full rate, but the fold's point budget is capped at " + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + " pts/line (the threshold probe + the safe-mode candidate; the min/max law keeps every extremum visible).");
+                Log.Info("Chart sink BUDGET (OCSFFT_CHART_SINK=budget:" + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + ") — the B49 payload cap, POINT-honest since GPT-F13: the full path at full rate, but EVERY XyDataSeries Append in the app — rolling, static, file, trigger, X-Y, the mirror heal — is capped at " + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + " POINTS at the chart's own Append boundary (the min/max re-fold keeps every extremum visible; the X-Y path stride-samples; a handoff that exceeds it is named in the log once per mode). The unit migration is honest: the pre-F13 arm counted BUCKETS, so its budget:4096 is this arm's budget:8192.");
+            }
+            else if (ChartSinkMode.StartsWith("budget"))
+            {
+                // GPT-F13: a REFUSED arm is named, never silently off — a
+                // cap below the envelope's 4-point floor (2 buckets x 2
+                // points) cannot be honored by the line contract, and
+                // garbage is never a default (the old parse fell back to
+                // 2048 on a typo).
+                Log.Info("Chart sink BUDGET REFUSED (OCSFFT_CHART_SINK=" + ChartSinkMode + ") — GPT-F13: the cap must be budget:N with N >= 4 POINTS (the envelope's floor is 2 buckets x 2 points); the arm is OFF and the handoffs are exact.");
             }
             ScopeChart.CursorMoved += OnChartCursorMoved;
             // R278 (his verdict: «کرسرهای A/B در ریل‌تایم با درگ ریست
@@ -8465,6 +8478,10 @@ namespace Enf.OcsFFT.App.Views
             double slideMax = RollingSlideSeconds(redrawWidth, lookahead);
             double spanWidth = redrawWidth + slideMax
                 + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0);
+            // GPT-F13: spanBudget is MaxAppendPoints — POINTS, the payload's
+            // own unit (the fold's bucket ceiling is floor(spanBudget/2),
+            // taken inside RenderStreamWindow; the pre-F13 shape counted
+            // buckets here while the arm's log said "pts/line").
             int spanBudget = (int)Math.Ceiling(
                 _profile.ScopeMaxPointsPerRender * spanWidth / redrawWidth);
             if (ChartSinkBudgetCap > 0 && spanBudget > ChartSinkBudgetCap)
@@ -8482,7 +8499,7 @@ namespace Enf.OcsFFT.App.Views
             // ScopeMaxPointsPerRender stays the ceiling for the paths that
             // genuinely want it (the static windows), never the live
             // fold's target.
-            if (spanBudget > 8192) spanBudget = 8192;
+            if (spanBudget > 16384) spanBudget = 16384;   // GPT-F13: the screen's own budget in the payload's unit — 8192 buckets x 2 pts (the B4 law's bound, unchanged by number)
             bool spanFresh = (_liveViewOffsetSeconds == _pullSpanOffsetSeconds
                 && redrawWidth == _pullSpanWidthSeconds
                 && _sincFactor == _pullSpanSincFactor

@@ -74,7 +74,10 @@ def main():
 
     m = re.search(r"public void RenderStreamWindow\(.*?\n        \}", chart, re.S)
     body = m.group(0) if m else ""
-    ok_a3 = ("series.Clear()" in body and ".Append(x, y)" in body
+    # (GPT-F13 evolution: the handoff rides the AppendCapped boundary now —
+    # the ONE wrapper every SciChart Append passes through; the pair-per-
+    # bucket discipline it guards is unchanged)
+    ok_a3 = ("series.Clear()" in body and 'AppendCapped(series, x, y, false, "rolling")' in body
              and "if (!bHas[b]) { bHas[b] = true; bMin[b] = v; bMax[b] = v; }" in body
              and "y[w] = bHas[b] ? bMin[b] : double.NaN;" in body
              and "y[w] = bHas[b] ? bMax[b] : double.NaN;" in body)

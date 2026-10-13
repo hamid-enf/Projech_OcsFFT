@@ -9557,11 +9557,15 @@ def check_r282at_b4_window_law():
         problems.append("the cap must clamp the advance BEFORE the offset fold")
 
     # (2) the fold's screen budget
+    # (GPT-F13 evolution: spanBudget is MaxAppendPoints — POINTS now, the
+    # payload's own unit; the B4 bound is unchanged by number — 8192
+    # buckets x 2 pts = 16384 points — and RenderStreamWindow takes
+    # floor(spanBudget/2) as its bucket ceiling)
     pins([
-        "if (spanBudget > 8192) spanBudget = 8192;",
+        "if (spanBudget > 16384) spanBudget = 16384;",
         "int spanBudget = (int)Math.Ceiling(",
     ], "the fold's screen budget (the R71 canon)")
-    if not (rlv.find("if (spanBudget > 8192) spanBudget = 8192;")
+    if not (rlv.find("if (spanBudget > 16384) spanBudget = 16384;")
             < rlv.find("ScopeChart.RenderStreamWindow(ch, spanWidth,")):
         problems.append("the budget cap must precede the render call")
 
@@ -16310,8 +16314,127 @@ def check_gpt_f06_teardown_chain():
         if tok not in cases:
             problems.append("SelfTestCases lost the teardown test token %r (GPT-F06)" % tok)
     runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
-    if "The teardown state machine (GPT-F06)\", TeardownChainTests.Run" not in runner:
+    if "\n            RunCase(\"The teardown state machine (GPT-F06)\", TeardownChainTests.Run);" not in runner:
         problems.append("TeardownChainTests is not registered in SelfTest.cs (GPT-F06)")
+
+    return problems
+
+
+
+def check_gpt_f13_append_cap():
+    """GPT-F13 (the report's point-cap item): budget:N was not a final
+    point cap. The arm clamped the fold's BUCKET count while its log
+    said "pts/line" — the min/max envelope sends TWO points per bucket,
+    so budget:2048 handed SciChart up to 4096 points — and the
+    static/file/trigger/X-Y/heal handoffs rode ScopeMaxPointsPerRender
+    with NO cap at all (up to 2,000,000 points per Append). THE LAW:
+    MaxAppendPoints — POINTS, enforced at the chart's ONE Append
+    boundary (every path routes through it); MaxBuckets =
+    floor(MaxAppendPoints/2) inside RenderStreamWindow (the term
+    separation, the report's own fix); a cap below the envelope's
+    4-point floor is REFUSED at parse (never a vague clamp); a sorted
+    over-cap handoff re-folds min/max (the envelope of an envelope
+    preserves every extremum — the R71 canon); an unsorted one (X-Y)
+    stride-samples its pairs in lockstep; the heal allocates ONE budget
+    across its epochs; the arm OFF (or a fitting payload) is EXACT —
+    the instrument never changes the unarmed handoff."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f13.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f13.py is missing (the append-cap mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f13 must run clean:\n" + run.stdout.strip())
+
+    # (1) the policy (Core)
+    core_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Streams", "AppendPointCap.cs")
+    try:
+        core = read_text(core_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["GPT-F13 read failed: " + str(ex)]
+    for tok in ("public static class AppendPointCap",
+                "public const int DefaultProbeCap = 2048;",
+                "public const int EnvelopeFloorPoints = 4;",
+                "public static int Parse(string sinkMode)",
+                "if (mode == \"budget\") return DefaultProbeCap;",
+                "if (n < EnvelopeFloorPoints) return 0;",
+                # the line leads pin the REFUSAL lines against the comment-out
+                # class (a leading // must not satisfy the pin)
+                "\n            if (!int.TryParse(mode.Substring(7).Trim(), out n)) return 0;   // refused: garbage is never a default",
+                "public static void FoldEnvelope(double[] x, double[] y, int maxAppendPoints,",
+                "public static void StrideSample(double[] x, double[] y, int maxAppendPoints,",
+                "public sealed class HealAllocator",
+                "min-of-min is the covered span's true min",
+                "pair (a hole is data, not a zero)"):   # the doc wraps — pin the un-wrapped tail
+        if tok not in core:
+            problems.append("AppendPointCap.cs lost the policy token %r (GPT-F13)" % tok)
+
+    # (2) the boundary (Charting)
+    chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
+    chart = read_text(chart_path).decode("utf-8-sig", errors="replace")
+    for tok in ("private static readonly int MaxAppendPoints =",
+                "Enf.OcsFFT.Core.Streams.AppendPointCap.Parse(",
+                "private static void AppendCapped(XyDataSeries<double, double> series,",
+                "Enf.OcsFFT.Core.Streams.AppendPointCap.StrideSample(x, y, cap, out fx, out fy);",
+                "Enf.OcsFFT.Core.Streams.AppendPointCap.FoldEnvelope(x, y, cap, out fx, out fy);",
+                "GPT-F13 append cap (",
+                "AppendCapped(series, x, y, false, \"static\");",
+                "AppendCapped(series, xs, ys, true, \"parametric\");",
+                "AppendCapped(series, x, y, false, \"rolling\");",
+                "AppendCapped(series, x, samples, false, \"legacy-append\");",
+                "AppendCapped(series, xs, ys, false, \"heal\");",
+                "new Enf.OcsFFT.Core.Streams.AppendPointCap.HealAllocator(MaxAppendPoints, totalSpan);",
+                "int alloc = healBudget.Next(n);",
+                "int maxBuckets = Math.Max(2, budget / 2);"):
+        if tok not in chart:
+            problems.append("SimpleLineChart lost the boundary token %r (GPT-F13)" % tok)
+    # THE ONE HANDOFF: the wrapper is the only series.Append in the file
+    n_appends = chart.count("series.Append(")
+    if n_appends != 1:
+        problems.append("the Append boundary is broken: series.Append( appears %d times in SimpleLineChart (exactly ONE allowed — inside AppendCapped; GPT-F13)" % n_appends)
+    if "series.Append(x, y);   // the ONE handoff" not in chart:
+        problems.append("the wrapper's own handoff must carry the ONE-handoff comment (GPT-F13)")
+    # the wrapper must be IDENTITY when the arm is off or the payload fits
+    # (the exact-handoff law, before any folding)
+    wrapper = chart.split("private static void AppendCapped(")[1].split("\n        private ")[0] if "private static void AppendCapped(" in chart else ""
+    if "cap > 0 && x != null && x.Length > cap" not in wrapper:
+        problems.append("the boundary must fold ONLY an armed, over-cap handoff — otherwise it is the exact handoff (GPT-F13)")
+
+    # (3) the App wiring
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    sw = read_text(app).decode("utf-8-sig", errors="replace")
+    for tok in ("return Enf.OcsFFT.Core.Streams.AppendPointCap.Parse(mode);",
+                "if (spanBudget > 16384) spanBudget = 16384;",
+                "spanBudget = ChartSinkBudgetCap;",
+                "POINT-honest since GPT-F13",
+                "its budget:4096 is this arm's budget:8192",
+                "Chart sink BUDGET REFUSED",
+                "the cap must be budget:N with N >= 4 POINTS"):
+        if tok not in sw:
+            problems.append("OscilloscopeWindow lost the cap token %r (GPT-F13)" % tok)
+    # the spanBudget birth comment must name the unit
+    rlv = sw.split("private void RenderRollingLiveView(bool seriesRewrite)")[1].split("\n        private void ")[0]
+    if "spanBudget is MaxAppendPoints" not in rlv:
+        problems.append("the spanBudget's birth must name its unit (POINTS — GPT-F13's term separation)")
+
+    # (4) the self-tests
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for tok in ("internal static class AppendPointCapTests",
+                "a cap below the envelope's 4-point floor is REFUSED and garbage is never a default",
+                "every planted extremum survives",
+                "the envelope-of-envelope law",
+                "an empty bucket stays an honest NaN pair",
+                "the sampled pairs stay in lockstep",
+                "the heal's allocation",
+                "the old-law counterfactual"):
+        if tok not in cases:
+            problems.append("SelfTestCases lost the cap test token %r (GPT-F13)" % tok)
+    runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "\n            RunCase(\"The append point cap (GPT-F13)\", AppendPointCapTests.Run);" not in runner:
+        problems.append("AppendPointCapTests is not registered in SelfTest.cs (GPT-F13)")
 
     return problems
 
@@ -22956,6 +23079,7 @@ CHECKS.extend([
     ("GPT-F04 the FFT live session cursor (the run-retired block; the mid-pull discard; the paired rate — RunAnalysis never re-reads the hub)", check_gpt_f04_live_session_cursor),
     ("GPT-F05 the acquisition provenance + the ONE spectrum eligibility policy (the echoed DTO; the named-visualization law; the signature cursor; the announce-precedes-the-feed law)", check_gpt_f05_provenance_eligibility),
     ("GPT-F06 the teardown state machine (the announced exits; the park on a timeout — nothing dies under a live borrower; the stage order drain->trigger->resources->previous->device; the exactly-once law)", check_gpt_f06_teardown_chain),
+    ("GPT-F13 the append point cap (the term separation MaxAppendPoints/MaxBuckets; the ONE Append boundary every path routes through; the refused sub-floor caps; the envelope re-fold that keeps every extremum)", check_gpt_f13_append_cap),
 ])
 
 

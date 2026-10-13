@@ -6040,3 +6040,100 @@ resume, the inhibit, the crashed borrower, the exactly-once law, the
 previous-chain law, the UI-free stop, the state vocabulary). 11
 negative tests, all caught. Battery: static 297/297. Stamp
 R282.99 / 0.1.99.
+
+
+## PART GPT-F13 — the append point cap: the term separation + the ONE Append boundary
+
+**THE REPORT'S POINT-CAP ITEM (its own order put it last before the
+architectural redesign: "true SciChart append cap").** budget:N was
+never a final point cap. The arm clamped the fold's BUCKET count
+(spanBudget) while its startup log said "pts/line" — and the min/max
+envelope sends TWO points per bucket, so budget:2048 handed SciChart
+up to 4096 points on the rolling path. Worse: the cap covered ONLY
+that path — the static, file, trigger and deep-window rewrites
+(SetLineData with _profile.ScopeMaxPointsPerRender, up to 1M samples
+= 2,000,000 envelope points per Append), the X-Y parametric pairs,
+the mirror heal (the ring's whole span, per epoch, 1:1) and the
+legacy AppendStream handed SciChart whatever they had, uncapped. A
+caller-level ambient cap is not a boundary.
+
+**THE CONTRACT (the report's own fix, made law).** (1) THE TERMS:
+MaxAppendPoints — the maximum POINTS handed to a series in ONE
+Append; MaxBuckets — the envelope's bucket ceiling = floor(MaxAppend
+Points/2), taken INSIDE RenderStreamWindow (the budget param is
+points now; the ladder can only floor-shift further, so
+pts = 2*buckets <= budget by construction, and the boundary at the
+handoff is the assert). The screen's own budget keeps its number:
+8192 buckets = 16384 POINTS (the B4 bound, re-expressed in the
+payload's unit). (2) THE BOUNDARY: ONE wrapper (AppendCapped) right
+before every XyDataSeries.Append in SimpleLineChart — the only
+series.Append left in the file; the rolling fold, the static/file/
+trigger rewrites, the parametric X-Y, the heal and the legacy append
+all route through it. A SORTED over-cap handoff re-folds min/max
+(the envelope of an envelope is exact for the display: min-of-min is
+the covered span's true min, max-of-max its true max — the R71 canon,
+nothing hides); an UNSORTED one (X-Y: the x value is a measurement)
+stride-samples with its pairs kept in lockstep; the mirror and the
+cursor readouts keep the full-resolution truth (only the SERIES
+handoff is capped — the wrapper reassigns its own copies, the
+caller's arrays are untouched). (3) THE FLOOR: the envelope's honest
+minimum is 4 points (2 buckets x 2 points) — budget:N with N < 4 is
+REFUSED at parse (a named log, never a vague clamp), and so is
+garbage (the old parse silently fell back to 2048 on a typo). The
+grammar lives in Core (AppendPointCap.Parse) — ONE definition the
+App's ChartSinkBudgetCap and the chart's MaxAppendPoints share. (4)
+THE HEAL: the rebuild owns ONE budget, allocated across its epochs
+proportionally to their spans (every epoch at least one pair; the
+total never exceeds the cap by more than one pair per epoch) —
+unarmed, the heal rebuilds 1:1 exactly as before. (5) THE WITNESS: a
+clamped handoff is NAMED once per mode (requested cap, actual,
+handed) — the bench reads the cap against what actually landed; the
+census's SiteRenderAppend already carries the drawn pts. (6) THE
+UNIT MIGRATION, honestly: the pre-F13 arm counted buckets, so its
+budget:4096 (the B57 bench's survived arm) is this arm's budget:8192
+— the startup log says so in as many words.
+
+The fold math lives in Core (Core/Streams/AppendPointCap.cs: Parse,
+FoldEnvelope, StrideSample, HealAllocator) where the self-tests can
+reach it; the chart's wrapper is a thin adapter. THE ARM IS AN
+INSTRUMENT: unarmed (the default), every method is identity and
+every handoff is EXACT — today's behavior untouched.
+
+Proven in tools/mirrors/mirror_f13.py — 10 proofs (P1 the parse's
+every verdict; P2 the re-fold's exactness on 200 random shapes —
+planted extrema survive, the cap honored, the pair shape, the
+left-edge x; P3 the OLD-law counterfactual by number — the
+budget-as-buckets arithmetic handed 4032 points under a 2048 cap at
+the 1 s rung, the term-separated law hands 1984; P4 the hole law —
+an all-NaN bucket stays an honest NaN pair, a lone point survives;
+P5 the X-Y stride-sample in lockstep, never folded; P6 the heal's
+allocation bounds + proportionality on 100 random shapes; P7 the
+boundary itself — every mode's handoff lands under the cap, the
+2,000,000-point static clamped, the fitting 500-point file EXACT,
+the 2-point stub 1:1; P7b the identity law — the arm OFF is the
+exact handoff; P8 the render arithmetic sweep — 2000 random
+(budget, window) pairs keep pts <= budget at every shape). Check
+#298 (runs the mirror; pins the policy's tokens — the refused
+sub-floor and garbage lines WITH their line leads, the comment-out
+class; the boundary's tokens + the ONE-handoff law: series.Append(
+appears EXACTLY ONCE in SimpleLineChart; the identity guard; the
+five routed sites; the heal's allocator; the maxBuckets floor line;
+the App's delegation + the 16384 ceiling + the honest log + the
+refusal log + the spanBudget unit note; the self-test tokens and
+the registration WITH its line lead). THE ROUND'S OWN TEETH: the
+negative battery caught the check's own blindness twice — the
+garbage-refusal line was unpinned (N3) and the registration pin was
+a substring a comment-out could satisfy (N10's first mutation was
+harmless — a trailing // is still executing code — the REAL class
+is the leading comment, and the pin now carries the line lead; the
+same weakness in the F-06 registration pin was strengthened with
+it); the B4 check's 8192 pin took the GPT-F13 evolution amendment
+(16384 points, the same payload bound); the r282y mirror's A3 hand
+off pin took the same amendment (the boundary call); and R177a's
+backward scan caught my own test comment ending in the identifier
+'split' right before a string literal (a period ends it now). 7 new
+self-tests (meter: 2946 = 2939 + 7 — the parse, the re-fold's
+extremes, the envelope-of-envelope, the holes, the lockstep, the
+heal's allocation, the old-law counterfactual by number). 14
+negative tests, all caught. Battery: static 298/298. Stamp
+R282.100 / 0.1.100.
