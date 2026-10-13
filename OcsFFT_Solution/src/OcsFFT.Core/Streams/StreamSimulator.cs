@@ -104,11 +104,15 @@ namespace Enf.OcsFFT.Core.Streams
         public StreamSimulator(StreamSimulatorConfig config)
         {
             if (config == null) throw new ArgumentNullException("config");
-            if (config.FramesPerSecond <= 0)
+            // R19/V2 S2-10: NaN fails every < and > comparison — the
+            // negated forms reject it (a NaN FramesPerSecond used to
+            // spin AdvanceTo forever; a NaN rate slipped past the range
+            // check).
+            if (!(config.FramesPerSecond > 0))
             {
                 throw new ValidationError("FramesPerSecond must be > 0");
             }
-            if (config.PayloadMin < 0 || config.PayloadMax > FrameCodec.MaxPayload
+            if (!(config.PayloadMin >= 0) || config.PayloadMax > FrameCodec.MaxPayload
                 || config.PayloadMin > config.PayloadMax)
             {
                 throw new ValidationError("PayloadMin/PayloadMax out of range");
@@ -117,8 +121,8 @@ namespace Enf.OcsFFT.Core.Streams
             ValidateRate("DuplicateRate", config.DuplicateRate);
             ValidateRate("DropRate", config.DropRate);
             ValidateRate("ReorderRate", config.ReorderRate);
-            if (config.GapEverySeconds < 0 || config.GapSeconds < 0
-                || config.DisconnectEverySeconds < 0 || config.DisconnectForSeconds < 0)
+            if (!(config.GapEverySeconds >= 0) || !(config.GapSeconds >= 0)
+                || !(config.DisconnectEverySeconds >= 0) || !(config.DisconnectForSeconds >= 0))
             {
                 throw new ValidationError("gap/disconnect timings must be >= 0");
             }
@@ -133,7 +137,9 @@ namespace Enf.OcsFFT.Core.Streams
 
         private static void ValidateRate(string name, double rate)
         {
-            if (rate < 0.0 || rate > 1.0)
+            // R19/V2 S2-10: NaN passes "rate < 0 || rate > 1" (both false) —
+            // the negated conjunctive form rejects it with the same name.
+            if (!(rate >= 0.0 && rate <= 1.0))
             {
                 throw new ValidationError(name + " must be within 0..1");
             }

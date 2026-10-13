@@ -1364,17 +1364,15 @@ namespace Enf.OcsFFT.Transport
 
         private static double ReadF32(byte[] d, int o)
         {
-            // net472's BitConverter has no Int32BitsToSingle — the four LE
-            // bytes go through a scratch buffer and ToSingle (Windows x86/
-            // x64 is little-endian, the wire's own law). A LOCAL scratch:
-            // TryParse is static, a shared array would race across parser
-            // instances.
-            byte[] scratch = new byte[4];
-            scratch[0] = d[o];
-            scratch[1] = d[o + 1];
-            scratch[2] = d[o + 2];
-            scratch[3] = d[o + 3];
-            return BitConverter.ToSingle(scratch, 0);
+            // R19/V2 S1-06: BitConverter.ToSingle(byte[], int) exists on
+            // every TFM we ship (net472 included) — the per-float scratch
+            // buffer was dead weight on the receive thread (nine floats
+            // per FFT event). The old comment conflated ToSingle with
+            // Int32BitsToSingle (which net472 truly lacks); the direct
+            // call reads the four LE bytes at the offset, the wire's own
+            // law, with no allocation and no shared-state race to reason
+            // about.
+            return BitConverter.ToSingle(d, o);
         }
     }
 

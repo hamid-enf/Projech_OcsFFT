@@ -1488,7 +1488,23 @@ namespace Enf.OcsFFT.Transport
             var deviceFrame = new DeviceFrame
             {
                 FirstSampleIndex = pending.FirstSampleIndex,
-                SampleRateHz = request.SampleRateHz
+                // R19/V2 S2-01 (the wire-grid law, the audit's P1): the
+                // frame's own grid is the EFFECTIVE stream — the resolved
+                // echo rate for RAW, rate/K for AVG/RMS/SUM/SKIP, 2*rate/K
+                // for MINMAX (both extremes join the stream). The old
+                // request-rate stamp made every _sources[ch].SampleRateHz
+                // reader (EdgeStreamTrigger, BuildAdvancedTrigger, the
+                // history entries, the session saves, SignalLab playback)
+                // lie by K — or K/2 — in the aggregated modes, and by the
+                // ladder delta off-ladder (110 kHz asked, 109 991 actual).
+                // EffectiveSampleRateHz is the echo-verified property set
+                // at Configure — the SAME law the taps' provenance header
+                // already carries (GPT-F05); the ternary's fall-back only
+                // covers a frame emitted before any Configure (loopback
+                // harnesses).
+                SampleRateHz = EffectiveSampleRateHz > 0
+                    ? EffectiveSampleRateHz
+                    : request.SampleRateHz
             };
             for (int c = 0; c < pending.Channels.Length; c++)
             {

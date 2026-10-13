@@ -16624,9 +16624,13 @@ def check_gpt_f05_provenance_eligibility():
                 "Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
                 ".WithRunId(id)));",
                 "public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
-                "provenance.WithRunId(now.RunId)));",
-                "now.Provenance.WithBits(resolutionBits)));",
-                "now.Provenance.WithRate(sampleRateHz)));"):
+                # R19 (V2 S3-07) evolved the three mid-run mutators from
+                # Volatile.Write to CAS retry loops -- the pins follow the
+                # law, the trailing ')));' shape became '));' + the loop
+                "provenance.WithRunId(now.RunId));",
+                "now.Provenance.WithBits(resolutionBits));",
+                "now.Provenance.WithRate(sampleRateHz));",
+                "} while (Interlocked.CompareExchange(ref _header, updated, now) != now);"):
         if tok not in hub:
             problems.append("ScopeTapHub lost the provenance token %r (GPT-F05)" % tok)
     sp = body_of(hub, "public static void SetProvenance(")
@@ -24223,6 +24227,280 @@ CHECKS.extend([
 ])
 
 
+
+
+def check_r19_wire_grid_rate():
+    """R19 (the V2 line-by-line audit, S2-01/S1-10/S5-08 -- the round's
+    P1): EnfDevice.EmitFrame stamped the frame with the REQUEST rate
+    while the frame's own grid is the EFFECTIVE stream (the resolved
+    echo rate for RAW, rate/K for AVG/RMS/SUM/SKIP, 2*rate/K for
+    MINMAX). Every _sources[ch].SampleRateHz reader -- EdgeStreamTrigger,
+    BuildAdvancedTrigger, the history entries, the session saves,
+    SignalLab playback -- lied by K (or K/2) in the aggregated modes and
+    by the ladder delta off-ladder (110 kHz asked, 109 991 actual). THE
+    LAW: the frame carries EffectiveSampleRateHz (the echo-verified
+    property, the same law the taps' provenance header already carries
+    since GPT-F05); the ternary falls back to the request rate ONLY
+    before any Configure (a frame that cannot exist on a real device --
+    loopback harnesses). The mirror proves the per-mode table and the
+    off-ladder pair with numbers."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r19.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r19.py is missing (the R19 numeric mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r19 must run clean:\n" + run.stdout.strip())
+
+    try:
+        dev = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R19 wire-grid read failed: " + str(ex)]
+
+    for tok in ("SampleRateHz = EffectiveSampleRateHz > 0",
+                "? EffectiveSampleRateHz",
+                ": request.SampleRateHz",
+                "R19/V2 S2-01 (the wire-grid law, the audit's P1)"):
+        if tok not in dev:
+            problems.append("EmitFrame lost the wire-grid law token %r (R19 S2-01)" % tok)
+
+    for line in dev.splitlines():
+        stripped = line.strip()
+        if stripped == "SampleRateHz = request.SampleRateHz":
+            problems.append("the old request-rate frame stamp is back (R19 S2-01): %r" % stripped)
+            break
+
+    # the trigger/history/session readers must keep reading the SOURCE's
+    # rate (now the effective one) -- the audit's fix was at the emitter,
+    # not at N scattered readers
+    for tok in ("new EdgeStreamTrigger(rawLevel, _trigEdge,",
+                "BuildAdvancedTrigger("):
+        if tok not in read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                             "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace"):
+            problems.append("the trigger family drifted (R19 readers): %r" % tok)
+    return problems
+
+
+def check_r19_finite_gateways():
+    """R19 (the V2 audit's non-finite gateway family): double.TryParse
+    happily parses 'NaN' and 'Infinity', and every downstream range
+    check compares with < or > -- both false for NaN -- so the poison
+    walked through as VALID. THE LAW, one gateway per family: the scope
+    Parse (25+ boxes, S5-02) rejects non-finite PARSED values (the A-B
+    window keeps its own 'inf' shorthand and +Inf fallback -- checked
+    BEFORE Parse); the external offset (S4-01) rejects NaN like Inf;
+    the deskew knob's range check takes the negated conjunctive form so
+    NaN falls on the same zero the out-of-range values get (S4-01); the
+    mask library fields (S8-06) reject non-finite at the shared
+    MaskLibField (WholeField inherits -- (int)+Inf was undefined);
+    ParseScalar (S5-07) lands non-finite on the 0.0 the unparseable
+    text gets; the SCPI SetSampleRate (S6-04) NAMES the illegal value
+    (-224) instead of silently running the lowest ladder rung;
+    AcquisitionRequest.Validate (S2-04) takes the negated form so a NaN
+    rate cannot pass to (uint)Math.Round(NaN); the StreamSimulator
+    config (S2-10) rejects NaN FPS (the infinite AdvanceTo) and NaN
+    rates; and the Averager EMA (S3-03) SURVIVES a non-finite sample --
+    the old law kept the index NaN forever (NaN + alpha*(x-NaN))."""
+    problems = []
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        core_model = rd("OcsFFT.Core/Devices/DeviceModel.cs")
+        sim = rd("OcsFFT.Core/Streams/StreamSimulator.cs")
+        acq = rd("OcsFFT.Core/Signals/ScopeAcquisition.cs")
+    except Exception as ex:
+        return ["R19 gateway read failed: " + str(ex)]
+
+    for tok in ("if (double.IsNaN(value) || double.IsInfinity(value))",
+                "(must be finite).",
+                "out offset) || double.IsNaN(offset) || double.IsInfinity(offset))",
+                "if (!(skewNs >= -1e6 && skewNs <= 1e6)) skewNs = 0;",
+                "|| double.IsNaN(value) || double.IsInfinity(value))\n            {\n                MaskStatusText.Text",
+                "|| double.IsNaN(value) || double.IsInfinity(value)) return 0.0;",
+                "throw new ScpiException(-224,",
+                "must be a positive finite number of Hz"):
+        if tok not in scope:
+            problems.append("the scope lost a non-finite gateway token (R19): %r" % tok)
+
+    for tok in ("if (!(SampleRateHz >= channel.MinRateHz && SampleRateHz <= channel.MaxRateHz))",):
+        if tok not in core_model:
+            problems.append("AcquisitionRequest.Validate lost the NaN-safe form (R19 S2-04): %r" % tok)
+
+    for tok in ("if (!(config.FramesPerSecond > 0))",
+                "if (!(rate >= 0.0 && rate <= 1.0))",
+                "!(config.GapEverySeconds >= 0)"):
+        if tok not in sim:
+            problems.append("the simulator config lost a NaN-safe gate (R19 S2-10): %r" % tok)
+
+    for tok in ("if (double.IsNaN(x) || double.IsInfinity(x)) continue;",
+                "if (double.IsNaN(acc) || double.IsInfinity(acc))",
+                "R19/V2 S3-03: the EMA must SURVIVE a non-finite"):
+        if tok not in acq:
+            problems.append("the Averager lost the survival law token (R19 S3-03): %r" % tok)
+
+    # the old poison-permitting shapes must be GONE
+    if "_accumulator[i] += alpha * (chunk[i] - _accumulator[i]);" in acq:
+        problems.append("the Averager's old forever-NaN EMA line is back (R19 S3-03)")
+    if "skewNs < -1e6 || skewNs > 1e6" in scope:
+        problems.append("the deskew knob's old NaN-blind range check is back (R19 S4-01)")
+    if "SampleRateHz < channel.MinRateHz || SampleRateHz > channel.MaxRateHz" in core_model:
+        problems.append("Validate's old NaN-blind rate comparison is back (R19 S2-04)")
+    if "rate < 0.0 || rate > 1.0" in sim:
+        problems.append("ValidateRate's old NaN-blind form is back (R19 S2-10)")
+    if "config.FramesPerSecond <= 0" in sim:
+        problems.append("the simulator's old NaN-blind FPS gate is back (R19 S2-10)")
+
+    # the self-tests (the round's meter rides the console suite)
+    try:
+        cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                       "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return problems + ["SelfTestCases read failed (R19): " + str(ex)]
+    for tok in ("the averager SKIPS a non-finite sample",
+                "a poisoned SEED re-seeds from the next finite sample",
+                "fps NaN rejected (the negated gate"):
+        if tok not in cases:
+            problems.append("the R19 self-test lost its token: %r" % tok)
+    return problems
+
+
+def check_r19_acquired_rate_sites():
+    """R19 (the V2 audit's S7-01/S8-01 -- the acquired-stream rate
+    family): the deep ring holds the ACQUIRED (reshaped) stream --
+    HighRes halves it, Average/Envelope reshape it -- so its clock is
+    MeasurementRateHz(), not the wire rate. Three consumers stamped the
+    ring with the wire rate (DrawZoom, the frozen-rolling redraw, and
+    DeepMeasure: every frequency 2x, every period halved in HighRes),
+    and the big-file REFERENCE was drawn decimated but stamped with the
+    file's full header rate -- a stride-500 reference read its tone 500x
+    fast. THE LAW: each consumer rides the clock of the data it reads
+    (the file branch keeps the header rate; the triggered-window branch
+    keeps the wire rate -- those windows ride the RAW grid, the R282as
+    law); the decimated reference divides the header rate by the
+    stride."""
+    problems = []
+    try:
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["R19 rate-sites read failed: " + str(ex)]
+
+    # DrawZoom + OnDeepMeasure: the ring branch stamps the acquired clock
+    # (proximity pins -- a third, older R282as site in the export path also
+    # carries the call, so a raw count would be blind to one reverting)
+    dz = scope.find("fromRing = true;")
+    if dz < 0 or "fs = MeasurementRateHz();" not in scope[dz:dz + 600]:
+        problems.append("DrawZoom's ring branch must stamp fs = MeasurementRateHz() right after "
+                        "fromRing (R19 S7-01)")
+    dm = scope.find('source = "rolling buffer (since Run)";')
+    if dm < 0 or "fs = MeasurementRateHz();" not in scope[dm:dm + 500]:
+        problems.append("OnDeepMeasure's ring branch must stamp fs = MeasurementRateHz() "
+                        "(R19 S7-01)")
+
+    # the frozen-rolling redraw: ringFs everywhere in the rolling branch
+    for tok in ("double ringFs = MeasurementRateHz();",
+                "long ringWindow = WindowSamples(ringFs);",
+                "SetXRange(-ringWindow / ringFs, 1.0 / ringFs);",
+                "_lastWindowSpanSeconds = take / Math.Max(1e-9, ringFs);",
+                "R19/V2 S7-01: the ring holds the ACQUIRED (reshaped) stream"):
+        if tok not in scope:
+            problems.append("the frozen-rolling redraw lost a ring-clock token (R19 S7-01): %r" % tok)
+
+    # the decimated reference
+    for tok in ("int stride = 1;",
+                "_refFs = header.SampleRateHz / stride;",
+                "R19/V2 S8-01: the big-file reference is drawn DECIMATED"):
+        if tok not in scope:
+            problems.append("OnReferenceFile lost the stride law token (R19 S8-01): %r" % tok)
+
+    # the old wire-rate/wire-window shapes must be GONE
+    for banned in ("SetXRange(-window / _activeSampleRate, 1.0 / _activeSampleRate);",
+                   "_refFs = header.SampleRateHz;"):
+        if banned in scope:
+            problems.append("an old rate-stamp shape is back (R19): %r" % banned)
+    return problems
+
+
+def check_r19_tap_cas_and_locks():
+    """R19 (the V2 audit's S3-07/S3-05/S1-06 -- the small laws): the tap
+    header's read-modify-write mutators (SetResolution, SetStreamRate,
+    SetProvenance, RunStopped) built from a Volatile.Read then
+    Volatile.Write -- two racing mutators could each build from the same
+    snapshot and one swap silently lost the other's field (a stop racing
+    an announce resurrected Running=true and the FFT/STFT kept spinning
+    on a stopped scope). THE LAW: a CAS retry loop per mutator -- every
+    swap carries every prior field; RunStarted keeps its single fresh
+    Volatile.Write (a full replacement, no prior fields to lose).
+    DeepRecorder.Cancel flips _closed/_stream under the same gate Append
+    holds (the old unlocked writes could interleave into an
+    ObjectDisposedException on the drain thread). EnfProtocol.ReadF32
+    calls BitConverter.ToSingle directly -- the per-float scratch buffer
+    was dead weight on the receive thread (ToSingle(byte[], int) exists
+    on every TFM we ship; the old comment conflated it with
+    Int32BitsToSingle)."""
+    problems = []
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        hub = rd("OcsFFT.App/Services/ScopeTapHub.cs")
+        rec = rd("OcsFFT.Core/Capture/DeepRecorder.cs")
+        proto = rd("OcsFFT.Transport/EnfProtocol.cs")
+    except Exception as ex:
+        return ["R19 small-laws read failed: " + str(ex)]
+
+    cas = "} while (Interlocked.CompareExchange(ref _header, updated, now) != now);"
+    if hub.count(cas) != 4:
+        problems.append("the tap header must carry EXACTLY 4 CAS mutators "
+                        "(SetResolution/SetStreamRate/SetProvenance/RunStopped); found %d (R19 S3-07)" % hub.count(cas))
+    for mutator in ("public static void SetResolution(int resolutionBits)",
+                    "public static void SetStreamRate(double sampleRateHz)",
+                    "public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
+                    "public static void RunStopped()"):
+        idx = hub.find(mutator)
+        if idx < 0:
+            problems.append("a tap header mutator vanished (R19 S3-07): %r" % mutator)
+            continue
+        nxt = hub.find("public static", idx + 10)
+        body = hub[idx:nxt if nxt > 0 else len(hub)]
+        if cas not in body:
+            problems.append("mutator %r lost its CAS retry loop (R19 S3-07)" % mutator.split()[3])
+    if hub.count("Volatile.Write(ref _header") != 1:
+        problems.append("exactly ONE fresh Volatile.Write may remain (RunStarted's full "
+                        "replacement); found %d (R19 S3-07)" % hub.count("Volatile.Write(ref _header"))
+
+    cancel_idx = rec.find("public void Cancel()")
+    if cancel_idx < 0:
+        problems.append("DeepRecorder.Cancel vanished (R19 S3-05)")
+    else:
+        body = rec[cancel_idx:cancel_idx + 900]
+        if "lock (_gate)" not in body:
+            problems.append("DeepRecorder.Cancel must flip its state under _gate (R19 S3-05)")
+
+    for tok in ("return BitConverter.ToSingle(d, o);",
+                "R19/V2 S1-06: BitConverter.ToSingle(byte[], int) exists"):
+        if tok not in proto:
+            problems.append("ReadF32 lost the direct-call law token (R19 S1-06): %r" % tok)
+    f32 = proto[proto.find("private static double ReadF32"):
+               proto.find("private static double ReadF32") + 900]
+    if "byte[] scratch = new byte[4];" in f32:
+        problems.append("the per-float scratch buffer is back in ReadF32 (R19 S1-06)")
+    return problems
+
+
+CHECKS.extend([
+    ("R19 the wire-grid rate law (V2 S2-01/S1-10/S5-08 -- the frame carries the EFFECTIVE stream: the resolved echo rate for RAW, rate/K for AVG/RMS/SUM/SKIP, 2*rate/K for MINMAX; the request-rate stamp made every trigger/history/session reader lie by K; the mirror proves the per-mode table and the 110 kHz -> 109 991 pair)", check_r19_wire_grid_rate),
+    ("R19 the non-finite gateway family (V2 S5-02/S4-01/S8-06/S6-04/S5-07/S2-04/S2-10/S3-03 -- TryParse parses NaN/Infinity and every range check compares with < or >: the scope Parse, the offset, the deskew knob, the mask fields, ParseScalar, the SCPI rate, the request Validate, the simulator config and the Averager EMA all take NaN-safe forms; the old poison-permitting shapes are gone)", check_r19_finite_gateways),
+    ("R19 the acquired-stream rate sites (V2 S7-01/S8-01 -- the deep ring rides MeasurementRateHz() in DrawZoom, the frozen-rolling redraw and DeepMeasure; the decimated reference divides the header rate by the stride; the wire-rate stamps are gone)", check_r19_acquired_rate_sites),
+    ("R19 the small laws (V2 S3-07/S3-05/S1-06 -- the tap header's four read-modify-write mutators run under CAS retry loops with exactly one fresh RunStarted write left; DeepRecorder.Cancel flips under the gate; ReadF32 calls ToSingle directly)", check_r19_tap_cas_and_locks),
+])
 
 
 def main():

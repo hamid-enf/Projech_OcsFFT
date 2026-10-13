@@ -6789,3 +6789,145 @@ BOM). THE FIRMWARE BATTERY, RUN FOR REAL IN THE SANDBOX: host 160/160,
 FFTA parity 27/27, port stub 115/115 (the new field-value law +1).
 THE BOARD NEEDS A REFLASH — the fix is firmware. Battery: static
 306/306. Stamp R282.110 / 0.1.110.
+
+
+## PART R19 — the line-by-line audit round: both external reports vs. the tree (13 fixes, the honest stamp confession)
+
+His order: «همه نکات پروژه رو در حال بررسی است، پس ریز به ریز
+برسیش کن» — the two external audit reports (Report_gptAndClaude.txt,
+the R282.55-era findings, and ReportClaudeV2.txt, the 13,566-line
+line-by-line ledger written at R282.92) against the CURRENT tree
+(R282.110). Every finding lands in one of three buckets: already
+fixed (with a witness), real (fixed THIS round), or wrong/plan
+(rejected with a witness). The critical chronology: V2 predates
+T-31..T-48 — its S1-S8 findings were written BEFORE the transactional
+parser (GPT-F02), the honest sample axis (GPT-F01), the provenance
+work (GPT-F05), the finite-guard sweep (GPT-F10) and the build-fix
+rounds; and the first report was already processed by E-1..E-4,
+R282.69-72 and T-30. So the audit was re-run finding by finding, not
+accepted wholesale.
+
+**FIXED THIS ROUND (the still-open residue, 13 edits across 9 files):**
+
+1. **THE WIRE-GRID RATE LAW (V2's P1, S2-01/S1-10/S5-08).**
+   EnfDevice.EmitFrame stamped the frame with the REQUEST rate while
+   the frame's own grid is the EFFECTIVE stream (the resolved echo
+   rate for RAW, rate/K for AVG/RMS/SUM/SKIP, 2*rate/K for MINMAX —
+   EnfProtocol.EffectiveSampleRateHz, the same law the taps'
+   provenance header has carried since GPT-F05). Every
+   _sources[ch].SampleRateHz reader — EdgeStreamTrigger,
+   BuildAdvancedTrigger, the history entries, the session saves,
+   SignalLab playback — lied by K (or K/2) in the aggregated modes and
+   by the ladder delta off-ladder (110 kHz asked, 109 991 actual).
+   The frame now carries the echo-verified property; the ternary falls
+   back to the request rate only before any Configure (loopback
+   harnesses).
+
+2. **THE NON-FINITE GATEWAY FAMILY (S5-02/S4-01/S8-06/S6-04/S5-07/
+   S2-04/S2-10).** double.TryParse happily parses "NaN" and
+   "Infinity", and every downstream range check compares with < or > —
+   both false for NaN — so the poison walked through as VALID: a NaN
+   trigger level meant a "Single — ARMED" that never fired, with no
+   message. One gateway per family, all NaN-safe now: the scope Parse
+   (25+ boxes; the A-B window keeps its own "inf" shorthand, checked
+   BEFORE Parse, and its +Inf fallback), the external offset (the
+   scale already rejected NaN — the offset only rejected Inf), the
+   deskew knob's range check in negated conjunctive form (NaN falls on
+   the same zero the out-of-range values get), MaskLibField (WholeField
+   inherits — (int)+Inf was undefined behaviour), ParseScalar
+   (non-finite lands on the 0.0 the unparseable text gets), the SCPI
+   SetSampleRate (NAMES the illegal value with -224 — Math.Log(NaN)
+   used to kill every comparison and the scope silently ran the LOWEST
+   ladder rung), AcquisitionRequest.Validate (a NaN rate can no longer
+   pass to (uint)Math.Round(NaN)), and the StreamSimulator config (a
+   NaN FramesPerSecond used to spin AdvanceTo forever).
+
+3. **THE AVERAGER SURVIVES POISON (S3-03).** The EMA kept a poisoned
+   index NaN forever (NaN + alpha*(x - NaN) = NaN; only Reset or a
+   length change cured it). The new law skips a non-finite INPUT and
+   re-seeds a non-finite ACCUMULATOR; finite streams are untouched
+   (the mirror proves bit-equality over 20,000 steps — the guards are
+   the only new code).
+
+4. **THE ACQUIRED-STREAM RATE SITES (S7-01).** The deep ring holds the
+   ACQUIRED (reshaped) stream — its clock is MeasurementRateHz(), not
+   the wire rate. Three consumers stamped it with the wire rate
+   (DrawZoom's ring branch, the frozen-rolling redraw, DeepMeasure): in
+   HighRes every frequency read 2x and every period halved. Each
+   consumer now rides the clock of the data it reads (the file branch
+   keeps the header rate; the triggered-window branch keeps the wire
+   rate — those windows ride the RAW grid, the R282as law).
+
+5. **THE DECIMATED REFERENCE AXIS (S8-01).** The big-file reference is
+   drawn decimated but was stamped with the file's full header rate —
+   a stride-500 reference read its tone 500x fast and the triggered
+   window asked for 500x its span. _refFs = header.SampleRateHz /
+   stride now (stride 1 on the small-file path).
+
+6. **THE TAP HEADER UNDER CAS (S3-07).** The four read-modify-write
+   mutators (SetResolution, SetStreamRate, SetProvenance, RunStopped)
+   built from a Volatile.Read then wrote — two racing mutators could
+   each build from the same snapshot and one swap silently lost the
+   other's field (a stop racing an announce resurrected Running=true;
+   the FFT/STFT kept spinning on a stopped scope). CAS retry loops
+   now; RunStarted keeps its single fresh write (a full replacement
+   with no prior fields to lose).
+
+7. **THE SMALL LAWS.** DeepRecorder.Cancel flips _closed/_stream under
+   the same gate Append holds (the old unlocked writes could interleave
+   into an ObjectDisposedException on the drain thread — S3-05).
+   EnfProtocol.ReadF32 calls BitConverter.ToSingle(d, o) directly —
+   the per-float scratch buffer was dead weight on the receive thread
+   (ToSingle(byte[], int) exists on every TFM we ship; the old comment
+   conflated it with Int32BitsToSingle — S1-06).
+
+**THE ROUND'S OWN HONEST CONFESSION — the B33 stamp law was DORMANT
+for fourteen rounds.** The docs stamped R282.97 through R282.110, but
+BuildInfo.Id still said R282.96 and the App exe version 0.1.96 — a
+crash log from any of those builds named the WRONG round (exactly the
+attribution-by-guessing the B33 law bans). Both carriers are back on
+the every-round law: R282.111 / 0.1.111, with a confession comment at
+each site.
+
+**GUARDS (checks #307-#310):** the wire-grid law (pins + the mirror
+run); the non-finite gateway sweep (every site's token, the old
+poison-permitting shapes banned, the self-test tokens pinned); the
+acquired-rate sites (PROXIMITY pins — a raw count was blind to one
+site reverting because the R282as export site also carries the call;
+the round's own tooth); the small laws (exactly 4 CAS mutators +
+exactly one fresh write left, Cancel under the gate, ReadF32's direct
+call). The GPT-F05 check's three mutator pins were AMENDED to the CAS
+shape (a law evolving, not a drift). THE MIRROR (tools/mirrors/
+mirror_r19.py, 15 proofs): the EMA's old forever-NaN reproduced with
+numbers, the new law's skip + re-seed, bit-equality over 20,000
+finite steps; the per-mode rate table straight from the C# formula;
+the 110 kHz pair (div 2182, the echo names 109 991 — integer math,
+the C# law); the reference axis 500x (old) vs 1 ms peaks (new) and
+the 2 ms window as 4 drawn samples (old: 1.0 s of file time); the
+frozen-rolling axis in HighRes (old: 1 ms of empty axis beside a
+2 ms record; new: the axis spans exactly the record). THE NEGATIVE
+BATTERY: 12/12 RED (every fix caught with the bug reverted; N7 had to
+be split into DrawZoom/DeepMeasure after the raw count came back
+blind — the third, older MeasurementRateHz site). FIVE NEW
+SELF-TESTS (3 Check + 2 CheckThrows — the console meter is expected
+at 2976). The firmware was untouched this round (no firmware battery
+needed).
+
+**THE REMAINDER (for the next rounds, the biggest first):** S5-01
+(the triggered live source reads "dry" as "exhausted" — the P1
+candidate, an M-size blocking-adapter round), S3-02 (the recorder's
+per-sample Append — block buffering), S3-01 (the periodic header
+rewrite), S5-03/04/05 (the auto-sweep stall, DrawZoom's per-sample
+indexer, DrawRefA's per-tick arrays), S6-02/S6-03 (the rolling
+Average misalignment, the decimation fake gap), S7-02 (the file
+trigger scan on the UI thread), S8-02 (the invisible Setup/Hold
+clock level), S6-01 (the recorder stitches holes), S5-06 (the
+session round-trip is incomplete — already in V2's plan), S4-02
+(Ref A keeps no rate). REJECTED/WITH-WITNESS: S1-02 (the strict EOS
+shape is pinned to the firmware reference by GPT-F03 — a future
+extension dies LOUD as MalformedDatagrams, not silently), P0-1/P1-14
+(superseded by the render-budget and crash-anatomy rounds), R6-1 (no
+witness — the FRA log decade carries its own geometry), S4-04 (the
+two-channel UI is the owner's decision — CH3 documented), P2-9 (the
+bin floor — minor, documented). Battery: static 310/310. Stamp
+R282.111 / 0.1.111.

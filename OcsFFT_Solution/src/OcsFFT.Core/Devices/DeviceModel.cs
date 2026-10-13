@@ -207,7 +207,11 @@ namespace Enf.OcsFFT.Core.Devices
                 {
                     return "Unknown channel '" + request.ChannelId + "'.";
                 }
-                if (SampleRateHz < channel.MinRateHz || SampleRateHz > channel.MaxRateHz)
+                // R19/V2 S2-04: the negated form rejects NaN with the same
+                // message — NaN < min and NaN > max are both false, so the
+                // old comparisons let a NaN rate pass VALIDATION straight
+                // to (uint)Math.Round(NaN).
+                if (!(SampleRateHz >= channel.MinRateHz && SampleRateHz <= channel.MaxRateHz))
                 {
                     return "Channel '" + request.ChannelId + "' runs "
                         + channel.MinRateHz.ToString("0.###", CultureInfo.InvariantCulture) + ".."

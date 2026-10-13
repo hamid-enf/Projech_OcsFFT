@@ -199,7 +199,24 @@ namespace Enf.OcsFFT.Core.Signals
                 double alpha = 2.0 / (_n + 1);
                 for (int i = 0; i < chunk.Length; i++)
                 {
-                    _accumulator[i] += alpha * (chunk[i] - _accumulator[i]);
+                    // R19/V2 S3-03: the EMA must SURVIVE a non-finite
+                    // sample. NaN + alpha*(x - NaN) = NaN — one poisoned
+                    // point (a math channel's log(0), an external
+                    // source's glitch) used to keep that index NaN forever
+                    // (only Reset or a length change cured it). A
+                    // non-finite INPUT is skipped (the accumulator keeps
+                    // its last finite state); a non-finite ACCUMULATOR
+                    // (seeded by a poisoned first chunk) is re-seeded from
+                    // the next finite sample.
+                    double x = chunk[i];
+                    if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                    double acc = _accumulator[i];
+                    if (double.IsNaN(acc) || double.IsInfinity(acc))
+                    {
+                        _accumulator[i] = x;
+                        continue;
+                    }
+                    _accumulator[i] = acc + alpha * (x - acc);
                 }
                 _count++;
                 return _accumulator;

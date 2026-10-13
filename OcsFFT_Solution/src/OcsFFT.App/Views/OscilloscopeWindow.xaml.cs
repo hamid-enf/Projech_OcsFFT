@@ -2343,7 +2343,12 @@ namespace Enf.OcsFFT.App.Views
                 double skewNs;
                 if (!double.TryParse(text.Trim(), NumberStyles.Float,
                         CultureInfo.InvariantCulture, out skewNs)) skewNs = 0;
-                if (skewNs < -1e6 || skewNs > 1e6) skewNs = 0;
+                // R19/V2 S4-01: the range check compared with < and > — both
+                // false for NaN — so a typed "NaN" sailed through as
+                // _chanSkew=NaN and SetLineSkew(ch, NaN). The negated form
+                // rejects NaN with the same zero the out-of-range values
+                // already get (the knob's existing honest contract).
+                if (!(skewNs >= -1e6 && skewNs <= 1e6)) skewNs = 0;
                 _chanSkew[ch] = skewNs * 1e-9;
                 // R3-1 (the audit's live-deskew round): the knob goes
                 // STRAIGHT to the chart's label — every epoch's X0 moves
@@ -2388,7 +2393,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             if (!double.TryParse((offsetBox.Text ?? "0").Trim(), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out offset) || double.IsInfinity(offset))
+                    CultureInfo.InvariantCulture, out offset) || double.IsNaN(offset) || double.IsInfinity(offset))
             {
                 offset = _chanCfg[ch].Offset;
                 if (DisplayHint != null)
@@ -2867,6 +2872,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 fromRing = true;
                 count = ring.Count;
+                // R19/V2 S7-01: the deep ring holds the ACQUIRED (reshaped)
+                // stream — HighRes halves it, Average/Envelope reshape it —
+                // so its grid is MeasurementRateHz() (the acquired stream's
+                // own clock), not the wire rate. The file branch above
+                // carries the file's header; the triggered-window branch
+                // keeps the wire rate (those windows ride the RAW grid —
+                // the R282as law).
+                fs = MeasurementRateHz();
             }
             else
             {
@@ -4251,11 +4264,18 @@ namespace Enf.OcsFFT.App.Views
             }
 
             // the rolling freeze: the deep ring is the record
+            // R19/V2 S7-01: the ring holds the ACQUIRED (reshaped) stream —
+            // the window AND every axis label must ride its own clock
+            // (MeasurementRateHz), not the wire rate; in HighRes the old
+            // stamp halved the frozen axis and every _deepWindow it left.
+            double ringFs = MeasurementRateHz();
+            long ringWindow = WindowSamples(ringFs);
+            if (ringWindow < 2) return;
             int ch0 = FirstEnabledChannel();
             if (ch0 < 0) return;
             var ring = _deepBuffer != null ? _deepBuffer[ch0] : null;
             if (ring == null || ring.Count < 2) return;
-            long take = Math.Min(window, ring.Count);
+            long take = Math.Min(ringWindow, ring.Count);
             if (take < 2) return;
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -4269,8 +4289,8 @@ namespace Enf.OcsFFT.App.Views
                 if (showCh && got >= 2)
                 {
                     ScopeChart.SetLineData(ch, Transform(ch, tail),
-                        _activeSampleRate,
-                        -(got - 1) / _activeSampleRate + XPosSeconds(ch),
+                        ringFs,
+                        -(got - 1) / ringFs + XPosSeconds(ch),
                         _profile.ScopeMaxPointsPerRender);
                 }
                 if (got >= 2)
@@ -4278,9 +4298,9 @@ namespace Enf.OcsFFT.App.Views
                     _deepWindow[ch] = tail;   // a fresh array per channel (see the triggered branch)
                 }
             }
-            ScopeChart.SetXRange(-window / _activeSampleRate, 1.0 / _activeSampleRate);
-            _lastWindowT0 = -(take - 1) / _activeSampleRate;
-            _lastWindowSpanSeconds = take / Math.Max(1e-9, _activeSampleRate);
+            ScopeChart.SetXRange(-ringWindow / ringFs, 1.0 / ringFs);
+            _lastWindowT0 = -(take - 1) / ringFs;
+            _lastWindowSpanSeconds = take / Math.Max(1e-9, ringFs);
             _cursorOffsetsValid = false;   // the local-time axis re-anchors the cursors
             DrawReference();
             DrawMath();
@@ -5068,8 +5088,13 @@ namespace Enf.OcsFFT.App.Views
         private static double ParseScalar(string text)
         {
             double value;
-            return double.TryParse((text ?? "").Trim(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out value) ? value : 0.0;
+            // R19/V2 S5-07: "NaN" parses as a double — it must land on the
+            // same 0.0 the unparseable text gets, never in a session's
+            // config (the save path round-trips whatever leaves here).
+            if (!double.TryParse((text ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value)
+                || double.IsNaN(value) || double.IsInfinity(value)) return 0.0;
+            return value;
         }
 
         private static double CfgDouble(Dictionary<string, object> config, string key, double fallback)
@@ -6157,6 +6182,16 @@ namespace Enf.OcsFFT.App.Views
 
             public void SetSampleRate(double hz)
             {
+                // R19/V2 S6-04: NaN/Inf/non-positive used to fall through
+                // the log-distance snap — Math.Log(NaN) is NaN, every
+                // comparison false, best stayed 0 — and the scope silently
+                // ran the LOWEST rung. The engine's own law: an illegal
+                // value is NAMED and queued, never guessed.
+                if (!(hz > 0) || double.IsInfinity(hz))
+                {
+                    throw new ScpiException(-224,
+                        "Illegal parameter value: sample rate must be a positive finite number of Hz.");
+                }
                 // Snap to the nearest ladder rung (log distance) — the
                 // ladder is the honest truth of what this scope can run.
                 int best = 0;
@@ -10988,6 +11023,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 data = _deepBuffer[ch].ToArray();
                 source = "rolling buffer (since Run)";
+                // R19/V2 S7-01: the ring is the ACQUIRED (reshaped) stream —
+                // its clock is MeasurementRateHz(); the wire rate doubled
+                // every frequency and halved every period in HighRes. The
+                // file branch carries the file's header rate; the
+                // triggered-window branch keeps the wire rate (raw grid).
+                fs = MeasurementRateHz();
             }
             else
             {
@@ -11340,9 +11381,14 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(dialog.FileName);
+                // R19/V2 S8-01: the big-file reference is drawn DECIMATED —
+                // the drawn samples sit `stride` apart in the file's time.
+                // The old header-rate stamp compressed the reference's axis
+                // by stride (a 5 M-sample file drawn with ~8 k points read
+                // 500x fast) and "compare with live" lost its meaning.
+                int stride = 1;
                 if (header.SampleCount > BigFileLazySamples)
                 {
-                    int stride;
                     _refSamples = CaptureFile.LoadDecimated(dialog.FileName,
                         _profile.ScopeMaxPointsPerRender, out stride);
                 }
@@ -11351,7 +11397,7 @@ namespace Enf.OcsFFT.App.Views
                     CaptureData loaded = CaptureFile.Load(dialog.FileName);
                     _refSamples = loaded.Samples;
                 }
-                _refFs = header.SampleRateHz;
+                _refFs = header.SampleRateHz / stride;
                 _refName = System.IO.Path.GetFileName(dialog.FileName);
             }
             catch (Exception ex)
@@ -12200,7 +12246,8 @@ namespace Enf.OcsFFT.App.Views
             value = 0;
             string s = box != null && box.Text != null ? box.Text.Trim() : "";
             if (!double.TryParse(s, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out value))
+                CultureInfo.InvariantCulture, out value)
+                || double.IsNaN(value) || double.IsInfinity(value))
             {
                 MaskStatusText.Text = "INVALID — " + name + " must be a number, got '" + s + "'.";
                 MaskStatusText.Foreground = Brushes.IndianRed;
@@ -13811,6 +13858,22 @@ namespace Enf.OcsFFT.App.Views
             double value;
             if (double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
             {
+                // R19/V2 S5-02 (the one numeric gateway for 25+ boxes):
+                // double.TryParse happily parses "NaN" and "Infinity", and
+                // every downstream range check compares with < or > — both
+                // false for NaN — so a NaN level/glitch/timeout/holdoff
+                // passed as VALID (a "Single — ARMED" that never fires,
+                // with no message). One rejection here fixes the whole
+                // family. The A-B window box keeps its own "inf"/"∞"
+                // shorthand (checked BEFORE Parse) and its +Inf fallback —
+                // a typed "Infinity" there reads as "no window", the same
+                // meaning the shorthand already carries.
+                if (double.IsNaN(value) || double.IsInfinity(value))
+                {
+                    if (error == null) error = "Invalid number for " + field + ": \""
+                        + (text ?? "").Trim() + "\" (must be finite).";
+                    return fallback;
+                }
                 return value;
             }
             if (error == null) error = "Invalid number for " + field + ": \"" + (text ?? "").Trim() + "\"";

@@ -155,11 +155,20 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>Delete the partial recording (no file is left behind).</summary>
         public void Cancel()
         {
-            if (!_closed && _stream != null)
+            // R19/V2 S3-05: the flag and the stream flip UNDER the same
+            // gate Append holds — the old unlocked writes could interleave
+            // between Append's _closed check and its Write (an
+            // ObjectDisposedException on the drain thread, the class's own
+            // fault). The delete stays outside the gate (nothing else
+            // locks files).
+            lock (_gate)
             {
-                _closed = true;
-                _stream.Dispose();
-                _stream = null;
+                if (!_closed && _stream != null)
+                {
+                    _closed = true;
+                    _stream.Dispose();
+                    _stream = null;
+                }
             }
             try { File.Delete(_path); }
             catch (IOException) { }   // best effort — surface nothing on cleanup

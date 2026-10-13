@@ -620,10 +620,18 @@ namespace Enf.OcsFFT.App.Services
         /// numbers change meaning — the F-04 cursor retires the block).</summary>
         public static void SetResolution(int resolutionBits)
         {
-            ScopeTapRunHeader now = Volatile.Read(ref _header);
-            Volatile.Write(ref _header,
-                new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, now.Running, resolutionBits, now.Provenance.WithBits(resolutionBits)));
+            // R19/V2 S3-07: read-modify-write under CAS — two concurrent
+            // mutators (a mid-run resolution change racing a stop) could
+            // each build from the same `now` and one swap silently lost
+            // the other's field. The retry loop makes every swap carry
+            // every prior field.
+            ScopeTapRunHeader now, updated;
+            do
+            {
+                now = Volatile.Read(ref _header);
+                updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
+                    now.Mode, now.Running, resolutionBits, now.Provenance.WithBits(resolutionBits));
+            } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
         }
 
         /// <summary>R282as (his bench verdict, the exactly-2x round): the
@@ -636,10 +644,14 @@ namespace Enf.OcsFFT.App.Services
         public static void SetStreamRate(double sampleRateHz)
         {
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
-            ScopeTapRunHeader now = Volatile.Read(ref _header);
-            Volatile.Write(ref _header,
-                new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, now.Provenance.WithRate(sampleRateHz)));
+            // R19/V2 S3-07: the same CAS law as SetResolution.
+            ScopeTapRunHeader now, updated;
+            do
+            {
+                now = Volatile.Read(ref _header);
+                updated = new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
+                    now.Mode, now.Running, now.ResolutionBits, now.Provenance.WithRate(sampleRateHz));
+            } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
         }
 
         /// <summary>GPT-F05: the run's provenance changed mid-run (the
@@ -655,10 +667,16 @@ namespace Enf.OcsFFT.App.Services
         public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
         {
             if (provenance == null) throw new ArgumentNullException("provenance");
-            ScopeTapRunHeader now = Volatile.Read(ref _header);
-            Volatile.Write(ref _header,
-                new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, provenance.WithRunId(now.RunId)));
+            // R19/V2 S3-07: the same CAS law — a provenance announce racing
+            // a stop (or a resolution swap) can no longer resurrect the
+            // Running flag the stop just cleared.
+            ScopeTapRunHeader now, updated;
+            do
+            {
+                now = Volatile.Read(ref _header);
+                updated = new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,
+                    now.Mode, now.Running, now.ResolutionBits, provenance.WithRunId(now.RunId));
+            } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
         }
 
         /// <summary>The scope calls this when the run stops. The rings KEEP
@@ -666,10 +684,16 @@ namespace Enf.OcsFFT.App.Services
         /// bench habit); the next RunStarted clears them.</summary>
         public static void RunStopped()
         {
-            ScopeTapRunHeader now = Volatile.Read(ref _header);
-            Volatile.Write(ref _header,
-                new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, false, now.ResolutionBits, now.Provenance));
+            // R19/V2 S3-07: the same CAS law — a stop racing a mid-run
+            // rate/provenance announce must not lose the Running=false the
+            // stop just wrote (FFT/STFT kept spinning on a stopped scope).
+            ScopeTapRunHeader now, updated;
+            do
+            {
+                now = Volatile.Read(ref _header);
+                updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
+                    now.Mode, false, now.ResolutionBits, now.Provenance);
+            } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             // GPT-F15 (stage 1 — MEASUREMENT FIRST): the run's lock
             // evidence, one line per fed channel. This is the bench's
             // acceptance readout: at Fs=1MS/s with FFT N=262144 and STFT

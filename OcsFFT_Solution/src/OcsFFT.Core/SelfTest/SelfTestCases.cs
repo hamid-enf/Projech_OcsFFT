@@ -1543,6 +1543,28 @@ namespace Enf.OcsFFT.Core
             double[] acqStepOut = acqStep.Process(new double[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 });
             SelfTest.Check(Math.Abs(acqStepOut[0] - 0.4) <= 1e-12,
                 "acquisition modes: the averager converges to a step exactly (alpha = 2/(4+1): 0 -> 0.4 after one chunk)");
+
+            // R19 (the V2 audit, S3-03): the EMA SURVIVES a non-finite
+            // sample. The old law kept a poisoned index NaN forever (NaN +
+            // alpha*(x - NaN) = NaN — only Reset or a length change cured
+            // it); the new law skips a non-finite INPUT and re-seeds a
+            // non-finite ACCUMULATOR. Finite streams are untouched (the
+            // round's mirror proves bit-equality over 20k steps).
+            var acqPoison = new ScopeAcquisition.Averager(4);
+            acqPoison.Process(new double[] { 0.5, 0.5, 0.5, 0.5 });
+            double[] acqPoisoned = acqPoison.Process(new double[] { double.NaN, 0.5, 0.5, 0.5 });
+            SelfTest.Check(!double.IsNaN(acqPoisoned[0]) && acqPoisoned[0] == 0.5,
+                "acquisition modes: the averager SKIPS a non-finite sample (index 0 keeps its last finite state — the old law went NaN forever)");
+            double[] acqHealed = acqPoison.Process(new double[] { 1, 1, 1, 1 });
+            SelfTest.Check(Math.Abs(acqHealed[0] - (0.5 + 0.4 * (1 - 0.5))) <= 1e-12,
+                "acquisition modes: after the poison the EMA converges normally (0.5 -> 0.7 in one step, alpha = 0.4)");
+            var acqBadSeed = new ScopeAcquisition.Averager(4);
+            double[] acqSeedOut = acqBadSeed.Process(new double[] { double.NaN, double.PositiveInfinity, 1, 1 });
+            double[] acqSeedNext = acqBadSeed.Process(new double[] { 0.5, 0.5, 0.5, 0.5 });
+            SelfTest.Check(double.IsNaN(acqSeedOut[0])
+                && acqSeedNext[0] == 0.5 && acqSeedNext[1] == 0.5
+                && Math.Abs(acqSeedNext[2] - (1 + 0.4 * (0.5 - 1))) <= 1e-12,
+                "acquisition modes: a poisoned SEED re-seeds from the next finite sample (NaN and Inf seeds adopt 0.5; a finite seed keeps its EMA)");
             var acqRing = new ScopeAcquisition.DeepRing(1000);
             var acqStream = new double[2500];
             for (int ci = 0; ci < 2500; ci++) acqStream[ci] = ci * 0.5;
@@ -9680,6 +9702,19 @@ namespace Enf.OcsFFT.Core
             {
                 new StreamSimulator(new StreamSimulatorConfig { PayloadMin = 10, PayloadMax = 5 });
             }, "payload range inverted rejected");
+
+            // R19 (the V2 audit, S2-10): NaN fails '<' and '>' both ways —
+            // the negated forms reject it at the config boundary (a NaN
+            // FPS used to spin AdvanceTo forever; a NaN fault rate used to
+            // slip past the 0..1 check).
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                new StreamSimulator(new StreamSimulatorConfig { FramesPerSecond = double.NaN });
+            }, "fps NaN rejected (the negated gate — the old form passed it)");
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                new StreamSimulator(new StreamSimulatorConfig { FramesPerSecond = 10.0, CorruptRate = double.NaN });
+            }, "corrupt rate NaN rejected (0..1 in negated form)");
 
             // ---- mixed faults through the decoder: invariants hold
             var mixed = new StreamSimulatorConfig

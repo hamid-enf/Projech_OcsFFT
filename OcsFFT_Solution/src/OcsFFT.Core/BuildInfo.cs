@@ -42,6 +42,13 @@ namespace Enf.OcsFFT.Core
         /// on, the id and the exe version carry the round number: a log
         /// line, a census row and an Event-Viewer record each name the
         /// build they came from.</summary>
-        public const string Id = "R282.96";
+        /// <summary>R19 (the V2 line-by-line audit round): the id had been
+        /// DORMANT for fourteen rounds — the docs stamped R282.97 through
+        /// R282.110 but this constant still said R282.96 (the B33 law —
+        /// "every round self-attributes" — was being honoured only on
+        /// paper; a crash log from any of those builds named the WRONG
+        /// round). Both carriers (this id and the App exe version) are
+        /// back on the every-round law from here.</summary>
+        public const string Id = "R282.111";
     }
 }
