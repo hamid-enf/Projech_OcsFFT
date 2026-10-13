@@ -7413,21 +7413,31 @@ def _strip_comments_strings(src):
             # must survive the blanking or every line number after it drifts
             # (the user's compiler said 32663; the old stripper said 32516 -
             # 152 lines eaten by earlier multi-line literals)
-            j = min(j, n); out.append(''.join(ch if ch == '\n' else ' ' for ch in src[i:j])); i = j
+            # GPT build-fix 3: the QUOTES survive (contents blanked) - a
+            # blanked-with-quotes literal still reads as ONE non-empty
+            # argument to the ctor-arity scanner (new X("") was counting
+            # zero arguments)
+            j = min(j, n)
+            out.append(src[i] + ''.join(ch if ch == '\n' else ' ' for ch in src[i+1:j-1]) + src[j-1:j])
+            i = j
         elif c == '"':
             j = i + 1
             while j < n:
                 if src[j] == '\\': j += 2; continue
                 if src[j] == '"': j += 1; break
                 j += 1
-            j = min(j, n); out.append(''.join(ch if ch == '\n' else ' ' for ch in src[i:j])); i = j
+            j = min(j, n)
+            out.append(src[i] + ''.join(ch if ch == '\n' else ' ' for ch in src[i+1:j-1]) + src[j-1:j])
+            i = j
         elif c == "'":
             j = i + 1
             while j < n:
                 if src[j] == '\\': j += 2; continue
                 if src[j] == "'": j += 1; break
                 j += 1
-            j = min(j, n); out.append(''.join(ch if ch == '\n' else ' ' for ch in src[i:j])); i = j
+            j = min(j, n)
+            out.append(src[i] + ''.join(ch if ch == '\n' else ' ' for ch in src[i+1:j-1]) + src[j-1:j])
+            i = j
         else:
             out.append(c); i += 1
     return ''.join(out)
@@ -7732,6 +7742,290 @@ def check_gpt_cs0426_qualified_sibling():
                                 "type '%s' through the TYPE '%s' (not a "
                                 "member of it) - CS0426"
                                 % (rel, ln, left, right, right, left))
+    return problems
+
+
+_R282C_NEW = re.compile(r'\bnew\s+'
+                        r'(?P<qual>[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)'
+                        r'\s*(?P<gen><[^()=;{}]*>)?\s*\(')
+def _r282c_param_shape(params_span):
+    """Split a ctor parameter list at top-level commas; return
+    (min_args, max_args, params_array) — defaults lower the min, a params
+    array removes the max."""
+    params_span = params_span.strip()
+    if not params_span:
+        return 0, 0, False
+    depth = 0
+    parts = []
+    last = 0
+    i = 0
+    n = len(params_span)
+    while i < n:
+        c = params_span[i]
+        if c in '([{<':
+            depth += 1
+        elif c in ')]}>':
+            depth -= 1
+        elif c == ',' and depth == 0:
+            parts.append(params_span[last:i])
+            last = i + 1
+        i += 1
+    parts.append(params_span[last:])
+    mn = 0
+    mx = 0
+    is_params = False
+    for part in parts:
+        mx += 1
+        has_default = False
+        d2 = 0
+        j = 0
+        m2 = len(part)
+        while j < m2:
+            ch = part[j]
+            if ch in '([{<':
+                d2 += 1
+            elif ch in ')]}>':
+                d2 -= 1
+            elif ch == '=' and d2 == 0 and j + 1 < m2 and part[j + 1] not in '=>':
+                has_default = True
+                break
+            j += 1
+        if not has_default:
+            mn += 1
+        if part.strip().startswith('params ') or ' params ' in part:
+            is_params = True
+    if is_params:
+        mn = min(mn, mx - 1)
+    return mn, mx, is_params
+
+
+def check_gpt_cs1729_ctor_arity():
+    """GPT build-fix 3 (his compiler, CS1729 in the App project): the App's
+    ONE provenance build site passed 9 arguments while the only 9-arg ctor
+    was INTERNAL to Core — a separate assembly never sees it, and the
+    compiler rightly said "does not contain a constructor that takes 9
+    arguments". The class: a 'new X(...)' whose argument count matches no
+    ctor VISIBLE to the caller's project (cross-assembly internal, or a
+    plain arity drift). The sandbox cannot compile across projects, so the
+    check must: index every top-level type's ctors (accessibility + the
+    optional/params arity shape), then judge every 'new X(' against the
+    index with project-of-file visibility and namespace resolution (home
+    namespace first, then the file's using directives, then a unique
+    repo-wide name). Conservative by design: unresolved, ambiguous and
+    file-locally-shadowed names are skipped; same-project private ctors
+    are treated as visible (this check hunts the cross-project class)."""
+    problems = []
+    # pass 1: the ctor index -- (ns, type) -> list of (access, min, max, params)
+    ctor_index = {}
+    ns_types = {}
+    file_facts = {}
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        clean = _strip_comments_strings(text)
+        blocks = []
+        for m in re.finditer(r'namespace\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\{', clean):
+            ns = m.group(1)
+            open_pos = m.end() - 1
+            depth = 0
+            i = open_pos
+            n = len(clean)
+            while i < n:
+                ch = clean[i]
+                if ch == '{':
+                    depth += 1
+                elif ch == '}':
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            if depth == 0 and i < n:
+                blocks.append((ns, open_pos + 1, i))
+        usings = set()
+        for m in re.finditer(r'using\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;', clean):
+            usings.add(m.group(1))
+        declared_names = set(m2.group('name')
+                             for m2 in _R282CS_DECL.finditer(clean))
+        file_facts[path] = (blocks, usings, declared_names, clean)
+        for ns, a, b in blocks:
+            body = clean[a:b]
+            L = len(body)
+            depth_at = [0] * (L + 1)
+            d = 0
+            for idx, ch in enumerate(body):
+                depth_at[idx] = d
+                if ch == '{':
+                    d += 1
+                elif ch == '}':
+                    d -= 1
+            depth_at[L] = d
+            for m2 in _R282CS_DECL.finditer(body):
+                if depth_at[m2.start()] != 0:
+                    continue
+                tname = m2.group('name')
+                ns_types.setdefault(ns, set()).add(tname)
+                kw = m2.group('kw')
+                k = m2.end()
+                while k < L and body[k] not in '{;':
+                    k += 1
+                if k >= L or kw in ('interface', 'delegate', 'enum'):
+                    continue
+                d2 = 0
+                e = k
+                while e < L:
+                    if body[e] == '{':
+                        d2 += 1
+                    elif body[e] == '}':
+                        d2 -= 1
+                        if d2 == 0:
+                            break
+                    e += 1
+                inner = body[k + 1:e]
+                IL = len(inner)
+                idepth = [0] * (IL + 1)
+                di = 0
+                for idx, ch in enumerate(inner):
+                    idepth[idx] = di
+                    if ch == '{':
+                        di += 1
+                    elif ch == '}':
+                        di -= 1
+                idepth[IL] = di
+                ctors = ctor_index.setdefault((ns, tname, path), [])
+                for cm in re.finditer(r'(?<![\w.])' + re.escape(tname) + r'\s*\(', inner):
+                    if idepth[cm.start()] != 0:
+                        continue
+                    pre = inner[:cm.start()].rstrip()
+                    # 'operator X(' is a conversion, never a ctor
+                    if pre.endswith('operator'):
+                        continue
+                    # walk the trailing modifier tokens -- a $-anchored
+                    # search returns the EMPTY match at position 0 and never
+                    # sees them (the accessibility bug the round's own
+                    # instrumented run caught: every ctor read 'private')
+                    mods = []
+                    tail = pre.replace('\n', ' ').split()
+                    while tail and tail[-1] in ('public', 'internal',
+                                                'protected', 'private',
+                                                'static', 'sealed'):
+                        mods.append(tail.pop())
+                    if 'static' in mods:
+                        continue          # a static ctor is not new-able
+                    if 'public' in mods:
+                        access = 'public'
+                    elif 'internal' in mods or 'protected' in mods:
+                        access = 'internal'
+                    else:
+                        access = 'private'
+                    pp = cm.end()
+                    # depth starts AT 1: the opening '(' was consumed by the
+                    # match itself -- starting at 0 let the FIRST ')' drive it
+                    # to -1 and never break (the runaway-span bug the round's
+                    # own first run caught: 1614 phantom arity findings)
+                    pd = 1
+                    while pp < IL:
+                        if inner[pp] == '(':
+                            pd += 1
+                        elif inner[pp] == ')':
+                            pd -= 1
+                            if pd == 0:
+                                break
+                        pp += 1
+                    mn, mx, isp = _r282c_param_shape(inner[cm.end():pp])
+                    ctors.append((access, mn, mx, isp))
+                if kw == 'struct' or not ctors:
+                    # structs ALWAYS keep the parameterless default; classes
+                    # only when they declare no ctor at all
+                    ctor_index.setdefault((ns, tname, path), []).append(
+                        ('public', 0, 0, False))
+    name_index = {}
+    for (ns, tname, path) in ctor_index:
+        name_index.setdefault(tname, set()).add(ns)
+    # pass 2: judge every 'new X(' against the index
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        blocks, usings, declared_names, clean = file_facts[path]
+        if not blocks:
+            continue
+        rel = os.path.relpath(path, ROOT)
+        caller_proj = project_of(path)
+        for m in _R282C_NEW.finditer(clean):
+            qual = re.sub(r'\s+', '', m.group('qual'))
+            ids = qual.split('.')
+            target = None
+            if len(ids) >= 2:
+                prefix = '.'.join(ids[:-1])
+                last = ids[-1]
+                if prefix in ns_types and last in ns_types[prefix]:
+                    target = (prefix, last)
+            else:
+                last = ids[0]
+                home = None
+                for ns, a, b in blocks:
+                    if a <= m.start() < b and (home is None or a >= home[1]):
+                        home = (ns, a, b)
+                if home and last in ns_types.get(home[0], ()):
+                    target = (home[0], last)
+                elif last not in declared_names:
+                    cands = set()
+                    for ns in usings:
+                        if last in ns_types.get(ns, ()):
+                            cands.add(ns)
+                    if len(cands) == 1:
+                        target = (cands.pop(), last)
+                    elif not cands and len(name_index.get(last, ())) == 1:
+                        target = (next(iter(name_index[last])), last)
+            if target is None:
+                continue
+            ns, tname = target
+            # the arg list: top-level commas up to the matching ')'
+            pp = m.end()
+            # depth starts AT 1 -- the '(' is already consumed by the match;
+            # starting at 0 never breaks on the true closing paren
+            pd = 1
+            while pp < len(clean):
+                ch = clean[pp]
+                if ch == '(':
+                    pd += 1
+                elif ch == ')':
+                    pd -= 1
+                    if pd == 0:
+                        break
+                pp += 1
+            args_span = clean[m.end():pp]
+            # a generic with a comma INSIDE the argument list
+            # ('new Table(name, new Dictionary<int, double> {...})') is
+            # indistinguishable from an argument separator without a real
+            # type parser -- skip judging those sites (zero false positives
+            # first; the repo-type news that matter here carry none)
+            if re.search(r'<[^<>]*,\s*[^<>]*>', args_span):
+                continue
+            depth = 0
+            nargs = 0 if not args_span.strip() else 1
+            for ch in args_span:
+                # '<' and '>' are NOT depth here: a comparison or a ternary
+                # in an argument list (requestedHz > 0 ? a : b) would eat
+                # every later comma (the AcquisitionProvenance call counted
+                # 2 of its 9 arguments until this fix)
+                if ch in '([{':
+                    depth += 1
+                elif ch in ')]}':
+                    depth -= 1
+                elif ch == ',' and depth == 0:
+                    nargs += 1
+            visible = []
+            for (cns, ctname, cpath), ctors in ctor_index.items():
+                if cns == ns and ctname == tname:
+                    cproj = project_of(cpath)
+                    for access, mn, mx, isp in ctors:
+                        if (access == 'public' or cproj == caller_proj) and \
+                                mn <= nargs <= (10000 if isp else mx):
+                            visible.append((access, mn, mx))
+            if not visible:
+                ln = clean.count('\n', 0, m.start()) + 1
+                problems.append("%s:%d new %s(%d args) matches no ctor of "
+                                "%s.%s visible to %s (internal to another "
+                                "project, or an arity drift) - CS1729"
+                                % (rel, ln, tname, nargs, ns, tname,
+                                   caller_proj or "?"))
     return problems
 
 
@@ -23873,6 +24167,7 @@ CHECKS.extend([
     ("GPT-F14 the front-end provenance law (the latched ChannelFrontEndState rides the FEED — the 3-arg FeedChunk names the transformer, the silent 2-arg form is gone; the RAW phrase displays ONLY for a bypassed front end; the applied chain is named; Remove DC explained as analysis preprocessing; the stale BUG-020-open comment gone)", check_gpt_f14_front_end_provenance),
     ("GPT-F15 the tap-lock instrument, stage 1 MEASUREMENT FIRST (LockMeter: the 256-window nearest-rank p50/p95/p99/max under the caller's gate; the hub's three gated copies + the producer's wait + the lag accumulator; RunStopped's evidence line; a redesign only by these numbers)", check_gpt_f15_lock_instrument),
     ("GPT build-fix the CS0426 guard (a type named through its namespace-level SIBLING type — 'X.Y' with Y a sibling of the TYPE X and not a member of it; his Transport build caught the class, EnfDevice 1422 + the OnDatagram local; the sandbox cannot compile, so the check must)", check_gpt_cs0426_qualified_sibling),
+    ("GPT build-fix 3 the CS1729 ctor guard (a new X(...) matching no ctor VISIBLE to the caller project — cross-assembly internal ctors and arity drifts; his App build caught the class at BuildTapProvenance; the sandbox cannot compile across projects, so the check must)", check_gpt_cs1729_ctor_arity),
 ])
 
 

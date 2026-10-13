@@ -118,7 +118,16 @@ namespace Enf.OcsFFT.Core.Signals
         public static readonly AcquisitionProvenance Default = new AcquisitionProvenance(
             0, 0.0, 0.0, WireFamily.None, 1, AcquireMode.Sample, 0, 1, 0);
 
-        internal AcquisitionProvenance(long runId, double requestedHz, double effectiveHz,
+        // GPT build-fix 3 (his compiler, CS1729 from the App project): this
+        // ctor was 'internal' — invisible to OcsFFT.App, a SEPARATE assembly,
+        // so his compiler rightly reported "does not contain a constructor
+        // that takes 9 arguments" at the App's ONE build site
+        // (BuildTapProvenance — the design's own single builder: "the App
+        // maps the echoed EnfProtocol.Tm* byte to this at the ONE build
+        // site"). The DTO is immutable (all fields readonly); public is the
+        // honest contract, the internal was an F-05 authoring slip only a
+        // cross-assembly compile could catch.
+        public AcquisitionProvenance(long runId, double requestedHz, double effectiveHz,
             WireFamily transfer, int transferK, AcquireMode acquireMode,
             int adcResolutionBits, int lowRateDecimFactor, int averageDepth)
         {

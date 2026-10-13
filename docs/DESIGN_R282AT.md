@@ -6622,3 +6622,59 @@ LockMeterTests; R14 2270, a rename-only round). This round adds no
 self-tests either — a compile-time class; the scanner is the guard.
 Battery: static 304/304 (the new check is #304). Stamp R282.107 /
 0.1.107.
+
+
+## PART GPT build-fix 3 — CS1729: the ctor invisible across assemblies (his compiler, the round's meter)
+
+**THE BREAK (his build, the App project — Core, Transport, Licensing,
+Charting and Core.Tests are all clean now; the App wpftmp compile hit
+it).** OscilloscopeWindow.xaml.cs(5625,24): CS1729 — 'AcquisitionProvenance
+does not contain a constructor that takes 9 arguments'. NOT an arity
+drift: the ctor TAKES exactly those 9 — but it was INTERNAL, and the App
+is a separate assembly; an inaccessible ctor is excluded from the
+candidate set, so the compiler rightly reported "no constructor that
+takes 9 arguments". The App's BuildTapProvenance is the design's OWN
+single build site (the WireFamily doc: "the App maps the echoed
+EnfProtocol.Tm* byte to this at the ONE build site") — the internal was
+an F-05 authoring slip only a cross-assembly compile could catch.
+THE FIX: the ctor is public — the honest contract for an immutable
+(all-readonly) DTO; no other site needed touching (every other
+construction lives inside Core).
+
+**THE GUARD (check #305, the CS1729 class — ctor visibility/arity across
+projects).** check_gpt_cs1729_ctor_arity indexes every top-level type's
+constructors (accessibility + the optional/params arity shape, partial
+declarations merged, structs always keep the implicit parameterless) and
+judges every 'new X(' in the solution against it with project-of-file
+visibility (public anywhere; everything else only inside its own
+project) and namespace resolution (home namespace first, then the
+file's using directives, then a unique repo-wide name; qualified names
+resolve only through a real namespace path). THE ROUND'S OWN RUNS BROKE
+THE FIRST DRAFT FOUR TIMES — the pattern of these rounds, and each fix
+is unit-proven: (1) the arg-list and param-list walkers started depth
+at 0 although the opening paren was already consumed — the first ')'
+drove depth to -1 and never broke, so spans ran away across later code
+(1614 phantom findings); depth starts at 1 now — the SAME anchor
+arithmetic lesson as R282.106's comma bug. (2) the accessibility parse
+used a $-anchored regex search whose first match is the EMPTY match at
+position 0 — every ctor read 'private' (155 findings); the trailing
+modifier tokens are walked directly now. (3) the comment/string stripper
+blanked the QUOTES too, so a string argument looked like an empty
+argument list — new StreamPump("") counted zero args (the ValidationError
+family); the delimiters survive, only contents are blanked. (4) '<' and
+'>' counted as depth in the argument comma counter — a ternary's '>'
+ate every later comma (the 9-arg provenance call read 2); angles are
+not depth in argument lists, and a generic with a comma inside the
+arguments (Dictionary<int, double> in an argument) skips judgment —
+indistinguishable from a separator without a real type parser, and
+zero false positives outrank coverage. Validated BOTH WAYS: the user's
+exact tree — exactly 1 hit at OscilloscopeWindow 5625 with 9 args (his
+compiler's own site); the fixed repo — CLEAN; the negative battery 6/6:
+N1 the user's tree, N2 an arity drift (10 args), N3 optional params
+legal, N4 a params array legal (unbounded), N5 an arity only an
+internal ctor covers called cross-project (the first battery draft
+tested an arity the public ctor's optional range covered — the battery
+was wrong, not the scanner), N6 zero args under the minimum. No new
+self-tests (a compile-time class; the scanner is the guard — the meter
+stays 2270). Battery: static 305/305 (the new check is #305).
+Stamp R282.108 / 0.1.108.
