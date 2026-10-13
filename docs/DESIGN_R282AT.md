@@ -6287,3 +6287,82 @@ edit_file dropped were caught by the BOM check. 5 new self-tests
 boundary, the survivor law, the never-silent counter, the
 calibration regression at three Ns). 10 negative tests, all caught.
 Battery: static 300/300. Stamp R282.102 / 0.1.102.
+
+
+## PART GPT-F12 — the metrics status law: no signal is not a flawless ADC
+
+**THE REPORT'S ENOB ITEM (P1, size S-M).** FftMetrics wrote +∞ into
+SNR/SINAD/SNDR/ENOB when signalPower <= 0 — an all-zero input read as
+a flawless ADC. THE ARCHAEOLOGY (voted on the repo's own C source,
+libs/FFT_lib/src/ffta_metrics.c): the C has NO else on signalPower —
+when there is no signal it leaves the four fields UNWRITTEN; the +∞
+else was the R241 PORT'S OWN INVENTION, laundered as parity (the
+R274 flat-top-sign pattern again: the port diverged and its own
+mirror modelled the divergence — mirror_r241's twin carried the +∞
+too, so the round's proof never covered the C). The C's own boundary
+also refuses (FFTA_ERR_BAD_CONFIG on a zero FFTSize or an empty
+spectrum) and its uint32 bin cast WRAPS an out-of-band frequency into
+a wrong index — our port clamped the fundamental and cast harmonics
+unchecked.
+
+**THE LAW.** (1) The report carries a STATUS — FftMetricsStatus:
+Valid / NoFundamental / InvalidSpectrum / OutOfBand / InsufficientBins
+/ NoNoiseBins. An absent metric reads NaN and the status names why;
++∞ is written ONLY on the Valid path, and only when a valid
+fundamental exists and the measured denominator is genuinely zero (an
+ideal tone — the report's one allowed +∞; the existing R7-5 SFDR
+midpoint self-test IS this case and survives unchanged). The C's
+'the unwritten four' becomes NaN + NoFundamental (closer to the C
+than the invented +∞). The C's SFDR ternary (+∞ on no-signal, which
+the C DOES write) is voted away by this round: no signal is not an
+infinitely clean spectrum. THD keeps the C's exact else (0/0/−∞) on
+no-fundamental and reads NaN out of band. (2) The argument boundary,
+before any work: fftSize >= 2, even, and CONSISTENT with the one-sided
+magnitude (N/2+1); ExclusionBins >= 0; HarmonicCount within the
+extractor's capacity (0..16); a finite fundamental frequency (NaN/Inf
+throw; finite-but-outside [0, Nyquist] is the OutOfBand STATUS — no
+bin represents it); a finite non-negative fundamental amplitude
+(NumericGuard.NonNegativeFinite; 0 = NoFundamental, negative throws);
+every found harmonic finite (frequency and amplitude). (3) The bin
+casts run ONLY in band — the C's uint32 wrap is closed (an
+out-of-band harmonic skips its exclusion centre but its amplitude
+still feeds the distortion sums). (4) A non-finite magnitude bin is
+the DATA's fault, not the caller's: InvalidSpectrum — the noise
+family reads NaN, the argument-validated THD family still computes.
+(5) NoiseFloor reads NaN when unmeasured (an all-excluded spectrum is
+NoNoiseBins — unmeasured is not zero). The UI surface was verified
+ALREADY HONEST: FftMetrics has no production caller (the FFTA parity
+surface — the R7-3..R7-5 verdict), and the panel/export ride
+DistortionMetrics, whose no-signal path throws 'THD+N needs a
+signal' — displayed as text, never a number.
+
+Proven in tools/mirrors/mirror_f12.py — 6 proofs (T1 the archaeology:
+the old port's +∞, the C's true unwritten-None law and the new
+NaN+status, by number; T2 the full status table — every status's
+field verdicts; T3 the argument boundary — all nine refusal shapes;
+T4 the Valid-path parity — the R241 synthetic reads THD 0.100030 /
+SNR 33.1247 / SINAD 19.7910 / ENOB 2.9952 / SFDR 60.000, not one
+digit changed; T5 the +∞ discipline — a sweep proving +∞ appears ONLY
+in the ideal-tone/Valid row; T6 the one allowed +∞ and the SFDR
+divergence). mirror_r241's twin amended to model the C's true no-else
+law + a new pin (16/16). Check #301 (runs both mirrors; pins the enum
+and the Status field, the boundary tokens, the status law lines, the
+NaN-absent family, the NoiseFloor NaN law, the in-band cast guards,
+the +∞-masquerade BAN, the broken-arity BAN, the self-test tokens and
+the registration) + TWO amendments: check_r241's NoiseFloor pin (the
+NaN law) and check_r73's fundamentalBin pin (the declaration split
+for the out-of-band guard — the AwayFromZero law unchanged). THE
+ROUND'S OWN TEETH: the research found a LATENT COMPILE BREAK in the
+F-10 self-test — the metrics boundary probe called FftMetrics.Compute
+with FOUR arguments (the signature has eight; the sandbox has no
+dotnet, so no compiler ever saw it) — fixed to the real 8-argument
+form and BANNED by the check; the first draft of check #301 died on
+a Python escape (a \" inside a triple-quoted heredoc string ate the
+backslash and produced a NameError at run time — caught by the
+targeted runner before the battery); and one archaeology token
+spanned a C# comment line break (re-pinned single-line). 6 new
+self-tests (meter: 2961 = 2955 + 6 — the report's acceptance list:
+all-zero, ideal sine, sinus+noise, harmonic distortion, all-NaN,
+one far NaN, inconsistent fftSize, OutOfBand, NoNoiseBins). 10
+negative tests, all caught. Battery: static 301/301. Stamp
+R282.103 / 0.1.103.

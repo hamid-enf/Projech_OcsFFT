@@ -19,6 +19,18 @@
 // the fundamental and every FOUND harmonic are excluded from the noise
 // and spur scans — FFTA builds a bitmap for O(1) per-bin tests.
 //
+// GPT-F12 (the report's ENOB item): the no-signal +∞ was the PORT'S
+// OWN INVENTION, not the C's law — ffta_metrics.c has NO else on
+// signalPower: when there is no fundamental the C leaves SNR/SINAD/
+// SNDR/ENOB UNWRITTEN (and writes SFDR's ternary +∞, which this round
+// votes to diverge from: no signal is not an infinitely clean
+// spectrum). The R241 port wrote +∞ into all four — an all-zero input
+// read as a flawless ADC. THE LAW NOW: the report carries a STATUS
+// (FftMetricsStatus); an absent metric reads NaN and the status names
+// why; +∞ is written ONLY on the Valid path, and only when a valid
+// fundamental exists and the measured denominator is genuinely zero
+// (an ideal tone — the report's one allowed +∞).
+//
 // R7-3..R7-5 (the audit's dead-code family), voted on the C sources in
 // libs/FFT_lib before a line moved: this class is NOT dead weight — it
 // is the parity twin of FFTA_ComputeMetricsF32 (the R240/R241
@@ -31,6 +43,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;   // GPT-F12: the boundary's own error text names its numbers
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -44,9 +57,45 @@ namespace Enf.OcsFFT.Core.Fft
         public int ExclusionBins;
     }
 
+    /// <summary>GPT-F12: the report's validity — an absent metric reads
+    /// NaN and this status names why (the old law wrote +∞ into
+    /// SNR/SINAD/SNDR/ENOB when there was no signal: an error
+    /// masquerading as a flawless ADC).</summary>
+    public enum FftMetricsStatus
+    {
+        /// <summary>Every metric in the report was measured (a zero
+        /// denominator is a genuine +∞ here — an ideal tone).</summary>
+        Valid,
+        /// <summary>The fundamental amplitude is 0 — the C itself leaves
+        /// SNR/SINAD/SNDR/ENOB UNWRITTEN in this case (ffta_metrics.c has
+        /// no else); our twin of 'unwritten' is NaN + this status.</summary>
+        NoFundamental,
+        /// <summary>A magnitude bin is NaN/Inf — the DATA is broken (not
+        /// the caller): the metrics that rode the spectrum scan read NaN;
+        /// the Thd family, whose inputs are argument-validated, still
+        /// computes.</summary>
+        InvalidSpectrum,
+        /// <summary>The fundamental frequency is finite but outside
+        /// [0, Nyquist] — no bin represents it (the old cast wrapped; the
+        /// C's uint32 cast wraps too). The fundamental-referenced ratios
+        /// are absent; NoiseFloor/CrestFactor still measure.</summary>
+        OutOfBand,
+        /// <summary>The spectrum holds no bin above DC — nothing can be
+        /// measured at all (shadowed by the fftSize-consistency refusal
+        /// for consistent inputs; the boundary's own guard).</summary>
+        InsufficientBins,
+        /// <summary>The exclusion ate every bin above DC — the noise power
+        /// is UNMEASURED (not zero): SNR/SINAD/ENOB/SFDR/NoiseFloor read
+        /// NaN; Thd still computes (it never touches the noise scan).</summary>
+        NoNoiseBins
+    }
+
     /// <summary>The full metrics report (FFTA_Result's metric fields).</summary>
     public sealed class FftMetricsResult
     {
+        /// <summary>GPT-F12: the report's validity — an absent metric
+        /// reads NaN and this names why.</summary>
+        public FftMetricsStatus Status;
         /// <summary>Total harmonic distortion (ratio).</summary>
         public double Thd;
         /// <summary>THD in percent.</summary>
@@ -119,27 +168,102 @@ namespace Enf.OcsFFT.Core.Fft
                 throw new ArgumentException("The magnitude array is empty.");
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
 
+            // GPT-F12: THE ARGUMENT BOUNDARY (the report's own list; the
+            // C refuses too — FFTA_ERR_BAD_CONFIG on a zero FFTSize or an
+            // empty spectrum). fftSize > 0 AND CONSISTENT with the
+            // one-sided magnitude: N/2 + 1 bins of an even N.
+            if (fftSize < 2 || fftSize % 2 != 0 || magnitude.Length != fftSize / 2 + 1)
+            {
+                throw new ArgumentException("The magnitude array must be the one-sided fftSize/2+1 bins of an even fftSize >= 2 — got "
+                    + magnitude.Length.ToString(CultureInfo.InvariantCulture) + " bins for fftSize "
+                    + fftSize.ToString(CultureInfo.InvariantCulture) + ".");
+            }
+            if (cfg.ExclusionBins < 0)
+            {
+                throw new ArgumentException("The exclusion half-width cannot be negative.");
+            }
+            if (cfg.HarmonicCount < 0 || cfg.HarmonicCount > FftHarmonics.MaxHarmonicsCapacity)
+            {
+                throw new ArgumentException("The harmonic count must be 0.." + FftHarmonics.MaxHarmonicsCapacity
+                    + " (FftHarmonics.MaxHarmonicsCapacity — the extractor's own capacity).");
+            }
+            // NaN/Inf are never a frequency. A FINITE frequency outside
+            // [0, Nyquist] is not a throw — it is the OutOfBand status
+            // (no bin represents it; the C's uint32 cast wraps such a
+            // frequency into a huge index, silently excluding a wrong
+            // bin — the honest verdict is 'absent').
+            if (double.IsNaN(fundamentalFrequency) || double.IsInfinity(fundamentalFrequency))
+            {
+                throw new ArgumentException("The fundamental frequency is NaN or infinite.");
+            }
+            // An amplitude is finite and non-negative — 0 means 'no
+            // fundamental' (a status), anything below 0 is not an
+            // amplitude at all.
+            NumericGuard.NonNegativeFinite(fundamentalAmplitude, "fundamentalAmplitude");
+            int harmonicCount = harmonics != null ? harmonics.Count : 0;
+            if (cfg.HarmonicCount > 0 && harmonicCount > cfg.HarmonicCount)
+            {
+                harmonicCount = cfg.HarmonicCount;
+            }
+            // Every FOUND harmonic: a finite frequency and a finite
+            // non-negative amplitude (they feed the distortion sums and
+            // the exclusion centres).
+            for (int i = 0; i < harmonicCount; i++)
+            {
+                FftHarmonic hv = harmonics[i];
+                if (!hv.Found) continue;
+                if (double.IsNaN(hv.Frequency) || double.IsInfinity(hv.Frequency))
+                {
+                    throw new ArgumentException("A found harmonic carries a NaN/Inf frequency (index "
+                        + i.ToString(CultureInfo.InvariantCulture) + ").");
+                }
+                NumericGuard.NonNegativeFinite(hv.AmplitudePeak,
+                    "harmonics[" + i.ToString(CultureInfo.InvariantCulture) + "].AmplitudePeak");
+            }
+
             var result = new FftMetricsResult();
             double df = sampleRateHz / fftSize;
             int spectrumLength = magnitude.Length;
+            double nyquist = sampleRateHz * 0.5;
+            bool outOfBand = fundamentalFrequency < 0 || fundamentalFrequency > nyquist;
+
+            // GPT-F12: the spectrum's own validity — a non-finite bin is a
+            // measurement fault (the InvalidSpectrum status), never a
+            // caller error: the metrics that rode the spectrum scan read
+            // NaN; the Thd family, whose inputs are argument-validated,
+            // still computes; the status names the break.
+            bool spectrumInvalid = false;
+            for (int k = 0; k < spectrumLength; k++)
+            {
+                if (double.IsNaN(magnitude[k]) || double.IsInfinity(magnitude[k]))
+                {
+                    spectrumInvalid = true;
+                    break;
+                }
+            }
 
             // R7-5: lroundf's law — half AWAY FROM ZERO (the C's bin
             // conversion; half-to-even excluded the WRONG bin at exactly
-            // x.5-bin fundamentals — proven in tools/mirrors/mirror_r73.py)
-            int fundamentalBin = (int)Math.Round(fundamentalFrequency / df, MidpointRounding.AwayFromZero);
-            if (fundamentalBin >= spectrumLength) fundamentalBin = spectrumLength - 1;
+            // x.5-bin fundamentals — proven in tools/mirrors/mirror_r73.py).
+            // GPT-F12: the cast only runs IN BAND now — an out-of-band
+            // fundamental gets NO centre (it has no bin to exclude).
+            int fundamentalBin;
+            if (outOfBand)
+            {
+                fundamentalBin = -1;
+            }
+            else
+            {
+                fundamentalBin = (int)Math.Round(fundamentalFrequency / df, MidpointRounding.AwayFromZero);
+                if (fundamentalBin >= spectrumLength) fundamentalBin = spectrumLength - 1;
+            }
 
             // The exclusion centres: DC, the fundamental, every FOUND harmonic.
             int maxCentres = FftHarmonics.MaxHarmonicsCapacity + 2;
             var centres = new int[maxCentres];
             int centreCount = 0;
             centres[centreCount++] = 0;
-            centres[centreCount++] = fundamentalBin;
-            int harmonicCount = harmonics != null ? harmonics.Count : 0;
-            if (cfg.HarmonicCount > 0 && harmonicCount > cfg.HarmonicCount)
-            {
-                harmonicCount = cfg.HarmonicCount;
-            }
+            if (fundamentalBin >= 0) centres[centreCount++] = fundamentalBin;   // GPT-F12: skipped when out of band
             for (int i = 0; i < harmonicCount && centreCount < maxCentres; i++)
             {
                 FftHarmonic h = harmonics[i];
@@ -147,8 +271,16 @@ namespace Enf.OcsFFT.Core.Fft
                 {
                     // R7-5: the same away-from-zero law (Extract's
                     // frequencies invert to exact integer bins, so this
-                    // site sees a fraction only from hand-built inputs)
-                    centres[centreCount++] = (int)Math.Round(h.Frequency / df, MidpointRounding.AwayFromZero);
+                    // site sees a fraction only from hand-built inputs).
+                    // GPT-F12: the cast only runs IN BAND — the C's
+                    // uint32 cast wraps an out-of-band harmonic into a
+                    // huge index (a wrong exclusion); ours skips its
+                    // centre, and its amplitude still feeds the
+                    // distortion sums (it was FOUND — its power is real).
+                    if (h.Frequency >= 0 && h.Frequency <= nyquist)
+                    {
+                        centres[centreCount++] = (int)Math.Round(h.Frequency / df, MidpointRounding.AwayFromZero);
+                    }
                 }
             }
 
@@ -166,7 +298,15 @@ namespace Enf.OcsFFT.Core.Fft
             }
 
             double fundAmp = fundamentalAmplitude;
-            if (fundAmp > 0)
+            if (outOfBand)
+            {
+                // GPT-F12: the fundamental has no bin in this spectrum —
+                // the distortion RATIO is absent (NaN), never a number.
+                result.Thd = double.NaN;
+                result.ThdPercent = double.NaN;
+                result.ThdDb = double.NaN;
+            }
+            else if (fundAmp > 0)
             {
                 result.Thd = Math.Sqrt(distortionSq) / fundAmp;
                 result.ThdPercent = 100.0 * result.Thd;
@@ -174,6 +314,8 @@ namespace Enf.OcsFFT.Core.Fft
             }
             else
             {
+                // The C's exact else (ffta_metrics.c writes 0/0/-INFINITY
+                // when fundAmp <= 0) — kept, documented.
                 result.Thd = 0;
                 result.ThdPercent = 0;
                 result.ThdDb = double.NegativeInfinity;
@@ -204,10 +346,25 @@ namespace Enf.OcsFFT.Core.Fft
                 noiseCount++;
                 if (amp > largestSpur) largestSpur = amp;
             }
-            result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : 0.0;
+            result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : double.NaN;   // GPT-F12: unmeasured is NaN, never a claimed 0
 
+            // GPT-F12: THE STATUS LAYER — the report's own design. An
+            // absent metric reads NaN and the status names why; +∞ is
+            // written ONLY on the Valid path, and only when a valid
+            // fundamental exists and the measured denominator is
+            // genuinely zero (an ideal tone — the report's one allowed
+            // +∞). The masquerade this closes: the old else wrote +∞
+            // into SNR/SINAD/SNDR/ENOB when signalPower <= 0 — an
+            // all-zero input read as a flawless ADC.
             double signalPower = AcPower(fundAmp);
-            if (signalPower > 0)
+            if (spectrumInvalid) result.Status = FftMetricsStatus.InvalidSpectrum;
+            else if (spectrumLength < 2) result.Status = FftMetricsStatus.InsufficientBins;
+            else if (outOfBand) result.Status = FftMetricsStatus.OutOfBand;
+            else if (!(signalPower > 0)) result.Status = FftMetricsStatus.NoFundamental;
+            else if (noiseCount == 0) result.Status = FftMetricsStatus.NoNoiseBins;
+            else result.Status = FftMetricsStatus.Valid;
+
+            if (result.Status == FftMetricsStatus.Valid)
             {
                 result.Snr = noisePower > 0 ? Db10(signalPower / noisePower) : double.PositiveInfinity;
                 double nd = noisePower + distortionPower;
@@ -216,15 +373,22 @@ namespace Enf.OcsFFT.Core.Fft
                 result.Enob = !double.IsInfinity(result.Sinad)
                     ? (result.Sinad - 1.76) / 6.02
                     : double.PositiveInfinity;
+                result.Sfdr = largestSpur > 0 && fundAmp > 0
+                    ? Db20(fundAmp / largestSpur)
+                    : double.PositiveInfinity;
             }
             else
             {
-                result.Snr = result.Sinad = result.Sndr = result.Enob = double.PositiveInfinity;
+                // Absent, never a superior number. The C itself leaves
+                // these fields UNWRITTEN when there is no signal
+                // (ffta_metrics.c has no else on signalPower — the +∞ was
+                // the R241 port's own invention, laundered as parity);
+                // 'unwritten' in a class-based API is NaN + the status.
+                // The SFDR ternary's +∞-on-no-signal (which the C DOES
+                // write) is voted away by this round: no signal is not an
+                // infinitely clean spectrum.
+                result.Snr = result.Sinad = result.Sndr = result.Enob = result.Sfdr = double.NaN;
             }
-
-            result.Sfdr = largestSpur > 0 && fundAmp > 0
-                ? Db20(fundAmp / largestSpur)
-                : double.PositiveInfinity;
             result.CrestFactor = timeSamples != null ? CrestFactor(timeSamples) : 0.0;
             return result;
         }

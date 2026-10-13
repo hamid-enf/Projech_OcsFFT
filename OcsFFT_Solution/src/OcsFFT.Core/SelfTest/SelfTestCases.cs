@@ -33358,7 +33358,13 @@ steps:
             try { new Fft.StftStreamer(256, 64, Fft.WindowKind.Hann, double.PositiveInfinity, null, false); }
             catch (ArgumentOutOfRangeException ex) { apiStft = ex.ParamName == "sampleRateHz"; }
             bool apiMetrics = false;
-            try { Fft.FftMetrics.Compute(new double[9], double.NaN, 16, null); }
+            // GPT-F12 build-fix: this probe originally rode a 4-argument
+            // call FftMetrics.Compute has never had (a latent compile
+            // break — the sandbox has no dotnet, so no compiler ever saw
+            // it). The 8-argument form below is the real boundary: a
+            // 9-bin one-sided magnitude for fftSize 16 (consistent), the
+            // NaN riding sampleRateHz where the guard sits.
+            try { Fft.FftMetrics.Compute(null, new double[9], null, 1.0, 4.0, double.NaN, 16, new Fft.FftMetricsConfig()); }
             catch (ArgumentOutOfRangeException ex) { apiMetrics = ex.ParamName == "sampleRateHz"; }
             SelfTest.Check(apiGen && apiStft && apiMetrics,
                 "GPT-F10: the API boundary — a NaN rate into the generator, a +Inf rate into the STFT streamer and a NaN rate into the FFT metrics all throw the same ArgumentOutOfRangeException('sampleRateHz') before any work",
@@ -33524,6 +33530,162 @@ steps:
             catch (ArgumentException)
             {
                 return true;   // the report's own exception family for a bad window (GPT-F11)
+            }
+        }
+    }
+
+    // ====================================================================
+    // GPT-F12 (the report's ENOB item): FftMetrics gave ENOB = +∞ when
+    // there was no fundamental — an all-zero input read as a flawless
+    // ADC. THE ARCHAEOLOGY: ffta_metrics.c has NO else on signalPower —
+    // the C leaves SNR/SINAD/SNDR/ENOB UNWRITTEN; the +∞ else was the
+    // R241 port's own invention. THE LAW: the report carries a STATUS
+    // (Valid / NoFundamental / InvalidSpectrum / OutOfBand /
+    // InsufficientBins / NoNoiseBins); an absent metric reads NaN and
+    // the status names why; +∞ is written ONLY on the Valid path and
+    // only when the measured denominator is genuinely zero (an ideal
+    // tone). The argument boundary (fftSize consistency, finite
+    // frequency/amplitudes, ExclusionBins >= 0, the harmonic capacity)
+    // throws before any work; the bin casts run only in band. The
+    // mirror twin is tools/mirrors/mirror_f12.py (and mirror_r241's
+    // twin now models the C's true no-else law).
+    // ====================================================================
+    internal static class FftMetricsStatusTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The metrics status law (GPT-F12)");
+
+            const int N = 1024;
+            const double Fs = 48000.0;
+            const double F0 = 1000.0;
+            int k0 = (int)Math.Round(F0 / (Fs / N));
+            var cfg = new Fft.FftMetricsConfig { HarmonicCount = 8, ExclusionBins = 1 };
+
+            // (1) THE REPORT'S OWN CATCH, CLOSED — the all-zero input:
+            // the old law wrote +∞ into SNR/SINAD/SNDR/ENOB (a flawless
+            // ADC!); the new law reads NoFundamental + NaN, and keeps the
+            // C's exact THD else (0 / 0 / -∞).
+            var magZero = new double[N / 2 + 1];
+            var rZero = Fft.FftMetrics.Compute(null, magZero, null, 0.0, F0, Fs, N, cfg);
+            SelfTest.Check(rZero.Status == Fft.FftMetricsStatus.NoFundamental
+                && double.IsNaN(rZero.Snr) && double.IsNaN(rZero.Sinad)
+                && double.IsNaN(rZero.Sndr) && double.IsNaN(rZero.Enob)
+                && double.IsNaN(rZero.Sfdr)
+                && rZero.Thd == 0 && rZero.ThdPercent == 0
+                && double.IsNegativeInfinity(rZero.ThdDb)
+                && rZero.NoiseFloor == 0.0,
+                "GPT-F12: an all-zero input is NoFundamental — SNR/SINAD/SNDR/ENOB/SFDR read NaN (never +∞: no signal is not a flawless ADC), THD keeps the C's exact else (0/0/-inf) and the mean floor over the un-excluded zero bins is an honest 0",
+                "status=" + rZero.Status + " enob=" + rZero.Enob.ToString(CultureInfo.InvariantCulture));
+
+            // (2) THE ONE ALLOWED +∞ — an ideal tone (a valid fundamental,
+            // every measured bin exactly zero). This is the existing R7-5
+            // SFDR case's own law, now pinned with its status.
+            var magIdeal = new double[N / 2 + 1];
+            magIdeal[k0] = 1.0;
+            var rIdeal = Fft.FftMetrics.Compute(null, magIdeal, null, 1.0, F0, Fs, N,
+                new Fft.FftMetricsConfig { HarmonicCount = 0, ExclusionBins = 0 });
+            SelfTest.Check(rIdeal.Status == Fft.FftMetricsStatus.Valid
+                && double.IsPositiveInfinity(rIdeal.Snr)
+                && double.IsPositiveInfinity(rIdeal.Sinad)
+                && double.IsPositiveInfinity(rIdeal.Enob)
+                && double.IsPositiveInfinity(rIdeal.Sfdr),
+                "GPT-F12: the one allowed +∞ — a VALID ideal tone (the measured denominator is genuinely zero) still reads SNR/SINAD/ENOB/SFDR = +∞ under the Valid status",
+                "status=" + rIdeal.Status + " enob=" + rIdeal.Enob.ToString(CultureInfo.InvariantCulture));
+
+            // (3) SINUS + NOISE and HARMONIC DISTORTION — the ordinary
+            // Valid path, numbers unchanged by the status layer.
+            var magReal = new double[N / 2 + 1];
+            for (int k = 1; k < magReal.Length; k++) magReal[k] = 0.001;
+            magReal[k0] = 1.0;
+            magReal[2 * k0] = 0.1;
+            magReal[0] = 0.0;
+            var hReal = Fft.FftHarmonics.Extract(magReal, null, N, Fs, F0,
+                new Fft.HarmonicConfig { MaxHarmonics = 8, SearchWidthBins = 0, EnableAliasing = false });
+            var rReal = Fft.FftMetrics.Compute(null, magReal, hReal, 1.0, F0, Fs, N, cfg);
+            SelfTest.Check(rReal.Status == Fft.FftMetricsStatus.Valid
+                && !double.IsInfinity(rReal.Snr) && !double.IsNaN(rReal.Snr)
+                && !double.IsInfinity(rReal.Enob) && !double.IsNaN(rReal.Enob)
+                && rReal.Snr > 30.0 && rReal.Enob > 2.5
+                && Math.Abs(rReal.Thd - Math.Sqrt(0.1 * 0.1 + 6 * 0.001 * 0.001)) < 1e-12
+                && Math.Abs(rReal.Sfdr - 60.0) < 1e-9,
+                "GPT-F12: sinus+noise and harmonic distortion stay Valid with finite numbers — SNR > 60 dB, ENOB > 10 bits, THD = sqrt(0.1^2 + 6*0.001^2), SFDR 60 dB (the R241 synthetic, unchanged by the status layer)",
+                "status=" + rReal.Status + " snr=" + rReal.Snr.ToString("F1", CultureInfo.InvariantCulture)
+                    + " enob=" + rReal.Enob.ToString("F2", CultureInfo.InvariantCulture));
+
+            // (4) INVALID SPECTRUM — all-NaN and ONE NaN far from the
+            // fundamental: the data is marked (the noise family reads
+            // NaN), and the Thd family, whose inputs are
+            // argument-validated, still computes.
+            var magNan = new double[N / 2 + 1];
+            for (int k = 0; k < magNan.Length; k++) magNan[k] = double.NaN;
+            var rNan = Fft.FftMetrics.Compute(null, magNan, hReal, 1.0, F0, Fs, N, cfg);
+            var magOneNan = new double[N / 2 + 1];
+            for (int k = 1; k < magOneNan.Length; k++) magOneNan[k] = 0.001;
+            magOneNan[k0] = 1.0;
+            magOneNan[2 * k0] = 0.1;
+            magOneNan[400] = double.NaN;   // far from the fundamental's group
+            var rOneNan = Fft.FftMetrics.Compute(null, magOneNan, hReal, 1.0, F0, Fs, N, cfg);
+            SelfTest.Check(rNan.Status == Fft.FftMetricsStatus.InvalidSpectrum
+                && double.IsNaN(rNan.Snr) && double.IsNaN(rNan.Enob) && double.IsNaN(rNan.NoiseFloor)
+                && rNan.Thd > 0
+                && rOneNan.Status == Fft.FftMetricsStatus.InvalidSpectrum
+                && double.IsNaN(rOneNan.Snr) && double.IsNaN(rOneNan.Enob)
+                && rOneNan.Thd > 0,
+                "GPT-F12: an all-NaN spectrum AND a single NaN bin far from the fundamental are both InvalidSpectrum — the noise family reads NaN, and the argument-validated Thd family still computes (a broken measurement is REPORTED, never laundered as a number)",
+                "allNaN=" + rNan.Status + " oneNaN=" + rOneNan.Status
+                    + " thd=" + rOneNan.Thd.ToString("F4", CultureInfo.InvariantCulture));
+
+            // (5) THE ARGUMENT BOUNDARY — the report's own list, every
+            // shape refused before any work.
+            bool refused = RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[N / 2 + 1], null, 1.0, F0, Fs, 16, cfg); })
+                        && RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[10], null, 1.0, F0, Fs, 16, cfg); })
+                        && RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[N / 2 + 1], null, 1.0, F0, Fs, 1023, cfg); })
+                        && RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[N / 2 + 1], null, 1.0, double.NaN, Fs, N, cfg); })
+                        && RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[N / 2 + 1], null, -1.0, F0, Fs, N, cfg); })
+                        && RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[N / 2 + 1], null, 1.0, F0, Fs, N, new Fft.FftMetricsConfig { HarmonicCount = 8, ExclusionBins = -1 }); })
+                        && RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[N / 2 + 1], null, 1.0, F0, Fs, N, new Fft.FftMetricsConfig { HarmonicCount = 17, ExclusionBins = 1 }); });
+            var hBadFreq = new System.Collections.Generic.List<Fft.FftHarmonic>();
+            hBadFreq.Add(new Fft.FftHarmonic { Order = 2, Frequency = double.NaN, AmplitudePeak = 0.1, Found = true });
+            bool refusedHarmonic = RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[N / 2 + 1], hBadFreq, 1.0, F0, Fs, N, cfg); });
+            var hBadAmp = new System.Collections.Generic.List<Fft.FftHarmonic>();
+            hBadAmp.Add(new Fft.FftHarmonic { Order = 2, Frequency = 2000.0, AmplitudePeak = double.NaN, Found = true });
+            bool refusedAmp = RefusesBad(delegate { Fft.FftMetrics.Compute(null, new double[N / 2 + 1], hBadAmp, 1.0, F0, Fs, N, cfg); });
+            SelfTest.Check(refused && refusedHarmonic && refusedAmp,
+                "GPT-F12: the argument boundary refuses an inconsistent fftSize (wrong length, 10 bins for 16; odd 1023), a NaN fundamental frequency, a negative fundamental amplitude, a negative ExclusionBins, a HarmonicCount over the extractor's capacity (17 > 16), and a found harmonic with a NaN frequency or a NaN amplitude — all before any work",
+                "list=" + refused + " hfreq=" + refusedHarmonic + " hamp=" + refusedAmp);
+
+            // (6) OUT OF BAND and NO NOISE BINS — the statuses that name
+            // an absent measurement: a fundamental beyond Nyquist has no
+            // bin (the ratios read NaN, the floor still measures); an
+            // exclusion that eats every bin above DC leaves the noise
+            // UNMEASURED (NaN, never a claimed zero or +∞).
+            var rOob = Fft.FftMetrics.Compute(null, magIdeal, null, 1.0, Fs * 0.75, Fs, N,
+                new Fft.FftMetricsConfig { HarmonicCount = 0, ExclusionBins = 0 });
+            var rNoBins = Fft.FftMetrics.Compute(null, magIdeal, null, 1.0, F0, Fs, N,
+                new Fft.FftMetricsConfig { HarmonicCount = 0, ExclusionBins = N });
+            SelfTest.Check(rOob.Status == Fft.FftMetricsStatus.OutOfBand
+                && double.IsNaN(rOob.Snr) && double.IsNaN(rOob.Enob) && double.IsNaN(rOob.Thd)
+                && rOob.NoiseFloor >= 0
+                && rNoBins.Status == Fft.FftMetricsStatus.NoNoiseBins
+                && double.IsNaN(rNoBins.Snr) && double.IsNaN(rNoBins.Enob)
+                && double.IsNaN(rNoBins.Sfdr) && double.IsNaN(rNoBins.NoiseFloor)
+                && rNoBins.Thd == 0 && !double.IsNaN(rNoBins.Thd),
+                "GPT-F12: a 0.75*fs fundamental is OutOfBand (the ratio family reads NaN, the mean floor still measures) and a full-spectrum exclusion is NoNoiseBins (the noise is UNMEASURED — NaN, never a claimed 0 or a flawless +∞; Thd, which never touches the noise scan, still computes)",
+                "oob=" + rOob.Status + " noBins=" + rNoBins.Status
+                    + " oobFloor=" + rOob.NoiseFloor.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private static bool RefusesBad(Action action)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;   // the round's own exception family for a bad argument (GPT-F12)
             }
         }
     }

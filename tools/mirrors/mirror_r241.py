@@ -255,14 +255,22 @@ def compute_metrics(time_samples, mag, harmonics, fundamental_amp,
             largest_spur = amp
     noise_floor = noise_amp_sum / noise_count if noise_count > 0 else 0.0
 
+    # GPT-F12 (the archaeology, voted on the repo's own C source): the C
+    # has NO else on signalPower — ffta_metrics.c leaves SNR/SINAD/SNDR/
+    # ENOB UNWRITTEN when there is no signal. This twin previously
+    # modelled the C# PORT's invented '+inf' else (never the C's law);
+    # it now models the C truly: the four stay None (unwritten) below.
     signal_power = ac_power(fund)
-    snr = sinad = sndr = enob = float("inf")
+    snr = sinad = sndr = enob = None
     if signal_power > 0:
         snr = db10(signal_power / noise_power) if noise_power > 0 else float("inf")
         nd = noise_power + distortion_power
         sinad = db10(signal_power / nd) if nd > 0 else float("inf")
         sndr = sinad
         enob = (sinad - 1.76) / 6.02 if math.isfinite(sinad) else float("inf")
+    # the C's SFDR ternary (+inf on no-signal) is kept here — this is the
+    # C twin; the C# twin votes NaN there (the GPT-F12 divergence, proven
+    # in tools/mirrors/mirror_f12.py)
     sfdr = db20(fund / largest_spur) if largest_spur > 0 and fund > 0 else float("inf")
 
     peak = 0.0
@@ -536,6 +544,17 @@ def pins():
         and abs(m["enob"] - (want_sinad - 1.76) / 6.02) < 1e-9
         and abs(m["sfdr"] - 60.0) < 1e-9 and abs(m["crest"] - 32.0) < 1e-9
         and abs(m["noise_floor"] - 0.001) < 1e-15)
+
+    # GPT-F12: the C's no-signal law, modelled truly — the four stay
+    # UNWRITTEN (None). The +∞ the R241 port wrote was the port's own
+    # invention (an all-zero input read as a flawless ADC); the C# twin
+    # now carries FftMetricsStatus (absent reads NaN + NoFundamental;
+    # proven with the status table in tools/mirrors/mirror_f12.py).
+    m_zero = compute_metrics([], [0.0] * (n // 2 + 1), [], 0.0, f0, fs, n, 1)
+    pin("the C's no-signal law (GPT-F12 archaeology): ffta_metrics.c has NO else on signalPower — SNR/SINAD/SNDR/ENOB stay UNWRITTEN (None) when there is no fundamental; the port's +∞ was an invention, and the C# twin now reads NaN + NoFundamental",
+        m_zero["snr"] is None and m_zero["sinad"] is None
+        and m_zero["sndr"] is None and m_zero["enob"] is None
+        and m_zero["thd"] == 0.0 and m_zero["thd_db"] == float("-inf"))
 
     # (6) THE GAUSSIAN NOTCH
     df = 48000.0 / 1024

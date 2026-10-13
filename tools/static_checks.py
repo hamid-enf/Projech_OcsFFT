@@ -6923,12 +6923,14 @@ def check_r241_fft_full_parity():
             problems.append("FftHarmonics must carry '" + token + "'")
 
     # (5) the metrics set
+    # (GPT-F12 amendment: the unmeasured floor reads NaN, never a claimed
+    # 0 — an all-excluded spectrum is NoNoiseBins, not a zero-noise one)
     for token in ("public struct FftMetricsConfig", "public int ExclusionBins;",
                   "public static double CrestFactor(double[] samples)",
                   "(result.Sinad - 1.76) / 6.02",
                   "result.Sndr = result.Sinad;",
                   "double largestSpur = 0.0;",
-                  "result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : 0.0;"):
+                  "result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : double.NaN;"):
         if token not in metrics:
             problems.append("FftMetrics must carry '" + token + "'")
 
@@ -14156,7 +14158,10 @@ def check_r73_fft_parity_family():
     for tok in ("int center = (int)Math.Round(searchFreq / df, MidpointRounding.AwayFromZero);",):
         if tok not in harm:
             problems.append("the extractor's centre conversion lost lroundf's law (R7-4): %r" % tok)
-    for tok in ("int fundamentalBin = (int)Math.Round(fundamentalFrequency / df, MidpointRounding.AwayFromZero);",
+    # (GPT-F12 amendment: the fundamental's declaration SPLIT for the
+    # out-of-band guard — an out-of-band frequency gets no centre, so the
+    # cast runs only in the in-band else; the AwayFromZero LAW is unchanged)
+    for tok in ("fundamentalBin = (int)Math.Round(fundamentalFrequency / df, MidpointRounding.AwayFromZero);",
                 "centres[centreCount++] = (int)Math.Round(h.Frequency / df, MidpointRounding.AwayFromZero);"):
         if tok not in metrics:
             problems.append("the metrics' bin conversion lost lroundf's law (R7-5): %r" % tok)
@@ -16677,6 +16682,110 @@ def check_gpt_f11_custom_window_validation():
     runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
     if "\n            RunCase(\"The custom window validation (GPT-F11)\", StftWindowValidationTests.Run);" not in runner:
         problems.append("StftWindowValidationTests is not registered in SelfTest.cs (GPT-F11)")
+
+    return problems
+
+
+
+def check_gpt_f12_metrics_status():
+    """GPT-F12 (the report's ENOB item): FftMetrics gave ENOB = +inf
+    when there was no fundamental — an all-zero input read as a
+    flawless ADC. THE ARCHAEOLOGY (voted on the repo's own C source):
+    ffta_metrics.c has NO else on signalPower — the C leaves SNR/
+    SINAD/SNDR/ENOB UNWRITTEN; the +inf else was the R241 port's own
+    invention. THE LAW: the report carries a STATUS (FftMetricsStatus:
+    Valid / NoFundamental / InvalidSpectrum / OutOfBand /
+    InsufficientBins / NoNoiseBins); an absent metric reads NaN and the
+    status names why; +inf is written ONLY on the Valid path, and only
+    when a valid fundamental exists and the measured denominator is
+    genuinely zero (an ideal tone). The argument boundary (fftSize
+    consistency with the one-sided N/2+1, a finite frequency, a finite
+    non-negative amplitude, ExclusionBins >= 0, HarmonicCount within
+    the extractor's capacity, finite found-harmonic fields) throws
+    before any work; the bin casts run only in band (the C's uint32
+    cast wrapped an out-of-band frequency into a wrong index)."""
+    problems = []
+
+    for m in ("mirror_f12.py", "mirror_r241.py"):
+        mirror = os.path.join(ROOT, "tools", "mirrors", m)
+        if not os.path.exists(mirror):
+            problems.append("tools/mirrors/%s is missing (the GPT-F12 round's mirrors)" % m)
+        else:
+            run = subprocess.run([sys.executable, mirror], capture_output=True,
+                                 text=True, timeout=300)
+            if run.returncode != 0:
+                problems.append("%s must run clean:\n" % m + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        fm = rd("OcsFFT.Core/Fft/FftMetrics.cs")
+    except Exception as ex:
+        return ["GPT-F12 read failed: " + str(ex)]
+
+    # (1) the status enum + the field
+    for tok in ("public enum FftMetricsStatus",
+                "Valid,",
+                "NoFundamental,",
+                "InvalidSpectrum,",
+                "OutOfBand,",
+                "InsufficientBins,",
+                "NoNoiseBins",
+                "public FftMetricsStatus Status;"):
+        if tok not in fm:
+            problems.append("FftMetrics lost the status token %r (GPT-F12)" % tok)
+
+    # (2) the argument boundary
+    for tok in ("if (fftSize < 2 || fftSize % 2 != 0 || magnitude.Length != fftSize / 2 + 1)",
+                "The magnitude array must be the one-sided fftSize/2+1 bins of an even fftSize >= 2",
+                "The exclusion half-width cannot be negative.",
+                "The harmonic count must be 0..",
+                "The fundamental frequency is NaN or infinite.",
+                'NumericGuard.NonNegativeFinite(fundamentalAmplitude, "fundamentalAmplitude")',
+                "A found harmonic carries a NaN/Inf frequency",
+                'NumericGuard.NonNegativeFinite(hv.AmplitudePeak,'):
+        if tok not in fm:
+            problems.append("the argument boundary lost %r (GPT-F12)" % tok)
+
+    # (3) the law: the status layer + the NaN-absent family + the +inf ban
+    for tok in ("if (spectrumInvalid) result.Status = FftMetricsStatus.InvalidSpectrum;",
+                "else if (spectrumLength < 2) result.Status = FftMetricsStatus.InsufficientBins;",
+                "else if (outOfBand) result.Status = FftMetricsStatus.OutOfBand;",
+                "else if (!(signalPower > 0)) result.Status = FftMetricsStatus.NoFundamental;",
+                "else if (noiseCount == 0) result.Status = FftMetricsStatus.NoNoiseBins;",
+                "else result.Status = FftMetricsStatus.Valid;",
+                "result.Snr = result.Sinad = result.Sndr = result.Enob = result.Sfdr = double.NaN;",
+                "result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : double.NaN;",
+                "ffta_metrics.c has no else on signalPower"):
+        if tok not in fm:
+            problems.append("the status law lost %r (GPT-F12)" % tok)
+    # the masquerade line must be GONE (the +inf else)
+    if "result.Snr = result.Sinad = result.Sndr = result.Enob = double.PositiveInfinity;" in fm:
+        problems.append("the +inf masquerade else is back (GPT-F12 — absent reads NaN + status)")
+    # the out-of-band cast guard (the C's uint32 wrap closed)
+    if "if (h.Frequency >= 0 && h.Frequency <= nyquist)" not in fm:
+        problems.append("the harmonic centre cast must run only in band (GPT-F12)")
+    if "fundamentalBin = -1;" not in fm:
+        problems.append("an out-of-band fundamental must get no centre (GPT-F12)")
+
+    # (4) the self-tests + the registration + the broken-arity ban
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for tok in ("internal static class FftMetricsStatusTests",
+                u"an all-zero input is NoFundamental",
+                u"the one allowed +∞ — a VALID ideal tone",
+                u"stay Valid with finite numbers",
+                u"are both InvalidSpectrum",
+                u"the argument boundary refuses an inconsistent fftSize",
+                u"a 0.75*fs fundamental is OutOfBand",
+                u"a full-spectrum exclusion is NoNoiseBins"):
+        if tok not in cases:
+            problems.append("SelfTestCases lost the metrics-status test token %r (GPT-F12)" % tok)
+    if "Fft.FftMetrics.Compute(new double[9], double.NaN, 16, null)" in cases:
+        problems.append("the F-10 metrics probe's broken 4-argument call is back (a latent compile break — GPT-F12 build-fix)")
+    runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "\n            RunCase(\"The metrics status law (GPT-F12)\", FftMetricsStatusTests.Run);" not in runner:
+        problems.append("FftMetricsStatusTests is not registered in SelfTest.cs (GPT-F12)")
 
     return problems
 
@@ -23324,6 +23433,7 @@ CHECKS.extend([
     ("GPT-F13 the append point cap (the term separation MaxAppendPoints/MaxBuckets; the ONE Append boundary every path routes through; the refused sub-floor caps; the envelope re-fold that keeps every extremum)", check_gpt_f13_append_cap),
     ("GPT-F10 the finite rate/frequency guards (NumericGuard: NaN/+Inf/-Inf rejected FIRST at the public boundary, before any work, naming the parameter; the Charting-local copies; the widened ArgumentException sites; the class sweep — no old-form guard survives)", check_gpt_f10_finite_guards),
     ("GPT-F11 the custom STFT window validation (the ONE shared boundary rejects non-finite coefficients and sub-floor/non-positive coherent gains BEFORE any state is built; the never-silent InvalidAmplitudeCells counter; the survivor law; the verified-closed parametric clamps)", check_gpt_f11_custom_window_validation),
+    ("GPT-F12 the metrics status law (an absent metric reads NaN + FftMetricsStatus — the no-signal +inf was the PORT's own invention, the C leaves the four unwritten; the argument boundary: fftSize consistency, finite frequency/amplitudes, the capacity; the bin casts run only in band; +inf ONLY for a valid ideal tone)", check_gpt_f12_metrics_status),
 ])
 
 
