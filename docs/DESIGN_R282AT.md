@@ -6518,3 +6518,57 @@ any check ran). 5 new self-tests (meter: 2971 = 2966 + 5 — the
 percentile law, the circular window, the empty meter, the immutable
 report, Reset + the conversion law). 10 negative tests + 2 variants +
 N11, all caught. Battery: static 303/303. Stamp R282.105 / 0.1.105.
+
+
+## PART GPT build-fix — CS0136: the multi-declarator tail (his compiler, the round's meter)
+
+**THE BREAK (his build, Core net472 + net10, exactly 2 errors).**
+SelfTestCases.cs(32663/32701): CS0136 — a local named 'sum' redeclared
+in a nested scope. THE SHAPE: the GPT-F05 method head declares SIX
+WireFamily locals in ONE multi-declarator statement ('WireFamily raw =
+..., rms = WireFamily.Rms, sum = WireFamily.Sum;') and the boxcar
+sections (3)/(4) later open 'double sum = 0' inside their averaging
+loops — C# forbids a nested block from redeclaring an enclosing
+local (siblings are legal; nesting is not). Latent since the F-05
+round: the sandbox has no dotnet, and this exact file had not been
+compiled since. THE FIX: the two averaging accumulators are 'acc' now
+(the boxcar average's own name); the WireFamily matrix is untouched.
+
+**THE SCANNER'S OWN BLIND SPOT (closed the same round).** The
+R282b CS0136 guard — the standing 'a static check for every error
+class' law — ran over this very file and stayed GREEN: its declaration
+regex registered only the FIRST declarator of a multi-declarator
+statement; every name after a comma ('minmax', 'avg', 'skip', 'rms',
+'sum') was invisible, so the method frame never owned 'sum' and the
+nested declaration never conflicted. THE HARDENING: (1) _multi_declarators
+— a depth-aware statement walker that registers every ', name =' /
+', name ;' / ', name,' at paren/brace depth zero of the same
+statement (lambdas, initializers and array/object literals carry
+their commas at depth); the regex tail now accepts ',' too so a
+no-initializer first declarator ('Type a, b;') enters the same path;
+(2) the frame walker consumes the tail declarators with the same
+method-body depth check. A SECOND find while validating: the
+comment/string stripper ATE newlines inside multi-line verbatim
+strings — every reported line number after one drifted (the user's
+compiler said 32663; the old stripper said 32516 — 152 lines eaten by
+earlier literals). All blanked regions now preserve newlines; clean
+and file line counts are verified EQUAL, and the scanner's hits
+report the compiler's own lines (the reconstruction hits 32668/32711
+= the user's 32663/32701 + this round's comment lines exactly).
+
+Validated BOTH WAYS (the round's own convention): the hardened
+scanner over the fixed repo — CLEAN, zero false positives repo-wide;
+over the user's exact reconstructed break — exactly 2 hits at the
+true lines; the OLD tail proven blind on the statement itself
+(['raw'], 'sum' ABSENT). The negative battery: N1 the user's exact
+break, N2 a multi-declarator with initializer, N3 the no-initializer
+tail (the first rewrite missed it — the regex had consumed the comma
+the walker was waiting for; the `first`-entry fix closes it, caught
+at unit level before the battery), N4 the original single-declarator
+form (the regression guard) — 4/4 RED, clean tree CLEAN. No new
+self-tests (a compile-time class; the scanner is the guard — the
+meter stands at 2971). Battery: static 303/303 (check R282b hardened
+in place, its registration amended — the class already had its
+check; this round closed the check's own blind spot). THE ROUND'S
+COSTS: the sandbox reset again (the fetch+reset+numpy recovery, the
+standing procedure). Stamp R282.106 / 0.1.106.

@@ -32660,9 +32660,14 @@ steps:
                 double[] y = new double[nOut];
                 for (int m = 0; m < nOut; m++)
                 {
-                    double sum = 0;
-                    for (int j = 0; j < K; j++) sum += x[m * K + j];
-                    y[m] = sum / K;
+                    // GPT build-fix (his compiler, CS0136 x2): the accumulator
+                    // was 'sum' — but the METHOD head declares the WireFamily
+                    // local 'sum' (the GPT-F05 matrix), and C# forbids a
+                    // nested block from redeclaring an enclosing local. 'acc'
+                    // it is (the boxcar average's own name).
+                    double acc = 0;
+                    for (int j = 0; j < K; j++) acc += x[m * K + j];
+                    y[m] = acc / K;
                 }
                 double[] reIn = (double[])x.Clone(), imIn = new double[KN];
                 double[] reOut = (double[])y.Clone(), imOut = new double[nOut];
@@ -32698,9 +32703,14 @@ steps:
                 double[] y = new double[nOut];
                 for (int m = 0; m < nOut; m++)
                 {
-                    double sum = 0;
-                    for (int j = 0; j < K; j++) sum += x[m * K + j];
-                    y[m] = sum / K;
+                    // GPT build-fix (his compiler, CS0136 x2): the accumulator
+                    // was 'sum' — but the METHOD head declares the WireFamily
+                    // local 'sum' (the GPT-F05 matrix), and C# forbids a
+                    // nested block from redeclaring an enclosing local. 'acc'
+                    // it is (the boxcar average's own name).
+                    double acc = 0;
+                    for (int j = 0; j < K; j++) acc += x[m * K + j];
+                    y[m] = acc / K;
                 }
                 double[] reOut = (double[])y.Clone(), imOut = new double[nOut];
                 FftEngine.Forward(reOut, imOut);

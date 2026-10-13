@@ -7409,21 +7409,25 @@ def _strip_comments_strings(src):
                 if src[j] == '"' and j + 1 < n and src[j+1] == '"': j += 2; continue
                 if src[j] == '"': j += 1; break
                 j += 1
-            j = min(j, n); out.append(' ' * (j - i)); i = j
+            # GPT build-fix: a verbatim string can span LINES - the newlines
+            # must survive the blanking or every line number after it drifts
+            # (the user's compiler said 32663; the old stripper said 32516 -
+            # 152 lines eaten by earlier multi-line literals)
+            j = min(j, n); out.append(''.join(ch if ch == '\n' else ' ' for ch in src[i:j])); i = j
         elif c == '"':
             j = i + 1
             while j < n:
                 if src[j] == '\\': j += 2; continue
                 if src[j] == '"': j += 1; break
                 j += 1
-            j = min(j, n); out.append(' ' * (j - i)); i = j
+            j = min(j, n); out.append(''.join(ch if ch == '\n' else ' ' for ch in src[i:j])); i = j
         elif c == "'":
             j = i + 1
             while j < n:
                 if src[j] == '\\': j += 2; continue
                 if src[j] == "'": j += 1; break
                 j += 1
-            j = min(j, n); out.append(' ' * (j - i)); i = j
+            j = min(j, n); out.append(''.join(ch if ch == '\n' else ' ' for ch in src[i:j])); i = j
         else:
             out.append(c); i += 1
     return ''.join(out)
@@ -7481,8 +7485,66 @@ def _cs1912_duplicates(clean, rel):
 
 _R282B_DECL = re.compile(
     r'(?:^|[;{}])(?P<gap>\s*)(?P<type>var\b|[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*'
-    r'(?:\s*<[^=;{}]*?>)?\s*(?:\[\s*\])?)\s+(?P<name>[a-z_][A-Za-z0-9_]*)\s*(?:;|=(?![=>]))',
+    r'(?:\s*<[^=;{}]*?>)?\s*(?:\[\s*\])?)\s+(?P<name>[a-z_][A-Za-z0-9_]*)\s*(?:;|=(?![=>])|,)',
     re.S)
+
+
+def _multi_declarators(clean, pos):
+    """GPT build-fix (his compiler, CS0136 x2 on SelfTestCases): the
+    declarator TAIL of a multi-declarator statement — 'WireFamily raw =
+    X.r, ..., sum = X.s;' declares 'sum' AFTER the comma, and the old
+    scanner registered only the FIRST declarator: the method frame never
+    owned 'sum', so the nested 'double sum = 0' two sections later never
+    conflicted and CS0136 shipped to his build. Every ', name =' /
+    ', name ;' / ', name,' at paren/brace depth zero of the SAME
+    statement is another declarator; returns (anchor, name) pairs. The
+    regex tail may itself have consumed the comma of a no-initializer
+    first declarator ('Type a, b;') — then the very next token is
+    already a name (the `first` entry)."""
+    out = []
+    n = len(clean)
+    depth = 0
+    i = pos
+    first = pos > 0 and clean[pos - 1] == ','
+    while i < n:
+        c = clean[i]
+        if c == ';' and depth == 0:
+            break
+        if c in '([{':
+            depth += 1
+            i += 1
+            continue
+        if c in ')]}':
+            if depth == 0:
+                break          # left the statement without opening here
+            depth -= 1
+            i += 1
+            continue
+        if first or (c == ',' and depth == 0):
+            j = i if first else i + 1
+            first = False
+            while j < n and clean[j] in ' \t\r\n':
+                j += 1
+            k = j
+            while k < n and (clean[k].isalnum() or clean[k] == '_'):
+                k += 1
+            if k > j:
+                name = clean[j:k]
+                m2 = k
+                while m2 < n and clean[m2] in ' \t\r\n':
+                    m2 += 1
+                if m2 < n and not name[0].isdigit():
+                    c2 = clean[m2]
+                    if c2 == ';' or c2 == ',' or (c2 == '=' and m2 + 1 < n
+                            and clean[m2 + 1] not in '=>'):
+                        if name not in _R282B_KEYWORDS:
+                            out.append((j, name))
+                        i = m2          # at the tail char: ';' breaks, ',' re-parses
+                        continue
+            i += 1
+            continue
+        i += 1
+    return out
 
 
 def _cs0136_shadowed(clean, rel):
@@ -7504,6 +7566,11 @@ def _cs0136_shadowed(clean, rel):
         if re.search(r'\b(for|foreach|using|catch)\s*\([^()]*$', prefix, re.S):
             continue   # loop/using/catch variables live in their own scopes
         decls.append((anchor, name))
+        # GPT build-fix: the multi-declarator TAIL rides the same frame —
+        # 'Type a = x, sum = y;' owns BOTH names from the same statement
+        for tail_anchor, tail_name in _multi_declarators(clean, m.end()):
+            if clean.count('{', 0, tail_anchor) - clean.count('}', 0, tail_anchor) >= 3:
+                decls.append((tail_anchor, tail_name))
     decls.sort()
     ei = 0
     frames = [set()]
@@ -23523,7 +23590,7 @@ CHECKS.extend([
     ("R282 the transfer family (wire aggregates decode + the scope bug sweep: exact lockstep, data-anchored cursors, bounded teardown)", check_r282_transfer_family),
     ("R282a the battery-placement guard (every SelfTest.Check inside a method — the class-level section his compiler caught)", check_r282a_battery_placement),
     ("R282a the external audit's fixes pinned (F-01 the GET_INFO overflow, F-02 the Modbus guard order, F-03 the trigger volt law, F-04's false-positive verdict)", check_r282a_audit_fixes),
-    ("R282b the compiler-shape guards (CS1912 duplicate initializer member + CS0136 a local shadowing an enclosing local — both caught by his build, both validated both-ways)", check_r282b_compiler_shapes),
+    ("R282b the compiler-shape guards (CS1912 duplicate initializer member + CS0136 a local shadowing an enclosing local — both caught by his build, both validated both-ways; GPT build-fix hardened: the multi-declarator TAIL rides the frame + the stripper keeps newlines so line numbers match the compiler)", check_r282b_compiler_shapes),
     ("R282c the bench-census round (the value-built SUM payload, the math lag decomposition, the render-side xdrift)", check_r282c_bench_census),
     ("R282e the exact-math-window round (the 4096-ghost class: e=f+4096-common, the poison-tail regression, the view-state trail)", check_r282e_math_window_exact),
     ("R282f the rolling-nav-follows round (zoom/pan follow the live edge, the freeze moves to stopped/triggered only, the xq=/xw= quake instrument)", check_r282f_rolling_nav_follows),
