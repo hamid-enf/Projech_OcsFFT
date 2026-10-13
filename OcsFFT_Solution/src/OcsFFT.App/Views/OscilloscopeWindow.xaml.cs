@@ -4358,6 +4358,19 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (exhausted)
                 {
+                    // R20 (V2 S5-01 — the live-source law, the segmented
+                    // twin): on the device wire dry is "not yet", never
+                    // "finished" — wait a bounded slice (cancel stays
+                    // prompt) and pull again. A finite source (file replay,
+                    // the simulator) keeps the honest exhausted stop.
+                    Enf.OcsFFT.Core.Signals.ILiveSampleSource segLive =
+                        _sources[_trigChannel] as Enf.OcsFFT.Core.Signals.ILiveSampleSource;
+                    if (segLive != null)
+                    {
+                        if (_stopTriggered) break;
+                        segLive.WaitForData(TriggeredAcquisition.LiveWaitSliceMs);
+                        continue;
+                    }
                     collector.Stop("source exhausted");
                     break;
                 }

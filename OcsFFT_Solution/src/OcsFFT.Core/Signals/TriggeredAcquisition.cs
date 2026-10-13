@@ -54,6 +54,16 @@ namespace Enf.OcsFFT.Core.Signals
 
     public static class TriggeredAcquisition
     {
+        /// <summary>R20 (V2 S5-01): how long one wait slice lasts when a
+        /// LIVE source (ILiveSampleSource — the device wire) runs dry
+        /// mid-capture. The capture loop re-checks its cancel between
+        /// slices, so a Stop is honoured within one slice of the wire's
+        /// silence — a wait is a courtesy to the wire, never a lease on
+        /// the thread. Finite sources (file replay, the simulator, the
+        /// generators) never wait: their dry still means exhausted, the
+        /// honest short-post law untouched.</summary>
+        public const int LiveWaitSliceMs = 20;
+
         /// <summary>
         /// Stream every source in lockstep and cut one window per channel
         /// around the first edge crossing on the trigger channel.
@@ -123,7 +133,21 @@ namespace Enf.OcsFFT.Core.Signals
                     chunks[ch] = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
                     if (ch == triggerChannel && chunks[ch].Length == 0) triggerExhausted = true;
                 }
-                if (triggerExhausted) break;
+                if (triggerExhausted)
+                {
+                    // R20 (V2 S5-01): on a LIVE source dry is NOT exhausted —
+                    // the wire has not caught up yet. Wait one bounded slice
+                    // (cancel stays prompt) and pull again; only a finite
+                    // source breaks — the honest-tail law is untouched.
+                    ILiveSampleSource live = sources[triggerChannel] as ILiveSampleSource;
+                    if (live != null)
+                    {
+                        if (cancel != null && cancel()) break;
+                        live.WaitForData(LiveWaitSliceMs);
+                        continue;
+                    }
+                    break;
+                }
                 double[] triggerChunk = chunks[triggerChannel];
                 examined += triggerChunk.Length;
 
@@ -206,7 +230,25 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         if (cancel != null && cancel()) break;
                         double[] next = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
-                        if (next.Length == 0) break; // channel exhausted — honest short post
+                        if (next.Length == 0)
+                        {
+                            // R20 (V2 S5-01): the live wire may simply be
+                            // BEHIND — the edge was found near the end of
+                            // what has arrived, and the post samples are
+                            // still on the wire. Wait a slice and pull again
+                            // (the slow-timebase law: a 200 ms/div window at
+                            // 1 MS/s takes two seconds of wire time to
+                            // fill); a finite source keeps the honest short
+                            // post exactly as before.
+                            ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;
+                            if (liveCh != null)
+                            {
+                                if (cancel != null && cancel()) break;
+                                liveCh.WaitForData(LiveWaitSliceMs);
+                                continue;
+                            }
+                            break; // channel exhausted — honest short post
+                        }
                         for (int i = 0; i < next.Length && post.Count < postTrigger; i++)
                         {
                             post.Add(next[i]);
@@ -305,7 +347,21 @@ namespace Enf.OcsFFT.Core.Signals
                     chunks[ch] = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
                     if (ch == triggerChannel && chunks[ch].Length == 0) triggerExhausted = true;
                 }
-                if (triggerExhausted) break;
+                if (triggerExhausted)
+                {
+                    // R20 (V2 S5-01): the advanced path carries the same
+                    // live-source law as CaptureMulti — dry on the wire is
+                    // "not yet", never "finished"; finite sources keep the
+                    // honest exhausted break.
+                    ILiveSampleSource live = sources[triggerChannel] as ILiveSampleSource;
+                    if (live != null)
+                    {
+                        if (cancel != null && cancel()) break;
+                        live.WaitForData(LiveWaitSliceMs);
+                        continue;
+                    }
+                    break;
+                }
                 double[] triggerChunk = chunks[triggerChannel];
 
                 for (int ch = 0; ch < n; ch++)
@@ -368,7 +424,21 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         if (cancel != null && cancel()) break;
                         double[] next = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
-                        if (next.Length == 0) break; // channel exhausted — honest short post
+                        if (next.Length == 0)
+                        {
+                            // R20 (V2 S5-01): the advanced path's post loop
+                            // carries the same live-wire law — wait a slice
+                            // and pull again; finite sources keep the honest
+                            // short post.
+                            ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;
+                            if (liveCh != null)
+                            {
+                                if (cancel != null && cancel()) break;
+                                liveCh.WaitForData(LiveWaitSliceMs);
+                                continue;
+                            }
+                            break; // channel exhausted — honest short post
+                        }
                         for (int i = 0; i < next.Length && post.Count < postTrigger; i++)
                         {
                             post.Add(next[i]);

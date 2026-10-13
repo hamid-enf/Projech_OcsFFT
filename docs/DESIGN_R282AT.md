@@ -6931,3 +6931,65 @@ witness — the FRA log decade carries its own geometry), S4-04 (the
 two-channel UI is the owner's decision — CH3 documented), P2-9 (the
 bin floor — minor, documented). Battery: static 310/310. Stamp
 R282.111 / 0.1.111.
+
+
+## PART R20 — the live-source law: dry is "not yet", never "exhausted" (V2 S5-01, the P1 candidate)
+
+The V2 audit's biggest surviving finding. StartTriggered wires the
+sources DIRECTLY (DeviceStreamSource, no pump — the pump is rolling's),
+and the ISampleSource live contract says Generate "returns what has
+arrived — possibly none". But TriggeredAcquisition read an empty
+Generate on the trigger channel as EXHAUSTED: the capture returned
+"NO TRIGGER — tail shown (source exhausted or stopped)" while the wire
+was flowing, the post-trigger loop broke with an "honest short post"
+that was only honest for FINITE sources (the post samples were simply
+still on the wire), and the pre-history reset on every UI retry. At a
+slow timebase the window was short on EVERY capture — a 200 ms/div
+window at 1 MS/s needs ~1 s of wire time for its post. The segmented
+mode's pull loop carried the same dry-break class.
+
+THE LAW — ILiveSampleSource (a new marker interface beside
+ISampleSource): "a source whose stream is STILL ARRIVING; dry means
+not yet, never finished".
+
+  * DeviceStreamSource.WaitForData(timeoutMs): buffered data answers
+    true immediately; otherwise Monitor.Wait under the ring's OWN gate
+    — the check-then-wait is atomic under the lock, so an append can
+    never slip past a waiter. Every append in OnFrame pulses, and
+    Dispose pulses (a parked waiter leaves NOW, not at its slice
+    timeout).
+  * TriggeredAcquisition, all FOUR sites (CaptureMulti and
+    CaptureMultiAdvanced, outer loop + post loop each): dry + live ->
+    check cancel, wait ONE 20 ms slice (LiveWaitSliceMs), pull again.
+    Cancel is re-checked between slices, so a Stop is honoured within
+    one slice of the wire's silence and the teardown's 1.5 s trigger
+    join always wins. Dry + finite -> the original break: file replay,
+    the simulator and the generators do not implement the interface
+    and their honest short post / exhausted-tail law is UNTOUCHED (the
+    whole existing trigger battery runs on deterministic sources and
+    passes unchanged).
+  * The segmented pull loop (RunSegmentedCapture) carries the same
+    law at its own dry site.
+
+METERS: the mirror (mirror_r20.py, 11 proofs) — the post-completion
+law with numbers (OLD 96 of 10,000 post; NEW exactly 10,000 over three
+waits = 12.288 ms of the wire's own time, not a hang); the finite twin
+keeps 96; the cancel exit bound (one slice past the Stop; the teardown
+join always wins); the pre-history law (NEW 1,000 of 1,000 across a
+silence; the OLD return-and-retry shape starved it to 900 — a
+300-sample hole the history never saw); the slow-timebase bench (OLD
+0 of 100 captures full, NEW 100 of 100). SIX new console self-tests
+with three scripted sources (live-with-silence: window exactly
+pre + post and the wait provably fired; finite twin: 10 + 4 = 14 the
+honest short post; chunk=1 bit-for-bit identical ACROSS the wait — the
+chunk-continuous law holds; the advanced path the same law; cancel
+promptness — a never-delivering wire exits on cancel in a few slices,
+never a hang). Console expected 2982. GUARDS (check #311): the
+interface tokens, WaitForData's body (buffered-first + the Monitor
+wait), EXACTLY two pulses (OnFrame + Dispose), BOTH paths x BOTH
+sites pinned individually, the 20 ms slice pinned (a drift to 2 s
+breaks the join promise), the bare dry-break shape banned, the
+segmented tokens, the self-test tokens, the mirror run. The R251c
+pin was AMENDED to the evolved interface list (a law evolving, not a
+drift). NEGATIVE BATTERY 7/7 RED. Battery: static 311/311. Firmware
+untouched (the law is host-side). Stamp R282.112 / 0.1.112.

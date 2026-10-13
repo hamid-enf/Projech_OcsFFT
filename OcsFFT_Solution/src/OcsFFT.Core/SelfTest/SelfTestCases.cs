@@ -3955,6 +3955,72 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(identical, "trigger result independent of chunk size (chunk=1)");
 
             // --------------------------------------------------------------
+            // R20 (V2 S5-01 — the live-source law): on a source whose wire
+            // is STILL ARRIVING, dry is "not yet", never "exhausted". The
+            // scripted wire goes silent inside the post-trigger span; the
+            // capture WAITS it out and the window is pre + post exactly.
+            // --------------------------------------------------------------
+            double[] r20Stream = new SignalGenerator(48000, new[] { new Tone(1000, 1, 180) }, 0, 0, 42).Generate(2000);
+            var r20Live = new R20ScriptedLiveSource(r20Stream, 4096, 30, 1500);
+            var r20Trig = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { r20Live }, 0, 0.25, TriggerEdge.Rising, 10, 10, 4096, null);
+            bool r20Full = r20Trig.Triggered && r20Live.Waits >= 1
+                && r20Trig.Windows[0].Length == 20 && r20Trig.TriggerIndexInWindow == 10;
+            for (int i = 0; r20Full && i < 10; i++)
+            {
+                if (r20Trig.Windows[0][i] != r20Stream[16 + i]) r20Full = false;   // pre: [16..25]
+            }
+            for (int i = 0; r20Full && i < 4; i++)
+            {
+                if (r20Trig.Windows[0][10 + i] != r20Stream[26 + i]) r20Full = false;   // post part 1: [26..29]
+            }
+            for (int i = 0; r20Full && i < 6; i++)
+            {
+                if (r20Trig.Windows[0][14 + i] != r20Stream[1500 + i]) r20Full = false;   // post part 2: after the wait
+            }
+            SelfTest.Check(r20Full,
+                "R20 live source: the wire's silence inside the post is WAITED OUT (window = pre + post exactly; pre [16..25], post [26..29]+[1500..1505])");
+
+            // The finite twin (same script, no ILiveSampleSource): dry still
+            // means exhausted — the honest short post is UNTOUCHED.
+            var r20Finite = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { new R20ScriptedFiniteSource(r20Stream, 4096, 30) },
+                0, 0.25, TriggerEdge.Rising, 10, 10, 4096, null);
+            SelfTest.Check(r20Finite.Triggered && r20Finite.Windows[0].Length == 14,
+                "R20 finite twin: dry means exhausted — the honest SHORT post stands (10 pre + 4 post = 14)");
+
+            // Chunk independence across the wait: chunk=1 makes every sample
+            // a boundary AND every wait a boundary — same window, bit for bit.
+            var r20Live1 = new R20ScriptedLiveSource(r20Stream, 1, 30, 1500);
+            var r20Trig1 = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { r20Live1 }, 0, 0.25, TriggerEdge.Rising, 10, 10, 1, null);
+            bool r20Identical = r20Trig1.Triggered && r20Live1.Waits >= 1
+                && r20Trig1.Windows[0].Length == r20Trig.Windows[0].Length;
+            for (int i = 0; r20Identical && i < r20Trig.Windows[0].Length; i++)
+            {
+                if (r20Trig1.Windows[0][i] != r20Trig.Windows[0][i]) r20Identical = false;
+            }
+            SelfTest.Check(r20Identical, "R20 live result independent of chunk size across the wait (chunk=1)");
+
+            // The advanced path carries the same law (its own two wait sites).
+            var r20LiveAdv = new R20ScriptedLiveSource(r20Stream, 4096, 30, 1500);
+            var r20Adv = TriggeredAcquisition.CaptureMultiAdvanced(
+                new ISampleSource[] { r20LiveAdv }, 0,
+                new EdgeStreamTrigger(0.25, TriggerEdge.Rising), 10, 10, 4096, null);
+            SelfTest.Check(r20Adv.Triggered && r20LiveAdv.Waits >= 1 && r20Adv.Windows[0].Length == 20,
+                "R20 advanced path: the same live law (CaptureMultiAdvanced waits the silence out too)");
+
+            // Cancel stays prompt: a wire that never delivers must exit on
+            // cancel within a couple of slices, never hang.
+            int r20CancelCalls = 0;
+            var r20Never = new R20NeverLiveSource();
+            var r20Stopped = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { r20Never }, 0, 0.25, TriggerEdge.Rising, 10, 10, 4096,
+                delegate { r20CancelCalls++; return r20CancelCalls >= 3; });
+            SelfTest.Check(!r20Stopped.Triggered && r20CancelCalls <= 5,
+                "R20 cancel promptness: a silent live wire exits on cancel within a few slices (calls=" + r20CancelCalls + ", never a hang)");
+
+            // --------------------------------------------------------------
             // Mid-stream trigger (phase 180: -sin first rises through 0.25
             // at sample 26) with FULL pre-history available.
             // --------------------------------------------------------------
@@ -4038,6 +4104,115 @@ namespace Enf.OcsFFT.Core
                     new ISampleSource[] { SignalGenerator.Sine(48000, 1000, 1, 0, 42) },
                     0, 0, TriggerEdge.Rising, 1, 0, 64, null); },
                 "zero post-trigger rejected");
+        }
+
+        // R20 (V2 S5-01): the scripted LIVE wire — deterministic for the
+        // console, silent inside [delayAfter, resumeAt). Generate returns
+        // what has "arrived"; WaitForData models the wire catching up (the
+        // delayed span lands at once when the wait fires). Waits counts the
+        // waits so the tests prove the wait actually ran.
+        private sealed class R20ScriptedLiveSource : ISampleSource, ILiveSampleSource
+        {
+            private readonly double[] _samples;
+            private readonly int _burst;
+            private readonly int _delayAfter;
+            private readonly int _resumeAt;
+            private int _pos;
+            private long _emitted;
+            public int Waits;
+
+            public R20ScriptedLiveSource(double[] samples, int burst, int delayAfter, int resumeAt)
+            {
+                _samples = samples;
+                _burst = burst;
+                _delayAfter = delayAfter;
+                _resumeAt = resumeAt;
+            }
+
+            public double SampleRateHz { get { return 48000.0; } }
+            public long SamplesEmitted { get { return _emitted; } }
+
+            public double[] Generate(int count)
+            {
+                if (_pos >= _samples.Length) return new double[0];
+                if (_pos >= _delayAfter && _pos < _resumeAt) return new double[0];
+                int limit = _pos < _delayAfter ? _delayAfter : _samples.Length;
+                int n = Math.Min(count, Math.Min(_burst, limit - _pos));
+                if (n <= 0) return new double[0];
+                double[] result = new double[n];
+                Array.Copy(_samples, _pos, result, 0, n);
+                _pos += n;
+                _emitted += n;
+                return result;
+            }
+
+            public bool WaitForData(int timeoutMs)
+            {
+                Waits++;
+                if (_pos >= _delayAfter && _pos < _resumeAt)
+                {
+                    _pos = _resumeAt;   // the wire catches up: the delayed span arrives
+                    return true;
+                }
+                return _pos < _samples.Length;
+            }
+
+            public void Reset()
+            {
+                _pos = 0;
+                _emitted = 0;
+                Waits = 0;
+            }
+        }
+
+        // R20: the finite twin — the SAME script without the live marker:
+        // dry is final (a file replay that simply ends mid-post).
+        private sealed class R20ScriptedFiniteSource : ISampleSource
+        {
+            private readonly double[] _samples;
+            private readonly int _burst;
+            private readonly int _delayAfter;
+            private int _pos;
+            private long _emitted;
+
+            public R20ScriptedFiniteSource(double[] samples, int burst, int delayAfter)
+            {
+                _samples = samples;
+                _burst = burst;
+                _delayAfter = delayAfter;
+            }
+
+            public double SampleRateHz { get { return 48000.0; } }
+            public long SamplesEmitted { get { return _emitted; } }
+
+            public double[] Generate(int count)
+            {
+                if (_pos >= _samples.Length || _pos >= _delayAfter) return new double[0];
+                int n = Math.Min(count, Math.Min(_burst, _delayAfter - _pos));
+                if (n <= 0) return new double[0];
+                double[] result = new double[n];
+                Array.Copy(_samples, _pos, result, 0, n);
+                _pos += n;
+                _emitted += n;
+                return result;
+            }
+
+            public void Reset()
+            {
+                _pos = 0;
+                _emitted = 0;
+            }
+        }
+
+        // R20: a wire that never delivers — WaitForData models a timed-out
+        // slice (returns false at once); the cancel delegate is the only exit.
+        private sealed class R20NeverLiveSource : ISampleSource, ILiveSampleSource
+        {
+            public double SampleRateHz { get { return 48000.0; } }
+            public long SamplesEmitted { get { return 0; } }
+            public double[] Generate(int count) { return new double[0]; }
+            public bool WaitForData(int timeoutMs) { return false; }
+            public void Reset() { }
         }
     }
 

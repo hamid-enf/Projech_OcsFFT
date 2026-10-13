@@ -18773,8 +18773,11 @@ def check_zero_alloc_drain():
     # zero-alloc path never engaged, and the board ran the old code (the
     # battery caught it: 'DeviceStreamSource IS the buffered source'
     # FAILED on ENF's machine). The declaration is pinned verbatim.
+    # R20 amendment: the list evolved -- ILiveSampleSource joined between
+    # IBufferedSampleSource and IDisposable (the V2 S5-01 live-source law).
+    # The pin follows the law, never fights it.
     if ("public sealed class DeviceStreamSource : ISampleSource, "
-            "IBufferedSampleSource, IDisposable") not in tap:
+            "IBufferedSampleSource, ILiveSampleSource, IDisposable") not in tap:
         problems.append("DeviceStreamSource must DECLARE "
                         "IBufferedSampleSource on the class (the first "
                         "R251c build shipped the method without the "
@@ -24500,6 +24503,114 @@ CHECKS.extend([
     ("R19 the non-finite gateway family (V2 S5-02/S4-01/S8-06/S6-04/S5-07/S2-04/S2-10/S3-03 -- TryParse parses NaN/Infinity and every range check compares with < or >: the scope Parse, the offset, the deskew knob, the mask fields, ParseScalar, the SCPI rate, the request Validate, the simulator config and the Averager EMA all take NaN-safe forms; the old poison-permitting shapes are gone)", check_r19_finite_gateways),
     ("R19 the acquired-stream rate sites (V2 S7-01/S8-01 -- the deep ring rides MeasurementRateHz() in DrawZoom, the frozen-rolling redraw and DeepMeasure; the decimated reference divides the header rate by the stride; the wire-rate stamps are gone)", check_r19_acquired_rate_sites),
     ("R19 the small laws (V2 S3-07/S3-05/S1-06 -- the tap header's four read-modify-write mutators run under CAS retry loops with exactly one fresh RunStarted write left; DeepRecorder.Cancel flips under the gate; ReadF32 calls ToSingle directly)", check_r19_tap_cas_and_locks),
+])
+
+
+def check_r20_live_source_law():
+    """R20 (the V2 audit's S5-01, the P1 candidate -- the live-source law):
+    the triggered capture family read a DRY Generate as EXHAUSTED. On the
+    device wire (a LIVE source -- StartTriggered wires DeviceStreamSource
+    directly, no pump) dry meant "the stream is finished" while it had
+    merely not caught up: the post-trigger window was cut SHORT on every
+    slow timebase (a 200 ms/div window at 1 MS/s needs ~1 s of wire time
+    for its post -- it was short on EVERY capture), the pre-history reset
+    on every UI retry, and the scope said "NO TRIGGER -- source
+    exhausted" while the wire flowed. THE LAW: dry + ILiveSampleSource =
+    wait one bounded slice (LiveWaitSliceMs = 20 ms, cancel re-checked
+    between slices so a Stop stays prompt and the teardown's 1.5 s
+    trigger join always wins) and pull again; dry + finite source =
+    exhausted, the honest short post untouched (they do not implement
+    the interface). DeviceStreamSource answers WaitForData from
+    buffered data immediately and otherwise Monitor.Waits under its own
+    gate -- pulsed by EVERY append in OnFrame and by Dispose (the
+    check-then-wait is atomic under the gate, so an append can never
+    slip past a waiter). The segmented collector's pull loop carries
+    the same law (its own dry-break was the same class). The mirror
+    proves the post-completion, the finite twin, the cancel bound, the
+    pre-history and the slow-timebase bench with numbers."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r20.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r20.py is missing (the live-source mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r20 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        gen = rd("OcsFFT.Core/Signals/SignalGenerator.cs")
+        dev = rd("OcsFFT.Core/Devices/DeviceStreamSource.cs")
+        trig = rd("OcsFFT.Core/Signals/TriggeredAcquisition.cs")
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        cases = rd("OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    except Exception as ex:
+        return ["R20 read failed: " + str(ex)]
+
+    # (1) the interface
+    for tok in ("public interface ILiveSampleSource",
+                "bool WaitForData(int timeoutMs);",
+                "R20 (the V2 audit's S5-01 — the live-source law)"):
+        if tok not in gen:
+            problems.append("SignalGenerator lost the ILiveSampleSource token %r (R20)" % tok)
+
+    # (2) DeviceStreamSource: the interface, the wait, the pulses
+    for tok in ("ILiveSampleSource, IDisposable",
+                "public bool WaitForData(int timeoutMs)",
+                "if (_appended > _drained) return true;",
+                "return Monitor.Wait(_gate, timeoutMs);"):
+        if tok not in dev:
+            problems.append("DeviceStreamSource lost the wait token %r (R20)" % tok)
+    if dev.count("Monitor.PulseAll(_gate);") != 2:
+        problems.append("DeviceStreamSource must pulse in EXACTLY two places (OnFrame's "
+                        "append + Dispose); found %d (R20)" % dev.count("Monitor.PulseAll(_gate);"))
+    if "public sealed class DeviceStreamSource : ISampleSource, IBufferedSampleSource, IDisposable" in dev:
+        problems.append("DeviceStreamSource dropped ILiveSampleSource from its interface list (R20)")
+
+    # (3) TriggeredAcquisition: the slice const + both paths x both sites
+    for tok in ("public const int LiveWaitSliceMs = 20;",
+                "live.WaitForData(LiveWaitSliceMs);",
+                "liveCh.WaitForData(LiveWaitSliceMs);",
+                "break; // channel exhausted — honest short post"):
+        if tok not in trig:
+            problems.append("TriggeredAcquisition lost the live-law token %r (R20)" % tok)
+    if trig.count("ILiveSampleSource live = sources[triggerChannel] as ILiveSampleSource;") != 2:
+        problems.append("BOTH capture paths must carry the outer live check "
+                        "(found %d of 2, R20)" % trig.count("ILiveSampleSource live = sources[triggerChannel] as ILiveSampleSource;"))
+    if trig.count("ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;") != 2:
+        problems.append("BOTH post loops must carry the per-channel live check "
+                        "(found %d of 2, R20)" % trig.count("ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;"))
+    if trig.count("break; // channel exhausted — honest short post") != 2:
+        problems.append("the finite honest-short-post break must survive in BOTH paths (R20)")
+    if "if (triggerExhausted) break;" in trig:
+        problems.append("a bare dry-means-exhausted break is back (R20 -- the live check must gate it)")
+
+    # (4) the segmented twin in the scope
+    for tok in ("Enf.OcsFFT.Core.Signals.ILiveSampleSource segLive =",
+                "segLive.WaitForData(TriggeredAcquisition.LiveWaitSliceMs);",
+                "collector.Stop(\"source exhausted\");"):
+        if tok not in scope:
+            problems.append("the segmented pull loop lost the live-law token %r (R20)" % tok)
+
+    # (5) the self-tests
+    for tok in ("private sealed class R20ScriptedLiveSource : ISampleSource, ILiveSampleSource",
+                "private sealed class R20ScriptedFiniteSource : ISampleSource",
+                "private sealed class R20NeverLiveSource : ISampleSource, ILiveSampleSource",
+                "the wire's silence inside the post is WAITED OUT",
+                "the honest SHORT post stands",
+                "the same live law (CaptureMultiAdvanced waits the silence out too)",
+                "never a hang)"):
+        if tok not in cases:
+            problems.append("the R20 self-test lost its token: %r" % tok)
+    return problems
+
+
+CHECKS.extend([
+    ("R20 the live-source law (V2 S5-01 -- dry on the device wire is NOT exhausted: ILiveSampleSource.WaitForData waits a 20 ms slice under the ring's own gate, pulsed by every append and by Dispose; BOTH capture paths x BOTH sites wait and re-pull, the finite honest short post untouched; the segmented pull loop carries the same law; cancel stays prompt and the teardown join always wins)", check_r20_live_source_law),
 ])
 
 

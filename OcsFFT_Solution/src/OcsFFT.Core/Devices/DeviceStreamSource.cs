@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.Core.Devices
     /// zero-alloc slice path never engaged (the board ran the old code;
     /// ENF's battery caught it with 'DeviceStreamSource IS the buffered
     /// source' FAILING). The static check pins this line now.</summary>
-    public sealed class DeviceStreamSource : ISampleSource, IBufferedSampleSource, IDisposable
+    public sealed class DeviceStreamSource : ISampleSource, IBufferedSampleSource, ILiveSampleSource, IDisposable
     {
         /// <summary>Default ring capacity: 256k samples per channel.</summary>
         public const int DefaultCapacity = 1 << 18;
@@ -243,6 +243,30 @@ namespace Enf.OcsFFT.Core.Devices
                 }
                 _nextIndex = first + total;
                 _sawIndex = true;
+                // R20 (V2 S5-01): the append notifies any live waiter under
+                // the same gate — Monitor.Wait's memory model is the lock's
+                // own (the check-then-wait above is atomic under _gate, so
+                // an append can never slip between them and leave the
+                // waiter sleeping on data that already arrived).
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        /// <summary>R20 (V2 S5-01 — the live-source law): the device wire
+        /// is still arriving, so a dry Generate is "not yet", never
+        /// "finished". The triggered capture family waits here between
+        /// pulls instead of declaring exhaustion (a bench scope waits for
+        /// its post-trigger samples); the caller slices its waits so a
+        /// stop stays prompt. Data already buffered answers immediately;
+        /// the pulse comes from OnFrame under this same gate.</summary>
+        public bool WaitForData(int timeoutMs)
+        {
+            if (timeoutMs < 0) timeoutMs = 0;
+            lock (_gate)
+            {
+                if (_disposed) return false;
+                if (_appended > _drained) return true;
+                return Monitor.Wait(_gate, timeoutMs);
             }
         }
 
@@ -397,6 +421,10 @@ namespace Enf.OcsFFT.Core.Devices
             {
                 if (_disposed) return;
                 _disposed = true;
+                // R20 (V2 S5-01): a waiter parked in WaitForData leaves
+                // NOW, not at its slice timeout — its next Generate is dry
+                // and its own cancel loop does the rest.
+                Monitor.PulseAll(_gate);
             }
             _device.DataAvailable -= OnFrame;
         }

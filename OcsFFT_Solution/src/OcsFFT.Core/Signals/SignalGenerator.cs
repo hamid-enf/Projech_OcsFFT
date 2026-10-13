@@ -45,6 +45,28 @@ namespace Enf.OcsFFT.Core.Signals
     }
 
     /// <summary>
+    /// R20 (the V2 audit's S5-01 — the live-source law): a source whose
+    /// stream is STILL ARRIVING. For such a source a dry Generate means
+    /// "the wire has not caught up yet" — NEVER "the stream is finished".
+    /// The triggered capture family asks this interface before declaring
+    /// exhaustion: a live source gets a bounded wait and a re-pull (a
+    /// bench scope WAITS for its post-trigger samples), while every
+    /// deterministic source (file replay, the simulator, the generators)
+    /// keeps the honest short-post/exhausted law untouched — they do not
+    /// implement this interface and dry still means done.
+    /// </summary>
+    public interface ILiveSampleSource
+    {
+        /// <summary>Block up to <paramref name="timeoutMs"/> until new
+        /// samples may have arrived. Returns true when data may now be
+        /// available (a re-Generate is worthwhile), false on timeout (the
+        /// caller re-checks its cancel and waits again). Callers slice
+        /// their waits (TriggeredAcquisition.LiveWaitSliceMs) so a stop
+        /// stays prompt — a wait is never a sleep-forever.</summary>
+        bool WaitForData(int timeoutMs);
+    }
+
+    /// <summary>
     /// R251c (the zero-alloc drain law): a live source whose pull can land
     /// in a CALLER-OWNED buffer. The scope's live tick drains in FIXED-SIZE
     /// slices through one reused buffer per channel — the alternative (a
