@@ -13155,9 +13155,14 @@ def check_e2_stft_session_law():
     tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
                                    "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
 
-    # (1) F-04 — the custom window's own coherent gain (batch side)
-    if "cg = customSum / n;" not in analyzer:
-        problems.append("the batch analyzer must take the custom window's OWN coherent gain (its mean — the F-04 law)")
+    # (1) F-04 — the custom window's own coherent gain (batch side).
+    # (GPT-F11 evolution: the mean now comes from the ONE shared
+    # validator — WindowFunctions.ValidateCustomWindow — which the
+    # batch analyzer and the streamer's ctor both call; the MEAN LAW is
+    # unchanged, the validator adds the finite/gain-floor rejection the
+    # report demanded)
+    if "cg = WindowFunctions.ValidateCustomWindow(customWindow, n);" not in analyzer:
+        problems.append("the batch analyzer must take the custom window's OWN coherent gain (its mean — the F-04 law, now via the shared GPT-F11 validator)")
     if "E-2 F-04: a CUSTOM window streams BIT-IDENTICAL to the batch" not in tests:
         problems.append("the F-04 parity self-test is missing")
 
@@ -16567,6 +16572,111 @@ def check_gpt_f10_finite_guards():
     runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
     if "\n            RunCase(\"The finite rate guards (GPT-F10)\", NumericGuardTests.Run);" not in runner:
         problems.append("NumericGuardTests is not registered in SelfTest.cs (GPT-F10)")
+
+    return problems
+
+
+
+def check_gpt_f11_custom_window_validation():
+    """GPT-F11 (the report's custom-window item): the custom STFT window
+    could hide invalid amplitude at the dB floor. The coefficients were
+    copied with NO checks (both the batch analyzer and the live
+    streamer): an all-zero window made the coherent gain 0 (amp =
+    mag/0 = +Inf — left IN the row, not even floored — or NaN), a NaN
+    coefficient made EVERY amplitude NaN, and the dB loop's 'amp > 0'
+    quietly turned both into the DISPLAY FLOOR: an error masquerading
+    as a very weak signal. THE LAW: WindowFunctions.ValidateCustomWindow
+    — the ONE boundary both halves share — rejects non-finite
+    coefficients, non-finite sums and gains at/below 1e-12 (a mean-zero
+    window such as a high-pass kernel cannot carry coherent-gain
+    amplitude metrology; an energy/ENBW normalization is a different
+    semantics; a non-positive mean inverts or nulls every amplitude)
+    BEFORE any window state is built; a refused construction leaves the
+    previous valid window running; a non-finite amplitude that still
+    occurs (non-finite DATA) is COUNTED (InvalidAmplitudeCells), never
+    silently floored."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f11.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f11.py is missing (the custom-window mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f11 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    # (1) the validator (WindowFunctions)
+    try:
+        wf = rd("OcsFFT.Core/Fft/WindowFunctions.cs")
+    except Exception as ex:
+        return ["GPT-F11 read failed: " + str(ex)]
+    for tok in ("public const double CustomWindowMinCoherentGain = 1e-12;",
+                "public static double ValidateCustomWindow(double[] customWindow, int blockLength)",
+                "if (cg <= CustomWindowMinCoherentGain)",   # the floor's own comparison (a '<' drops the all-zero and negative-mean rejections)
+                "NaN/Inf are not window shapes (GPT-F11)",
+                "its coherent gain cannot exist (GPT-F11)",
+                "an energy/ENBW normalization, a different semantics; a non-positive mean inverts or nulls every amplitude — GPT-F11"):
+        if tok not in wf:
+            problems.append("WindowFunctions lost the validator token %r (GPT-F11)" % tok)
+
+    # (2) both STFT halves route through the ONE validator
+    try:
+        analyzer = rd("OcsFFT.Core/Fft/StftAnalyzer.cs")
+        streamer = rd("OcsFFT.Core/Fft/StftStreamer.cs")
+    except Exception as ex:
+        return ["GPT-F11 read failed: " + str(ex)]
+    if "cg = WindowFunctions.ValidateCustomWindow(customWindow, n);" not in analyzer:
+        problems.append("the batch analyzer's custom path must call the shared validator (GPT-F11)")
+    if "WindowFunctions.ValidateCustomWindow(customWindow, fftSize)" not in streamer:
+        problems.append("the streamer's ctor custom path must call the shared validator (GPT-F11)")
+    # the old unchecked shapes must be GONE
+    for banned in ("double customSum = 0;", "for (int i = 0; i < fftSize; i++) sum += custom[i];"):
+        if banned in analyzer or banned in streamer:
+            problems.append("the old unchecked custom-window shape is back: %r (GPT-F11)" % banned)
+
+    # (3) the never-silent counters — both dB loops count non-finite amplitudes
+    for tok in ("result.InvalidAmplitudeCells++;   // GPT-F11: a non-finite amplitude is COUNTED, never silently floored",):
+        if tok not in analyzer:
+            problems.append("the batch analyzer's dB loop lost the never-silent counter (GPT-F11)")
+    for tok in ("_invalidAmplitudeCells++;   // GPT-F11: a non-finite amplitude is COUNTED, never silently floored",
+                "public long InvalidAmplitudeCells",
+                "double.IsNaN(amp) || double.IsInfinity(amp)"):
+        if tok not in streamer:
+            problems.append("the streamer lost the never-silent counter law (GPT-F11): missing %r" % tok)
+    if "public long InvalidAmplitudeCells;" not in analyzer:
+        problems.append("StftResult must carry the InvalidAmplitudeCells field (GPT-F11)")
+    if "amp > 0 ? 20.0 * Math.Log10(amp) : SpectrumAnalyzer.DbFloor" in analyzer or \
+       "amp > 0 ? 20.0 * Math.Log10(amp) : SpectrumAnalyzer.DbFloor" in streamer:
+        problems.append("the old silent ternary dB shape is back (GPT-F11 — the non-finite arm must be counted)")
+
+    # (4) the parametric windows' own bounds (the report's Kaiser/Gaussian ask —
+    # verified ALREADY CLOSED by the R282as Clamp: NaN and out-of-range are
+    # clamped at the kernel cache, and +/-Inf fall into the range clamps)
+    for tok in ("if (double.IsNaN(KaiserBeta) || KaiserBeta < 0) KaiserBeta = 0;",
+                "if (KaiserBeta > 30) KaiserBeta = 30;",
+                "if (double.IsNaN(GaussianSigma) || GaussianSigma < 0.01) GaussianSigma = 0.01;",
+                "if (GaussianSigma > 1) GaussianSigma = 1;",
+                "normalized.Clamp();"):
+        if tok not in wf:
+            problems.append("the parametric windows' clamp law drifted (GPT-F11 verified-closed): missing %r" % tok)
+
+    # (5) the self-tests
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for tok in ("internal static class StftWindowValidationTests",
+                "the mean-zero high-pass kernel, sub-floor gains and non-positive means",
+                "the API boundary — the streamer's ctor and the batch analyzer both refuse",
+                "the survivor law — a refused window never lands",
+                "the never-silent counter — NaN samples produce floor cells that are COUNTED",
+                "the calibration regression — a coherent sine through a custom Hann reads its true amplitude"):
+        if tok not in cases:
+            problems.append("SelfTestCases lost the window-validation test token %r (GPT-F11)" % tok)
+    runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "\n            RunCase(\"The custom window validation (GPT-F11)\", StftWindowValidationTests.Run);" not in runner:
+        problems.append("StftWindowValidationTests is not registered in SelfTest.cs (GPT-F11)")
 
     return problems
 
@@ -23213,6 +23323,7 @@ CHECKS.extend([
     ("GPT-F06 the teardown state machine (the announced exits; the park on a timeout — nothing dies under a live borrower; the stage order drain->trigger->resources->previous->device; the exactly-once law)", check_gpt_f06_teardown_chain),
     ("GPT-F13 the append point cap (the term separation MaxAppendPoints/MaxBuckets; the ONE Append boundary every path routes through; the refused sub-floor caps; the envelope re-fold that keeps every extremum)", check_gpt_f13_append_cap),
     ("GPT-F10 the finite rate/frequency guards (NumericGuard: NaN/+Inf/-Inf rejected FIRST at the public boundary, before any work, naming the parameter; the Charting-local copies; the widened ArgumentException sites; the class sweep — no old-form guard survives)", check_gpt_f10_finite_guards),
+    ("GPT-F11 the custom STFT window validation (the ONE shared boundary rejects non-finite coefficients and sub-floor/non-positive coherent gains BEFORE any state is built; the never-silent InvalidAmplitudeCells counter; the survivor law; the verified-closed parametric clamps)", check_gpt_f11_custom_window_validation),
 ])
 
 

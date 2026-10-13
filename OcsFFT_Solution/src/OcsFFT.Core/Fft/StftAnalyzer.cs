@@ -49,6 +49,11 @@ namespace Enf.OcsFFT.Core.Fft
         public double WindowSeconds;
         /// <summary>dB spectrogram: [frame][bin], floored at -240.</summary>
         public double[][] Db;
+        /// <summary>GPT-F11: how many cells produced a non-finite amplitude
+        /// (NaN/+Inf in the samples — the window classes are rejected at
+        /// the boundary). The cells display the floor, the counter names
+        /// them: an error never masquerades as a very weak signal.</summary>
+        public long InvalidAmplitudeCells;
         /// <summary>P2-9 (the audit's frame-label item): the start time of
         /// each frame's DRAWN CELL — (k·hop + (N−hop)/2)/fs. The cell
         /// [t, t + hop/fs) is centered on its window's center (the
@@ -131,8 +136,6 @@ namespace Enf.OcsFFT.Core.Fft
             var w = new double[n];
             if (customWindow != null)
             {
-                if (customWindow.Length < n)
-                    throw new ArgumentException("The custom window must hold fftSize samples.");
                 // E-2 (the audit's F-04): the custom window's coherent gain
                 // is its numeric MEAN — the same law the streamer's ctor has
                 // always used. The old shape kept the NAMED window's gain
@@ -140,13 +143,18 @@ namespace Enf.OcsFFT.Core.Fft
                 // amplitude was biased by the two means' ratio (and the
                 // batch-vs-streamer "bit-identical" contract broke the
                 // moment a custom window was set).
-                double customSum = 0;
+                // GPT-F11: the mean now comes from the ONE shared validator
+                // — a non-finite coefficient or a ~0/non-positive gain used
+                // to reach the dB loop, where amp = mag/cg quietly became
+                // NaN/+Inf and the 'amp > 0' test turned BOTH into the
+                // DISPLAY FLOOR (an error masquerading as a very weak
+                // signal, the report's exact catch). The gain law is
+                // unchanged: the mean of the coefficients.
                 for (int i = 0; i < n; i++)
                 {
                     w[i] = customWindow[i];
-                    customSum += customWindow[i];
                 }
-                cg = customSum / n;
+                cg = WindowFunctions.ValidateCustomWindow(customWindow, n);
             }
             else
             {
@@ -218,8 +226,20 @@ namespace Enf.OcsFFT.Core.Fft
                     double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]);
                     double scale = (k == 0 || k == bins - 1) ? 1.0 / n : 2.0 / n;
                     double amp = mag * scale / cg;
-                    double db = amp > 0 ? 20.0 * Math.Log10(amp) : SpectrumAnalyzer.DbFloor;
-                    if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
+                    double db;
+                    if (amp > 0)
+                    {
+                        db = 20.0 * Math.Log10(amp);
+                        if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
+                    }
+                    else
+                    {
+                        db = SpectrumAnalyzer.DbFloor;
+                        if (double.IsNaN(amp) || double.IsInfinity(amp))
+                        {
+                            result.InvalidAmplitudeCells++;   // GPT-F11: a non-finite amplitude is COUNTED, never silently floored
+                        }
+                    }
                     row[k] = db;
                     if (computePhase) phaseRow[k] = Math.Atan2(im[k], re[k]);
                     if (db > result.MaxDb) result.MaxDb = db;

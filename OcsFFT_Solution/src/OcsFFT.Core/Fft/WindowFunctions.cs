@@ -34,6 +34,7 @@
 // =====================================================================
 
 using System;
+using System.Globalization;   // GPT-F11: the validator's own error text names its numbers
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -89,6 +90,15 @@ namespace Enf.OcsFFT.Core.Fft
 
     public static class WindowFunctions
     {
+        // GPT-F11 (the report's custom-window item): the coherent-gain
+        // floor for a CUSTOM window — below it the window cannot carry
+        // coherent-gain amplitude metrology (amp = mag / cg explodes or
+        // nulls). The number is honest: 1e-12 sits TEN ORDERS below the
+        // smallest legitimate shape the family can express (the Gaussian
+        // at its clamped sigma floor of 0.01 reads a mean of ~1e-2), so
+        // nothing dialable or publishable is refused by it.
+        public const double CustomWindowMinCoherentGain = 1e-12;
+
         // R282as (the debuggers' verdict, agent C F-10): the coefficient
         // arrays are IMMUTABLE CONSTANTS — the old per-call `new[]` made
         // every Value() evaluation allocate (EnbwBins walks Value per
@@ -243,6 +253,56 @@ namespace Enf.OcsFFT.Core.Fft
             // (bit-identical: the cache builds with Value itself, in index
             // order, exactly the loop this replaces).
             return CachedKernelEntry(kind, blockLength, wp).SumW / blockLength;
+        }
+
+        /// <summary>GPT-F11 (the report's custom-window item): validate a
+        /// caller-supplied custom window and return its coherent gain —
+        /// the ONE boundary both STFT halves (the batch analyzer and the
+        /// live streamer) share. The old shape copied the coefficients
+        /// and divided by N with NO checks: an all-zero window made the
+        /// gain 0 (amp = mag/0 = +Inf or NaN), a NaN coefficient made
+        /// EVERY amplitude NaN — and the dB loop's 'amp &gt; 0' quietly
+        /// turned both into the DISPLAY FLOOR, an error masquerading as a
+        /// very weak signal (the report's exact catch). THE LAW: every
+        /// coefficient must be finite; the sum (hence the gain) must be
+        /// finite; and the gain must exceed CustomWindowMinCoherentGain —
+        /// a mean-zero window (a high-pass custom kernel) cannot carry
+        /// coherent-gain amplitude metrology at all (it needs an
+        /// energy/ENBW normalization, a DIFFERENT semantics), and a
+        /// non-positive mean inverts or nulls every amplitude. Rejected
+        /// BEFORE any window state is built — the previous valid window
+        /// keeps running.</summary>
+        public static double ValidateCustomWindow(double[] customWindow, int blockLength)
+        {
+            if (customWindow == null) throw new ArgumentNullException("customWindow");
+            if (blockLength < 1) throw new ArgumentOutOfRangeException("blockLength");
+            if (customWindow.Length < blockLength)
+            {
+                throw new ArgumentException("The custom window must hold fftSize samples.");
+            }
+            double sum = 0;
+            for (int i = 0; i < blockLength; i++)
+            {
+                double v = customWindow[i];
+                if (double.IsNaN(v) || double.IsInfinity(v))
+                {
+                    throw new ArgumentException("The custom window holds a non-finite coefficient at index "
+                        + i.ToString(CultureInfo.InvariantCulture) + " — NaN/Inf are not window shapes (GPT-F11).");
+                }
+                sum += v;
+            }
+            if (double.IsNaN(sum) || double.IsInfinity(sum))
+            {
+                throw new ArgumentException("The custom window's coefficient sum is non-finite — its coherent gain cannot exist (GPT-F11).");
+            }
+            double cg = sum / blockLength;
+            if (cg <= CustomWindowMinCoherentGain)
+            {
+                throw new ArgumentException("The custom window's coherent gain is "
+                    + cg.ToString("G", CultureInfo.InvariantCulture)
+                    + " — coherent-gain amplitude metrology cannot carry it (a mean-zero window such as a high-pass kernel needs an energy/ENBW normalization, a different semantics; a non-positive mean inverts or nulls every amplitude — GPT-F11).");
+            }
+            return cg;
         }
 
         /// <summary>The EQUIVALENT NOISE BANDWIDTH in bins (FFTA's exact

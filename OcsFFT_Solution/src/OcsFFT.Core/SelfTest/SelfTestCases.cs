@@ -33384,4 +33384,148 @@ steps:
         }
     }
 
+    // ====================================================================
+    // GPT-F11 (the report's custom-window item): the custom STFT window
+    // used to hide invalid amplitude at the dB floor. The coefficients
+    // were copied with NO checks (both the batch analyzer and the live
+    // streamer): an all-zero window made the coherent gain 0
+    // (amp = mag/0 = +Inf/NaN), a NaN coefficient made EVERY amplitude
+    // NaN — and the dB loop's 'amp > 0' quietly turned both into the
+    // DISPLAY FLOOR: an error masquerading as a very weak signal. THE
+    // LAW: WindowFunctions.ValidateCustomWindow — the ONE boundary both
+    // halves share — rejects non-finite coefficients, non-finite sums
+    // and gains at/below 1e-12 (a mean-zero window such as a high-pass
+    // kernel cannot carry coherent-gain amplitude metrology; it needs
+    // an energy/ENBW normalization, a different semantics) BEFORE any
+    // window state is built; and a non-finite amplitude that still
+    // occurs (non-finite DATA) is COUNTED (InvalidAmplitudeCells),
+    // never silently floored. The mirror twin is
+    // tools/mirrors/mirror_f11.py.
+    // ====================================================================
+    internal static class StftWindowValidationTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The custom window validation (GPT-F11)");
+
+            const int N = 256;
+            // (1) THE VALIDATOR'S VERDICTS — the report's own acceptance
+            // list: all-zero, NaN/Inf carriers, mean-zero, very small,
+            // valid Hann; plus the non-positive-mean family.
+            double[] hann = new double[N];
+            double[] allZero = new double[N];
+            double[] withNan = new double[N];
+            double[] withInf = new double[N];
+            double[] highPass = new double[N];   // the report's own example: +1/-1 — a non-zero window with a ZERO mean
+            double[] tiny = new double[N];       // cg = 5e-13 — below the floor
+            double[] tinyLegal = new double[N];  // cg = 2e-12 — above the floor, accepted
+            double[] negative = new double[N];   // cg = -1 — a non-positive mean
+            for (int i = 0; i < N; i++)
+            {
+                hann[i] = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / N);
+                withNan[i] = 0.5;
+                withInf[i] = 0.5;
+                highPass[i] = (i % 2 == 0) ? 1.0 : -1.0;
+                tiny[i] = 5e-13;
+                tinyLegal[i] = 2e-12;
+                negative[i] = -1.0;
+            }
+            withNan[17] = double.NaN;
+            withInf[200] = double.PositiveInfinity;
+            double cgHann = Fft.WindowFunctions.ValidateCustomWindow(hann, N);
+            bool rejects = RefusesBad(delegate { Fft.WindowFunctions.ValidateCustomWindow(allZero, N); })
+                        && RefusesBad(delegate { Fft.WindowFunctions.ValidateCustomWindow(withNan, N); })
+                        && RefusesBad(delegate { Fft.WindowFunctions.ValidateCustomWindow(withInf, N); })
+                        && RefusesBad(delegate { Fft.WindowFunctions.ValidateCustomWindow(highPass, N); })
+                        && RefusesBad(delegate { Fft.WindowFunctions.ValidateCustomWindow(tiny, N); })
+                        && RefusesBad(delegate { Fft.WindowFunctions.ValidateCustomWindow(negative, N); });
+            SelfTest.Check(rejects
+                && Math.Abs(cgHann - 0.5) < 1e-12
+                && Fft.WindowFunctions.ValidateCustomWindow(tinyLegal, N) > 0,
+                "GPT-F11: the validator rejects the all-zero window, NaN/Inf carriers, the mean-zero high-pass kernel, sub-floor gains and non-positive means — and returns the coefficients' own mean for the valid ones (Hann's is exactly 0.5)",
+                "rejects=" + rejects + " cgHann=" + cgHann.ToString("G", CultureInfo.InvariantCulture));
+
+            // (2) THE API BOUNDARY — both STFT halves refuse an invalid
+            // custom window BEFORE any state is built (the report's
+            // 'invalid input must be rejected before the live swap').
+            bool streamerRefused = RefusesBad(
+                delegate { new Fft.StftStreamer(N, 64, Fft.WindowKind.Rect, 1000.0, null, false, false, allZero); });
+            bool analyzerRefused = RefusesBad(
+                delegate { Fft.StftAnalyzer.Analyze(new double[N], 1000.0, Fft.WindowKind.Rect, N, 64, null, false, false, allZero); });
+            SelfTest.Check(streamerRefused && analyzerRefused,
+                "GPT-F11: the API boundary — the streamer's ctor and the batch analyzer both refuse an all-zero custom window before any window state exists",
+                "streamer=" + streamerRefused + " analyzer=" + analyzerRefused);
+
+            // (3) THE SURVIVOR LAW — a refused construction leaves the
+            // PREVIOUS valid streamer running (the live swap's own law:
+            // the bad value never lands; the last good window keeps
+            // working).
+            Fft.StftStreamer survivor = new Fft.StftStreamer(N, 64, Fft.WindowKind.Hann, 1000.0, null, false);
+            double[] chunk = new double[N];
+            for (int i = 0; i < N; i++) chunk[i] = Math.Sin(2.0 * Math.PI * 25.0 * i / 1000.0);
+            System.Collections.Generic.List<double[]> before = survivor.Feed(chunk, 0, chunk.Length);
+            bool badBuilt = false;
+            try { new Fft.StftStreamer(N, 64, Fft.WindowKind.Rect, 1000.0, null, false, false, withNan); }
+            catch (ArgumentException) { badBuilt = true; }
+            System.Collections.Generic.List<double[]> after = survivor.Feed(chunk, 0, chunk.Length);
+            SelfTest.Check(badBuilt && before.Count == 1 && after.Count == 1
+                && survivor.InvalidAmplitudeCells == 0,
+                "GPT-F11: the survivor law — a refused window never lands; the previous valid streamer keeps streaming whole frames (and its own counter stays clean)",
+                "refused=" + badBuilt + " before=" + before.Count + " after=" + after.Count);
+
+            // (4) THE NEVER-SILENT COUNTER — non-finite DATA still
+            // produces floor cells, but they are COUNTED, never silent
+            // (the report's 'no NaN/Inf to DbFloor without an
+            // invalid-data counter').
+            Fft.StftStreamer counter = new Fft.StftStreamer(N, 64, Fft.WindowKind.Hann, 1000.0, null, false);
+            double[] poison = new double[N];
+            for (int i = 0; i < N; i++) poison[i] = double.NaN;
+            System.Collections.Generic.List<double[]> poisonRows = counter.Feed(poison, 0, poison.Length);
+            bool allFloored = poisonRows.Count == 1;
+            for (int k = 0; allFloored && k < poisonRows[0].Length; k++)
+            {
+                allFloored = poisonRows[0][k] <= Fft.SpectrumAnalyzer.DbFloor;
+            }
+            SelfTest.Check(allFloored && counter.InvalidAmplitudeCells > 0,
+                "GPT-F11: the never-silent counter — NaN samples produce floor cells that are COUNTED (InvalidAmplitudeCells names them; the display never pretends they are a real weak signal)",
+                "floored=" + allFloored + " counted=" + counter.InvalidAmplitudeCells);
+
+            // (5) THE CALIBRATION REGRESSION — a coherent sine through a
+            // CUSTOM Hann window still reads its true amplitude at every
+            // supported N (the validator must not disturb the
+            // calibrated-amplitude law; the report's acceptance).
+            bool calibrated = true;
+            foreach (int n in new int[] { 64, 256, 1024 })
+            {
+                double[] w = new double[n];
+                for (int i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / n);
+                double fs = 1000.0;
+                int bin = 4;                       // a coherent bin-aligned tone
+                double[] sine = new double[n];
+                for (int i = 0; i < n; i++) sine[i] = 0.707 * Math.Sin(2.0 * Math.PI * bin * i / n);
+                Fft.StftResult r = Fft.StftAnalyzer.Analyze(sine, fs, Fft.WindowKind.Rect, n, n, null, false, false, w);
+                double peak = double.NegativeInfinity;
+                for (int k = 0; k < r.Bins; k++) if (r.Db[0][k] > peak) peak = r.Db[0][k];
+                calibrated &= Math.Abs(peak - 20.0 * Math.Log10(0.707)) < 0.1;   // the true RMS amplitude, within 0.1 dB
+                calibrated &= r.InvalidAmplitudeCells == 0;
+            }
+            SelfTest.Check(calibrated,
+                "GPT-F11: the calibration regression — a coherent sine through a custom Hann reads its true amplitude within 0.1 dB at N = 64/256/1024, with zero invalid cells (the mean law untouched by the validator)",
+                "calibrated=" + calibrated);
+        }
+
+        private static bool RefusesBad(Action action)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;   // the report's own exception family for a bad window (GPT-F11)
+            }
+        }
+    }
+
 }

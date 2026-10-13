@@ -144,15 +144,17 @@ namespace Enf.OcsFFT.Core.Fft
             _computePhase = computePhase;
             if (customWindow != null)
             {
-                if (customWindow.Length < fftSize)
-                    throw new ArgumentException("The custom window must hold fftSize samples.");
-                var custom = new double[fftSize];
-                for (int i = 0; i < fftSize; i++) custom[i] = customWindow[i];
                 // The custom window's coherent gain is its numeric mean
                 // (the calibrated-amplitude law must survive the override).
-                double sum = 0;
-                for (int i = 0; i < fftSize; i++) sum += custom[i];
-                _windowSet = new WindowSet(custom, sum / fftSize);
+                // GPT-F11: the mean now comes from the ONE shared validator
+                // (WindowFunctions.ValidateCustomWindow — the batch
+                // analyzer's own boundary): a non-finite coefficient or a
+                // ~0/non-positive gain never reaches the dB loop, where it
+                // used to turn every cell into the DISPLAY FLOOR (an error
+                // masquerading as a very weak signal).
+                var custom = new double[fftSize];
+                for (int i = 0; i < fftSize; i++) custom[i] = customWindow[i];
+                _windowSet = new WindowSet(custom, WindowFunctions.ValidateCustomWindow(customWindow, fftSize));
             }
             else
             {
@@ -164,6 +166,23 @@ namespace Enf.OcsFFT.Core.Fft
             _im = new double[fftSize / 2 + 1];
             _zr = new double[fftSize / 2];
             _zi = new double[fftSize / 2];
+        }
+
+        // GPT-F11 (the report's never-silent ask): the invalid-amplitude
+        // counter — a cell whose amplitude came out NaN/+Inf displays the
+        // floor but is COUNTED here (the diagnostics read it; the validator
+        // above stops the window classes at the boundary, so a positive
+        // count names the DATA itself as non-finite).
+        private long _invalidAmplitudeCells;
+
+        /// <summary>GPT-F11: how many cells produced a non-finite amplitude
+        /// (NaN/+Inf samples in the stream — the window classes are
+        /// rejected at the boundary, so this counts the data's own
+        /// fault). Never silent: the cells display the floor, the counter
+        /// names them.</summary>
+        public long InvalidAmplitudeCells
+        {
+            get { return _invalidAmplitudeCells; }
         }
 
         /// <summary>The window coefficients and their coherent gain —
@@ -344,8 +363,20 @@ namespace Enf.OcsFFT.Core.Fft
                     double mag = Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]);
                     double scale = (k == 0 || k == bins - 1) ? 1.0 / _n : 2.0 / _n;
                     double amp = mag * scale / windowSet.CoherentGain;
-                    double db = amp > 0 ? 20.0 * Math.Log10(amp) : SpectrumAnalyzer.DbFloor;
-                    if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
+                    double db;
+                    if (amp > 0)
+                    {
+                        db = 20.0 * Math.Log10(amp);
+                        if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
+                    }
+                    else
+                    {
+                        db = SpectrumAnalyzer.DbFloor;
+                        if (double.IsNaN(amp) || double.IsInfinity(amp))
+                        {
+                            _invalidAmplitudeCells++;   // GPT-F11: a non-finite amplitude is COUNTED, never silently floored
+                        }
+                    }
                     row[k] = db;
                 }
                 if (rows != null)

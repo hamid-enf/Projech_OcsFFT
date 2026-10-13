@@ -6215,3 +6215,75 @@ line lead). 4 new self-tests (meter: 2950 = 2946 + 4 — the truth
 tables, the API boundary on three real analyzers, the old-law
 counterfactual by number). 9 negative tests, all caught. Battery:
 static 299/299. Stamp R282.101 / 0.1.101.
+
+
+## PART GPT-F11 — the custom window validation: an error never masquerades as a weak signal
+
+**THE REPORT'S CUSTOM-WINDOW ITEM (P1, size S-M).** The custom STFT
+window's coefficients were copied with NO checks, in BOTH halves (the
+batch analyzer's Analyze and the live streamer's ctor): an all-zero
+window made the coherent gain 0, so amp = mag/0 came out +Inf (which
+the old ternary left IN THE ROW — +Inf dB, not even the floor) or NaN
+(at mag=0); a NaN coefficient made EVERY amplitude NaN; and the dB
+loop's `amp > 0 ? 20*log10(amp) : DbFloor` quietly turned NaN into
+the DISPLAY FLOOR — a coefficient/gain error reading as a very weak
+signal, the report's exact catch. The mean-zero case is structural,
+not a boundary tweak: a high-pass custom kernel has coherent mean 0,
+and the ENBW formula's own denominator (the squared sum) is 0 with it
+— even the energy normalization must switch semantics
+(mean-of-squares) for that kernel.
+
+**THE LAW.** (1) WindowFunctions.ValidateCustomWindow — the ONE
+boundary both STFT halves share — rejects: a short array, any
+non-finite coefficient (NaN/Inf are not window shapes), a non-finite
+sum, and a coherent gain at/below CustomWindowMinCoherentGain = 1e-12
+(a mean-zero window cannot carry coherent-gain amplitude metrology —
+an energy/ENBW normalization is a DIFFERENT semantics; a non-positive
+mean inverts or nulls every amplitude). The floor is honest: 1e-12
+sits ten orders below the smallest legitimate shape the family can
+express (the Gaussian at its clamped sigma floor of 0.01 reads a mean
+of ~0.0125), so nothing dialable or publishable is refused. (2) The
+rejection lands BEFORE any window state is built — a refused
+construction leaves the previous valid window running (the live
+swap's own law). (3) The never-silent counter: both dB loops (the
+analyzer's and the streamer's) count a non-finite amplitude into
+InvalidAmplitudeCells (StftResult field / streamer property) instead
+of silently flooring it — with the validator at the boundary, a
+positive count names the DATA itself as non-finite. (4) The mean law
+(E-2 F-04) is UNCHANGED — the validator returns the coefficients'
+own mean; the batch-vs-streamer parity contract is untouched. (5) The
+Kaiser/Gaussian parameter bounds (the report's ask) were verified
+ALREADY CLOSED by the R282as Clamp: NaN and out-of-range clamp at
+the kernel cache, and +/-Inf fall into the range clamps — pinned as
+verified-closed, no change needed.
+
+Proven in tools/mirrors/mirror_f11.py — 7 proofs (T1 the validator's
+verdicts on the report's own acceptance list; T2 the OLD-law
+counterfactual by number with C# division semantics — cg=0 left +Inf
+IN THE ROW and 0/0 NaN went to the floor, cg=NaN floored EVERY cell:
+the masquerade reproduced by construction; T3 the high-pass kernel
+refused + its ENBW denominator shown to be 0 (the structural reason);
+T4 the tolerance boundary — 5e-13 refused / 2e-12 admitted, the
+Gaussian-at-the-floor number; T5 the never-silent counter; T6 the
+calibration twin — a coherent sine through a custom Hann reads its
+true amplitude within 0.1 dB at N = 64/256/1024, numpy rfft running
+the C# loop's own math; T7 the survivor law). Check #300 (runs the
+mirror; pins the validator's tokens INCLUDING the floor's own
+comparison — a '<' drops the all-zero and negative-mean rejections;
+both halves' validator calls; the old unchecked shapes BANNED; the
+never-silent counters in both dB loops + the old silent ternary
+BANNED; the verified-closed parametric clamps; the self-test tokens
+and the registration with its line lead). The E-2/F-04 pin amended
+with the evolution note (the mean now rides the shared validator —
+the law unchanged). THE ROUND'S OWN TEETH: the negative battery
+caught the check's own blindness — the floor's COMPARISON was unpinned
+(N2 stayed green through a '<' that drops the all-zero and
+negative-mean rejections; the pin and two variants now fail); the
+mirror's first run died on Python's ZeroDivisionError where C#
+yields +Inf (the twin gained cdiv — C# division semantics — the
+masquerade is only reproducible with it); and the three BOMs
+edit_file dropped were caught by the BOM check. 5 new self-tests
+(meter: 2955 = 2950 + 5 — the validator's verdicts, the API
+boundary, the survivor law, the never-silent counter, the
+calibration regression at three Ns). 10 negative tests, all caught.
+Battery: static 300/300. Stamp R282.102 / 0.1.102.

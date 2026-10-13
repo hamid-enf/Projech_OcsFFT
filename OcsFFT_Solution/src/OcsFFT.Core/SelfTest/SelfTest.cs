@@ -237,6 +237,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The teardown state machine (GPT-F06)", TeardownChainTests.Run);
             RunCase("The append point cap (GPT-F13)", AppendPointCapTests.Run);
             RunCase("The finite rate guards (GPT-F10)", NumericGuardTests.Run);
+            RunCase("The custom window validation (GPT-F11)", StftWindowValidationTests.Run);
             RunCase("The FFT/SFFT software parity (R240)", FftParityTests.Run);
             RunCase("The FFT full-parity closing set (R241)", FftFullParityTests.Run);
             RunCase("FFT export", FftExportTests.Run);
