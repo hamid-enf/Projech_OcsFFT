@@ -7610,6 +7610,131 @@ def check_r282b_compiler_shapes():
 
 
 
+_R282C_PAIR = re.compile(r'\b([A-Za-z_][A-Za-z0-9_]*)\.(?=([A-Za-z_][A-Za-z0-9_]*)\b)')
+_R282CS_DECL = re.compile(r'\b(?P<kw>class|struct|interface|enum|delegate)\s+'
+                          r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)')
+
+
+def check_gpt_cs0426_qualified_sibling():
+    """GPT build-fix 2 (his compiler, CS0426 in Transport, EnfDevice 1422):
+    EnfDatagramInfo is a namespace-level SIBLING of the static class
+    EnfProtocol, but EnfDevice named it nested — 'EnfProtocol.EnfDatagramInfo'
+    — at the ContinuityGapAxis signature (his one reported error) AND at the
+    OnDatagram local (the same illegal shape; the compiler named the
+    signature site). The class: a qualified 'X.Y' where X binds to a REPO
+    type in the file's OWN namespace (the enclosing namespace's types shadow
+    every using) and Y is a namespace-level sibling that is not a member of
+    X — the reference cannot resolve. The sandbox cannot compile, so the
+    check must. Members are collected body-wide (comments/strings stripped,
+    partial declarations merged under (namespace, type)) — conservative by
+    design: legal static member access ('EnfProtocol.CmdStop') and real
+    nested types ('EnfDevice.PendingFrame') never fire."""
+    problems = []
+    # pass 1: the repo type index -- ns -> {top-level type names},
+    # (ns, type) -> every identifier in its body (partial declarations merge)
+    ns_types = {}
+    ns_members = {}
+    file_blocks = {}
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        clean = _strip_comments_strings(text)
+        blocks = []
+        for m in re.finditer(r'namespace\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\{', clean):
+            ns = m.group(1)
+            open_pos = m.end() - 1
+            depth = 0
+            i = open_pos
+            n = len(clean)
+            while i < n:
+                ch = clean[i]
+                if ch == '{':
+                    depth += 1
+                elif ch == '}':
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            if depth == 0 and i < n:
+                blocks.append((ns, open_pos + 1, i))
+        file_blocks[path] = blocks
+        for ns, a, b in blocks:
+            body = clean[a:b]
+            L = len(body)
+            depth_at = [0] * (L + 1)
+            d = 0
+            for idx, ch in enumerate(body):
+                depth_at[idx] = d
+                if ch == '{':
+                    d += 1
+                elif ch == '}':
+                    d -= 1
+            depth_at[L] = d
+            for m2 in _R282CS_DECL.finditer(body):
+                if depth_at[m2.start()] != 0:
+                    continue      # nested: its name rides its owner's member set
+                tname = m2.group('name')
+                ns_types.setdefault(ns, set()).add(tname)
+                k = m2.end()
+                while k < L and body[k] not in '{;':
+                    k += 1       # the header (base list, constraints) is skipped
+                if k >= L:
+                    continue
+                if body[k] == ';':
+                    span = body[m2.start():k + 1]     # a body-less delegate
+                else:
+                    d2 = 0
+                    e = k
+                    while e < L:
+                        if body[e] == '{':
+                            d2 += 1
+                        elif body[e] == '}':
+                            d2 -= 1
+                            if d2 == 0:
+                                break
+                        e += 1
+                    span = body[m2.start():min(e + 1, L)]
+                ids = ns_members.setdefault((ns, tname), set())
+                for idm in re.finditer(r'[A-Za-z_][A-Za-z0-9_]*', span):
+                    # GPT build-fix (found by the round's own negative
+                    # battery): a token right after a '.' is a member ACCESS
+                    # ('X.Y', 'Z.Y'), never a declared name of THIS type --
+                    # collecting it made a sibling referenced inside X's own
+                    # body ('LockMeter.BuildInfo probe;' inside LockMeter)
+                    # self-blind the guard. Skip dot-qualified tokens.
+                    q = idm.start() - 1
+                    while q >= 0 and span[q] in ' \t\r\n':
+                        q -= 1
+                    if q >= 0 and span[q] == '.':
+                        continue
+                    ids.add(idm.group(0))
+    # pass 2: every qualified pair, judged against ITS OWN file's namespace
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        blocks = file_blocks.get(path, [])
+        if not blocks:
+            continue
+        rel = os.path.relpath(path, ROOT)
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        clean = _strip_comments_strings(text)
+        for m in _R282C_PAIR.finditer(clean):
+            left, right = m.group(1), m.group(2)
+            home = None
+            for ns, a, b in blocks:
+                if a <= m.start() < b and (home is None or a >= home[1]):
+                    home = (ns, a, b)
+            if home is None:
+                continue
+            ns = home[0]
+            if (left in ns_types.get(ns, ())
+                    and right in ns_types.get(ns, ())
+                    and right not in ns_members.get((ns, left), ())):
+                ln = clean.count('\n', 0, m.start()) + 1
+                problems.append("%s:%d qualified '%s.%s' names the sibling "
+                                "type '%s' through the TYPE '%s' (not a "
+                                "member of it) - CS0426"
+                                % (rel, ln, left, right, right, left))
+    return problems
+
+
 def check_r282c_bench_census():
     """R282c (his bench census round): the last console row's root (a
     hand-typed hex literal encoding -3,200,000 while the row asserted
@@ -23747,6 +23872,7 @@ CHECKS.extend([
     ("GPT-F12 the metrics status law (an absent metric reads NaN + FftMetricsStatus — the no-signal +inf was the PORT's own invention, the C leaves the four unwritten; the argument boundary: fftSize consistency, finite frequency/amplitudes, the capacity; the bin casts run only in band; +inf ONLY for a valid ideal tone)", check_gpt_f12_metrics_status),
     ("GPT-F14 the front-end provenance law (the latched ChannelFrontEndState rides the FEED — the 3-arg FeedChunk names the transformer, the silent 2-arg form is gone; the RAW phrase displays ONLY for a bypassed front end; the applied chain is named; Remove DC explained as analysis preprocessing; the stale BUG-020-open comment gone)", check_gpt_f14_front_end_provenance),
     ("GPT-F15 the tap-lock instrument, stage 1 MEASUREMENT FIRST (LockMeter: the 256-window nearest-rank p50/p95/p99/max under the caller's gate; the hub's three gated copies + the producer's wait + the lag accumulator; RunStopped's evidence line; a redesign only by these numbers)", check_gpt_f15_lock_instrument),
+    ("GPT build-fix the CS0426 guard (a type named through its namespace-level SIBLING type — 'X.Y' with Y a sibling of the TYPE X and not a member of it; his Transport build caught the class, EnfDevice 1422 + the OnDatagram local; the sandbox cannot compile, so the check must)", check_gpt_cs0426_qualified_sibling),
 ])
 
 

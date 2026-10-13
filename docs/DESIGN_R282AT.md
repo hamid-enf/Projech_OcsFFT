@@ -6572,3 +6572,53 @@ in place, its registration amended — the class already had its
 check; this round closed the check's own blind spot). THE ROUND'S
 COSTS: the sandbox reset again (the fetch+reset+numpy recovery, the
 standing procedure). Stamp R282.106 / 0.1.106.
+
+
+## PART GPT build-fix 2 — CS0426: the sibling named through its sibling (his compiler, the round's meter)
+
+**THE BREAK (his build, Transport net472 + net10, exactly 1 error — Core is
+clean now, so Transport reached a compiler for the FIRST time).**
+EnfDevice.cs(1422,52): CS0426 — 'The type name EnfDatagramInfo does not
+exist in the type EnfProtocol'. THE SHAPE: GPT-F01 declared
+EnfDatagramInfo as a namespace-level SIBLING of the static class
+EnfProtocol (declared beside EnfStreamParser in EnfProtocol.cs), but
+EnfDevice referenced it nested-qualified — 'EnfProtocol.EnfDatagramInfo' —
+in ContinuityGapAxis's signature (his reported line) AND in the
+OnDatagram local (line 1224, the same illegal shape; his compiler named
+the signature site only — the class is the class, both sites are fixed).
+Latent since the F-01 round: the sandbox has no dotnet and Transport had
+never been compiled. THE FIX: both references are the bare sibling
+'EnfDatagramInfo' now — exactly how EnfProtocol.cs itself uses it
+(LastAccepted's field, the parser's commit).
+
+**THE GUARD (a static check for every error class — check #304).**
+check_gpt_cs0426_qualified_sibling scans every .cs file in the solution
+in two passes: (1) the repo type index — every namespace block's
+top-level class/struct/interface/enum/delegate declarations, with a
+body-wide member identifier set per (namespace, type), partial
+declarations merged; (2) every qualified pair 'X.Y' (a zero-consumption
+regex, so chains A.B.C judge every adjacent pair), resolved against ITS
+OWN file's namespace — the enclosing namespace's types shadow every
+using, which is exactly the CS0426 resolution order. It fires when X is
+a repo type in that namespace, Y is a namespace-level sibling, and Y is
+not a member of X. THE ROUND'S OWN BATTERY BROKE THE FIRST DRAFT (the
+pattern again): the body-wide member collection counted a token right
+after a dot as a member — so a sibling referenced INSIDE its own type
+('LockMeter.BuildInfo' inside LockMeter) collected 'BuildInfo' as a
+"member" of LockMeter and self-blinded the guard; the dot-qualified
+token is a member ACCESS, never a declared name, and is skipped now.
+Validated BOTH WAYS: the user's exact tree (git HEAD of the fix) —
+exactly 2 hits at 1224 + 1422, the signature line matching his
+compiler's own; the fixed repo — CLEAN (zero false positives repo-wide,
+INCLUDING the App/Charting projects his compiler has not reached yet);
+N2 the self-referential sibling — caught (after the hardening); N3 a
+real nested type through its owner (EnfDevice.PendingFrame) — stays
+green; N4 the namespace-qualified form — stays green. 4/4.
+
+**THE METER CORRECTION (an honest ledger): R282.106's PART said "the
+meter stands at 2971" — digit transposition; the true count is 2270
+(SelfTest.Check( in SelfTestCases.cs; R12 2265 -> R13 2270, the five
+LockMeterTests; R14 2270, a rename-only round). This round adds no
+self-tests either — a compile-time class; the scanner is the guard.
+Battery: static 304/304 (the new check is #304). Stamp R282.107 /
+0.1.107.

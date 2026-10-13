@@ -1221,7 +1221,10 @@ namespace Enf.OcsFFT.Transport
                 // loss), else ESTIMATED from the dseq hole — never sewn.
                 if (live)
                 {
-                    EnfProtocol.EnfDatagramInfo info = _parser.LastAccepted;
+                    // GPT build-fix (his compiler, CS0426): EnfDatagramInfo is
+                    // a namespace-level SIBLING of the static EnfProtocol, not a
+                    // nested type -- the qualified form never compiled.
+                    EnfDatagramInfo info = _parser.LastAccepted;
                     if (info != null && info.HasData && info.Sid == _sid)
                     {
                         bool gapMeasured;
@@ -1419,7 +1422,11 @@ namespace Enf.OcsFFT.Transport
         /// continuity and showing the hole; a hole is never sewn shut. The
         /// µs-rounding tolerance keeps integer timestamps from fabricating
         /// sub-sample gaps. Called under _gate.</summary>
-        private long ContinuityGapAxis(EnfProtocol.EnfDatagramInfo info, out bool measured)
+        // GPT build-fix (his compiler, CS0426 at this signature): the parameter
+        // type named the datagram info THROUGH the static EnfProtocol -- but
+        // EnfDatagramInfo is a namespace-level SIBLING of it (declared beside
+        // EnfStreamParser), not a nested type; the bare sibling is the name.
+        private long ContinuityGapAxis(EnfDatagramInfo info, out bool measured)
         {
             measured = false;
             long gridReal = GridRealSamples(info.Format, info.FirstChunkLen);
