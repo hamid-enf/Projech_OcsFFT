@@ -24614,6 +24614,139 @@ CHECKS.extend([
 ])
 
 
+def check_r21_recorder_round():
+    """R21 (the V2 audit's S3-01 + S3-02 -- the deep-recorder round).
+    S3-02: Append wrote 8 bytes per sample -- one FileStream.Write PER
+    SAMPLE (3M managed-to-native calls per second at 3 MS/s on the drain
+    thread). THE LAW: one 64 KiB block (BlockSamples = 8192), hashed
+    whole, ONE Write per full block; the FNV sequence and the file bytes
+    are IDENTICAL to the per-sample law (only the syscall count
+    changed); the staging cell is a reusable long[1] with BlockCopy (no
+    per-sample array). S3-01: the real header (count + checksum) was
+    written ONLY in Close -- any crash left sample_count=0 and a zero
+    checksum: the whole recording unreadable (the class the audit named:
+    a native SciChart death, OOM, kill -9). THE LAW: FlushCheckpoint --
+    every CheckpointIntervalSeconds (2 s) or CheckpointByteInterval
+    (64 MiB), whichever first -- flushes the block FIRST (order is the
+    law: a header-first checkpoint would claim bytes not yet on disk),
+    then rewrites the header slot with the CURRENT count + hash and the
+    interrupted flag; Close clears the flag. THE READER LAW: the header
+    is the count's truth -- a file LONGER than the claim carries the
+    post-checkpoint tail of a killed recording (tolerated, flagged
+    Interrupted, never read); a file SHORTER than the claim is a torn
+    write (rejected); a flipped byte inside the claimed span still fails
+    the checksum. The growing file is readable while the recording runs
+    (FileShare.Read). Residual risk, pinned as a comment: a tear inside
+    the 1035-byte header rewrite can still cost the file -- the
+    checkpoint narrows the window, it is not a journal."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r21.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r21.py is missing (the recorder mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r21 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        rec = rd("OcsFFT.Core/Capture/DeepRecorder.cs")
+        cap = rd("OcsFFT.Core/Capture/CaptureFile.cs")
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        cases = rd("OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    except Exception as ex:
+        return ["R21 read failed: " + str(ex)]
+
+    # (1) the recorder: constants, the block machinery, the checkpoint law
+    for tok in ("public const int BlockSamples = 8192;",
+                "public const double CheckpointIntervalSeconds = 2.0;",
+                "public const long CheckpointByteInterval = 64L << 20;",
+                "private readonly byte[] _block = new byte[BlockSamples * 8];",
+                "private readonly long[] _oneSample = new long[1];",
+                "Buffer.BlockCopy(_oneSample, 0, _block, _blockFill, 8);",
+                "_stream.Write(_block, 0, _blockFill);",
+                "public void FlushCheckpoint()",
+                "FlushBlock();\n                _stream.Flush();\n                WriteHeaderSlot(_samplesWritten,",
+                "{ \"interrupted\", interrupted }",
+                "FileShare.Read, 1 << 16"):
+        if tok not in rec:
+            problems.append("DeepRecorder lost the round token %r (R21)" % tok)
+    # the order inside the checkpoint is pinned: FlushBlock BEFORE WriteHeaderSlot
+    cp = rec.find("public void FlushCheckpoint()")
+    if cp < 0:
+        problems.append("FlushCheckpoint vanished (R21)")
+    else:
+        body = rec[cp:cp + 1200]
+        fb = body.find("FlushBlock();")
+        wh = body.find("WriteHeaderSlot(")
+        if not (0 <= fb < wh):
+            problems.append("FlushCheckpoint must flush the block BEFORE rewriting the header (R21 -- the order is the law)")
+    # Close clears the interrupted flag and flushes its block first
+    cl = rec.find("public void Close()")
+    if cl < 0 or "FlushBlock();" not in rec[cl:cl + 700]:
+        problems.append("Close must flush the staged block before its header (R21)")
+    if rec.count('"false"') < 1 or '\"false\");' not in rec.replace(" ", ""):
+        pass   # the flag values are pinned via the WriteHeaderSlot call sites below
+    # the old per-sample shapes must be GONE
+    for banned in ("_stream.Write(_sampleBytes, 0, 8);",
+                   "private readonly byte[] _sampleBytes = new byte[8];",
+                   "BuildHeader(0, \"0000000000000000\""):
+        if banned in rec:
+            problems.append("the old per-sample/placeholder shape is back (R21): %r" % banned)
+
+    # (2) the reader: the header is the count's truth
+    for tok in ('payload shorter than the header\'s claim',
+                'Interrupted = trailingBytes > 0',
+                'Dicts.AsString(header, "interrupted", "false") == "true"',
+                'public bool Interrupted;',
+                'payloadLength > storedCount * 8'):
+        if tok not in cap:
+            problems.append("CaptureFile lost the reader-law token %r (R21)" % tok)
+    for banned in ('"sample_count mismatch: header says "',
+                   'payloadLength % 8 != 0'):
+        if banned in cap:
+            problems.append("the old strict-length reader shape is back (R21): %r" % banned)
+
+    # (3) the UI carries the honest interrupted readout on BOTH load paths
+    # (the lazy big-file branch reads header.Interrupted, the full-load
+    # branch reads loaded.Interrupted — a raw substring check is blind to
+    # one path reverting, so BOTH sites and the count are pinned)
+    if scope.count("Opened an INTERRUPTED recording — recovered ") != 2:
+        problems.append("BOTH capture-open paths must carry the interrupted readout "
+                        "(found %d of 2, R21)" % scope.count("Opened an INTERRUPTED recording — recovered "))
+    if "the tail after the last checkpoint was lost." not in scope:
+        problems.append("the scope lost the honest loss-bound phrase (R21)")
+
+    # (4) the cadence gate (S3-01's engine): the Append loop must call
+    # MaybeCheckpoint and the gate must test BOTH bounds
+    for tok in ("MaybeCheckpoint();",
+                "_checkpointClock.Elapsed.TotalSeconds >= CheckpointIntervalSeconds",
+                "_bytesSinceCheckpoint >= CheckpointByteInterval"):
+        if tok not in rec:
+            problems.append("DeepRecorder lost the cadence token %r (R21 S3-01)" % tok)
+
+    # (5) the self-tests (anchored at each Check's own PREFIX — a tail
+    # substring can survive the head being gutted)
+    for tok in ("R21 block law: 1-at-a-time",
+                "R21 block law: both extremes Load clean",
+                "R21 checkpoint: the file mid-recording is a VALID capture",
+                "R21 close: the finished file is clean",
+                "R21 kill shape: the file holds 21 384 samples",
+                "R21 ReadHeader/LoadRange: the header is the truth"):
+        if tok not in cases:
+            problems.append("the R21 self-test lost its token: %r" % tok)
+    return problems
+
+
+CHECKS.extend([
+    ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

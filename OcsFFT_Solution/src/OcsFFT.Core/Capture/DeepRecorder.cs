@@ -13,9 +13,31 @@
 // (same byte length — the payload is never moved). The app's JSON reader
 // (JavaScriptSerializer) ignores trailing whitespace after the object.
 //
+// R21/V2 S3-01 + S3-02 (the recorder round):
+//   * BLOCK BUFFERING: appends land in one 64 KiB block (8192 samples);
+//     a full block is hashed and written with ONE FileStream.Write. The
+//     old law wrote 8 bytes per sample — at 3 MS/s that was 3M managed-
+//     to-native Write calls per second on the drain thread. The FNV
+//     order and the file bytes are IDENTICAL (the block is hashed in
+//     order); only the syscall count changed.
+//   * CHECKPOINTS: every CheckpointIntervalSeconds (2 s) or
+//     CheckpointByteInterval (64 MiB) of payload — whichever comes first
+//     — the current block is flushed and the header slot is rewritten
+//     with the CURRENT count and hash. A crash (kill -9, power loss, the
+//     native SciChart death class) therefore loses at most the tail
+//     since the last checkpoint, and CaptureFile.Load recovers the file
+//     as a valid capture of the checkpointed samples (the "interrupted"
+//     header field names it). The old law wrote the real header ONLY in
+//     Close: any crash left sample_count=0 and a zero checksum — the
+//     whole recording unreadable. Residual risk, stated honestly: a tear
+//     INSIDE the 1035-byte header rewrite itself can still cost the
+//     file (same exposure class the old Close had every time); the
+//     checkpoint narrows the common case, it is not a journal.
+//
 // Honesty rules:
-//   * An interrupted recording (crash before Close) fails Load with a
-//     checksum mismatch — a damaged file is never silently accepted.
+//   * An interrupted recording loads as the samples of its last
+//     checkpoint, checksum-verified and flagged Interrupted — never
+//     silently, never invented.
 //   * Cancel() deletes the partial file.
 //   * Append after Close throws ObjectDisposedException.
 // =====================================================================
@@ -36,6 +58,25 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>Reserved header slot size (JSON + space padding).</summary>
         public const int ReservedHeaderBytes = 1024;
 
+        /// <summary>R21/V2 S3-02: samples per buffered block (64 KiB —
+        /// under the 85 KB LOH threshold, one FileStream.Write per full
+        /// block). The file bytes are IDENTICAL to the per-sample law;
+        /// only the syscall count changed.</summary>
+        public const int BlockSamples = 8192;
+
+        /// <summary>R21/V2 S3-01: checkpoint cadence — the header slot is
+        /// refreshed with the current count + hash at most this many
+        /// seconds apart, so a crash loses at most this much tail (the
+        /// report's own proposal: every 2 s or 64 MiB, whichever first).
+        /// </summary>
+        public const double CheckpointIntervalSeconds = 2.0;
+
+        /// <summary>R21/V2 S3-01: the byte-side cadence of the same law —
+        /// at 3 MS/s the 64 MiB bound fires every ~9.3 s, so the 2 s
+        /// clock governs; at very high rates the byte bound keeps the
+        /// at-risk tail bounded in BYTES too.</summary>
+        public const long CheckpointByteInterval = 64L << 20;
+
         private readonly string _path;
         private readonly double _sampleRateHz;
         private readonly DateTime _createdUtc;
@@ -46,7 +87,17 @@ namespace Enf.OcsFFT.Core.Capture
         private long _samplesWritten;
         private ulong _hash = 14695981039346656037UL;   // FNV-1a 64 (same as CaptureFile)
         private const ulong FnvPrime = 1099511628211UL;
-        private readonly byte[] _sampleBytes = new byte[8];
+
+        // R21/V2 S3-02: the block buffer — appends land here; a full
+        // block is hashed whole and written with ONE call.
+        private readonly byte[] _block = new byte[BlockSamples * 8];
+        private int _blockFill;                           // BYTES staged in _block
+        private readonly long[] _oneSample = new long[1]; // the 8-byte staging cell (no per-sample array)
+
+        // R21/V2 S3-01: the checkpoint cadence state.
+        private readonly System.Diagnostics.Stopwatch _checkpointClock =
+            new System.Diagnostics.Stopwatch();
+        private long _bytesSinceCheckpoint;
 
         // R282at (part A — agent 1 F-08 / agent 3 F-07): one leaf gate
         // over Append/Close/Cancel and the counters. The corruption
@@ -59,7 +110,9 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>Samples appended so far.</summary>
         public long SamplesWritten { get { lock (_gate) { return _samplesWritten; } } }
 
-        /// <summary>Payload bytes written so far (8 per sample).</summary>
+        /// <summary>Payload bytes committed to the recording (8 per
+        /// sample; a tail of at most one block may still be staged in
+        /// memory until the next flush/checkpoint).</summary>
         public long BytesWritten { get { lock (_gate) { return _samplesWritten * 8; } } }
 
         /// <summary>Target file path.</summary>
@@ -74,10 +127,15 @@ namespace Enf.OcsFFT.Core.Capture
             _sourceType = sourceType ?? "";
             _createdUtc = DateTime.UtcNow;
 
-            _stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+            // R21/V2 S3-01: FileShare.Read — the growing file's flushed
+            // prefix stays readable while the recording runs (the
+            // recovery readout, and a user copying the file mid-run).
+            // Nobody else may WRITE it; that stays exclusive.
+            _stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16);
             try
             {
                 WritePlaceholderHeader();
+                _checkpointClock.Start();
             }
             catch (Exception)
             {
@@ -90,65 +148,91 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>
         /// Append samples (little-endian doubles) and update the running
         /// checksum. An empty array is a no-op; null is rejected.
+        /// Samples land in the 64 KiB block buffer; a full block is
+        /// hashed and written with one call (R21/V2 S3-02).
         /// </summary>
         public void Append(double[] samples)
         {
             lock (_gate)
             {
-            if (_closed || _stream == null) throw new ObjectDisposedException("DeepRecorder");
-            if (samples == null) throw new ArgumentNullException("samples");
-            if (samples.Length == 0) return;
-            if (_samplesWritten + samples.Length > CaptureFile.MaxSamples)
-            {
-                // Same ceiling as the format itself: a file beyond it could
-                // never be reopened. Surface it loudly, mid-recording.
-                throw new InvalidOperationException(
-                    "Recording reached the .enfcap ceiling of " + CaptureFile.MaxSamples + " samples ("
-                    + (CaptureFile.MaxSamples / 1000000) + " M). Stop and start a new file.");
-            }
-
-            for (int i = 0; i < samples.Length; i++)
-            {
-                long bits = BitConverter.DoubleToInt64Bits(samples[i]);
-                for (int b = 0; b < 8; b++)
+                if (_closed || _stream == null) throw new ObjectDisposedException("DeepRecorder");
+                if (samples == null) throw new ArgumentNullException("samples");
+                if (samples.Length == 0) return;
+                if (_samplesWritten + samples.Length > CaptureFile.MaxSamples)
                 {
-                    byte value = (byte)(bits >> (8 * b));
-                    _sampleBytes[b] = value;
-                    _hash ^= value;
-                    _hash *= FnvPrime;
+                    // Same ceiling as the format itself: a file beyond it could
+                    // never be reopened. Surface it loudly, mid-recording.
+                    throw new InvalidOperationException(
+                        "Recording reached the .enfcap ceiling of " + CaptureFile.MaxSamples + " samples ("
+                        + (CaptureFile.MaxSamples / 1000000) + " M). Stop and start a new file.");
                 }
-                _stream.Write(_sampleBytes, 0, 8);
+
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    _oneSample[0] = BitConverter.DoubleToInt64Bits(samples[i]);
+                    Buffer.BlockCopy(_oneSample, 0, _block, _blockFill, 8);
+                    _blockFill += 8;
+                    if (_blockFill == _block.Length) FlushBlock();
+                }
+                _samplesWritten += samples.Length;
+                MaybeCheckpoint();
             }
-            _samplesWritten += samples.Length;
+        }
+
+        /// <summary>
+        /// R21/V2 S3-01 — the crash-consistency boundary (also the test
+        /// hook): flush the staged block, push the bytes to disk, and
+        /// rewrite the header slot with the CURRENT sample count and
+        /// checksum. After this call the on-disk file is, all by itself,
+        /// a valid .enfcap of everything appended so far (flagged
+        /// interrupted — a later Close clears the flag). A crash from
+        /// here to the next checkpoint loses at most the tail.
+        /// </summary>
+        public void FlushCheckpoint()
+        {
+            lock (_gate)
+            {
+                if (_closed || _stream == null) return;
+                // ORDER IS THE LAW: the block first (so the payload on
+                // disk covers the count the header is about to claim),
+                // then the header — a checkpoint that wrote the header
+                // first would claim bytes not yet on disk (a torn-write
+                // rejection on recovery).
+                FlushBlock();
+                _stream.Flush();
+                WriteHeaderSlot(_samplesWritten,
+                    _hash.ToString("X16", CultureInfo.InvariantCulture), "true");
+                _stream.Flush();
+                _stream.Seek(0, SeekOrigin.End);   // the next payload append lands at the tail
+                _checkpointClock.Reset();
+                _checkpointClock.Start();
+                _bytesSinceCheckpoint = 0;
             }
         }
 
         /// <summary>
         /// Finalize: rewrite the reserved header slot with the real sample
         /// count and payload checksum, flush to disk, close. The file is
-        /// now a valid .enfcap.
+        /// now a valid, clean .enfcap.
         /// </summary>
         public void Close()
         {
             lock (_gate)
             {
-            if (_closed) return;
-            try
-            {
-                byte[] header = BuildHeader(_samplesWritten, _hash.ToString("X16", CultureInfo.InvariantCulture));
-                _stream.Seek(0, SeekOrigin.Begin);
-                _stream.Write(System.Text.Encoding.ASCII.GetBytes(CaptureFile.Magic), 0, CaptureFile.Magic.Length);
-                byte[] lengthBytes = BitConverter.GetBytes(header.Length);
-                _stream.Write(lengthBytes, 0, 4);
-                _stream.Write(header, 0, header.Length);
-                _stream.Flush();
-            }
-            finally
-            {
-                _closed = true;
-                _stream.Dispose();
-                _stream = null;
-            }
+                if (_closed) return;
+                try
+                {
+                    FlushBlock();
+                    WriteHeaderSlot(_samplesWritten,
+                        _hash.ToString("X16", CultureInfo.InvariantCulture), "false");
+                    _stream.Flush();
+                }
+                finally
+                {
+                    _closed = true;
+                    _stream.Dispose();
+                    _stream = null;
+                }
             }
         }
 
@@ -180,20 +264,70 @@ namespace Enf.OcsFFT.Core.Capture
         }
 
         // ------------------------------------------------------------------
+        // the block + checkpoint machinery (caller holds _gate)
+        // ------------------------------------------------------------------
+
+        /// <summary>Hash the staged block span in order and write it with
+        /// ONE call. The FNV sequence is byte-identical to the old
+        /// per-sample law (the bytes are the same bytes, in the same
+        /// order) — only the syscall count changed.</summary>
+        private void FlushBlock()
+        {
+            if (_blockFill == 0) return;
+            for (int i = 0; i < _blockFill; i++)
+            {
+                _hash ^= _block[i];
+                _hash *= FnvPrime;
+            }
+            _stream.Write(_block, 0, _blockFill);
+            _bytesSinceCheckpoint += _blockFill;
+            _blockFill = 0;
+        }
+
+        /// <summary>The cadence gate: 2 s of wall time or 64 MiB of
+        /// payload since the last checkpoint, whichever fires first.</summary>
+        private void MaybeCheckpoint()
+        {
+            if (_checkpointClock.Elapsed.TotalSeconds >= CheckpointIntervalSeconds
+                || _bytesSinceCheckpoint >= CheckpointByteInterval)
+            {
+                FlushCheckpoint();
+            }
+        }
+
+        // ------------------------------------------------------------------
         // header slot
         // ------------------------------------------------------------------
         private void WritePlaceholderHeader()
         {
-            // A syntactically valid header with placeholder count/checksum;
-            // only ever parsed after Close() replaces it.
-            byte[] placeholder = BuildHeader(0, "0000000000000000");
+            // A syntactically valid header claiming ZERO samples with the
+            // TRUE hash of an empty payload (the FNV offset basis — _hash
+            // before any byte is flushed). A crash before the first
+            // checkpoint then recovers as an honest interrupted recording
+            // of zero samples (the R21 reader law), never as "corrupt".
+            byte[] placeholder = BuildHeader(0,
+                _hash.ToString("X16", CultureInfo.InvariantCulture), "true");
+            _stream.Seek(0, SeekOrigin.Begin);
             _stream.Write(System.Text.Encoding.ASCII.GetBytes(CaptureFile.Magic), 0, CaptureFile.Magic.Length);
             byte[] lengthBytes = BitConverter.GetBytes(placeholder.Length);
             _stream.Write(lengthBytes, 0, 4);
             _stream.Write(placeholder, 0, placeholder.Length);
         }
 
-        private byte[] BuildHeader(long sampleCount, string checksum)
+        /// <summary>Rewrite the reserved slot in place (magic + length +
+        /// padded JSON — a fixed 1035-byte region; the payload is never
+        /// moved).</summary>
+        private void WriteHeaderSlot(long sampleCount, string checksum, string interrupted)
+        {
+            byte[] header = BuildHeader(sampleCount, checksum, interrupted);
+            _stream.Seek(0, SeekOrigin.Begin);
+            _stream.Write(System.Text.Encoding.ASCII.GetBytes(CaptureFile.Magic), 0, CaptureFile.Magic.Length);
+            byte[] lengthBytes = BitConverter.GetBytes(header.Length);
+            _stream.Write(lengthBytes, 0, 4);
+            _stream.Write(header, 0, header.Length);
+        }
+
+        private byte[] BuildHeader(long sampleCount, string checksum, string interrupted)
         {
             var header = new Dictionary<string, object>
             {
@@ -204,7 +338,12 @@ namespace Enf.OcsFFT.Core.Capture
                 { "source_type", _sourceType },
                 { "source_params", new Dictionary<string, object>() },
                 { "checksum_fn", "fnv1a64" },
-                { "payload_checksum", checksum }
+                { "payload_checksum", checksum },
+                // R21/V2 S3-01: "true" while the recording is running (the
+                // checkpoint headers), "false" only from Close — a string,
+                // the format's JSON-safe convention; old readers ignore
+                // the unknown key, old files read back as "false".
+                { "interrupted", interrupted }
             };
             byte[] json = new System.Text.UTF8Encoding(false).GetBytes(Json.Write(header));
             if (json.Length > ReservedHeaderBytes)

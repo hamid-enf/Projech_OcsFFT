@@ -6993,3 +6993,93 @@ segmented tokens, the self-test tokens, the mirror run. The R251c
 pin was AMENDED to the evolved interface list (a law evolving, not a
 drift). NEGATIVE BATTERY 7/7 RED. Battery: static 311/311. Firmware
 untouched (the law is host-side). Stamp R282.112 / 0.1.112.
+
+## PART R21 — the durable recorder: one Write per 64 KiB block, a checkpoint header every 2 s (V2 S3-02 + S3-01)
+
+Two surviving V2 findings on the deep recorder, one law.
+
+S3-02 (the write storm): DeepRecorder.Append wrote EACH sample with
+its own 8-byte _stream.Write — at 3 MS/s that is three million Write
+calls per second of recording, each one a syscall boundary. S3-01
+(the all-or-nothing header): the header slot (count, checksum,
+"finished" flag) was written only in Close — a kill, a crash or a
+power loss left a file whose header said ZERO samples: the whole
+recording was unreadable, not just the tail. Worst case at a 10-minute
+capture: 100 % of the data lost to a 0.333 % event.
+
+THE BLOCK LAW (S3-02): Append stages into a 64 KiB byte block (8 192
+samples) through a single long[1] cell + Buffer.BlockCopy — no
+per-sample allocation, no per-sample Write — and the block lands with
+ONE Write in FlushBlock. The FNV checksum folds the block's bytes
+bit-for-bit in the same order the old per-sample law used, so the
+on-disk bytes (and the checksum) are IDENTICAL to the old format: the
+block law is a syscall discipline, not a format change. Mirror M1
+proves it three ways (1-at-a-time, all-at-once, random chunkings ->
+byte-identical payloads). Mirror M2: 3 MS/s is now ~366 Write/s — the
+8 192 x reduction. The stream opens FileShare.Read with a 64 KiB
+buffer: a growing recording is READABLE while it is being written
+(pinned; a FileShare.None revert is a negative-battery case).
+
+THE CHECKPOINT LAW (S3-01): a Stopwatch + a byte counter fire
+FlushCheckpoint every 2.0 s or 64 MiB (whichever first). The order
+INSIDE the checkpoint is law: FlushBlock FIRST (the staged bytes reach
+the OS before any header claims them), then stream.Flush, then
+WriteHeaderSlot(count, hash, "true") — the "interrupted" flag is the
+string "true" while recording — then Flush again, Seek back to the
+payload end, reset the clock. Close flushes the partial block and
+clears the flag to "false". A zero-sample file (killed before the
+first checkpoint) still carries the HONEST placeholder: count 0, the
+real FNV offset-basis checksum, flag "true" — it opens as a valid
+empty capture instead of a zeroed-header ghost. Worst case of a kill
+is now the 2 s since the last checkpoint (0.333 % of a 10-minute
+run); the mirror's kill shape: 21 384 samples on disk, 5 000
+recovered from the last checkpoint, the post-checkpoint tail honestly
+lost.
+
+THE READER LAW (the header is the count's truth): Load/ReadHeader
+validate the stored count against the payload length the OTHER way
+round — payload SHORTER than the claim is a torn write (Corrupt);
+payload LONGER (a post-checkpoint tail the header never counted) is
+TOLERATED: the file opens, the checksum guards exactly the claimed
+span, the trailing bytes set CaptureData.Interrupted /
+CaptureHeaderInfo.Interrupted. The old strict law ("sample_count
+mismatch" on any inequality, and the payloadLength % 8 shape) is
+BANNED — those tokens are pinned as must-not-exist. The UI carries
+the honest readout on BOTH open paths (lazy big-file and full load):
+"Opened an INTERRUPTED recording — recovered N samples
+(checksum-verified); the tail after the last checkpoint was lost."
+
+KNOWN RESIDUAL RISK (pinned in the code comment): the header slot
+rewrite is 1 035 bytes of non-atomic IO — a kill INSIDE that window
+can tear the header itself; the checkpoint cadence keeps that window
+rare and the flag stays "true" until the clean Close. A future round
+could double-buffer the header; the risk is documented, not hidden.
+
+METERS: mirror_r21.py, 14/14 proofs — M1 block identity (three
+chunkings byte-identical, FNV order unchanged), M2 the syscall model
+(3 M/s -> 366/s), M3 the checkpoint protocol (order, flag lifecycle,
+the honest zero-sample placeholder, the torn-header residual), M4 the
+reader truth table (torn-short rejected / trailing tail tolerated and
+flagged / checksum still guards the claim / ranges clamp to the
+claimed span). Self-tests: the block law (both extremes Load clean),
+the mid-recording read (the file while the recorder still holds it is
+a VALID capture, flagged interrupted — FileShare.Read made law), the
+close shape (the finished file clean, flag cleared), the kill shape
+(21 384 / 5 000), a flipped bit (still fails the checksum), a torn
+write (a closed exact-length file cut 3 bytes — rejected). Check
+family 2 840.
+
+GUARDS (check #312): the block constants, the long[1] staging cell,
+FlushBlock's one Write, the per-sample Write SHAPE BANNED, the
+placeholder with the real FNV basis (a zeroed checksum banned), the
+cadence tokens (MaybeCheckpoint call + both bounds), the
+flush-block-BEFORE-header order, Close's flag clear, FileShare.Read,
+the reader's truth table + both banned tokens, the readout pinned at
+count == 2 (one path reverting used to be invisible), the self-test
+tokens anchored at each Check's own PREFIX (a tail substring survives
+the head being gutted — the first battery run caught that blindspot),
+the mirror run. NEGATIVE BATTERY 9/9 RED — the first run was 6/9 and
+taught the check its three blindspots (the tail-vs-prefix anchor, the
+one-of-two UI paths, the missing cadence pin); the sharpened check
+catches all nine. Battery: static 312/312. Firmware untouched. Stamp
+R282.113 / 0.1.113.

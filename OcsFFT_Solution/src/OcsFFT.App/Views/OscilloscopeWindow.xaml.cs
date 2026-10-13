@@ -8954,6 +8954,15 @@ namespace Enf.OcsFFT.App.Views
                     _loadedBigCount = header.SampleCount;
                     _loadedFileName = Path.GetFileName(dialog.FileName);
                     DisplayLoadedCapture();
+                    if (header.Interrupted)
+                    {
+                        // R21/V2 S3-01: a recovered recording — say so, with
+                        // the honest loss bound (the tail since the last
+                        // checkpoint is gone).
+                        ConfigHint.Text = "Opened an INTERRUPTED recording — recovered "
+                            + header.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples (checksum-verified); the tail after the last checkpoint was lost.";
+                    }
                     return;
                 }
             }
@@ -8979,6 +8988,14 @@ namespace Enf.OcsFFT.App.Views
             _loadedBigCount = 0;
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
+            if (loaded.Interrupted)
+            {
+                // R21/V2 S3-01: a recovered recording — say so, with the
+                // honest loss bound (the tail since the last checkpoint).
+                ConfigHint.Text = "Opened an INTERRUPTED recording — recovered "
+                    + loaded.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (checksum-verified); the tail after the last checkpoint was lost.";
+            }
         }
 
         private bool IsLazyFileCapture

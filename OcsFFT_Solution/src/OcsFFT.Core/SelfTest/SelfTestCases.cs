@@ -7632,6 +7632,124 @@ namespace Enf.OcsFFT.Core
                     "LoadDecimated within maxPoints: stride 1, everything returned");
 
                 // ----------------------------------------------------------
+                // R21/V2 S3-02: the block law is byte-identical to the old
+                // per-sample law — three recorders, the SAME 30 000 samples,
+                // three chunkings (1 at a time / all at once / seeded random
+                // 1..997): the payload spans and the checksums must agree.
+                // ----------------------------------------------------------
+                int r21n = 30000;
+                var r21vals = new double[r21n];
+                for (int i = 0; i < r21n; i++) r21vals[i] = i * 0.5;
+                string r21a = Path.Combine(dir, "r21a.enfcap");
+                string r21b = Path.Combine(dir, "r21b.enfcap");
+                string r21c = Path.Combine(dir, "r21c.enfcap");
+                var r21ra = new DeepRecorder(r21a, 1000000.0, "scope-record");
+                for (int i = 0; i < r21n; i++) r21ra.Append(new double[] { r21vals[i] });
+                r21ra.Close();
+                var r21rb = new DeepRecorder(r21b, 1000000.0, "scope-record");
+                r21rb.Append(r21vals);
+                r21rb.Close();
+                var r21rc = new DeepRecorder(r21c, 1000000.0, "scope-record");
+                var r21rng = new Random(21);
+                int r21pos = 0;
+                while (r21pos < r21n)
+                {
+                    int take = Math.Min(r21n - r21pos, 1 + r21rng.Next(997));
+                    var piece = new double[take];
+                    Array.Copy(r21vals, r21pos, piece, 0, take);
+                    r21rc.Append(piece);
+                    r21pos += take;
+                }
+                r21rc.Close();
+                byte[] r21ba = File.ReadAllBytes(r21a);
+                byte[] r21bb = File.ReadAllBytes(r21b);
+                byte[] r21bc = File.ReadAllBytes(r21c);
+                int r21payloadOffset = CaptureFile.Magic.Length + 4 + DeepRecorder.ReservedHeaderBytes;
+                bool r21sameBytes = r21ba.Length == r21bb.Length && r21bb.Length == r21bc.Length;
+                for (int i = r21payloadOffset; r21sameBytes && i < r21ba.Length; i++)
+                {
+                    if (r21ba[i] != r21bb[i] || r21bb[i] != r21bc[i]) r21sameBytes = false;
+                }
+                SelfTest.Check(r21sameBytes,
+                    "R21 block law: 1-at-a-time, all-at-once and random chunkings produce byte-identical payloads (the FNV order never changed)");
+                CaptureData r21la = CaptureFile.Load(r21a);
+                CaptureData r21lb = CaptureFile.Load(r21b);
+                bool r21sameLoad = r21la.Samples.Length == r21n && r21lb.Samples.Length == r21n
+                    && !r21la.Interrupted && !r21lb.Interrupted
+                    && r21la.Samples[r21n - 1] == (r21n - 1) * 0.5;
+                SelfTest.Check(r21sameLoad,
+                    "R21 block law: both extremes Load clean (30 000 samples, closed files are NOT interrupted)");
+
+                // ----------------------------------------------------------
+                // R21/V2 S3-01: the checkpoint law. A checkpoint makes the
+                // on-disk file a VALID capture of everything so far —
+                // readable WHILE the recording still runs (FileShare.Read),
+                // flagged interrupted. Close clears the flag.
+                // ----------------------------------------------------------
+                string r21cp = Path.Combine(dir, "r21cp.enfcap");
+                var r21rec = new DeepRecorder(r21cp, 1000.0, "scope-record");
+                var r21first = new double[5000];
+                for (int i = 0; i < 5000; i++) r21first[i] = i;
+                r21rec.Append(r21first);
+                r21rec.FlushCheckpoint();
+                CaptureData r21mid = CaptureFile.Load(r21cp);   // the recorder still holds the file
+                bool r21recovered = r21mid.Samples.Length == 5000 && r21mid.Interrupted;
+                for (int i = 0; r21recovered && i < 5000; i += 501)
+                {
+                    if (r21mid.Samples[i] != i) r21recovered = false;
+                }
+                SelfTest.Check(r21recovered,
+                    "R21 checkpoint: the file mid-recording is a VALID capture of the 5 000 checkpointed samples, flagged interrupted (read while the recorder still holds it)");
+                var r21second = new double[3000];
+                for (int i = 0; i < 3000; i++) r21second[i] = 5000 + i;
+                r21rec.Append(r21second);
+                r21rec.Close();
+                CaptureData r21final = CaptureFile.Load(r21cp);
+                SelfTest.Check(r21final.Samples.Length == 8000 && !r21final.Interrupted
+                    && r21final.Samples[7999] == 7999.0,
+                    "R21 close: the finished file is clean — 8 000 samples, the interrupted flag cleared");
+
+                // ----------------------------------------------------------
+                // The killed-recording shape: whole blocks flushed AFTER the
+                // last checkpoint sit on disk as a trailing tail. Load
+                // recovers the checkpointed span and IGNORES the tail; the
+                // checksum still guards the claimed span.
+                // ----------------------------------------------------------
+                string r21kill = Path.Combine(dir, "r21kill.enfcap");
+                var r21krec = new DeepRecorder(r21kill, 1000.0, "scope-record");
+                r21krec.Append(r21first);          // 5 000 staged
+                r21krec.FlushCheckpoint();         // header says 5 000; block emptied
+                r21krec.Append(new double[DeepRecorder.BlockSamples]);   // one full block -> flushed
+                r21krec.Append(new double[DeepRecorder.BlockSamples]);   // a second full block
+                // NO checkpoint, NO Close — this is the kill-between-checkpoints file.
+                byte[] r21kbytes = File.ReadAllBytes(r21kill);
+                long r21kpayload = r21kbytes.Length - (CaptureFile.Magic.Length + 4 + DeepRecorder.ReservedHeaderBytes);
+                CaptureData r21kload = CaptureFile.Load(r21kill);
+                SelfTest.Check(r21kpayload == (5000 + 2 * DeepRecorder.BlockSamples) * 8
+                    && r21kload.Samples.Length == 5000 && r21kload.Interrupted,
+                    "R21 kill shape: the file holds 21 384 samples on disk but Load recovers the 5 000-sample checkpoint span, trailing tail tolerated and flagged",
+                    "payload=" + r21kpayload + " recovered=" + r21kload.Samples.Length);
+                byte[] r21flipped = (byte[])r21kbytes.Clone();
+                r21flipped[CaptureFile.Magic.Length + 4 + DeepRecorder.ReservedHeaderBytes + 100] ^= 0xFF;
+                File.WriteAllBytes(Path.Combine(dir, "r21flip.enfcap"), r21flipped);
+                SelfTest.CheckThrows<InvalidDataException>(
+                    delegate { CaptureFile.Load(Path.Combine(dir, "r21flip.enfcap")); },
+                    "R21: a flipped byte INSIDE the claimed span of a recovered file still fails the checksum");
+                // a torn write: chop an EXACT-LENGTH closed file so the payload
+                // falls SHORT of the header's claim (chopping the trailing-tail
+                // file would still sit above the claim — the tail absorbs it)
+                byte[] r21chopped = new byte[r21ba.Length - 3];
+                Array.Copy(r21ba, r21chopped, r21chopped.Length);
+                File.WriteAllBytes(Path.Combine(dir, "r21torn.enfcap"), r21chopped);
+                SelfTest.CheckThrows<InvalidDataException>(
+                    delegate { CaptureFile.Load(Path.Combine(dir, "r21torn.enfcap")); },
+                    "R21: a payload shorter than the header's claim is a torn write — rejected");
+                CaptureFile.CaptureHeaderInfo r21kh = CaptureFile.ReadHeader(r21kill);
+                double[] r21krange = CaptureFile.LoadRange(r21kill, 4999, 10);
+                SelfTest.Check(r21kh.SampleCount == 5000 && r21kh.Interrupted && r21krange.Length == 1,
+                    "R21 ReadHeader/LoadRange: the header is the truth (count 5 000, flagged) and ranges clamp to the claimed span");
+
+                // ----------------------------------------------------------
                 // Cancel + validation.
                 // ----------------------------------------------------------
                 string cancelled = Path.Combine(dir, "cancelled.enfcap");

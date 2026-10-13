@@ -49,6 +49,15 @@ namespace Enf.OcsFFT.Core.Capture
         public Dictionary<string, object> SourceParams;
         public int SchemaVersion;
 
+        /// <summary>R21/V2 S3-01: true when the file was recovered from an
+        /// interrupted recording — the header was written by a checkpoint
+        /// (not Close) or the file carries a post-checkpoint tail. The
+        /// samples are checksum-verified truth; the flag only says the
+        /// recording did not end cleanly (the tail since the last
+        /// checkpoint was lost). False on every file saved before the
+        /// contract and on every properly closed recording.</summary>
+        public bool Interrupted;
+
         /// <summary>
         /// GPT-F05: what the samples actually ARE (the wire family, the
         /// acquire mode, the composite representation). Null on captures
@@ -156,11 +165,8 @@ namespace Enf.OcsFFT.Core.Capture
                 throw Corrupt("implausible header length: " + headerLength);
 
             long payloadLength = (long)all.Length - headerOffset - headerLength;
-            if (payloadLength < 0 || payloadLength % 8 != 0)
-                throw Corrupt("payload length is not a multiple of 8");
-
-            long sampleCount = payloadLength / 8;
-            if (sampleCount > MaxSamples) throw Corrupt("sample count exceeds ceiling");
+            if (payloadLength < 0)
+                throw Corrupt("file too small for its header");
 
             string headerJson = new UTF8Encoding(false).GetString(all, headerOffset, headerLength);
             object parsed = Json.Read(headerJson);
@@ -172,9 +178,24 @@ namespace Enf.OcsFFT.Core.Capture
                 throw new InvalidDataException("Unsupported .enfcap schema version: " + version +
                                                " (this build reads v" + SchemaVersion + "; a future migration will handle this).");
 
+            // R21/V2 S3-01 (the killed-recording law): the HEADER is the
+            // truth for the sample count, never the file length. A file
+            // LONGER than the header's claim carries the post-checkpoint
+            // tail of a killed recording (whole blocks, possibly one torn
+            // block) — the claimed span is checksum-verified and the
+            // trailing bytes are ignored, never silently read. A file
+            // SHORTER than the claim is a torn write — corrupt, exactly
+            // as before. Files whose length matches the claim (every
+            // finalized capture ever written) behave byte-for-byte as
+            // they always did.
             long storedCount = Dicts.AsLong(header, "sample_count", -1);
-            if (storedCount != sampleCount)
-                throw Corrupt("sample_count mismatch: header says " + storedCount + ", file holds " + sampleCount);
+            if (storedCount < 0 || storedCount > MaxSamples)
+                throw Corrupt("sample count outside the format's range: " + storedCount);
+            long claimedBytes = storedCount * 8;
+            if (payloadLength < claimedBytes)
+                throw Corrupt("payload shorter than the header's claim — torn write (header says "
+                              + storedCount + " samples, file holds " + (payloadLength / 8) + ")");
+            long trailingBytes = payloadLength - claimedBytes;
 
             double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
             if (sampleRate <= 0) throw Corrupt("missing or invalid sample_rate");
@@ -183,7 +204,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (checksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + checksumFn);
 
             string storedChecksum = Dicts.AsString(header, "payload_checksum", "");
-            byte[] payload = Extract(all, headerOffset + headerLength, (int)payloadLength);
+            byte[] payload = Extract(all, headerOffset + headerLength, (int)claimedBytes);
             if (Fnv1a64Hex(payload) != storedChecksum.ToUpperInvariant())
                 throw Corrupt("payload checksum mismatch — file is damaged");
 
@@ -198,7 +219,7 @@ namespace Enf.OcsFFT.Core.Capture
             return new CaptureData
             {
                 SampleRateHz = sampleRate,
-                Samples = FromLittleEndianBytes(payload, (int)sampleCount),
+                Samples = FromLittleEndianBytes(payload, (int)storedCount),
                 CreatedUtc = createdUtc,
                 SourceType = Dicts.AsString(header, "source_type", ""),
                 SourceParams = Dicts.Get(header, "source_params") as Dictionary<string, object>
@@ -212,7 +233,12 @@ namespace Enf.OcsFFT.Core.Capture
                 Provenance = Enf.OcsFFT.Core.Signals.AcquisitionProvenance.FromDict(
                     Dicts.Get(header, "provenance") as Dictionary<string, object>),
                 Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations")),
-                SchemaVersion = version
+                SchemaVersion = version,
+                // R21/V2 S3-01: a trailing tail is PROOF of interruption even
+                // when the header field was missed; the field alone covers the
+                // kill-right-after-a-checkpoint case (exact length).
+                Interrupted = trailingBytes > 0
+                              || Dicts.AsString(header, "interrupted", "false") == "true"
             };
         }
 
@@ -230,6 +256,10 @@ namespace Enf.OcsFFT.Core.Capture
             public long SampleCount;
             public string SourceType;
             public long PayloadOffset;
+
+            /// <summary>R21/V2 S3-01: the killed-recording flag (the header
+            /// field or a trailing post-checkpoint tail — see Load).</summary>
+            public bool Interrupted;
         }
 
         /// <summary>
@@ -255,10 +285,8 @@ namespace Enf.OcsFFT.Core.Capture
 
                 long payloadOffset = Magic.Length + 4 + headerLength;
                 long payloadLength = stream.Length - payloadOffset;
-                if (payloadLength < 0 || payloadLength % 8 != 0)
-                    throw Corrupt("payload length is not a multiple of 8");
-                long sampleCount = payloadLength / 8;
-                if (sampleCount > MaxSamples) throw Corrupt("sample count exceeds ceiling");
+                if (payloadLength < 0)
+                    throw Corrupt("file too small for its header");
 
                 string headerJson = new UTF8Encoding(false).GetString(probe, Magic.Length + 4,
                     Math.Min(headerLength, got - Magic.Length - 4));
@@ -277,9 +305,14 @@ namespace Enf.OcsFFT.Core.Capture
                 if (version != SchemaVersion)
                     throw new InvalidDataException("Unsupported .enfcap schema version: " + version + ".");
 
+                // R21/V2 S3-01: the header is the truth (see Load) — a
+                // trailing post-checkpoint tail is tolerated and flagged,
+                // a payload shorter than the claim is a torn write.
                 long storedCount = Dicts.AsLong(header, "sample_count", -1);
-                if (storedCount != sampleCount)
-                    throw Corrupt("sample_count mismatch: header says " + storedCount + ", file holds " + sampleCount);
+                if (storedCount < 0 || storedCount > MaxSamples)
+                    throw Corrupt("sample count outside the format's range: " + storedCount);
+                if (payloadLength < storedCount * 8)
+                    throw Corrupt("payload shorter than the header's claim — torn write");
 
                 double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
                 if (sampleRate <= 0) throw Corrupt("missing or invalid sample_rate");
@@ -287,9 +320,11 @@ namespace Enf.OcsFFT.Core.Capture
                 return new CaptureHeaderInfo
                 {
                     SampleRateHz = sampleRate,
-                    SampleCount = sampleCount,
+                    SampleCount = storedCount,
                     SourceType = Dicts.AsString(header, "source_type", ""),
-                    PayloadOffset = payloadOffset
+                    PayloadOffset = payloadOffset,
+                    Interrupted = payloadLength > storedCount * 8
+                                  || Dicts.AsString(header, "interrupted", "false") == "true"
                 };
             }
         }
