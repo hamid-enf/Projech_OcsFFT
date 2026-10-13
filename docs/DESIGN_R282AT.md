@@ -5939,3 +5939,104 @@ the SKIP fold, the raw control + the fabricated MINMAX waveform, the
 signature law, the carry round-trip + the refused lying file). 18
 negative tests, all caught. Battery: static 296/296. Stamp
 R282.98 / 0.1.98.
+
+
+## PART GPT-F06 — the teardown state machine: the announced exits + the park on a timeout
+
+**THE REPORT'S LIFECYCLE ITEM, THE HALF-OPEN HALF (F-06).** The teardown
+was a sequence of joins whose TIMEOUTS were logged and then RACED
+PAST — the report's own catches: (a) the drain join's 2 s bound
+expired, the log named it, and the pump/stages/taps were disposed
+UNDER a drain still pulling them (the resource-after-dispose class,
+one layer under the UI); (b) the trigger capture task was waited
+AFTER the pump disposal — a capture in flight while the pump died
+under it; (c) previous.Wait(8000) was swallowed and device.Stop() ran
+on a port the previous teardown chain still owned (two teardowns, one
+device); (d) a timeout was silently treated as "the worker is dead" —
+nothing verified it, nothing resumed on its eventual exit.
+
+**THE MACHINE (Core/Streams/TeardownChain.cs).** An ordered chain of
+borrower stages; ChainState = Running -> StopRequested ->
+FaultedStopping (THE PARK) -> Completed. Each Stage carries the BOUNDED
+wait for its borrower's REAL exit (re-callable; a THROWN wait counts
+as exited — a crashed borrower cannot borrow anymore), the action that
+runs EXACTLY ONCE after that exit (inside the machine's gate — the
+cursor advances under it), and the fault callback for a timeout at
+THAT stage. THE LAWS: RequestStop is idempotent and NEVER waits (the
+UI thread stays free however stuck the borrower); a bounded wait that
+times out PARKS the chain — the fault is named (the callback dumps to
+the diagnostics ring, logs, and dispatches the UI line), new runs are
+HELD (the run gate reads the chain), and nothing the stuck borrower
+still reads is disposed under it; the walk resumes the moment the
+borrower actually leaves (the parked stage's WaitExit is re-called —
+a timeout is never "the worker is dead"); the state is a volatile
+read; the fault stage's name is written BEFORE the volatile state (the
+reader's acquire sees it); ONE fault per park however many walks timed
+out together; the completion TaskCompletionSource fires exactly once.
+
+**THE WIRING (the App's TeardownDevice, on its background task).**
+Five stages in the report's own order: drain (the worker's ANNOUNCED
+exit — a TCS the loop's own finally sets; the report's "explicit join
+state", not a Thread reference + hope; the announce is created BEFORE
+the thread starts and passed IN, so a retiree's finally can never
+complete a successor's signal; the 2 s bound parks, the reference is
+RETAINED — only the VERIFIED exit nulls _drainWorker, behind the
+identity guard) -> trigger (1.5 s; a capture in flight is a borrower
+too) -> resources (DisposePumpBundle + the taps die HERE and ONLY
+here — nothing the drain or the capture read dies under a live
+borrower) -> previous (8 s on the previous chain's REAL completion
+task — no swallow-and-continue on a shared port) -> device (null-safe:
+a device-less run rides the same machine — Stop, the R256 settle
+beat, the finals, Close, Dispose). The park waits are UNBOUNDED on
+that background thread (the App's R8-2 exit drain bounds them at 5 s
+and names them); the UI never pays a single wait. Stop's own status
+line names the close ("Stopping — the session closes in the
+background; a new Run waits for it."); the run gate's FAULTED arm
+holds new runs with the chain's OWN reason (stuck at '<stage>'),
+separate from the merely-slow close's honest fast-fail.
+
+Proven in tools/mirrors/mirror_f06.py — 10 proofs (T1 the healthy
+walk — the real exit precedes the action, in order, complete; T2 the
+park at the drain — the fault fires BEFORE the borrower's exit,
+NOTHING runs while parked, the late exit resumes and the order holds;
+T3 the OLD-law counterfactual — the timeout path disposed the bundle
+UNDER the still-live borrower, by construction; T4 the
+trigger-before-pump order — the pump never dies under a capture in
+flight; T5 the previous-chain law — B's device stage never runs while
+A is incomplete; T5b the OLD-law counterfactual — the swallowed wait
+touched the device on the old shape's own schedule; T6 the
+exactly-once law under three concurrent walks; T7 the UI-free stop;
+T8 the inhibit — a parked chain is not complete and names its stage,
+a crashed borrower counts as exited; T9 one fault per park — four
+walks timed out together, the fault fired ONCE, the second park fired
+it again). Check #297 (runs the mirror; pins the machine's states,
+the Stage contract, the volatile state, the exactly-once comment, the
+crashed-borrower law; the App's fields + the spawn's
+pass-it-in announce + the loop's finally + the unification's frozen
+announce + the 7-arg call + the walk loop + the park arms +
+WaitNoThrow/FaultTeardown + the FAULT gate as ONE contiguous
+condition — a neutering '&& false'/'||' cannot hide + the Stopping
+line + the stage ORDER drain<trigger<resources<previous<device + the
+old swallow shapes BANNED + Stop's no-wait law; the self-test
+tokens). THE E-1/R282at pins amended with the evolution notes (the
+join became the announced exit waited bounded inside the machine's
+drain stage — the CHECKED-wait, RETAINED-reference and NAMED-fault
+laws carried). THE ROUND'S OWN TEETH: the mirror's T3 first read its
+verdict before the borrower's exit reached the log (the join now
+precedes the check); the negative battery's N6 survived as
+STAY-GREEN — and it was RIGHT: the run gate's FAULT arm had been left
+neutered by a dead '&& false' from the killed first battery (two
+artifacts in the tree, both caught and cleaned), so the pin became
+the full contiguous condition and three neuter variants now fail; the
+desk-check (this sandbox has no dotnet — his machine is the compiler)
+caught two subtle races in the machine itself BEFORE any build: the
+fault stage's name was written AFTER the volatile state (a reader
+could see FaultedStopping with an empty name — the order is now
+name-first, state-last) and two concurrent timed-out walks could fire
+OnFault twice (now ONE fault per park, proven by T9); edit_file
+dropped the BOM twice (the BOM check caught it both times). 8 new
+self-tests (meter: 2939 = 2931 + 8 — the healthy walk, the park +
+resume, the inhibit, the crashed borrower, the exactly-once law, the
+previous-chain law, the UI-free stop, the state vocabulary). 11
+negative tests, all caught. Battery: static 297/297. Stamp
+R282.99 / 0.1.99.

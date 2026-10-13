@@ -17,6 +17,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Units;
@@ -32857,4 +32858,248 @@ steps:
                 "a capture that misnames its own samples (raw label on min/max facts) is REFUSED at load");
         }
     }
+
+    // ====================================================================
+    // GPT-F06 (the external audit's lifecycle item — the half-open half):
+    // the teardown state machine. The old shape raced past its own join
+    // timeouts: the pump/stages/taps were disposed under a drain still
+    // pulling them, the trigger task was waited after the disposal, and a
+    // swallowed previous.Wait let two teardowns touch one device. The
+    // machine's laws, proven here with real threads and real delays (the
+    // mirror twin is tools/mirrors/mirror_f06.py):
+    //   * the ORDER law — a stage's action runs only after its borrower's
+    //     REAL exit (never on a timeout);
+    //   * the PARK — a timed-out stage is named (the fault callback),
+    //     holds the walk, and RESUMES on the borrower's eventual exit;
+    //   * the EXACTLY-ONCE law under concurrent walks;
+    //   * the inhibit — a parked chain is not complete (new runs held).
+    // ====================================================================
+    internal static class TeardownChainTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The teardown state machine (GPT-F06)");
+
+            // (1) THE HEALTHY WALK — order + exactly-once + completion.
+            // A borrower thread that exits after 120 ms; the stage's
+            // bounded wait (2 s) sees the real exit; the action fires
+            // AFTER it; the chain completes and the completion task is
+            // done.
+            List<string> events = new List<string>();
+            var drainExit = new TaskCompletionSource<bool>();
+            var orderLock = new object();
+            var borrower = new Thread(delegate()
+            {
+                Thread.Sleep(120);
+                lock (orderLock) { events.Add("drain-exit"); }
+                drainExit.TrySetResult(true);
+            });
+            var chain = new TeardownChain(
+                new TeardownChain.Stage("drain",
+                    delegate { return drainExit.Task.Wait(2000); },
+                    delegate { lock (orderLock) { events.Add("drain-action"); } },
+                    delegate { lock (orderLock) { events.Add("drain-fault"); } }),
+                new TeardownChain.Stage("device",
+                    delegate { return true; },
+                    delegate { lock (orderLock) { events.Add("device-action"); } },
+                    delegate { lock (orderLock) { events.Add("device-fault"); } }));
+            chain.RequestStop();
+            borrower.Start();
+            bool done = chain.Advance();
+            lock (orderLock)
+            {
+                SelfTest.Check(done && chain.Completed && chain.CompletionTask.IsCompleted
+                    && events.Count == 3
+                    && events.IndexOf("drain-exit") < events.IndexOf("drain-action")
+                    && events.IndexOf("drain-action") < events.IndexOf("device-action"),
+                    "GPT-F06: the healthy walk — the borrower's REAL exit precedes its action, the stages run in order, the chain completes (the completion task fires)",
+                    "done=" + done + " events=" + string.Join(",", events.ToArray()));
+            }
+            borrower.Join();
+
+            // (2) THE PARK + THE RESUME (the report's own scenario: a pull
+            // blocking past the join bound). The borrower exits at 400 ms;
+            // the stage's bound is 30 ms — the first Advance parks (the
+            // fault fires, NOTHING after the stage runs), the unbounded
+            // park wait sees the real exit, the resumed walk completes,
+            // and every action fired exactly once.
+            List<string> ev2 = new List<string>();
+            var lock2 = new object();
+            var lateExit = new TaskCompletionSource<bool>();
+            var stuckBorrower = new Thread(delegate()
+            {
+                Thread.Sleep(400);
+                lock (lock2) { ev2.Add("borrower-exit"); }
+                lateExit.TrySetResult(true);
+            });
+            var chain2 = new TeardownChain(
+                new TeardownChain.Stage("drain",
+                    delegate { return lateExit.Task.Wait(30); },
+                    delegate { lock (lock2) { ev2.Add("drain-action"); } },
+                    delegate { lock (lock2) { ev2.Add("drain-fault"); } }),
+                new TeardownChain.Stage("resources",
+                    delegate { return true; },
+                    delegate { lock (lock2) { ev2.Add("resources-action"); } },
+                    delegate { lock (lock2) { ev2.Add("resources-fault"); } }));
+            chain2.RequestStop();
+            stuckBorrower.Start();
+            bool first = chain2.Advance();
+            bool parkedNow = chain2.FaultedStopping && chain2.FaultStage == "drain";
+            bool nothingRan = false;
+            lock (lock2) { nothingRan = ev2.Contains("drain-action") || ev2.Contains("resources-action"); }
+            // the App's own park wait (unbounded, on this test thread)
+            ((Task)lateExit.Task).Wait();
+            bool resumed = chain2.Advance();
+            stuckBorrower.Join();
+            lock (lock2)
+            {
+                SelfTest.Check(!first && parkedNow && !nothingRan && resumed && chain2.Completed
+                    && ev2.Count == 3
+                    && ev2.IndexOf("drain-fault") < ev2.IndexOf("borrower-exit")
+                    && ev2.IndexOf("borrower-exit") < ev2.IndexOf("drain-action")
+                    && ev2.IndexOf("drain-action") < ev2.IndexOf("resources-action"),
+                    "GPT-F06: the park — a timed-out stage names its fault, runs NOTHING after itself, and the resumed walk (the borrower's real exit) completes the chain with every action exactly once",
+                    "first=" + first + " parked=" + parkedNow + " ev=" + string.Join(",", ev2.ToArray()));
+            }
+
+            // (3) THE INHIBIT + THE CRASHED BORROWER — a parked chain is
+            // NOT complete (the run gate's own bit), and a wait that
+            // THROWS counts as exited (a crashed borrower cannot borrow).
+            var never = new TaskCompletionSource<bool>();
+            var chain3 = new TeardownChain(
+                new TeardownChain.Stage("stuck",
+                    delegate { return never.Task.Wait(20); },
+                    delegate { },
+                    delegate { }));
+            chain3.RequestStop();
+            bool parked3 = !chain3.Advance();
+            SelfTest.Check(parked3 && !chain3.Completed && chain3.FaultedStopping
+                && chain3.FaultStage == "stuck" && !chain3.CompletionTask.IsCompleted,
+                "GPT-F06: the inhibit — a parked chain is NOT complete (new runs are held) and names its stage",
+                "completed=" + chain3.Completed + " stage=" + chain3.FaultStage);
+            var crashChain = new TeardownChain(
+                new TeardownChain.Stage("crasher",
+                    delegate { throw new InvalidOperationException("the borrower crashed"); },
+                    delegate { },
+                    delegate { }));
+            crashChain.RequestStop();
+            SelfTest.Check(crashChain.Advance() && crashChain.Completed,
+                "GPT-F06: a crashed borrower counts as exited (a thrown wait never parks the walk — it cannot borrow anymore)",
+                "completed=" + crashChain.Completed);
+
+            // (4) THE EXACTLY-ONCE LAW UNDER CONCURRENT WALKS — three
+            // threads Advance the same chain; every action fires exactly
+            // once (the cursor advances under the machine's own gate).
+            int onceCount = 0;
+            var quickExit = new TaskCompletionSource<bool>();
+            quickExit.TrySetResult(true);
+            var chain4 = new TeardownChain(
+                new TeardownChain.Stage("a",
+                    delegate { return quickExit.Task.Wait(5000); },
+                    delegate { Interlocked.Increment(ref onceCount); },
+                    delegate { }),
+                new TeardownChain.Stage("b",
+                    delegate { return true; },
+                    delegate { Interlocked.Increment(ref onceCount); },
+                    delegate { }),
+                new TeardownChain.Stage("c",
+                    delegate { return true; },
+                    delegate { Interlocked.Increment(ref onceCount); Thread.Sleep(50); },
+                    delegate { }));
+            chain4.RequestStop();
+            var walkers = new Thread[3];
+            for (int w = 0; w < walkers.Length; w++)
+            {
+                walkers[w] = new Thread(delegate() { chain4.Advance(); });
+                walkers[w].Start();
+            }
+            for (int w = 0; w < walkers.Length; w++) walkers[w].Join();
+            SelfTest.Check(onceCount == 3 && chain4.Completed,
+                "GPT-F06: the exactly-once law — three concurrent walks, every stage action fires exactly once (the run gate never double-disposes)",
+                "count=" + onceCount + " completed=" + chain4.Completed);
+
+            // (5) THE PREVIOUS-CHAIN LAW (the report's swallowed-wait
+            // catch): chain B's previous stage waits chain A's REAL
+            // completion — while A is parked, B's device stage NEVER runs;
+            // when A's borrower finally exits, both complete in order.
+            List<string> ev5 = new List<string>();
+            var lock5 = new object();
+            var aExit = new TaskCompletionSource<bool>();
+            var aBorrower = new Thread(delegate()
+            {
+                Thread.Sleep(300);
+                aExit.TrySetResult(true);
+            });
+            var chainA = new TeardownChain(
+                new TeardownChain.Stage("drain",
+                    delegate { return aExit.Task.Wait(30); },   // parks first
+                    delegate { lock (lock5) { ev5.Add("A-drain"); } },
+                    delegate { }));
+            var chainB = new TeardownChain(
+                new TeardownChain.Stage("previous",
+                    delegate { return chainA.CompletionTask.Wait(50); },   // B parks while A lives
+                    delegate { },
+                    delegate { lock (lock5) { ev5.Add("B-previous-fault"); } }),
+                new TeardownChain.Stage("device",
+                    delegate { return true; },
+                    delegate { lock (lock5) { ev5.Add("B-device"); } },
+                    delegate { }));
+            chainA.RequestStop();
+            chainB.RequestStop();
+            aBorrower.Start();
+            bool bFirst = chainB.Advance();   // parks: A incomplete
+            bool bTouchedDeviceEarly = false;
+            lock (lock5) { bTouchedDeviceEarly = ev5.Contains("B-device"); }
+            ((Task)aExit.Task).Wait();
+            chainA.Advance();                // A completes (its borrower exited)
+            ((Task)chainA.CompletionTask).Wait();
+            bool bDone = chainB.Advance();   // B's previous stage passes now
+            aBorrower.Join();
+            lock (lock5)
+            {
+                SelfTest.Check(!bFirst && !bTouchedDeviceEarly && bDone && chainB.Completed
+                    && ev5.Contains("A-drain") && ev5.Contains("B-device")
+                    && ev5.IndexOf("A-drain") < ev5.IndexOf("B-device"),
+                    "GPT-F06: the previous-chain law — B's device stage NEVER runs while A is incomplete (no swallow-and-continue on a shared device), and both complete in order when A's borrower really exits",
+                    "bFirst=" + bFirst + " ev=" + string.Join(",", ev5.ToArray()));
+            }
+
+            // (6) THE UI-FREE STOP — RequestStop returns instantly even
+            // with a stuck borrower (the walk owns every wait).
+            var never2 = new TaskCompletionSource<bool>();
+            var chain6 = new TeardownChain(
+                new TeardownChain.Stage("stuck",
+                    delegate { return never2.Task.Wait(10); },
+                    delegate { },
+                    delegate { }));
+            var sw = Stopwatch.StartNew();
+            chain6.RequestStop();
+            sw.Stop();
+            SelfTest.Check(sw.ElapsedMilliseconds < 50,
+                "GPT-F06: RequestStop never waits — the UI thread stays free however stuck the borrower (the walk owns every wait)",
+                "elapsed=" + sw.ElapsedMilliseconds + "ms");
+
+            // (7) THE STATE VOCABULARY — Running -> StopRequested ->
+            // FaultedStopping -> (resume) -> Completed, idempotently.
+            var late7 = new TaskCompletionSource<bool>();
+            var chain7 = new TeardownChain(
+                new TeardownChain.Stage("x",
+                    delegate { return late7.Task.Wait(10); },
+                    delegate { },
+                    delegate { }));
+            bool wasRunning = chain7.State == TeardownChain.ChainState.Running;
+            chain7.RequestStop();
+            chain7.RequestStop();   // idempotent
+            bool wasRequested = chain7.State == TeardownChain.ChainState.StopRequested;
+            chain7.Advance();       // parks
+            bool wasFaulted = chain7.State == TeardownChain.ChainState.FaultedStopping;
+            late7.TrySetResult(true);
+            chain7.Advance();
+            SelfTest.Check(wasRunning && wasRequested && wasFaulted && chain7.Completed
+                && chain7.State == TeardownChain.ChainState.Completed,
+                "GPT-F06: the state vocabulary — Running -> StopRequested (idempotent) -> FaultedStopping -> Completed on the resume",
+                "running=" + wasRunning + " requested=" + wasRequested + " faulted=" + wasFaulted);
+        }
+    }
+
 }

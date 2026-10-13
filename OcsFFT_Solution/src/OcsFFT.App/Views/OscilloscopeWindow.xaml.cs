@@ -151,6 +151,19 @@ namespace Enf.OcsFFT.App.Views
         // thread used to run the whole sequence inline; ENF's freeze log
         // caught it blocking for seconds at every Stop.
         private Task _deviceTeardown;
+        // GPT-F06 (the external audit's lifecycle item): the CURRENT
+        // device teardown's state machine — the run gate and the fault
+        // line read it (a parked chain holds new runs; the fault names
+        // its stage). Null when no teardown ever chained.
+        private Enf.OcsFFT.Core.Streams.TeardownChain _teardownChain;
+        // GPT-F06: the CURRENT drain worker's exit ANNOUNCE — set by the
+        // worker's own finally (the report's explicit join state, not a
+        // Thread reference + hope). The teardown's drain stage waits THIS,
+        // parks on it when the bound expires, and resumes the moment the
+        // worker really leaves. Replaced by each spawn (a retiree's
+        // finally can never complete a successor's announce — the announce
+        // is passed INTO the loop as a parameter).
+        private TaskCompletionSource<bool> _drainExitAnnounce;
         // R8-2 (the audit's close-path item): the live device teardowns —
         // a STATIC registry. The window's close NEVER blocks the UI on the
         // board's teardown any more (the old OnWindowClosed Wait(5000)
@@ -5111,7 +5124,14 @@ namespace Enf.OcsFFT.App.Views
                 catch (Exception) { }
                 if (!_deviceTeardown.IsCompleted)
                 {
-                    error = "The previous session is still closing the board (one session at a time) — Run again in a moment.";
+                    // GPT-F06: the FAULTED arm — a parked chain (a stuck
+                    // borrower) holds new runs with its OWN reason; the
+                    // honest fast-fail stays for the merely-slow close.
+                    Enf.OcsFFT.Core.Streams.TeardownChain faultChain = _teardownChain;
+                    error = faultChain != null && faultChain.FaultedStopping
+                        ? "The previous session's stop is FAULTED (stuck at '" + faultChain.FaultStage
+                            + "') — new runs are held until its borrower actually exits (named in the log)."
+                        : "The previous session is still closing the board (one session at a time) — Run again in a moment.";
                     return false;
                 }
             }
@@ -5816,11 +5836,12 @@ namespace Enf.OcsFFT.App.Views
                     + stagingDropped.ToString("#,0", CultureInfo.InvariantCulture)
                     + " overflow-dropped (disposal rides the device teardown).");
             }
-            if (_runDevice == null)
-            {
-                DisposePumpBundle(pump, stages);   // no device → no teardown task rides; the bundle is normally empty here
-                return "";
-            }
+            // GPT-F06: the teardown is UNIFIED — a device-less run (local
+            // synthetic sources) rides the SAME machine: its drain is
+            // retired before its bundle dies, exactly like a device run's
+            // (the old inline dispose raced the drain's last in-flight
+            // tick the same way, one layer down). The device stages simply
+            // see a null device.
             IAcquisitionDevice device = _runDevice;
             _runDevice = null;
             int gaps = 0;
@@ -5844,9 +5865,13 @@ namespace Enf.OcsFFT.App.Views
             Task previous = _deviceTeardown;
             Task stopTask = _stoppingTriggerTask;
             _stoppingTriggerTask = null;
+            // GPT-F06: the drain's exit announce freezes with the bundle —
+            // the machine's stage-1 borrower (null when no worker ever
+            // spawned: the stage passes immediately).
+            Task drainExit = _drainExitAnnounce == null ? null : _drainExitAnnounce.Task;
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, pump, stages, taps);
+                TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             if (gaps == 0 && dropped == 0 && duplicates == 0) return "";
@@ -5863,51 +5888,76 @@ namespace Enf.OcsFFT.App.Views
         /// run inline on the UI thread at Stop — the freeze storm's
         /// opener.</summary>
         private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask,
-            StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps)
+            StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
+            Task drainExit)
         {
-            // E-1 (the audit's F-01/F-02, the report's lifecycle): the
-            // drain worker's JOIN — the ONE place a wait is legal, on
-            // this background chain, and CHECKED now. Stop's generation
-            // bump already told the drain to leave; the join only
-            // verifies the exit. On a timeout the reference is RETAINED
-            // and the fault is named — the old shape (Join then an
-            // unconditional null) erased a still-live worker from the
-            // field and let the next spawn build a second drain beside
-            // the stuck one.
+            // GPT-F06 (the external audit's lifecycle item — the half-open
+            // half): the teardown is a STATE MACHINE now, not a sequence of
+            // joins whose timeouts are logged and RACED PAST. The report's
+            // own catches, all closed by the stage order below:
+            //   * the drain join's 2 s timeout logged and continued — the
+            //     pump/stages/taps were disposed UNDER a drain still
+            //     pulling them (resource-after-dispose); NOW the drain
+            //     stage parks on the worker's ANNOUNCED exit (the finally's
+            //     TaskCompletionSource — the report's explicit join state)
+            //     and nothing it read dies before it really leaves;
+            //   * the trigger task was waited AFTER the pump disposal — a
+            //     capture in flight while the pump died under it; NOW the
+            //     stage order is drain -> trigger -> resources -> previous
+            //     -> device;
+            //   * previous.Wait(8000) was swallowed and device.Stop() ran
+            //     on a port the previous chain still owned; NOW the
+            //     previous stage parks on the previous chain's REAL
+            //     completion and the device stage cannot run before it;
+            //   * a timeout now ARMS the fault state (named in the UI,
+            //     dumped to the diagnostics ring) and new runs are HELD —
+            //     a timeout is never "the worker is dead".
+            // E-1 (the audit's F-02 law, carried): the drain reference is
+            // RETAINED on a timeout (only the VERIFIED exit nulls the
+            // field) and the stuck drain is named, never orphaned.
             Thread drainThread = _drainWorker;
-            if (drainThread != null)
-            {
-                if (drainThread.Join(2000))
-                {
-                    _drainWorker = null;   // the knob's grow arm + the next spawn see the drain as unowned
-                }
-                else
-                {
-                    Core.ScopeDiag.FaultDump("drain worker did not exit within 2 s — reference retained (the next spawn joins it)");
-                    Core.Log.Error("Teardown — the drain worker did not exit within 2 s; the reference is retained (a stuck drain is named, never orphaned).");
-                }
-            }
-            // E-1 (F-01): NOW the pump (its own 2 s join rides the
-            // BACKGROUND — the UI never pays it), then the stages, then
-            // the taps — nothing the drain read dies before the drain
-            // itself is gone. The device's own stop follows below,
-            // unchanged.
-            DisposePumpBundle(pump, stages);
-            foreach (DeviceStreamSource tap in taps)
-            {
-                tap.Dispose();
-            }
-            if (triggerTask != null)
-            {
-                try { triggerTask.Wait(1500); }
-                catch (Exception) { }
-            }
-            if (previous != null)
-            {
-                try { previous.Wait(8000); }
-                catch (Exception) { }
-            }
-            try { device.Stop(); } catch (Exception) { }
+            Enf.OcsFFT.Core.Streams.TeardownChain chain = new Enf.OcsFFT.Core.Streams.TeardownChain(
+                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain",
+                    delegate { return drainExit == null || drainExit.Wait(2000); },
+                    delegate
+                    {
+                        if (drainThread != null && _drainWorker == drainThread)
+                        {
+                            _drainWorker = null;   // the knob's grow arm + the next spawn see the drain as unowned (the VERIFIED exit only — E-1)
+                        }
+                    },
+                    delegate { FaultTeardown("drain", "drain worker did not exit within 2 s — the bundle stays alive under its stuck borrower; the chain parks on its real exit (the reference is retained, never orphaned)"); }),
+                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("trigger",
+                    delegate { return triggerTask == null || triggerTask.Wait(1500); },
+                    delegate { },
+                    delegate { FaultTeardown("trigger", "the trigger capture task did not exit within 1.5 s — the pump bundle stays alive under it; the chain parks on its real exit"); }),
+                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources",
+                    delegate { return true; },
+                    delegate
+                    {
+                        // E-1 (F-01): NOW the pump (its own 2 s join rides
+                        // the BACKGROUND — the UI never pays it), then the
+                        // stages, then the taps — nothing the drain read
+                        // dies before the drain itself is gone (and nothing
+                        // the trigger capture used either — its stage closed
+                        // first, the report's own order).
+                        DisposePumpBundle(pump, stages);
+                        foreach (DeviceStreamSource tap in taps)
+                        {
+                            tap.Dispose();
+                        }
+                    },
+                    delegate { FaultTeardown("resources", "the pump bundle disposal faulted"); }),
+                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("previous",
+                    delegate { return previous == null || previous.Wait(8000); },
+                    delegate { },
+                    delegate { FaultTeardown("previous", "the previous teardown did not complete within 8 s — the device is NOT touched while its previous chain owns it (no swallow-and-continue on a shared port); the chain parks on its real completion"); }),
+                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("device",
+                    delegate { return true; },
+                    delegate
+                    {
+                        if (device == null) return;   // GPT-F06: a device-less run — the machine retired its drain + bundle all the same
+                        try { device.Stop(); } catch (Exception) { }
             // R256 (the settle beat): the last in-flight UDP datagrams can
             // still be crossing the wire when Stop returns — reading
             // SamplesEmitted immediately books them as "unaccounted" (the
@@ -5980,8 +6030,66 @@ namespace Enf.OcsFFT.App.Views
                     }));
                 }
             }
-            try { device.Close(); } catch (Exception) { }
-            device.Dispose();
+                        try { device.Close(); } catch (Exception) { }
+                        device.Dispose();
+                    },
+                    delegate { FaultTeardown("device", "the device stop path faulted"); }));
+            _teardownChain = chain;
+            chain.RequestStop();   // the machine's opening transition — the UI asked; this walk owns every wait
+            while (!chain.Advance())
+            {
+                // GPT-F06: THE PARK — the faulted stage's own borrower,
+                // when it REALLY exits, resumes the walk. This wait is
+                // unbounded ON THIS BACKGROUND THREAD (the App's exit
+                // drain bounds it at 5 s and names it — R8-2); the UI
+                // never pays it, and a timeout is never treated as "the
+                // worker is dead".
+                string parked = chain.FaultStage;
+                if (parked == "drain" && drainExit != null)
+                {
+                    WaitNoThrow(drainExit, -1);
+                }
+                else if (parked == "trigger" && triggerTask != null)
+                {
+                    WaitNoThrow(triggerTask, -1);
+                }
+                else if (parked == "previous" && previous != null)
+                {
+                    WaitNoThrow(previous, -1);
+                }
+                else
+                {
+                    break;   // an unknown park — never spin
+                }
+            }
+        }
+
+        /// <summary>GPT-F06: a bounded (or unbounded, ms = -1) task wait
+        /// that treats a FAULTED task as exited — a crashed borrower is
+        /// gone; it cannot borrow anymore (the machine's own law, carried
+        /// for the park waits).</summary>
+        private static bool WaitNoThrow(Task task, int milliseconds)
+        {
+            if (task == null) return true;
+            try { return task.Wait(milliseconds); }
+            catch (Exception) { return true; }
+        }
+
+        /// <summary>GPT-F06: the teardown FAULT — a stage's bounded wait
+        /// expired. Named THREE ways, never silent: the diagnostics ring
+        /// (FaultDump), the log, and the UI's own status line — and the
+        /// run gate holds new runs until the chain completes (a timeout
+        /// is never "the worker is dead").</summary>
+        private void FaultTeardown(string stage, string why)
+        {
+            Core.ScopeDiag.FaultDump("teardown parked at " + stage + " — " + why);
+            Core.Log.Error("Teardown — parked at " + stage + ": " + why);
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                ConfigHint.Text = "Stopping FAULTED at '" + stage
+                    + "' — new runs are held until its borrower actually exits ("
+                    + "named in the log; the app stays usable).";
+            }));
         }
 
         // ==================================================================
@@ -6203,6 +6311,14 @@ namespace Enf.OcsFFT.App.Views
             else if (deviceAccounting.Length > 0)
             {
                 ConfigHint.Text = deviceAccounting;   // R115: losses are never silent
+            }
+            else if (_deviceTeardown != null && !_deviceTeardown.IsCompleted)
+            {
+                // GPT-F06 (the report's acceptance): the explicit STOPPING
+                // status — the session closes on the background chain; a
+                // new Run waits for it, and a stuck borrower names itself
+                // through the fault line.
+                ConfigHint.Text = "Stopping — the session closes in the background; a new Run waits for it.";
             }
             FinalizeRecording();   // stage 4.7: keep the data, close the file
             UpdateStatus();
@@ -7198,7 +7314,7 @@ namespace Enf.OcsFFT.App.Views
         /// the drain's own state — the NEW worker joins the RETIREE first
         /// (bounded by one tick; the generation bump already told it to
         /// leave). The UI path NEVER joins.</summary>
-        private void DrainWorkerLoop(int myGen, Thread retiree)
+        private void DrainWorkerLoop(int myGen, Thread retiree, TaskCompletionSource<bool> exitAnnounce)
         {
             try
             {
@@ -7280,6 +7396,13 @@ namespace Enf.OcsFFT.App.Views
             }
             finally
             {
+                // GPT-F06: the worker ANNOUNCES its own exit — the teardown
+                // chain's drain stage rides this signal (the report's
+                // explicit join state): a parked chain resumes the moment
+                // the worker really leaves, and nothing it read is
+                // disposed before. Passed IN at spawn, so a retiree's
+                // finally can never complete a successor's announce.
+                if (exitAnnounce != null) exitAnnounce.TrySetResult(true);
                 // the retiree is gone — a queued successor (or nothing) owns
                 // the drain state from here
             }
@@ -7308,11 +7431,16 @@ namespace Enf.OcsFFT.App.Views
         {
             Thread retiree = _drainWorker;   // null on the normal path (TeardownDevice joined + nulled it)
             int gen = System.Threading.Interlocked.Increment(ref _drainGeneration);
-            var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree); });
+            // GPT-F06: this worker's OWN exit announce — created BEFORE the
+            // thread starts and passed IN (a retiree's finally must never
+            // complete a successor's signal).
+            var exitAnnounce = new TaskCompletionSource<bool>();
+            var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree, exitAnnounce); });
             t.IsBackground = true;   // a closed window never hangs the process on the drain
             t.Name = "OcsFFT rolling drain";
             t.Priority = System.Threading.ThreadPriority.AboveNormal;   // the pull outranks the render under load — the whole point of the worker
             _drainWorker = t;
+            _drainExitAnnounce = exitAnnounce;   // armed before Start: the teardown freezes whatever is current
             t.Start();
         }
 

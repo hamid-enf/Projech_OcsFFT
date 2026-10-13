@@ -10555,7 +10555,9 @@ def check_r282at_part_b_worker():
     # ---- law 6: the worker + the generation + the join ------------------
     pins([
         "private void RunDrainTick(int myGen)",
-        "private void DrainWorkerLoop(int myGen, Thread retiree)",
+        # GPT-F06 evolution: the loop carries its OWN exit announce (the
+        # finally sets it — the teardown chain's explicit join state)
+        "private void DrainWorkerLoop(int myGen, Thread retiree, TaskCompletionSource<bool> exitAnnounce)",
         "private void SpawnDrainWorker()",
         "private volatile Thread _drainWorker;",
         # (R282at-B6b evolution, his build's CS0420 x7: the generation
@@ -10568,7 +10570,11 @@ def check_r282at_part_b_worker():
         # AMENDED (E-1, the audit's F-02): both joins are CHECKED now —
         # a timed-out retiree is retained and named, never erased.
         "if (!retiree.Join(2000))",            # the spawn overlap guard: the NEW worker waits out the retiree (or NAMES a stuck one)
-        "if (drainThread.Join(2000))",         # the ONE legal join: TeardownDevice, the background chain — the null only rides a VERIFIED exit
+        # GPT-F06 evolution: TeardownDevice's Thread.Join became the worker's
+        # ANNOUNCED exit (a TCS the loop's finally sets) waited bounded
+        # inside the machine's drain stage; the law is unchanged — the wait
+        # is CHECKED and the null only rides a VERIFIED exit
+        "delegate { return drainExit == null || drainExit.Wait(2000); }",
         "_drainWorker = null;",
         "drain worker did not exit within 2 s",   # E-1: the retained-drain fault is never silent
     ], "the drain worker + the retire/join lifecycle (law 6/8)")
@@ -10587,17 +10593,19 @@ def check_r282at_part_b_worker():
     if ".Join(" in stop or "Join(2000)" in stop:
         problems.append("Stop must NEVER join the drain — the join is TeardownDevice's own (the UI path never waits)")
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private void ")[0]
-    # AMENDED (E-1, the audit's F-01): the join is CHECKED, and the whole
-    # disposal bundle (pump -> stages -> taps) rides the teardown AFTER
-    # the join — nothing the drain read dies before the drain is gone.
-    if "if (drainThread.Join(2000))" not in teardown:
-        problems.append("TeardownDevice must CHECK the drain join's result (an unconditional null erased stuck workers — the F-02 class)")
-    if teardown.find("if (drainThread.Join(2000))") > teardown.find("device.Stop();"):
-        problems.append("the drain join must precede device.Stop() — a retiree never pulls from a closed border")
+    # AMENDED (E-1, the audit's F-01; GPT-F06 evolution): the join is
+    # CHECKED (now the worker's ANNOUNCED exit, waited bounded inside the
+    # machine's drain stage), and the whole disposal bundle (pump ->
+    # stages -> taps) rides the teardown AFTER it — nothing the drain read
+    # dies before the drain is gone.
+    if "delegate { return drainExit == null || drainExit.Wait(2000); }" not in teardown:
+        problems.append("TeardownDevice must CHECK the drain exit's wait (an unconditional null erased stuck workers — the F-02 class)")
+    if teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"') > teardown.find("device.Stop();"):
+        problems.append("the drain stage must precede device.Stop() — a retiree never pulls from a closed border")
     if "DisposePumpBundle(pump, stages);" not in teardown:
         problems.append("the deferred pump/stage disposal must ride the teardown (the E-1 order)")
-    if not (teardown.find("if (drainThread.Join(2000))") < teardown.find("DisposePumpBundle(pump, stages);") < teardown.find("device.Stop();")):
-        problems.append("the E-1 order: drain join -> pump bundle -> device stop")
+    if not (teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"') < teardown.find("DisposePumpBundle(pump, stages);") < teardown.find("device.Stop();")):
+        problems.append("the E-1 order: drain stage -> pump bundle -> device stop")
 
     # StartTriggered never inherits the drain (the mode-switch seam, belt)
     st = scope.split("private void StartTriggered(bool single)")[1].split("\n        private void ")[0]
@@ -14805,7 +14813,9 @@ def check_e1_teardown_lifecycle():
     for tok in ("StreamPump pump = _runPump;",
                 "PumpedSampleSource[] stages = _runPumpStages.ToArray();",
                 "DeviceStreamSource[] taps = _runDeviceTaps.ToArray();",
-                "TeardownDevice(device, previous, stopTask, pump, stages, taps);"):
+                # GPT-F06 evolution: the teardown call carries the frozen
+                # drain-exit announce (the machine's stage-1 borrower)
+                "TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit);"):
         if tok not in stop_run:
             problems.append("the teardown freeze lost a pin (missing %r)" % tok)
     if "tap.Dispose();" in stop_run:
@@ -14816,17 +14826,22 @@ def check_e1_teardown_lifecycle():
     if not (stop_run.find("StreamPump pump = _runPump;") < stop_run.find("DeviceStreamSource[] taps = _runDeviceTaps.ToArray();")):
         problems.append("the freeze order: the pump/stages freeze precedes the taps freeze")
 
-    # (2) F-02 — the checked join + the retained drain (TeardownDevice)
-    if "if (drainThread.Join(2000))" not in teardown:
-        problems.append("the drain join must be CHECKED (an unconditional null orphaned stuck workers — F-02)")
+    # (2) F-02 — the checked wait + the retained drain (TeardownDevice).
+    # GPT-F06 evolution: the Thread.Join became the worker's ANNOUNCED exit
+    # (a TaskCompletionSource the loop's finally sets) waited BOUNDED
+    # inside the machine's drain stage; the law is unchanged — the wait is
+    # CHECKED, the reference is RETAINED on a timeout (only the VERIFIED
+    # exit nulls the field), and the stuck drain is named.
+    if "delegate { return drainExit == null || drainExit.Wait(2000); }" not in teardown:
+        problems.append("the drain exit wait must be CHECKED (an unconditional null orphaned stuck workers — F-02)")
     if "_drainWorker = null;" not in teardown:
         problems.append("the verified-exit arm must still clear the field")
     if "drain worker did not exit within 2 s" not in teardown:
         problems.append("a retained (timed-out) drain must be NAMED, never silent — F-02")
-    # the disposal order inside the teardown: join -> bundle -> taps -> device stop
-    if not (teardown.find("if (drainThread.Join(2000))") < teardown.find("DisposePumpBundle(pump, stages);")
+    # the disposal order inside the teardown: drain stage -> bundle -> taps -> device stop
+    if not (teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"') < teardown.find("DisposePumpBundle(pump, stages);")
             < teardown.find("device.Stop();")):
-        problems.append("the E-1 order: drain join -> pump bundle -> device stop (nothing the drain read dies first)")
+        problems.append("the E-1 order: drain stage -> pump bundle -> device stop (nothing the drain read dies first)")
     if "private static void DisposePumpBundle(StreamPump pump, PumpedSampleSource[] stages)" not in scope:
         problems.append("the deferred disposal helper must exist (the one bundle, two call sites)")
 
@@ -16171,6 +16186,132 @@ def check_gpt_f05_provenance_eligibility():
                 "a capture that misnames its own samples"):
         if tok not in cases:
             problems.append("SelfTestCases lost the provenance test token %r (GPT-F05)" % tok)
+
+    return problems
+
+
+
+def check_gpt_f06_teardown_chain():
+    """GPT-F06 (the external audit's lifecycle item — the half-open half):
+    the teardown state machine. The old shape raced past its own join
+    timeouts — the pump/stages/taps were disposed under a drain still
+    pulling them, the trigger task was waited AFTER the disposal, a
+    swallowed previous.Wait(8000) let device.Stop() run on a port the
+    previous chain still owned, and a timeout was silently "the worker
+    is dead". THE LAW: TeardownChain (Core/Streams) — an ordered chain
+    of borrower stages; each stage's disposal runs ONLY after its
+    borrower's REAL exit (ANNOUNCED — the drain worker's finally sets a
+    TCS); a timed-out stage PARKS the chain (named in the UI, dumped,
+    new runs held) and the walk resumes on the eventual exit; every
+    OnExited fires EXACTLY ONCE. The App walks it on the background
+    teardown: drain -> trigger -> resources -> previous -> device, with
+    the park waits unbounded on that thread (the App's exit drain
+    bounds them at 5 s and names them)."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f06.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f06.py is missing (the teardown state-machine mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f06 must run clean:\n" + run.stdout.strip())
+
+    # (1) the machine (Core)
+    core_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Streams", "TeardownChain.cs")
+    try:
+        core = read_text(core_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["GPT-F06 read failed: " + str(ex)]
+    for tok in ("public sealed class TeardownChain",
+                "Running = 0",
+                "StopRequested = 1",
+                "FaultedStopping = 2",
+                "Completed = 3",
+                "public sealed class Stage",
+                "public readonly string Name;",
+                "public readonly Func<bool> WaitExit;",
+                "public readonly Action OnExited;",
+                "public readonly Action OnFault;",
+                "public ChainState State { get { return _state; } }",
+                "public bool FaultedStopping { get { return _state == ChainState.FaultedStopping; } }",
+                "public string FaultStage",
+                "public Task CompletionTask { get { return _completed.Task; } }",
+                "public void RequestStop()",
+                "public bool Advance()",
+                "stage.OnExited();   // inside the gate: the exactly-once law",
+                "exited = true;   // a crashed/faulted borrower is GONE — it cannot borrow anymore",
+                "_completed.TrySetResult(true);"):
+        if tok not in core:
+            problems.append("TeardownChain.cs lost the machine token %r (GPT-F06)" % tok)
+    if "private volatile ChainState _state" not in core:
+        problems.append("the chain's state must be a volatile read — the UI thread never blocks on a stage's disposal (GPT-F06)")
+
+    # (2) the App wiring
+    scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    scope = read_text(scope_path).decode("utf-8-sig", errors="replace")
+    for tok in ("private Enf.OcsFFT.Core.Streams.TeardownChain _teardownChain;",
+                "private TaskCompletionSource<bool> _drainExitAnnounce;",
+                "var exitAnnounce = new TaskCompletionSource<bool>();",
+                "DrainWorkerLoop(gen, retiree, exitAnnounce);",
+                "_drainExitAnnounce = exitAnnounce;",
+                "if (exitAnnounce != null) exitAnnounce.TrySetResult(true);",
+                "Task drainExit = _drainExitAnnounce == null ? null : _drainExitAnnounce.Task;",
+                "TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit);",
+                "Thread drainThread = _drainWorker;",
+                "if (drainThread != null && _drainWorker == drainThread)",
+                "while (!chain.Advance())",
+                "chain.RequestStop();",
+                "_teardownChain = chain;",
+                "WaitNoThrow(drainExit, -1);",
+                "WaitNoThrow(triggerTask, -1);",
+                "WaitNoThrow(previous, -1);",
+                "private static bool WaitNoThrow(Task task, int milliseconds)",
+                "private void FaultTeardown(string stage, string why)",
+                "Stopping FAULTED at '",
+                "The previous session's stop is FAULTED",
+                "Stopping — the session closes in the background; a new Run waits for it."):
+        if tok not in scope:
+            problems.append("OscilloscopeWindow lost the teardown-machine token %r (GPT-F06)" % tok)
+
+    # the FAULT arm must actually ARM: the FaultedStopping read ends the
+    # condition (a trailing '&& false' or '|| true' neuters it)
+    if not re.search(r"error = faultChain != null && faultChain\.FaultedStopping\s*\n\s*\?", scope):
+        problems.append("the run gate's FAULTED arm must end its condition at FaultedStopping — a neutering '&& false'/'|| true' disarms it (GPT-F06)")
+
+    # the stage ORDER: drain < trigger < resources < previous < device
+    teardown = scope.split("private void TeardownDevice(")[1].split("\n        private static bool WaitNoThrow")[0]
+    i_drain = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"')
+    i_trig = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("trigger"')
+    i_res = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources"')
+    i_prev = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("previous"')
+    i_dev = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("device"')
+    if not (0 <= i_drain < i_trig < i_res < i_prev < i_dev):
+        problems.append("the stage order must be drain -> trigger -> resources -> previous -> device (found %d/%d/%d/%d/%d)"
+                        % (i_drain, i_trig, i_res, i_prev, i_dev))
+    for banned in ("try { triggerTask.Wait(1500); }", "try { previous.Wait(8000); }"):
+        if banned in teardown:
+            problems.append("the old swallow shape is back: %r (GPT-F06: the waits ride the machine's stages now)" % banned)
+    # the UI-free law: Stop(string) never waits/joins
+    stop = scope.split("private void Stop(string reason)")[1].split("\n        private void ")[0]
+    if ".Join(" in stop or ".Wait(" in stop:
+        problems.append("Stop must NEVER wait or join — the walk owns every wait (GPT-F06)")
+
+    # (3) the self-tests
+    cases_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    cases = read_text(cases_path).decode("utf-8-sig", errors="replace")
+    for tok in ("internal static class TeardownChainTests",
+                "the park — a timed-out stage names its fault, runs NOTHING after itself",
+                "the previous-chain law — B's device stage NEVER runs while A is incomplete",
+                "the exactly-once law — three concurrent walks",
+                "RequestStop never waits",
+                "a crashed borrower counts as exited"):
+        if tok not in cases:
+            problems.append("SelfTestCases lost the teardown test token %r (GPT-F06)" % tok)
+    runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "The teardown state machine (GPT-F06)\", TeardownChainTests.Run" not in runner:
+        problems.append("TeardownChainTests is not registered in SelfTest.cs (GPT-F06)")
 
     return problems
 
@@ -22814,6 +22955,7 @@ CHECKS.extend([
     ("GPT-F08 the heatmap segment reset (the matrix dies with the view list; the -240 sentinel; the reset between the clear and the push)", check_gpt_f08_heatmap_segment_reset),
     ("GPT-F04 the FFT live session cursor (the run-retired block; the mid-pull discard; the paired rate — RunAnalysis never re-reads the hub)", check_gpt_f04_live_session_cursor),
     ("GPT-F05 the acquisition provenance + the ONE spectrum eligibility policy (the echoed DTO; the named-visualization law; the signature cursor; the announce-precedes-the-feed law)", check_gpt_f05_provenance_eligibility),
+    ("GPT-F06 the teardown state machine (the announced exits; the park on a timeout — nothing dies under a live borrower; the stage order drain->trigger->resources->previous->device; the exactly-once law)", check_gpt_f06_teardown_chain),
 ])
 
 
