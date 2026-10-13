@@ -14,6 +14,10 @@
 //                    created_utc      string (ISO 8601 round-trip "o")
 //                    source_type      string (e.g. "synthetic/sine")
 //                    source_params    object (free-form, recorded verbatim)
+//                    provenance       object (OPTIONAL, GPT-F05: what the
+//                                     samples ARE — wire family, acquire
+//                                     mode, composite representation;
+//                                     absent on pre-F05 files = assumed raw)
 //                    checksum_fn      string ("fnv1a64")
 //                    payload_checksum string (16 hex digits, FNV-1a 64)
 //   11+H    8*N   payload: N doubles, little-endian
@@ -44,6 +48,16 @@ namespace Enf.OcsFFT.Core.Capture
         public string SourceType;
         public Dictionary<string, object> SourceParams;
         public int SchemaVersion;
+
+        /// <summary>
+        /// GPT-F05: what the samples actually ARE (the wire family, the
+        /// acquire mode, the composite representation). Null on captures
+        /// saved before the provenance contract — those load as assumed
+        /// raw (the file IS a waveform; stated, never silently faked).
+        /// Carried in the header's optional "provenance" key: old readers
+        /// ignore it, old files load with null.
+        /// </summary>
+        public Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;
 
         /// <summary>
         /// Stage 3.8: optional annotations (points + regions). Written to the
@@ -96,6 +110,14 @@ namespace Enf.OcsFFT.Core.Capture
                 // Optional key: pre-3.8 builds ignore it; files without it
                 // load with Annotations = null (backward + forward compatible).
                 header["annotations"] = data.Annotations.ToDict();
+            }
+            // GPT-F05: the provenance carry — what the samples ARE (the
+            // wire family, the acquire mode, the composite
+            // representation). Optional key: pre-F05 builds ignore it;
+            // files without it load with Provenance = null (assumed raw).
+            if (data.Provenance != null)
+            {
+                header["provenance"] = data.Provenance.ToDict();
             }
             byte[] headerBytes = new UTF8Encoding(false).GetBytes(Json.Write(header));
 
@@ -181,6 +203,14 @@ namespace Enf.OcsFFT.Core.Capture
                 SourceType = Dicts.AsString(header, "source_type", ""),
                 SourceParams = Dicts.Get(header, "source_params") as Dictionary<string, object>
                                ?? new Dictionary<string, object>(),
+                // GPT-F05: the provenance carry read back (null on
+                // pre-contract files — those analyze as assumed raw). A
+                // MALFORMED entry (a representation that disagrees with
+                // the recorded facts) is rejected by FromDict itself —
+                // a file that misnames its own samples never loads as
+                // truth.
+                Provenance = Enf.OcsFFT.Core.Signals.AcquisitionProvenance.FromDict(
+                    Dicts.Get(header, "provenance") as Dictionary<string, object>),
                 Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations")),
                 SchemaVersion = version
             };

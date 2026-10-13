@@ -233,6 +233,7 @@ namespace Enf.OcsFFT.Core
             RunCase("FFTA native", FftaNativeTests.Run);
             RunCase("STFT", FftStftTests.Run);
             RunCase("STFT streaming", StftStreamerTests.Run);
+            RunCase("The acquisition provenance + spectrum eligibility (GPT-F05)", ProvenanceEligibilityTests.Run);
             RunCase("The FFT/SFFT software parity (R240)", FftParityTests.Run);
             RunCase("The FFT full-parity closing set (R241)", FftFullParityTests.Run);
             RunCase("FFT export", FftExportTests.Run);

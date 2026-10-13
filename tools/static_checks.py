@@ -15916,7 +15916,11 @@ def check_gpt_f04_live_session_cursor():
     else:
         for tok in ("GPT-F04: the SESSION CURSOR — a restart of the scope's run",
                     "if (header.RunId != _liveSourceRunId || header.SampleRateHz != _liveSourceFs",
-                    "|| _liveChannel != _liveSourceChannel)",
+                    # GPT-F05 evolution: the channel arm lost its closing paren when the
+                    # provenance-signature arm joined the SAME condition (the prefix law
+                    # survives; the signature arm is pinned by #296)
+                    "|| _liveChannel != _liveSourceChannel",
+                    "|| header.Provenance.Signature != _liveSourceSign)",
                     "bool cursorWasArmed = _liveSourceRunId != -1 || _liveSourceChannel != -1;",
                     # the contiguous reset ladder — a commented-out line (the
                     # N3 blindness class) breaks the sequence and FAILS
@@ -15967,6 +15971,206 @@ def check_gpt_f04_live_session_cursor():
         # the scope discipline: the legacy _liveMaskFs hub read stays OUTSIDE RunAnalysis
         if "_liveMaskFs = ScopeTapHub.Current.SampleRateHz;" not in fft:
             problems.append("the legacy _liveMaskFs hub read (OnLiveTick) must stay untouched (GPT-F04 scope)")
+
+    return problems
+
+
+
+def check_gpt_f05_provenance_eligibility():
+    """GPT-F05 (the external audit's provenance item — its biggest remaining
+    P1): the aggregate transfer families (MINMAX/AVG/RMS/SUM/SKIP) and the
+    reshaping acquire modes entered FFT/STFT as raw waveforms — the header
+    carried no representation, and the analyzers emitted THD/SINAD/ENOB on
+    whatever arrived. THE CONTRACT: AcquisitionProvenance (ONE immutable
+    DTO at the Core boundary, built only from the echoed configure + the
+    actual processing path) carried by the tap header and by .enfcap
+    captures; SpectrumEligibility.Evaluate — the ONE policy (raw earns
+    the full law; mean/skip/envelope classes are NAMED visualizations
+    with the quality numbers barred; SUM is the energy path, no
+    spectrum); the F-04 cursor retires the block + the mask on a
+    signature change; the verdict rides the analysis's own provenance
+    (the pair law, generalized); the drain's tick head announces the
+    provenance BEFORE feeding the new representation."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f05.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f05.py is missing (the provenance/eligibility mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f05 must run clean:\n" + run.stdout.strip())
+
+    def body_of(text, anchor):
+        at = text.find(anchor)
+        if at < 0:
+            return None
+        nxt = re.search(r"\n        (?:public|private|internal) [^=]+ [A-Za-z_]", text[at + 10:])
+        return text[at:at + 10 + nxt.start()] if nxt else text[at:]
+
+    core_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                             "AcquisitionProvenance.cs")
+    try:
+        core = read_text(core_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["GPT-F05 read failed: " + str(ex)]
+
+    # (1) the DTO + the one policy (whole file)
+    for tok in ("public enum WireFamily",
+                "public enum SampleRepresentation",
+                "public sealed class AcquisitionProvenance",
+                "public readonly string Signature;",
+                "public static SampleRepresentation Classify(",
+                "public int CompositeMeanFactor()",
+                "public AcquisitionProvenance WithRunId(long runId)",
+                "public AcquisitionProvenance WithRate(double effectiveHz)",
+                "public AcquisitionProvenance WithBits(int adcResolutionBits)",
+                "public Dictionary<string, object> ToDict()",
+                "public static AcquisitionProvenance FromDict(",
+                "public static AcquisitionProvenance AssumedRaw(",
+                "public sealed class SpectrumEligibilityVerdict",
+                "public static class SpectrumEligibility",
+                "public static SpectrumEligibilityVerdict Evaluate(AcquisitionProvenance p)",
+                "if (transfer == WireFamily.MinMax) return SampleRepresentation.MinMaxEnvelope;",
+                "if (acquireMode == AcquireMode.PeakDetect || acquireMode == AcquireMode.Envelope)",
+                "if (transfer == WireFamily.Skip) return SampleRepresentation.SkipDecimated;",
+                "if (acquireMode == AcquireMode.Average) return SampleRepresentation.ExponentialMean;",
+                "case SampleRepresentation.RawUniform:",
+                "case SampleRepresentation.BlockSum:",
+                "refusing to load a file that misnames its own samples",
+                # the refusal CONDITION pinned with its line lead -- the comment-out
+                # blindness class (a dead `// if` prefix must FAIL, not pass)
+                "\n            if (rep >= 0 && rep != (int)p.Representation)"):
+        if tok not in core:
+            problems.append("AcquisitionProvenance.cs lost the contract token %r (GPT-F05)" % tok)
+    if core.count("new SpectrumEligibilityVerdict(true, true,") != 1:
+        problems.append("exactly ONE representation may earn both spectrum and metrology (the raw class) — found %d"
+                        % core.count("new SpectrumEligibilityVerdict(true, true,"))
+
+    # (2) the hub carries the provenance
+    hub_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Services", "ScopeTapHub.cs")
+    hub = read_text(hub_path).decode("utf-8-sig", errors="replace")
+    for tok in ("public readonly Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;",
+                "public static void RunStarted(int channels, double sampleRateHz, string mode,",
+                "Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
+                ".WithRunId(id)));",
+                "public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
+                "provenance.WithRunId(now.RunId)));",
+                "now.Provenance.WithBits(resolutionBits)));",
+                "now.Provenance.WithRate(sampleRateHz)));"):
+        if tok not in hub:
+            problems.append("ScopeTapHub lost the provenance token %r (GPT-F05)" % tok)
+    sp = body_of(hub, "public static void SetProvenance(")
+    if sp is None:
+        problems.append("SetProvenance not found (GPT-F05)")
+    else:
+        if "provenance.EffectiveSampleRateHz" not in sp or "provenance.WithRunId(now.RunId)" not in sp:
+            problems.append("SetProvenance must swap the provenance AND its effective rate in ONE header, restamping the run id (GPT-F05: the pair law)")
+
+    # (3) the scope builds it from the ECHO + announces before the feed
+    scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    scope = read_text(scope_path).decode("utf-8-sig", errors="replace")
+    for tok in ("private static Enf.OcsFFT.Core.Signals.WireFamily MapWireFamily(byte transferMode)",
+                "private Enf.OcsFFT.Core.Signals.AcquisitionProvenance BuildTapProvenance(",
+                "_runXferFamily = MapWireFamily(board.TransferMode);",
+                "_runXferK = board.DecimK;",
+                "_runRequestedHz = fs;",
+                "BuildTapProvenance(tapRate, _acquireMode, _decimFactor));   // GPT-F05: the provenance rides the header from sample zero",
+                "BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1));",
+                "Provenance = ScopeTapHub.Current.Provenance,"):
+        if tok not in scope:
+            problems.append("OscilloscopeWindow lost the provenance token %r (GPT-F05)" % tok)
+    tick_head = scope.find("private void RunDrainTick(int myGen)")
+    announce = scope.find("GPT-F05 (the provenance announce")
+    if tick_head < 0 or announce < 0 or not (tick_head < announce):
+        problems.append("the drain tick-head provenance announce is missing (GPT-F05: the announce-precedes-the-feed law)")
+    else:
+        seg = scope[announce:announce + 2400]
+        # the compare rides as ONE contiguous sequence -- the comment-out
+        # blindness class (a dead `false &&` prefix must FAIL, not pass)
+        if "if (provSnap != null\n                && (provSnap.AcquireMode != _tapProvAcq\n                    || provSnap.DecimFactor != _tapProvDecim" not in seg:
+            problems.append("the tick-head announce's contiguous compare died (GPT-F05: the N9 blindness class)")
+        for tok in ("ScopeTapHub.SetProvenance(BuildTapProvenance(provEff,",
+                    "provSnap.AcquireMode == AcquireMode.HighRes"):
+            if tok not in seg:
+                problems.append("the tick-head announce lost its law token %r (GPT-F05)" % tok)
+    if "public int AvgCount;              // GPT-F05" not in scope \
+            or "AvgCount = _avgCount,   // GPT-F05" not in scope:
+        problems.append("DrainInputs must freeze the Average/Envelope depth with the rest (GPT-F05: the worker never reads live UI fields)")
+
+    # (4) the FFT window: the cursor arm + the triple + the gates
+    fft_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+    fft = read_text(fft_path).decode("utf-8-sig", errors="replace")
+    for tok in ('private string _liveSourceSign = "";',
+                "private Enf.OcsFFT.Core.Signals.AcquisitionProvenance _liveProvenance;",
+                "private Enf.OcsFFT.Core.Signals.SpectrumEligibilityVerdict _lastEligibility;",
+                "|| header.Provenance.Signature != _liveSourceSign)",
+                "_liveSourceSign = header.Provenance.Signature;",
+                "_liveProvenance = null;    // GPT-F05: the pair's provenance arm dies with the block",
+                "_liveProvenance = header.Provenance;  // GPT-F05: the TRIPLE commits",
+                "_lastEligibility = eligibility;   // GPT-F05: the on-screen spectrum's own verdict",
+                "SpectrumEligibility.Evaluate(prov);",
+                "?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.AssumedRaw(fs, fs))",
+                'eligibility.RepresentationName != "RAW"',
+                "if (sel != 2 && _lastEligibility != null && !_lastEligibility.MetrologyAllowed)",
+                "quality metrics are BARRED for this source:",
+                'sb.Append("  BARRED  ").Append(_lastEligibility.RepresentationName).AppendLine();',
+                "}   // GPT-F05: the quality gate's else",
+                "THD BARRED ("):
+        if tok not in fft:
+            problems.append("FftAnalyzerWindow lost the eligibility token %r (GPT-F05)" % tok)
+    runa = body_of(fft, "private void RunAnalysis()")
+    if runa is None:
+        problems.append("RunAnalysis not found (GPT-F05)")
+    else:
+        if "ScopeTapHub.Current.Provenance" in runa or "liveHeader.Provenance" in runa:
+            problems.append("RunAnalysis must never read the hub's live provenance — the verdict rides the analysis's OWN provenance snapshot (GPT-F05: the pair law)")
+        if "_liveProvenance" not in runa or "_loadedCapture.Provenance" not in runa:
+            problems.append("RunAnalysis must build its provenance from the block's own pair (_liveProvenance) or the capture's carry (GPT-F05)")
+    q = fft.find('AppendLine("— QUALITY —")')
+    if q < 0:
+        problems.append("the QUALITY report section not found (GPT-F05)")
+    else:
+        seg = fft[q:q + 1200]
+        if "if (_lastEligibility != null && !_lastEligibility.MetrologyAllowed)" not in seg:
+            problems.append("the QUALITY report section must open with the eligibility gate (GPT-F05)")
+
+    # (5) the STFT window
+    spec_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "SpectrogramWindow.xaml.cs")
+    spec = read_text(spec_path).decode("utf-8-sig", errors="replace")
+    for tok in ('private string _liveProvSign = "";',
+                'private string _liveEligibilityName = "RAW";',
+                "SpectrumEligibility.Evaluate(header.Provenance);",
+                "if (!eligibility.SpectrumAllowed)",
+                "_liveProvSign = header.Provenance.Signature;",
+                "|| header.Provenance.Signature != _liveProvSign)",
+                'Source: " + _liveEligibilityName + " — a named visualization'):
+        if tok not in spec:
+            problems.append("SpectrogramWindow lost the eligibility token %r (GPT-F05)" % tok)
+
+    # (6) the capture carry
+    cap_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture", "CaptureFile.cs")
+    cap = read_text(cap_path).decode("utf-8-sig", errors="replace")
+    for tok in ("public Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;",
+                'header["provenance"] = data.Provenance.ToDict();',
+                "AcquisitionProvenance.FromDict("):
+        if tok not in cap:
+            problems.append("CaptureFile lost the provenance carry token %r (GPT-F05)" % tok)
+
+    # (7) the self-tests
+    cases_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    cases = read_text(cases_path).decode("utf-8-sig", errors="replace")
+    for tok in ("internal static class ProvenanceEligibilityTests",
+                "the boxcar reference response",
+                "the AVG residual alias",
+                "the SKIP fold",
+                "the SAME sine through the MINMAX decode is a fabricated waveform",
+                "mmVerdict.ThdPlusNPercent > 50.0",
+                "Math.Abs(magOut / magIn - analytic) > 1e-9",
+                "a capture that misnames its own samples"):
+        if tok not in cases:
+            problems.append("SelfTestCases lost the provenance test token %r (GPT-F05)" % tok)
 
     return problems
 
@@ -20581,9 +20785,15 @@ def check_r262_scope_fft_stft():
          'config["adc.resolution"]',
          'config["chart.overview"]'],
         "the ADC combo + the overview toggle (wired + persisted)")
-    if scope_code.count("AdcResolutionBits());") != 2:
-        problems.append("BOTH run starts must carry the ADC resolution into the header - found %d"
-                        % scope_code.count("AdcResolutionBits());"))
+    # GPT-F05 evolution: RunStarted gained the provenance parameter, so the
+    # resolution arg is no longer the LAST argument — the token lost its
+    # closing paren. The law stands: BOTH run starts carry the resolution
+    # AND the provenance into the header.
+    if scope_code.count('ScopeTapHub.RunStarted(') != 2 \
+            or scope_code.count('", AdcResolutionBits(),') != 2:
+        problems.append("BOTH run starts must carry the ADC resolution into the header - found %d run starts, %d carrying it"
+                        % (scope_code.count('ScopeTapHub.RunStarted('),
+                           scope_code.count('", AdcResolutionBits(),')))
 
     scopex = read_text(scope_xaml).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml", scopex,
@@ -22603,6 +22813,7 @@ CHECKS.extend([
     ("GPT-F07 the STFT absolute frame grid (the first grid slot at/after the hole; the alignment discard; the dropped/hop advance banned)", check_gpt_f07_stft_grid),
     ("GPT-F08 the heatmap segment reset (the matrix dies with the view list; the -240 sentinel; the reset between the clear and the push)", check_gpt_f08_heatmap_segment_reset),
     ("GPT-F04 the FFT live session cursor (the run-retired block; the mid-pull discard; the paired rate — RunAnalysis never re-reads the hub)", check_gpt_f04_live_session_cursor),
+    ("GPT-F05 the acquisition provenance + the ONE spectrum eligibility policy (the echoed DTO; the named-visualization law; the signature cursor; the announce-precedes-the-feed law)", check_gpt_f05_provenance_eligibility),
 ])
 
 

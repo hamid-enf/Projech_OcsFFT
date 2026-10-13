@@ -32519,4 +32519,342 @@ steps:
             SelfTest.Check(threw, "a negative setup time is refused at construction", "accepted");
         }
     }
+
+    // ====================================================================
+    // GPT-F05 (the external audit's provenance item): the acquisition
+    // provenance contract + the ONE eligibility policy. An aggregate
+    // transfer family (MINMAX/AVG/RMS/SUM/SKIP) or a reshaping acquire
+    // mode entering FFT/STFT as a raw waveform was the report's own
+    // catch; the numbers below are the catches made REAL (mirrored in
+    // tools/mirrors/mirror_f05.py BEFORE these tests were written — the
+    // boxcar response to machine precision, the unattenuated skip fold,
+    // and the fabricated MINMAX waveform whose dominant tone is the
+    // ENCODING's alternation, not the signal).
+    // ====================================================================
+    internal static class ProvenanceEligibilityTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Acquisition provenance + spectrum eligibility (GPT-F05)");
+
+            // (1) THE MATRIX — every representation's verdict, in one law.
+            // Raw earns the full law; every mean/skip/envelope class is a
+            // NAMED visualization (spectrum yes, quality numbers barred);
+            // SUM is the energy path (no spectrum at all). The band is the
+            // effective Nyquist in every case.
+            bool matrixOk = true;
+            string matrixWhy = "";
+            WireFamily raw = WireFamily.Raw, minmax = WireFamily.MinMax,
+                avg = WireFamily.Average, skip = WireFamily.Skip,
+                rms = WireFamily.Rms, sum = WireFamily.Sum;
+            AcquisitionProvenance[] ps = new AcquisitionProvenance[]
+            {
+                new AcquisitionProvenance(7, 1000, 1000, raw, 1, AcquireMode.Sample, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 125, skip, 8, AcquireMode.Sample, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 125, avg, 8, AcquireMode.Sample, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 125, minmax, 16, AcquireMode.Sample, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 125, rms, 8, AcquireMode.Sample, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 125, sum, 8, AcquireMode.Sample, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 1000, raw, 1, AcquireMode.PeakDetect, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 1000, raw, 1, AcquireMode.Average, 16, 1, 16),
+            };
+            bool[] wantSpectrum = new bool[] { true, true, true, true, true, false, true, true };
+            bool[] wantMetrology = new bool[] { true, false, false, false, false, false, false, false };
+            string[] wantName = new string[] { "RAW", "skip-decimated", "block-averaged ÷8",
+                "MINMAX envelope", "RMS envelope", "SUM statistic", "peak envelope",
+                "exponential average N=16" };
+            for (int i = 0; i < ps.Length && matrixOk; i++)
+            {
+                SpectrumEligibilityVerdict v = SpectrumEligibility.Evaluate(ps[i]);
+                double wantBand = ps[i].EffectiveSampleRateHz / 2;
+                if (v.SpectrumAllowed != wantSpectrum[i] || v.MetrologyAllowed != wantMetrology[i]
+                    || v.RepresentationName != wantName[i]
+                    || Math.Abs(v.ValidBandHz - wantBand) > 1e-9)
+                {
+                    matrixOk = false;
+                    matrixWhy = "representation " + ps[i].Representation + " (" + v.RepresentationName
+                        + "): spectrum " + v.SpectrumAllowed + "/" + wantSpectrum[i]
+                        + " metrology " + v.MetrologyAllowed + "/" + wantMetrology[i]
+                        + " band " + v.ValidBandHz.ToString("R", CultureInfo.InvariantCulture)
+                        + "/" + wantBand.ToString("R", CultureInfo.InvariantCulture);
+                }
+            }
+            if (matrixOk)
+            {
+                // the honest default for pre-contract captures: assumed RAW
+                AcquisitionProvenance assumed = AcquisitionProvenance.AssumedRaw(1000, 1000);
+                SpectrumEligibilityVerdict av = SpectrumEligibility.Evaluate(assumed);
+                if (assumed.Representation != SampleRepresentation.RawUniform
+                    || !av.SpectrumAllowed || !av.MetrologyAllowed)
+                {
+                    matrixOk = false;
+                    matrixWhy = "AssumedRaw must analyze as raw";
+                }
+            }
+            SelfTest.Check(matrixOk,
+                "GPT-F05: the eligibility matrix — raw earns the full law, the mean/skip/envelope classes are NAMED visualizations (quality barred), SUM is the energy path (no spectrum), the band is the effective Nyquist",
+                matrixWhy);
+
+            // (2) THE COMPOSITE CLASSIFIER — the strongest artifact wins:
+            // an envelope beats every mean; the skip's unattenuated
+            // aliasing beats the IIR mean; every boxcar stage folds into
+            // ONE BlockMean whose factor is the product.
+            bool clsOk = true;
+            string clsWhy = "";
+            if (AcquisitionProvenance.Classify(WireFamily.None, 1, AcquireMode.Sample, 1) != SampleRepresentation.RawUniform
+                || AcquisitionProvenance.Classify(WireFamily.Raw, 1, AcquireMode.Sample, 1) != SampleRepresentation.RawUniform
+                || AcquisitionProvenance.Classify(minmax, 16, AcquireMode.Sample, 1) != SampleRepresentation.MinMaxEnvelope
+                || AcquisitionProvenance.Classify(rms, 8, AcquireMode.Sample, 1) != SampleRepresentation.RmsEnvelope
+                || AcquisitionProvenance.Classify(sum, 8, AcquireMode.Sample, 1) != SampleRepresentation.BlockSum
+                || AcquisitionProvenance.Classify(skip, 8, AcquireMode.Sample, 1) != SampleRepresentation.SkipDecimated
+                || AcquisitionProvenance.Classify(avg, 8, AcquireMode.Sample, 1) != SampleRepresentation.BlockMean
+                || AcquisitionProvenance.Classify(WireFamily.Raw, 1, AcquireMode.HighRes, 1) != SampleRepresentation.BlockMean
+                || AcquisitionProvenance.Classify(WireFamily.Raw, 1, AcquireMode.Sample, 8) != SampleRepresentation.BlockMean
+                || AcquisitionProvenance.Classify(WireFamily.Raw, 1, AcquireMode.PeakDetect, 1) != SampleRepresentation.PeakEnvelope
+                || AcquisitionProvenance.Classify(WireFamily.Raw, 1, AcquireMode.Envelope, 1) != SampleRepresentation.PeakEnvelope
+                || AcquisitionProvenance.Classify(WireFamily.Raw, 1, AcquireMode.Average, 1) != SampleRepresentation.ExponentialMean
+                || AcquisitionProvenance.Classify(avg, 8, AcquireMode.PeakDetect, 1) != SampleRepresentation.PeakEnvelope
+                || AcquisitionProvenance.Classify(skip, 8, AcquireMode.Average, 1) != SampleRepresentation.SkipDecimated
+                || AcquisitionProvenance.Classify(minmax, 16, AcquireMode.HighRes, 4) != SampleRepresentation.MinMaxEnvelope)
+            {
+                clsOk = false;
+                clsWhy = "a composition case classified wrong";
+            }
+            if (clsOk)
+            {
+                AcquisitionProvenance cascade = new AcquisitionProvenance(
+                    7, 1000, 15.625, avg, 8, AcquireMode.HighRes, 16, 4, 0);
+                if (cascade.Representation != SampleRepresentation.BlockMean
+                    || cascade.CompositeMeanFactor() != 64)
+                {
+                    clsOk = false;
+                    clsWhy = "the boxcar cascade must fold into one BlockMean (8 x 2 x 4 = 64), got "
+                        + cascade.CompositeMeanFactor();
+                }
+            }
+            SelfTest.Check(clsOk,
+                "GPT-F05: the composite classifier — the envelope beats every mean, the skip's aliasing beats the IIR mean, and every boxcar stage folds into ONE BlockMean (the product factor)",
+                clsWhy);
+
+            // (3) THE BOXCAR REFERENCE RESPONSE (the report's demanded
+            // frequency-response test): a coherent tone, averaged per K,
+            // measures the analytic |sin(pi f K/fs)/(K sin(pi f/fs))| to
+            // machine precision. At the band edge the droop is 2/pi.
+            const double Fs = 1000.0;
+            const int KN = 4096;
+            int K = 8;
+            int nOut = KN / K;
+            double fsEff = Fs / K;
+            bool boxOk = true;
+            string boxWhy = "";
+            double[] freqs = new double[] { fsEff / 4, fsEff / 8, fsEff / 16 };
+            for (int fi = 0; fi < freqs.Length && boxOk; fi++)
+            {
+                double f = freqs[fi];
+                double[] x = new double[KN];
+                for (int i = 0; i < KN; i++)
+                {
+                    x[i] = Math.Cos(2.0 * Math.PI * f * i / Fs + 0.3);
+                }
+                double[] y = new double[nOut];
+                for (int m = 0; m < nOut; m++)
+                {
+                    double sum = 0;
+                    for (int j = 0; j < K; j++) sum += x[m * K + j];
+                    y[m] = sum / K;
+                }
+                double[] reIn = (double[])x.Clone(), imIn = new double[KN];
+                double[] reOut = (double[])y.Clone(), imOut = new double[nOut];
+                FftEngine.Forward(reIn, imIn);
+                FftEngine.Forward(reOut, imOut);
+                int bIn = (int)Math.Round(KN * f / Fs);
+                int bOut = (int)Math.Round(nOut * f / fsEff);
+                double magIn = Math.Sqrt(reIn[bIn] * reIn[bIn] + imIn[bIn] * imIn[bIn]) / KN;
+                double magOut = Math.Sqrt(reOut[bOut] * reOut[bOut] + imOut[bOut] * imOut[bOut]) / nOut;
+                double analytic = Math.Sin(Math.PI * f * K / Fs) / (K * Math.Sin(Math.PI * f / Fs));
+                if (Math.Abs(magOut / magIn - analytic) > 1e-9)
+                {
+                    boxOk = false;
+                    boxWhy = "f=" + f.ToString(CultureInfo.InvariantCulture)
+                        + " measured " + (magOut / magIn).ToString("R", CultureInfo.InvariantCulture)
+                        + " analytic " + analytic.ToString("R", CultureInfo.InvariantCulture);
+                }
+            }
+            SelfTest.Check(boxOk,
+                "GPT-F05: the boxcar reference response — the K-average measures |sin(pi f K/fs)/(K sin(pi f/fs))| to 1e-9 at a quarter, an eighth and a sixteenth of the effective rate (the band-edge droop is the 2/pi the verdict names)",
+                boxWhy);
+
+            // (4) THE AVG RESIDUAL ALIAS: a tone ABOVE the effective band
+            // folds in attenuated only by the boxcar skirt — 0.3045 at
+            // 0.75 fs_eff, NOT zero (the disclaimer's own number).
+            {
+                double f = 0.75 * fsEff;
+                double[] x = new double[KN];
+                for (int i = 0; i < KN; i++)
+                {
+                    x[i] = Math.Cos(2.0 * Math.PI * f * i / Fs + 0.2);
+                }
+                double[] y = new double[nOut];
+                for (int m = 0; m < nOut; m++)
+                {
+                    double sum = 0;
+                    for (int j = 0; j < K; j++) sum += x[m * K + j];
+                    y[m] = sum / K;
+                }
+                double[] reOut = (double[])y.Clone(), imOut = new double[nOut];
+                FftEngine.Forward(reOut, imOut);
+                int peak = 1;
+                for (int k = 2; k <= nOut / 2; k++)
+                {
+                    if (reOut[k] * reOut[k] + imOut[k] * imOut[k]
+                        > reOut[peak] * reOut[peak] + imOut[peak] * imOut[peak]) peak = k;
+                }
+                double fold = Math.Abs(f - fsEff);
+                double analytic = Math.Abs(Math.Sin(Math.PI * f * K / Fs) / (K * Math.Sin(Math.PI * f / Fs)));
+                bool aliasOk = Math.Abs(peak - Math.Round(nOut * fold / fsEff)) == 0
+                    && analytic > 0.30 && analytic < 0.31;
+                SelfTest.Check(aliasOk,
+                    "GPT-F05: the AVG residual alias — a tone at 0.75 fs_eff folds to |f - fs_eff| with only the boxcar skirt's 0.3045 left (the disclaimer's number, measured)",
+                    "peak bin " + peak + ", analytic |H| " + analytic.ToString("R", CultureInfo.InvariantCulture));
+            }
+
+            // (5) THE SKIP FOLD: no anti-alias filter — a tone above the
+            // effective Nyquist folds to |f - fs_eff| with its magnitude
+            // PRESERVED (1.0 to machine precision). The report's own
+            // aliasing catch, by number.
+            {
+                double f = 0.75 * fsEff;
+                double[] x = new double[KN];
+                for (int i = 0; i < KN; i++)
+                {
+                    x[i] = Math.Cos(2.0 * Math.PI * f * i / Fs + 0.1);
+                }
+                double[] y = new double[nOut];
+                for (int m = 0; m < nOut; m++) y[m] = x[m * K];
+                double[] reIn = (double[])x.Clone(), imIn = new double[KN];
+                double[] reOut = (double[])y.Clone(), imOut = new double[nOut];
+                FftEngine.Forward(reIn, imIn);
+                FftEngine.Forward(reOut, imOut);
+                int peak = 1;
+                for (int k = 2; k <= nOut / 2; k++)
+                {
+                    if (reOut[k] * reOut[k] + imOut[k] * imOut[k]
+                        > reOut[peak] * reOut[peak] + imOut[peak] * imOut[peak]) peak = k;
+                }
+                double magIn = Math.Sqrt(reIn[384] * reIn[384] + imIn[384] * imIn[384]) / KN;
+                double magOut = Math.Sqrt(reOut[peak] * reOut[peak] + imOut[peak] * imOut[peak]) / nOut;
+                bool skipOk = peak == 128 && Math.Abs(magOut / magIn - 1.0) < 1e-9;
+                SelfTest.Check(skipOk,
+                    "GPT-F05: the SKIP fold — a tone at 0.75 fs_eff lands at bin 128 (the |f - fs_eff| fold) with its per-sample magnitude PRESERVED (no anti-alias filter at all)",
+                    "peak " + peak + ", ratio " + (magOut / magIn).ToString("R", CultureInfo.InvariantCulture));
+            }
+
+            // (6+7) THE FABRICATED WAVEFORM — the metrology bar's reason
+            // made real: a PURE SINE through the MINMAX decode comes out
+            // with its dominant tone at the ENCODING's alternation rate
+            // (62.5 Hz, not the signal's 15.625) and ~78% THD+N. The raw
+            // same block measures ~1e-12%. No quality number may ever be
+            // emitted for that stream — the numbers would be the
+            // encoding's own spectrum.
+            int Kmm = 16;
+            double fSig = 15.625;
+            double[] xSig = new double[KN];
+            for (int i = 0; i < KN; i++)
+            {
+                xSig[i] = Math.Sin(2.0 * Math.PI * fSig * i / Fs);
+            }
+            int mmLen = 2 * KN / Kmm;
+            double[] mm = new double[mmLen];
+            for (int w = 0; w < KN / Kmm; w++)
+            {
+                double mn = double.MaxValue, mx = double.MinValue;
+                for (int j = 0; j < Kmm; j++)
+                {
+                    double v = xSig[w * Kmm + j];
+                    if (v < mn) mn = v;
+                    if (v > mx) mx = v;
+                }
+                mm[2 * w] = mn;      // the conventional min-then-max order
+                mm[2 * w + 1] = mx;
+            }
+            double[] reRaw = (double[])xSig.Clone(), imRaw = new double[KN];
+            double[] reMm = (double[])mm.Clone(), imMm = new double[mmLen];
+            FftEngine.Forward(reRaw, imRaw);
+            FftEngine.Forward(reMm, imMm);
+            ThdPlusNResult rawVerdict = DistortionMetrics.ThdPlusNAnalyze(reRaw, imRaw, Fs);
+            ThdPlusNResult mmVerdict = DistortionMetrics.ThdPlusNAnalyze(reMm, imMm, 2 * Fs / Kmm);
+            SelfTest.Check(rawVerdict.ThdPlusNPercent < 1e-9
+                && Math.Abs(rawVerdict.FundamentalHz - fSig) < 1e-9,
+                "GPT-F05: the raw block is a pure sine (THD+N ~1e-12 %, fundamental 15.625 Hz) — the control for the MINMAX proof",
+                "THD+N " + rawVerdict.ThdPlusNPercent.ToString("R", CultureInfo.InvariantCulture)
+                    + " f0 " + rawVerdict.FundamentalHz.ToString("R", CultureInfo.InvariantCulture));
+            SelfTest.Check(mmVerdict.ThdPlusNPercent > 50.0
+                && Math.Abs(mmVerdict.FundamentalHz - 4 * fSig) < 1e-9,
+                "GPT-F05: the SAME sine through the MINMAX decode is a fabricated waveform — ~78% THD+N with its DOMINANT tone at 62.5 Hz (4x the signal, the pair-ordering's own alternation): the quality numbers would measure the ENCODING, never the signal",
+                "THD+N " + mmVerdict.ThdPlusNPercent.ToString("R", CultureInfo.InvariantCulture)
+                    + " f0 " + mmVerdict.FundamentalHz.ToString("R", CultureInfo.InvariantCulture));
+
+            // (8) THE SIGNATURE LAW — every eligibility-relevant fact rides
+            // the signature (the F-04 cursor retires the block + the mask
+            // on a change); identical facts sign identically; WithRunId
+            // restamps (the hub's own law).
+            bool sigOk = true;
+            string sigWhy = "";
+            AcquisitionProvenance baseP = new AcquisitionProvenance(
+                7, 1000, 1000, WireFamily.Raw, 1, AcquireMode.Sample, 16, 1, 0);
+            AcquisitionProvenance sameP = new AcquisitionProvenance(
+                7, 1000, 1000, WireFamily.Raw, 1, AcquireMode.Sample, 16, 1, 0);
+            if (baseP.Signature != sameP.Signature)
+            {
+                sigOk = false; sigWhy = "identical facts must sign identically";
+            }
+            AcquisitionProvenance[] variants = new AcquisitionProvenance[]
+            {
+                new AcquisitionProvenance(7, 1000, 1000, WireFamily.MinMax, 1, AcquireMode.Sample, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 1000, WireFamily.Raw, 1, AcquireMode.Sample, 16, 2, 0),
+                new AcquisitionProvenance(7, 1000, 1000, WireFamily.Raw, 1, AcquireMode.HighRes, 16, 1, 0),
+                new AcquisitionProvenance(7, 1000, 1000, WireFamily.Raw, 1, AcquireMode.Average, 16, 1, 16),
+                new AcquisitionProvenance(7, 1000, 1000, WireFamily.Raw, 1, AcquireMode.Sample, 12, 1, 0),
+                new AcquisitionProvenance(7, 1000, 500, WireFamily.Raw, 1, AcquireMode.Sample, 16, 1, 0),
+                baseP.WithRunId(99),
+            };
+            for (int i = 0; i < variants.Length && sigOk; i++)
+            {
+                if (variants[i].Signature == baseP.Signature)
+                {
+                    sigOk = false;
+                    sigWhy = "variant " + i + " must change the signature";
+                }
+            }
+            if (sigOk && baseP.WithRunId(99).RunId != 99)
+            {
+                sigOk = false; sigWhy = "WithRunId must stamp the id";
+            }
+            SelfTest.Check(sigOk,
+                "GPT-F05: the signature law — a transfer/K/mode/depth/bits/rate/run change each produce a NEW provenance signature (the analyzers' cursor retires the block and the mask on it)",
+                sigWhy);
+
+            // (9+10) THE CARRY — the .enfcap round-trip is lossless, and a
+            // file that LIES about its representation never loads as truth.
+            Dictionary<string, object> d = baseP.ToDict();
+            AcquisitionProvenance back = AcquisitionProvenance.FromDict(d);
+            bool rtOk = back != null && back.Signature == baseP.Signature
+                && back.RunId == baseP.RunId && back.Transfer == baseP.Transfer
+                && back.TransferK == baseP.TransferK && back.AcquireMode == baseP.AcquireMode
+                && back.Representation == baseP.Representation
+                && back.AdcResolutionBits == baseP.AdcResolutionBits
+                && back.LowRateDecimFactor == baseP.LowRateDecimFactor
+                && back.AverageDepth == baseP.AverageDepth
+                && Math.Abs(back.EffectiveSampleRateHz - baseP.EffectiveSampleRateHz) < 1e-12;
+            SelfTest.Check(rtOk,
+                "GPT-F05: the provenance carry round-trips through the .enfcap header losslessly (ToDict/FromDict — every field, the signature included)",
+                "a field changed on the way back");
+            Dictionary<string, object> lying = new AcquisitionProvenance(
+                7, 1000, 125, WireFamily.MinMax, 16, AcquireMode.Sample, 16, 1, 0).ToDict();
+            lying["representation"] = (int)SampleRepresentation.RawUniform;   // the lie: min/max facts named raw
+            SelfTest.CheckThrows<InvalidOperationException>(
+                delegate { AcquisitionProvenance.FromDict(lying); },
+                "a capture that misnames its own samples (raw label on min/max facts) is REFUSED at load");
+        }
+    }
 }

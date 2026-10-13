@@ -5842,3 +5842,100 @@ so the reset ladder became one contiguous-sequence pin (N3/N3b).
 No new self-tests (App-level — no Core test surface; the meter is
 UNCHANGED at 2921). 11 negative tests, all caught. Battery: static
 295/295. Stamp R282.97 / 0.1.97.
+
+
+## PART GPT-F05 — the acquisition provenance + the ONE spectrum eligibility policy
+
+**THE REPORT'S BIGGEST REMAINING P1 (its own order put provenance after
+F-08/F-04).** The wire can carry MINMAX (a [min,max] PAIR per window —
+the conventional min-then-max ORDER fabricates a waveform: every pair
+rises), AVG (a boxcar low-pass at an effective rate), RMS (a
+non-negative block statistic — sign and phase gone), SUM (the window's
+energy statistic) and SKIP (decimation with NO anti-alias filter); the
+software acquire modes add PeakDetect/Envelope (min/max pairs), HighRes
+(a boxcar-2 mean that halves the rate) and the exponential Average; the
+low-rate path adds its ÷D averaging decimator. ScopeTapRunHeader
+carried NONE of it — the analyzers drew "the spectrum" and emitted
+THD/SINAD/ENOB on whatever arrived, unnamed. THE REPORT'S OWN NUMBER,
+now a self-test: a PURE SINE through the MINMAX decode comes out with
+its dominant tone at 4x the signal frequency (62.5 Hz for a 15.625 Hz
+sine — the encoding's own alternation) and 78.19% THD+N, while the raw
+block reads 1.7e-12%. Every quality number emitted for that stream
+measured the ENCODING, never the signal.
+
+**THE CONTRACT (the report's own shape).**
+(1) AcquisitionProvenance — ONE immutable DTO at the Core boundary
+(WireFamily, AcquireMode, the decimator, the composite
+SampleRepresentation, the ADC bits, requested/effective rates, the
+average depth), built ONLY from the ECHOED configure
+(board.TransferMode/DecimK — never the UI combo that only requested
+them) and the actual processing path; its SIGNATURE covers every fact
+that changes what the samples mean.
+(2) SpectrumEligibility.Evaluate — the ONE policy every analyzer
+consults: RawUniform earns the full law (spectrum AND metrology, the
+band = the effective Nyquist); BlockMean/SkipDecimated/
+ExponentialMean are NAMED visualizations with the band truth (the
+boxcar droop to 2/pi = -3.9 dB at the edge, the skirt's residual alias
+0.3045 at 0.75 fs_eff, the unattenuated fold) and the quality numbers
+BARRED; MinMax/Peak/RMS envelopes are NAMED visualizations of the
+DECODED stream (the scope's own chart draws the same stream) with the
+quality numbers BARRED; BlockSum gets NO spectrum at all (the census
+Sigma= readout is the energy path).
+(3) THE CARRY: the header rides the provenance from sample zero
+(RunStarted stamps its own new RunId on it — the caller can never
+plant a stale id); mid-run the drain's tick head announces a mode/
+decim/depth change BEFORE feeding the first slice of the new
+representation (the announce-precedes-the-feed law; the compare is
+four field reads when nothing changed — the zero-alloc drain law is
+untouched), SetResolution/SetStreamRate rebuild it on their atomic
+swaps, and SetProvenance swaps the provenance AND its effective rate
+in ONE header (the pair law — a reader never sees the new
+representation stamped at the old rate). The .enfcap carry: the
+optional "provenance" header key (backward + forward compatible;
+pre-F05 files load as AssumedRaw — the file IS a waveform, stated),
+and a file that LIES about its representation is REFUSED at load.
+(4) THE CURSOR + THE PAIR: the F-04 session cursor gained the
+signature arm (a transfer/K/mode/depth/bits change retires the block
+AND the mask — the report's acceptance), and the pair became a TRIPLE:
+samples + rate + provenance commit together at the pull; RunAnalysis
+builds its verdict from the block's OWN provenance (or the capture's
+carry), never a fresh hub read. The FFT window: the representation's
+NAME rides the source label; the quality presets (IP3/SNR/THD+N/SFDR —
+sel 2's -3 dB width is GEOMETRY and stays) and the report's QUALITY
+section + THD line are gated with the bar's own reason. The STFT
+window: a stream the policy refuses (SUM) never starts a session; the
+readout names the representation; the E-2 session key gained the
+signature (two representations never share one waterfall).
+
+Proven in tools/mirrors/mirror_f05.py — 13 proofs (the matrix; the
+composite classifier's priority laws + the boxcar cascade 8x2x4=64;
+the boxcar reference response to machine precision; the AVG residual
+alias 0.3045; the SKIP fold at bin 128 with the magnitude PRESERVED;
+the OLD-law counterfactual — the fabricated waveform by number; the
+signature/cursor retire; the immutable-request pair law; the SUM bar;
+the RawUniform regression — today's raw behavior untouched; the
+announce-precedes-the-feed law; the carry round-trip + the lying file
+refused). Check #296 (runs the mirror; pins the DTO + policy tokens,
+the exactly-ONE raw verdict, the hub's RunStarted/SetProvenance/
+WithBits/WithRate laws, the scope's echo pins + the tick-head
+announce's CONTIGUOUS compare + the frozen-snapshot depth, the FFT
+window's cursor arm + the triple + the preset/report gates + the ban
+on reading the live header's provenance in RunAnalysis, the STFT
+window's refusal + signature + name, the capture carry, the self-test
+tokens). THE ROUND'S OWN TEETH: the mirror's numbers were computed
+BEFORE the self-tests (the T-24 law); the negative battery's first
+pass caught the check's own blindness twice — the lying-file refusal
+survived as dead code behind the exception-text pin (the token now
+carries its line lead, the comment-out class) and the tick-head
+compare survived a dead `false &&` prefix (now one contiguous
+sequence); two LEGACY pins needed the evolution amendment (the #295
+cursor condition's closing paren; R262's run-start count — the
+resolution arg is no longer the last parameter); and the SELF-TEST
+APPEND ITSELF was caught by check_braces (the namespace close
+swallowed — the class landed outside the namespace). 10 new
+self-tests (meter: 2931 = 2921 + 10 — the eligibility matrix, the
+classifier, the boxcar reference response, the AVG residual alias,
+the SKIP fold, the raw control + the fabricated MINMAX waveform, the
+signature law, the carry round-trip + the refused lying file). 18
+negative tests, all caught. Battery: static 296/296. Stamp
+R282.98 / 0.1.98.

@@ -55,6 +55,12 @@ namespace Enf.OcsFFT.App.Views
         private double[] _liveBuffer;     // the reused read buffer (sized to one tick's load)
         private long _liveDropped;        // samples the reader fell behind on (ring wrapped past them)
         private long _liveRunId;          // the run the cursor belongs to (a new run re-zeros it)
+        // GPT-F05: the session's provenance signature (a transfer/K/mode/
+        // depth/bits change mid-run rebuilds the streamer — the frames of
+        // two representations never share one waterfall) + the
+        // representation's own name for the readout.
+        private string _liveProvSign = "";
+        private string _liveEligibilityName = "RAW";
         private volatile bool _liveBusy;  // a Feed is running on the worker (coalescing: newest stays in the ring)
         // E-2 (the audit's F-07): the live SESSION generation — bumped on
         // start, on stop and on every rebuild. A task in flight captures
@@ -435,6 +441,21 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "No live run to tap — start the oscilloscope first (rolling or triggered).";
                 return;
             }
+            // GPT-F05 (the one policy): the STFT is a spectrum — a stream
+            // the policy refuses a spectrum for (the SUM energy statistic)
+            // never starts a session. The scope's own chart still draws
+            // sum÷K as a MEAN trace and the census Sigma= readout carries
+            // the energy — the waterfall is not that stream's surface.
+            Enf.OcsFFT.Core.Signals.SpectrumEligibilityVerdict eligibility =
+                Enf.OcsFFT.Core.Signals.SpectrumEligibility.Evaluate(header.Provenance);
+            if (!eligibility.SpectrumAllowed)
+            {
+                HintText.Text = eligibility.RepresentationName
+                    + " — the STFT is barred for this source: " + eligibility.Reason;
+                return;
+            }
+            _liveEligibilityName = eligibility.RepresentationName;   // GPT-F05: the readout names the stream (never a silent raw claim)
+            _liveProvSign = header.Provenance.Signature;   // GPT-F05: the E-2 session rides the provenance signature too
             _liveFs = header.SampleRateHz;
             int n = SelectedSize();
             int hop = SelectedHop(n);
@@ -523,6 +544,11 @@ namespace Enf.OcsFFT.App.Views
             HintText.Text = "Live waterfall · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(_liveFs) + "S/s — one frame per "
                 + (hop / _liveFs * 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " ms of signal. "
+                // GPT-F05: a stream that is not raw is NAMED in the readout —
+                // the waterfall is a visualization of the decoded stream.
+                + (_liveEligibilityName != "RAW"
+                    ? "Source: " + _liveEligibilityName + " — a named visualization of the decoded stream, not a raw waveform's spectrum. "
+                    : "")
                 + "Drag the amber time marker and the cyan frequency marker; the readout follows.";
             UpdateMarkerReadout();
         }
@@ -565,7 +591,8 @@ namespace Enf.OcsFFT.App.Views
             // onto the new one and the axes kept the old fs labels.
             Enf.OcsFFT.App.Services.ScopeTapRunHeader header =
                 Enf.OcsFFT.App.Services.ScopeTapHub.Current;
-            if (header.RunId != _liveRunId || header.SampleRateHz != _liveFs)
+            if (header.RunId != _liveRunId || header.SampleRateHz != _liveFs
+                || header.Provenance.Signature != _liveProvSign)   // GPT-F05: a representation change mid-run is a new session too — two representations never share one waterfall
             {
                 RebuildLiveSession(header);
             }
@@ -753,6 +780,12 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Interlocked.Increment(ref _liveSession);
             _liveRunId = header.RunId;
             _liveFs = header.SampleRateHz;
+            // GPT-F05: the rebuilt session adopts the new provenance — the
+            // signature (the next rebuild's key) and the representation's
+            // own name (the readout never claims a raw stream it is not).
+            _liveProvSign = header.Provenance.Signature;
+            _liveEligibilityName = Enf.OcsFFT.Core.Signals.SpectrumEligibility
+                .Evaluate(header.Provenance).RepresentationName;
             int n = SelectedSize();
             int hop = SelectedHop(n);
             _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs,

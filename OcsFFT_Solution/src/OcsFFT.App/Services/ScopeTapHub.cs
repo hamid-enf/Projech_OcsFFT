@@ -299,9 +299,20 @@ namespace Enf.OcsFFT.App.Services
         /// floor, ENOB). The frequency math itself is resolution-independent
         /// — honestly stated, never silently faked.</summary>
         public readonly int ResolutionBits;
+        /// <summary>GPT-F05 (the external audit's provenance item): what
+        /// the stream's samples actually ARE — the wire family (the
+        /// ECHOED configure, never the UI combo), the acquire mode, the
+        /// low-rate decimator, the composite representation and the
+        /// eligibility signature. Never null; the analyzers' one policy
+        /// (SpectrumEligibility) reads it, and the F-04 session cursor
+        /// retires its block on a signature change (a mask with
+        /// incompatible bin meaning retires with it — the report's own
+        /// acceptance).</summary>
+        public readonly Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;
 
         internal ScopeTapRunHeader(long runId, int channels, double sampleRateHz,
-            string mode, bool running, int resolutionBits)
+            string mode, bool running, int resolutionBits,
+            Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
         {
             RunId = runId;
             Channels = channels;
@@ -309,6 +320,7 @@ namespace Enf.OcsFFT.App.Services
             Mode = mode ?? "";
             Running = running;
             ResolutionBits = resolutionBits;
+            Provenance = provenance ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default;
         }
     }
 
@@ -395,7 +407,8 @@ namespace Enf.OcsFFT.App.Services
         }
 
         private static ScopeTapRunHeader _header =
-            new ScopeTapRunHeader(0, 0, 0.0, "", false, 0);
+            new ScopeTapRunHeader(0, 0, 0.0, "", false, 0,
+                Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default);
 
         // R280 (the hardware-FFT parity): the LIVE board behind the current
         // run, when there is one. The scope owns the session and publishes
@@ -431,27 +444,35 @@ namespace Enf.OcsFFT.App.Services
 
         /// <summary>The scope calls this when a run starts (rolling or
         /// triggered alike). Clears the rings — a new run is a new signal;
-        /// stale history must never leak into a new analysis.</summary>
+        /// stale history must never leak into a new analysis. GPT-F05:
+        /// the run's provenance rides the header from sample zero (built
+        /// from the echoed configure + the actual processing path, never
+        /// the UI labels); the hub stamps its OWN new RunId on it — the
+        /// caller can never plant a stale id.</summary>
         public static void RunStarted(int channels, double sampleRateHz, string mode,
-            int resolutionBits)
+            int resolutionBits,
+            Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
         {
             if (channels < 0) throw new ArgumentOutOfRangeException("channels");
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear();
             long id = Interlocked.Increment(ref _runId);
             Volatile.Write(ref _header,
-                new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits));
+                new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
+                    (provenance ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default).WithRunId(id)));
         }
 
         /// <summary>R262: the ADC resolution changed mid-run (the scope's
         /// combo) — the header swaps atomically, the same run's rings and
-        /// cursor stay put; the next analysis reads the new value.</summary>
+        /// cursor stay put; the next analysis reads the new value. GPT-F05:
+        /// the bits ride the provenance's signature too (the quantization
+        /// numbers change meaning — the F-04 cursor retires the block).</summary>
         public static void SetResolution(int resolutionBits)
         {
             ScopeTapRunHeader now = Volatile.Read(ref _header);
             Volatile.Write(ref _header,
                 new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, now.Running, resolutionBits));
+                    now.Mode, now.Running, resolutionBits, now.Provenance.WithBits(resolutionBits)));
         }
 
         /// <summary>R282as (his bench verdict, the exactly-2x round): the
@@ -467,7 +488,26 @@ namespace Enf.OcsFFT.App.Services
             ScopeTapRunHeader now = Volatile.Read(ref _header);
             Volatile.Write(ref _header,
                 new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits));
+                    now.Mode, now.Running, now.ResolutionBits, now.Provenance.WithRate(sampleRateHz)));
+        }
+
+        /// <summary>GPT-F05: the run's provenance changed mid-run (the
+        /// acquire mode / the decim factor adopted at the drain's tick
+        /// head — the representation the scope is ABOUT to feed). ONE
+        /// atomic swap carries the provenance AND its effective rate
+        /// together (the pair law — a reader never sees the new
+        /// representation stamped at the old rate), and the hub restamps
+        /// its own RunId: a late announce from a retired worker can never
+        /// plant a stale run's provenance on the new run's header. Called
+        /// BEFORE the first chunk of the new representation is fed (the
+        /// announce-precedes-the-feed law at the drain's tick head).</summary>
+        public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
+        {
+            if (provenance == null) throw new ArgumentNullException("provenance");
+            ScopeTapRunHeader now = Volatile.Read(ref _header);
+            Volatile.Write(ref _header,
+                new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,
+                    now.Mode, now.Running, now.ResolutionBits, provenance.WithRunId(now.RunId)));
         }
 
         /// <summary>The scope calls this when the run stops. The rings KEEP
@@ -478,7 +518,7 @@ namespace Enf.OcsFFT.App.Services
             ScopeTapRunHeader now = Volatile.Read(ref _header);
             Volatile.Write(ref _header,
                 new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, false, now.ResolutionBits));
+                    now.Mode, false, now.ResolutionBits, now.Provenance));
         }
 
         /// <summary>Feed one channel's acquired chunk (the scope calls this

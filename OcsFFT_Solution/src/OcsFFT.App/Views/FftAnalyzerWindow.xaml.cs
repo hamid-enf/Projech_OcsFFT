@@ -886,6 +886,22 @@ namespace Enf.OcsFFT.App.Views
         private long _liveSourceRunId = -1;
         private double _liveSourceFs;        // the cursor's rate (a rate change is a new session for the block)
         private int _liveSourceChannel = -1; // the cursor's channel (a channel change never inherits the block)
+        /// <summary>GPT-F05: the cursor's provenance SIGNATURE — a
+        /// transfer/K/acquire-mode/depth/bits change is a new session for
+        /// the block too (the mask's bins were the OLD representation's;
+        /// the report's own acceptance). Armed with the F-04 cursor.</summary>
+        private string _liveSourceSign = "";
+        /// <summary>GPT-F05: the provenance PAIRED with _liveBlock at its
+        /// pull (the F-04 pair law, generalized: samples + fs +
+        /// provenance are ONE immutable request — the eligibility verdict
+        /// rides the block's own provenance, never a fresh hub read at
+        /// render time).</summary>
+        private Enf.OcsFFT.Core.Signals.AcquisitionProvenance _liveProvenance;
+        /// <summary>GPT-F05: the last analysis's eligibility verdict (the
+        /// one policy's word for the source that produced the on-screen
+        /// spectrum — the presets and the report read THIS, not the
+        /// live header).</summary>
+        private Enf.OcsFFT.Core.Signals.SpectrumEligibilityVerdict _lastEligibility;
         /// <summary>GPT-F04: the rate PAIRED with _liveBlock at the moment
         /// of its pull — the pair commits together and RunAnalysis never
         /// re-reads the hub (the report's immutable-request clause).</summary>
@@ -950,13 +966,20 @@ namespace Enf.OcsFFT.App.Views
             // mask and the counters RESET here; the pull re-arms only when
             // the NEW run's ring actually holds signal (the pull's own
             // >= 16 law below), and AnnounceLiveState names the warm-up.
+            // GPT-F05: the provenance SIGNATURE joins the cursor — a
+            // transfer/K/acquire-mode/depth/bits change mid-run is a new
+            // session for the block too (the mask's bins were the OLD
+            // representation's; an envelope block under a mean's mask is
+            // a fabricated measurement).
             if (header.RunId != _liveSourceRunId || header.SampleRateHz != _liveSourceFs
-                || _liveChannel != _liveSourceChannel)
+                || _liveChannel != _liveSourceChannel
+                || header.Provenance.Signature != _liveSourceSign)
             {
                 bool cursorWasArmed = _liveSourceRunId != -1 || _liveSourceChannel != -1;
                 _liveSourceRunId = header.RunId;
                 _liveSourceFs = header.SampleRateHz;
                 _liveSourceChannel = _liveChannel;
+                _liveSourceSign = header.Provenance.Signature;
                 if (cursorWasArmed)
                 {
                     _liveBlock = null;
@@ -969,6 +992,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _liveMaskGain = null;   // the mask's bins were the OLD session's — re-apply on the new one
                     }
+                    _liveProvenance = null;    // GPT-F05: the pair's provenance arm dies with the block
                     _liveStateKey = "";         // the warm-up state re-announces on the new run
                     HintText.Text = "New run — the previous run's block was RETIRED (its spectrum never rides the new run's header; the mask retired with it). Warming up…";
                 }
@@ -1054,6 +1078,7 @@ namespace Enf.OcsFFT.App.Views
                 Array.Copy(_liveRead, _liveBlock, got);
             }
             _liveBlockFs = header.SampleRateHz;   // GPT-F04: the PAIR LAW — the block and its rate commit together
+            _liveProvenance = header.Provenance;  // GPT-F05: the TRIPLE commits — samples + rate + what the samples ARE (the eligibility verdict rides the block's own provenance, never a fresh hub read)
         }
 
         private void StopLive()
@@ -1223,6 +1248,20 @@ namespace Enf.OcsFFT.App.Views
             // "heavy after Analyze" report). Only the final render + state
             // commit marshal back to the UI thread.
             ScopeTapRunHeader liveHeader = ScopeTapHub.Current;
+            // GPT-F05: the eligibility rides the ANALYSIS's own provenance
+            // (the F-04 pair law, generalized) — the file branch reads the
+            // capture's carried provenance (assumed raw when the file
+            // predates the contract), the live branch reads the block's
+            // OWN provenance, NEVER a fresh hub read. The verdict this
+            // analysis renders is sealed here with its samples.
+            Enf.OcsFFT.Core.Signals.AcquisitionProvenance prov =
+                _loadedCapture != null
+                    ? (_loadedCapture.Provenance
+                       ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.AssumedRaw(fs, fs))
+                    : (_liveProvenance
+                       ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.AssumedRaw(fs, fs));
+            Enf.OcsFFT.Core.Signals.SpectrumEligibilityVerdict eligibility =
+                Enf.OcsFFT.Core.Signals.SpectrumEligibility.Evaluate(prov);
             string lastSourceKind = _loadedCapture != null ? "file" : "live";
             string lastSourceName = _loadedCapture != null
                 ? (_loadedFileName ?? "capture")
@@ -1234,7 +1273,13 @@ namespace Enf.OcsFFT.App.Views
                   // warm-up (no block yet, nothing analyzed) the hub is the
                   // honest source being waited on.
                   + FormatRate(_liveBlock != null ? _liveBlockFs : liveHeader.SampleRateHz) + "S/s · frame "
-                  + _liveFrameCount.ToString(CultureInfo.InvariantCulture);
+                  + _liveFrameCount.ToString(CultureInfo.InvariantCulture)
+                  // GPT-F05: the representation's own NAME rides the label —
+                  // a stream that is not raw is never presented as one (the
+                  // report's acceptance: the name must be VISIBLE).
+                  + (eligibility.RepresentationName != "RAW"
+                      ? " · " + eligibility.RepresentationName
+                      : "");
             _analyzing = true;
             AnalyzeButton.IsEnabled = false;
             HintText.Text = "Analyzing…";
@@ -1405,6 +1450,7 @@ namespace Enf.OcsFFT.App.Views
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _analysisFs = fs;
+                    _lastEligibility = eligibility;   // GPT-F05: the on-screen spectrum's own verdict — the presets and the report read THIS, never the live header
                     _analysisWindow = window;
                     _analysisWindowParams = windowParams;
                     _rawBlock = samples;
@@ -2356,6 +2402,26 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 int sel = PresetCombo.SelectedIndex;
+                // GPT-F05 (the one policy's gate): the QUALITY presets
+                // (IP3/SNR/THD+N/SFDR — every number that quantifies
+                // distortion or noise) are BARRED unless the on-screen
+                // spectrum's own source was a raw uniform waveform. An
+                // aggregate fed to the FFT as a raw waveform was the
+                // report's own catch: the numbers would measure the
+                // ENCODING (the fabricated pair ordering, the uncompensated
+                // boxcar, the aliased fold), not the signal. The -3 dB
+                // width (sel 2) is GEOMETRY — the peak's shape on screen —
+                // and stays. The bar names the representation and its
+                // reason; it never silently fakes a number.
+                if (sel != 2 && _lastEligibility != null && !_lastEligibility.MetrologyAllowed)
+                {
+                    PresetText.Text = _lastEligibility.RepresentationName
+                        + " — quality metrics are BARRED for this source: "
+                        + _lastEligibility.Reason
+                        + " The spectrum itself is drawn as a named visualization"
+                        + " (re-run on a RAW stream — XFER RAW, Acquire Sample — for THD/SINAD/ENOB).";
+                    return;
+                }
                 if (sel == 0)
                 {
                     Ip3Result r = SpectrumPresets.Ip3Analyze(re, im, _analysisFs);
@@ -2886,7 +2952,11 @@ namespace Enf.OcsFFT.App.Views
               .Append("  ENBW ").Append(r.EnbwBins.ToString("F3", nl)).Append(" bins").AppendLine();
             sb.Append("          (a window swap moves skirt/floor, never A1)").AppendLine();
             sb.Append("  floor   ").Append(r.NoiseFloorDb.ToString("F1", nl)).Append(" dB")
-              .Append("  THD ").Append(r.ThdPercent.ToString("F3", nl)).Append(" %").AppendLine();
+              // GPT-F05: THD is a QUALITY number — barred unless the source
+              // was raw (the name rides the line instead of a fake number).
+              .Append(_lastEligibility != null && !_lastEligibility.MetrologyAllowed
+                  ? "  THD BARRED (" + _lastEligibility.RepresentationName + " source)"
+                  : "  THD " + r.ThdPercent.ToString("F3", nl) + " %").AppendLine();
             int adcBits = _lastSourceKind == "live"
                 ? ScopeTapHub.Current.ResolutionBits : 0;
             if (adcBits > 0)
@@ -2917,221 +2987,241 @@ namespace Enf.OcsFFT.App.Views
             // and the nameplate's ceiling (SQNR = 6.02N + 1.76) stands in
             // until the measurement can.
             sb.AppendLine("— QUALITY —");
-            // R269 (his «این اختلاف زیاده، من که شکم می‌ره به محاسباتش …
-            // این 6 بیت نشونگر چی؟» — the measurement's HONEST INPUT):
-            // the presets measured the RAW bins — a tone that sits BETWEEN
-            // bins under a windowed FFT smears its skirt past the presets'
-            // ±2-bin signal window (the skirt counted as noise -> SINAD
-            // collapsed -> ENOB 0.02 bit), and a DC offset left un-removed
-            // leaks into the first bins the same way (his remove-DC
-            // admission). The QUALITY engines now measure on a CLEANED
-            // COPY: the DC pocket (the first bins) and the fundamental's
-            // own skirt (±guard, capped so it can never reach a harmonic)
-            // are zeroed — the classic spectrum-analyser practice of never
-            // trusting the first bins or the carrier's shoulders. The
-            // presets themselves are UNCHANGED (their pinned console laws
-            // stand); the panel says what it excluded.
-            double[] qre = (double[])r.Re.Clone();
-            double[] qim = (double[])r.Im.Clone();
-            int qbins = Math.Min(qre.Length, qim.Length);
-            // R274 (his from-scratch audit): the peak search stays on the
-            // ONE-SIDED prefix. A real signal's bins N-k are the mirror
-            // image with EQUAL power — a full-array scan can land the
-            // "fundamental" on the mirror side (a tie broken by float
-            // luck), and the guarded lobe then covers the mirror region
-            // while the TRUE lobe reads as noise (mirror_r274 part A's
-            // NaN class).
-            int qhalf = qbins / 2;
-            int qpeak = 1;
-            for (int k = 2; k < qhalf; k++)
+            // GPT-F05 (the one policy's gate): the QUALITY numbers
+            // (SNR/SINAD/ENOB/SFDR — everything that quantifies distortion
+            // or noise) are BARRED unless the on-screen spectrum's own
+            // source was a raw uniform waveform. An aggregate fed to the
+            // FFT as a raw waveform was the report's own catch: these
+            // numbers would measure the ENCODING (the fabricated pair
+            // ordering, the uncompensated boxcar droop, the unattenuated
+            // alias fold), never the signal. The bar NAMES the
+            // representation and its reason — it never silently fakes a
+            // number, and it never pretends the block was raw.
+            if (_lastEligibility != null && !_lastEligibility.MetrologyAllowed)
             {
-                if (qre[k] * qre[k] + qim[k] * qim[k]
-                    > qre[qpeak] * qre[qpeak] + qim[qpeak] * qim[qpeak])
-                {
-                    qpeak = k;
-                }
+                sb.Append("  BARRED  ").Append(_lastEligibility.RepresentationName).AppendLine();
+                sb.Append("          ").Append(_lastEligibility.Reason).AppendLine();
+                sb.Append("          the spectrum above is a NAMED visualization of the decoded stream;").AppendLine();
+                sb.Append("          re-run on a RAW stream (XFER RAW, Acquire Sample) for SNR/SINAD/ENOB/SFDR.").AppendLine();
             }
-            int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);   // R270: the WINDOW's own lobe width (Blackman ~5, Hann ~4, Rect ~3) — the R269 fixed 4 was blind   // the skirt, never reaching H2
-            int qsnrGuard = (int)Math.Ceiling(r.EnbwBins) + 4;   // the GENEROUS lobe guard (ceil(ENBW)+4 — the whole main lobe plus slack; computed here because the pocket below needs the window's own lobe width too)
-            // R274 (the DC pocket root): DC is a tone at bin 0 — its
-            // windowed lobe is exactly as wide as any tone's, and the
-            // FIXED 3-bin pocket left the flat-top's bin-4 delta and the
-            // parametric windows' integer-bin leakage sitting in the noise
-            // sum (mirror_r274 part C: FlatTop + 0.5 V of offset read 44
-            // dB under the old pocket vs 87 under its own lobe guard).
-            // The cap keeps the R270 law: the pocket can never eat the
-            // fundamental's guarded lobe (at 100 kS/s the tone at bin ~2
-            // shrinks it to nothing, exactly as before).
-            int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));
-            for (int k = 0; k <= qdcPocket; k++)
+            else
             {
-                qre[k] = 0; qim[k] = 0;   // the DC pocket (window leakage of any offset)
-            }
-            for (int k = Math.Max(0, qpeak - qguard); k <= Math.Min(qbins - 1, qpeak + qguard); k++)
-            {
-                // R278 (the R277 audit's one INCORRECT, confirmed live on
-                // his bench — card row 5: SINAD -3.6..-4 dB on a healthy
-                // tone is the bug's own signature, the audit's board-like
-                // prediction was -3.78 dB / ENOBst -0.92 bit): the CORE
-                // (|k-qpeak| <= 2) STAYS. ThdPlusNAnalyze's own signal
-                // group IS peak±2 (the same definition the preset row
-                // uses on the raw arrays), so its internal peak search
-                // still crowns the TRUE fundamental; only the skirt
-                // BEYOND the engine's group (|k-qpeak| in (2, qguard])
-                // is zeroed — the R269 off-bin skirt exclusion keeps its
-                // whole meaning (a between-bins tone's smeared lobe never
-                // counts as noise) while the signal itself is never
-                // deleted from the copy the sine test measures. The DC
-                // pocket can never touch the core (it stops at
-                // qpeak-qsnrGuard-1, always below qpeak-2), so the two
-                // laws cannot collide; the SNR line above is untouched
-                // (it reads the RAW arrays through SnrPowerRatioDb).
-                if (Math.Abs(k - qpeak) <= 2) continue;
-                qre[k] = 0; qim[k] = 0;   // the fundamental's skirt beyond the engine's ±2 signal group
-            }
-            bool qDcPresent = Math.Abs(r.DcOffset) > 0.02 * Math.Max(1e-12, r.TotalRms);
-            double snrDb = double.NaN;
-            try
-            {
-                // R274 (the DC-skew guard): when a DC offset is present it
-                // leaks through the window into bin 1 — under the wide
-                // windows that skew can BEAT the tone and win the peak
-                // search (his 1.93 V offset beats a 1.42 V tone under
-                // FlatTop and Hann), and the "signal lobe" then measures
-                // DC's shoulder while the true tone reads as noise: a
-                // confident, garbage number. No honest power ratio exists
-                // until Remove DC is ticked — the panel says so instead
-                // (the DC-hint line below already names the fix).
-                if (qDcPresent && qpeak <= qsnrGuard)
+                // R269 (his «این اختلاف زیاده، من که شکم می‌ره به محاسباتش …
+                // این 6 بیت نشونگر چی؟» — the measurement's HONEST INPUT):
+                // the presets measured the RAW bins — a tone that sits BETWEEN
+                // bins under a windowed FFT smears its skirt past the presets'
+                // ±2-bin signal window (the skirt counted as noise -> SINAD
+                // collapsed -> ENOB 0.02 bit), and a DC offset left un-removed
+                // leaks into the first bins the same way (his remove-DC
+                // admission). The QUALITY engines now measure on a CLEANED
+                // COPY: the DC pocket (the first bins) and the fundamental's
+                // own skirt (±guard, capped so it can never reach a harmonic)
+                // are zeroed — the classic spectrum-analyser practice of never
+                // trusting the first bins or the carrier's shoulders. The
+                // presets themselves are UNCHANGED (their pinned console laws
+                // stand); the panel says what it excluded.
+                double[] qre = (double[])r.Re.Clone();
+                double[] qim = (double[])r.Im.Clone();
+                int qbins = Math.Min(qre.Length, qim.Length);
+                // R274 (his from-scratch audit): the peak search stays on the
+                // ONE-SIDED prefix. A real signal's bins N-k are the mirror
+                // image with EQUAL power — a full-array scan can land the
+                // "fundamental" on the mirror side (a tie broken by float
+                // luck), and the guarded lobe then covers the mirror region
+                // while the TRUE lobe reads as noise (mirror_r274 part A's
+                // NaN class).
+                int qhalf = qbins / 2;
+                int qpeak = 1;
+                for (int k = 2; k < qhalf; k++)
                 {
-                    sb.Append("  SNR     the signal lobe overlaps the DC lobe (the peak landed at ")
-                      .Append((qpeak * r.BinWidthHz).ToString("F1", nl))
-                      .Append(" Hz) — tick Remove DC before analysis").AppendLine();
-                }
-                else
-                {
-                // R267a batch 2: the result types are NAMESPACE siblings
-                // (using Enf.OcsFFT.Core.Fft), not nested in the preset
-                // classes — the file's own call-site pattern is the law.
-                SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz);
-                // R273 (his window sweep — A07 CONFIRMED): the preset's SNR
-                // is a bin-HEIGHT spread (the peak bin vs the median bin) —
-                // window-dependent by construction (the window's ENBW lifts
-                // every floor bin, scalloping drops the peak bin): the SAME
-                // tone read 7.0 bit under Rect and 5.2 under Kaiser on his
-                // bench. The QUALITY SNR is now the IEEE POWER RATIO — the
-                // fundamental's summed lobe vs the summed noise (the DC
-                // pocket, the fundamental's skirt and every harmonic's lobe
-                // excluded, with a generous lobe guard): the window's
-                // sum(w^2) appears on BOTH sides and cancels — no ENBW
-                // factor (the console law pins Hann == Blackman ==
-                // FlatTop within 0.6 dB). The preset is
-                // UNTOUCHED (its own laws stand); it stays as the honest
-                // fallback when there is no spread noise to ratio.
-                double qf0 = r.InterpolatedFundamentalHz > 0
-                    ? r.InterpolatedFundamentalHz : r.FundamentalHz;
-                var qharmList = new List<int>();
-                if (qf0 > 0 && r.BinWidthHz > 0)
-                {
-                    int qharmMax = r.HarmonicAmplitudes != null
-                        ? r.HarmonicAmplitudes.Length + 1 : 1;
-                    for (int h = 2; h <= qharmMax; h++)
+                    if (qre[k] * qre[k] + qim[k] * qim[k]
+                        > qre[qpeak] * qre[qpeak] + qim[qpeak] * qim[qpeak])
                     {
-                        int hb = (int)Math.Round(h * qf0 / r.BinWidthHz);
-                        if (hb > 0 && hb < qbins) qharmList.Add(hb);
+                        qpeak = k;
                     }
                 }
-                // the GENEROUS lobe guard (ceil(ENBW)+4 — the whole main
-                // lobe plus slack; a tight guard truncates Hann's skirt)
-                snrDb = SpectrumAnalyzer.SnrPowerRatioDb(
-                    r.Re, r.Im, qpeak, qsnrGuard, qdcPocket, qharmList.ToArray());
+                int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);   // R270: the WINDOW's own lobe width (Blackman ~5, Hann ~4, Rect ~3) — the R269 fixed 4 was blind   // the skirt, never reaching H2
+                int qsnrGuard = (int)Math.Ceiling(r.EnbwBins) + 4;   // the GENEROUS lobe guard (ceil(ENBW)+4 — the whole main lobe plus slack; computed here because the pocket below needs the window's own lobe width too)
+                // R274 (the DC pocket root): DC is a tone at bin 0 — its
+                // windowed lobe is exactly as wide as any tone's, and the
+                // FIXED 3-bin pocket left the flat-top's bin-4 delta and the
+                // parametric windows' integer-bin leakage sitting in the noise
+                // sum (mirror_r274 part C: FlatTop + 0.5 V of offset read 44
+                // dB under the old pocket vs 87 under its own lobe guard).
+                // The cap keeps the R270 law: the pocket can never eat the
+                // fundamental's guarded lobe (at 100 kS/s the tone at bin ~2
+                // shrinks it to nothing, exactly as before).
+                int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));
+                for (int k = 0; k <= qdcPocket; k++)
+                {
+                    qre[k] = 0; qim[k] = 0;   // the DC pocket (window leakage of any offset)
+                }
+                for (int k = Math.Max(0, qpeak - qguard); k <= Math.Min(qbins - 1, qpeak + qguard); k++)
+                {
+                    // R278 (the R277 audit's one INCORRECT, confirmed live on
+                    // his bench — card row 5: SINAD -3.6..-4 dB on a healthy
+                    // tone is the bug's own signature, the audit's board-like
+                    // prediction was -3.78 dB / ENOBst -0.92 bit): the CORE
+                    // (|k-qpeak| <= 2) STAYS. ThdPlusNAnalyze's own signal
+                    // group IS peak±2 (the same definition the preset row
+                    // uses on the raw arrays), so its internal peak search
+                    // still crowns the TRUE fundamental; only the skirt
+                    // BEYOND the engine's group (|k-qpeak| in (2, qguard])
+                    // is zeroed — the R269 off-bin skirt exclusion keeps its
+                    // whole meaning (a between-bins tone's smeared lobe never
+                    // counts as noise) while the signal itself is never
+                    // deleted from the copy the sine test measures. The DC
+                    // pocket can never touch the core (it stops at
+                    // qpeak-qsnrGuard-1, always below qpeak-2), so the two
+                    // laws cannot collide; the SNR line above is untouched
+                    // (it reads the RAW arrays through SnrPowerRatioDb).
+                    if (Math.Abs(k - qpeak) <= 2) continue;
+                    qre[k] = 0; qim[k] = 0;   // the fundamental's skirt beyond the engine's ±2 signal group
+                }
+                bool qDcPresent = Math.Abs(r.DcOffset) > 0.02 * Math.Max(1e-12, r.TotalRms);
+                double snrDb = double.NaN;
+                try
+                {
+                    // R274 (the DC-skew guard): when a DC offset is present it
+                    // leaks through the window into bin 1 — under the wide
+                    // windows that skew can BEAT the tone and win the peak
+                    // search (his 1.93 V offset beats a 1.42 V tone under
+                    // FlatTop and Hann), and the "signal lobe" then measures
+                    // DC's shoulder while the true tone reads as noise: a
+                    // confident, garbage number. No honest power ratio exists
+                    // until Remove DC is ticked — the panel says so instead
+                    // (the DC-hint line below already names the fix).
+                    if (qDcPresent && qpeak <= qsnrGuard)
+                    {
+                        sb.Append("  SNR     the signal lobe overlaps the DC lobe (the peak landed at ")
+                          .Append((qpeak * r.BinWidthHz).ToString("F1", nl))
+                          .Append(" Hz) — tick Remove DC before analysis").AppendLine();
+                    }
+                    else
+                    {
+                    // R267a batch 2: the result types are NAMESPACE siblings
+                    // (using Enf.OcsFFT.Core.Fft), not nested in the preset
+                    // classes — the file's own call-site pattern is the law.
+                    SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz);
+                    // R273 (his window sweep — A07 CONFIRMED): the preset's SNR
+                    // is a bin-HEIGHT spread (the peak bin vs the median bin) —
+                    // window-dependent by construction (the window's ENBW lifts
+                    // every floor bin, scalloping drops the peak bin): the SAME
+                    // tone read 7.0 bit under Rect and 5.2 under Kaiser on his
+                    // bench. The QUALITY SNR is now the IEEE POWER RATIO — the
+                    // fundamental's summed lobe vs the summed noise (the DC
+                    // pocket, the fundamental's skirt and every harmonic's lobe
+                    // excluded, with a generous lobe guard): the window's
+                    // sum(w^2) appears on BOTH sides and cancels — no ENBW
+                    // factor (the console law pins Hann == Blackman ==
+                    // FlatTop within 0.6 dB). The preset is
+                    // UNTOUCHED (its own laws stand); it stays as the honest
+                    // fallback when there is no spread noise to ratio.
+                    double qf0 = r.InterpolatedFundamentalHz > 0
+                        ? r.InterpolatedFundamentalHz : r.FundamentalHz;
+                    var qharmList = new List<int>();
+                    if (qf0 > 0 && r.BinWidthHz > 0)
+                    {
+                        int qharmMax = r.HarmonicAmplitudes != null
+                            ? r.HarmonicAmplitudes.Length + 1 : 1;
+                        for (int h = 2; h <= qharmMax; h++)
+                        {
+                            int hb = (int)Math.Round(h * qf0 / r.BinWidthHz);
+                            if (hb > 0 && hb < qbins) qharmList.Add(hb);
+                        }
+                    }
+                    // the GENEROUS lobe guard (ceil(ENBW)+4 — the whole main
+                    // lobe plus slack; a tight guard truncates Hann's skirt)
+                    snrDb = SpectrumAnalyzer.SnrPowerRatioDb(
+                        r.Re, r.Im, qpeak, qsnrGuard, qdcPocket, qharmList.ToArray());
+                    if (!double.IsNaN(snrDb))
+                    {
+                        sb.Append("  SNR     ").Append(snrDb.ToString("F1", nl))
+                          .Append(" dB (power ratio, window-invariant)").AppendLine();
+                    }
+                    else
+                    {
+                        snrDb = snr.SnrDb;
+                        sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl))
+                          .Append(" dB (peak-vs-median — no spread noise to ratio)").AppendLine();
+                    }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    sb.Append("  SNR     ").Append(ShortWhy(ex)).AppendLine();
+                }
+                // R270 (his «این 6 بیت نشونگر چی؟» + the wandering ENOB): the
+                // NOISE-ONLY ENOB is the number the ADC question asks — the
+                // harmonics of a PWM/square signal are SIGNAL, not noise, so
+                // the sine-test ENOB (from THD+N) reads ~0 bit on his board
+                // while the noise floor is honestly 10-bit clean.
                 if (!double.IsNaN(snrDb))
                 {
-                    sb.Append("  SNR     ").Append(snrDb.ToString("F1", nl))
-                      .Append(" dB (power ratio, window-invariant)").AppendLine();
+                    double enobNoise = (snrDb - 1.76) / 6.02;
+                    sb.Append("  ENOB    ").Append(enobNoise.ToString("F2", nl)).Append(" bit")
+                      .Append("  (noise; the nameplate says ")
+                      .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) + " bit" : "unknown — no live board run")
+                      .Append(")").AppendLine();
+                    // R272 (A13, his «10 بیت گذاشتم، 12-13 نشون داد — این
+                    // مسخره است»): a measured ENOB more than half a bit ABOVE
+                    // the ADC setting is physically impossible — the setting
+                    // never reached this run's samples (the combo swaps the hub
+                    // header instantly but the board arms at the NEXT run; an
+                    // older flash accepts the config and samples at 16).
+                    if (adcBits > 0 && enobNoise > adcBits + 0.5)
+                    {
+                        sb.Append("          the samples are CLEANER than the ")
+                          .Append(adcBits.ToString(CultureInfo.InvariantCulture))
+                          .Append("-bit setting — it never reached this run:").AppendLine();
+                        sb.Append("          set the combo, then Stop and Run again (an old flash accepts it but samples 16-bit)")
+                          .AppendLine();
+                    }
                 }
-                else
+                try
                 {
-                    snrDb = snr.SnrDb;
-                    sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl))
-                      .Append(" dB (peak-vs-median — no spread noise to ratio)").AppendLine();
+                    ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz);
+                    double enob = (sinad.SinadDb - 1.76) / 6.02;
+                    sb.Append("  THD+N  ").Append(sinad.ThdPlusNDb.ToString("F1", nl)).Append(" dB")
+                      .Append("  SINAD ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
+                    bool nonSine = r.ThdPercent > 5.0;   // R270: the harmonics dominate — a PWM/square signal
+                    sb.Append("  ENOBst  ").Append(enob.ToString("F2", nl)).Append(" bit (sine-test)")
+                      .Append(nonSine ? "  — needs a sine input:" : "").AppendLine();
+                    if (nonSine)
+                    {
+                        sb.Append("          this signal is NOT a sine (THD ").Append(r.ThdPercent.ToString("F1", nl))
+                          .Append(" %) — its harmonics").AppendLine();
+                        sb.Append("          are SIGNAL, not noise; read the noise ENOB above").AppendLine();
+                    }
+                    // R269: the measurement's assumptions, in plain words — the
+                    // number is only trustworthy when you know what it ate.
+                    sb.Append("          (DC + the tone's skirt excluded")
+                      .Append(qDcPresent ? "; the signal CARRIES a DC offset — tick Remove DC for the cleanest trace" : "")
+                      .Append(")").AppendLine();
                 }
-                }
-            }
-            catch (Exception ex)
-            {
-                sb.Append("  SNR     ").Append(ShortWhy(ex)).AppendLine();
-            }
-            // R270 (his «این 6 بیت نشونگر چی؟» + the wandering ENOB): the
-            // NOISE-ONLY ENOB is the number the ADC question asks — the
-            // harmonics of a PWM/square signal are SIGNAL, not noise, so
-            // the sine-test ENOB (from THD+N) reads ~0 bit on his board
-            // while the noise floor is honestly 10-bit clean.
-            if (!double.IsNaN(snrDb))
-            {
-                double enobNoise = (snrDb - 1.76) / 6.02;
-                sb.Append("  ENOB    ").Append(enobNoise.ToString("F2", nl)).Append(" bit")
-                  .Append("  (noise; the nameplate says ")
-                  .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) + " bit" : "unknown — no live board run")
-                  .Append(")").AppendLine();
-                // R272 (A13, his «10 بیت گذاشتم، 12-13 نشون داد — این
-                // مسخره است»): a measured ENOB more than half a bit ABOVE
-                // the ADC setting is physically impossible — the setting
-                // never reached this run's samples (the combo swaps the hub
-                // header instantly but the board arms at the NEXT run; an
-                // older flash accepts the config and samples at 16).
-                if (adcBits > 0 && enobNoise > adcBits + 0.5)
+                catch (Exception ex)
                 {
-                    sb.Append("          the samples are CLEANER than the ")
-                      .Append(adcBits.ToString(CultureInfo.InvariantCulture))
-                      .Append("-bit setting — it never reached this run:").AppendLine();
-                    sb.Append("          set the combo, then Stop and Run again (an old flash accepts it but samples 16-bit)")
-                      .AppendLine();
+                    sb.Append("  THD+N  ").Append(ShortWhy(ex)).AppendLine();
+                    sb.Append("  ENOBst  (sine-test; needs a clear fundamental above the floor)").AppendLine();
                 }
-            }
-            try
-            {
-                ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz);
-                double enob = (sinad.SinadDb - 1.76) / 6.02;
-                sb.Append("  THD+N  ").Append(sinad.ThdPlusNDb.ToString("F1", nl)).Append(" dB")
-                  .Append("  SINAD ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
-                bool nonSine = r.ThdPercent > 5.0;   // R270: the harmonics dominate — a PWM/square signal
-                sb.Append("  ENOBst  ").Append(enob.ToString("F2", nl)).Append(" bit (sine-test)")
-                  .Append(nonSine ? "  — needs a sine input:" : "").AppendLine();
-                if (nonSine)
+                // R281 (his bench: «SFDR رو توی سخت‌افزار دارم ولی توی نرم‌افزار
+                // نداریمش»): SFDR surfaced — Core has computed it since R241
+                // (the unified metrics round); the panel never showed it. It
+                // rides the SAME cleaned copy the sine test measures (the spur
+                // scan skips the signal's own group), so the parity panel's
+                // hardware SFDR row now has its software twin — one law, both
+                // engines.
+                try
                 {
-                    sb.Append("          this signal is NOT a sine (THD ").Append(r.ThdPercent.ToString("F1", nl))
-                      .Append(" %) — its harmonics").AppendLine();
-                    sb.Append("          are SIGNAL, not noise; read the noise ENOB above").AppendLine();
+                    SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz);
+                    sb.Append("  SFDR    ").Append(sfdr.SfdrDb.ToString("F1", nl))
+                      .Append(" dB (the largest spur outside the signal's group)").AppendLine();
                 }
-                // R269: the measurement's assumptions, in plain words — the
-                // number is only trustworthy when you know what it ate.
-                sb.Append("          (DC + the tone's skirt excluded")
-                  .Append(qDcPresent ? "; the signal CARRIES a DC offset — tick Remove DC for the cleanest trace" : "")
-                  .Append(")").AppendLine();
-            }
-            catch (Exception ex)
-            {
-                sb.Append("  THD+N  ").Append(ShortWhy(ex)).AppendLine();
-                sb.Append("  ENOBst  (sine-test; needs a clear fundamental above the floor)").AppendLine();
-            }
-            // R281 (his bench: «SFDR رو توی سخت‌افزار دارم ولی توی نرم‌افزار
-            // نداریمش»): SFDR surfaced — Core has computed it since R241
-            // (the unified metrics round); the panel never showed it. It
-            // rides the SAME cleaned copy the sine test measures (the spur
-            // scan skips the signal's own group), so the parity panel's
-            // hardware SFDR row now has its software twin — one law, both
-            // engines.
-            try
-            {
-                SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz);
-                sb.Append("  SFDR    ").Append(sfdr.SfdrDb.ToString("F1", nl))
-                  .Append(" dB (the largest spur outside the signal's group)").AppendLine();
-            }
-            catch (Exception ex)
-            {
-                sb.Append("  SFDR    ").Append(ShortWhy(ex)).AppendLine();
-            }
+                catch (Exception ex)
+                {
+                    sb.Append("  SFDR    ").Append(ShortWhy(ex)).AppendLine();
+                }
+            }   // GPT-F05: the quality gate's else
             sb.AppendLine("— HARMONICS —");
             if (r.HarmonicAmplitudes == null || r.HarmonicAmplitudes.Length == 0)
             {

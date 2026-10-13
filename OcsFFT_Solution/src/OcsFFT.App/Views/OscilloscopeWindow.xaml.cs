@@ -356,6 +356,7 @@ namespace Enf.OcsFFT.App.Views
             public int DecimFactor;           // the low-rate path's board-to-dial ratio
             public AcquireMode AcquireMode;   // the acquisition mode (the reshaping law)
             public int SincFactor;            // the display sinc factor (DISPLAY-ONLY law; frozen with the rest)
+            public int AvgCount;              // GPT-F05: the Average/Envelope depth N (rides the provenance's signature — frozen with the rest)
         }
         // the completed-second registers (the writer's own rotation) + the
         // second's anchor
@@ -1628,6 +1629,7 @@ namespace Enf.OcsFFT.App.Views
                 DecimFactor = _decimFactor,
                 AcquireMode = _acquireMode,
                 SincFactor = _sincFactor,
+                AvgCount = _avgCount,   // GPT-F05: the depth rides the frozen snapshot (a mid-run change retires the analyzers' block via the signature)
             };
             for (int ch = 0; ch < n; ch++)
             {
@@ -3214,7 +3216,8 @@ namespace Enf.OcsFFT.App.Views
                 _tapWireEnd[twi] = -1;
                 _tapWireRate[twi] = -1.0;
             }
-            ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", AdcResolutionBits());
+            ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", AdcResolutionBits(),
+                BuildTapProvenance(tapRate, _acquireMode, _decimFactor));   // GPT-F05: the provenance rides the header from sample zero
             _tapRateHz = tapRate;
             // R280: publish the run's live board — the FFT analyzer's
             // hardware-parity panel rides THIS session (never its own).
@@ -3609,7 +3612,8 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.ClearAll();
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
-            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits());
+            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits(),
+                BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1));   // GPT-F05: triggered windows feed RAW (no acquire-mode transform, decim forced 1) — the wire family is still the echoed one
             _tapRateHz = _activeSampleRate;   // R282as: the triggered windows ride the RAW grid (no reshape)
             // R280: same publication for the triggered regime — the parity
             // panel follows whatever session is live.
@@ -5113,6 +5117,14 @@ namespace Enf.OcsFFT.App.Views
             }
             _enabledCount = 0;
             double fs = SelectedSampleRate();
+            // GPT-F05: the run's provenance facts start here — the
+            // requested rate is the app's own ask (pre-transfer, pre-
+            // acquire-mode), and the wire family defaults to none (a
+            // local-synthetic run); the board branch below overwrites
+            // both from the ECHO.
+            _runRequestedHz = fs;
+            _runXferFamily = Enf.OcsFFT.Core.Signals.WireFamily.None;
+            _runXferK = 1;
             // R270 (his low-rate demand — REOPENED: «فرکانس‌های پایین که
             // اجازه نمی‌ده sample rate بگیرم … من نیاز دارم از فرکانس 1
             // هرتز تا n به علاوه 1 دقت داشته باشم»): the R269 refusal
@@ -5416,6 +5428,13 @@ namespace Enf.OcsFFT.App.Views
                                 // BOTH the mode and K, and the board's own
                                 // effective rate becomes the app's grid.
                                 board.Configure(request, xferMode, xferK);
+                                // GPT-F05: the wire facts come from the
+                                // ECHO (board.TransferMode/DecimK are the
+                                // board's own verified word, never the UI
+                                // combo that only REQUESTED them) — the
+                                // tap's provenance rides the echoed truth.
+                                _runXferFamily = MapWireFamily(board.TransferMode);
+                                _runXferK = board.DecimK;
                                 boardEffGrid = board.EffectiveSampleRateHz;
                                 if (board.SampleTimeNotEchoed)
                                 {
@@ -5503,6 +5522,74 @@ namespace Enf.OcsFFT.App.Views
         private double AcquiredRateHz(double gridRateHz)
         {
             return _acquireMode == AcquireMode.HighRes ? gridRateHz * 0.5 : gridRateHz;
+        }
+
+        // ---- GPT-F05 (the external audit's provenance item): the run's
+        // wire facts, captured from the ECHO at configure time — the
+        // transfer family cannot change mid-run (it rides the configure;
+        // a combo turned mid-run queues for the NEXT run, the R282j
+        // law), so these three fields are the run's own truth. The
+        // provenance built from them is what the analyzers' ONE policy
+        // (SpectrumEligibility) reads: a stream that is not a raw
+        // waveform may be DRAWN as a named visualization, but its
+        // THD/SINAD/ENOB are barred — an aggregate fed to the FFT as a
+        // raw waveform was the report's own catch.
+        private Enf.OcsFFT.Core.Signals.WireFamily _runXferFamily =
+            Enf.OcsFFT.Core.Signals.WireFamily.None;
+        private int _runXferK = 1;
+        private double _runRequestedHz;
+        // GPT-F05: the drain's own last-announced provenance key (the
+        // tick-head compare — drain-owned, read exactly once per tick)
+        private AcquireMode _tapProvAcq = (AcquireMode)(-1);
+        private int _tapProvDecim = -1;
+        private double _tapProvRate = -1.0;
+        private int _tapProvDepth = -1;
+
+        /// <summary>The ONE mapping from the protocol's wire constants to
+        /// Core's own family — the only place the two meet (Core never
+        /// references Transport; a protocol change shows up here or
+        /// nowhere).</summary>
+        private static Enf.OcsFFT.Core.Signals.WireFamily MapWireFamily(byte transferMode)
+        {
+            if (transferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw)
+                return Enf.OcsFFT.Core.Signals.WireFamily.Raw;
+            if (transferMode == Enf.OcsFFT.Transport.EnfProtocol.TmMinmax)
+                return Enf.OcsFFT.Core.Signals.WireFamily.MinMax;
+            if (transferMode == Enf.OcsFFT.Transport.EnfProtocol.TmAvg)
+                return Enf.OcsFFT.Core.Signals.WireFamily.Average;
+            if (transferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSkip)
+                return Enf.OcsFFT.Core.Signals.WireFamily.Skip;
+            if (transferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRms)
+                return Enf.OcsFFT.Core.Signals.WireFamily.Rms;
+            if (transferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSum)
+                return Enf.OcsFFT.Core.Signals.WireFamily.Sum;
+            return Enf.OcsFFT.Core.Signals.WireFamily.None;
+        }
+
+        /// <summary>GPT-F05: composes the tap's provenance from the
+        /// run's echoed wire facts + the regime's own processing facts.
+        /// The acquire mode and decim factor are the CALLER'S (the
+        /// rolling run start passes the UI state; the triggered run
+        /// start passes Sample/1 — its windows feed RAW; the drain's
+        /// tick head passes its frozen SNAPSHOT, never the live UI
+        /// fields). The RunId is stamped by the hub (RunStarted /
+        /// SetProvenance restamp it — the caller can never plant a
+        /// stale run).</summary>
+        private Enf.OcsFFT.Core.Signals.AcquisitionProvenance BuildTapProvenance(
+            double effectiveHz, AcquireMode mode, int decimFactor)
+        {
+            int depth = (mode == AcquireMode.Average || mode == AcquireMode.Envelope)
+                ? _avgCount : 0;
+            return new Enf.OcsFFT.Core.Signals.AcquisitionProvenance(
+                0,
+                _runRequestedHz > 0 ? _runRequestedHz : effectiveHz,
+                effectiveHz,
+                _runXferFamily,
+                _runXferK,
+                mode,
+                AdcResolutionBits(),
+                decimFactor,
+                depth);
         }
 
         /// <summary>R282as: the tap header carries the ACQUIRED stream's
@@ -6267,6 +6354,35 @@ namespace Enf.OcsFFT.App.Views
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _drainIn = _drainInputs;   // R282at part B (law 2): ONE reference read per tick — the frozen snapshot owns every control the body below reads
+            // GPT-F05 (the provenance announce — the announce-precedes-
+            // the-feed law): a mid-run acquire-mode / decim / depth change
+            // lands in the SNAPSHOT here, at the tick head, BEFORE this
+            // tick's slices are pulled and transformed — so the header's
+            // provenance NEVER lags the representation actually being
+            // fed. The compare is four field reads when nothing changed
+            // (the zero-alloc drain law is untouched); a change builds
+            // the provenance once and swaps it atomically WITH its
+            // effective rate (the pair law — SetProvenance restamps the
+            // run id itself, so a retired worker can never plant a stale
+            // run's provenance). The analyzers' F-04 cursor sees the new
+            // signature and retires the block + the mask (the report's
+            // own acceptance).
+            DrainInputs provSnap = _drainIn;
+            if (provSnap != null
+                && (provSnap.AcquireMode != _tapProvAcq
+                    || provSnap.DecimFactor != _tapProvDecim
+                    || provSnap.ActiveSampleRate != _tapProvRate
+                    || provSnap.AvgCount != _tapProvDepth))
+            {
+                _tapProvAcq = provSnap.AcquireMode;
+                _tapProvDecim = provSnap.DecimFactor;
+                _tapProvRate = provSnap.ActiveSampleRate;
+                _tapProvDepth = provSnap.AvgCount;
+                double provEff = provSnap.AcquireMode == AcquireMode.HighRes
+                    ? provSnap.ActiveSampleRate * 0.5 : provSnap.ActiveSampleRate;   // the AcquiredRateHz law, on the SNAPSHOT's mode
+                ScopeTapHub.SetProvenance(BuildTapProvenance(provEff,
+                    provSnap.AcquireMode, provSnap.DecimFactor));
+            }
             if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
                 Core.ScopeDiag.SiteDrainTick, myGen, _drainTickBudget, 0);   // R282at-B22: the worker's own heartbeat, in the ring
             ScopeChart.ExecuteMirrorGrowAsks();   // R282at part B (law 4): the grow asks execute HERE — the mirror's writer, at its own chunk boundary (never concurrent with its appends)
@@ -12260,6 +12376,7 @@ namespace Enf.OcsFFT.App.Views
                     CreatedUtc = DateTime.UtcNow,
                     SourceType = "scope/maskfail",
                     SourceParams = parameters,
+                    Provenance = ScopeTapHub.Current.Provenance,   // GPT-F05: the capture carries what its samples ARE (the header's own provenance, echoed into the file)
                     SchemaVersion = CaptureFile.SchemaVersion
                 });
                 ConfigHint.Text = "Mask-fail capture saved: " + path;
