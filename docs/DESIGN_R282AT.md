@@ -7083,3 +7083,102 @@ taught the check its three blindspots (the tail-vs-prefix anchor, the
 one-of-two UI paths, the missing cadence pin); the sharpened check
 catches all nine. Battery: static 312/312. Firmware untouched. Stamp
 R282.113 / 0.1.113.
+
+## PART R22 — the big-file trigger scan leaves the UI thread (V2 S7-02)
+
+The V2 audit's next survivor. The lazy open (a capture over 4 M
+samples, header-only) aligned its view by walking the WHOLE payload
+on the UI thread: 1 M-sample disk chunks fed sample-by-sample through
+the stateful trigger, synchronously inside DisplayLazyCapture. A
+500 M-sample file with no fire froze the window for the entire read
+— tens of seconds to minutes, no progress, no cancel — and the
+vertical re-render paths (the V/div slider, auto-scale) re-walked the
+whole file on EVERY tick, because the trigger hit was never cached.
+
+THE ENGINE (Core, new): LazyTriggerScan.Run — pure and caller-driven
+(a loader callback the UI wires to CaptureFile.LoadRange), chunked at
+ChunkSamples = 1 M (the lazy path's own old cadence, now ONE engine
+constant), the cancel checked BETWEEN chunks (a cancel costs at most
+one chunk of disk; the trigger state is never torn mid-chunk),
+progress at chunk granularity, and the R182 REPORTED-position law:
+the return is the position the trigger REPORTS, not the confirming
+sample's index. The old lazy loop took t = start + i — for the
+delayed-candidate triggers (HF reject, noise reject) that is the
+reject width past the crossing, so those windows were misplaced; the
+full-load path already carried the reported law, and this round gives
+the lazy path the same truth. The engine's result codes are honest:
+>= 0 the reported fire; -1 no fire in the whole span; -2 cancelled;
+-3 the readable payload dried up (distinct from a silent no-fire).
+
+THE UI LAW (the OnDeepMeasure pattern): StartLazyTriggerScan builds
+the trigger ON the UI thread (it reads the boxes), then rides Task.Run
+with a generation, a CancellationTokenSource and a 200 ms-throttled
+one-line progress hint ("scanning for trigger… N% (Esc cancels)" — at
+most 5 refreshes/s, the dispatcher is never flooded). The delivery
+lands via Dispatcher.BeginInvoke ONLY if the job still owns the
+screen: generation match + still the lazy capture + not running. The
+decimated full view renders IMMEDIATELY (bounded strided reads — the
+file is usable while the scan runs); the aligned window replaces it
+on delivery.
+
+THE CACHE LAW: the job is owned by its IDENTITY — (path, count,
+trigger fingerprint) — not by each render. FileTriggerFingerprint
+joins every control BuildFileTrigger reads into one comparable string
+(the static check EXTRACTS BuildFileTrigger's control list and
+requires the fingerprint to cover it — the list evolves with the
+method, not by memory; a missing box would serve a stale window). A
+re-render with the same identity reuses the cached hit (a bounded
+window reload, zero payload walks — the V/div slider never re-reads
+the file); a changed fingerprint is a new intent and walks again.
+
+THE CANCEL LAW: Esc (only while a scan is actually in flight — the
+PreviewKeyDown branch is gated on _lazyScanCts != null) cancels AND
+REMEMBERS: the identity's cache entry becomes hit = -2, so a later
+re-render serves the decimated view instead of silently restarting
+the walk. Every screen-owning path retires the walk (cancel + take
+the generation): Go-to-sample (an explicit jump is a stronger intent
+than the pending auto-align), Run, Single, Clear, the window close,
+and a fresh full load. The completed cache survives a retire — a
+re-render of the same identity still serves instantly.
+
+METERS: mirror_r22.py, 13 proofs — M1 the engine model (the 2.5 M
+cadence 1 M + 1 M + 500 K with monotone progress; the cancel at
+exactly 2 loads; the dried -3; the negative-count guard; a fire stops
+the loads inside the fire chunk and that chunk is not
+progress-reported), M2 the R182 law across a chunk boundary (the step
+on chunk 1's LAST sample: the engine reports the crossing at
+1 048 575, the old shape took the confirming 1 048 624 — misplaced by
+the 49-sample reject width; the engine and the full-load law agree),
+M3 the UI-ownership model (the 500 M no-fire file: the old freeze is
+the whole walk — 477 chunk loads, 4.0 GB on the UI thread before a
+pixel; the new UI-thread read is bounded by the RENDER budget —
+200 000 strided samples + the 2 M window = 17.6 MB, ~227x less; the
+hint refreshes at most 5x/s; an Esc is honoured within one 8 MiB
+chunk), M4 the cache identity (the identity table; 10 re-renders: the
+old shape 4 770 chunk loads, the new shape 477 + window reloads =
+497, ~9.6x less disk; the remembered cancel).
+
+SELF-TESTS (DeepMemoryTests): the null loader/trigger and negative
+count rejections; the R182 law with the step on chunk 1's last sample
+(confirmed 49 samples into chunk 2 — the engine returns the crossing,
+the message carries both numbers); the cadence (3 loads, monotone
+progress, no fire -> -1); the cancel between chunks (-2 after exactly
+2 loads); the dried loader (-3); the disk-backed wiring (a real
+.enfcap walked through LoadRange chunks vs the same samples fed
+one-shot in RAM — bit-exact identical fire at 1 100 000, inside
+chunk 2). Check family 2 848.
+
+GUARDS (check #313): the engine tokens (the chunk constant, the
+cancel-between-chunks shape, the dried -3, the reported-position
+return, the progress call, the three argument guards), the UI wiring
+(the generation field, the CTS, the six methods, the engine call with
+the LoadRange delegate, the delivery guard with all three owners, the
+200 ms throttle, the Esc gate, the cache identity branches, the
+remembered -2, the honest statuses), the OLD walk shapes BANNED (the
+loop-local Chunk constant, t = start + i, the Feed(start + i call),
+all seven retire hooks pinned individually, the fingerprint coverage
+law (extraction, not enumeration), the eight self-test prefixes, the
+mirror run. NEGATIVE BATTERY 10/10 RED on the first run — the R21
+lesson (prefix anchors, both-path pins, cadence pins) was applied
+BEFORE the battery this time. Battery: static 313/313. Firmware
+untouched. Stamp R282.114 / 0.1.114.

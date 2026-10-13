@@ -24742,8 +24742,143 @@ def check_r21_recorder_round():
     return problems
 
 
+
+def check_r22_lazy_scan_round():
+    """R22 (V2 S7-02 -- the big-file trigger-scan round). The lazy open
+    walked the WHOLE payload of a big (header-only) capture on the UI
+    thread: 1 M-sample disk chunks fed sample-by-sample through the
+    stateful trigger, synchronously -- a 500 M-sample no-fire file froze
+    the window for the entire read (tens of seconds to minutes, no
+    progress, no cancel), and the V/div re-render paths re-walked the
+    file on every slider tick. THE LAW: the walk is the Core
+    LazyTriggerScan engine (chunked at 1 M samples, cancel-checked
+    BETWEEN chunks, progress at chunk granularity, the R182
+    REPORTED-position law -- the delayed-candidate triggers fire at the
+    crossing START; the old lazy loop took the confirming index and
+    misplaced HF-reject windows by the reject width) on a background
+    Task with a generation, a CancellationTokenSource and a 200
+    ms-throttled one-line progress hint; the delivery lands via the
+    Dispatcher only if the job still owns the screen (generation +
+    lazy-capture + not-running); the hit is CACHED per (path, count,
+    trigger fingerprint) so a re-render never re-reads the disk; Esc
+    cancels AND is remembered (hit = -2 -- a re-render must not silently
+    restart the walk); every screen-owning path (Go, Run, Single,
+    Clear, window close, a fresh full load) retires the walk."""
+    import re as _re
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r22.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r22.py is missing (the lazy-scan mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r22 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        engine = rd("OcsFFT.Core/Signals/LazyTriggerScan.cs")
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        cases = rd("OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    except Exception as ex:
+        return ["R22 read failed: " + str(ex)]
+
+    # (1) the engine: the chunk law, the cancel law, the reported-position law
+    for tok in ("public const long ChunkSamples = 1L << 20;",
+                "if (token.IsCancellationRequested) return -2;",
+                "if (segment == null || segment.Length == 0) return -3;",
+                "trigger.Feed(scanned + i, segment[i])",
+                "if (hit >= 0) return Math.Max(0, hit);",
+                "progress(scanned, count);",
+                'if (loadRange == null) throw new ArgumentNullException("loadRange");',
+                'if (trigger == null) throw new ArgumentNullException("trigger");',
+                'if (count < 0) throw new ArgumentOutOfRangeException("count");'):
+        if tok not in engine:
+            problems.append("LazyTriggerScan lost the engine token %r (R22)" % tok)
+
+    # (2) the UI wiring: the background job, the generation, the throttle
+    for tok in ("private int _lazyScanGeneration;",
+                "private CancellationTokenSource _lazyScanCts;",
+                "private string FileTriggerFingerprint()",
+                "private void RetireLazyScan()",
+                "private void CancelLazyScanByUser()",
+                "private void StartLazyTriggerScan(",
+                "private bool ApplyLazyTriggerWindow(",
+                "LazyTriggerScan.Run(",
+                "delegate(long start, int take) { return CaptureFile.LoadRange(path, start, take); }",
+                "if (generation != _lazyScanGeneration || !IsLazyFileCapture || _running) return;",
+                "if (now - lastReport[0] < 200) return;",
+                "else if (e.Key == Key.Escape && _lazyScanCts != null)",
+                "matchesCache = _lazyScanPath != null",
+                "matchesInFlight = _lazyScanRunPath != null",
+                "ApplyLazyTriggerWindow(_lazyScanHit, fs, count)",
+                "_lazyScanHit = -2;",
+                "scanning for trigger… (Esc cancels)",
+                "FILE (deep) TRIGGER-ALIGNED",
+                "no trigger found (whole file scanned)",
+                "scan cancelled — change a trigger box to rescan"):
+        if tok not in scope:
+            problems.append("the scope lost the lazy-scan token %r (R22)" % tok)
+
+    # (3) the old synchronous walk shapes must be GONE
+    for banned in ("const long Chunk = 1 << 20;",
+                   "t = start + i;",
+                   "fileTrigger.Feed(start + i"):
+        if banned in scope:
+            problems.append("the old on-UI-thread walk shape is back (R22): %r" % banned)
+
+    # (4) the retire hooks: every screen-owning path cancels the walk
+    for tok in ("// R22: an explicit jump is a stronger intent than the\n                // pending auto-align — retire the background scan\n                RetireLazyScan();",
+                "RetireLazyScan();   // R22: a live run owns the screen",
+                "RetireLazyScan();   // R22: a live capture owns the screen",
+                "RetireLazyScan();   // R22: the cleared view owns nothing",
+                "RetireLazyScan();   // R22: a closed window owns nothing",
+                "RetireLazyScan();   // R22: the full load owns the screen",
+                "RetireLazyScan();   // any older job is stale now"):
+        if tok not in scope:
+            problems.append("a screen-owning path lost its retire hook %r (R22)" % tok)
+
+    # (5) the fingerprint coverage law: EVERY control BuildFileTrigger
+    # reads must be in FileTriggerFingerprint -- a missing one would
+    # serve a STALE window after that box changed. The list evolves with
+    # BuildFileTrigger, not by memory (extraction, not enumeration).
+    bft_start = scope.find("private IStreamTrigger BuildFileTrigger(")
+    fp_start = scope.find("private string FileTriggerFingerprint()")
+    if bft_start < 0 or fp_start < 0:
+        problems.append("BuildFileTrigger or FileTriggerFingerprint vanished (R22)")
+    else:
+        bft_end = scope.find("\n        private ", bft_start + 10)
+        fp_end = scope.find("\n        private ", fp_start + 10)
+        bft = scope[bft_start:bft_end if bft_end > 0 else bft_start + 12000]
+        fp = scope[fp_start:fp_end if fp_end > 0 else fp_start + 4000]
+        controls = set(_re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*(?:Box|Combo))\b", bft))
+        controls.discard("TrigChannelCombo")   # the channel picker is NOT a file-scan input (single-channel file)
+        if not controls:
+            problems.append("the BuildFileTrigger control extraction found NOTHING (R22) -- the coverage law went blind")
+        missing = sorted(c for c in controls if c not in fp)
+        if missing:
+            problems.append("FileTriggerFingerprint is missing trigger inputs %s (R22) -- a changed box would serve a STALE cached window" % missing)
+
+    # (6) the self-tests (anchored at each Check's own PREFIX)
+    for tok in ("R22 scan: a null loader is rejected",
+                "R22 scan: a null trigger is rejected",
+                "R22 scan: a negative count is rejected",
+                "R22 scan law: the REPORTED fire position",
+                "R22 scan cadence:",
+                "R22 scan cancel:",
+                "R22 scan: an empty loader return",
+                "R22 scan wiring:"):
+        if tok not in cases:
+            problems.append("the R22 self-test lost its token: %r" % tok)
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
+    ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
 ])
 
 

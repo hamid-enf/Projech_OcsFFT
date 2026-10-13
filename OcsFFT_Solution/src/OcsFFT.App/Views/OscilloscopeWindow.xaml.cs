@@ -834,6 +834,21 @@ namespace Enf.OcsFFT.App.Views
         private string _loadedBigPath;
         private long _loadedBigCount;
 
+        // R22/V2 S7-02: the big-file trigger scan is a BACKGROUND job —
+        // Task.Run + cancel + progress (the OnDeepMeasure pattern); the UI
+        // thread never walks the payload. The job is owned by its IDENTITY
+        // (file + trigger fingerprint), not by each render: a V/div
+        // re-render reuses the cached hit and never re-reads the disk.
+        private int _lazyScanGeneration;                  // the screen's owner — a delivery with a stale generation is dropped
+        private CancellationTokenSource _lazyScanCts;     // cancels the in-flight disk walk (Esc, re-open, Clear, Go, Run, close)
+        private string _lazyScanRunPath;                  // the RUNNING job's identity (path, count, fingerprint)...
+        private long _lazyScanRunCount;
+        private string _lazyScanRunFingerprint;
+        private string _lazyScanPath;                     // ...and the COMPLETED scan's cache identity
+        private long _lazyScanCount;
+        private string _lazyScanFingerprint;
+        private long _lazyScanHit;                        // >= 0 the reported fire position (R182); -1 no fire; -2 the user cancelled; -3 the readable payload dried up
+
         // Stage 4.9: export + reference overlay.
         private int _exportGeneration;
         private double _lastWindowT0;
@@ -2216,6 +2231,14 @@ namespace Enf.OcsFFT.App.Views
                 e.Handled = true;
                 ConfigHint.Text = "S — Single.";
             }
+            else if (e.Key == Key.Escape && _lazyScanCts != null)
+            {
+                // R22/V2 S7-02: the big-file trigger scan's cancel
+                // affordance (only when a scan is actually in flight —
+                // Esc keeps its default meaning otherwise)
+                CancelLazyScanByUser();
+                e.Handled = true;
+            }
             else if (e.Key == Key.A)
             {
                 OnAutoSet(AutoSetButton, new RoutedEventArgs());
@@ -3015,6 +3038,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _singleRollingPending = false;   // R269: a manual Run cancels any pending one-window single
+            RetireLazyScan();   // R22: a live run owns the screen — the pending file scan is retired
             int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
             if (modeSel == 1 || modeSel == 2)
             {
@@ -3028,6 +3052,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSingle(object sender, RoutedEventArgs e)
         {
+            RetireLazyScan();   // R22: a live capture owns the screen — the pending file scan is retired
             // R269 (his rolling-Single verdict: «بخش single رو هم که ما هنوز
             // درست نکردیم در حالت rolling»): in ROLLING mode a Single is a
             // FREEZE, not a trigger arm — the old path switched to a
@@ -8986,6 +9011,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedCapture = loaded;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            RetireLazyScan();   // R22: the full load owns the screen; a pending lazy walk is retired
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
             if (loaded.Interrupted)
@@ -9628,6 +9654,14 @@ namespace Enf.OcsFFT.App.Views
         /// the payload in disk chunks through the stateful trigger; the
         /// window and the decimated full view are loaded as slices — the
         /// payload is never fully in RAM.
+        /// R22/V2 S7-02: the scan is a BACKGROUND JOB now (the Core
+        /// LazyTriggerScan engine on Task.Run — the OnDeepMeasure
+        /// pattern); the UI thread never walks the payload. The
+        /// decimated full view renders IMMEDIATELY (bounded strided
+        /// reads); the aligned window lands via the Dispatcher when the
+        /// scan still owns the screen. The hit is CACHED per (file,
+        /// trigger fingerprint): a V/div re-render reuses it and never
+        /// re-reads the disk.
         /// </summary>
         private void DisplayLazyCapture()
         {
@@ -9635,61 +9669,53 @@ namespace Enf.OcsFFT.App.Views
             _activeSampleRate = fs;
             long count = _loadedBigCount;
 
-            double[] view = null;
-            int pre = 0;
-            bool aligned = false;
-            if (ModeCombo.SelectedIndex == 1 && count > 1)
+            // ---- the scan decision (R22): who serves this render? ----
+            bool wantScan = ModeCombo.SelectedIndex == 1 && count > 1;
+            string fingerprint = null;
+            bool matchesCache = false;
+            bool matchesInFlight = false;
+            if (wantScan)
             {
-                string parseError = null;
-                // R256: AC needs no whole-capture mean anymore — the causal
-                // 10 Hz DC-blocker streams from disk chunks exactly like it
-                // runs live, so the big-capture refusal is retired too.
-                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
-                long t = -1;
-                if (fileTrigger != null && parseError == null)
-                {
-                    const long Chunk = 1 << 20;   // 1 M samples per disk chunk
-                    for (long start = 0; start < count && t < 0; start += Chunk)
-                    {
-                        double[] segment = CaptureFile.LoadRange(_loadedBigPath, start,
-                            Math.Min(Chunk, count - start));
-                        for (int i = 0; i < segment.Length; i++)
-                        {
-                            if (fileTrigger.Feed(start + i, segment[i]) >= 0)
-                            {
-                                t = start + i;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (t >= 0)
-                {
-                    long window = WindowSamples(fs);
-                    long wPre = window / 2;
-                    long start = Math.Max(0, t - wPre);
-                    long length = Math.Min(count - start, window);
-                    if (length >= 2)
-                    {
-                        view = CaptureFile.LoadRange(_loadedBigPath, start, length);
-                        pre = (int)(t - start);
-                        aligned = true;
-                    }
-                }
+                fingerprint = FileTriggerFingerprint();
+                matchesCache = _lazyScanPath != null
+                    && _loadedBigPath == _lazyScanPath && count == _lazyScanCount
+                    && fingerprint == _lazyScanFingerprint;
+                matchesInFlight = _lazyScanRunPath != null
+                    && _loadedBigPath == _lazyScanRunPath && count == _lazyScanRunCount
+                    && fingerprint == _lazyScanRunFingerprint;
+            }
+            if (wantScan && !matchesCache && !matchesInFlight)
+            {
+                // a NEW scan must own the screen (StartLazyTriggerScan
+                // retires any older job itself); a parse failure leaves
+                // the honest full view — the old law
+                StartLazyTriggerScan(fingerprint, fs, count);
+                matchesInFlight = _lazyScanRunPath != null;
+            }
+            else if (!wantScan || matchesCache)
+            {
+                // no scan wanted, or the cached hit already serves this
+                // render: any in-flight job for another identity is retired
+                RetireLazyScan();
+            }
+            // (matchesInFlight: the running job keeps the screen's upgrade
+            // path — a re-render never restarts a walk it can simply await)
+
+            if (wantScan && matchesCache && _lazyScanHit >= 0
+                && ApplyLazyTriggerWindow(_lazyScanHit, fs, count))
+            {
+                // the cached scan already placed the window — a bounded
+                // reload of exactly that window, no payload walk
+                return;
             }
 
+            // the synchronous decimated full view (bounded strided reads)
+            // — also the honest placeholder while a background scan runs
+            double[] view = null;
             _triggerMode = true; // static view semantics (fixed X window)
             ApplyGraticule();
             ScopeChart.ClearAll();
             int stride = 1;
-            if (aligned)
-            {
-                double t0 = -pre / fs;
-                _lastWindowT0 = t0;   // stage 4.9
-                ScopeChart.SetXRange(t0, t0 + view.Length / fs);
-                ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
-            }
-            else
             {
                 double[] decimated = CaptureFile.LoadDecimated(_loadedBigPath,
                     _profile.ScopeMaxPointsPerRender, out stride);
@@ -9702,7 +9728,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _deepWindow[0] = view;
-            _deepWindowFullRate = aligned;   // R173: the decimated full view is NOT searchable
+            _deepWindowFullRate = false;   // R173: the decimated full view is NOT searchable
             _frozenRecord[0] = null;   // R278: a file view retires the single's record
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
@@ -9714,13 +9740,249 @@ namespace Enf.OcsFFT.App.Views
                 + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + FormatRate(fs) + "S/s"
                 + "  ·  " + _loadedCapture.SourceType
-                + (aligned ? "  ·  trigger-aligned window (loaded from disk)"
-                           : "  ·  decimated full view (1 of every " + stride + ", read from disk)");
-            _lastTriggerStatus = aligned ? "FILE (deep) TRIGGER-ALIGNED" : "FILE (deep) decimated view";
+                + "  ·  decimated full view (1 of every " + stride + ", read from disk)"
+                + LazyScanNote(matchesCache, matchesInFlight);
+            _lastTriggerStatus = alignedStatus(matchesInFlight);
             UpdateStatus();
             UpdateCursorReadout();
             DrawReference();   // stage 4.9
             DrawMath();        // R104
+        }
+
+        /// <summary>R22: the honest one-line suffix while/after a
+        /// background scan (the hint stays one line — the house law).</summary>
+        private string LazyScanNote(bool matchesCache, bool matchesInFlight)
+        {
+            if (matchesInFlight) return "  ·  scanning for trigger… (Esc cancels)";
+            if (matchesCache)
+            {
+                if (_lazyScanHit == -1) return "  ·  no trigger found (whole file scanned)";
+                if (_lazyScanHit == -2) return "  ·  scan cancelled — change a trigger box to rescan";
+                if (_lazyScanHit == -3) return "  ·  readable payload ended before the header's claim";
+            }
+            return "";
+        }
+
+        /// <summary>R22: the status rail word for the decimated view.</summary>
+        private string alignedStatus(bool matchesInFlight)
+        {
+            return matchesInFlight ? "FILE (deep) scanning for trigger…" : "FILE (deep) decimated view";
+        }
+
+        /// <summary>
+        /// R22: the trigger inputs the file scan consumes, as ONE
+        /// comparable string — the scan cache key besides the file
+        /// itself. Every control BuildFileTrigger reads must be in here:
+        /// a missing one would serve a STALE window after that box
+        /// changed (the static check pins the coverage — the list
+        /// evolves with BuildFileTrigger, not by memory).
+        /// </summary>
+        private string FileTriggerFingerprint()
+        {
+            return string.Join("|", new object[]
+            {
+                TrigTypeCombo.SelectedIndex,
+                TrigLevelBox.Text, TrigEdgeCombo.SelectedIndex, TrigCouplingCombo.SelectedIndex,
+                TrigRejectBox.Text, TrigLowerBox.Text, TrigUpperBox.Text,
+                PulseMinBox.Text, PulseMaxBox.Text, TrigHoldoffBox.Text,
+                PulseCondCombo.SelectedIndex, WindowEventCombo.SelectedIndex, RuntDirCombo.SelectedIndex,
+                GlitchMaxBox.Text, GlitchPolarityCombo.SelectedIndex, TimeoutBox.Text,
+                NthCountBox.Text, RfMinBox.Text, RfMaxBox.Text,
+                CmbLevelABox.Text, CmbLevelBBox.Text, CmbEdgeACombo.SelectedIndex,
+                CmbEdgeBCombo.SelectedIndex, CmbWindowBox.Text, CmbEventsBox.Text
+            });
+        }
+
+        /// <summary>
+        /// R22: retire the in-flight lazy scan — cancel its disk walk and
+        /// take the screen's ownership away (a late delivery is dropped by
+        /// the generation check). The COMPLETED cache survives: a re-render
+        /// of the same identity still serves instantly.
+        /// </summary>
+        private void RetireLazyScan()
+        {
+            _lazyScanGeneration++;
+            _lazyScanRunPath = null;
+            _lazyScanRunCount = 0;
+            _lazyScanRunFingerprint = null;
+            if (_lazyScanCts != null)
+            {
+                try { _lazyScanCts.Cancel(); }
+                catch (ObjectDisposedException) { }
+                try { _lazyScanCts.Dispose(); }
+                catch (ObjectDisposedException) { }
+                _lazyScanCts = null;
+            }
+        }
+
+        /// <summary>
+        /// R22: the user's Esc. Cancels the in-flight scan AND remembers
+        /// the cancellation as the identity's cache entry (hit = -2): a
+        /// later re-render (the V/div slider) must NOT silently restart
+        /// the walk. Changing a trigger box or opening another file
+        /// starts a new identity — a fresh scan then serves the new
+        /// intent.
+        /// </summary>
+        private void CancelLazyScanByUser()
+        {
+            if (_lazyScanCts == null && _lazyScanRunPath == null) return;
+            if (IsLazyFileCapture)
+            {
+                _lazyScanPath = _loadedBigPath;
+                _lazyScanCount = _loadedBigCount;
+                _lazyScanFingerprint = _lazyScanRunFingerprint ?? FileTriggerFingerprint();
+                _lazyScanHit = -2;
+            }
+            RetireLazyScan();
+            _lastTriggerStatus = "FILE (deep) decimated view (scan cancelled)";
+            ConfigHint.Text = "File (deep): " + _loadedFileName
+                + "  ·  scan cancelled — the decimated full view stands (change a trigger box to rescan).";
+            UpdateStatus();
+        }
+
+        /// <summary>
+        /// R22/V2 S7-02: start the background trigger scan for this
+        /// identity. The trigger is built ON the UI thread (it reads the
+        /// boxes); the walk rides Task.Run through the Core
+        /// LazyTriggerScan engine; progress lands on the one-line hint
+        /// (200 ms throttle — the dispatcher is never flooded); the
+        /// aligned window lands via the Dispatcher — only if this job
+        /// still owns the screen.
+        /// </summary>
+        private void StartLazyTriggerScan(string fingerprint, double fs, long count)
+        {
+            RetireLazyScan();   // any older job is stale now
+            string parseError = null;
+            // R256: AC needs no whole-capture mean anymore — the causal
+            // 10 Hz DC-blocker streams from disk chunks exactly like it
+            // runs live, so the big-capture refusal is retired too.
+            IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+            if (fileTrigger == null || parseError != null) return;   // the honest full view stands
+            string path = _loadedBigPath;
+            int generation = _lazyScanGeneration;   // this job owns the screen from here
+            _lazyScanRunPath = path;
+            _lazyScanRunCount = count;
+            _lazyScanRunFingerprint = fingerprint;
+            var cts = new CancellationTokenSource();
+            _lazyScanCts = cts;
+            CancellationToken token = cts.Token;
+            long[] lastReport = { Environment.TickCount };   // the 200 ms progress throttle
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                long result;
+                try
+                {
+                    result = LazyTriggerScan.Run(
+                        delegate(long start, int take) { return CaptureFile.LoadRange(path, start, take); },
+                        fileTrigger, count, token,
+                        delegate(long scanned, long total)
+                        {
+                            long now = Environment.TickCount;
+                            if (now - lastReport[0] < 200) return;   // the hint is one line, refreshed at most 5x/s
+                            lastReport[0] = now;
+                            long done = scanned;
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (generation != _lazyScanGeneration || !IsLazyFileCapture) return;
+                                ConfigHint.Text = LazyScanProgressLine(done, count, fs);
+                            }));
+                        });
+                }
+                catch (Exception)
+                {
+                    return;   // an IO error mid-scan: the decimated view stands
+                }
+                if (token.IsCancellationRequested) return;   // retired before delivery
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation != _lazyScanGeneration || !IsLazyFileCapture || _running) return;   // a newer owner / a live run owns the screen
+                    // the job is done — the cache serves every later re-render of this identity
+                    _lazyScanRunPath = null;
+                    _lazyScanRunCount = 0;
+                    _lazyScanRunFingerprint = null;
+                    _lazyScanPath = path;
+                    _lazyScanCount = count;
+                    _lazyScanFingerprint = fingerprint;
+                    _lazyScanHit = result;
+                    if (_lazyScanCts == cts)
+                    {
+                        try { cts.Dispose(); } catch (ObjectDisposedException) { }
+                        _lazyScanCts = null;
+                    }
+                    if (result >= 0)
+                    {
+                        ApplyLazyTriggerWindow(result, fs, count);
+                        return;
+                    }
+                    // no fire (or the readable payload dried up): the
+                    // decimated full view stands, with the honest reason
+                    _lastTriggerStatus = "FILE (deep) decimated view (no trigger found)";
+                    ConfigHint.Text = "File (deep): " + _loadedFileName
+                        + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples @ " + FormatRate(fs) + "S/s"
+                        + "  ·  " + _loadedCapture.SourceType
+                        + "  ·  no trigger found — decimated full view (read from disk)";
+                    UpdateStatus();
+                }));
+            });
+        }
+
+        /// <summary>R22: the one-line progress hint while the worker
+        /// walks the disk.</summary>
+        private string LazyScanProgressLine(long scanned, long count, double fs)
+        {
+            int pct = count > 0 ? (int)(100L * scanned / count) : 0;
+            return "File (deep): " + _loadedFileName
+                + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatRate(fs) + "S/s"
+                + "  ·  " + _loadedCapture.SourceType
+                + "  ·  scanning for trigger… " + pct.ToString(CultureInfo.InvariantCulture) + "% (Esc cancels)";
+        }
+
+        /// <summary>
+        /// R22: draw the trigger-aligned window for a big capture — a
+        /// bounded LoadRange of exactly that window, never a payload
+        /// walk. Serves the background delivery and the cached-hit
+        /// re-render alike. Returns false when the window cannot be
+        /// drawn (a degenerate window at the capture's end) — the caller
+        /// then keeps the decimated view.
+        /// </summary>
+        private bool ApplyLazyTriggerWindow(long t, double fs, long count)
+        {
+            long window = WindowSamples(fs);
+            long wPre = window / 2;
+            long start = Math.Max(0, t - wPre);
+            long length = Math.Min(count - start, window);
+            if (length < 2) return false;
+            double[] view = CaptureFile.LoadRange(_loadedBigPath, start, length);
+            if (view == null || view.Length < 2) return false;
+            int pre = (int)(t - start);
+            _triggerMode = true; // static view semantics (fixed X window)
+            ApplyGraticule();
+            ScopeChart.ClearAll();
+            double t0 = -pre / fs;
+            _lastWindowT0 = t0;   // stage 4.9
+            ScopeChart.SetXRange(t0, t0 + view.Length / fs);
+            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            _deepWindow[0] = view;
+            _deepWindowFullRate = true;   // R173: the aligned window IS searchable
+            _frozenRecord[0] = null;   // R278: a file view retires the single's record
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                _measurements[ch].Reset();
+            }
+            _measurements[0].Add(view);
+            ConfigHint.Text = "File (deep): " + _loadedFileName
+                + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatRate(fs) + "S/s"
+                + "  ·  " + _loadedCapture.SourceType
+                + "  ·  trigger-aligned window (loaded from disk)";
+            _lastTriggerStatus = "FILE (deep) TRIGGER-ALIGNED";
+            UpdateStatus();
+            UpdateCursorReadout();
+            DrawReference();   // stage 4.9
+            DrawMath();        // R104
+            return true;
         }
 
         /// <summary>Stage 4.7: jump to a sample index — loads just that window.</summary>
@@ -9740,6 +10002,12 @@ namespace Enf.OcsFFT.App.Views
             start = Math.Max(0, Math.Min(count - 2, start));
             long window = Math.Min(WindowSamples(fs), count - start);
             if (window < 2) return;
+            if (IsLazyFileCapture)
+            {
+                // R22: an explicit jump is a stronger intent than the
+                // pending auto-align — retire the background scan
+                RetireLazyScan();
+            }
 
             double[] view;
             if (IsLazyFileCapture)
@@ -13816,6 +14084,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            RetireLazyScan();   // R22: the cleared view owns nothing — cancel any in-flight disk walk
             _refSamples = null;
             _refFs = 0;
             _refName = null;
@@ -13842,6 +14111,7 @@ namespace Enf.OcsFFT.App.Views
             // close (bounded: one slice; the recorder's own lock
             // serializes whatever is already inside).
             System.Threading.Interlocked.Increment(ref _drainGeneration);
+            RetireLazyScan();   // R22: a closed window owns nothing — the in-flight scan's delivery would be dropped anyway; its disk walk stops NOW
             FinalizeRecording();   // stage 4.7: never lose a recording on close
             StopRunDevice();       // R115: never leak a device on close
             // R8-2 (the audit's close-path item): the close path NEVER

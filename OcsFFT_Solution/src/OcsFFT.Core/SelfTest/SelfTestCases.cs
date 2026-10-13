@@ -7750,6 +7750,125 @@ namespace Enf.OcsFFT.Core
                     "R21 ReadHeader/LoadRange: the header is the truth (count 5 000, flagged) and ranges clamp to the claimed span");
 
                 // ----------------------------------------------------------
+                // R22/V2 S7-02: the lazy trigger-scan engine. The big-file
+                // walk is a Core engine now: chunked (1 M samples per
+                // read), cancellable BETWEEN chunks, progress at chunk
+                // granularity, and the R182 REPORTED-position law — the
+                // delayed-candidate triggers (HF reject) fire at the
+                // crossing START, not at the confirming sample; the old
+                // lazy UI loop took start+i and misplaced those windows.
+                // ----------------------------------------------------------
+                SelfTest.CheckThrows<ArgumentNullException>(
+                    delegate { LazyTriggerScan.Run(null, new EdgeStreamTrigger(0.5, TriggerEdge.Rising), 10, CancellationToken.None, null); },
+                    "R22 scan: a null loader is rejected");
+                SelfTest.CheckThrows<ArgumentNullException>(
+                    delegate { LazyTriggerScan.Run(delegate(long a, int b) { return new double[0]; }, null, 10, CancellationToken.None, null); },
+                    "R22 scan: a null trigger is rejected");
+                SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                    delegate { LazyTriggerScan.Run(delegate(long a, int b) { return new double[0]; }, new EdgeStreamTrigger(0.5, TriggerEdge.Rising), -1, CancellationToken.None, null); },
+                    "R22 scan: a negative count is rejected");
+
+                // The R182 law, ACROSS a chunk boundary: the step lands on
+                // the LAST sample of chunk 1 (index ChunkSamples-1), the
+                // 50-sample confirmation completes deep inside chunk 2 —
+                // the engine must report the CROSSING (ChunkSamples-1),
+                // the old lazy shape took the confirming sample
+                // (ChunkSamples+48).
+                int r22n = 2500000;
+                long r22step = LazyTriggerScan.ChunkSamples - 1;
+                var r22sig = new double[r22n];
+                for (int i = 0; i < r22n; i++) r22sig[i] = i >= r22step ? 1.0 : 0.0;
+                var r22hf = new EdgeStreamTrigger(0.5, TriggerEdge.Rising,
+                    TriggerCoupling.HfReject, 0.05, 50, 1000000.0);
+                long r22hit = LazyTriggerScan.Run(
+                    delegate(long start, int take)
+                    {
+                        var piece = new double[take];
+                        Array.Copy(r22sig, (int)start, piece, 0, take);
+                        return piece;
+                    },
+                    r22hf, r22n, CancellationToken.None, null);
+                SelfTest.Check(r22hit == r22step,
+                    "R22 scan law: the REPORTED fire position — the crossing START on chunk 1's last sample, confirmed 49 samples into chunk 2 (the old lazy loop took the confirming index and misplaced HF-reject windows by the reject width)",
+                    "hit=" + r22hit + " step=" + r22step);
+
+                // The cadence: 2.5 M samples walk in exactly 3 chunks
+                // (1 M, 1 M, remainder) with monotone chunk-granular
+                // progress; no fire -> -1.
+                var r22calls = new List<string>();
+                var r22prog = new List<long>();
+                long r22noFire = LazyTriggerScan.Run(
+                    delegate(long start, int take)
+                    {
+                        r22calls.Add(start + ":" + take);
+                        return new double[take];   // flat 0.0 — never crosses 0.5
+                    },
+                    new EdgeStreamTrigger(0.5, TriggerEdge.Rising), r22n, CancellationToken.None,
+                    delegate(long scanned, long total) { r22prog.Add(scanned); });
+                bool r22cadence = r22noFire == -1
+                    && r22calls.Count == 3
+                    && r22calls[0] == "0:" + LazyTriggerScan.ChunkSamples
+                    && r22calls[1] == LazyTriggerScan.ChunkSamples + ":" + LazyTriggerScan.ChunkSamples
+                    && r22calls[2] == (2 * LazyTriggerScan.ChunkSamples) + ":" + (r22n - 2 * LazyTriggerScan.ChunkSamples)
+                    && r22prog.Count == 3
+                    && r22prog[0] == LazyTriggerScan.ChunkSamples
+                    && r22prog[1] == 2 * LazyTriggerScan.ChunkSamples
+                    && r22prog[2] == r22n;
+                SelfTest.Check(r22cadence,
+                    "R22 scan cadence: 3 chunk loads (1 M + 1 M + 500 000) with monotone progress at chunk granularity, no fire returns -1",
+                    "calls=" + r22calls.Count + " progress=" + r22prog.Count + " result=" + r22noFire);
+
+                // The cancel: honoured BETWEEN chunks — the walk stops the
+                // moment the token fires; a cancel costs at most one chunk.
+                var r22cancel = new CancellationTokenSource();
+                int r22loads = 0;
+                long r22cancelled = LazyTriggerScan.Run(
+                    delegate(long start, int take)
+                    {
+                        r22loads++;
+                        if (r22loads == 2) r22cancel.Cancel();   // the cancel lands BETWEEN chunks
+                        return new double[take];
+                    },
+                    new EdgeStreamTrigger(0.5, TriggerEdge.Rising), r22n, r22cancel.Token, null);
+                SelfTest.Check(r22cancelled == -2 && r22loads == 2,
+                    "R22 scan cancel: -2 after exactly 2 loads — the third chunk is never read",
+                    "result=" + r22cancelled + " loads=" + r22loads);
+
+                // The dried-up loader: nothing readable = the payload ended
+                // early (-3), never a silent no-fire.
+                long r22dried = LazyTriggerScan.Run(
+                    delegate(long start, int take) { return new double[0]; },
+                    new EdgeStreamTrigger(0.5, TriggerEdge.Rising), r22n, CancellationToken.None, null);
+                SelfTest.Check(r22dried == -3,
+                    "R22 scan: an empty loader return is the readable-payload-ended shape (-3), distinct from no-fire",
+                    "result=" + r22dried);
+
+                // The wiring, disk-backed: a real .enfcap walked through
+                // CaptureFile.LoadRange chunks vs the same samples fed
+                // one-shot in RAM — bit-exact identical fire.
+                int r22wn = 1200000;
+                long r22wstep = 1100000;   // the fire sits in chunk 2
+                string r22file = Path.Combine(dir, "r22scan.enfcap");
+                var r22rec = new DeepRecorder(r22file, 1000000.0, "scope-record");
+                var r22wave = new double[r22wn];
+                for (int i = 0; i < r22wn; i++) r22wave[i] = i >= r22wstep ? 1.0 : 0.0;
+                r22rec.Append(r22wave);
+                r22rec.Close();
+                long r22diskHit = LazyTriggerScan.Run(
+                    delegate(long start, int take) { return CaptureFile.LoadRange(r22file, start, take); },
+                    new EdgeStreamTrigger(0.5, TriggerEdge.Rising), r22wn, CancellationToken.None, null);
+                var r22ramTrig = new EdgeStreamTrigger(0.5, TriggerEdge.Rising);
+                long r22ramHit = -1;
+                for (int i = 0; i < r22wn; i++)
+                {
+                    long h = r22ramTrig.Feed(i, r22wave[i]);
+                    if (h >= 0) { r22ramHit = h; break; }
+                }
+                SelfTest.Check(r22diskHit == r22ramHit && r22diskHit == r22wstep,
+                    "R22 scan wiring: the disk-backed walk (LoadRange chunks) finds the SAME fire as the one-shot RAM feed — the step at 1 100 000, inside chunk 2",
+                    "disk=" + r22diskHit + " ram=" + r22ramHit);
+
+                // ----------------------------------------------------------
                 // Cancel + validation.
                 // ----------------------------------------------------------
                 string cancelled = Path.Combine(dir, "cancelled.enfcap");
