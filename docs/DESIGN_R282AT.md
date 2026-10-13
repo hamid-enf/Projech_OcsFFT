@@ -5779,3 +5779,66 @@ whole-file pin. No new self-tests (Charting has no Core test surface —
 the standing verdict): the meter is UNCHANGED at 2921. 8 negative
 tests, all caught (including the ordering mutation — the reset moved
 after the push). Battery: static 294/294. Stamp R282.96 / 0.1.96.
+
+
+## PART GPT-F04 — the FFT live session cursor: the run-retired block + the paired rate
+
+**THE REPORT'S FFT ITEM (its recommended order put F-04 after F-08).**
+The STFT half of the tap already rebuilt on a RunId/rate change (the
+E-2 session law); the FFT half did not. PullLiveSnapshot kept
+_liveBlock across a scope-run restart, and RunAnalysis re-read the
+hub's rate AT ANALYSIS TIME (`fs = ScopeTapHub.Current.SampleRateHz;`)
+— run A's spectrum under run B's header, and on a rate change a 10x
+frequency-axis lie (the block's samples paired with a rate they never
+had — every bin label wrong by the ratio).
+
+**THE LAW (three pieces).**
+(1) THE SESSION CURSOR: PullLiveSnapshot arms (RunId, rate, channel)
+at its top — a restart, a rate change, or a channel change never
+INHERITS the previous run's block: _liveBlock, _liveRead, the frame
+counters, the mask (its bins were the OLD session's), and the state
+key all RESET; the hint names the retirement once; the pull re-arms
+only when the NEW run's ring actually holds signal (the pull's own
+>= 16 law).
+(2) THE MID-PULL RECHECK: the tap is fed on the streamer's thread; a
+restart landing BETWEEN the pull's header read and its snapshot
+DISCARDS the pull whole — a block never mixes two runs' samples, and
+a torn pair never lands.
+(3) THE PAIR LAW: the block and its rate commit TOGETHER —
+`_liveBlockFs = header.SampleRateHz;` closes the pull (after both the
+swap and the alloc path), and RunAnalysis reads the PAIR
+(`fs = _liveBlockFs;`), never the hub (the report's
+immutable-request clause: a restart between the pull and the analysis
+would otherwise pair run A's samples with run B's rate). The source
+label rides the pair too — when a block exists the label names its
+PAIRED rate; during warm-up (nothing analyzed) the hub is the honest
+source being waited on. The legacy _liveMaskFs hub read (OnLiveTick)
+stays untouched — it is outside the analysis path (the scope
+discipline, pinned).
+
+Proven in tools/mirrors/mirror_f04.py — 13 proofs (the same-rate
+restart: the block is RETIRED, no analysis fires during the warm-up,
+and the first B block re-arms TAGGED B; the OLD-law counterfactual:
+the ghost is real — A's block analyzed under B; the rate change: the
+law pairs B's rate where the OLD law pairs A's block with B's rate —
+a 10x lie, by number; the channel change: no cross-channel block; the
+mid-pull restart: the pull discards, no torn pair; the mask retire +
+the pair audit — every analyzed (block, fs) carries ONE run tag; the
+warm-up threshold: below 16 the pull holds, at 16 the block arms).
+Check #295 (runs the mirror; pins the cursor + pair fields, the
+cursor block body — the reset ladder pinned as ONE contiguous
+sequence, the comment-out blindness class — the mid-pull recheck
+AFTER the snapshot read, the pair commit as the pull's LAST line
+after both commit paths, RunAnalysis's `fs = _liveBlockFs;` with a
+BAN on any hub/header read assigned to fs, the label's pair shape,
+and the untouched legacy _liveMaskFs pin). THE ROUND'S OWN TEETH: the
+mirror's first draft failed its own gates three times (the
+expectations wrote 4096 where the pull caps at the wanted block; the
+warm-up feed accumulated past the threshold; the mid-pull flip did
+not empty the ring — a real restart re-creates it empty), and the
+negative battery's first pass caught the check's own blindness — a
+commented-out `_liveBlock = null;` still matched the substring pin,
+so the reset ladder became one contiguous-sequence pin (N3/N3b).
+No new self-tests (App-level — no Core test surface; the meter is
+UNCHANGED at 2921). 11 negative tests, all caught. Battery: static
+295/295. Stamp R282.97 / 0.1.97.

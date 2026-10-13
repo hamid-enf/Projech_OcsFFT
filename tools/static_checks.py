@@ -15859,6 +15859,118 @@ def check_gpt_f08_heatmap_segment_reset():
     return problems
 
 
+
+def check_gpt_f04_live_session_cursor():
+    """GPT-F04 (the external audit's FFT item): the FFT live session cursor.
+    The STFT half of the tap already rebuilt on a RunId/rate change (the E-2
+    session law); the FFT half kept the previous run's block across a scope
+    restart and re-read the hub's rate at ANALYSIS time — run A's spectrum
+    under run B's header, and a 10x frequency-axis lie on a rate change.
+    The law: (1) the SESSION CURSOR (RunId/rate/channel) at the top of
+    PullLiveSnapshot retires the block, the read buffer, the counters and
+    the mask on any change; (2) the MID-PULL RECHECK discards the pull
+    whole if the run flipped between the header read and the snapshot;
+    (3) the PAIR LAW — the block and its rate commit together
+    (_liveBlockFs at the pull's end) and RunAnalysis reads the PAIR, never
+    the hub (the report's immutable-request clause); the source label rides
+    the paired rate too. The legacy _liveMaskFs hub read (OnLiveTick) stays
+    — it is outside the analysis path."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f04.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f04.py is missing (the FFT live session-cursor mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f04 must run clean:\n" + run.stdout.strip())
+
+    def body_of(text, anchor):
+        at = text.find(anchor)
+        if at < 0:
+            return None
+        nxt = re.search(r"\n        (?:public|private|internal) [^=]+ [A-Za-z_]", text[at + 10:])
+        return text[at:at + 10 + nxt.start()] if nxt else text[at:]
+
+    fft_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                            "FftAnalyzerWindow.xaml.cs")
+    try:
+        fft = read_text(fft_path).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["GPT-F04 read failed: " + str(ex)]
+
+    # (1) the cursor fields + the pair field (whole file — the doc rides above)
+    for tok in ("private long _liveSourceRunId = -1;",
+                "private double _liveSourceFs;",
+                "private int _liveSourceChannel = -1;",
+                "private double _liveBlockFs;",
+                "GPT-F04 (the external audit's FFT item): the SESSION CURSOR"):
+        if tok not in fft:
+            problems.append("FftAnalyzerWindow lost the session-cursor field %r (GPT-F04)" % tok)
+
+    # (2) the cursor block + the recheck + the pair commit (body-scoped)
+    pull = body_of(fft, "private void PullLiveSnapshot()")
+    if pull is None:
+        problems.append("PullLiveSnapshot not found (GPT-F04)")
+    else:
+        for tok in ("GPT-F04: the SESSION CURSOR — a restart of the scope's run",
+                    "if (header.RunId != _liveSourceRunId || header.SampleRateHz != _liveSourceFs",
+                    "|| _liveChannel != _liveSourceChannel)",
+                    "bool cursorWasArmed = _liveSourceRunId != -1 || _liveSourceChannel != -1;",
+                    # the contiguous reset ladder — a commented-out line (the
+                    # N3 blindness class) breaks the sequence and FAILS
+                    "_liveBlock = null;\n                    _liveRead = null;\n                    _liveFrameCount = 0;\n                    _liveHoleSeqSaid = 0;",
+                    "_liveMaskGain = null;   // the mask's bins were the OLD session's — re-apply on the new one",
+                    '_liveStateKey = "";',
+                    "New run — the previous run's block was RETIRED",
+                    "GPT-F04: the MID-PULL RECHECK",
+                    "if (afterHeader.RunId != header.RunId",
+                    "|| afterHeader.SampleRateHz != header.SampleRateHz)",
+                    "_liveBlockFs = header.SampleRateHz;   // GPT-F04: the PAIR LAW — the block and its rate commit together"):
+            if tok not in pull:
+                problems.append("PullLiveSnapshot lost its cursor law token %r (GPT-F04)" % tok)
+        # the cursor sits between the Running/Channels guard and the block pull
+        i_guard = pull.find("if (!header.Running || header.Channels <= _liveChannel) return;")
+        i_cursor = pull.find("if (header.RunId != _liveSourceRunId")
+        i_wanted = pull.find("int wanted = SelectedBlock();")
+        if not (0 <= i_guard < i_cursor < i_wanted):
+            problems.append("the session cursor must sit between the Running/Channels guard and the block pull (guard@%d cursor@%d wanted@%d)"
+                            % (i_guard, i_cursor, i_wanted))
+        # the recheck sits AFTER the snapshot read
+        i_snap = pull.find("SnapshotLatest(_liveRead)")
+        i_recheck = pull.find("GPT-F04: the MID-PULL RECHECK")
+        if not (0 <= i_snap < i_recheck):
+            problems.append("the mid-pull recheck must sit AFTER the snapshot read (snap@%d recheck@%d)"
+                            % (i_snap, i_recheck))
+        # the pair commit is the pull's LAST line — after BOTH commit paths
+        i_swap = pull.find("double[] swap = _liveBlock;")
+        i_alloc = pull.find("_liveBlock = new double[got];")
+        i_pair = pull.find("_liveBlockFs = header.SampleRateHz;")
+        if not (0 <= i_swap < i_pair and 0 <= i_alloc < i_pair):
+            problems.append("the pair commit must close the pull, after both the swap and the alloc path (swap@%d alloc@%d pair@%d)"
+                            % (i_swap, i_alloc, i_pair))
+
+    # (3) RunAnalysis — the pair law (the hub is never re-read for fs)
+    runa = body_of(fft, "private void RunAnalysis()")
+    if runa is None:
+        problems.append("RunAnalysis not found (GPT-F04)")
+    else:
+        if "fs = _liveBlockFs;" not in runa:
+            problems.append("RunAnalysis must take the live rate from the PAIR (_liveBlockFs), never the hub (GPT-F04)")
+        if re.search(r"fs\s*=\s*[^;\n]*ScopeTapHub", runa):
+            problems.append("RunAnalysis must never assign a hub read to fs (GPT-F04: the immutable-request clause)")
+        if re.search(r"fs\s*=\s*[^;\n]*liveHeader\.SampleRateHz", runa):
+            problems.append("RunAnalysis must never assign the header's rate to fs (GPT-F04)")
+        if "FormatRate(_liveBlock != null ? _liveBlockFs : liveHeader.SampleRateHz)" not in runa:
+            problems.append("the source label must ride the PAIRED rate when a block exists (GPT-F04)")
+        # the scope discipline: the legacy _liveMaskFs hub read stays OUTSIDE RunAnalysis
+        if "_liveMaskFs = ScopeTapHub.Current.SampleRateHz;" not in fft:
+            problems.append("the legacy _liveMaskFs hub read (OnLiveTick) must stay untouched (GPT-F04 scope)")
+
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -22490,6 +22602,7 @@ CHECKS.extend([
     ("GPT-F01 the honest sample axis (the sequence ledger + the timestamp-measured continuity; the sewn shape banned)", check_gpt_f01_continuity_ledger),
     ("GPT-F07 the STFT absolute frame grid (the first grid slot at/after the hole; the alignment discard; the dropped/hop advance banned)", check_gpt_f07_stft_grid),
     ("GPT-F08 the heatmap segment reset (the matrix dies with the view list; the -240 sentinel; the reset between the clear and the push)", check_gpt_f08_heatmap_segment_reset),
+    ("GPT-F04 the FFT live session cursor (the run-retired block; the mid-pull discard; the paired rate — RunAnalysis never re-reads the hub)", check_gpt_f04_live_session_cursor),
 ])
 
 

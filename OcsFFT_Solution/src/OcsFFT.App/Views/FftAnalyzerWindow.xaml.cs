@@ -877,6 +877,19 @@ namespace Enf.OcsFFT.App.Views
         private string _liveStateKey = "";   // R269: the last announced live state (a state changes once)
         private int _liveWindowAt;           // R270: the last announced triggered-window size
         private long _liveHoleSeqSaid;       // P1-4: the last announced wire hole (the trim hint fires once per hole)
+        // GPT-F04 (the external audit's FFT item): the SESSION CURSOR — the
+        // run the live block belongs to. The STFT half of the tap already
+        // rebuilds on a RunId/rate change (the E-2 session law); the FFT
+        // half kept the previous run's block across a scope restart and
+        // re-read the hub's rate at ANALYSIS time — run A's spectrum under
+        // run B's header, and a 10x frequency-axis lie on a rate change.
+        private long _liveSourceRunId = -1;
+        private double _liveSourceFs;        // the cursor's rate (a rate change is a new session for the block)
+        private int _liveSourceChannel = -1; // the cursor's channel (a channel change never inherits the block)
+        /// <summary>GPT-F04: the rate PAIRED with _liveBlock at the moment
+        /// of its pull — the pair commits together and RunAnalysis never
+        /// re-reads the hub (the report's immutable-request clause).</summary>
+        private double _liveBlockFs;
 
         /// <summary>R269: the live loop's honest state line — the scope
         /// stopped / the tapped channel is not in the run / waiting for
@@ -929,6 +942,37 @@ namespace Enf.OcsFFT.App.Views
         {
             ScopeTapRunHeader header = ScopeTapHub.Current;
             if (!header.Running || header.Channels <= _liveChannel) return;
+            // GPT-F04: the SESSION CURSOR — a restart of the scope's run (a
+            // new RunId), a rate change, or a channel change never INHERITS
+            // the previous run's block. The old shape kept _liveBlock across
+            // the restart and RunAnalysis re-read the hub's rate at analysis
+            // time — run A's spectrum under run B's header. The block, the
+            // mask and the counters RESET here; the pull re-arms only when
+            // the NEW run's ring actually holds signal (the pull's own
+            // >= 16 law below), and AnnounceLiveState names the warm-up.
+            if (header.RunId != _liveSourceRunId || header.SampleRateHz != _liveSourceFs
+                || _liveChannel != _liveSourceChannel)
+            {
+                bool cursorWasArmed = _liveSourceRunId != -1 || _liveSourceChannel != -1;
+                _liveSourceRunId = header.RunId;
+                _liveSourceFs = header.SampleRateHz;
+                _liveSourceChannel = _liveChannel;
+                if (cursorWasArmed)
+                {
+                    _liveBlock = null;
+                    _liveRead = null;
+                    _liveFrameCount = 0;
+                    _liveHoleSeqSaid = 0;
+                    _liveWindowAt = 0;
+                    _liveMaskWaitAnnounced = false;
+                    if (_liveMaskGain != null)
+                    {
+                        _liveMaskGain = null;   // the mask's bins were the OLD session's — re-apply on the new one
+                    }
+                    _liveStateKey = "";         // the warm-up state re-announces on the new run
+                    HintText.Text = "New run — the previous run's block was RETIRED (its spectrum never rides the new run's header; the mask retired with it). Warming up…";
+                }
+            }
             int wanted = SelectedBlock();
             // R270 (his trigger-mode verdict: «روی channel 1، روی trigger
             // رفته پایین. احتمالاً به خاطر اینه که نمونه‌هاش کمتر از 4096
@@ -967,6 +1011,19 @@ namespace Enf.OcsFFT.App.Views
                 _liveRead = new double[wanted];
             }
             int got = ScopeTapHub.Channels[_liveChannel].SnapshotLatest(_liveRead);
+            // GPT-F04: the MID-PULL RECHECK — the tap is fed on the
+            // streamer's thread; a run restart can land BETWEEN this pull's
+            // header read and its snapshot. The pull is DISCARDED whole
+            // (the next tick's cursor resets on the new RunId) — a block
+            // never mixes two runs' samples, and a torn pair never lands.
+            {
+                ScopeTapRunHeader afterHeader = ScopeTapHub.Current;
+                if (afterHeader.RunId != header.RunId
+                    || afterHeader.SampleRateHz != header.SampleRateHz)
+                {
+                    return;
+                }
+            }
             // P1-4 (the audit's wire-hole item): a retained wire hole TRIMS
             // the block to the post-gap tail — stitching it would fake the
             // spectrum (splatter and spurs, the R270 law wire-side). The
@@ -996,6 +1053,7 @@ namespace Enf.OcsFFT.App.Views
                 _liveBlock = new double[got];
                 Array.Copy(_liveRead, _liveBlock, got);
             }
+            _liveBlockFs = header.SampleRateHz;   // GPT-F04: the PAIR LAW — the block and its rate commit together
         }
 
         private void StopLive()
@@ -1083,7 +1141,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 // R257: the live tap — the newest block off the scope's
                 // stream, at the run's OWN rate (the header never lies).
-                fs = ScopeTapHub.Current.SampleRateHz;
+                // GPT-F04 (the pair law): the rate is the one PAIRED with
+                // this block at its pull — RunAnalysis never re-reads the
+                // hub (a scope restart between the pull and this line would
+                // pair run A's samples with run B's rate: a 10x
+                // frequency-axis lie). The session cursor retired the stale
+                // block at the pull; the pair reaching here is one session's.
+                fs = _liveBlockFs;
                 // R261/R262: while the mask rides, the analyzed block IS the
                 // mask's N — taken as the NEWEST maskN samples of the block,
                 // never shrunk by SelectBlock (a shrink changes the spectrum
@@ -1164,7 +1228,12 @@ namespace Enf.OcsFFT.App.Views
                 ? (_loadedFileName ?? "capture")
                 : "live CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
                   + " · " + (liveHeader.Mode ?? "?") + " · "
-                  + FormatRate(liveHeader.SampleRateHz) + "S/s · frame "
+                  // GPT-F04 (the pair law): when a block exists the label
+                  // rides its PAIRED rate (never a fresh hub read — the
+                  // label must not name another run's header); during
+                  // warm-up (no block yet, nothing analyzed) the hub is the
+                  // honest source being waited on.
+                  + FormatRate(_liveBlock != null ? _liveBlockFs : liveHeader.SampleRateHz) + "S/s · frame "
                   + _liveFrameCount.ToString(CultureInfo.InvariantCulture);
             _analyzing = true;
             AnalyzeButton.IsEnabled = false;
