@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException(
                     "The sample array is null or empty.");
             }
-            if (!(fs > 0))
+            if (double.IsNaN(fs) || double.IsInfinity(fs) || fs <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");

@@ -107,9 +107,9 @@ namespace Enf.OcsFFT.Core.Capture
                     throw new ArgumentException("Every channel of a history entry needs at least one sample.");
                 }
             }
-            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
-                throw new ArgumentException("Sample rate must be positive.");
+                throw new ArgumentException("Sample rate must be positive and finite.");
             }
             lock (_gate)
             {

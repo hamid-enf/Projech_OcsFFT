@@ -168,7 +168,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// change — safe to call every tick.</summary>
         public void SetSampleRate(double sampleRateHz)
         {
-            if (sampleRateHz <= 0.0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (sampleRateHz == _fs) return;
             _fs = sampleRateHz;
             double dt = 1.0 / _fs;

@@ -114,10 +114,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("Channel names and data must be parallel non-null arrays.");
             }
-            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
-            {
-                throw new ArgumentException("Sample rate must be positive.");
-            }
+            NumericGuard.PositiveFinite(sampleRateHz, "count");
             if (count < 0) throw new ArgumentOutOfRangeException("count");
             foreach (double[] row in channelData)
             {
@@ -164,7 +161,7 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] Sample(string expression, double sampleRateHz, int count)
         {
             if (expression == null) throw new FormatException("Expression is null.");
-            if (sampleRateHz <= 0) throw new ArgumentException("Sample rate must be positive.");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0) throw new ArgumentException("Sample rate must be positive and finite.");
             if (count < 0) throw new ArgumentOutOfRangeException("count");
 
             // Parse ONCE, evaluate per sample (the AST is immutable).

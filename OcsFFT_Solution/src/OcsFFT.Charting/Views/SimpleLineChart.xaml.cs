@@ -266,7 +266,11 @@ namespace Enf.OcsFFT.Charting.Views
         {
             CheckLine(line);
             if (samples == null) throw new ArgumentNullException("samples");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            // GPT-F10: NaN passed '<= 0' and +Inf passed everything — the LOCAL finite gate (the layering ask: no Core dependency for one condition)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            }
 
             int stride = Math.Max(1, (int)Math.Ceiling((double)samples.Length / Math.Max(1, maxPoints)));
             int drawn = (samples.Length + stride - 1) / stride;
@@ -634,7 +638,11 @@ namespace Enf.OcsFFT.Charting.Views
         {
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            // GPT-F10: NaN passed '<= 0' and +Inf passed everything — the LOCAL finite gate (the layering ask: no Core dependency for one condition)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            }
             // R282at A2: the whole feed rides the line's leaf gate — the
             // scalars and the ring mutation land as ONE coherent write (a
             // snapshot can never see a fed ring beside a stale position).
@@ -1426,7 +1434,11 @@ namespace Enf.OcsFFT.Charting.Views
             Interlocked.Increment(ref _appendCount);   // R253-c/R282at: the UPDATE side of the update:render ratio (Interlocked — the census Takes it cross-thread)
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            // GPT-F10: NaN passed '<= 0' and +Inf passed everything — the LOCAL finite gate (the layering ask: no Core dependency for one condition)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            }
 
             var series = EnsureStreamSeries(line);
 

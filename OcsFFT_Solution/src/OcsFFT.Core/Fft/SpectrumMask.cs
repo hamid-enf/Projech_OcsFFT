@@ -244,7 +244,7 @@ namespace Enf.OcsFFT.Core.Fft
         private static int RequireConfig(int fftSize, double sampleRateHz)
         {
             if (fftSize <= 0) throw new ArgumentOutOfRangeException("fftSize");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             return fftSize / 2 + 1;
         }
 

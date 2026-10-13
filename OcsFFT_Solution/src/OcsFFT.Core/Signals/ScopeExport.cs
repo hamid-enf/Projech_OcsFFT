@@ -122,10 +122,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("Channel names must match the channels array.");
             }
-            if (sampleRateHz <= 0)
-            {
-                throw new ArgumentOutOfRangeException("sampleRateHz");
-            }
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             for (int c = 0; c < channels.Length; c++)
             {
                 if (channels[c] == null || channels[c].Length == 0)

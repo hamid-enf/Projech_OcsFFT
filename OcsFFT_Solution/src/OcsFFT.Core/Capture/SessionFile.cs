@@ -267,7 +267,7 @@ namespace Enf.OcsFFT.Core.Capture
                     CreatedUtc = ParseTimestamp(Dicts.AsString(entry, "created_utc", "")),
                     TriggerIndex = Dicts.AsInt(entry, "trigger_index", -1)
                 };
-                if (capture.SampleRateHz <= 0) throw Corrupt("capture sample rate must be positive");
+                if (double.IsNaN(capture.SampleRateHz) || double.IsInfinity(capture.SampleRateHz) || capture.SampleRateHz <= 0) throw Corrupt("capture sample rate must be positive and finite");
 
                 object countsRaw;
                 if (!entry.TryGetValue("channel_counts", out countsRaw)) throw Corrupt("channel_counts missing");
@@ -399,9 +399,9 @@ namespace Enf.OcsFFT.Core.Capture
                     throw new ArgumentException("Every channel of a session capture needs at least one sample.");
                 }
             }
-            if (double.IsNaN(capture.SampleRateHz) || capture.SampleRateHz <= 0)
+            if (double.IsNaN(capture.SampleRateHz) || double.IsInfinity(capture.SampleRateHz) || capture.SampleRateHz <= 0)
             {
-                throw new ArgumentException("Session capture sample rate must be positive.");
+                throw new ArgumentException("Session capture sample rate must be positive and finite.");
             }
             int longest = 0;
             foreach (double[] channel in capture.Channels)

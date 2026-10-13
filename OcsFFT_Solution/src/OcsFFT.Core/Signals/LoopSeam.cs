@@ -87,8 +87,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// half the grid step (fs/(2N)) — the table's own resolution.</summary>
         public static double FoldFrequency(double frequencyHz, double sampleRateHz, int tableLength)
         {
-            if (frequencyHz < 0) throw new ArgumentOutOfRangeException("frequencyHz");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.NonNegativeFinite(frequencyHz, "frequencyHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (tableLength < 1) throw new ArgumentOutOfRangeException("tableLength");
             double k = Math.Round(frequencyHz * tableLength / sampleRateHz);
             return k * sampleRateHz / tableLength;
@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// samples (rounded).</summary>
         public static int CycleCount(double frequencyHz, double sampleRateHz, int tableLength)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (tableLength < 1) throw new ArgumentOutOfRangeException("tableLength");
             return (int)Math.Round(frequencyHz * tableLength / sampleRateHz);
         }
@@ -110,8 +110,8 @@ namespace Enf.OcsFFT.Core.Signals
         public static int BestWholeCycleLength(double frequencyHz, double sampleRateHz,
             int targetLength, int minLength, int maxLength)
         {
-            if (frequencyHz <= 0) throw new ArgumentOutOfRangeException("frequencyHz");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(frequencyHz, "frequencyHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (minLength < 2 || maxLength < minLength)
                 throw new ArgumentOutOfRangeException("minLength");
             // f·N/fs integer  <=>  N a multiple of fs/gcd(f,fs) (rational case)
@@ -147,7 +147,7 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("The tone lists must be parallel.");
             if (frequenciesHz.Length == 0)
                 throw new ArgumentException("The table needs at least one tone.");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (tableLength < 2) throw new ArgumentOutOfRangeException("tableLength");
             for (int k = 0; k < frequenciesHz.Length; k++)
             {
@@ -360,8 +360,8 @@ namespace Enf.OcsFFT.Core.Signals
         public static double LoopFrequency(double measuredHz, double sampleRateHz,
             int tableLength, out int cycles, out bool onGrid)
         {
-            if (measuredHz < 0) throw new ArgumentOutOfRangeException("measuredHz");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.NonNegativeFinite(measuredHz, "measuredHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (tableLength < 1) throw new ArgumentOutOfRangeException("tableLength");
             if (measuredHz == 0)
             {

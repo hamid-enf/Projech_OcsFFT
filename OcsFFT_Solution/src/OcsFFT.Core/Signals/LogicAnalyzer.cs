@@ -44,7 +44,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("A logic capture needs at least one sample.");
             }
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (laneCount < 1 || laneCount > MaxLanes)
             {
                 throw new ArgumentOutOfRangeException("laneCount", "Lane count must be 1.." + MaxLanes + ".");

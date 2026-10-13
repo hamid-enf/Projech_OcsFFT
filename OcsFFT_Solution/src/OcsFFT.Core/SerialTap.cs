@@ -223,7 +223,7 @@ namespace Enf.OcsFFT.Core
         public SerialTapSource(SerialLineTap tap, double sampleRateHz)
         {
             if (tap == null) throw new ArgumentNullException("tap");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             _tap = tap;
             SampleRateHz = sampleRateHz;
         }

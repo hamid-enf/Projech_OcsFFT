@@ -68,7 +68,7 @@ namespace Enf.OcsFFT.Core.Capture
         public DeepRecorder(string path, double sampleRateHz, string sourceType)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             _path = path;
             _sampleRateHz = sampleRateHz;
             _sourceType = sourceType ?? "";

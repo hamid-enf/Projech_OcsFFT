@@ -308,9 +308,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 throw new ArgumentException("Table needs at least one sample.");
             }
-            if (sampleRateHz <= 0)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
-                throw new ArgumentException("Sample rate must be positive.");
+                throw new ArgumentException("Sample rate must be positive and finite.");
             }
 
             KindCombo.SelectedIndex = 2;   // Arbitrary

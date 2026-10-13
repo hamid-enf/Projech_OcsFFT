@@ -51,8 +51,7 @@ namespace Enf.OcsFFT.Core.Signals
         public PulseSource(double sampleRateHz, double periodSec, double widthSec,
             double delaySec, double riseSec, double fallSec, double highLevel, double lowLevel)
         {
-            if (sampleRateHz <= 0)
-                throw new ArgumentOutOfRangeException("sampleRateHz", "The sample rate must be positive.");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz", "The sample rate must be positive.");
             if (periodSec <= 0)
                 throw new ArgumentOutOfRangeException("periodSec", "The pulse period must be positive.");
             if (widthSec <= 0)

@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core.Signals
             double holdSeconds, double clockLevel, double dataLevel,
             double hysteresis, TriggerEdge clockEdge)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (setupSeconds < 0) throw new ArgumentOutOfRangeException("setupSeconds");
             if (holdSeconds < 0) throw new ArgumentOutOfRangeException("holdSeconds");
             if (hysteresis < 0) throw new ArgumentOutOfRangeException("hysteresis");

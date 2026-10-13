@@ -81,7 +81,8 @@ namespace Enf.OcsFFT.Core.Signals
                                 ISampleSource modulator, double depthOrDeviation,
                                 ModulationMode mode, double markHz, double[] fskTones)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            NumericGuard.PositiveFinite(carrierHz, "carrierHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
             if (carrierHz <= 0 || carrierHz >= sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("carrierHz", "Carrier must be > 0 and < SampleRate/2.");
             if (modulator == null) throw new ArgumentNullException("modulator");

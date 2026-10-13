@@ -59,7 +59,7 @@ namespace Enf.OcsFFT.Core.Signals
                     + "odd number of at least 3, got "
                     + taps.ToString(CultureInfo.InvariantCulture) + ".");
             }
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");
@@ -124,7 +124,7 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("The filter coefficients must "
                     + "not be null or empty.");
             }
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");
@@ -199,7 +199,7 @@ namespace Enf.OcsFFT.Core.Signals
         public static void Validate(double cutoffHz, double sampleRateHz,
             double q)
         {
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");
@@ -227,7 +227,7 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("The biquad must carry "
                     + "b0,b1,b2,a1,a2.");
             }
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");

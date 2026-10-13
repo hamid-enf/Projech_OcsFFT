@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.Core.Fft
             if (spectrumRe == null) throw new ArgumentNullException("spectrumRe");
             if (spectrumIm == null) throw new ArgumentNullException("spectrumIm");
             if (!FftEngine.IsPowerOfTwo(fftSize)) throw new ArgumentException("FFT size must be a power of two.");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             int half = fftSize / 2;
             if (spectrumRe.Length <= half || spectrumIm.Length <= half)
             {

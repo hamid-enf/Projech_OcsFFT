@@ -43,9 +43,10 @@ namespace Enf.OcsFFT.Core.Signals
         public IqSignal(double sampleRateHz, int order, double symbolRateHz,
                         int seed, double peakAmplitude)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (order != 4 && order != 16 && order != 64)
                 throw new ArgumentOutOfRangeException("order", "IQ order must be 4, 16 or 64.");
+            NumericGuard.PositiveFinite(symbolRateHz, "symbolRateHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
             if (symbolRateHz <= 0 || symbolRateHz > sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("symbolRateHz",
                     "Symbol rate must be > 0 and at most half the sample rate.");

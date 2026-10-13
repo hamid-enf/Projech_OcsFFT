@@ -80,7 +80,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             if (data == null) throw new ArgumentNullException("data");
             if (data.Samples == null) throw new ArgumentNullException("data.Samples");
-            if (data.SampleRateHz <= 0) throw new ArgumentOutOfRangeException("data.SampleRateHz");
+            NumericGuard.PositiveFinite(data.SampleRateHz, "data.SampleRateHz");
             if (data.Samples.Length > MaxSamples) throw new ArgumentOutOfRangeException("data.Samples");
 
             byte[] payload = ToLittleEndianBytes(data.Samples);

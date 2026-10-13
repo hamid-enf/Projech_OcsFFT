@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.Core.Capture
                              Dictionary<string, object> sourceParams)
         {
             if (capacitySamples <= 0) throw new ArgumentOutOfRangeException("capacitySamples");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
 
             _ring = new double[capacitySamples];
             _policy = policy;

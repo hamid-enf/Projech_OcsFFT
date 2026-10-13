@@ -118,7 +118,7 @@ namespace Enf.OcsFFT.Core.Fft
             var peaks = new List<FftPeak>();
             if (magnitude == null) throw new ArgumentNullException("magnitude");
             if (magnitude.Length == 0) return peaks;
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
 
             int capacity = cfg.MaxPeaks;
             if (capacity > MaxPeaksCapacity) capacity = MaxPeaksCapacity;

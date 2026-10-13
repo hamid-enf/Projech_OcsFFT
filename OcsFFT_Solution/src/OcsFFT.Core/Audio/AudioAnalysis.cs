@@ -96,7 +96,7 @@ namespace Enf.OcsFFT.Core.Audio
 
         private static void CheckFrequency(double frequencyHz)
         {
-            if (double.IsNaN(frequencyHz) || frequencyHz <= 0)
+            if (double.IsNaN(frequencyHz) || double.IsInfinity(frequencyHz) || frequencyHz <= 0)
             {
                 throw new ArgumentOutOfRangeException("frequencyHz",
                     "the frequency must be > 0 (got "

@@ -46,7 +46,7 @@ namespace Enf.OcsFFT.Core.Signals
                                   double[] amplitudes, double dwellSec,
                                   double amplitude, double dcOffset)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (dwellSec <= 0) throw new ArgumentOutOfRangeException("dwellSec");
             if (frequenciesHz == null) throw new ArgumentNullException("frequenciesHz");
             if (frequenciesHz.Length == 0)

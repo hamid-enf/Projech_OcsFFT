@@ -349,7 +349,7 @@ namespace Enf.OcsFFT.Core.Fft
                     "Enf.Ffta.dll is not available — build it with libs/FFT_lib/build-ffta-dll.bat.");
             }
             if (!FftEngine.IsPowerOfTwo(fftSize)) throw new ArgumentException("FFT size must be a power of two.");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             _fftSize = fftSize;
             _handle = FftaNative.Create((uint)fftSize, (float)sampleRateHz,
                 FftaNative.WindowToFFTA(window));

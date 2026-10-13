@@ -117,7 +117,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             if (magnitude == null || magnitude.Length == 0)
                 throw new ArgumentException("The magnitude array is empty.");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
 
             var result = new FftMetricsResult();
             double df = sampleRateHz / fftSize;

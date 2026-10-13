@@ -16439,6 +16439,138 @@ def check_gpt_f13_append_cap():
     return problems
 
 
+
+def check_gpt_f10_finite_guards():
+    """GPT-F10 (the report's rate-guard item): the old guards tested only
+    '<= 0' (or '!(x > 0)') — NaN <= 0 is FALSE and +Infinity passes both,
+    so a NaN or +Inf sample rate walked into the analyzers, the
+    generators and the charts, where dt = 1/Fs became 0 or NaN and the
+    coordinates turned invalid; the '!(> 0)' half-form rejected NaN but
+    admitted +Inf. THE LAW: NumericGuard (Core) — PositiveFinite /
+    NonNegativeFinite reject NaN, +Inf and -Inf FIRST, at the public API
+    boundary, before any allocation or state change, naming the caller's
+    own parameter; Charting keeps its own LOCAL copy (the layering ask);
+    the ArgumentException-family sites keep their exception type (the
+    condition widens in place). The class sweep below re-finds ANY
+    surviving old-form rate/frequency guard anywhere under src."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f10.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_f10.py is missing (the finite-guard mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_f10 must run clean:\n" + run.stdout.strip())
+
+    # (1) the helper (Core)
+    try:
+        guard = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "NumericGuard.cs")).decode("utf-8-sig", errors="replace")
+    except Exception as ex:
+        return ["GPT-F10 read failed: " + str(ex)]
+    for tok in ("public static class NumericGuard",
+                "public static void PositiveFinite(double value, string paramName, string message = null)",
+                "public static void NonNegativeFinite(double value, string paramName, string message = null)",
+                "if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0.0)",
+                "if (double.IsNaN(value) || double.IsInfinity(value) || value < 0.0)",
+                "throw new ArgumentOutOfRangeException(paramName);"):
+        if tok not in guard:
+            problems.append("NumericGuard.cs lost the guard token %r (GPT-F10)" % tok)
+
+    # (2) THE CLASS SWEEP: no surviving old-form rate/frequency guard
+    family = r"(?:[A-Za-z_]\w*\.)?(?:sampleRateHz|SampleRateHz|fs|rateHz|frequencyHz|symbolRateHz|carrierHz|startHz|endHz|markHz|bitRateHz|measuredHz)"
+    old_line = re.compile(r"if \(" + family + r" (<=|<) 0|if \(!\(" + family + r" > 0\)\)")
+    throw_any = re.compile(r"throw new (?:Argument\w*|InvalidOperation)Exception|throw Corrupt\(")
+    helper_line = re.compile(r"NumericGuard\.(?:Positive|NonNegative)Finite\(")
+    for path in iter_files(os.path.join(SOLUTION, "src"), {".cs"}):
+        if os.path.basename(path) == "NumericGuard.cs":
+            continue
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            if old_line.search(line):
+                prev = lines[i - 1].strip() if i > 0 else ""
+                protected = bool(prev) and not prev.startswith("//") and helper_line.search(lines[i - 1])
+                if not protected and any(throw_any.search(x) for x in lines[i + 1:i + 5]):
+                    problems.append("%s:%d: an old-form rate/frequency guard survived (NaN/+Inf pass it — GPT-F10): %s"
+                                    % (os.path.relpath(path, ROOT), i + 1, line.strip()[:80]))
+
+    # (3) the report's own evidence sites, pinned per file
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+    try:
+        sa = rd("OcsFFT.Core/Fft/SpectrumAnalyzer.cs")
+        sta = rd("OcsFFT.Core/Fft/StftAnalyzer.cs")
+        stst = rd("OcsFFT.Core/Fft/StftStreamer.cs")
+        fm = rd("OcsFFT.Core/Fft/FftMetrics.cs")
+        dm = rd("OcsFFT.Core/Fft/DistortionMetrics.cs")
+        hub = rd("OcsFFT.App/Services/ScopeTapHub.cs")
+        slc = rd("OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+        dlc = rd("OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs")
+        hs = rd("OcsFFT.Core/Capture/HistoryStore.cs")
+        sf = rd("OcsFFT.Core/Capture/SessionFile.cs")
+        rb = rd("OcsFFT.Core/Audio/RubAndBuzz.cs")
+        ja = rd("OcsFFT.Core/Signals/JitterAnalysis.cs")
+        ee = rd("OcsFFT.Core/Signals/ExpressionEvaluator.cs")
+        aes = rd("OcsFFT.Core/Signals/ArbEditorSession.cs")
+    except Exception as ex:
+        return ["GPT-F10 site read failed: " + str(ex)]
+    if sa.count('NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")') != 2:
+        problems.append("SpectrumAnalyzer must guard BOTH Analyze and MeasureFromSpectrum (GPT-F10)")
+    if sta.count('NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")') != 2:
+        problems.append("StftAnalyzer must guard both overloads (GPT-F10)")
+    if 'NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")' not in stst:
+        problems.append("StftStreamer's ctor must carry the guard (GPT-F10)")
+    if 'NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")' not in fm:
+        problems.append("FftMetrics must carry the guard (GPT-F10)")
+    if dm.count("double.IsInfinity(sampleRateHz)") != 3:
+        problems.append("DistortionMetrics' three sites must carry the widened condition (the '!(>0)' half-form admitted +Inf — GPT-F10)")
+    if hub.count("Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, \"sampleRateHz\")") != 2:
+        problems.append("ScopeTapHub's two run-rate sites must carry the qualified guard (GPT-F10)")
+    if slc.count("double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)") != 3:
+        problems.append("SimpleLineChart's three handoffs must carry the LOCAL finite gate (GPT-F10 — the layering ask)")
+    if "double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)" not in dlc:
+        problems.append("DigitalLaneChart's AppendStream must carry the LOCAL finite gate (GPT-F10)")
+    if "double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)" not in hs:
+        problems.append("HistoryStore's half-form (IsNaN only) must be widened with IsInfinity (GPT-F10)")
+    if "double.IsInfinity(capture.SampleRateHz)" not in sf:
+        problems.append("SessionFile's capture guards must be widened (both the ArgumentException site and the Corrupt site — GPT-F10)")
+    if "double.IsNaN(fs) || double.IsInfinity(fs)" not in rb:
+        problems.append("RubAndBuzz's fs guards must be widened (GPT-F10)")
+    if ja.count('\n            NumericGuard.PositiveFinite(fs, "fs");') != 3:
+        problems.append("JitterAnalysis's three compound fs sites must carry the helper above the compound (GPT-F10)")
+    if "double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0) throw new ArgumentException" not in ee:
+        problems.append("ExpressionEvaluator's ArgumentException one-liner must be widened in place (GPT-F10)")
+    if aes.count("double.IsInfinity") < 4:
+        problems.append("ArbEditorSession's two-variable compounds must be widened for both channels (GPT-F10)")
+
+    # (4) the shape floors (the sweep above catches regressions; these
+    # floors catch a mass revert that keeps one site alive)
+    total_helper = 0
+    for path in iter_files(os.path.join(SOLUTION, "src"), {".cs"}):
+        if os.path.basename(path) == "NumericGuard.cs":
+            continue
+        total_helper += len(re.findall(r"NumericGuard\.(?:Positive|NonNegative)Finite\(", read_text(path).decode("utf-8-sig", errors="replace")))
+    if total_helper < 71:
+        problems.append("the helper call count collapsed: %d < 71 (GPT-F10 — a mass revert)" % total_helper)
+
+    # (5) the self-tests
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for tok in ("internal static class NumericGuardTests",
+                "rejects 0, -1, NaN, +Inf and -Inf",
+                "NonNegativeFinite keeps zero legal",
+                "the same ArgumentOutOfRangeException('sampleRateHz') before any work",
+                "the old-law counterfactual, by number"):
+        if tok not in cases:
+            problems.append("SelfTestCases lost the guard test token %r (GPT-F10)" % tok)
+    runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "\n            RunCase(\"The finite rate guards (GPT-F10)\", NumericGuardTests.Run);" not in runner:
+        problems.append("NumericGuardTests is not registered in SelfTest.cs (GPT-F10)")
+
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -23080,6 +23212,7 @@ CHECKS.extend([
     ("GPT-F05 the acquisition provenance + the ONE spectrum eligibility policy (the echoed DTO; the named-visualization law; the signature cursor; the announce-precedes-the-feed law)", check_gpt_f05_provenance_eligibility),
     ("GPT-F06 the teardown state machine (the announced exits; the park on a timeout — nothing dies under a live borrower; the stage order drain->trigger->resources->previous->device; the exactly-once law)", check_gpt_f06_teardown_chain),
     ("GPT-F13 the append point cap (the term separation MaxAppendPoints/MaxBuckets; the ONE Append boundary every path routes through; the refused sub-floor caps; the envelope re-fold that keeps every extremum)", check_gpt_f13_append_cap),
+    ("GPT-F10 the finite rate/frequency guards (NumericGuard: NaN/+Inf/-Inf rejected FIRST at the public boundary, before any work, naming the parameter; the Charting-local copies; the widened ArgumentException sites; the class sweep — no old-form guard survives)", check_gpt_f10_finite_guards),
 ])
 
 

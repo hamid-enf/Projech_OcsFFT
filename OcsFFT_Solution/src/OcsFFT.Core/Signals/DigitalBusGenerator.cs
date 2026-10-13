@@ -68,7 +68,7 @@ namespace Enf.OcsFFT.Core.Signals
 
         public DigitalBusGenerator(double sampleRateHz, DigitalBusPattern pattern)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             SampleRateHz = sampleRateHz;
             Pattern = pattern;
             for (int line = 0; line < _frequencyHz.Length; line++)
@@ -94,6 +94,7 @@ namespace Enf.OcsFFT.Core.Signals
             }
             if (enabled)
             {
+                NumericGuard.PositiveFinite(frequencyHz, "frequencyHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
                 if (frequencyHz <= 0 || frequencyHz >= SampleRateHz / 2)
                 {
                     throw new ArgumentOutOfRangeException("frequencyHz",

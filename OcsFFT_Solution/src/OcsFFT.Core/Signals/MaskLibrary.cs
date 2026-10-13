@@ -118,7 +118,7 @@ namespace Enf.OcsFFT.Core.Signals
             double frequencyHz, int cycles, double amplitude,
             double offset, double tolerance, double edgeFraction)
         {
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");
@@ -220,7 +220,7 @@ namespace Enf.OcsFFT.Core.Signals
             double frequencyHz, int cycles, double amplitude,
             double tolerance, int segmentsPerPeriod)
         {
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");

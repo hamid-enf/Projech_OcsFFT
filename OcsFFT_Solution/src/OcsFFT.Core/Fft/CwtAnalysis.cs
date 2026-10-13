@@ -77,7 +77,7 @@ namespace Enf.OcsFFT.Core.Fft
                 throw new ArgumentException(
                     "The scalogram needs at least 16 samples.");
             }
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");

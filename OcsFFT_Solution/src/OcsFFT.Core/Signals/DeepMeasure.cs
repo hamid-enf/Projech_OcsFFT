@@ -101,7 +101,7 @@ namespace Enf.OcsFFT.Core.Signals
         public static DeepMeasureResult Analyze(double[] samples, double sampleRateHz)
         {
             if (samples == null) throw new ArgumentNullException("samples");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
 
             var result = new DeepMeasureResult { Cycles = new List<DeepCycle>() };
             int n = samples.Length;

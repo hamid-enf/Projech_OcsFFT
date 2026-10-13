@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.Core.Fft
                                          bool computePhase, double[] customWindow)
         {
             if (samples == null) throw new ArgumentNullException("samples");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (fftSize < 8 || !FftEngine.IsPowerOfTwo(fftSize))
             {
                 throw new ArgumentException("STFT window length must be a power of two >= 8, got " + fftSize + ".");
@@ -261,7 +261,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             if (fftSize < 2) throw new ArgumentOutOfRangeException("fftSize");
             if (hop < 1 || hop > fftSize) throw new ArgumentOutOfRangeException("hop");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             return (fftSize - hop) / (2.0 * sampleRateHz);
         }
 

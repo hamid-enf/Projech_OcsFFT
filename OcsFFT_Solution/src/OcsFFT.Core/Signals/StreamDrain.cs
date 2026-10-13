@@ -72,11 +72,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// allow it.</summary>
         public static int PointsPerTick(double sampleRateHz, double tickIntervalMs)
         {
-            if (!(sampleRateHz > 0))
-            {
-                throw new ArgumentOutOfRangeException("sampleRateHz",
-                    "Sample rate must be > 0.");
-            }
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz", "Sample rate must be > 0.");
             if (!(tickIntervalMs > 0))
             {
                 throw new ArgumentOutOfRangeException("tickIntervalMs",
@@ -113,11 +109,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// deepens the box (one condition, one home).</summary>
         public static int DebtPointsPerTick(double sampleRateHz, double tickIntervalMs)
         {
-            if (!(sampleRateHz > 0))
-            {
-                throw new ArgumentOutOfRangeException("sampleRateHz",
-                    "Sample rate must be > 0.");
-            }
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz", "Sample rate must be > 0.");
             if (!(tickIntervalMs > 0))
             {
                 throw new ArgumentOutOfRangeException("tickIntervalMs",

@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.Core.Signals
                                           IList<double> freqsHz, IList<double> amps,
                                           IList<double> phasesDeg)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (length < 1) throw new ArgumentOutOfRangeException("length");
             if (freqsHz == null || amps == null || phasesDeg == null)
                 throw new ArgumentNullException("freqsHz");

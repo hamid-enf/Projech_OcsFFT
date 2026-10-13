@@ -75,9 +75,9 @@ namespace Enf.OcsFFT.Core.Signals
         public static void GateWindow(double sampleRateHz, int count,
             double fromSeconds, double toSeconds, out int i0, out int i1)
         {
-            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
-                throw new ArgumentException("Sample rate must be positive.");
+                throw new ArgumentException("Sample rate must be positive and finite.");
             }
             if (count < 1)
             {
@@ -170,9 +170,9 @@ namespace Enf.OcsFFT.Core.Signals
         public static double Area(double[] x, double sampleRateHz, int i0, int i1)
         {
             if (x == null) throw new ArgumentNullException("x");
-            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
-                throw new ArgumentException("Sample rate must be positive.");
+                throw new ArgumentException("Sample rate must be positive and finite.");
             }
             CheckGate(i0, i1, x.Length);
             double dt = 1.0 / sampleRateHz;
@@ -264,9 +264,9 @@ namespace Enf.OcsFFT.Core.Signals
         public static double Frequency(double[] x, double sampleRateHz, int i0, int i1)
         {
             if (x == null) throw new ArgumentNullException("x");
-            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
-                throw new ArgumentException("Sample rate must be positive.");
+                throw new ArgumentException("Sample rate must be positive and finite.");
             }
             CheckGate(i0, i1, x.Length);
             double min = double.PositiveInfinity, max = double.NegativeInfinity;
@@ -313,9 +313,9 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("Both channels must share one length.");
             }
-            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
-                throw new ArgumentException("Sample rate must be positive.");
+                throw new ArgumentException("Sample rate must be positive and finite.");
             }
             if (maxLagSamples < 1)
             {

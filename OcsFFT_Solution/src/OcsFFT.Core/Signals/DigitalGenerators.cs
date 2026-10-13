@@ -30,7 +30,8 @@ namespace Enf.OcsFFT.Core.Signals
 
         public PwmGenerator(double sampleRateHz, double frequencyHz, double duty)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            NumericGuard.PositiveFinite(frequencyHz, "frequencyHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
             if (frequencyHz <= 0 || frequencyHz >= sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("frequencyHz",
                     "PWM frequency must be > 0 and < SampleRate/2.");
@@ -99,7 +100,7 @@ namespace Enf.OcsFFT.Core.Signals
 
         public PatternGenerator(uint[] pattern, double sampleRateHz, bool loop)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (pattern == null) throw new ArgumentNullException("pattern");
             if (pattern.Length == 0) throw new ArgumentException("Pattern must contain at least one bus state.");
 

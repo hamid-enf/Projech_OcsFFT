@@ -25,7 +25,7 @@ namespace Enf.OcsFFT.Core.Signals
 
         public ArbitrarySignal(double[] table, double sampleRateHz, bool loop)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (table == null) throw new ArgumentNullException("table");
             if (table.Length == 0) throw new ArgumentException("Arbitrary table must contain at least one sample.");
 

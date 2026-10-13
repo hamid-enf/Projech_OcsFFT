@@ -63,9 +63,9 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("A math expression needs at least one channel.");
             }
-            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
-                throw new ArgumentException("Sample rate must be positive.");
+                throw new ArgumentException("Sample rate must be positive and finite.");
             }
             var names = new List<string>();
             var rows = new List<double[]>();
@@ -544,9 +544,9 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static void ValidateCutoff(double cutoffHz, double sampleRateHz)
         {
-            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
-                throw new ArgumentException("Sample rate must be positive.");
+                throw new ArgumentException("Sample rate must be positive and finite.");
             }
             if (double.IsNaN(cutoffHz) || cutoffHz <= 0)
             {

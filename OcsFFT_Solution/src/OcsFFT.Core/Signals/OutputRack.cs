@@ -105,8 +105,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// </summary>
         public OutputRack(double sampleRateHz, OutputLineConfig[] lines)
         {
-            if (sampleRateHz <= 0)
-                throw new ArgumentException("The rack sample rate must be positive.");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
+                throw new ArgumentException("The rack sample rate must be positive and finite.");
             if (lines == null)
                 throw new ArgumentException("The line configurations must not be null.");
             if (lines.Length != ChannelCatalog.DigitalOutputCount)

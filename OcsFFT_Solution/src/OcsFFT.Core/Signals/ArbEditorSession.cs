@@ -47,7 +47,8 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("Channel A has no table - build it before saving the session.");
             if (b.Table == null || b.Table.Length == 0)
                 throw new ArgumentException("Channel B has no table - build it before saving the session.");
-            if (a.SampleRateHz <= 0 || b.SampleRateHz <= 0)
+            if (double.IsNaN(a.SampleRateHz) || double.IsInfinity(a.SampleRateHz) || a.SampleRateHz <= 0
+                || double.IsNaN(b.SampleRateHz) || double.IsInfinity(b.SampleRateHz) || b.SampleRateHz <= 0)   // GPT-F10: NaN passed '<= 0'
                 throw new ArgumentException("Both channels need a positive sample rate.");
 
             var capture = new UnifiedCapture();
@@ -103,7 +104,8 @@ namespace Enf.OcsFFT.Core.Signals
             if (chA == null || chB == null || chA.Samples == null || chB.Samples == null
                 || chA.Samples.Length == 0 || chB.Samples.Length == 0)
                 throw new ArgumentException("The session's channels carry no samples.");
-            if (chA.SampleRateHz <= 0 || chB.SampleRateHz <= 0)
+            if (double.IsNaN(chA.SampleRateHz) || double.IsInfinity(chA.SampleRateHz) || chA.SampleRateHz <= 0
+                || double.IsNaN(chB.SampleRateHz) || double.IsInfinity(chB.SampleRateHz) || chB.SampleRateHz <= 0)   // GPT-F10: NaN passed '<= 0'
                 throw new ArgumentException("The session's channels carry no sample rate.");
 
             var p = capture.SourceParams;

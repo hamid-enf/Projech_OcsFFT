@@ -436,7 +436,7 @@ namespace Enf.OcsFFT.Core.Fft
             if (samples == null) throw new ArgumentNullException("samples");
             if (!FftEngine.IsPowerOfTwo(samples.Length))
                 throw new ArgumentException("Analysis block length must be a power of two, got " + samples.Length + ".");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (harmonicCount < 1) harmonicCount = 1;
 
             int n = samples.Length;
@@ -527,7 +527,7 @@ namespace Enf.OcsFFT.Core.Fft
                 }
             }
             int half = n / 2;
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (harmonicCount < 1) harmonicCount = 1;
 
             double dc = 0;

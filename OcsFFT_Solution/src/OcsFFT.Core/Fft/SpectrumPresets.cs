@@ -90,7 +90,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             int n, bins;
             ResolveBins(re, im, out n, out bins);
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");
@@ -168,7 +168,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             int n, bins;
             ResolveBins(re, im, out n, out bins);
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");
@@ -214,7 +214,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             int n, bins;
             ResolveBins(re, im, out n, out bins);
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");

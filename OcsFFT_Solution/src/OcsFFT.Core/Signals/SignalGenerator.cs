@@ -147,7 +147,7 @@ namespace Enf.OcsFFT.Core.Signals
 
         public SignalGenerator(double sampleRateHz, Tone[] tones, double noiseRms, double dcOffset, int seed)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (noiseRms < 0) throw new ArgumentOutOfRangeException("noiseRms");
             if (tones != null)
             {

@@ -159,7 +159,7 @@ namespace Enf.OcsFFT.Core.Signals
                               SequenceAdvanceMode advanceMode)
         {
             _advanceMode = advanceMode;
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (steps == null) throw new ArgumentNullException("steps");
             if (steps.Count == 0)
                 throw new ArgumentException("The sequence needs at least one step.");

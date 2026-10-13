@@ -64,8 +64,8 @@ namespace Enf.OcsFFT.Core.Signals
 
         public PrbsGenerator(double sampleRateHz, double bitRateHz, int order, uint seed)
         {
-            if (sampleRateHz <= 0)
-                throw new ArgumentOutOfRangeException("sampleRateHz", "The sample rate must be positive.");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz", "The sample rate must be positive.");
+            NumericGuard.PositiveFinite(bitRateHz, "bitRateHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
             if (bitRateHz <= 0 || bitRateHz >= sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("bitRateHz",
                     "The bit rate must be > 0 and < SampleRate/2.");

@@ -33277,4 +33277,111 @@ steps:
         }
     }
 
+    // ====================================================================
+    // GPT-F10 (the report's rate-guard item): the finite rate/frequency
+    // guards. The old guards tested only '<= 0' (or '!(x > 0)') — NaN <= 0
+    // is FALSE and +Infinity passes both, so a NaN or +Inf sample rate
+    // walked into the analyzers, the generators and the charts, where
+    // dt = 1/Fs became 0 or NaN and the frequency/time coordinates turned
+    // invalid. The '!(x > 0)' half-form rejected NaN but still admitted
+    // +Inf. THE LAW: NumericGuard (Core) — PositiveFinite /
+    // NonNegativeFinite reject NaN, +Inf and -Inf FIRST, at the public
+    // API boundary, before any allocation or state change, naming the
+    // caller's own parameter; Charting keeps its own LOCAL copy of the
+    // condition (the layering ask). The mirror twin is
+    // tools/mirrors/mirror_f10.py.
+    // ====================================================================
+    internal static class NumericGuardTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The finite rate guards (GPT-F10)");
+
+            // (1) THE TRUTH TABLE — PositiveFinite: the exact reject set of
+            // the report's acceptance (0, -1, NaN, +Inf, -Inf), each naming
+            // its own parameter; the finite positives pass (down to 1e-300,
+            // up to 1e308 — a rate is a rate however extreme, as long as it
+            // is finite and positive).
+            bool rejectedAll = true;
+            string lastName = "";
+            foreach (double bad in new double[] { 0.0, -1.0, double.NaN,
+                                                  double.PositiveInfinity, double.NegativeInfinity })
+            {
+                try
+                {
+                    NumericGuard.PositiveFinite(bad, "sampleRateHz");
+                    rejectedAll = false;
+                }
+                catch (ArgumentOutOfRangeException ex)
+                {
+                    lastName = ex.ParamName;
+                }
+            }
+            bool acceptedAll = true;
+            foreach (double good in new double[] { 1.0, 1e-300, 1e308, 48000.0 })
+            {
+                try { NumericGuard.PositiveFinite(good, "sampleRateHz"); }
+                catch (Exception) { acceptedAll = false; }
+            }
+            SelfTest.Check(rejectedAll && acceptedAll && lastName == "sampleRateHz",
+                "GPT-F10: PositiveFinite rejects 0, -1, NaN, +Inf and -Inf (naming its own parameter in every rejection) and admits the finite positives",
+                "rejected=" + rejectedAll + " accepted=" + acceptedAll + " name=" + lastName);
+
+            // (2) THE NON-NEGATIVE FAMILY — zero stays legal (a fold
+            // frequency of 0 Hz is a degenerate but honest case); the
+            // non-finite set is still rejected whole.
+            bool rejectedNN = true;
+            foreach (double bad in new double[] { -1.0, double.NaN,
+                                                  double.PositiveInfinity, double.NegativeInfinity })
+            {
+                try { NumericGuard.NonNegativeFinite(bad, "frequencyHz"); rejectedNN = false; }
+                catch (ArgumentOutOfRangeException) { }
+            }
+            bool acceptedNN = true;
+            foreach (double good in new double[] { 0.0, 1.0, 1e308 })
+            {
+                try { NumericGuard.NonNegativeFinite(good, "frequencyHz"); }
+                catch (Exception) { acceptedNN = false; }
+            }
+            SelfTest.Check(rejectedNN && acceptedNN,
+                "GPT-F10: NonNegativeFinite keeps zero legal (the fold-frequency family) and rejects the non-finite set whole",
+                "rejected=" + rejectedNN + " accepted=" + acceptedNN);
+
+            // (3) THE API BOUNDARY (the report's acceptance): the SAME
+            // specific error fires at the public boundary, before any
+            // work — a NaN rate into the generator, a +Inf rate into the
+            // STFT streamer, a NaN rate into the FFT metrics.
+            bool apiGen = false;
+            try { new Signals.SignalGenerator(double.NaN, null, 0.0, 0.0, 1); }
+            catch (ArgumentOutOfRangeException ex) { apiGen = ex.ParamName == "sampleRateHz"; }
+            bool apiStft = false;
+            try { new Fft.StftStreamer(256, 64, Fft.WindowKind.Hann, double.PositiveInfinity, null, false); }
+            catch (ArgumentOutOfRangeException ex) { apiStft = ex.ParamName == "sampleRateHz"; }
+            bool apiMetrics = false;
+            try { Fft.FftMetrics.Compute(new double[9], double.NaN, 16, null); }
+            catch (ArgumentOutOfRangeException ex) { apiMetrics = ex.ParamName == "sampleRateHz"; }
+            SelfTest.Check(apiGen && apiStft && apiMetrics,
+                "GPT-F10: the API boundary — a NaN rate into the generator, a +Inf rate into the STFT streamer and a NaN rate into the FFT metrics all throw the same ArgumentOutOfRangeException('sampleRateHz') before any work",
+                "gen=" + apiGen + " stft=" + apiStft + " metrics=" + apiMetrics);
+
+            // (4) THE OLD-LAW COUNTERFACTUAL, by number — the exact
+            // arithmetic the report caught, asserted as the class's own
+            // documentation: '<= 0' admitted NaN AND +Inf; the '!(> 0)'
+            // half-form rejected NaN but admitted +Inf (DistortionMetrics'
+            // old shape — the asymmetry); the new law rejects all of them.
+            bool oldAdmittedNan = !(double.NaN <= 0);
+            bool oldAdmittedInf = !(double.PositiveInfinity <= 0);
+            bool halfFormRejectedNan = !(double.NaN > 0);
+            bool halfFormAdmittedInf = !(double.PositiveInfinity > 0) == false;
+            bool newRejectsAll = false;
+            try { NumericGuard.PositiveFinite(double.NaN, "x"); }
+            catch (ArgumentOutOfRangeException) { newRejectsAll = true; }
+            try { NumericGuard.PositiveFinite(double.PositiveInfinity, "x"); newRejectsAll = false; }
+            catch (ArgumentOutOfRangeException) { }
+            SelfTest.Check(oldAdmittedNan && oldAdmittedInf && halfFormRejectedNan && halfFormAdmittedInf && newRejectsAll,
+                "GPT-F10: the old-law counterfactual, by number — '<= 0' admitted NaN and +Inf, the '!(> 0)' half-form rejected NaN but admitted +Inf (the report's exact asymmetry), and the new law rejects the whole non-finite set",
+                "nan=" + oldAdmittedNan + " inf=" + oldAdmittedInf + " halfNan=" + halfFormRejectedNan + " halfInf=" + halfFormAdmittedInf);
+        }
+    }
+
 }

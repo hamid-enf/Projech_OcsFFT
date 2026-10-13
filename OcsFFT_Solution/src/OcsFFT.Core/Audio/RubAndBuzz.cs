@@ -45,7 +45,7 @@ namespace Enf.OcsFFT.Core.Audio
         public static double[] SynthSine(int count, double fs,
             double freqHz, double amp)
         {
-            if (fs <= 0.0)
+            if (double.IsNaN(fs) || double.IsInfinity(fs) || fs <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");
@@ -151,7 +151,7 @@ namespace Enf.OcsFFT.Core.Audio
         public static RubBuzzPoint MeasureAt(double[] y, double fs,
             double freqHz, int kMax)
         {
-            if (fs <= 0.0)
+            if (double.IsNaN(fs) || double.IsInfinity(fs) || fs <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");

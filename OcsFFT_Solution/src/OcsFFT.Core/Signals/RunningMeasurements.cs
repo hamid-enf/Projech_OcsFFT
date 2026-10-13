@@ -862,7 +862,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// </summary>
         public double FrequencyHz(double sampleRateHz)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             lock (_gate)
             {
             double median = MedianUpInterval();

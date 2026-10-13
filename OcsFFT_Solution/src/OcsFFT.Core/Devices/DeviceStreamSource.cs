@@ -90,10 +90,7 @@ namespace Enf.OcsFFT.Core.Devices
             {
                 throw new ArgumentException("Channel id is required.", "channelId");
             }
-            if (!(sampleRateHz > 0))
-            {
-                throw new ArgumentOutOfRangeException("sampleRateHz", "Sample-rate hint must be > 0.");
-            }
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz", "Sample-rate hint must be > 0.");
             if (capacity < 1)
             {
                 throw new ArgumentOutOfRangeException("capacity", "Capacity must be >= 1.");

@@ -73,9 +73,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// than an invented value.</summary>
         public static FraResult Analyze(double fs, FraStep[] steps)
         {
-            if (!(fs > 0))
+            if (double.IsNaN(fs) || double.IsInfinity(fs) || fs <= 0)
             {
-                throw new ArgumentException("The sample rate must be positive.");
+                throw new ArgumentException("The sample rate must be positive and finite.");
             }
             if (steps == null || steps.Length == 0)
             {

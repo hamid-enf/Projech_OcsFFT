@@ -231,11 +231,7 @@ namespace Enf.OcsFFT.Core.Motor
                 throw new ArgumentOutOfRangeException("sampleRateHz",
                     "The sample rate must be > 0.");
             }
-            if (!(frequencyHz > 0))
-            {
-                throw new ArgumentOutOfRangeException("frequencyHz",
-                    "The frequency must be > 0.");
-            }
+            NumericGuard.PositiveFinite(frequencyHz, "frequencyHz", "The frequency must be > 0.");
             if (frequencyHz >= sampleRateHz / 2.0)
             {
                 throw new ArgumentOutOfRangeException("frequencyHz",

@@ -51,8 +51,8 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new InvalidOperationException("No capture loaded.");
             if (capture.Samples == null || capture.Samples.Length == 0)
                 throw new InvalidOperationException("The capture holds no samples.");
-            if (capture.SampleRateHz <= 0)
-                throw new InvalidOperationException("The capture sample rate must be positive.");
+            if (double.IsNaN(capture.SampleRateHz) || double.IsInfinity(capture.SampleRateHz) || capture.SampleRateHz <= 0)
+                throw new InvalidOperationException("The capture sample rate must be positive and finite.");
 
             // ---- the parametric path: restore the recipe itself -------
             if (!string.IsNullOrEmpty(capture.SourceType)

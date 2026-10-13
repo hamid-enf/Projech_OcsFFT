@@ -63,8 +63,7 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("A mixed capture holds at most " + MaxAnalogChannels + " analog channels (got " + analog.Length + ").");
             if (words == null || words.Length == 0)
                 throw new ArgumentException("A mixed capture needs at least one sample.");
-            if (sampleRateHz <= 0)
-                throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (laneCount < 1 || laneCount > MaxLanes)
                 throw new ArgumentOutOfRangeException("laneCount", "Lane count must be 1.." + MaxLanes + ".");
             for (int ch = 0; ch < analog.Length; ch++)
@@ -110,8 +109,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// counter (every D0 rising edge increments it).</summary>
         public static MixedCapture Generate(double sampleRateHz, int depth)
         {
-            if (sampleRateHz <= 0)
-                throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (depth < 1)
                 throw new ArgumentOutOfRangeException("depth");
             var ch1 = new double[depth];

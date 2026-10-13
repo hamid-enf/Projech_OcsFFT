@@ -646,7 +646,11 @@ namespace Enf.OcsFFT.Charting.Views
         public void AppendStream(uint[] words, double sampleRateHz)
         {
             if (words == null || words.Length == 0) return;
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            // GPT-F10: NaN passed '<= 0' and +Inf passed everything — the LOCAL finite gate (the layering ask: no Core dependency for one condition)
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            }
 
             double t0 = _position / sampleRateHz;
             // D-4: retain the chunk (the finite-capture law) — a lane remap

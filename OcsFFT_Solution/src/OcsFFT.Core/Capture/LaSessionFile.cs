@@ -78,7 +78,7 @@ namespace Enf.OcsFFT.Core.Capture
                 throw new ArgumentException("LA session payload exceeds "
                     + MaxLaWords.ToString(CultureInfo.InvariantCulture) + " words.");
             }
-            if (document.SampleRateHz <= 0)
+            if (double.IsNaN(document.SampleRateHz) || double.IsInfinity(document.SampleRateHz) || document.SampleRateHz <= 0)
             {
                 throw new ArgumentException("LA session sample rate must be > 0.");
             }

@@ -6137,3 +6137,81 @@ extremes, the envelope-of-envelope, the holes, the lockstep, the
 heal's allocation, the old-law counterfactual by number). 14
 negative tests, all caught. Battery: static 298/298. Stamp
 R282.100 / 0.1.100.
+
+
+## PART GPT-F10 — the finite rate guards: NaN and +Inf are never rates
+
+**THE REPORT'S RATE-GUARD ITEM (P1, size S — the evidence sampled eight
+files; the tree answered with the whole class).** Every rate guard
+tested only `<= 0` (or `!(x > 0)`): NaN <= 0 is FALSE, so a NaN sample
+rate walked straight into the analyzers, the generators and the charts,
+where dt = 1/Fs became NaN; +Infinity passed everything the same way
+and dt became 0 — identical x coordinates across the whole series. The
+`!(x > 0)` half-form (DistortionMetrics, CwtAnalysis, RoomAcoustics,
+WavFile, SpectrumPresets) rejected NaN but still admitted +Inf — the
+report's exact asymmetry. The class sweep found ~100 rate/frequency
+guard sites across ~60 files: the FFT/STFT analyzers and metrics, the
+signal generators (sweep, PRBS, IQ, modulated, PWM, pattern, sum), the
+triggers (edge, setup-hold, advanced, combo), the capture stores
+(buffer, file, session, LA session, history, search-and-mark), the tap
+hub's run-rate sites, the drain's points-per-tick laws, the audio
+metrics, LoopSeam's fold-frequency family, the export/import paths —
+and the compound range checks (`X <= 0 || X >= fs/2`) where NaN slips
+past BOTH clauses.
+
+**THE LAW.** NumericGuard (Core/NumericGuard.cs):
+PositiveFinite(value, paramName[, message]) and NonNegativeFinite
+reject NaN, +Inf and -Inf FIRST, at the public API boundary, before
+any allocation or state change, naming the caller's own parameter (the
+report's ask). The ArgumentOutOfRangeException sites (~55) call the
+helper — preserving each site's own message where it carried one (the
+optional third argument); the ArgumentException/InvalidOperationException
+family (~40, plus SessionFile's Corrupt path) keeps its exception type
+and message — only the CONDITION widens in place to the three-part
+finite form (the behavior contract is untouched: every case the old
+guard threw, the widened one throws the same type, and the legal set
+still passes). The compound range checks keep their range semantics
+and gain the helper line ABOVE them (NaN never reaches the clauses).
+Charting keeps its own LOCAL copy of the condition (the report's
+layering ask — no Core dependency for one condition): four gates, the
+three SimpleLineChart handoffs and DigitalLaneChart's AppendStream.
+The frequency family rides the same law (frequencyHz, carrierHz,
+symbolRateHz, startHz, endHz, markHz, bitRateHz, measuredHz — the
+Hz-coherent set); the non-negative fold-frequency sites (LoopSeam)
+keep zero legal through NonNegativeFinite. The amplitude/period family
+is deliberately NOT blanket-swept: negative amplitudes are legal
+inversions in several generators — each needs its own semantics, noted
+for the follow-up.
+
+Proven in tools/mirrors/mirror_f10.py — 6 proofs (T1 the truth tables
+of both guards; T2 the OLD-law counterfactual by number — '<= 0'
+admitted NaN and +Inf, dt=1/Fs then produced all-NaN and all-zero x
+coordinates by construction, and the '!(> 0)' half-form's asymmetry;
+T3 the ORDER law — every rejection fires before the allocation; T4 the
+layering equivalence — the Charting-local predicate and the Core helper
+agree on the whole value grid; T5 the exception-contract preservation;
+T6 the API-boundary twin — Fs = 0, -1, NaN, +Inf, -Inf each raise the
+same specific error before any state exists). Check #299 (runs the
+mirror; pins the helper's tokens; THE CLASS SWEEP — re-finds any
+surviving old-form rate/frequency guard anywhere under src, with the
+helper-line protection that ignores commented-out helpers; the report's
+own evidence sites pinned per file — SpectrumAnalyzer x2,
+StftAnalyzer x2, StftStreamer, FftMetrics, DistortionMetrics' three
+widened conditions, ScopeTapHub's two qualified calls, the four
+Charting-local gates, HistoryStore/SessionFile/RubAndBuzz widened,
+JitterAnalysis's three compound helpers counted WITH their line leads,
+ExpressionEvaluator's widened one-liner, ArbEditorSession's two-channel
+compounds; the mass-revert floor of 71 helper calls; the self-test
+tokens and the registration with its line lead). THE ROUND'S OWN TEETH:
+the first transform pass left the compound guards' throws ORPHANED
+(the helper replaced the condition, the throw stayed — an unconditional
+throw; rewritten as the insert-above shape) and the two-line throws
+left three orphaned message lines (check_braces caught both files); the
+helper initially lacked the optional-message overload the sites needed
+(the check's own pin caught it); and the negative battery caught the
+comment-out class AGAIN — the scanner honored a commented-out helper
+line as protection (N5; the pin and the scanner now both require the
+line lead). 4 new self-tests (meter: 2950 = 2946 + 4 — the truth
+tables, the API boundary on three real analyzers, the old-law
+counterfactual by number). 9 negative tests, all caught. Battery:
+static 299/299. Stamp R282.101 / 0.1.101.

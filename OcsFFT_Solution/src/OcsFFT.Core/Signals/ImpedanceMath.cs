@@ -150,7 +150,7 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException(
                     "re/im must have equal length.");
             }
-            if (!(sampleRateHz > 0))
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
             {
                 throw new ArgumentException(
                     "The sample rate must be positive.");

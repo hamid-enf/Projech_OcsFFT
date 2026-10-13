@@ -81,10 +81,12 @@ namespace Enf.OcsFFT.Core.Signals
                               SweepMode mode,
                               double amplitudeEnd)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (sweepPeriodSec <= 0) throw new ArgumentOutOfRangeException("sweepPeriodSec");
+            NumericGuard.PositiveFinite(startHz, "startHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
             if (startHz <= 0 || startHz >= sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("startHz", "Sweep start must be > 0 and < SampleRate/2.");
+            NumericGuard.PositiveFinite(endHz, "endHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
             if (endHz <= 0 || endHz >= sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("endHz", "Sweep end must be > 0 and < SampleRate/2.");
 

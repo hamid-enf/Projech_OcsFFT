@@ -51,6 +51,8 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] Generate(double fs, double bitRateHz, int bitCount,
             int seed, double jitterRmsSeconds, double slewFraction)
         {
+            NumericGuard.PositiveFinite(fs, "fs");   // GPT-F10: NaN slipped past every clause of the compound check
+            NumericGuard.PositiveFinite(bitRateHz, "bitRateHz");
             if (fs <= 0 || bitRateHz <= 0 || bitCount <= 0)
             {
                 throw new ArgumentOutOfRangeException("fs",
@@ -181,6 +183,8 @@ namespace Enf.OcsFFT.Core.Signals
             double vMin, double vMax)
         {
             if (samples == null) throw new ArgumentNullException("samples");
+            NumericGuard.PositiveFinite(fs, "fs");   // GPT-F10: NaN slipped past every clause of the compound check
+            NumericGuard.PositiveFinite(bitRateHz, "bitRateHz");
             if (fs <= 0 || bitRateHz <= 0)
             {
                 throw new ArgumentOutOfRangeException("fs",
@@ -318,6 +322,8 @@ namespace Enf.OcsFFT.Core.Signals
             double bitRateHz, double thresholdV)
         {
             if (samples == null) throw new ArgumentNullException("samples");
+            NumericGuard.PositiveFinite(fs, "fs");   // GPT-F10: NaN slipped past every clause of the compound check
+            NumericGuard.PositiveFinite(bitRateHz, "bitRateHz");
             if (fs <= 0 || bitRateHz <= 0)
             {
                 throw new ArgumentOutOfRangeException("fs",

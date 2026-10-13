@@ -454,7 +454,7 @@ namespace Enf.OcsFFT.App.Services
             Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
         {
             if (channels < 0) throw new ArgumentOutOfRangeException("channels");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear();
             long id = Interlocked.Increment(ref _runId);
             Volatile.Write(ref _header,
@@ -484,7 +484,7 @@ namespace Enf.OcsFFT.App.Services
         /// full rate: every tone in the FFT pane read exactly 2x.</summary>
         public static void SetStreamRate(double sampleRateHz)
         {
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             ScopeTapRunHeader now = Volatile.Read(ref _header);
             Volatile.Write(ref _header,
                 new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
