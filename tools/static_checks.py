@@ -8029,6 +8029,55 @@ def check_gpt_cs1729_ctor_arity():
     return problems
 
 
+def check_dacb_dead_trigger_encoding():
+    """GPT build-fix 5 (his bench: «DAC2 تقریباً صاف می‌شه — انگار دیتا
+    براش اعمال نمی‌شه»): the AWG's channel B (PA5/DAC1_OUT2) trigger
+    bits said TSEL 1 — on the STM32H7 that is TIM1 (a timer nobody in
+    this port starts), TIM2 is TSEL 2 (DAC_CR_TSEL1_1). The one-bit slip
+    selected a DEAD trigger: the port started TIM2, its TRGO reached
+    nothing, DMA never moved a code, DOR2 froze — the pin sat flat while
+    the echo said RUNNING (the echo reports the ENGINE's table, not the
+    pin). The H7 TSEL table (ST's own stm32h7xx_hal_dac.h, fetched and
+    verified this round): 0 NONE, 1 TIM1, 2 TIM2, 3 TIM4, 4 TIM5,
+    5 TIM6, 6 TIM7, 7 TIM8, 8 TIM15. THE LAW (the file's own -p1a
+    lesson, violated by R282m): register encodings are pinned to the
+    REAL header's table, in the comment AND in the bits — and this
+    check refuses the dead-trigger shape forever."""
+    problems = []
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8-sig", errors="replace")
+
+    # the corrected channel-B trigger bits (TIM2 = TSEL1_1, twin-shifted)
+    if "((DAC_CR_TSEL1_1) | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16" not in port:
+        problems.append("the AWG ch B trigger bits are not TIM2 (TSEL 2 = "
+                        "DAC_CR_TSEL1_1) twin-shifted - GPT build-fix 5 was reverted")
+    # the dead-trigger class: TSEL 1 = TIM1 on the H7 - nobody starts it
+    if "((DAC_CR_TSEL1_0) | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16" in port:
+        problems.append("the AWG ch B trigger selects TIM1 (TSEL 1 on the H7) - "
+                        "a DEAD trigger, the pin sits flat with the echo saying "
+                        "RUNNING (his bench, GPT build-fix 5)")
+    # the pacing timer map itself: ch A TIM7, ch B TIM2
+    if "static TIM_TypeDef *const awg_tim[2] = { TIM7, TIM2 };" not in port:
+        problems.append("the AWG pacing map { TIM7, TIM2 } drifted - the trigger "
+                        "bits and the started timer must be the SAME timer")
+    # channel A stays on the bench-proven TIM7 bits
+    if "#define ENF_DAC_CR_CH     ((DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1) |" not in port:
+        problems.append("ENF_DAC_CR_CH (TIM7 = TSEL 6) left its bench-proven shape")
+    # the table of record rides the comment (never from memory again)
+    if ("1 TIM1, 2 TIM2" not in port or "6 TIM7, 7 TIM8, 8 TIM15" not in port):
+        problems.append("the H7 TSEL table is no longer quoted at the AWG map - "
+                        "the -p1a law (encodings pinned to the REAL header) died")
+    # the firmware double-BOM class (b35 for C#; this round's own edit put
+    # one on the PORT - gcc builds the port stub battery from these files
+    # and a double BOM kills the build before any law can run)
+    for path in iter_files("firmware/enf", {".c", ".h"}):
+        with open(path, "rb") as fh:
+            head = fh.read(6)
+        if head.startswith(b"\xef\xbb\xbf\xef\xbb\xbf"):
+            problems.append("double UTF-8 BOM on %s - the port stub build dies "
+                            "at line 1 before any test runs" % os.path.relpath(path, ROOT))
+    return problems
+
+
 def check_r282c_bench_census():
     """R282c (his bench census round): the last console row's root (a
     hand-typed hex literal encoding -3,200,000 while the row asserted
@@ -8801,7 +8850,9 @@ def check_r282m_awg_main_phase():
     2 x 4096 u16 static table (16 KiB), the completed table copied into
     a 32-B-aligned DMA buffer, the D-cache CLEANED over exactly the used
     span rounded up to a line, NDTR = N, TIM7 (TSEL 6, the proven
-    TestTones path) for ch A and TIM2 (TSEL 1, owned by nobody else)
+    TestTones path) for ch A and TIM2 (TSEL 2 = DAC_CR_TSEL1_1 on the
+    H7 — GPT build-fix 5: TSEL 1 is TIM1, a dead trigger; owned by
+    nobody else)
     for ch B - both APB1 at 240 MHz so the host's ONE planner math is
     exact for both; the 1 Msps DAC wall guarded in the PORT too; the
     TestTones conflict resolved by takeover (the newer command wins,
@@ -24168,6 +24219,7 @@ CHECKS.extend([
     ("GPT-F15 the tap-lock instrument, stage 1 MEASUREMENT FIRST (LockMeter: the 256-window nearest-rank p50/p95/p99/max under the caller's gate; the hub's three gated copies + the producer's wait + the lag accumulator; RunStopped's evidence line; a redesign only by these numbers)", check_gpt_f15_lock_instrument),
     ("GPT build-fix the CS0426 guard (a type named through its namespace-level SIBLING type — 'X.Y' with Y a sibling of the TYPE X and not a member of it; his Transport build caught the class, EnfDevice 1422 + the OnDatagram local; the sandbox cannot compile, so the check must)", check_gpt_cs0426_qualified_sibling),
     ("GPT build-fix 3 the CS1729 ctor guard (a new X(...) matching no ctor VISIBLE to the caller project — cross-assembly internal ctors and arity drifts; his App build caught the class at BuildTapProvenance; the sandbox cannot compile across projects, so the check must)", check_gpt_cs1729_ctor_arity),
+    ("GPT build-fix 5 the dead-trigger guard (the AWG ch B trigger bits: TIM2 is TSEL 2 on the H7, TSEL 1 is TIM1 - a timer nobody starts; his bench caught the flat-pin class; encodings pinned to the ST header table, never from memory)", check_dacb_dead_trigger_encoding),
 ])
 
 

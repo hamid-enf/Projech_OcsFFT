@@ -711,7 +711,14 @@ int main(void)
         ENF_DeviceInstance.port = ENF_STM32_Port();
         uint32_t cr_a = (DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1)   /* TSEL 6 = TIM7 */
                         | DAC_CR_TEN1 | DAC_CR_DMAEN1 | DAC_CR_EN1;
-        uint32_t cr_b = (((DAC_CR_TSEL1_0)                  /* TSEL 1 = TIM2 */
+        /* GPT build-fix 5 (his bench: «DAC2 تقریباً صاف می‌شه»): the old
+         * line said TSEL1_0 with the comment "TSEL 1 = TIM2" — on the
+         * STM32H7 TSEL 1 is TIM1 (a timer nobody starts) and TIM2 is
+         * TSEL 2 (ST's own stm32h7xx_hal_dac.h: 0 NONE, 1 TIM1, 2 TIM2,
+         * 3 TIM4, 4 TIM5, 5 TIM6, 6 TIM7, 7 TIM8, 8 TIM15). The port
+         * started TIM2 while the DAC listened to TIM1: a DEAD trigger,
+         * DOR2 frozen, the pin flat with the echo saying RUNNING. */
+        uint32_t cr_b = (((DAC_CR_TSEL1_1)                  /* TSEL 2 = TIM2 */
                           | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16)
                         | (DAC_CR_EN1 << 16);
         for (i = 0; i < 200u; i++) {
@@ -756,6 +763,19 @@ int main(void)
               stub_dma_dst[3] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R2);
         check("awg: the DAC CR carries BOTH channels (A kept, B joined)",
               stub_dac1.CR == (cr_a | cr_b));
+        /* GPT build-fix 5: the TSEL FIELD VALUES themselves, against the
+         * H7's own trigger table — ch A TIM7 = 6, ch B TIM2 = 2. A future
+         * one-bit slip in either channel's encoding dies HERE, in the
+         * sandbox, not on his bench with a flat pin. */
+        {
+            /* layout-independent: divide the masked field by its own LSB
+             * (the stub's TSEL sits at bit 2, the silicon's at bit 3 —
+             * the VALUE is the law in both: TIM7 = 6, TIM2 = 2) */
+            uint32_t tsel_mask = DAC_CR_TSEL1_0 | DAC_CR_TSEL1_1 | DAC_CR_TSEL1_2;
+            check("awg: the TSEL fields are the H7's own table (A=TIM7=6, B=TIM2=2)",
+                  ((stub_dac1.CR & tsel_mask) / DAC_CR_TSEL1_0) == 6u &&
+                  (((stub_dac1.CR >> 16) & tsel_mask) / DAC_CR_TSEL1_0) == 2u);
+        }
         check("awg: ch B's clean covers 400 B -> 416 (the line law)",
               stub_clean_calls == 2 && stub_clean_size == 416);
         check("awg: ch B's clock arithmetic (240 MHz/3000 = 80 kHz; /200 = 400 Hz)",

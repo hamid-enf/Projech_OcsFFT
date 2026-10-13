@@ -1022,11 +1022,25 @@ static uint8_t            dac_tones_on;
  * TWO independent channels, each with its OWN pacing timer:
  *   ch 0 (PA4/DAC1_OUT1): DMA1_Stream2 (req 67), TIM7 TRGO (TSEL 6 — the
  *                         proven TestTones path), CR = ENF_DAC_CR_CH
- *   ch 1 (PA5/DAC1_OUT2): DMA1_Stream3 (req 68), TIM2 TRGO (TSEL 1 — TIM2
- *                         is owned by nobody in this port; both TIM7 and
- *                         TIM2 sit on APB1 whose timer clock is
- *                         ENF_TIM_CLK, so the host's ONE planner math
- *                         (240 MHz, PSC/ARR) is exact for BOTH).
+ *   ch 1 (PA5/DAC1_OUT2): DMA1_Stream3 (req 68), TIM2 TRGO (TSEL 2 =
+ *                         DAC_CR_TSEL1_1 — TIM2 is owned by nobody in
+ *                         this port; both TIM7 and TIM2 sit on APB1
+ *                         whose timer clock is ENF_TIM_CLK, so the
+ *                         host's ONE planner math (240 MHz, PSC/ARR) is
+ *                         exact for BOTH). GPT build-fix 5 (his bench:
+ *                         «DAC2 تقریباً صاف می‌شه»): this line said
+ *                         "TSEL 1" and the bits below agreed — but on
+ *                         the H7 TSEL 1 is TIM1 (a timer nobody in this
+ *                         port starts), TIM2 is TSEL 2. The one-bit slip
+ *                         selected a dead trigger: the AWG started TIM2,
+ *                         its TRGO reached nothing, DMA never moved a
+ *                         code, DOR2 froze — the pin sat FLAT while the
+ *                         echo said RUNNING (the echo reports the
+ *                         ENGINE's table, not the pin). The H7 TSEL
+ *                         table, from ST's own header (the -p1a lesson
+ *                         this file wrote and R282m broke): 0 NONE,
+ *                         1 TIM1, 2 TIM2, 3 TIM4, 4 TIM5, 5 TIM6,
+ *                         6 TIM7, 7 TIM8, 8 TIM15.
  * THE CLOCK LAW: the host sends the integers; fs = TIM_CLK/((PSC+1)(ARR+1))
  * and Fout = fs/N — exact when the plan is exact (the R229 law on wire).
  * THE BUFFER LAW (his order): awg_dma_buf is 2 x 4096 u16 = 16 KiB static,
@@ -1217,11 +1231,14 @@ static DMA_Stream_TypeDef *const awg_stream[2] = { DMA1_Stream2, DMA1_Stream3 };
 static uint32_t const awg_dmareq[2] = { DMA_REQUEST_DAC1_CH1, DMA_REQUEST_DAC1_CH2 };
 static volatile uint32_t *const awg_dhr[2] = { &DAC1->DHR12R1, &DAC1->DHR12R2 };
 /* ch0 = TIM7 TRGO (TSEL 6, the bench-proven bits); ch1 = TIM2 TRGO
- * (TSEL 1, written in the TSEL1 field then shifted 16 into TSEL2 — the
- * same twin trick TestTones used for the whole CR) */
+ * (TSEL 2 = DAC_CR_TSEL1_1, written in the TSEL1 field then shifted 16
+ * into TSEL2 — the same twin trick TestTones used for the whole CR).
+ * GPT build-fix 5: ch1 said TSEL1_0 = TIM1 on the H7 — a dead trigger
+ * (nobody starts TIM1); the pin sat flat with the echo saying RUNNING.
+ * TIM2 is TSEL1_1 (the H7's own table, above). */
 static uint32_t const awg_cr_bits[2] = {
     ENF_DAC_CR_CH,
-    ((DAC_CR_TSEL1_0) | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16
+    ((DAC_CR_TSEL1_1) | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16
 };
 static TIM_TypeDef *const awg_tim[2] = { TIM7, TIM2 };
 static TIM_HandleTypeDef *awg_htim[2];

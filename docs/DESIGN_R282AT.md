@@ -6738,3 +6738,54 @@ path intact; the survivor's hop arithmetic reproduces before=1/after=4
 exactly; his F-06 event log satisfies the fixed assertion verbatim;
 both message pins are now byte-equal to the throw sites. Battery:
 static 305/305. Stamp R282.109 / 0.1.109.
+
+
+## PART GPT build-fix 5 — his bench: DAC2 sits flat (the Waveform Editor's channel B — a dead trigger in the port)
+
+**THE REPORT (his bench): sending a waveform to DAC2 from the Waveform
+Editor leaves the output flat — «انگار دیتا براش اعمال نمی‌شه» — while
+DAC1 works. THE CHAIN AUDITED END TO END (his order: software AND
+firmware, both channels): the editor IS structurally two-channel all
+the way down — two independent stacks (A/B) with their own Send/Stop,
+the wire names the channel in the SET_DAC config TLV AND in every
+SET_DAC_DATA chunk header, the device engine (enf_dac.c) is per-channel
+tables + per-channel echo, and the port maps ch B to DMA1_Stream3 /
+DHR12R2 / its own pacing timer. THE BREAK IS ONE BIT: the port's
+awg_cr_bits[1] wrote the channel-B trigger as TSEL 1 with the comment
+"TSEL 1 = TIM2" — but on the STM32H7 (ST's own stm32h7xx_hal_dac.h,
+fetched and verified this round) TSEL 1 is TIM1 and TIM2 is TSEL 2
+(the table: 0 NONE, 1 TIM1, 2 TIM2, 3 TIM4, 4 TIM5, 5 TIM6, 6 TIM7,
+7 TIM8, 8 TIM15). Nobody in this port starts TIM1 — so the AWG armed
+TIM2, started TIM2, and TIM2's TRGO reached NOTHING: DMA never moved a
+code, DOR2 froze, PA5 sat FLAT while the echo said RUNNING (the echo
+reports the ENGINE's table, not the pin — the upload genuinely
+succeeded). THE FIX: ch B's trigger bits are TSEL1_1 (TIM2) now; the
+H7's own table is quoted at the map so the encoding never rides from
+memory again (the file's own -p1a lesson, violated by R282m). Why the
+boot diag tones still worked on PA5: TestTones paces BOTH channels from
+TIM7 (TSEL 6, bench-proven) — only the AWG's ch B was dead.
+
+**THE ROUND'S OWN DISCIPLINE CAUGHT TWO MORE BUGS — the battery ran FOR
+REAL (gcc, the R279 law):** (1) the first edit put a DOUBLE BOM on
+enf_stm32_port.c (a utf-8 read instead of utf-8-sig — the b35 class,
+this time on firmware C): the port stub build died at line 1 before
+any test ran. Normalized to the single BOM its siblings carry; the new
+check now refuses a double BOM on every firmware source. (2) The port
+stub battery itself had pinned the WRONG encoding as fact —
+test_port_stub.c built cr_b from TSEL1_0 with the comment "TSEL 1 =
+TIM2" (the stub mirrors whatever the port does; a wrong encoding
+laundered as a passing test). The stub now builds ch B from TSEL1_1
+AND a NEW layout-independent stub check extracts the TSEL FIELD VALUES
+themselves (A = 6 = TIM7, B = 2 = TIM2) — a future one-bit slip in
+either channel dies in the sandbox, not on his bench with a flat pin.
+
+GUARDS (check #306, check_dacb_dead_trigger_encoding): the corrected
+ch B bits pinned; the dead TSEL1_0 shape refused; the pacing map
+{ TIM7, TIM2 } pinned (trigger bits and started timer must name the
+SAME timer); ENF_DAC_CR_CH (TIM7 = TSEL 6) kept; the H7 table quoted
+in the comment; every firmware .c/.h swept for double BOMs. Negative
+battery 3/3 RED (the dead trigger back, the map drifted, the double
+BOM). THE FIRMWARE BATTERY, RUN FOR REAL IN THE SANDBOX: host 160/160,
+FFTA parity 27/27, port stub 115/115 (the new field-value law +1).
+THE BOARD NEEDS A REFLASH — the fix is firmware. Battery: static
+306/306. Stamp R282.110 / 0.1.110.
