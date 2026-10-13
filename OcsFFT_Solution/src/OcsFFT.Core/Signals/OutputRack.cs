@@ -40,7 +40,7 @@
 // hardware epoch will put on the wire; only the source changes.
 //
 // Refusals (ArgumentException, the messages exact — mirror M pins):
-//   "The rack sample rate must be positive."
+//   "The rack sample rate must be positive and finite."
 //   "The line configurations must not be null."
 //   "The output rack needs exactly 16 line configurations."
 //   "A line configuration must not be null."

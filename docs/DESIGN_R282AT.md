@@ -6678,3 +6678,63 @@ was wrong, not the scanner), N6 zero args under the minimum. No new
 self-tests (a compile-time class; the scanner is the guard — the meter
 stays 2270). Battery: static 305/305 (the new check is #305).
 Stamp R282.108 / 0.1.108.
+
+
+## PART GPT build-fix 4 — his console run: 2965/6, all six are the TESTS' own bugs (his runtime, the round's meter)
+
+**THE REPORT (his machine, the suite's first full run on this tree):
+2965 passed, 6 failed.** THE VERDICT, case by case — production code was
+RIGHT in all six; every failure was a test-authoring bug that only a
+real run could expose (the sandbox cannot execute the suite):
+(1) R193 the rack's own refusals — a stale message pin: the ctor says
+"The rack sample rate must be positive and finite." (a later NaN/Inf
+hardening), the test and the file's own doc header still pinned
+"...positive." — pin aligned, both places.
+(2) R191 the FRA refusals — the same drift class, same fix ("The
+sample rate must be positive and finite."); a repo-wide sweep of every
+"must be positive." pin found NO other member of the class.
+(3) R248/F-02 the same datagram without the tail — the hand-built
+fixture's CTL_RESPONSE chunk length was 0x06; len covers cmd+seq+status
++body = 3+2 = FIVE. The overlong length swallowed the data chunk's
+first byte, the walk realigned onto 0x04 (an unknown chunk id) and the
+"good" datagram was itself malformed — the reject check passed by
+accident, the commit check could never pass. The byte is 0x05 now; a
+Python byte-walk proves the fixed fixture parses CLEAN and the broken
+tail still rejects (off+3 walks past a 37-byte datagram).
+(4) GPT-F06 the park — an UNSATISFIABLE assertion: the order chain
+requires four distinct events (drain-fault, borrower-exit,
+drain-action, resources-action — his log shows EXACTLY that sequence,
+the perfect walk) but the pin said ev2.Count == 3. Count == 4.
+(5) GPT-F11 the survivor — the pin said the second feed emits one
+frame; the streamer retains its buffer and emits ONE FRAME PER HOP:
+feed 1 (256 samples) primes 1 frame, feed 2 leaves 192+256=448
+buffered = frames at 64/128/192/256 = FOUR (his after=4 is the correct
+arithmetic, reproduced exactly in Python). Pin == 4.
+(6) GPT-F12 sinus+noise — the synthetic was OFF-BIN: F0=1000 with
+Fs/N=46.875 puts the fundamental at bin 21.33, so Extract
+(SearchWidthBins=0) hunted the ROUNDED harmonic bins 43/64/... while
+the tones sat at 42/63/... — reproduced to the last digit of his log
+(snr=33.1, enob=5.20, THD=0.0026, SFDR=20). Fs=51200 (df=50 Hz) puts
+every order exactly on-bin; the mirror computes snr=33.125, enob=2.995,
+THD exact to <1e-12, SFDR=60.000000000000. The title's ">60 dB /
+>10 bits" was never computable from a 487-bin -60 dBc floor (the
+code's own >30/>2.5 always were) — the title now says what the math
+says.
+
+**THE METER, CORRECTED HONESTLY (again, and this time both ways):**
+his console total is 2965+6 = 2971 — R282.106's "the meter stands at
+2971" was RIGHT; R282.107's "correction" to 2270 conflated two
+different meters: 2270 is the STATIC count of SelfTest.Check( call
+sites in SelfTestCases.cs, 2971 is the RUNTIME case total the console
+reports (all files, loop-executed sites). Both are real; the console
+total is the meter of record. This round changes no counts — six
+assertions repaired in place, no cases added, no cases removed: the
+next console run should read 2971 passed / 0 failed.
+
+Validated BOTH WAYS where numbers exist: the F-12 mirror reproduces
+his failing run digit-for-digit AND the fixed synthetic's every
+conjunct; the F-02 byte-walk proves the fixture clean and the reject
+path intact; the survivor's hop arithmetic reproduces before=1/after=4
+exactly; his F-06 event log satisfies the fixed assertion verbatim;
+both message pins are now byte-equal to the throw sites. Battery:
+static 305/305. Stamp R282.109 / 0.1.109.

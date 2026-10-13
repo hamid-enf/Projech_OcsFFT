@@ -26632,7 +26632,7 @@ steps:
             nanStim[5] = double.NaN;
             SelfTest.Check(
                 Refuses(0.0, new[] { Step(1.0, okStim, okResp) },
-                    "The sample rate must be positive.")
+                    "The sample rate must be positive and finite.")
                 && Refuses(Fs, new FraStep[0], "The step list is empty.")
                 && Refuses(Fs, new[] { Step(0.0, okStim, okResp) },
                     "Step 1: the frequency must be positive.")
@@ -31018,7 +31018,7 @@ steps:
                 && Refuses(delegate { new OutputRack(1000, new OutputLineConfig[17]); },
                     "The output rack needs exactly 16 line configurations.")
                 && Refuses(delegate { new OutputRack(0, OutputRack.DefaultConfigs()); },
-                    "The rack sample rate must be positive.")
+                    "The rack sample rate must be positive and finite.")
                 && Refuses(delegate
                     {
                         var withNull = OutputRack.DefaultConfigs();
@@ -32964,7 +32964,13 @@ steps:
             lock (lock2)
             {
                 SelfTest.Check(!first && parkedNow && !nothingRan && resumed && chain2.Completed
-                    && ev2.Count == 3
+                    // GPT build-fix 4 (his console run caught it): the
+                    // order chain below requires FOUR distinct events
+                    // (drain-fault, borrower-exit, drain-action,
+                    // resources-action) — the pin said 3: an
+                    // unsatisfiable assertion, false at runtime even on
+                    // the perfect walk his log shows.
+                    && ev2.Count == 4
                     && ev2.IndexOf("drain-fault") < ev2.IndexOf("borrower-exit")
                     && ev2.IndexOf("borrower-exit") < ev2.IndexOf("drain-action")
                     && ev2.IndexOf("drain-action") < ev2.IndexOf("resources-action"),
@@ -33484,7 +33490,13 @@ steps:
             try { new Fft.StftStreamer(N, 64, Fft.WindowKind.Rect, 1000.0, null, false, false, withNan); }
             catch (ArgumentException) { badBuilt = true; }
             System.Collections.Generic.List<double[]> after = survivor.Feed(chunk, 0, chunk.Length);
-            SelfTest.Check(badBuilt && before.Count == 1 && after.Count == 1
+            // GPT build-fix 4 (his console run caught it): the streamer
+            // retains its buffer and emits ONE frame per HOP — the first
+            // 256-sample feed primes exactly one frame (256/256), the
+            // second leaves 192 + 256 = 448 buffered: frames at 64/128/
+            // 192/256 = FOUR whole frames (his log's after=4 is the
+            // correct streaming arithmetic; the pin said 1).
+            SelfTest.Check(badBuilt && before.Count == 1 && after.Count == 4
                 && survivor.InvalidAmplitudeCells == 0,
                 "GPT-F11: the survivor law — a refused window never lands; the previous valid streamer keeps streaming whole frames (and its own counter stays clean)",
                 "refused=" + badBuilt + " before=" + before.Count + " after=" + after.Count);
@@ -33605,21 +33617,35 @@ steps:
 
             // (3) SINUS + NOISE and HARMONIC DISTORTION — the ordinary
             // Valid path, numbers unchanged by the status layer.
+            // GPT build-fix 4 (his console run caught it): the old
+            // synthetic was OFF-BIN — F0=1000 with Fs/N = 46.875 puts the
+            // fundamental at bin 21.33, so Extract (SearchWidthBins=0)
+            // hunted the ROUNDED harmonic bins 43/64/... while the tones
+            // sat at 42/63/...: the harmonics never landed on their
+            // measured bins, THD read 0.0026 (not 0.10003) and SFDR read
+            // 20 dB (the 0.1 harmonic escaped its exclusion). Fs=51200
+            // makes df = 50 Hz: every order of the 1 kHz fundamental sits
+            // EXACTLY on its bin. And the honest thresholds: 487
+            // un-excluded noise bins at -60 dBc integrate to SNR ~33 dB —
+            // the old title's ">60 dB / >10 bits" was never computable
+            // from this synthetic (the code's own >30/>2.5 always were).
+            const double FsReal = 51200.0;
+            int kReal = (int)Math.Round(F0 / (FsReal / N));   // = 20, exact
             var magReal = new double[N / 2 + 1];
             for (int k = 1; k < magReal.Length; k++) magReal[k] = 0.001;
-            magReal[k0] = 1.0;
-            magReal[2 * k0] = 0.1;
+            magReal[kReal] = 1.0;
+            magReal[2 * kReal] = 0.1;
             magReal[0] = 0.0;
-            var hReal = Fft.FftHarmonics.Extract(magReal, null, N, Fs, F0,
+            var hReal = Fft.FftHarmonics.Extract(magReal, null, N, FsReal, F0,
                 new Fft.HarmonicConfig { MaxHarmonics = 8, SearchWidthBins = 0, EnableAliasing = false });
-            var rReal = Fft.FftMetrics.Compute(null, magReal, hReal, 1.0, F0, Fs, N, cfg);
+            var rReal = Fft.FftMetrics.Compute(null, magReal, hReal, 1.0, F0, FsReal, N, cfg);
             SelfTest.Check(rReal.Status == Fft.FftMetricsStatus.Valid
                 && !double.IsInfinity(rReal.Snr) && !double.IsNaN(rReal.Snr)
                 && !double.IsInfinity(rReal.Enob) && !double.IsNaN(rReal.Enob)
                 && rReal.Snr > 30.0 && rReal.Enob > 2.5
                 && Math.Abs(rReal.Thd - Math.Sqrt(0.1 * 0.1 + 6 * 0.001 * 0.001)) < 1e-12
                 && Math.Abs(rReal.Sfdr - 60.0) < 1e-9,
-                "GPT-F12: sinus+noise and harmonic distortion stay Valid with finite numbers — SNR > 60 dB, ENOB > 10 bits, THD = sqrt(0.1^2 + 6*0.001^2), SFDR 60 dB (the R241 synthetic, unchanged by the status layer)",
+                "GPT-F12: sinus+noise and harmonic distortion stay Valid with finite numbers — SNR > 30 dB, ENOB > 2.5 bits, THD = sqrt(0.1^2 + 6*0.001^2), SFDR 60 dB (the R241 synthetic, on-bin since his console run, unchanged by the status layer)",
                 "status=" + rReal.Status + " snr=" + rReal.Snr.ToString("F1", CultureInfo.InvariantCulture)
                     + " enob=" + rReal.Enob.ToString("F2", CultureInfo.InvariantCulture));
 

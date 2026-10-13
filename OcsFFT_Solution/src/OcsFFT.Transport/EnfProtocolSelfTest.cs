@@ -177,7 +177,14 @@ namespace Enf.OcsFFT.Transport
                 0x45, 0x4E, 0x46, 0x53, 0x01, 0x01, 0x01, 0x00,
                 0x00, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
                 // CTL_RESPONSE: cmd 0x01, seq 0x07, status 0x00, body "AB"
-                0xFD, 0x06, 0x00, 0x01, 0x07, 0x00, 0x41, 0x42,
+                // GPT build-fix 4 (his console run caught it): the chunk
+                // length was 0x06, but len covers cmd+seq+status+body =
+                // 3+2 = FIVE bytes. The overlong length swallowed the
+                // data chunk's first byte, the walk realigned onto 0x04
+                // (an unknown chunk id) and the "good" datagram was
+                // itself malformed — the reject check passed by accident
+                // and the commit check could never pass.
+                0xFD, 0x05, 0x00, 0x01, 0x07, 0x00, 0x41, 0x42,
                 // data ch0: two i16 samples (1, 2)
                 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00
             };

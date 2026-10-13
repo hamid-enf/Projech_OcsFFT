@@ -24,7 +24,7 @@
 //     corner within 0.001 dB / 1 deg), never a copied -45 deg.
 //
 // Refusals (ArgumentException, the messages are the mirror's contract):
-//   "The sample rate must be positive."
+//   "The sample rate must be positive and finite."
 //   "The step list is empty."
 //   "Step {n}: the frequency must be positive."        (n = 1-based)
 //   "Step {n}: the stimulus and response must not be empty."
