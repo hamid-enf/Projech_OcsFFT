@@ -7239,3 +7239,77 @@ their terminating semicolons), the case-11 ctor wiring pinned (the
 visible inputs ARE the wired inputs), the self-test prefixes, the
 mirror run. NEGATIVE BATTERY 6/6 RED. Battery: static 314/314.
 Firmware untouched. Stamp R282.115 / 0.1.115.
+
+## PART R24 — the AUTO sweep handoff leaves the UI thread (V2 S5-03, the needs-stall class)
+
+The V2 audit's finding: OnAutoSweepTimer ran the whole AUTO sweep
+handoff ON the UI thread — _stopTriggered = true; task.Wait(250); (up
+to 250 ms of UI freeze per sweep, and a DispatcherTimer handler that
+long starves its own 120 ms ticks, the census skip class), then,
+REGARDLESS of the wait's outcome, AutoSweep() pulled straight from
+_sources and a new capture task was armed with the flag cleared.
+
+THE REVIVAL DISEASE (the finding's core): the capture loop's head was
+while (!_stopTriggered) with NO generation check. A task that missed
+the flag's 250 ms window (a stall — the wire silent just long enough)
+was REVIVED by the flag clearing and lived forever: three consumers
+(the stalled task, the new task, the sweep) then divided one stream.
+The stalled task's share was pure theft — its results were dropped by
+the generation guard, but the samples were gone.
+
+THE LAW (three parts):
+  1. THE HANDOFF RIDES A WORKER. The tick sets the in-flight gate and
+     the stop flag, snapshots the old task and the generation, and
+     hands EVERYTHING to Task.Run(RunAutoSweepHandoff). The worker
+     waits the old task (the same bounded 250 ms — on the worker now),
+     then marshals back: AutoSweep + rearm only if this handoff still
+     owns the run (generation + running + autoMode). A task that will
+     not exit DEFERS the sweep — the honest outcome, no third
+     consumer, no theft — leaves the flag UP (the wedged loop keeps
+     seeing it), frees the gate, and the next tick retries (the
+     retry period is ~360 ms in the model: the 250 ms handoff plus
+     the 120 ms cadence). The UI thread was blocked 0 ms throughout.
+  2. THE GENERATION RIDES BOTH LOOP HEADS.
+     while (!_stopTriggered && generation == _triggerGeneration) — in
+     CollectTriggeredWindows AND the segmented pull loop. A task that
+     missed the flag window still exits at its NEXT iteration once a
+     newer arm owns the run: the exit needs no flag window at all,
+     the generation is the second, independent channel. The revival
+     disease is dead by construction.
+  3. THE IN-FLIGHT GATE OWNS THE CYCLE. The old tick head
+     (if (_stopTriggered) return;) is GONE — it would deadlock the
+     retry path (a wedged task keeps the flag up; the tick must still
+     be able to retry). The gate is freed on every leave: the
+     stale-run leave, the deferred leave, the completed leave.
+
+METERS: mirror_r24.py, 13 proofs — M1 the UI block by scenario (fast
+0/0, slow 200/0, wedged 250/0 ms old/new; the 250 ms handler starves
+~2 of the timer's own ticks), M2 the three-consumer division with
+numbers (30 000 samples: the display path saw 10 000 = 33%, 20 000
+stolen; the new shape: 30 000 visible, 0 stolen), M3 the revival law
+(the old task that missed the window runs FOREVER; the new task exits
+within one iteration of waking, <= wake + the 20 ms live slice; the
+exit needs no flag window), M4 the defer protocol (the retry period
+360 ms, the hint ~2.8/s, the outcome table: fast/slow -> sweep +
+rearm, wedged -> DEFER; the wedged path never arms a new task and
+never clears the flag — the old shape did BOTH at 250 ms).
+
+NO NEW SELF-TESTS (an honest note): this round changed APP
+orchestration, not a Core engine — there is no console-testable law
+in it. The witnesses are the mirror (the protocol model, with
+numbers) and the static check (the shapes). The E-1a/R159a precedent:
+orchestration rounds are check+mirror rounds.
+
+GUARDS (check #315): the handoff tokens (the gate field, the tick's
+gate check, the Task.Run handoff, the worker's bounded wait, the
+exited gate, the stale-run guard, the defer hint, the rearm's
+three-line sequence), the ORDER law (AutoSweep must come AFTER the
+exited gate), the deferred path must NOT clear the flag and MUST free
+the gate, BOTH loop-head generation checks pinned individually, the
+OLD on-UI shapes BANNED (Task task = _triggerTask; and task.Wait(250)
+— the exact old lines), the gate freed on >= 3 leaves, the mirror
+run. NEGATIVE BATTERY 8/8 RED (the handoff back on the UI, the exited
+gate bypassed, both loop-head checks dropped, the deferred path
+clearing the flag, the deferred path keeping the gate, the old
+synchronous shape fully restored, the tick's gate removed). Battery:
+static 315/315. Firmware untouched. Stamp R282.116 / 0.1.116.

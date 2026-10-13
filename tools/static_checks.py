@@ -24945,10 +24945,103 @@ def check_r23_setup_hold_surface_round():
     return problems
 
 
+
+
+def check_r24_auto_sweep_round():
+    """R24 (V2 S5-03 -- the AUTO sweep handoff round). OnAutoSweepTimer
+    blocked the UI (task.Wait(250) ON the UI thread -- up to 250 ms of
+    freeze per sweep), then -- REGARDLESS of the wait's outcome --
+    AutoSweep() pulled straight from _sources and a new capture task was
+    armed with the flag cleared. The capture loop's head was
+    while (!_stopTriggered) with NO generation check: a task that missed
+    the flag's 250 ms window (a stall) was revived by the flag clearing
+    and lived FOREVER -- three consumers (the stalled task, the new
+    task, the sweep) divided one stream, and the stalled task's share
+    was pure theft (dropped by the generation guard, but the samples
+    were gone). THE LAW: (1) the WHOLE handoff rides a worker -- the UI
+    never Waits, AutoSweep runs ONLY after the old task completed, a
+    task that will not exit DEFERS the sweep (the honest outcome) and
+    the next tick retries; (2) the generation rides BOTH loop heads --
+    the revival disease is dead by construction; (3) the in-flight gate
+    owns the cycle (replacing the old flag early-return, which would
+    deadlock the retry path)."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r24.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r24.py is missing (the auto-sweep mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r24 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    except Exception as ex:
+        return ["R24 read failed: " + str(ex)]
+
+    # (1) the handoff: the worker, the gate, the honest defer
+    for tok in ("private volatile bool _autoHandoffInFlight;",
+                "if (_autoHandoffInFlight) return;   // R24: a handoff owns the cycle",
+                "Task.Run(delegate { RunAutoSweepHandoff(old, myGeneration); });",
+                "private void RunAutoSweepHandoff(Task old, int myGeneration)",
+                "try { old.Wait(250); }",
+                "bool exited = old == null || old.IsCompleted;",
+                "if (myGeneration != _triggerGeneration || !_running || !_autoMode)",
+                "AUTO: the capture task is not exiting — sweep deferred",
+                "int generation = ++_triggerGeneration;\n                _stopTriggered = false;\n                _triggerTask = Task.Run(delegate { TriggerLoop(generation); });"):
+        if tok not in scope:
+            problems.append("the scope lost the auto-handoff token %r (R24)" % tok)
+
+    # (2) the defer path must NOT clear the flag and must free the gate
+    # (the retry lives on the NEXT tick); the sweep must come AFTER the
+    # exited gate (never beside a live task)
+    h = scope.find("private void RunAutoSweepHandoff(")
+    if h < 0:
+        problems.append("RunAutoSweepHandoff vanished (R24)")
+    else:
+        body = scope[h:h + 3500]
+        d = body.find("if (!exited)")
+        a = body.find("AutoSweep();")
+        if not (0 <= d < a):
+            problems.append("AutoSweep must run only AFTER the exited gate (R24 — never beside a live task)")
+        deferred = body[d:body.find("return;", d)] if d >= 0 else ""
+        if "_stopTriggered = false" in deferred:
+            problems.append("the deferred path must NOT clear the stop flag (R24 — the revival disease)")
+        if "_autoHandoffInFlight = false" not in deferred:
+            problems.append("the deferred path must free the in-flight gate (R24 — the next tick retries)")
+
+    # (3) the generation rides BOTH loop heads (the revival disease's
+    # belt-and-braces cure)
+    for tok in ("while (!_stopTriggered && generation == _triggerGeneration)",
+                "while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)"):
+        if tok not in scope:
+            problems.append("a capture loop head lost its generation check %r (R24)" % tok)
+
+    # (4) the old on-UI-thread shapes must be GONE
+    for banned in ("Task task = _triggerTask;",
+                   "task.Wait(250);"):
+        if banned in scope:
+            problems.append("the old on-UI-thread wait shape is back (R24): %r" % banned)
+
+    # (5) the gate law: the in-flight flag is set before the worker
+    # starts and cleared on EVERY leave (3 sites: stale-run, deferred,
+    # complete)
+    n = scope.count("_autoHandoffInFlight = false;")
+    if n < 3:
+        problems.append("the handoff must free the in-flight gate on every leave (found %d of 3, R24)" % n)
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
     ("R23 the setup-hold clock-surface round (V2 S8-02 -- the setup & hold CLOCK LEVEL is VISIBLE and labelled: type 11 joins the level families with the label swapped to Clock level:, and the CLOCK EDGE twin is visible too (a stale hidden Rising blinded a falling-edge clock); the case-11 ctor wiring pins that the visible row/combo ARE the wired inputs; the old hidden shapes are BANNED)", check_r23_setup_hold_surface_round),
+    ("R24 the auto-sweep handoff round (V2 S5-03 -- the AUTO sweep handoff leaves the UI thread: the worker waits the old capture task (250 ms, OFF the UI), AutoSweep runs ONLY after the old task completed, a task that will not exit DEFERS the sweep (no third consumer, no sample theft) and the next tick retries; the generation rides BOTH capture loop heads so a task that missed the flag window still exits (the revival disease is dead); the in-flight gate owns the cycle; the on-UI wait shapes are BANNED)", check_r24_auto_sweep_round),
 ])
 
 

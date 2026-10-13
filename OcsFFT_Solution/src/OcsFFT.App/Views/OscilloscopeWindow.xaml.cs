@@ -539,6 +539,13 @@ namespace Enf.OcsFFT.App.Views
         private volatile bool _stopTriggered;
         private volatile int _triggerGeneration;
         private Task _triggerTask;
+        // R24/V2 S5-03: the AUTO sweep handoff's owner gate — while a
+        // handoff is in flight (worker waits the old capture task, then
+        // marshals back), no new tick may start another one. This gate
+        // REPLACES the old `if (_stopTriggered) return;` tick head, which
+        // would deadlock the retry path: a wedged task keeps the flag up,
+        // and the tick must still be able to retry the handoff.
+        private volatile bool _autoHandoffInFlight;
         // R255-b (the display-coalescing gate): the LATEST capture the task
         // produced, shown by the ONE display callback allowed in flight —
         // a queued backlog can never grow past a single frame.
@@ -2963,24 +2970,70 @@ namespace Enf.OcsFFT.App.Views
                 if (_autoTimer != null) _autoTimer.Stop();
                 return;
             }
-            if (_stopTriggered) return;
+            if (_autoHandoffInFlight) return;   // R24: a handoff owns the cycle
             if (Environment.TickCount - _lastWindowAt < AutoSweepBudgetMs()) return;
             // The AUTO law: no edge for the whole budget -> the scope shows
             // life anyway (one free-run window), then re-arms the trigger.
+            // R24/V2 S5-03: the WHOLE handoff rides a worker now — the UI
+            // thread never Waits the capture task (the old task.Wait(250)
+            // was a 250 ms UI block per sweep) and never sweeps beside a
+            // live task (AutoSweep runs ONLY after the old task completed;
+            // the old shape could leave THREE consumers dividing one
+            // stream — the stalled task, the new task, and the sweep).
+            _autoHandoffInFlight = true;
             _stopTriggered = true;
-            Task task = _triggerTask;
-            if (task != null)
+            Task old = _triggerTask;
+            int myGeneration = _triggerGeneration;
+            Task.Run(delegate { RunAutoSweepHandoff(old, myGeneration); });
+        }
+
+        /// <summary>R24/V2 S5-03: the AUTO sweep handoff, OFF the UI
+        /// thread. The worker waits the old capture task (bounded, 250 ms
+        /// — on the WORKER thread now), then marshals back: sweep + rearm
+        /// only if this handoff still owns the run. A task that will not
+        /// exit DEFERS the sweep — the honest outcome; the old shape
+        /// cleared the flag regardless and revived the stalled task
+        /// forever (it kept stealing samples from every later run). The
+        /// flag stays UP on the deferred path and the next tick retries
+        /// the handoff; the UI stayed responsive throughout.</summary>
+        private void RunAutoSweepHandoff(Task old, int myGeneration)
+        {
+            if (old != null)
             {
-                try { task.Wait(250); }
+                try { old.Wait(250); }
                 catch (Exception) { }
             }
-            if (!_running || !_autoMode) return;
-            AutoSweep();
-            if (!_running || !_autoMode) return;
-            int generation = ++_triggerGeneration;
-            _stopTriggered = false;
-            _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
-            _lastWindowAt = Environment.TickCount;
+            bool exited = old == null || old.IsCompleted;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (myGeneration != _triggerGeneration || !_running || !_autoMode)
+                {
+                    // a Stop / restart / newer arm owns the run — its own
+                    // path manages the flag; this handoff just leaves
+                    _autoHandoffInFlight = false;
+                    return;
+                }
+                if (!exited)
+                {
+                    // the stalled-consumer disease: sweeping now would put
+                    // a THIRD consumer on the stream. Defer — no samples
+                    // are stolen, the decimated trigger simply waits.
+                    _autoHandoffInFlight = false;
+                    ConfigHint.Text = "AUTO: the capture task is not exiting — sweep deferred (no samples are stolen; the UI stays responsive).";
+                    return;
+                }
+                AutoSweep();
+                if (!_running || !_autoMode)
+                {
+                    _autoHandoffInFlight = false;
+                    return;
+                }
+                int generation = ++_triggerGeneration;
+                _stopTriggered = false;
+                _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
+                _lastWindowAt = Environment.TickCount;
+                _autoHandoffInFlight = false;
+            }));
         }
 
         /// <summary>One free-run window through the SAME honest pipeline
@@ -3847,7 +3900,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void CollectTriggeredWindows(int generation)
         {
-            while (!_stopTriggered)
+            // R24/V2 S5-03: the generation rides the loop head — a task
+            // that missed the stop flag's 250 ms window still exits at its
+            // NEXT iteration once a newer arm owns the run (the old
+            // while(!_stopTriggered) let a stalled task run forever and
+            // steal samples from every later run).
+            while (!_stopTriggered && generation == _triggerGeneration)
             {
                 RefreshTriggerWindow();   // R255-b: the window follows the s/div knob live (per capture)
                 double rawLevel = RawTrigLevel();   // R269: the box's volts onto the pin's scale
@@ -4372,7 +4430,8 @@ namespace Enf.OcsFFT.App.Views
             long index = 0;
             int pushed = 0;
             const int ChunkSize = 4096;
-            while (!collector.Finished && !_stopTriggered)
+            // R24: the segmented pull loop carries the same generation law
+            while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)
             {
                 var chunks = new double[channels][];
                 bool exhausted = false;
