@@ -2976,7 +2976,7 @@ namespace Enf.OcsFFT.App.Views
                 // drain (the FFT/STFT windows see the sweep's chunks).
                 if (ScopeTapHub.HasSubscribers)
                 {
-                    ScopeTapHub.FeedChunk(ch, chunk);
+                    ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
                 }
                 // R256: the same continuous-edge law as DisplayTriggered —
                 // AUTO's per-sweep windows were starving freq/duty the
@@ -4030,14 +4030,23 @@ namespace Enf.OcsFFT.App.Views
                     ? Math.Max(0, Math.Min(result.TriggerIndexInWindow, window.Length - 1))
                     : 0;
 
-                // R257 (the live tap, triggered side): the captured windows
-                // feed the hub RAW — the trigger path bypasses the channel
-                // config (BUG-020, open: no coupling/probe here yet), and
-                // the hub's header Mode="triggered" says so. One window per
-                // capture: the analyzer's live view steps with the run.
+                // R257 (the live tap, triggered side; GPT-F14 rewrote the
+                // stale RAW claim): the captured windows feed the hub
+                // THROUGH the channel front end — ApplyChannelFrontEnd
+                // processed every window IN PLACE at capture time since
+                // R260 (BUG-020 CLOSED, before the history, the display,
+                // the measurements and this feed), so the tapped volts are
+                // the coupled tip volts, exactly like the rolling drain.
+                // The feed NAMES the transformer (_chanCfg[ch] — the same
+                // instance whose Process ran) and the hub latches its
+                // snapshot beside the data: the analyzer's source label
+                // reads the latch, and the RAW/pre-coupling phrase can only
+                // appear for a feed that genuinely bypassed the front end.
+                // One window per capture: the analyzer's live view steps
+                // with the run.
                 if (ScopeTapHub.HasSubscribers)
                 {
-                    ScopeTapHub.FeedChunk(ch, window);
+                    ScopeTapHub.FeedChunk(ch, window, _chanCfg[ch]);
                 }
 
                 // R255-a (the channel continuity law): a channel toggled off
@@ -8201,7 +8210,7 @@ namespace Enf.OcsFFT.App.Views
                     _tapWireRate[ch] = rate;
                     _tapWireEnd[ch] = wireStart + chunk.Length;
                 }
-                ScopeTapHub.FeedChunk(ch, chunk);
+                ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
             }
 
             // R255-a (the channel continuity law, BUG-013): a channel the

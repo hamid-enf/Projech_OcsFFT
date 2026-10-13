@@ -33690,4 +33690,135 @@ steps:
         }
     }
 
+    // ====================================================================
+    // GPT-F14 (the report's triggered-message item): the FFT's live hint
+    // claimed the triggered windows were "RAW, pre-coupling" while the
+    // trigger path has been coupling every window IN PLACE at capture
+    // time since R260 (BUG-020 closed) — the message contradicted the
+    // data's own path, and a stale comment in the scope (BUG-020 "open")
+    // kept the false trail alive. THE LAW: the provenance is a FIELD —
+    // ChannelFrontEndState, snapshotted by the ScopeChannel itself (the
+    // same private fields Process walks) and latched at the FEED site
+    // (the feed names the transformer; the hub latches the snapshot
+    // beside the data). The RAW/pre-coupling phrase may only be
+    // DISPLAYED for a feed that genuinely bypassed the front end;
+    // otherwise the applied chain is NAMED (coupling, probe, scale).
+    // Remove DC is a SEPARATE notion: optional analysis preprocessing,
+    // never coupling compensation, never proof of rawness. The mirror
+    // twin is tools/mirrors/mirror_gptf14.py.
+    // ====================================================================
+    internal static class FrontEndProvenanceTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The front-end provenance law (GPT-F14)");
+
+            const double Fs = 48000.0;
+            const int N = 48000;                 // one full second — the AC corner drains completely
+
+            // (1) THE SNAPSHOT LAW — the state carries exactly the fields
+            // Process walks, from the same instance that transforms.
+            var acProbe = new Signals.ScopeChannel();
+            acProbe.SetSampleRate(Fs);
+            acProbe.Configure(10.0, Signals.ChannelCoupling.AC, true, true, 200.0, -330.0);
+            Signals.ChannelFrontEndState snap = acProbe.SnapshotFrontEnd();
+            SelfTest.Check(snap.Applied
+                && snap.Coupling == Signals.ChannelCoupling.AC
+                && snap.Probe == 10.0
+                && snap.Scale == 200.0
+                && snap.Offset == -330.0
+                && snap.BwLimit && snap.Invert
+                && !snap.Passthrough
+                && snap.Summary.Contains("AC") && snap.Summary.Contains("10X")
+                && snap.Summary.Contains("inverted"),
+                "GPT-F14: the snapshot law — SnapshotFrontEnd carries the SAME fields Process walks (coupling, probe, scale, offset, BW limit, invert), and the summary names them (AC · 10X · inverted)",
+                "summary='" + snap.Summary + "'");
+
+            // (2) THE PASSTHROUGH VERDICT — the canon-default chain (DC ·
+            // 1X · no scale · no offset · no BW · no invert) is a numeric
+            // identity, but the stage RAN: Applied stays true and the RAW
+            // phrase stays banned (the stage is armed; a flip applies to
+            // the next chunk).
+            var canon = new Signals.ScopeChannel();
+            canon.SetSampleRate(Fs);
+            double[] probe = new double[N];
+            for (int i = 0; i < N; i++) probe[i] = Math.Sin(2.0 * Math.PI * 1000.0 * i / Fs) * 0.37 - 0.11;
+            double[] throughCanon = (double[])probe.Clone();
+            canon.Process(throughCanon);
+            bool identity = true;
+            for (int i = 0; i < N; i++) identity &= throughCanon[i] == probe[i];
+            Signals.ChannelFrontEndState canonSnap = canon.SnapshotFrontEnd();
+            SelfTest.Check(identity && canonSnap.Applied && canonSnap.Passthrough
+                && canonSnap.Summary.Contains("DC") && canonSnap.Summary.Contains("1X"),
+                "GPT-F14: the passthrough verdict — the canon-default chain is a bit-exact identity, yet Applied is true and the summary honestly says 'DC · 1X (a numeric passthrough)': the RAW phrase is reserved for a feed that BYPASSED the stage",
+                "identity=" + identity + " summary='" + canonSnap.Summary + "'");
+
+            // (3) THE REPORT'S OWN ACCEPTANCE, at the Core boundary — one
+            // input with a DC offset and a known gain (a 10:1 probe),
+            // captured through AC coupling and DC coupling: the sample
+            // array must satisfy the channel front-end contract and the
+            // two snapshots must name their sides.
+            //   tip volts = 1.0 + 0.5*sin(2*pi*1kHz*t); raw pin = tip/10.
+            double[] rawPin = new double[N];
+            for (int i = 0; i < N; i++)
+            {
+                rawPin[i] = (1.0 + 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * i / Fs)) / 10.0;
+            }
+            var dcCh = new Signals.ScopeChannel();
+            dcCh.SetSampleRate(Fs);
+            dcCh.Configure(10.0, Signals.ChannelCoupling.DC, false, false);
+            double[] dcPath = (double[])rawPin.Clone();
+            dcCh.Process(dcPath);
+            var acCh = new Signals.ScopeChannel();
+            acCh.SetSampleRate(Fs);
+            acCh.Configure(10.0, Signals.ChannelCoupling.AC, false, false);
+            double[] acPath = (double[])rawPin.Clone();
+            acCh.Process(acPath);
+            double dcMean = 0, acTailMean = 0;
+            for (int i = 0; i < N; i++) dcMean += dcPath[i];
+            dcMean /= N;
+            for (int i = N / 2; i < N; i++) acTailMean += acPath[i];
+            acTailMean /= (N / 2);
+            double acRms = 0;
+            for (int i = N / 2; i < N; i++)
+            {
+                double v = acPath[i] - acTailMean;
+                acRms += v * v;
+            }
+            acRms = Math.Sqrt(acRms / (N / 2));
+            Signals.ChannelFrontEndState dcSnap = dcCh.SnapshotFrontEnd();
+            Signals.ChannelFrontEndState acSnap = acCh.SnapshotFrontEnd();
+            SelfTest.Check(Math.Abs(dcMean - 1.0) < 1e-9
+                && Math.Abs(acTailMean) < 1e-6
+                && Math.Abs(acRms - 0.5 / Math.Sqrt(2.0)) < 0.01
+                && dcSnap.Coupling == Signals.ChannelCoupling.DC
+                && acSnap.Coupling == Signals.ChannelCoupling.AC
+                && dcSnap.Probe == 10.0 && acSnap.Probe == 10.0,
+                "GPT-F14: the acceptance pair — the SAME DC-offset known-gain input through DC coupling keeps its 1.000000 V tip mean while AC coupling drains it below 1e-6 V (both carrying the same 0.5 V tone), and the two snapshots name their sides (DC vs AC, probe 10X): the data and the label satisfy the same contract",
+                "dcMean=" + dcMean.ToString("F6", CultureInfo.InvariantCulture)
+                    + " acTailMean=" + acTailMean.ToString("E2", CultureInfo.InvariantCulture)
+                    + " acRms=" + acRms.ToString("F4", CultureInfo.InvariantCulture));
+
+            // (4) THE RAW VERDICT — the only state whose summary may be
+            // displayed as RAW/pre-coupling.
+            Signals.ChannelFrontEndState rawState = Signals.ChannelFrontEndState.Raw();
+            SelfTest.Check(!rawState.Applied && rawState.Summary == "RAW, pre-coupling",
+                "GPT-F14: the RAW verdict — ChannelFrontEndState.Raw() is the one not-applied state ('RAW, pre-coupling'); every other state names the applied chain",
+                "applied=" + rawState.Applied);
+
+            // (5) THE IMMUTABILITY LAW — a latched snapshot never drifts
+            // retroactively: reconfiguring the channel after the latch
+            // leaves the latched verdict exactly as it was (the analyzer
+            // reads the latch, not the live config).
+            Signals.ChannelFrontEndState latched = acCh.SnapshotFrontEnd();
+            acCh.Configure(1.0, Signals.ChannelCoupling.DC, false, false);
+            SelfTest.Check(latched.Coupling == Signals.ChannelCoupling.AC && latched.Probe == 10.0
+                && latched.Applied && !latched.Passthrough
+                && acCh.SnapshotFrontEnd().Coupling == Signals.ChannelCoupling.DC
+                && acCh.SnapshotFrontEnd().Passthrough,
+                "GPT-F14: the immutability law — the latched snapshot survives a later Configure unchanged (the provenance of data already fed can never be rewritten), while a FRESH snapshot reads the new chain",
+                "latched=" + latched.Coupling + " fresh=" + acCh.SnapshotFrontEnd().Coupling);
+        }
+    }
+
 }

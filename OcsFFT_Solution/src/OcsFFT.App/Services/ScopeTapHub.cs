@@ -55,6 +55,32 @@ namespace Enf.OcsFFT.App.Services
             get { lock (_gate) { return _written; } }
         }
 
+        // GPT-F14 (the report's provenance item): the front-end state the
+        // data in this ring ACTUALLY carries — an immutable snapshot
+        // latched at FEED time from the SAME ScopeChannel whose Process
+        // ran (swapped by reference, never mutated; a later Configure
+        // cannot rewrite a latched snapshot retroactively). Null until a
+        // feed names its front end; RunStarted clears it with the rings
+        // (a new run is a new signal — its feeds re-name the state);
+        // RunStopped deliberately KEEPS it (the last block stays
+        // analyzable after Stop, and its provenance must survive with
+        // it).
+        private volatile ChannelFrontEndState _frontEnd;
+
+        /// <summary>GPT-F14: the front-end provenance of this channel's
+        /// data (null before the first feed names it). The analyzers'
+        /// source label reads this — the RAW/pre-coupling phrase may
+        /// only be displayed when Applied is false.</summary>
+        public ChannelFrontEndState FrontEnd
+        {
+            get { return _frontEnd; }
+        }
+
+        internal void SetFrontEnd(ChannelFrontEndState state)
+        {
+            _frontEnd = state;
+        }
+
         /// <summary>The oldest sample position still retained (the wrap frontier).</summary>
 
         internal void Clear()
@@ -456,6 +482,10 @@ namespace Enf.OcsFFT.App.Services
             if (channels < 0) throw new ArgumentOutOfRangeException("channels");
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear();
+            // GPT-F14: the provenance latch clears with the rings — a new
+            // run's feeds re-name the front end; a stale pre-run verdict
+            // never rides a fresh signal.
+            for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].SetFrontEnd(null);
             long id = Interlocked.Increment(ref _runId);
             Volatile.Write(ref _header,
                 new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
@@ -521,12 +551,35 @@ namespace Enf.OcsFFT.App.Services
                     now.Mode, false, now.ResolutionBits, now.Provenance));
         }
 
-        /// <summary>Feed one channel's acquired chunk (the scope calls this
-        /// per drained slice / captured window, gated by HasSubscribers).</summary>
-        public static void FeedChunk(int channel, double[] chunk)
+        /// <summary>GPT-F14 (the report's provenance item): feed one
+        /// channel's acquired chunk and NAME THE FRONT END that shaped
+        /// it. The scope passes the SAME ScopeChannel instance whose
+        /// Process just ran on this chunk (every feed path — the
+        /// rolling drain, the triggered windows, the stream reader —
+        /// processes through _chanCfg before feeding); the hub latches
+        /// the channel's immutable snapshot beside the data, so the
+        /// analyzers' source label can never drift from the volts they
+        /// read. Pass null ONLY for a feed that genuinely bypassed the
+        /// channel front end — it latches the RAW verdict, and that is
+        /// the ONLY state the RAW/pre-coupling phrase may be displayed
+        /// for (the old silent 2-arg form is GONE: a feed that does not
+        /// name its front end does not compile).</summary>
+        public static void FeedChunk(int channel, double[] chunk, Enf.OcsFFT.Core.Signals.ScopeChannel frontEnd)
         {
             if (channel < 0 || channel >= _channels.Length) return;
             _channels[channel].CopyIn(chunk);
+            _channels[channel].SetFrontEnd(frontEnd != null
+                ? frontEnd.SnapshotFrontEnd()
+                : Enf.OcsFFT.Core.Signals.ChannelFrontEndState.Raw());
+        }
+
+        /// <summary>GPT-F14: the latched front-end provenance of one
+        /// channel's tapped data (null before the first feed names it) —
+        /// the analyzers' one honest source label.</summary>
+        public static Enf.OcsFFT.Core.Signals.ChannelFrontEndState FrontEndOf(int channel)
+        {
+            if (channel < 0 || channel >= _channels.Length) return null;
+            return _channels[channel].FrontEnd;
         }
 
         /// <summary>P1-4 (the audit's wire-hole item): the scope names a

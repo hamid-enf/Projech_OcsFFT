@@ -6366,3 +6366,79 @@ all-zero, ideal sine, sinus+noise, harmonic distortion, all-NaN,
 one far NaN, inconsistent fftSize, OutOfBand, NoNoiseBins). 10
 negative tests, all caught. Battery: static 301/301. Stamp
 R282.103 / 0.1.103.
+
+
+## PART GPT-F14 — the front-end provenance law: the label reads the latch, not the mode string
+
+**THE REPORT'S TRIGGERED-MESSAGE ITEM (P2, size S).** The FFT's live
+hint told the user the triggered windows were 'RAW, pre-coupling'
+while the trigger path has been coupling every window IN PLACE at
+capture time since R260 (BUG-020 closed — ApplyChannelFrontEnd runs
+before the history, the display, the measurements and the tap feed);
+a stale scope comment ('BUG-020, open: no coupling/probe here yet')
+kept the false trail alive for the next audit. The message
+contradicted the data's own path — and the data itself proves it (an
+AC-coupled tapped window's mean has drained to ~0; a DC-coupled one
+carries the probe-recovered tip volts).
+
+**THE LAW.** (1) The provenance is a FIELD, not a mode-string guess:
+ChannelFrontEndState (Core/Signals, beside ScopeChannel) — an
+immutable snapshot (Applied, Coupling, Probe, Scale, Offset, BwLimit,
+Invert, Passthrough, Summary) built ONLY by
+ScopeChannel.SnapshotFrontEnd(), which reads the SAME private fields
+Process walks (never a parallel truth recomputed from the UI). (2)
+The latch rides the FEED: the hub's FeedChunk gained the
+provenance-naming third argument (the ScopeChannel instance whose
+Process shaped this chunk) and latches its snapshot beside the data —
+the silent 2-arg form is GONE, so a feed that does not name its front
+end does not compile; null latches the honest RAW verdict
+(ChannelFrontEndState.Raw()). All THREE scope feed paths (the AUTO
+drain, the triggered windows, ProcessAcquiredChunk) pass _chanCfg[ch]
+— the transformer itself. RunStarted clears the latch with the rings
+(a new run re-names its state); RunStopped KEEPS it (the last block
+stays analyzable with its provenance — the bench habit). (3) The
+display law: the analyzer's source label reads FrontEndOf(channel);
+the RAW/pre-coupling phrase appears ONLY when Applied is false;
+otherwise the applied chain is NAMED (coupling, probe, scale —
+'applied · AC · 10X · inverted', and the passthrough note when the
+chain is the identity). (4) Remove DC is explained as what it is:
+optional ANALYSIS preprocessing — never ADC/coupling compensation,
+never proof of rawness (the old text sold it as 'the honest answer'
+to a coupling question). (5) The passthrough verdict: the canon-
+default chain (DC · 1X · no scale · no offset · no BW · no invert) is
+a bit-exact identity, yet Applied stays true — the stage RAN, it is
+armed, and a config flip applies to the very next chunk; the RAW
+phrase stays reserved for a feed that BYPASSED the stage. (6) The
+stale comment is rewritten at the feed site (the R257 text now states
+the R260 truth and the GPT-F14 latch law).
+
+Proven in tools/mirrors/mirror_gptf14.py — 6 proofs (T1 the snapshot
+law; T2 the passthrough verdict — bit-exact identity yet Applied; T3
+the report's own acceptance BY NUMBER: one DC-offset known-gain input
+(1.0 V + 0.5 V sine behind a 10:1 probe) through DC coupling keeps
+its 1.0000000 V tip mean while AC coupling drains it to 2.4e-16 V,
+both carrying the same 0.3533 V-RMS tone, and the two snapshots name
+their sides; T4 the RAW verdict + the display-law table — the RAW
+phrase appears iff !Applied; T5 the immutability law — a latched
+snapshot survives a later Configure; T6 the counterfactual by the
+data — the OLD message contradicted the data's own coupling
+signature). Check #302 (runs the mirror; pins the Core state and
+snapshot tokens; the hub's latch, the 3-arg feed, the accessor and
+the RunStarted clear; the BAN on the silent 2-arg FeedChunk; all
+three scope feeds passing the transformer; the BAN on the stale
+RAW/BUG-020-open comment; the analyzer's latch-read label, the
+!Applied gate, the Remove-DC separation and the BAN on the old
+message; the self-test tokens and the registration) + ONE amendment
+(the P1-4 order pin: the feed now names its front end — the order law
+unchanged). THE ROUND'S OWN TEETH: the negative battery caught the
+check's own blindness TWICE — the first N4 attack only dropped a
+comment while the law held (a non-attack), so the battery was re-aimed
+at the REAL lie (a feed passing null — the RAW verdict for coupled
+data), which the count pin catches; and the first check draft died on
+the heredoc marker escape (the recurring backslash-n class). The
+sandbox reset round itself cost a fetch+reset recovery (the branch
+was re-fetched from origin) and the numpy reinstall the standing
+procedure predicts. 5 new self-tests (meter: 2966 = 2961 + 5 — the
+snapshot law, the passthrough verdict, the acceptance pair, the RAW
+verdict, the immutability law). 10 negative tests + 2 variants, all
+caught. Battery: static 302/302. Stamp R282.104 / 0.1.104.

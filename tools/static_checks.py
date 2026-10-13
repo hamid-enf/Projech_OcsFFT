@@ -13612,7 +13612,9 @@ def check_p14_wire_hole_tap():
         body = scope[mstart:mend if mend > 0 else len(scope)]
         anchor_i = body.find("bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);")
         note_i = body.find("ScopeTapHub.NoteGap(ch, wireStart - _tapWireEnd[ch]);")
-        feed_i = body.find("ScopeTapHub.FeedChunk(ch, chunk);")
+        # (GPT-F14 amendment: the feed NAMES its front end now — the third
+        # argument is the transformer itself; the order law is unchanged)
+        feed_i = body.find("ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);")
         if anchor_i < 0 or note_i < 0 or feed_i < 0 or not (anchor_i < note_i < feed_i):
             problems.append("the P1-4 order law broke: the anchor, the NoteGap and the FeedChunk must run in that order inside ProcessAcquiredChunk")
     # ONE anchor feeds every consumer (the display/XY duplicates are gone)
@@ -16786,6 +16788,119 @@ def check_gpt_f12_metrics_status():
     runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
     if "\n            RunCase(\"The metrics status law (GPT-F12)\", FftMetricsStatusTests.Run);" not in runner:
         problems.append("FftMetricsStatusTests is not registered in SelfTest.cs (GPT-F12)")
+
+    return problems
+
+
+
+def check_gpt_f14_front_end_provenance():
+    """GPT-F14 (the report's triggered-message item): the FFT's live
+    hint claimed the triggered windows were 'RAW, pre-coupling' while
+    the trigger path has been coupling every window IN PLACE at
+    capture time since R260 (BUG-020 closed) — the message contradicted
+    the data's own path, and a stale scope comment ('BUG-020, open')
+    kept the false trail alive. THE LAW: the provenance is a FIELD —
+    ChannelFrontEndState (Core), snapshotted by the ScopeChannel itself
+    (the same private fields Process walks) and latched at the FEED
+    site: the feed NAMES the transformer (the 3-argument FeedChunk; the
+    silent 2-arg form is GONE), the hub latches the immutable snapshot
+    beside the data (RunStarted clears it with the rings; RunStopped
+    keeps it — the last block stays analyzable with its provenance).
+    The RAW/pre-coupling phrase may only be DISPLAYED for a feed that
+    genuinely bypassed the front end; otherwise the applied chain is
+    NAMED (coupling, probe, scale). Remove DC is explained as what it
+    is: optional ANALYSIS preprocessing — never coupling compensation,
+    never proof of rawness."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_gptf14.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_gptf14.py is missing (the front-end provenance mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_gptf14 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        sc = rd("OcsFFT.Core/Signals/ScopeChannel.cs")
+        hub = rd("OcsFFT.App/Services/ScopeTapHub.cs")
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        fftw = rd("OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs")
+    except Exception as ex:
+        return ["GPT-F14 read failed: " + str(ex)]
+
+    # (1) the Core state + the snapshot
+    for tok in ("public sealed class ChannelFrontEndState",
+                "public readonly bool Applied;",
+                "public readonly bool Passthrough;",
+                "public readonly string Summary;",
+                "public static ChannelFrontEndState Raw()",
+                "public ChannelFrontEndState SnapshotFrontEnd()",
+                'Summary = "RAW, pre-coupling";',
+                "a numeric passthrough"):
+        if tok not in sc:
+            problems.append("ScopeChannel lost the provenance token %r (GPT-F14)" % tok)
+
+    # (2) the hub: the latch + the provenance-naming feed + the accessor
+    for tok in ("private volatile ChannelFrontEndState _frontEnd;",
+                "public ChannelFrontEndState FrontEnd",
+                "internal void SetFrontEnd(ChannelFrontEndState state)",
+                "public static void FeedChunk(int channel, double[] chunk, Enf.OcsFFT.Core.Signals.ScopeChannel frontEnd)",
+                "frontEnd.SnapshotFrontEnd()",
+                "Enf.OcsFFT.Core.Signals.ChannelFrontEndState.Raw()",
+                "public static Enf.OcsFFT.Core.Signals.ChannelFrontEndState FrontEndOf(int channel)",
+                "_channels[ch].SetFrontEnd(null);"):
+        if tok not in hub:
+            problems.append("ScopeTapHub lost the provenance token %r (GPT-F14)" % tok)
+    # the silent 2-arg feed is GONE (a feed that does not name its front end does not compile)
+    if "public static void FeedChunk(int channel, double[] chunk)" in hub:
+        problems.append("the silent 2-arg FeedChunk is back (GPT-F14 — every feed must name its front end)")
+
+    # (3) the scope: all three feeds name the transformer + the stale RAW claim is gone
+    if scope.count("ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);") != 2:
+        problems.append("both chunk feeds (the AUTO drain + ProcessAcquiredChunk) must pass the transformer _chanCfg[ch] (GPT-F14) - found %d"
+                        % scope.count("ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);"))
+    if "ScopeTapHub.FeedChunk(ch, window, _chanCfg[ch]);" not in scope:
+        problems.append("the triggered window feed must pass the transformer _chanCfg[ch] (GPT-F14)")
+    if "the captured windows" in scope and "feed the hub RAW" in scope and \
+       scope.find("feed the hub RAW") > scope.find("the captured windows") and \
+       scope.find("feed the hub RAW") - scope.find("the captured windows") < 120:
+        problems.append("the stale 'the captured windows feed the hub RAW' comment is back (GPT-F14)")
+    if "BUG-020, open: no coupling/probe here yet" in scope:
+        problems.append("the stale 'BUG-020, open' comment is back (GPT-F14 — the false trail)")
+    if "GPT-F14 rewrote the" not in scope:
+        problems.append("the triggered feed's rewritten comment must name the GPT-F14 law")
+    if scope.count("if (ScopeTapHub.HasSubscribers)") < 3:
+        problems.append("the scope must still gate-feed the hub from THREE sites (GPT-F14 kept the gates)")
+
+    # (4) the analyzer: the latch-read label + the banned old message
+    for tok in ("ScopeTapHub.FrontEndOf(_liveChannel)",
+                "liveFrontEnd.Applied",
+                "the tapped data is RAW, pre-coupling — this feed bypassed the channel front end",
+                "liveFrontEnd.Summary",
+                "optional ANALYSIS preprocessing — not coupling compensation, not a rawness verdict"):
+        if tok not in fftw:
+            problems.append("FftAnalyzerWindow lost the source-label token %r (GPT-F14)" % tok)
+    if " (triggered windows are RAW, pre-coupling — Remove DC is the honest answer)" in fftw:
+        problems.append("the old data-contradicting RAW message is back (GPT-F14)")
+
+    # (5) the self-tests + the registration
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    for tok in ("internal static class FrontEndProvenanceTests",
+                u"the snapshot law — SnapshotFrontEnd carries the SAME fields Process walks",
+                u"the passthrough verdict — the canon-default chain is a bit-exact identity",
+                u"the acceptance pair — the SAME DC-offset known-gain input through DC coupling",
+                u"the RAW verdict — ChannelFrontEndState.Raw() is the one not-applied state",
+                u"the immutability law — the latched snapshot survives a later Configure"):
+        if tok not in cases:
+            problems.append("SelfTestCases lost the provenance test token %r (GPT-F14)" % tok)
+    runner = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "\n            RunCase(\"The front-end provenance law (GPT-F14)\", FrontEndProvenanceTests.Run);" not in runner:
+        problems.append("FrontEndProvenanceTests is not registered in SelfTest.cs (GPT-F14)")
 
     return problems
 
@@ -23434,6 +23549,7 @@ CHECKS.extend([
     ("GPT-F10 the finite rate/frequency guards (NumericGuard: NaN/+Inf/-Inf rejected FIRST at the public boundary, before any work, naming the parameter; the Charting-local copies; the widened ArgumentException sites; the class sweep — no old-form guard survives)", check_gpt_f10_finite_guards),
     ("GPT-F11 the custom STFT window validation (the ONE shared boundary rejects non-finite coefficients and sub-floor/non-positive coherent gains BEFORE any state is built; the never-silent InvalidAmplitudeCells counter; the survivor law; the verified-closed parametric clamps)", check_gpt_f11_custom_window_validation),
     ("GPT-F12 the metrics status law (an absent metric reads NaN + FftMetricsStatus — the no-signal +inf was the PORT's own invention, the C leaves the four unwritten; the argument boundary: fftSize consistency, finite frequency/amplitudes, the capacity; the bin casts run only in band; +inf ONLY for a valid ideal tone)", check_gpt_f12_metrics_status),
+    ("GPT-F14 the front-end provenance law (the latched ChannelFrontEndState rides the FEED — the 3-arg FeedChunk names the transformer, the silent 2-arg form is gone; the RAW phrase displays ONLY for a bypassed front end; the applied chain is named; Remove DC explained as analysis preprocessing; the stale BUG-020-open comment gone)", check_gpt_f14_front_end_provenance),
 ])
 
 

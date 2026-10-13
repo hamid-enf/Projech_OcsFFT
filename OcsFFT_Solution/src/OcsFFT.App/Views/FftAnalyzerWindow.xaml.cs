@@ -741,10 +741,36 @@ namespace Enf.OcsFFT.App.Views
                 + " intervalMs=" + LiveIntervalMs(EffectiveLiveBlock()).ToString(CultureInfo.InvariantCulture)
                 + " src=" + (header.Mode ?? "?") + "@" + FormatRate(header.SampleRateHz) + "S/s");
             ScopeTapHub.ResetLiveTickMax();   // R282at-B9: the cost meter arms with the session
+            // GPT-F14 (the report's triggered-message item): the source
+            // label reads the LATCHED front-end state — the RAW/pre-coupling
+            // phrase appears ONLY for a feed that genuinely bypassed the
+            // channel front end; when the front end ran (it has on every
+            // scope feed path since R260 — BUG-020 closed), the applied
+            // chain is NAMED (coupling, probe, scale) beside the mode. And
+            // Remove DC is explained as what it is: optional ANALYSIS
+            // preprocessing — never ADC/coupling compensation, never proof
+            // of rawness. The old text claimed the triggered windows were
+            // RAW, pre-coupling while the data had been coupled in place —
+            // the message contradicted the data's own path.
+            Enf.OcsFFT.Core.Signals.ChannelFrontEndState liveFrontEnd = ScopeTapHub.FrontEndOf(_liveChannel);
+            string frontEndText;
+            if (liveFrontEnd == null)
+            {
+                frontEndText = "";
+            }
+            else if (!liveFrontEnd.Applied)
+            {
+                frontEndText = " (the tapped data is RAW, pre-coupling — this feed bypassed the channel front end)";
+            }
+            else
+            {
+                frontEndText = " (front end: " + liveFrontEnd.Summary
+                    + "; Remove DC, when ticked, is optional ANALYSIS preprocessing — not coupling compensation, not a rawness verdict)";
+            }
             HintText.Text = "Live · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(header.SampleRateHz)
                 + "S/s — analyzing the newest block as it arrives"
-                + (header.Mode == "triggered" ? " (triggered windows are RAW, pre-coupling — Remove DC is the honest answer)" : "")
+                + frontEndText
                 + ".";
         }
 

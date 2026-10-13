@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;   // GPT-F14: the provenance summary's numbers are culture-stable
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -55,6 +56,97 @@ namespace Enf.OcsFFT.Core.Signals
         DC = 0,
         AC = 1,
         GND = 2
+    }
+
+    /// <summary>GPT-F14 (the report's provenance item): the immutable
+    /// front-end state — what the channel's Process ACTUALLY applied to
+    /// the data a consumer is about to judge. Built ONLY by
+    /// SnapshotFrontEnd() (from the same private fields Process just
+    /// walked — never a parallel truth recomputed from the UI) and
+    /// latched at the FEED site, so the analyzers can name the volts
+    /// they are reading. Applied=false means the feed bypassed the
+    /// channel front end (RAW pin volts) — the RAW/pre-coupling phrase
+    /// may only be DISPLAYED in that case; when coupling/probe/scale
+    /// ran, the summary names them instead (the report's own display
+    /// law). Remove DC stays a SEPARATE notion: it is optional analysis
+    /// preprocessing, never ADC/coupling compensation and never proof
+    /// of rawness.</summary>
+    public sealed class ChannelFrontEndState
+    {
+        /// <summary>Did the channel front end run on this data?</summary>
+        public readonly bool Applied;
+        /// <summary>The coupling the stage applied (DC/AC/GND).</summary>
+        public readonly ChannelCoupling Coupling;
+        /// <summary>The probe attenuation the stage recovered (1/10/100/1000).</summary>
+        public readonly double Probe;
+        /// <summary>R267: the external divider/amplifier scale the stage recovered.</summary>
+        public readonly double Scale;
+        /// <summary>R267: the external bias the stage removed.</summary>
+        public readonly double Offset;
+        /// <summary>Was the 20 MHz bandwidth limiter in the chain?</summary>
+        public readonly bool BwLimit;
+        /// <summary>Was the invert stage in the chain?</summary>
+        public readonly bool Invert;
+        /// <summary>True when the chain is a numeric passthrough (DC, 1X,
+        /// scale 1, offset 0, no BW limit, no invert) — the stage RAN and
+        /// the volts equal the pin volts, but it is still NOT 'RAW': the
+        /// stage is armed, and a config flip applies to the very next
+        /// chunk (the RAW phrase stays reserved for !Applied).</summary>
+        public readonly bool Passthrough;
+        /// <summary>The honest one-line summary for a readout —
+        /// "RAW, pre-coupling" when !Applied; otherwise the applied
+        /// chain by name ("applied · AC · 10X · inverted", and the
+        /// passthrough note when the chain is the identity).</summary>
+        public readonly string Summary;
+
+        internal ChannelFrontEndState(bool applied, ChannelCoupling coupling, double probe,
+            double scale, double offset, bool bwLimit, bool invert)
+        {
+            Applied = applied;
+            Coupling = coupling;
+            Probe = probe;
+            Scale = scale;
+            Offset = offset;
+            BwLimit = bwLimit;
+            Invert = invert;
+            Passthrough = applied
+                && coupling == ChannelCoupling.DC && probe == 1.0 && scale == 1.0
+                && offset == 0.0 && !bwLimit && !invert;
+            if (!applied)
+            {
+                Summary = "RAW, pre-coupling";
+            }
+            else if (Passthrough)
+            {
+                Summary = "applied · DC · 1X (a numeric passthrough — the volts are the pin volts)";
+            }
+            else
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.Append("applied · ");
+                sb.Append(coupling == ChannelCoupling.AC ? "AC" : coupling == ChannelCoupling.GND ? "GND" : "DC");
+                sb.Append(" · ").Append(probe.ToString("0.#", CultureInfo.InvariantCulture)).Append("X");
+                if (scale != 1.0)
+                {
+                    sb.Append(" · x").Append(scale.ToString("0.###", CultureInfo.InvariantCulture));
+                }
+                if (offset != 0.0)
+                {
+                    sb.Append(" · offset ").Append(offset.ToString("0.###", CultureInfo.InvariantCulture)).Append(" V");
+                }
+                if (bwLimit) sb.Append(" · BW 20 MHz");
+                if (invert) sb.Append(" · inverted");
+                Summary = sb.ToString();
+            }
+        }
+
+        /// <summary>The not-applied verdict: a feed that genuinely
+        /// bypassed the channel front end. The only state whose summary
+        /// may be shown as RAW/pre-coupling (GPT-F14).</summary>
+        public static ChannelFrontEndState Raw()
+        {
+            return new ChannelFrontEndState(false, ChannelCoupling.DC, 1.0, 1.0, 0.0, false, false);
+        }
     }
 
     /// <summary>One analog channel's front end: probe attenuation, input
@@ -117,6 +209,21 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>The input coupling.</summary>
         public ChannelCoupling Coupling { get { return _coupling; } }
+
+        /// <summary>GPT-F14: the immutable provenance of what Process
+        /// applies — the SAME private fields Process walks (_probe,
+        /// _scale, _offset, _coupling, _bwLimit, _invert), read at the
+        /// feed site right where the transform ran. The scope passes
+        /// THIS channel into the tap feed; the hub latches the snapshot
+        /// beside the data, so the analyzer's source label can never
+        /// drift from the volts it is actually reading (the old hint
+        /// claimed 'triggered windows are RAW, pre-coupling' while the
+        /// data had been coupled in place since R260 — the report's
+        /// exact catch).</summary>
+        public ChannelFrontEndState SnapshotFrontEnd()
+        {
+            return new ChannelFrontEndState(true, _coupling, _probe, _scale, _offset, _bwLimit, _invert);
+        }
 
         /// <summary>The 20 MHz bandwidth limiter's state.</summary>
         public bool BwLimit { get { return _bwLimit; } }
