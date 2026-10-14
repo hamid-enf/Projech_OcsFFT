@@ -749,6 +749,13 @@ namespace Enf.OcsFFT.App.Views
         private double[] _chanSkew;                     // per-channel deskew (seconds)
         private int _deepBufferCap = 1000000;           // the memory-depth option
         private double[] _zoomScratch;
+        // R25/V2 S5-05: the reference-overlay scratches — REUSED, rebuilt
+        // only when the reference's length changes (the old DrawRefA
+        // allocated up to three window-sized arrays on EVERY tick: at a
+        // slow timebase that is 24 MB per tick of LOH churn)
+        private double[] _refAxScratch;      // the sample-index axis (length-pure)
+        private double[] _refALiveScratch;   // the live tail snapshot
+        private double[] _refADiffScratch;   // the sample-aligned difference
         private bool _zoomOn;
         private bool _autoMode;                         // Triggered (auto): the free-run fallback
         private int _lastWindowAt;                      // AUTO's watchdog clock
@@ -2850,26 +2857,36 @@ namespace Enf.OcsFFT.App.Views
         private void DrawRefA()
         {
             if (_refA == null || _refA.Length < 2) return;
+            // R25/V2 S5-05: the sample-index axis is LENGTH-PURE — one
+            // cached array, rebuilt only when the reference's length
+            // changes (the old shape allocated a window-sized xs on every
+            // tick, in BOTH states). SetParametricData copies into
+            // SciChart's own series, so scratch reuse is safe.
+            if (_refAxScratch == null || _refAxScratch.Length != _refA.Length)
+            {
+                _refAxScratch = new double[_refA.Length];
+                for (int i = 0; i < _refAxScratch.Length; i++) _refAxScratch[i] = i;
+            }
             if (_refAState == 1)
             {
-                var xs = new double[_refA.Length];
-                for (int i = 0; i < xs.Length; i++) xs[i] = i;
-                ScopeChart.SetParametricData(6, xs, _refA);
+                ScopeChart.SetParametricData(6, _refAxScratch, _refA);
                 return;
             }
             // state 2: the sample-aligned difference (live tail - the reference)
             int ch = _refACh;
             if (_deepBuffer == null || _deepBuffer[ch].Count < _refA.Length) return;
-            var live = new double[_refA.Length];
-            _deepBuffer[ch].CopyTail(live);
-            var xs2 = new double[_refA.Length];
-            var diff = new double[_refA.Length];
-            for (int i = 0; i < _refA.Length; i++)
+            // R25/V2 S5-05: live/diff became REUSED scratches — the
+            // steady-state allocation is ZERO (the old shape allocated
+            // both, plus xs2, every tick)
+            int n = _refA.Length;
+            if (_refALiveScratch == null || _refALiveScratch.Length != n) _refALiveScratch = new double[n];
+            if (_refADiffScratch == null || _refADiffScratch.Length != n) _refADiffScratch = new double[n];
+            _deepBuffer[ch].CopyTail(_refALiveScratch);
+            for (int i = 0; i < n; i++)
             {
-                xs2[i] = i;
-                diff[i] = live[i] - _refA[i];
+                _refADiffScratch[i] = _refALiveScratch[i] - _refA[i];
             }
-            ScopeChart.SetParametricData(6, xs2, diff);
+            ScopeChart.SetParametricData(6, _refAxScratch, _refADiffScratch);
         }
 
         private void DrawZoom()
@@ -2937,7 +2954,14 @@ namespace Enf.OcsFFT.App.Views
             int start = count - fromEnd;
             if (fromRing)
             {
-                for (int i = 0; i < span; i++) _zoomScratch[i] = ring[start + i];
+                // R25/V2 S5-04: the bulk tail copy — R257's primitive (ONE
+                // lock, two memcpys, no per-sample modulo) instead of span
+                // locking-indexer reads. The window [start, start+span)
+                // ENDS (fromEnd - span) samples before the newest, which
+                // is exactly CopyTail's skipTail. The old loop took the
+                // ring's gate per sample: 125k locks per tick at the
+                // default span (~7.5M locks/s on the UI thread at 60 fps).
+                ring.CopyTail(_zoomScratch, fromEnd - span, span);
             }
             else
             {

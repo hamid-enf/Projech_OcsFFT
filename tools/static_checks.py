@@ -25037,11 +25037,101 @@ def check_r24_auto_sweep_round():
     return problems
 
 
+
+
+def check_r25_render_loop_round():
+    """R25 (V2 S5-04 + S5-05 -- the render-loop round). DrawZoom read the
+    deep ring through the LOCKING INDEXER one sample at a time
+    (_zoomScratch[i] = ring[start + i]) -- every hit takes the ring's
+    leaf gate and a modulo: 125k locks per tick at the default span,
+    ~7.5M locks/s on the UI thread at 60 fps. THE FIX: R257's own
+    primitive, CopyTail(dest, skipTail, count) -- ONE lock, two memcpys;
+    the zoom window ends (fromEnd - span) samples before the newest,
+    which is exactly skipTail. DrawRefA allocated window-sized arrays on
+    EVERY tick (xs, live, xs2, diff -- up to 8 MB each at a slow
+    timebase: LOH churn, ~1.4 GB/s at 60 fps). THE FIX: three REUSED
+    scratches; the sample-index axis is LENGTH-PURE (rebuilt only when
+    the reference's length changes); SetParametricData copies into
+    SciChart's own series, so reuse is safe."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r25.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r25.py is missing (the render-loop mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r25 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        acq = rd("OcsFFT.Core/Signals/ScopeAcquisition.cs")
+    except Exception as ex:
+        return ["R25 read failed: " + str(ex)]
+
+    # (1) DrawZoom: the bulk tail copy (the R257 primitive, skipTail law)
+    if "ring.CopyTail(_zoomScratch, fromEnd - span, span);" not in scope:
+        problems.append("DrawZoom must pull its window through CopyTail(skipTail = fromEnd - span, count = span) (R25 S5-04)")
+    if "_zoomScratch[i] = ring[start + i]" in scope:
+        problems.append("the old locking-indexer loop is back in DrawZoom (R25 S5-04)")
+
+    # (2) the primitive itself is intact (R257's law, now the zoom's own
+    # foundation)
+    for tok in ("public int CopyTail(double[] dest, int skipTail, int count)",
+                "int physicalStart = (_head - _count + logicalStart + _capacity) % _capacity;"):
+        if tok not in acq:
+            problems.append("DeepRing lost the bulk-copy primitive token %r (R25/R257)" % tok)
+
+    # (3) DrawRefA: the three reused scratches + the length guards
+    for tok in ("private double[] _refAxScratch;",
+                "private double[] _refALiveScratch;",
+                "private double[] _refADiffScratch;",
+                "if (_refAxScratch == null || _refAxScratch.Length != _refA.Length)",
+                "if (_refALiveScratch == null || _refALiveScratch.Length != n) _refALiveScratch = new double[n];",
+                "if (_refADiffScratch == null || _refADiffScratch.Length != n) _refADiffScratch = new double[n];",
+                "_deepBuffer[ch].CopyTail(_refALiveScratch);",
+                "ScopeChart.SetParametricData(6, _refAxScratch, _refA);",
+                "ScopeChart.SetParametricData(6, _refAxScratch, _refADiffScratch);"):
+        if tok not in scope:
+            problems.append("the scope lost the ref-overlay scratch token %r (R25 S5-05)" % tok)
+
+    # (4) the old per-tick allocation shapes must be GONE (the four exact
+    # old lines -- the length-guarded axis rebuild is the ONE legal
+    # `new double[_refA.Length]`)
+    for banned in ("var xs = new double[_refA.Length];",
+                   "var live = new double[_refA.Length];",
+                   "var xs2 = new double[_refA.Length];",
+                   "var diff = new double[_refA.Length];"):
+        if banned in scope:
+            problems.append("the old per-tick DrawRefA allocation is back (R25 S5-05): %r" % banned)
+
+    # (5) the axis cache law: the rebuild happens ONLY inside the length
+    # guard (an unconditional rebuild would be the old disease with a new
+    # name)
+    d = scope.find("private void DrawRefA()")
+    if d < 0:
+        problems.append("DrawRefA vanished (R25)")
+    else:
+        body = scope[d:d + 2600]
+        guard = body.find("if (_refAxScratch == null || _refAxScratch.Length != _refA.Length)")
+        rebuild = body.find("_refAxScratch = new double[_refA.Length];")
+        if not (0 <= guard < rebuild):
+            problems.append("the axis rebuild must live INSIDE the length guard (R25 S5-05)")
+        if body.count("new double[") > 3:
+            problems.append("DrawRefA allocates more than the three guarded scratches (R25 S5-05)")
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
     ("R23 the setup-hold clock-surface round (V2 S8-02 -- the setup & hold CLOCK LEVEL is VISIBLE and labelled: type 11 joins the level families with the label swapped to Clock level:, and the CLOCK EDGE twin is visible too (a stale hidden Rising blinded a falling-edge clock); the case-11 ctor wiring pins that the visible row/combo ARE the wired inputs; the old hidden shapes are BANNED)", check_r23_setup_hold_surface_round),
     ("R24 the auto-sweep handoff round (V2 S5-03 -- the AUTO sweep handoff leaves the UI thread: the worker waits the old capture task (250 ms, OFF the UI), AutoSweep runs ONLY after the old task completed, a task that will not exit DEFERS the sweep (no third consumer, no sample theft) and the next tick retries; the generation rides BOTH capture loop heads so a task that missed the flag window still exits (the revival disease is dead); the in-flight gate owns the cycle; the on-UI wait shapes are BANNED)", check_r24_auto_sweep_round),
+    ("R25 the render-loop round (V2 S5-04 + S5-05 -- DrawZoom pulls its window through CopyTail(skipTail = fromEnd - span): ONE lock + two memcpys instead of 125k locking-indexer hits per tick (~7.5M locks/s on the UI at 60 fps); DrawRefA's three window-sized per-tick allocations became REUSED scratches with the LENGTH-PURE axis cache (0 bytes steady-state instead of ~24 MB/tick of LOH churn); the old shapes are BANNED and the axis rebuild lives inside its length guard)", check_r25_render_loop_round),
 ])
 
 

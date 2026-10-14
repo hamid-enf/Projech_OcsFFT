@@ -7313,3 +7313,66 @@ gate bypassed, both loop-head checks dropped, the deferred path
 clearing the flag, the deferred path keeping the gate, the old
 synchronous shape fully restored, the tick's gate removed). Battery:
 static 315/315. Firmware untouched. Stamp R282.116 / 0.1.116.
+
+## PART R25 — the render loop's two per-tick diseases (V2 S5-04 + S5-05)
+
+Two findings, one loop — the UI render tick.
+
+S5-04 (the locking-indexer walk): DrawZoom read the deep ring one
+sample at a time through the LOCKING INDEXER —
+`_zoomScratch[i] = ring[start + i]`, and every indexer hit takes the
+ring's leaf gate and a modulo. At the default span (count/8, ~125k
+samples of the 1 M ring) that is 125 000 locks per tick — at 60 fps,
+~7.5 M locks/s on the UI thread (several ms per tick; up to 25 ms at
+large spans). THE FIX: R257's own primitive was already in the tree —
+`CopyTail(dest, skipTail, count)`: ONE lock, two memcpys, no
+per-sample modulo. The zoom window [start, start+span) ENDS
+(fromEnd - span) samples before the newest — exactly CopyTail's
+skipTail; the call is the audit's own suggested shape. No new Core
+code: the primitive's correctness is already proven by the R257
+self-tests (the skipTail windows, the greedy clamps).
+
+S5-05 (the per-tick allocations): DrawRefA allocated window-sized
+arrays on EVERY tick — xs (the sample-index axis!), live, xs2, diff,
+each up to _displayWindowSamples (over 1 M samples at a slow timebase
+= 8 MB each): LOH churn and gen2 pressure, ~1.44 GB/s at 60 fps in
+the difference state. THE FIX: three REUSED scratches. The axis is
+LENGTH-PURE — rebuilt only when the reference's length changes (21
+ticks with one length change: 2 builds, not 21); live/diff are
+length-guarded scratches; SetParametricData copies into SciChart's
+own series (the R234 one-series law), so reuse cannot alias a later
+frame. Steady-state allocation: 0 bytes per tick, in both states.
+
+METERS: mirror_r25.py, 13 proofs — M1 the lock counter (a wrapped 1 M
+ring: the old shape took 125 000 gate acquisitions for one default
+window, the new shape takes 1; at 60 fps, 7.5 M locks/s -> 60/s, a
+125 000x reduction; the cursor window and 200 random clamped windows
+agree with the indexer's truth), M2 the seam (a window straddling the
+physical capacity boundary reads the logical order through the
+physicalStart split — identical values, one lock), M3 the allocation
+model (the old overlay state 8 MB/tick, the difference state 24
+MB/tick — each array 94x past the 85 kB LOH threshold; the new shape
+0 bytes/tick steady-state; the churn 1.44 GB/s -> 0; the axis rebuild
+law 21 ticks -> 2 builds), M4 the semantics preserved (the difference
+values and the axis are the identity the old code computed — the
+scratch swap changed WHO owns the arrays, not one value).
+
+NO NEW SELF-TESTS (the honest note, the R24 precedent): the round
+reused an already-tested Core primitive and changed UI ownership of
+buffers — the witnesses are the mirror (the ring law reproduced with
+the C# modulo math, plus the allocation model) and the static check
+(the shapes). Check family stays 2 850.
+
+GUARDS (check #316): the DrawZoom CopyTail call with the skipTail
+law, the old locking loop BANNED, the R257 primitive's own tokens
+pinned (the signature + the physicalStart seam math — the zoom now
+stands on it), the three scratch fields, the length guards, the
+CopyTail live pull, BOTH SetParametricData sites named by their
+scratches, the four old per-tick allocation lines BANNED (the `var`
+shapes — the one legal `new double[_refA.Length]` lives inside the
+axis length guard), the axis rebuild must live INSIDE its guard, and
+DrawRefA may not allocate beyond the three guarded scratches. NEGATIVE
+BATTERY 7/7 RED (the loop back, both states' allocations back, the
+guard removed, the per-tick scratch allocation, the live pull through
+the locking indexer, the axis/diff swap). Battery: static 316/316.
+Firmware untouched. Stamp R282.117 / 0.1.117.
