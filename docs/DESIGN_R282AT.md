@@ -7899,4 +7899,45 @@ the handoff shape — an evolution, not drift; the notice text and its
 untouched — the mirror proved the equivalence; the R29/R30/R31
 precedent).
 
-Firmware untouched. Stamp R282.124 / 0.1.124.
+
+---
+
+## PART R33 — the compile-fix round: the using-coverage law
+
+His bench build (both TFMs) died on three CS0103s: `Monitor` in
+DeviceStreamSource.cs (lines 260/278/436). Git archaeology named the
+root: commit f65ddb3 — the R20 wait/pulse law (T-50) — landed
+Monitor.Wait/Monitor.PulseAll WITHOUT `using System.Threading;`. The
+Core build had been dark for twenty-three rounds (the sandbox has no
+compiler; the mirrors and static checks were the meters). The three
+reported errors were Core's ONLY errors — the rest of Core (StreamPump
+R32 included) is compiler-clean.
+
+**The fix:** the using, with a confession comment at the site.
+
+**The preventive sweep (the permanent law, check #324):** every source
+file is scanned for a BARE, unambiguous BCL type token (Monitor,
+Interlocked, Volatile, Stopwatch, CultureInfo, StringBuilder,
+ConcurrentQueue, IPEndPoint, MemoryStream, ...) — the file must carry
+the matching using. Comments and string literals are stripped first
+(the R20 law's own comment names Monitor.Wait — the stripper is
+load-bearing today); member accesses preceded by a dot and
+fully-qualified uses are excluded. The token set is deliberately the
+unambiguous family only — the noisy cousins Process/Debug/Trace/
+Encoding/Path are project members and stay out. A one-time manual
+sweep of all 297 files found ten candidate hits, ALL false positives
+(project members), confirming the real gap was exactly the one using.
+
+**Meters:** negative/safety battery 5/5 (the using removed -> CAUGHT;
+a bare Monitor injected without the using -> CAUGHT; a bare
+Stopwatch -> CAUGHT; a comment + a string literal naming Monitor ->
+silent; the fully-qualified form -> silent). Full battery 324/324
+(after the environment incident: the fresh sandbox had lost numpy —
+ten mirror-driven checks went red until the pypi reinstall; the tree
+was never at fault).
+
+The bench warnings (SYSLIB0051 in Codec.cs, CA1416 in HostIdentity.cs)
+are the documented B39 legacy — known, accepted, unrelated to this
+break.
+
+Firmware untouched. Stamp R282.125 / 0.1.125.

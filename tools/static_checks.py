@@ -26039,6 +26039,139 @@ def check_r32_staging_gate_round():
     return problems
 
 
+def check_r33_using_coverage_round():
+    """R33 (the compile-fix round -- the using-coverage law). The R20
+    wait/pulse law (V2 S5-01, T-50) landed Monitor.Wait/Monitor.PulseAll
+    in DeviceStreamSource.cs WITHOUT 'using System.Threading;' -- and the
+    Core build went DARK for twenty-three rounds (the sandbox has no
+    compiler; the user's bench build caught it: CS0103 x3). THE LAW: a
+    sweep over every source file -- when a BARE, unambiguous BCL type
+    token appears (Monitor, Interlocked, Stopwatch, CultureInfo,
+    StringBuilder, ConcurrentQueue, IPEndPoint, MemoryStream, ...) the
+    file must carry the matching using -- comments and string literals
+    stripped first (DeviceStreamSource's own law comment names
+    Monitor.Wait; the stripper is load-bearing), member accesses
+    preceded by a dot excluded (x.Path), fully-qualified uses excluded
+    (System.Globalization.CultureInfo). The token set is deliberately
+    the UNAMBIGUOUS family only -- no member of this codebase shares
+    those names (the noisy cousins Process/Debug/Trace/Encoding/Path
+    are project members and stay out of the sweep)."""
+    problems = []
+
+    def strip_comments_strings(src):
+        out = []
+        i, n = 0, len(src)
+        while i < n:
+            c = src[i]
+            if src.startswith('@"', i):
+                j = i + 2
+                while j < n:
+                    if src[j] == '"':
+                        if j + 1 < n and src[j + 1] == '"':
+                            j += 2
+                            continue
+                        break
+                    j += 1
+                out.append('""')
+                i = j + 1
+                continue
+            if c == '"':
+                j = i + 1
+                while j < n:
+                    if src[j] == '\\':
+                        j += 2
+                        continue
+                    if src[j] == '"':
+                        break
+                    j += 1
+                out.append('""')
+                i = j + 1
+                continue
+            if c == "'":
+                j = i + 1
+                while j < n:
+                    if src[j] == '\\':
+                        j += 2
+                        continue
+                    if src[j] == "'":
+                        break
+                    j += 1
+                out.append("''")
+                i = j + 1
+                continue
+            if src.startswith('//', i):
+                j = src.find('\n', i)
+                j = n if j < 0 else j
+                out.append('\n' * src.count('\n', i, j))
+                i = j
+                continue
+            if src.startswith('/*', i):
+                j = src.find('*/', i + 2)
+                j = n if j < 0 else j + 2
+                out.append('\n' * src.count('\n', i, j))
+                i = j
+                continue
+            out.append(c)
+            i += 1
+        return ''.join(out)
+
+    ns_tokens = {
+        'System.Threading': ['Monitor', 'Interlocked', 'Volatile',
+                             'WaitHandle', 'ReaderWriterLockSlim',
+                             'Mutex', 'Semaphore'],
+        'System.Diagnostics': ['Stopwatch'],
+        'System.Globalization': ['CultureInfo', 'NumberStyles'],
+        'System.Text': ['StringBuilder'],
+        'System.Collections.Concurrent': ['ConcurrentQueue',
+                                          'ConcurrentDictionary',
+                                          'ConcurrentBag'],
+        'System.Net': ['IPEndPoint', 'IPAddress', 'Dns'],
+        'System.IO': ['StreamWriter', 'StreamReader', 'MemoryStream',
+                      'FileStream', 'BinaryWriter', 'BinaryReader',
+                      'IOException', 'DriveInfo', 'StringReader',
+                      'StringWriter'],
+    }
+
+    scanned = 0
+    for root, dirs, files in os.walk(os.path.join(SOLUTION, 'src')):
+        dirs[:] = [d for d in dirs if d not in ('obj', 'bin', 'Properties')]
+        for fname in sorted(files):
+            if not fname.endswith('.cs'):
+                continue
+            path = os.path.join(root, fname)
+            scanned += 1
+            try:
+                code = strip_comments_strings(
+                    read_text(path).decode('utf-8-sig', errors='replace'))
+            except Exception as ex:
+                problems.append('%s could not be read (%s)' % (fname, ex))
+                continue
+            usings = set(_re33.findall(r'^\s*using\s+([\w.]+)\s*;', code, _re33.M))
+            for ns, tokens in ns_tokens.items():
+                if ns in usings:
+                    continue
+                for tok in tokens:
+                    if _re33.search(r'(?<![\w.])\b' + tok + r'\b(?=[\s.<(\[])', code):
+                        problems.append(
+                            '%s uses the bare %s without \'using %s;\' '
+                            '(the R20 disease -- CS0103 at the bench)' % (fname, tok, ns))
+                        break
+    if scanned < 250:
+        problems.append('the using sweep scanned only %d files -- the source '
+                        'tree shrunk?' % scanned)
+
+    # the round's own fix stands pinned
+    dss = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Devices',
+                                 'DeviceStreamSource.cs')).decode('utf-8-sig')
+    if 'using System.Threading;' not in dss:
+        problems.append('DeviceStreamSource lost using System.Threading (the R33 fix)')
+    if 'Monitor.PulseAll(_gate);' not in dss or 'Monitor.Wait(_gate' not in dss:
+        problems.append('DeviceStreamSource lost the R20 wait/pulse law itself')
+    return problems
+
+
+import re as _re33   # the sweep's own engine, module-level on purpose
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -26052,6 +26185,7 @@ CHECKS.extend([
     ("R30 the recorder-roll round (V2 S7-03 -- the single-rate recorder: the grid identity (rate, mode, decim, depth) is banked at arm time; a mid-run change ROLLS to a fresh -partN segment stamped with the new rate and the hub's current provenance — the old file finalizes clean on its own grid (a 1 kHz tone across a 1 MS/s->500 kS/s drop used to read as 500 Hz on replay); a failed roll disarms honestly and the chunk still reaches the tap; the stop hint names the whole run; the disabled-channel arm is refused outright)", check_r30_recorder_roll_round),
     ("R31 the honest-exit round (V2 S1-04/S1-05/S1-11/S1-12/S1-13/S1-20 -- every path out of the transport leaves a state the next call can name: a Stop the board never confirmed still ends the host session honestly; Faulted is not a grave (Close recovers, the error latch re-arms); an Open whose Start throws leaks nothing; a serial re-open closes the old port first; the rate ladder solves in closed form (bit-identical, zero iterations -- the 480,000,000-iteration degenerate-cap freeze dies); a poisoned hardware-FFT measurement dies at the parse border)", check_r31_honest_exit_round),
     ("R32 the staging-gate round (V2 S2-02/S2-03 -- the verdict/protocol split: the staging growth's allocation and copy run with the gate OPEN (the single-writer law), the commit re-verifies and swaps/relieves/falls back; and the stage isolation: one stage's fault disarms THAT stage, the others keep pumping, the B21 catch stays the last resort, and the finally clears the dead thread's own registration — IsRunning can no longer lie)", check_r32_staging_gate_round),
+    ("R33 the using-coverage round (the compile-fix: the R20 wait/pulse law landed without using System.Threading and the Core build went dark for 23 rounds until the bench caught CS0103 x3 -- now a permanent sweep: a bare unambiguous BCL type token requires its using, comments and strings stripped, member accesses and fully-qualified uses excluded)", check_r33_using_coverage_round),
 ])
 
 

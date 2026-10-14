@@ -28,6 +28,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;   // R33: the R20 wait/pulse law (WaitForData) landed without it — the Core build has been dark since T-50 (the compile-fix round's own confession)
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Devices
