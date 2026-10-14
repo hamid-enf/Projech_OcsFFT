@@ -26230,6 +26230,67 @@ def check_r33_using_coverage_round():
         problems.append('the R26 envelope test must expect the PAIR-CADENCE count (8 elevated maxes, not 16 — R33c)')
     if 'r26EnvOut[115] >= 4.9' not in stc or 'r26EnvOut[117] == 0.0' not in stc:
         problems.append('the R26 envelope test lost its span boundary pins (R33c)')
+
+    # ---- R33d: THE BALANCE LAW (the bench's third catch: R33c's own edit
+    # swallowed the using's closing paren into a line comment -- the naive
+    # stripper measured +3 and a buggy one-pass scanner overrode it; the
+    # law makes the balance a CHECK, not a debate). Every .cs file, one
+    # pass, comment/string-aware: parens, brackets, braces all zero, and
+    # the lexer ends in CODE state (not stuck in a string or comment). ----
+    def _r33d_scan(src):
+        state = 'code'
+        paren = bracket = brace = 0
+        i, n = 0, len(src)
+        while i < n:
+            c = src[i]
+            if c == '\n':
+                if state == 'line':
+                    state = 'code'   # THE R33d FIX: a line comment dies at its newline
+                i += 1
+                continue
+            if state == 'code':
+                if src.startswith('//', i): state = 'line'; i += 2; continue
+                if src.startswith('/*', i): state = 'block'; i += 2; continue
+                if c == '"': state = 'str'; i += 1; continue
+                if c == "'": state = 'char'; i += 1; continue
+                if c == '(': paren += 1
+                elif c == ')': paren -= 1
+                elif c == '[': bracket += 1
+                elif c == ']': bracket -= 1
+                elif c == '{': brace += 1
+                elif c == '}': brace -= 1
+                i += 1
+            elif state == 'block':
+                if src.startswith('*/', i): state = 'code'; i += 2; continue
+                i += 1
+            elif state == 'str':
+                if c == '\\': i += 2; continue
+                if c == '"': state = 'code'
+                i += 1
+            elif state == 'char':
+                if c == '\\': i += 2; continue
+                if c == "'": state = 'code'
+                i += 1
+            else:
+                i += 1
+        return paren, bracket, brace, state
+
+    balance_files = 0
+    for root, dirs, files_list in os.walk(os.path.join(SOLUTION, 'src')):
+        dirs[:] = [d for d in dirs if d not in ('obj', 'bin', 'Properties')]
+        for fname in sorted(files_list):
+            if not fname.endswith('.cs'):
+                continue
+            balance_files += 1
+            code = read_text(os.path.join(root, fname)).decode('utf-8-sig', errors='replace')
+            paren, bracket, brace, state = _r33d_scan(code)
+            if paren != 0 or bracket != 0 or brace != 0 or state != 'code':
+                problems.append('%s fails the balance law (parens%+d brackets%+d braces%+d state=%s) -- a comment may have swallowed a paren (the R33c disease)' % (fname, paren, bracket, brace, state))
+    if balance_files < 250:
+        problems.append('the balance law scanned only %d files -- the source tree shrunk?' % balance_files)
+    # the round's own fix: all three shared-open using lines close BOTH parens
+    if cap.count('FileShare.Read | FileShare.Write, 1 << 16))') != 3:
+        problems.append('the three shared-open using lines must close BOTH parens (found %d of 3)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16))'))
     return problems
 
 

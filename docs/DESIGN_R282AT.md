@@ -8025,4 +8025,41 @@ expectation after the fixes: **2992/0** — and the bench itself is the
 CI runner now (the R279 round's wish, come true by the owner's own
 build).
 
-Firmware untouched. Stamp R282.127 / 0.1.127.
+
+---
+
+## PART R33d — the confession round: the break R33c itself built
+
+The bench pulled R33c and met 33 syntax errors in CaptureFile.cs
+(lines 445/528/560 + the cascade).
+
+**The root — R33c's own edit.** The three probe/range stream
+replacements ended with ONE closing paren, and the original line's
+SECOND paren (closing the `using (`) landed after the injected
+comment — a paren imprisoned inside a comment; `using (` never
+closed, and the file's structure cascaded apart.
+
+**The second confession — the tooling.** The R33c naive stripper
+measured `parens +3` and was RIGHT; a buggy one-pass "true scanner"
+(state never reset to code after a line comment — everything after
+the first `//` counted as comment) reported balance 0 and overrode
+the correct number. THE LESSON: when two scanners disagree, the
+disagreement itself is the signal.
+
+**The fix:** all three lines — the comment above the using, both
+parens intact. The one-pass scanner repaired (state reset at the
+newline) and run over all 297 files: every file balances and ends in
+code state.
+
+**The permanent law (check #324 — THE BALANCE LAW):** every .cs
+file, every round, one comment/string-aware pass — parens, brackets
+and braces must each balance to zero, and the lexer must end in CODE
+state. A comment swallowing a paren (the R33c disease), a bare
+missing paren, or an unterminated string are all red. This law would
+have caught the break at R33c's own commit.
+
+**Meters:** negative battery 3/3 (the disease recreated exactly; a
+bare missing paren; an unterminated string — all CAUGHT) + the
+untouched-site control silent; full battery 324/324.
+
+Firmware untouched. Stamp R282.128 / 0.1.128.

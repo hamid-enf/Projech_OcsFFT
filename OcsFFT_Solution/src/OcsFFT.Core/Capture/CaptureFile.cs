@@ -440,7 +440,8 @@ namespace Enf.OcsFFT.Core.Capture
         public static CaptureHeaderInfo ReadHeader(string path)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16)   // R33c: the reading half — a live recording stays readable)
+            // R33c: the reading half — a live recording stays readable
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
             {
                 var probe = new byte[1024 * 1024];
                 int got = ReadFill(stream, probe, 0, Math.Min(probe.Length, (int)Math.Min(stream.Length, int.MaxValue)));
@@ -523,7 +524,8 @@ namespace Enf.OcsFFT.Core.Capture
             if (start >= info.SampleCount || count == 0) return new double[0];
             if (count > info.SampleCount - start) count = info.SampleCount - start;
 
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16)   // R33c: the reading half — a live recording stays readable)
+            // R33c: the reading half — a live recording stays readable
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
             {
                 stream.Seek(info.PayloadOffset + start * 8, SeekOrigin.Begin);
                 var payload = new byte[count * 8];
@@ -555,7 +557,8 @@ namespace Enf.OcsFFT.Core.Capture
 
             long drawn = (count + stride - 1) / stride;
             var result = new double[drawn];
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16)   // R33c: the reading half — a live recording stays readable)
+            // R33c: the reading half — a live recording stays readable
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
             {
                 var eight = new byte[8];
                 for (long i = 0; i < drawn; i++)
