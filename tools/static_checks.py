@@ -25727,6 +25727,157 @@ def check_r30_recorder_roll_round():
     return problems
 
 
+def check_r31_honest_exit_round():
+    """R31 (V2 S1-04 + S1-05 + S1-11 + S1-12 + S1-13 + S1-20 -- the
+    honest exit: every path out of the transport leaves a state the
+    next call can name). The six S1 P2s that slipped past the R19
+    sweep's "biggest leftovers" list, each verified on the live tree:
+    a Stop the board never confirmed left state=Streaming forever;
+    FireError made the instance a grave (Close refused to leave
+    Faulted, the latch never re-armed -- one consumer exception killed
+    it FOREVER); Open ran _stream.Start() before the try and leaked the
+    command port on a bind failure; SerialPortTransport.Open overwrote
+    _port without closing the old one; the rate ladder's back-off loop
+    froze for ~480,000,000 iterations on a degenerate cap; the
+    hardware-FFT results carried board NaN/Inf floats all the way to
+    the panel. THE LAW: the honest exit (Stop-timeout -> Idle + sid
+    dead + rethrow, the blind STOP at Close stays the net); Faulted is
+    not a grave (Close -> Disconnected, the one-error-per-connection
+    latch re-arms); a Start that throws reaches the catch's cleanup;
+    a serial re-open closes the old port first; the ladder solves in
+    closed form (bit-identical, zero iterations); a poisoned FFT
+    measurement dies at the parse border (its own datagram -- no real
+    sample dies with it)."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r31.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r31.py is missing (the honest-exit mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r31 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        dev = rd("OcsFFT.Transport/EnfDevice.cs")
+        serial = rd("OcsFFT.Transport/SerialPortTransport.cs")
+        proto = rd("OcsFFT.Transport/EnfProtocol.cs")
+    except Exception as ex:
+        return ["R31 read failed: " + str(ex)]
+
+    def method_body(src, signature):
+        i = src.find(signature)
+        if i < 0:
+            return ""
+        j = src.find("\n        public ", i + len(signature))
+        j2 = src.find("\n        private ", i + len(signature))
+        ends = [x for x in (j, j2) if x > 0]
+        return src[i:min(ends) if ends else len(src)]
+
+    # (1) S1-11 -- Stop's honest catch (the EnfDevice one -- UdpDatagramSource
+    # owns the FIRST public void Stop() in the file; the documented no-op
+    # comment is the unique anchor)
+    stop_body = method_body(dev, "public void Stop()\n        {\n            lock (_gate)\n            {\n                if (_state != DeviceState.Streaming) return;    // documented no-op")
+    if not stop_body:
+        return ["EnfDevice.Stop vanished (R31)"]
+    if "R31/V2 S1-11" not in stop_body:
+        problems.append("Stop lost the S1-11 comment (R31)")
+    catch_i = stop_body.find("catch (Exception)")
+    if catch_i < 0:
+        problems.append("Stop has no catch around SendCommand (R31 -- S1-11)")
+    else:
+        # the catch's own body: from the catch to the rethrow
+        rethrow_i = stop_body.find("throw;", catch_i)
+        catch_seg = stop_body[catch_i:rethrow_i + 10 if rethrow_i > 0 else len(stop_body)]
+        if "_sid = 0;" not in catch_seg:
+            problems.append("Stop's catch must kill the session id (R31 -- S1-11)")
+        if "if (_state == DeviceState.Streaming) _state = DeviceState.Idle;" not in catch_seg:
+            problems.append("Stop's catch must land Idle (R31 -- S1-11)")
+        if rethrow_i < 0:
+            problems.append("Stop's catch must rethrow (R31 -- S1-11)")
+        # the state fix must precede the rethrow inside the catch
+        if rethrow_i > 0 and catch_seg.find("_sid = 0;") > catch_seg.find("throw;"):
+            problems.append("Stop's catch must fix the state BEFORE the rethrow (R31 -- S1-11)")
+
+    # (2) S1-12 -- Faulted is not a grave
+    close_body = method_body(dev, "public void Close()")
+    if not close_body:
+        return ["EnfDevice.Close vanished (R31)"]
+    if "if (_state != DeviceState.Faulted) _state = DeviceState.Disconnected;" in close_body:
+        problems.append("Close still guards Faulted -- the grave shape (R31 -- S1-12)")
+    if "_state = DeviceState.Disconnected;" not in close_body:
+        problems.append("Close must always land Disconnected (R31 -- S1-12)")
+    if "_errorFired = false;" not in close_body:
+        problems.append("Close must re-arm the error latch (R31 -- S1-12)")
+
+    # (3) S1-13 -- Start inside the try
+    open_body = method_body(dev, "public void Open()")
+    if not open_body:
+        return ["EnfDevice.Open vanished (R31)"]
+    start_i = open_body.find("_stream.Start();")
+    try_i = open_body.find("try\n            {")
+    catch_i = open_body.find("catch (Exception)")
+    if not (0 <= try_i < start_i < catch_i):
+        problems.append("_stream.Start() must sit INSIDE the try (R31 -- S1-13)")
+    if open_body.find("R31/V2 S1-13") > start_i or "R31/V2 S1-13" not in open_body:
+        problems.append("the S1-13 comment must name the law at the Start site (R31)")
+    if "_stream.Stop();" not in open_body or "_command.Close()" not in open_body:
+        problems.append("the Open catch must keep its cleanup (R31 -- S1-13)")
+
+    # (4) S1-20 -- the serial re-open guard
+    if "R31/V2 S1-20" not in serial:
+        problems.append("SerialPortTransport lost the S1-20 comment (R31)")
+    open_body_s = method_body(serial, "public void Open()")
+    guard_i = open_body_s.find("if (_port != null) Close();")
+    newport_i = open_body_s.find("var port = new SerialPort(")
+    if not (0 <= guard_i < newport_i):
+        problems.append("the serial re-open guard must close the old port BEFORE building the new one (R31 -- S1-20)")
+
+    # (5) S1-05 -- the closed-form ladder
+    if "while (div < 0xFFFFFFFFul)" in proto:
+        problems.append("the ladder's back-off loop must be gone (R31 -- S1-05)")
+    if "ulong divMin = (tim * 2ul) / (2ul * capHz + 1ul) + 1ul;" not in proto:
+        problems.append("the closed-form divMin is missing (R31 -- S1-05)")
+    if "if (divMin > div) div = divMin;" not in proto:
+        problems.append("the divMin max-law is missing (R31 -- S1-05)")
+    if "R31/V2 S1-05" not in proto:
+        problems.append("the ladder lost the S1-05 comment (R31)")
+    # the pre-existing ladder pins must survive untouched
+    for tok in ("public static uint ResolveRateHz(uint requestedHz, uint capHz)",
+                "const ulong tim = 240000000ul;",
+                "(tim * 2ul + requestedHz) / (2ul * requestedHz)"):
+        if tok not in proto:
+            problems.append("the ladder lost the audited pin %r (R31)" % tok)
+
+    # (6) S1-04 -- the finite border
+    if "R31/V2 S1-04" not in proto:
+        problems.append("EnfProtocol lost the S1-04 comment (R31)")
+    tryparse_body = method_body(proto, "public static bool TryParse(byte[] d, int off, out EnfFftResults r)")
+    if not tryparse_body:
+        return ["EnfFftResults.TryParse vanished (R31)"]
+    # the guard must be LIVE and CONTIGUOUS: whitespace-normalized, the
+    # exact eight-field chain (a `false &&` anywhere in it -- the
+    # dead-hoisted-guard blindness of the R29 lesson -- breaks the match)
+    import re as _re
+    norm = _re.sub(r"\s+", "", tryparse_body)
+    chain_fields = ("AmplitudeV", "RmsV", "SnrDb", "ThdPercent", "SinadDb",
+                    "Enob", "SfdrDb", "NoiseFloorDb")
+    chain = "if(" + "||".join(
+        "double.IsNaN(x.%s)||double.IsInfinity(x.%s)" % (f, f)
+        for f in chain_fields) + ")"
+    if chain not in norm:
+        problems.append("the finite border must be the LIVE contiguous eight-field chain (R31 -- S1-04)")
+    guard_i = tryparse_body.find("double.IsNaN(x.AmplitudeV)")
+    accept_i = tryparse_body.find("r = x;")
+    if not (0 <= guard_i < accept_i):
+        problems.append("the finite border must run BEFORE the accept (R31 -- S1-04)")
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -25738,6 +25889,7 @@ CHECKS.extend([
     ("R28 the session round (V2 S5-06 -- the COMPLETE session round trip: the acquisition front end rides the config — both channels' coupling/probe/invert/BW/deskew, the acquire mode + N, sinc, the memory depth, the ADC sample time, the transfer family + K, the trigger coupling + reject, the display mode; 21 keys with session_schema as the migration anchor; ContainsKey-guarded restores (schema-1 files keep their defaults); the EFFECTIVE truths are saved (the clamped deskew, the clamped N, K=1-by-law on RAW -- never a disabled combo's stale index); the order is the law (avgcount before mode, xfer.mode before xfer.k, trig.coupling before trig.reject); the audit's acceptance: twist -> save -> reset -> restore -> re-save is bit-identical)", check_r28_session_round),
     ("R29 the Ref A grid round (V2 S4-02 -- Ref A keeps its own grid: the store freezes the acquired stream's clock AND mode with the volts; the live-minus-reference difference carries THE GRID GUARD — a clock or mode mismatch bars the subtraction (an unchanged 1 kHz sine read as a 1.760-of-2V beat at half the rate; a PeakDetect-vs-Sample swap swings 1.900 at the SAME clock), line 6 cleared, the one-line hint names both grids and fires ONCE per episode; a re-match unlatches and the difference returns; the frozen display state stays drawable)", check_r29_ref_grid_round),
     ("R30 the recorder-roll round (V2 S7-03 -- the single-rate recorder: the grid identity (rate, mode, decim, depth) is banked at arm time; a mid-run change ROLLS to a fresh -partN segment stamped with the new rate and the hub's current provenance — the old file finalizes clean on its own grid (a 1 kHz tone across a 1 MS/s->500 kS/s drop used to read as 500 Hz on replay); a failed roll disarms honestly and the chunk still reaches the tap; the stop hint names the whole run; the disabled-channel arm is refused outright)", check_r30_recorder_roll_round),
+    ("R31 the honest-exit round (V2 S1-04/S1-05/S1-11/S1-12/S1-13/S1-20 -- every path out of the transport leaves a state the next call can name: a Stop the board never confirmed still ends the host session honestly; Faulted is not a grave (Close recovers, the error latch re-arms); an Open whose Start throws leaks nothing; a serial re-open closes the old port first; the rate ladder solves in closed form (bit-identical, zero iterations -- the 480,000,000-iteration degenerate-cap freeze dies); a poisoned hardware-FFT measurement dies at the parse border)", check_r31_honest_exit_round),
 ])
 
 

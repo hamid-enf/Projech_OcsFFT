@@ -400,9 +400,15 @@ namespace Enf.OcsFFT.Transport
                 _streamSubscribed = true;
             }
             lock (_gate) { _datagramsReceived = 0; _bytesReceived = 0; }   // armed before the socket exists
-            _stream.Start();
             try
             {
+                // R31/V2 S1-13: Start lives INSIDE the try — a bind
+                // failure must reach the catch's cleanup (stream stop +
+                // command close). The old shape ran Start before the try:
+                // a thrown Start leaked the command port open until app
+                // exit. Stop is safe on a half-started source (its own
+                // null guards — see UdpDatagramSource.Stop).
+                _stream.Start();
                 // The bench's opening law: idle any leftover session FIRST
                 // (a dead app may have left one streaming; the blind STOP is
                 // capable and cache-safe — its answer, or none, is fine).
@@ -977,8 +983,28 @@ namespace Enf.OcsFFT.Transport
             {
                 if (_state != DeviceState.Streaming) return;    // documented no-op
             }
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdStop, null,
-                _options.CommandTimeoutMs, _options.StopRetries);
+            EnfCtlResponse response;
+            try
+            {
+                response = SendCommand(EnfProtocol.CmdStop, null,
+                    _options.CommandTimeoutMs, _options.StopRetries);
+            }
+            catch (Exception)
+            {
+                // R31/V2 S1-11: the board never confirmed the stop — the
+                // HOST still ends its session honestly (Idle, sid dead:
+                // the frames stop emitting, Stop stays callable, and the
+                // blind STOP at Close remains the board-side net). The
+                // old shape left state = Streaming forever — the UI
+                // believed a live stream that was already abandoned;
+                // the caller hears the timeout, never a silent lie.
+                lock (_gate)
+                {
+                    _sid = 0;
+                    if (_state == DeviceState.Streaming) _state = DeviceState.Idle;
+                }
+                throw;
+            }
             LastFinals = default(EnfSessionFinals);
             if (response != null && response.Status == EnfProtocol.StOk
                 && response.Body.Length >= 12)
@@ -1013,7 +1039,14 @@ namespace Enf.OcsFFT.Transport
                 _request = null;
                 _config = null;
                 _sid = 0;
-                if (_state != DeviceState.Faulted) _state = DeviceState.Disconnected;
+                // R31/V2 S1-12: Faulted is not a grave — Close is the
+                // recovery. The instance returns to Disconnected (Open is
+                // legal again) and the one-error-per-connection latch
+                // re-arms. The old shape left a Faulted device unopenable
+                // FOREVER — "already open (Faulted)" — after a single
+                // consumer exception in DataAvailable.
+                _state = DeviceState.Disconnected;
+                _errorFired = false;
                 // R282: the transfer state dies with the session — a
                 // reused instance must not speak a closed session's grid
                 TransferMode = EnfProtocol.TmRaw;

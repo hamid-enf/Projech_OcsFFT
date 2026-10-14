@@ -1358,6 +1358,27 @@ namespace Enf.OcsFFT.Transport
             x.Window = d[off + 43];
             x.SizeLog2 = d[off + 44];
             x.Flags = d[off + 45];
+            // R31/V2 S1-04: the finite border — the board can ship
+            // NaN/Inf floats (log10(0), 0/0 and friends; the firmware's
+            // wr32f has no guard of its own). A poisoned measurement
+            // dies HERE, whole: TryParse false -> the F-02 transactional
+            // reject counts the datagram malformed and the wire names
+            // it — the panel never shows a number the board never
+            // measured. The event rides its OWN datagram
+            // (ENF_EmitFftResults packs one chunk, never beside data),
+            // so no real sample dies with it. F0Hz is u32 mHz — finite
+            // by construction.
+            if (double.IsNaN(x.AmplitudeV) || double.IsInfinity(x.AmplitudeV)
+                || double.IsNaN(x.RmsV) || double.IsInfinity(x.RmsV)
+                || double.IsNaN(x.SnrDb) || double.IsInfinity(x.SnrDb)
+                || double.IsNaN(x.ThdPercent) || double.IsInfinity(x.ThdPercent)
+                || double.IsNaN(x.SinadDb) || double.IsInfinity(x.SinadDb)
+                || double.IsNaN(x.Enob) || double.IsInfinity(x.Enob)
+                || double.IsNaN(x.SfdrDb) || double.IsInfinity(x.SfdrDb)
+                || double.IsNaN(x.NoiseFloorDb) || double.IsInfinity(x.NoiseFloorDb))
+            {
+                return false;
+            }
             r = x;
             return true;
         }
@@ -1479,12 +1500,19 @@ namespace Enf.OcsFFT.Transport
             if (requestedHz < 1u) return 0u;
             ulong div = (tim * 2ul + requestedHz) / (2ul * requestedHz);
             if (div < 1ul) div = 1ul;
-            while (div < 0xFFFFFFFFul)
-            {
-                ulong actual = (tim * 2ul + div) / (2ul * div);
-                if (actual <= capHz) break;
-                div++;
-            }
+            // R31/V2 S1-05: the closed-form ladder. actual(div) =
+            // floor(tim/div + 1/2) is non-increasing in div, so the
+            // smallest divisor with actual <= cap solves directly:
+            // 2*tim < div*(2*cap + 1)  =>  divMin = 2*tim/(2*cap+1) + 1.
+            // BIT-IDENTICAL to the old back-off loop for every input
+            // (the mirror sweeps 100k+ pairs against the loop), with
+            // ZERO iterations — the old loop was a freeze bomb on a
+            // degenerate cap: cap=0 meant 480,000,000 increments
+            // (seconds on the caller's thread) to answer 0; the closed
+            // form answers instantly, the same 0.
+            ulong divMin = (tim * 2ul) / (2ul * capHz + 1ul) + 1ul;
+            if (divMin > div) div = divMin;
+            if (div > 0xFFFFFFFFul) div = 0xFFFFFFFFul;
             return (uint)((tim * 2ul + div) / (2ul * div));
         }
     }

@@ -99,6 +99,15 @@ namespace Enf.OcsFFT.Transport
 
         public void Open()
         {
+            // R31/V2 S1-20: the re-open guard — a second Open closes the
+            // OLD port first. The previous shape overwrote _port and
+            // leaked it open, so the next Open hit
+            // UnauthorizedAccessException on OUR OWN port until an
+            // explicit Close or app exit. LoopbackTransport refuses a
+            // double-open; a serial port re-binds — close-then-open is
+            // the honest serial law (and the pairing half of S1-13: an
+            // EnfDevice.Open that fails mid-way can now always re-open).
+            if (_port != null) Close();
             if (string.IsNullOrEmpty(_settings.Port))
             {
                 throw new InvalidOperationException("No port selected.");

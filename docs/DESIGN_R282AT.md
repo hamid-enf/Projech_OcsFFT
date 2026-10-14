@@ -7740,4 +7740,77 @@ removed); full battery static 321/321. No new self-test (an
 orchestration round — the R24/R28/R29 precedent; the mirror and the
 static check are the witnesses).
 
-Firmware untouched. Stamp R282.122 / 0.1.122.
+
+---
+
+## PART R31 — V2 S1-04/S1-05/S1-11/S1-12/S1-13/S1-20: the honest exit
+
+The V2 audit's S1 P2s that no round had ever adjudicated — the R19
+sweep named only "the biggest leftovers" and these six slipped past
+its list. Each was verified on the live tree before the fix:
+
+- **S1-11:** `Stop()` — a command timeout threw past the state fixups;
+  the device stayed `Streaming` forever, a live stream already
+  abandoned.
+- **S1-12:** `FireError` made the instance a grave — `Close` refused
+  to leave `Faulted` and `_errorFired` never reset, so ONE consumer
+  exception in `DataAvailable` killed the instance FOREVER ("already
+  open (Faulted)").
+- **S1-13:** `Open()` ran `_stream.Start()` BEFORE the try — a bind
+  failure leaked the command port until app exit.
+- **S1-20:** `SerialPortTransport.Open()` overwrote `_port` without
+  closing the old one; the next Open died on
+  `UnauthorizedAccessException` against our own port.
+- **S1-05:** the rate ladder's back-off loop iterated up to
+  **480,000,000** times on a degenerate cap (cap=0) — seconds of
+  freeze on the caller's thread — to answer 0.
+- **S1-04:** `EnfFftResults.TryParse` accepted raw board floats with
+  no finite guard — a NaN/Inf (the firmware's `wr32f` has none either;
+  log10(0), 0/0) rode all the way to the measurements panel.
+
+**The law (the audit's own shape — the honest exit):**
+
+1. A Stop the board never confirmed still ends the HOST session
+   honestly: `Idle`, sid dead, the timeout rethrown so the caller
+   hears it; the blind STOP at `Close` stays the board-side net.
+2. Faulted is not a grave: `Close` always lands `Disconnected` and
+   re-arms the one-error-per-CONNECTION latch.
+3. A Start that throws reaches the catch's cleanup — nothing leaks
+   (`Stop` is safe on a half-started source, its own null guards).
+4. A serial re-open closes the old port first (close-then-open — the
+   serial law; Loopback refuses doubles, its own law).
+5. The ladder solves in CLOSED FORM: `divMin = 2*tim/(2*cap+1) + 1`,
+   `div = max(div, divMin)` — BIT-IDENTICAL to the old loop for every
+   input (the mirror sweeps 50k+ pairs; the anchors hold: 110k ->
+   109 991, 130k -> 130 011, the 3.6M cap rung 3 582 090), with ZERO
+   iterations: the degenerate-cap freeze dies.
+6. The finite border: all eight `ReadF32` fields of the hardware-FFT
+   results are guarded NaN/Infinity at `TryParse` — a poisoned
+   measurement dies whole (the F-02 transactional reject counts the
+   datagram malformed and the wire names it). The event rides its OWN
+   datagram (`ENF_EmitFftResults` packs one chunk, never beside
+   data), so no real sample dies with it; F0Hz is u32 mHz — finite by
+   construction.
+
+**Adjudicated without a fix (the witnesses):** S1-01/S1-09 were fixed
+by the F-02/F-01 rounds (T-31/T-32) — the V2 report was written on
+the R282.92 tree, BEFORE those rounds. S1-15's slow consumer is
+architecturally gone (the E-1/E-2 drain + the R20 WaitForData law —
+the consumer pulls off the UDP thread; OnFrame is an append). S1-14
+(the per-datagram allocation A/B arm) is unproven performance work —
+deferred, not tied to any proven crash.
+
+**Meters:** mirror_r31 (13 proofs — the ladder's bit-identity and the
+freeze's death by number, the four state-machine laws, the finite
+border, six source-pin groups) all green; static check #322 (the
+catch-scoped Stop pins, the banned grave shape, the try/Start/catch
+order, the guard-before-new-port order, divMin + the banned loop, and
+the finite chain matched LIVE and CONTIGUOUS whitespace-normalized —
+the N10 dead-hoisted-guard blindness forced the hardening, and the
+mid-chain/half-field probes N10b/N10c are caught too); negative
+battery 14/14 RED; full battery static 322/322. No new self-test (the
+existing Transport suites stay green — the ladder is bit-identical
+and the border only rejects inputs no test ever fed; the mirror and
+the static check are the round's witnesses, the R29/R30 precedent).
+
+Firmware untouched. Stamp R282.123 / 0.1.123.
