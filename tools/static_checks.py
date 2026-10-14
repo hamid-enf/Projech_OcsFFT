@@ -26210,8 +26210,8 @@ def check_r33_using_coverage_round():
     # the reader's share law: a capture file is readable at ANY stage of
     # its life (the recorder holds Write+FileShare.Read; the READER must
     # allow that writer to coexist)
-    if 'private static byte[] ReadAllBytesShared(string path)' not in cap:
-        problems.append('CaptureFile lost the shared reader helper (R33c)')
+    if 'internal static byte[] ReadAllBytesShared(string path)' not in cap:
+        problems.append('CaptureFile lost the shared reader helper (R33c; internal since R33e — the kill-shape test rides it)')
     # the CODE tokens only (the helper's own doc comment names the law in prose — a prose count is blind)
     if cap.count('FileShare.Read | FileShare.Write, 1 << 16)') != 3:
         problems.append('CaptureFile must share WRITE on all three probe/range stream opens (found %d)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16)'))
@@ -26219,6 +26219,12 @@ def check_r33_using_coverage_round():
         problems.append('the shared reader helper lost its own share-write open (R33c)')
     if 'File.ReadAllBytes(' in cap:
         problems.append('CaptureFile must not use File.ReadAllBytes (it opens FileShare.Read alone — the live recorder refuses it, R33c)')
+    # R33e: the kill-shape TEST reads the raw bytes while the recorder
+    # deliberately still holds the file — it must ride the same shared law
+    if 'byte[] r21kbytes = CaptureFile.ReadAllBytesShared(r21kill);' not in stc:
+        problems.append('the kill-shape test must read its bytes through the shared reader (the recorder is deliberately open, R33e)')
+    if 'File.ReadAllBytes(r21kill' in stc:
+        problems.append('the kill-shape test must not use File.ReadAllBytes on the live kill file (R33e)')
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

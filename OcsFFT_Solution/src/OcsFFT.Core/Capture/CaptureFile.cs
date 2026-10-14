@@ -277,8 +277,10 @@ namespace Enf.OcsFFT.Core.Capture
         /// live recorder's write access refused it (IOException, "being
         /// used by another process"): the R21 mid-recording readout test
         /// caught it at the bench — the first real run of the dark-build
-        /// era's tests.</summary>
-        private static byte[] ReadAllBytesShared(string path)
+        /// era's tests. R33e: INTERNAL — the self-test's kill-shape byte
+        /// read rides the same law (the recorder is deliberately never
+        /// closed there; a plain File.ReadAllBytes dies on it too).</summary>
+        internal static byte[] ReadAllBytesShared(string path)
         {
             using (FileStream stream = new FileStream(path, FileMode.Open,
                 FileAccess.Read, FileShare.Read | FileShare.Write))

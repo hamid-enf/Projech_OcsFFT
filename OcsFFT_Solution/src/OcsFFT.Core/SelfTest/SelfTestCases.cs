@@ -7932,7 +7932,10 @@ namespace Enf.OcsFFT.Core
                 r21krec.Append(new double[DeepRecorder.BlockSamples]);   // one full block -> flushed
                 r21krec.Append(new double[DeepRecorder.BlockSamples]);   // a second full block
                 // NO checkpoint, NO Close — this is the kill-between-checkpoints file.
-                byte[] r21kbytes = File.ReadAllBytes(r21kill);
+                // R33e: the raw byte count rides the shared-read law too — the
+                // recorder deliberately still holds the file (the kill shape),
+                // and a plain File.ReadAllBytes dies on its write access.
+                byte[] r21kbytes = CaptureFile.ReadAllBytesShared(r21kill);
                 long r21kpayload = r21kbytes.Length - (CaptureFile.Magic.Length + 4 + DeepRecorder.ReservedHeaderBytes);
                 CaptureData r21kload = CaptureFile.Load(r21kill);
                 SelfTest.Check(r21kpayload == (5000 + 2 * DeepRecorder.BlockSamples) * 8

@@ -8062,4 +8062,38 @@ have caught the break at R33c's own commit.
 bare missing paren; an unterminated string — all CAUGHT) + the
 untouched-site control silent; full battery 324/324.
 
-Firmware untouched. Stamp R282.128 / 0.1.128.
+
+---
+
+## PART R33e — the kill-shape read (the Deep memory case, continued)
+
+2993/1 at the bench: the two R33c test fixes went green, the
+checkpoint test passed its mid-recording Load (the reader's share law
+works), and the case progressed to line 7935 — where the TEST ITSELF
+read the raw bytes with File.ReadAllBytes on the kill recorder, which
+is deliberately still open (no Close IS the kill shape). R33c had
+fixed CaptureFile's four sites, not the test's own direct read.
+
+**The fix:** the ReadAllBytesShared helper promoted private -> internal
+(the same law — a capture file is readable at any stage of its life)
+and the kill-shape test reads through it.
+
+**The cousins, swept:** every DeepRecorder in the Deep memory case
+audited for an unbalanced open — r21krec and r27Crash (the kill and
+crash shapes, deliberately open) and cancelRec (harmless: Cancel
+disposes the stream itself). The case's finally swallows the
+directory-delete IOException (best-effort temp cleanup), so the
+deliberate handle leaks are tolerated BY DESIGN and cannot fail the
+run.
+
+**The honest note:** everything after line 7935 in this case has
+NEVER executed on a real machine (run 1 died at 7889, run 2 at 7935)
+— this fix releases the rest of the case (the R27 seam and belt, the
+R22 scan wiring, Cancel, the validation refusals) for its first real
+run. If anything else lives there, the bench will name it.
+
+**Meters:** the internal-helper pin, the kill-site pin, and the
+direct-read ban added to check #324; negative battery 2/2; full
+battery 324/324.
+
+Firmware untouched. Stamp R282.129 / 0.1.129.
