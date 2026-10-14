@@ -382,6 +382,10 @@
                         <ComboBoxItem Content="CISPR 32 Cl.B conducted - QP" />
                         <ComboBoxItem Content="CISPR 32 Cl.B conducted - average" />
                     </ComboBox>
+                    <TextBlock Text="corr dB" VerticalAlignment="Center" Margin="10,0,0,0" />
+                    <TextBox x:Name="EmcCorrBox" MinWidth="48" Margin="4,0,0,0" Text="0"
+                             TextChanged="OnEmcCorrChanged"
+                             ToolTip="S14-01: correction added to the spectrum before the verdict - probe/cable/LISN gain in dB (negative for attenuation). Empty or invalid reads as 0." />
                 </StackPanel>
                 <TextBlock x:Name="EmcVerdictText" FontFamily="Consolas" FontSize="10.5"
                            TextWrapping="Wrap" Margin="0,6,0,0"

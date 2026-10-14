@@ -3626,6 +3626,16 @@ namespace Enf.OcsFFT.App.Views
             UpdateEmcVerdict();
         }
 
+        // S14-01: the correction box rides the verdict live (a bad box
+        // reads as 0 inside UpdateEmcVerdict — the NaN-parse family,
+        // S5-02; the box sits BEFORE EmcVerdictText in the XAML so the
+        // initial Text="0" event fires during InitializeComponent too).
+        private void OnEmcCorrChanged(object sender, TextChangedEventArgs e)
+        {
+            if (EmcVerdictText == null) return; // during InitializeComponent
+            UpdateEmcVerdict();
+        }
+
         private void UpdateEmcVerdict()
         {
             if (EmcVerdictText == null) return;
@@ -3644,7 +3654,27 @@ namespace Enf.OcsFFT.App.Views
             LimitLine line = sel == 1
                 ? EmcLimits.Cispr32ClassBConductedQp
                 : EmcLimits.Cispr32ClassBConductedAverage;
-            LimitVerdict v = line.Evaluate(_lastMeasure.Frequencies, _lastMeasure.Db);
+            // S14-01 (the V2 audit's EMC verdict item): THE UNIT LAW — the
+            // spectrum's dB is dBV PEAK, the CISPR lines are dBµV on an
+            // RMS-calibrated receiver. The old verdict compared the two
+            // directly and sat ~123 dB below the limit: a conducted table
+            // could NEVER fail (a 1 mV RMS tone — 60.0 dBµV, 4 dB OVER the
+            // QP plateau — read −57 dBV and passed by +113 dB). The bridge
+            // rides every bin now, plus the user's correction (probe /
+            // cable / LISN, dB). A bad correction box reads as 0 (the
+            // NaN-parse family, S5-02 — never a NaN verdict).
+            double corrDb = 0.0;
+            if (EmcCorrBox != null)
+            {
+                double c;
+                if (double.TryParse((EmcCorrBox.Text ?? "").Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out c)
+                    && !double.IsNaN(c) && !double.IsInfinity(c))
+                {
+                    corrDb = c;
+                }
+            }
+            LimitVerdict v = line.EvaluateDbuV(_lastMeasure.Frequencies, _lastMeasure.Db, corrDb);
             if (v == null)
             {
                 EmcVerdictText.Text = "No bins inside the line's span ("
@@ -3652,7 +3682,8 @@ namespace Enf.OcsFFT.App.Views
                     + " MHz) - no verdict, never a fake pass.";
                 return;
             }
-            string text = "CISPR 32 Cl.B (" + (sel == 1 ? "QP" : "average") + "): "
+            string text = "CISPR 32 Cl.B (" + (sel == 1 ? "QP" : "average")
+                + ") pre-compliance (indicative): "
                 + (v.Pass ? "PASS" : "FAIL")
                 + " · worst margin " + v.WorstMarginDb.ToString("0.0") + " dB at "
                 + (v.WorstFrequencyHz / 1e6).ToString("0.###") + " MHz";
@@ -3660,6 +3691,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 text += " · first violation " + (v.FirstViolationHz.Value / 1e6).ToString("0.###") + " MHz";
             }
+            // S14-01: the verdict NAMES its own unit bridge — the reader
+            // sees WHICH numbers were compared (dBµV RMS, corrected).
+            text += " · dBVpk→dBµVRMS"
+                + (corrDb != 0.0
+                    ? " (corr " + corrDb.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " dB)"
+                    : "");
             // F3: save-on-event - a NEW fail auto-writes the spectrum CSV
             // (the path is reported right here - the save is never silent).
             if (!v.Pass && _lastEmcPass != false)

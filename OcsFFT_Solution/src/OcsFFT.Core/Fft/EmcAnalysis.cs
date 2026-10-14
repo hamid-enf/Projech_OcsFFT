@@ -189,6 +189,29 @@ namespace Enf.OcsFFT.Core.Fft
         public double? FirstViolationHz;
     }
 
+    /// <summary>S14-01 (the V2 audit's EMC verdict item): THE UNIT LAW.
+    /// The analyzer's Db is dBV PEAK (20·log10 of a tone's peak
+    /// amplitude); the CISPR limit lines are dBµV on an RMS-calibrated
+    /// receiver. The bridge: dBµV = dBV + 120 − 20·log10(√2), plus the
+    /// user's correction (probe/cable/LISN gain, dB). Without it the
+    /// verdict sat ~123 dB below the limit and a conducted table could
+    /// NEVER fail: the audit's example — a 1 mV RMS tone IS 60.0 dBµV,
+    /// 4 dB OVER the 56 dBµV QP plateau — read as −57 dBV and PASSED
+    /// with a +113 dB margin.</summary>
+    public static class EmcUnits
+    {
+        /// <summary>20·log10(√2) = 10·log10(2) — the peak-to-RMS penalty
+        /// of a pure tone (the receiver an RMS meter is).</summary>
+        public const double PeakToRmsDb = 3.0102999566398121;
+
+        /// <summary>The full bridge: one spectrum bin in dBV peak to
+        /// dBµV RMS, plus the user's correction in dB.</summary>
+        public static double DbuVRmsFromDbVPeak(double dbVPeak, double correctionDb)
+        {
+            return dbVPeak + 120.0 - PeakToRmsDb + correctionDb;
+        }
+    }
+
     /// <summary>A piecewise-LOG-linear limit line: (MHz, dBuV) points;
     /// between points the limit interpolates linearly in log10(f) —
     /// the EMC convention. Bins OUTSIDE the line's frequency span are
@@ -303,6 +326,26 @@ namespace Enf.OcsFFT.Core.Fft
             }
             if (verdict != null) verdict.Pass = verdict.WorstMarginDb >= 0;
             return verdict;
+        }
+
+        /// <summary>S14-01: judge a dBV-PEAK spectrum against the line's
+        /// dBµV limits — the unit bridge (EmcUnits) rides every bin
+        /// BEFORE the margin, plus the user's correction (probe/cable/
+        /// LISN, dB). The raw Evaluate stays for callers that already
+        /// hold dBµV.</summary>
+        public LimitVerdict EvaluateDbuV(double[] frequenciesHz, double[] dbVPeak,
+            double correctionDb)
+        {
+            if (frequenciesHz == null) throw new ArgumentNullException("frequenciesHz");
+            if (dbVPeak == null) throw new ArgumentNullException("dbVPeak");
+            if (frequenciesHz.Length != dbVPeak.Length)
+                throw new ArgumentException("Frequencies and values must be parallel.");
+            double[] dbuv = new double[dbVPeak.Length];
+            for (int i = 0; i < dbuv.Length; i++)
+            {
+                dbuv[i] = EmcUnits.DbuVRmsFromDbVPeak(dbVPeak[i], correctionDb);
+            }
+            return Evaluate(frequenciesHz, dbuv);
         }
     }
 

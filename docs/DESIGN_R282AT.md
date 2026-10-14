@@ -8096,4 +8096,42 @@ run. If anything else lives there, the bench will name it.
 direct-read ban added to check #324; negative battery 2/2; full
 battery 324/324.
 
-Firmware untouched. Stamp R282.129 / 0.1.129.
+
+---
+
+## PART R34 — the EMC verdict's unit law (V2 audit S14-01, its P1)
+
+The bench report's own biggest product risk, adjudicated LIVE on the
+current tree: the verdict compared a dBV-peak spectrum against dBµV
+limit lines directly — a ~123 dB slip (the +120 µV step plus the
+3.01 dB peak-to-RMS penalty), so a conducted CISPR table could NEVER
+fail: the audit's golden example, a 1 mV RMS tone at 1 MHz — 60.0
+dBµV, 4 dB OVER the 56 dBµV QP plateau — read as −57 dBV and PASSED
+with a +113 dB margin, and the save-on-fail path never once fired.
+
+**The fix — the unit law, in three layers:**
+1. Core: the `EmcUnits` class (the `PeakToRmsDb = 10·log10(2)`
+   constant + the bridge `DbuVRmsFromDbVPeak(dBV, corr)`) and
+   `LimitLine.EvaluateDbuV(freqs, dbVPeak, corr)` — the bridge rides
+   every bin BEFORE the margin; the raw Evaluate stays for callers
+   that already hold dBµV.
+2. UI: the verdict judges through the bridge, a live correction box
+   (probe/cable/LISN gain in dB; a bad or empty box reads as 0 — the
+   S5-02 NaN-parse family, never a NaN verdict), the
+   "pre-compliance (indicative)" label, and the verdict NAMES its own
+   bridge (dBVpk→dBµVRMS + corr) so the reader sees which numbers
+   were compared.
+3. Tests: the audit's golden pair — 1 mV RMS ⇒ 60.0 dBµV ⇒ FAIL,
+   margin −4.0 ±0.01; 100 µV RMS ⇒ 40.0 dBµV ⇒ PASS, margin +16.0;
+   the +20 dB correction on the PASS case lands exactly on the FAIL
+   case's margin (a correction is not cosmetic); the constant is
+   10·log10(2) to 1e-12; non-parallel arrays refused. With FAIL now
+   reachable, the auto-save-on-fail (the EMC events CSV) wakes up.
+
+**Meters:** the R34 pins in check #324 (the four Core tokens, the
+bridged call, the raw-Evaluate ban on the verdict path, the
+pre-compliance label, the NaN/Inf-parse rejection, the wired XAML
+box, the four golden-pair pins); negative battery 3/3 + the silent
+control; full battery 324/324; the console meter: 3000 = 2994 + 6.
+
+Firmware untouched. Stamp R282.130 / 0.1.130.

@@ -26225,6 +26225,41 @@ def check_r33_using_coverage_round():
         problems.append('the kill-shape test must read its bytes through the shared reader (the recorder is deliberately open, R33e)')
     if 'File.ReadAllBytes(r21kill' in stc:
         problems.append('the kill-shape test must not use File.ReadAllBytes on the live kill file (R33e)')
+
+    # ---- R34 (the V2 audit's S14-01, its P1): THE EMC UNIT LAW — the
+    # spectrum's dB is dBV PEAK, the CISPR lines are dBµV on an
+    # RMS-calibrated receiver: the verdict must cross the bridge
+    # (dBV + 120 - 10*log10(2) + the user's correction) BEFORE the
+    # margin. The audit's own numbers: a conducted table could NEVER
+    # fail — a 1 mV RMS tone (60.0 dBuV, 4 dB OVER the QP plateau)
+    # read -57 dBV and PASSED by +113 dB. ----
+    emc = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'EmcAnalysis.cs')).decode('utf-8-sig', errors='replace')
+    fftw = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs')).decode('utf-8-sig', errors='replace')
+    fftx = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml')).decode('utf-8-sig', errors='replace')
+    for token in ('public static class EmcUnits',
+                  'public const double PeakToRmsDb = 3.0102999566398121',
+                  'return dbVPeak + 120.0 - PeakToRmsDb + correctionDb;',
+                  'public LimitVerdict EvaluateDbuV(double[] frequenciesHz, double[] dbVPeak,'):
+        if token not in emc:
+            problems.append('the EMC unit law lost a piece (missing %r in EmcAnalysis.cs, R34)' % token)
+    if 'line.EvaluateDbuV(_lastMeasure.Frequencies, _lastMeasure.Db, corrDb);' not in fftw:
+        problems.append('the EMC verdict must judge the dBV spectrum through the unit bridge (R34)')
+    if 'line.Evaluate(_lastMeasure.Frequencies, _lastMeasure.Db)' in fftw:
+        problems.append('a raw Evaluate on the EMC verdict path is the 123 dB slip back (R34)')
+    if 'pre-compliance (indicative)' not in fftw:
+        problems.append('the EMC verdict must carry the pre-compliance label (R34)')
+    if '!double.IsNaN(c) && !double.IsInfinity(c)' not in fftw:
+        problems.append('the EMC correction parse must reject NaN/Inf (the S5-02 parse family, R34)')
+    if 'x:Name="EmcCorrBox"' not in fftx or 'TextChanged="OnEmcCorrChanged"' not in fftx:
+        problems.append('the EMC correction box must exist in the XAML and be wired (R34)')
+    if 'private void OnEmcCorrChanged' not in fftw:
+        problems.append('the EMC correction handler must exist (R34)')
+    for token in ('EmcUnits.DbuVRmsFromDbVPeak(dbPk1mV, 0.0)',
+                  'EvaluateDbuV(',
+                  'WorstMarginDb - (-4.0)',
+                  'WorstMarginDb - 16.0'):
+        if token not in stc:
+            problems.append('the S14-01 golden pair lost a pin (missing %r, R34)' % token)
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

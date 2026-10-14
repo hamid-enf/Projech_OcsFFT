@@ -20783,6 +20783,43 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.CheckThrows<ArgumentException>(delegate
             { ChannelMath.AcprDb(new double[] { -4000 }, new double[] { 0 }); },
                 "ACPR: a main channel so deep it underflows to zero power refused");
+
+            // ---- S14-01 (the V2 audit's P1): the UNIT LAW ---------------
+            // The audit's golden pair: a 1 mV RMS tone IS 60.0 dBµV — 4 dB
+            // OVER the 56 dBµV QP plateau (FAIL, margin −4.0); 100 µV RMS is
+            // 40.0 dBµV (PASS, margin +16.0). The old verdict compared dBV
+            // peak to dBµV and could NEVER fail (it read −57 dBV and passed
+            // by +113 dB on the same tone).
+            SelfTest.Check(Math.Abs(EmcUnits.PeakToRmsDb - 10.0 * Math.Log10(2.0)) < 1e-12
+                && Math.Abs(EmcUnits.DbuVRmsFromDbVPeak(0.0, 0.0) - (120.0 - EmcUnits.PeakToRmsDb)) < 1e-9,
+                "S14-01 the bridge constants: PeakToRmsDb is exactly 10·log10(2) and 0 dBVpk -> 116.9897 dBµV (the +120 µV step and the peak->RMS penalty are separate, named numbers)");
+            double dbPk1mV = 20.0 * Math.Log10(0.001 * Math.Sqrt(2.0));
+            SelfTest.Check(Math.Abs(EmcUnits.DbuVRmsFromDbVPeak(dbPk1mV, 0.0) - 60.0) < 0.01,
+                "S14-01 the unit law: the analyzer's dB for a 1 mV RMS sine (20·log10 of its 1.414 mV peak) converts to 60.0 dBµV",
+                "dbuv=" + EmcUnits.DbuVRmsFromDbVPeak(dbPk1mV, 0.0).ToString("F3", CultureInfo.InvariantCulture));
+            LimitVerdict s14v1 = EmcLimits.Cispr32ClassBConductedQp.EvaluateDbuV(
+                new double[] { 1e6 }, new double[] { dbPk1mV }, 0.0);
+            SelfTest.Check(s14v1 != null && !s14v1.Pass
+                && Math.Abs(s14v1.WorstMarginDb - (-4.0)) < 0.01
+                && s14v1.FirstViolationHz != null,
+                "S14-01 EMC verdict: the 1 mV RMS tone at 1 MHz FAILS the QP line by 4.0 dB (56 dBµV limit vs 60 dBµV tone) — the old verdict PASSED this by +113 dB",
+                "margin=" + (s14v1 == null ? "null" : s14v1.WorstMarginDb.ToString("F3", CultureInfo.InvariantCulture)));
+            double dbPk100uV = 20.0 * Math.Log10(0.0001 * Math.Sqrt(2.0));
+            LimitVerdict s14v2 = EmcLimits.Cispr32ClassBConductedQp.EvaluateDbuV(
+                new double[] { 1e6 }, new double[] { dbPk100uV }, 0.0);
+            SelfTest.Check(s14v2 != null && s14v2.Pass
+                && Math.Abs(s14v2.WorstMarginDb - 16.0) < 0.01,
+                "S14-01 EMC verdict: 100 µV RMS -> 40.0 dBµV -> PASS with margin +16.0 (the pair's clean side)",
+                "margin=" + (s14v2 == null ? "null" : s14v2.WorstMarginDb.ToString("F3", CultureInfo.InvariantCulture)));
+            LimitVerdict s14v3 = EmcLimits.Cispr32ClassBConductedQp.EvaluateDbuV(
+                new double[] { 1e6 }, new double[] { dbPk100uV }, 20.0);
+            SelfTest.Check(s14v3 != null && !s14v3.Pass
+                && Math.Abs(s14v3.WorstMarginDb - (-4.0)) < 0.01,
+                "S14-01 the correction rides every bin: the PASS case + 20 dB correction lands exactly on the FAIL case's margin (a probe/LISN gain is not cosmetic)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { EmcLimits.Cispr32ClassBConductedQp.EvaluateDbuV(
+                new double[] { 1e6, 2e6 }, new double[] { 0.0 }); },
+                "S14-01 EvaluateDbuV: non-parallel frequency/value arrays refused");
         }
 
         /// <summary>The one-bin QP recurrence, stateless (the mirror's helper).</summary>
