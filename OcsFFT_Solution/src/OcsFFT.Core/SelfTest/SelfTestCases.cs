@@ -13912,6 +13912,71 @@ namespace Enf.OcsFFT.Core
                     && (string)loaded.Config["label"] == "bench A cfg"
                     && Convert.ToInt32(loaded.Config["count"], CultureInfo.InvariantCulture) == 7,
                     "round-trip: the opaque config dictionary (double/bool/string/int scalars)");
+                // ---- R28/V2 S5-06: the COMPLETE session round trip. The
+                // acquisition front end rides the config now — all 21 new
+                // keys (the schema anchor, 10 per-channel, the acquire
+                // family, the transfer family, the trigger front end, the
+                // display mode). The doubles are deliberately nasty (a
+                // 1e-9 deskew, a 263.88 reject band, a -0.000123456789012
+                // skew): the FILE's own JSON layer must round-trip them
+                // bit-exactly (the "R" law), or the UI's bit-identical
+                // re-save could never hold.
+                // ----------------------------------------------------------
+                string r28Path = Path.Combine(dir, "r28-front-end.enfsession");
+                var r28Doc = new SessionDocument { Name = "front end", AppTag = "selftest" };
+                r28Doc.Config["session_schema"] = 2;
+                r28Doc.Config["ch1.coupling"] = 1;             // AC
+                r28Doc.Config["ch1.probe"] = 3;                // x1000
+                r28Doc.Config["ch1.invert"] = true;
+                r28Doc.Config["ch1.bw"] = true;                // 20 MHz limiter
+                r28Doc.Config["ch1.skew"] = 1e-9;              // one nanosecond
+                r28Doc.Config["ch2.coupling"] = 2;             // GND
+                r28Doc.Config["ch2.probe"] = 1;                // x10
+                r28Doc.Config["ch2.invert"] = false;
+                r28Doc.Config["ch2.bw"] = false;
+                r28Doc.Config["ch2.skew"] = -0.000123456789012345;
+                r28Doc.Config["acq.mode"] = 3;                 // Average
+                r28Doc.Config["acq.avgcount"] = 64;
+                r28Doc.Config["acq.sinc"] = 2;                 // sinc x4
+                r28Doc.Config["acq.memdepth"] = 2;             // 5 M
+                r28Doc.Config["adc.smp"] = 4;
+                r28Doc.Config["xfer.mode"] = 2;                // AVG
+                r28Doc.Config["xfer.k"] = 16;
+                r28Doc.Config["trig.coupling"] = 2;            // Noise reject
+                r28Doc.Config["trig.reject"] = 263.88;
+                r28Doc.Config["display.mode"] = 1;             // X-Y
+                SessionFile.Save(r28Path, r28Doc);
+                SessionDocument r28Loaded = SessionFile.Load(r28Path);
+                int r28Keys = 0;
+                foreach (string r28Key in new string[]
+                {
+                    "session_schema", "ch1.coupling", "ch1.probe", "ch1.invert", "ch1.bw", "ch1.skew",
+                    "ch2.coupling", "ch2.probe", "ch2.invert", "ch2.bw", "ch2.skew",
+                    "acq.mode", "acq.avgcount", "acq.sinc", "acq.memdepth", "adc.smp",
+                    "xfer.mode", "xfer.k", "trig.coupling", "trig.reject", "display.mode"
+                })
+                {
+                    if (!r28Loaded.Config.ContainsKey(r28Key)) continue;
+                    object r28A = r28Doc.Config[r28Key];
+                    object r28B = r28Loaded.Config[r28Key];
+                    bool r28Same = r28A is bool
+                        ? Convert.ToBoolean(r28A, CultureInfo.InvariantCulture) == Convert.ToBoolean(r28B, CultureInfo.InvariantCulture)
+                        : r28A is double
+                            ? BitConverter.DoubleToInt64Bits((double)r28A) == BitConverter.DoubleToInt64Bits(Convert.ToDouble(r28B, CultureInfo.InvariantCulture))
+                            : Convert.ToInt64(r28A, CultureInfo.InvariantCulture) == Convert.ToInt64(r28B, CultureInfo.InvariantCulture);
+                    if (r28Same) r28Keys++;
+                }
+                SelfTest.Check(r28Keys == 21,
+                    "R28 the front-end keys round-trip the FILE bit-exactly: all 21 keys (the schema anchor, both channels' coupling/probe/invert/BW/deskew, the acquire family, the transfer family, the trigger front end, the display) — the nasty doubles (1e-9 ns, 263.88, -0.000123456789012345) survive the JSON layer's R law untouched",
+                    "keys=" + r28Keys + "/21");
+                SessionFile.Save(r28Path, r28Loaded);
+                SessionDocument r28Again = SessionFile.Load(r28Path);
+                SelfTest.Check(r28Again.Config.Count == r28Loaded.Config.Count
+                    && BitConverter.DoubleToInt64Bits(Convert.ToDouble(r28Loaded.Config["ch2.skew"], CultureInfo.InvariantCulture))
+                        == BitConverter.DoubleToInt64Bits(Convert.ToDouble(r28Again.Config["ch2.skew"], CultureInfo.InvariantCulture))
+                    && Convert.ToInt64(r28Loaded.Config["xfer.k"], CultureInfo.InvariantCulture)
+                        == Convert.ToInt64(r28Again.Config["xfer.k"], CultureInfo.InvariantCulture),
+                    "R28 the re-save is stable: save(load(save)) — the second generation is bit-identical (the audit's own acceptance, at the file layer)");
                 SelfTest.Check(loaded.Results.Count == 2
                     && loaded.Results[0].Name == "Vpp" && loaded.Results[0].Pass == true
                     && loaded.Results[0].Value == 7.75 && loaded.Results[0].Unit == "V"

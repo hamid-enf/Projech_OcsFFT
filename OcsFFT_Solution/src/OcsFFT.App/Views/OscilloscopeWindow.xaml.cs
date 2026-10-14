@@ -4904,6 +4904,41 @@ namespace Enf.OcsFFT.App.Views
             // forever (the restore path below understands both).
             config["rate"] = _rateHz;   // R266: the dial's VALUE (the format the restore understands; ladder indices are history)
             config["autoscale"] = AutoScaleCheck.IsChecked == true;
+            // R28/V2 S5-06: the COMPLETE round trip. The old session never
+            // carried the acquisition front end — opening a session and
+            // re-running silently measured with probe x1, DC coupling, the
+            // Sample mode, a RAW transfer again: every knob below is the
+            // run's own truth, and it rides the file now. session_schema
+            // is the migration anchor (1 = a pre-R28 file: the new keys
+            // are simply absent and the ContainsKey restores keep the
+            // defaults; the re-save then writes them with whatever the
+            // defaults are — the file grows honestly, nothing crashes).
+            config["session_schema"] = 2;
+            for (int r28ch = 0; r28ch < 2; r28ch++)
+            {
+                string r28p = "ch" + (r28ch + 1).ToString(CultureInfo.InvariantCulture) + ".";
+                ComboBox r28Coupling = r28ch == 0 ? Ch1Coupling : Ch2Coupling;
+                ComboBox r28Probe = r28ch == 0 ? Ch1Probe : Ch2Probe;
+                CheckBox r28Invert = r28ch == 0 ? Ch1Invert : Ch2Invert;
+                CheckBox r28Bw = r28ch == 0 ? Ch1Bw : Ch2Bw;
+                config[r28p + "coupling"] = Math.Max(0, r28Coupling.SelectedIndex);   // 0 DC / 1 AC / 2 GND
+                config[r28p + "probe"] = Math.Max(0, r28Probe.SelectedIndex);        // 0 x1 / 1 x10 / 2 x100 / 3 x1000
+                config[r28p + "invert"] = r28Invert.IsChecked == true;
+                config[r28p + "bw"] = r28Bw.IsChecked == true;                       // the 20 MHz limiter
+                config[r28p + "skew"] = _chanSkew[r28ch] * 1e9;   // the EFFECTIVE deskew in ns — the knob's own clamped truth, never the raw text
+            }
+            config["acq.mode"] = Math.Max(0, DetectCombo.SelectedIndex);
+            config["acq.avgcount"] = _avgCount;   // the EFFECTIVE N (the box's own [2,512] clamp) — bit-identical on the re-save
+            config["acq.sinc"] = Math.Max(0, SincCombo.SelectedIndex);
+            config["acq.memdepth"] = Math.Max(0, MemoryCombo.SelectedIndex);
+            config["adc.smp"] = Math.Max(0, AdcSampleTimeCombo.SelectedIndex);
+            config["xfer.mode"] = Math.Max(0, TransferModeCombo.SelectedIndex);
+            config["xfer.k"] = TransferModeCombo.SelectedIndex <= 0
+                ? 1   // K is 1 BY LAW on RAW — the run-start path forces it, and the disabled combo's STALE index never rides the file
+                : (int)SelectedTransferK();
+            config["trig.coupling"] = Math.Max(0, TrigCouplingCombo.SelectedIndex);
+            config["trig.reject"] = ParseScalar(TrigRejectBox.Text);
+            config["display.mode"] = Math.Max(0, DisplayCombo.SelectedIndex);
             config["trig.type"] = TrigTypeCombo.SelectedIndex;
             config["trig.channel"] = TrigChannelCombo.SelectedIndex;
             config["trig.edge"] = TrigEdgeCombo.SelectedIndex;
@@ -5060,6 +5095,62 @@ namespace Enf.OcsFFT.App.Views
                 if (rateValue > 0) SetRateDial(rateValue);
             }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
+            // R28/V2 S5-06: the acquisition front end comes back with the
+            // session. Every read is ContainsKey-guarded (a schema-1 file
+            // keeps its defaults for all of these); the ORDER is the law:
+            // avgcount BEFORE mode (the mode change builds the engines
+            // with the right N), xfer.mode BEFORE xfer.k (the RAW pin
+            // zeroes and disables the K combo), trig.coupling BEFORE
+            // trig.reject (the reject knob's unit rides the coupling).
+            for (int r28ch = 0; r28ch < 2; r28ch++)
+            {
+                string r28p = "ch" + (r28ch + 1).ToString(CultureInfo.InvariantCulture) + ".";
+                ComboBox r28Coupling = r28ch == 0 ? Ch1Coupling : Ch2Coupling;
+                ComboBox r28Probe = r28ch == 0 ? Ch1Probe : Ch2Probe;
+                CheckBox r28Invert = r28ch == 0 ? Ch1Invert : Ch2Invert;
+                CheckBox r28Bw = r28ch == 0 ? Ch1Bw : Ch2Bw;
+                if (config.ContainsKey(r28p + "coupling")) r28Coupling.SelectedIndex = (int)CfgDouble(config, r28p + "coupling", 0);
+                if (config.ContainsKey(r28p + "probe")) r28Probe.SelectedIndex = (int)CfgDouble(config, r28p + "probe", 0);
+                if (config.ContainsKey(r28p + "invert")) r28Invert.IsChecked = CfgBool(config, r28p + "invert", false);
+                if (config.ContainsKey(r28p + "bw")) r28Bw.IsChecked = CfgBool(config, r28p + "bw", false);
+                if (config.ContainsKey(r28p + "skew"))
+                {
+                    TextBox r28Skew = r28ch == 0 ? Ch1Skew : Ch2Skew;
+                    r28Skew.Text = CfgDouble(config, r28p + "skew", 0).ToString("R", CultureInfo.InvariantCulture);
+                }
+            }
+            if (config.ContainsKey("acq.avgcount"))
+            {
+                AvgCountBox.Text = ((int)CfgDouble(config, "acq.avgcount", 16)).ToString(CultureInfo.InvariantCulture);
+            }
+            if (config.ContainsKey("acq.mode"))
+            {
+                DetectCombo.SelectedIndex = (int)CfgDouble(config, "acq.mode", 0);
+            }
+            if (config.ContainsKey("acq.sinc")) SincCombo.SelectedIndex = (int)CfgDouble(config, "acq.sinc", 0);
+            if (config.ContainsKey("acq.memdepth")) MemoryCombo.SelectedIndex = (int)CfgDouble(config, "acq.memdepth", 1);
+            if (config.ContainsKey("adc.smp")) AdcSampleTimeCombo.SelectedIndex = (int)CfgDouble(config, "adc.smp", 2);
+            if (config.ContainsKey("xfer.mode"))
+            {
+                TransferModeCombo.SelectedIndex = (int)CfgDouble(config, "xfer.mode", 0);   // fires the handler: RAW pins + disables K
+            }
+            if (config.ContainsKey("xfer.k"))
+            {
+                // the VALUE, never the index: K is 1 by law on RAW (not a
+                // choice in the combo at all), and a disabled combo's stale
+                // index must never ride the file. On RAW the mode handler
+                // already pinned the index; the K restore is a non-RAW
+                // concern only.
+                int r28k = (int)CfgDouble(config, "xfer.k", 2);
+                int r28ki = Array.IndexOf(TransferKChoices, (ushort)Math.Max(2, Math.Min(65535, r28k)));
+                if (TransferModeCombo.SelectedIndex > 0 && r28ki >= 0)
+                {
+                    TransferKCombo.SelectedIndex = r28ki;
+                }
+            }
+            if (config.ContainsKey("trig.coupling")) TrigCouplingCombo.SelectedIndex = (int)CfgDouble(config, "trig.coupling", 0);
+            if (config.ContainsKey("trig.reject")) TrigRejectBox.Text = CfgDouble(config, "trig.reject", 0.05).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("display.mode")) DisplayCombo.SelectedIndex = (int)CfgDouble(config, "display.mode", 0);
             // R267: the external front end + the position pair restore
             if (config.ContainsKey("ch1.scale")) Ch1ExtScale.Text = CfgDouble(config, "ch1.scale", 1).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch1.offset")) Ch1ExtOffset.Text = CfgDouble(config, "ch1.offset", 0).ToString("R", CultureInfo.InvariantCulture);

@@ -7552,3 +7552,68 @@ sentence silenced, a self-test token removed). Battery: static
 318/318 (the R177a literal-style check caught a real missing-quote
 CS1003 in the round's own parser text before the battery ran).
 Firmware untouched. Stamp R282.119 / 0.1.119.
+
+
+## PART R28 — the COMPLETE session round trip (V2 S5-06)
+
+The .enfsession round trip was incomplete: BuildSessionDocument and
+ApplySessionConfig never carried the acquisition front end. Coupling,
+probe (x1/10/100/1000), invert, BW, deskew per channel; the acquire
+mode and the average count; sinc; the memory depth; the ADC sample
+time; the transfer family and K; the trigger coupling and the reject
+knob; the display mode — NONE of it rode the file. Opening a session
+and re-running silently measured with probe x1 and DC coupling again:
+different numbers, no warning. Only the external scale/offset and part
+of the trigger family came back.
+
+THE LAW (the audit's own key list, verified against the current tree —
+every named control exists and none was in the session):
+* 21 new keys ride the config: session_schema (the migration anchor,
+  2; a schema-1 file simply lacks the new keys and the
+  ContainsKey-guarded restores keep the defaults — the re-save then
+  writes them at the default values, the file grows honestly),
+  chN.coupling/probe/invert/bw/skew for both channels, acq.mode/
+  avgcount/sinc/memdepth, adc.smp, xfer.mode/xfer.k,
+  trig.coupling/trig.reject, display.mode.
+* The saved values are the EFFECTIVE truths, never the raw text and
+  never a stale index: the deskew is _chanSkew*1e9 (the handler's own
+  post-clamp truth — NaN and |v|>1e6 ns already became 0), the N is
+  _avgCount (the box's own [2,512] clamp — 9999 saves as 512), and K
+  is 1 BY LAW on RAW (the run-start path forces it; the disabled
+  combo's STALE index — the user's last non-RAW pick — never rides
+  the file). The xfer.k restore maps the VALUE back to the combo index
+  and only when the mode is non-RAW (the RAW pin already zeroed and
+  disabled the combo).
+* The ORDER is the law inside Apply: avgcount BEFORE mode (the mode
+  event builds the stream engines with the right N), xfer.mode BEFORE
+  xfer.k (the RAW pin), trig.coupling BEFORE trig.reject (the reject
+  knob's unit rides the coupling).
+* The double restores ride the R format (bit-identical re-save across
+  locales); the audit's own acceptance holds — twist every knob, save,
+  reset to defaults, restore, re-save: the two documents are
+  IDENTICAL.
+
+METERS: mirror_r28.py, 9 proofs — M1/M1b the closure per value type
+(the R law on nasty doubles incl. the denormal and the max; the clamp
+idempotence), M2/M2b the K VALUE law (the stale-index disease an
+index-save would carry: K=32's index 4 dies at the RAW pin; the value
+save closes all 36 (mode,K) pairs), M3 the order law, M4 the legacy
+normalization (schema-1 -> defaults -> stable schema-2), M5 the
+audit's acceptance executed on a fully twisted bench, M6/M6b the key
+inventory + the effective save laws pinned in the source.
+
+SELF-TESTS: 2 new Checks (2868 -> 2870) — all 21 keys round-trip the
+FILE bit-exactly (the JSON layer's own R law, with the nasty doubles
+1e-9 / 263.88 / -0.000123456789012345), and save(load(save)) is
+bit-identical (the acceptance at the file layer).
+
+GUARDS (check #319): all 21 save keys + all ContainsKey restore sites
+(the channel keys through the r28p prefix shape), the schema anchor
+value, the three EFFECTIVE save laws, the K value->index restore with
+its non-RAW guard, the three order laws, both double restores' R
+format, and the 2 self-test prefixes. NEGATIVE BATTERY 12/12 RED (a
+channel save key removed, a scalar restore removed, the K index-save
+back, the K restore unguarded, the order swapped, both raw-text saves
+back, the schema anchor removed, the R format dropped, two more
+restores removed, a self-test token removed). Battery: static
+319/319. Firmware untouched. Stamp R282.120 / 0.1.120.

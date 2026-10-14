@@ -25420,6 +25420,114 @@ def check_r27_ledger_round():
     return problems
 
 
+def check_r28_session_round():
+    """R28 (V2 S5-06 -- the COMPLETE session round trip). The old
+    session never carried the acquisition front end: coupling, probe,
+    invert, BW, deskew per channel; the acquire mode + the average
+    count; sinc; the memory depth; the ADC sample time; the transfer
+    family + K; the trigger coupling + the reject knob; the display
+    mode -- opening a session and re-running silently measured with
+    probe x1 and DC coupling again. THE LAW: 21 new keys ride the
+    config (the audit's own list) with session_schema as the migration
+    anchor; every restore is ContainsKey-guarded (a schema-1 file keeps
+    its defaults); the saved values are the EFFECTIVE truths (the
+    clamped deskew, the clamped N, K=1-by-law on RAW -- never a
+    disabled combo's stale index); the order is the law (avgcount
+    before mode, xfer.mode before xfer.k, trig.coupling before
+    trig.reject); and the audit's own acceptance holds: twist every
+    knob, save, reset, restore, re-save -- the two documents are
+    IDENTICAL."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r28.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r28.py is missing (the session mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r28 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        cases = rd("OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    except Exception as ex:
+        return ["R28 read failed: " + str(ex)]
+
+    def method_body(src, signature):
+        i = src.find(signature)
+        if i < 0:
+            return ""
+        j = src.find("\n        private ", i + len(signature))
+        return src[i:j if j > 0 else len(src)]
+
+    build = method_body(scope, "private SessionDocument BuildSessionDocument(string name)")
+    apply_ = method_body(scope, "private void ApplySessionConfig(Dictionary<string, object> config)")
+    if not build or not apply_:
+        return ["the session methods vanished (R28)"]
+
+    # (1) the 21 keys: the save site AND the ContainsKey restore site
+    scalar_keys = ["session_schema", "acq.mode", "acq.avgcount", "acq.sinc",
+                   "acq.memdepth", "adc.smp", "xfer.mode", "xfer.k",
+                   "trig.coupling", "trig.reject", "display.mode"]
+    channel_keys = ["coupling", "probe", "invert", "bw", "skew"]
+    for k in scalar_keys:
+        if 'config["%s"]' % k not in build:
+            problems.append("BuildSessionDocument lost the save key %r (R28)" % k)
+        if k != "session_schema" and 'ContainsKey("%s")' % k not in apply_:
+            problems.append("ApplySessionConfig lost the restore key %r (R28)" % k)
+    for k in channel_keys:
+        if 'config[r28p + "%s"]' % k not in build:
+            problems.append("BuildSessionDocument lost the channel save key chN.%s (R28)" % k)
+        if 'ContainsKey(r28p + "%s")' % k not in apply_:
+            problems.append("ApplySessionConfig lost the channel restore key chN.%s (R28)" % k)
+    if 'config["session_schema"] = 2;' not in build:
+        problems.append("the migration anchor must be session_schema = 2 (R28)")
+
+    # (2) the EFFECTIVE save laws (never the raw text, never a stale index)
+    for tok in ('config[r28p + "skew"] = _chanSkew[r28ch] * 1e9;',
+                'config["acq.avgcount"] = _avgCount;',
+                'config["xfer.k"] = TransferModeCombo.SelectedIndex <= 0'):
+        if tok not in build:
+            problems.append("the EFFECTIVE save law lost %r (R28)" % tok)
+    if ": (int)SelectedTransferK();" not in build:
+        problems.append("the K save must carry the VALUE (SelectedTransferK), never the combo index (R28)")
+
+    # (3) the K restore: value -> index, guarded by the non-RAW mode
+    for tok in ("int r28ki = Array.IndexOf(TransferKChoices,",
+                "if (TransferModeCombo.SelectedIndex > 0 && r28ki >= 0)"):
+        if tok not in apply_:
+            problems.append("the K restore law lost %r (R28)" % tok)
+
+    # (4) the ORDER law inside Apply
+    def order_ok(first, second):
+        i = apply_.find(first)
+        j = apply_.find(second)
+        return 0 <= i < j
+    if not order_ok('"acq.avgcount"', '"acq.mode"'):
+        problems.append("avgcount must restore BEFORE mode (the mode event builds the engines with the right N — R28)")
+    if not order_ok('"xfer.mode"', '"xfer.k"'):
+        problems.append("xfer.mode must restore BEFORE xfer.k (the RAW pin — R28)")
+    if not order_ok('"trig.coupling"', '"trig.reject"'):
+        problems.append("trig.coupling must restore BEFORE trig.reject (the unit rides the coupling — R28)")
+
+    # (5) the double restores ride the R law (bit-identical re-save)
+    for tok in ('r28Skew.Text = CfgDouble(config, r28p + "skew", 0).ToString("R", CultureInfo.InvariantCulture);',
+                'TrigRejectBox.Text = CfgDouble(config, "trig.reject", 0.05).ToString("R", CultureInfo.InvariantCulture);'):
+        if tok not in apply_:
+            problems.append("a double restore lost its R-format law %r (R28)" % tok[:48])
+
+    # (6) the self-tests
+    for tok in ("R28 the front-end keys round-trip",
+                "R28 the re-save is stable"):
+        if tok not in cases:
+            problems.append("the R28 self-test lost its token: %r" % tok)
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -25428,6 +25536,7 @@ CHECKS.extend([
     ("R25 the render-loop round (V2 S5-04 + S5-05 -- DrawZoom pulls its window through CopyTail(skipTail = fromEnd - span): ONE lock + two memcpys instead of 125k locking-indexer hits per tick (~7.5M locks/s on the UI at 60 fps); DrawRefA's three window-sized per-tick allocations became REUSED scratches with the LENGTH-PURE axis cache (0 bytes steady-state instead of ~24 MB/tick of LOH churn); the old shapes are BANNED and the axis rebuild lives inside its length guard)", check_r25_render_loop_round),
     ("R26 the S6 cluster (V2 S6-02 + S6-03 -- the rolling modes ride the STREAM engines: the EMA in TIME (the aligned engine kept ~20% of a 1 kHz sine on unaligned slices) and the sliding-window min/max envelope (the aligned one drew the full +/-A band); the aligned engines stay for the Triggered contract; the output-grid anchor is CONTINUITY-driven: on a continuous raw stream the start IS the previous output end, a gap only on a REAL raw jump converted as ceil(missing/rawPerOutput) — the old rounding opened 333 false NoteGaps per 1000 chunks at D=3; the rounding shapes are BANNED)", check_r26_rolling_modes_round),
     ("R27 the honest-ledger round (V2 S6-01 -- the recorder SEWED holes shut and posed reshaped modes as raw: a 1000-sample hole read back as a fabricated continuous waveform. THE LAW: the drain notes every REAL hole BEFORE the Append that follows it (the R26 anchor's own gapOut, one law with the tap); the header carries [[index, missing]...] in the FILE's own grid + the exact total (the count law: recorded + holes = produced), first-256-verbatim with honest totals beyond the cap; the provenance + the audit's acquire_mode key ride the header; the readers parse and VALIDATE the ledger (backwards/out-of-span/missing<=0/totals-mismatch are CORRUPT); the slot grew 1024->20480 with every reader deriving the payload offset from the length field (compatible both ways); both capture-open paths say the holes out loud; the empty source_params dict is BANNED)", check_r27_ledger_round),
+    ("R28 the session round (V2 S5-06 -- the COMPLETE session round trip: the acquisition front end rides the config — both channels' coupling/probe/invert/BW/deskew, the acquire mode + N, sinc, the memory depth, the ADC sample time, the transfer family + K, the trigger coupling + reject, the display mode; 21 keys with session_schema as the migration anchor; ContainsKey-guarded restores (schema-1 files keep their defaults); the EFFECTIVE truths are saved (the clamped deskew, the clamped N, K=1-by-law on RAW -- never a disabled combo's stale index); the order is the law (avgcount before mode, xfer.mode before xfer.k, trig.coupling before trig.reject); the audit's acceptance: twist -> save -> reset -> restore -> re-save is bit-identical)", check_r28_session_round),
 ])
 
 
