@@ -15036,7 +15036,13 @@ def check_r51_median_crossing_frequency():
     st = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
 
     # (1) DmmAnalysis: the median law + the mean ban
-    for tok in ("List<int> rising = new List<int>();",
+    # AMENDED (R43, the R37 ledger's leftover): the crossing list is now
+    # DOUBLE and rides the R282x Schmitt law (arm at mid, stamp at
+    # mid + 5% Vpp) with interpolated sub-sample stamps -- the raw
+    # midpoint rule read a noisy 10 Hz sine as tens of kHz and the
+    # integer stamps quantized a 100.4-sample period to 10000.0.
+    for tok in ("var rising = new List<double>();",
+                "double band = 0.05 * (vmax - vmin);",
                 "double[] spans = new double[edges - 1];",
                 "reading.FrequencyHz = fs / median;"):
         if tok not in dmm:
@@ -26660,6 +26666,60 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r42_guards.py must PASS (the non-finite defence laws): ' + r42r.stdout.strip()[-200:])
         except Exception as r42ex:
             problems.append('mirror_r42_guards.py failed to run: ' + str(r42ex))
+
+    # ---- R43 (the algorithmic round): DmmAnalysis's frequency/counter
+    # rode the RAW midpoint rule with INTEGER stamps — the exact
+    # diseases S11-02/S11-03 fixed everywhere else (a noisy edge minted
+    # dozens of crossings and the median read the NOISE period; a
+    # 100.4-sample period quantized to 10000.0 Hz). The R282x Schmitt
+    # engine (arm at mid, stamp at mid + 5% Vpp, interpolated stamps)
+    # now owns it — the same engine as MeasurementMath.Frequency.
+    # S11-06 — TopBase's whole-window P95/P5 read the BASE as "top"
+    # for any pulse under 5% duty and cost O(N log N) per call; the
+    # dual-mode histogram (256 buckets, the n/32 concentration law,
+    # the 8-bucket separation, the max(2, n/200) floor, the
+    # quarter-population cluster refinement) owns it — unimodal
+    # windows keep the percentile law. ----
+    dmm43 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'DmmAnalysis.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('double band = 0.05 * (vmax - vmin);',
+                  'rising.Add(i - 1 + f);',
+                  'int edges = rising.Count;'):
+        if token not in dmm43:
+            problems.append('DmmAnalysis lost an R43 Schmitt piece (missing %r)' % token)
+    if 'List<int> rising = new List<int>();' in dmm43:
+        problems.append('the integer-stamp crossing list is back in DmmAnalysis (R43)')
+    if 'samples[i - 1] < mid && samples[i] >= mid' in dmm43:
+        problems.append('the raw midpoint crossing rule is back in DmmAnalysis (R43 — the noise-bounce disease)')
+    mm43 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'MeasurementMath.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('public const int TopBaseBuckets = 256;',
+                  'public const int TopBaseSeparationBuckets = 8;',
+                  'private const int TopBaseClusterCap = 4;',
+                  'if (hist[modeA] * 32 < count)',
+                  'int floor = Math.Max(2, count / 200);',
+                  'if (Math.Abs(b - modeA) < TopBaseSeparationBuckets) continue;',
+                  'hist[aLo - 1] * 4 >= hist[modeA]'):
+        if token not in mm43:
+            problems.append('TopBase lost a dual-mode piece (missing %r, R43/S11-06)' % token)
+    if 'top = Percentile(x, i0, i1, 0.95);' not in mm43:
+        problems.append('TopBase lost its unimodal percentile fallback (R43/S11-06)')
+    for token in ('R43 the DMM rides the R282x Schmitt law',
+                  "R43 the DMM's INTERPOLATED stamps",
+                  'R43/S11-06 the dual-mode TopBase',
+                  'R43/S11-06 a 1%-duty pulse still reads',
+                  'R43/S11-06 the unimodal fallback',
+                  'R43/S11-06 the cluster refinement'):
+        if token not in stc:
+            problems.append('the R43 family lost a test pin (missing %r)' % token)
+    mirror43 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r43_algorithms.py')
+    if not os.path.exists(mirror43):
+        problems.append('tools/mirrors/mirror_r43_algorithms.py must exist (mirror-first: the DMM Schmitt + dual-mode TopBase laws, R43)')
+    else:
+        try:
+            r43r = subprocess.run([sys.executable, mirror43], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r43r.stdout:
+                problems.append('mirror_r43_algorithms.py must PASS (the DMM Schmitt + dual-mode TopBase laws): ' + r43r.stdout.strip()[-200:])
+        except Exception as r43ex:
+            problems.append('mirror_r43_algorithms.py failed to run: ' + str(r43ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

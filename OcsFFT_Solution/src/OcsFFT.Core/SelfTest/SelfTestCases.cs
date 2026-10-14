@@ -13664,6 +13664,62 @@ namespace Enf.OcsFFT.Core
                 "preshoot: a falling-only edge has no pre-region -> 0; its overshoot is defined (P95/P95 span)",
                 "preshoot " + MeasurementMath.Preshoot(falling, 0, 199).ToString("0.###", CultureInfo.InvariantCulture));
 
+            // ---- R43 (S11-06): the dual-mode histogram ----------------------
+            {
+                // the disease: a 2%-duty pulse — the P95 sat at the BASE
+                var lowDuty = new double[5000];
+                for (int i = 4950; i < 5000; i++) lowDuty[i] = 1.0;
+                double ldTop, ldBase;
+                MeasurementMath.TopBase(lowDuty, 0, 4999, out ldTop, out ldBase);
+                SelfTest.Check(ldTop == 1.0 && ldBase == 0.0,
+                    "R43/S11-06 the dual-mode TopBase: a 2%-duty pulse reads top 1.0 / base 0.0 (the P95 law sat at the base — the 95th percentile of a low-duty pulse IS the base level, and the overshoot read nonsense)",
+                    ldTop.ToString("R", CultureInfo.InvariantCulture) + "/" + ldBase.ToString("R", CultureInfo.InvariantCulture));
+
+                // duty down to 1% still reads (the floor law max(2, n/200))
+                var onePct = new double[10000];
+                for (int i = 5000; i < 5100; i++) onePct[i] = 1.0;
+                double opTop, opBase;
+                MeasurementMath.TopBase(onePct, 0, 9999, out opTop, out opBase);
+                SelfTest.Check(opTop == 1.0 && opBase == 0.0,
+                    "R43/S11-06 a 1%-duty pulse still reads its two levels (the second mode's population floor is max(2, n/200))",
+                    opTop.ToString("R", CultureInfo.InvariantCulture) + "/" + opBase.ToString("R", CultureInfo.InvariantCulture));
+
+                // the unimodal fallback: Gaussian noise keeps the percentile law
+                var rndTb = new Random(777);
+                var gauss = new double[4000];
+                for (int i = 0; i < gauss.Length; i++)
+                {
+                    double g = 0;
+                    for (int j = 0; j < 12; j++) g += rndTb.NextDouble();
+                    gauss[i] = g - 6.0;
+                }
+                var sorted = (double[])gauss.Clone();
+                Array.Sort(sorted);
+                int idxTop = Math.Max(0, (int)Math.Ceiling(0.95 * 4000) - 1);
+                int idxBase = Math.Max(0, (int)Math.Ceiling(0.05 * 4000) - 1);
+                double gmTop, gmBase;
+                MeasurementMath.TopBase(gauss, 0, 3999, out gmTop, out gmBase);
+                SelfTest.Check(gmTop == sorted[idxTop] && gmBase == sorted[idxBase],
+                    "R43/S11-06 the unimodal fallback: Gaussian noise (a spread, not two levels) keeps the exact percentile law — the primary mode's bucket holds under n/32, the dual-mode path refuses",
+                    gmTop.ToString("R", CultureInfo.InvariantCulture) + "/" + gmBase.ToString("R", CultureInfo.InvariantCulture));
+
+                // the clusters merge the noise spread on a real square
+                var rndSq = new Random(555);
+                var noisySq = new double[2000];
+                for (int k = 0; k < noisySq.Length; k++)
+                {
+                    double level = (k / 100) % 2 == 0 ? 1.0 : 0.0;
+                    double g = 0;
+                    for (int j = 0; j < 12; j++) g += rndSq.NextDouble();
+                    noisySq[k] = level + 0.01 * (g - 6.0);
+                }
+                double nsTop, nsBase;
+                MeasurementMath.TopBase(noisySq, 0, 1999, out nsTop, out nsBase);
+                SelfTest.Check(Math.Abs(nsTop - 1.0) < 0.02 && Math.Abs(nsBase) < 0.02,
+                    "R43/S11-06 the cluster refinement: a noisy square's levels read through the spread (the contiguous >= quarter-population buckets merge, the empty gap stops)",
+                    nsTop.ToString("F4", CultureInfo.InvariantCulture) + "/" + nsBase.ToString("F4", CultureInfo.InvariantCulture));
+            }
+
             SelfTest.Check(double.IsNaN(MeasurementMath.Overshoot(BuildConstant(5.0, 50), 0, 49)),
                 "overshoot: a flat signal (Top == Base) is NaN, never a fabricated 0 %");
 
@@ -28792,6 +28848,36 @@ steps:
                 "dmm the dropout law (R5-1): 30 flattened pulses of a 250 Hz square — the median answers 250.0 EXACTLY (the old mean period read 242.48, borrowing every gap), the counter honestly counts 969 edges",
                 "freq=" + d6.FrequencyHz.ToString("R", CultureInfo.InvariantCulture)
                 + " edges=" + d6.CounterEdges.ToString(CultureInfo.InvariantCulture));
+
+            // ---- R43: the Schmitt law (the R37 ledger's own leftover) ----
+            {
+                // the report's disease family: a noisy edge minted dozens
+                // of crossings and the median read the NOISE period
+                var rndDmm = new Random(4321);
+                var noisy = new double[100000];
+                for (int k = 0; k < noisy.Length; k++)
+                {
+                    noisy[k] = Math.Sin(2.0 * Math.PI * 10.0 * k / 100000.0)
+                        + 0.005 * (rndDmm.NextDouble() * 2.0 - 1.0);
+                }
+                DmmReading dN = DmmAnalysis.Analyze(noisy, 100000.0);
+                SelfTest.Check(Math.Abs(dN.FrequencyHz - 10.0) < 0.1
+                    && dN.CounterEdges >= 9 && dN.CounterEdges <= 11,
+                    "R43 the DMM rides the R282x Schmitt law: a 10 Hz sine with 5 mV of noise reads 10.0 Hz with ~10 DEBOUNCED edges (the raw midpoint rule minted dozens of crossings per true edge — the counter counted the bounces and the median read the noise period, tens of kHz)",
+                    "freq=" + dN.FrequencyHz.ToString("F3", CultureInfo.InvariantCulture)
+                    + " edges=" + dN.CounterEdges.ToString(CultureInfo.InvariantCulture));
+
+                // S11-03's law here too: the 100.4-sample period
+                var tone = new double[100400];
+                for (int k = 0; k < tone.Length; k++)
+                {
+                    tone[k] = Math.Sin(2.0 * Math.PI * k / 100.4);
+                }
+                DmmReading dT = DmmAnalysis.Analyze(tone, 1000000.0);
+                SelfTest.Check(Math.Abs(dT.FrequencyHz - 9960.2) < 5.0,
+                    "R43 the DMM's INTERPOLATED stamps: a 100.4-sample period reads 9960.2 Hz (the integer stamps quantized it to 10000.0)",
+                    dT.FrequencyHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz");
+            }
 
             // ---- D5: the refusals --------------------------------------------
             SelfTest.Check(

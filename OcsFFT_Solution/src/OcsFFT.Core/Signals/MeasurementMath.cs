@@ -200,13 +200,130 @@ namespace Enf.OcsFFT.Core.Signals
         // ------------------------------------------------------------------
         // Pulse metrics
         // ------------------------------------------------------------------
-        /// <summary>Top = P95, Base = P5 of the gated samples (spike-robust).</summary>
+        /// <summary>The dual-mode histogram's bucket count.</summary>
+        public const int TopBaseBuckets = 256;
+        /// <summary>The minimum separation between the two modes, in
+        /// buckets (~3% of the span).</summary>
+        public const int TopBaseSeparationBuckets = 8;
+        /// <summary>The maximum cluster extension per side, in buckets
+        /// (half the separation — the clusters can never meet).</summary>
+        private const int TopBaseClusterCap = 4;
+
+        /// <summary>S11-06 (the V2 audit's TopBase item): Top and Base
+        /// are the TWO LEVELS of the waveform — the dual-mode histogram,
+        /// O(N). The old whole-window sort with P95/P5 read the BASE as
+        /// "top" for any pulse under 5% duty (the 95th percentile of a
+        /// low-duty pulse sits at the base level; Overshoot read NaN or
+        /// nonsense) and every call cost O(N log N). THE LAW: a 256-bucket
+        /// histogram; the primary mode's own bucket must hold >= n/32
+        /// samples (a real LEVEL concentrates — a unimodal spread like
+        /// Gaussian noise holds ~1.3% and falls back to the percentile
+        /// law below); the second mode is the tallest bucket at least 8
+        /// buckets away with >= max(2, n/200) samples (duty down to
+        /// ~0.5% still reads); each level is refined to the MEAN of its
+        /// cluster — the contiguous buckets holding at least a quarter of
+        /// the mode's population, extension capped at 4 buckets per side
+        /// (the noise spread merges, empty gaps stop). Flat stays flat
+        /// (top == base, the overshoot stays NaN); a unimodal window
+        /// keeps the percentile law (a spread, not two levels).</summary>
         public static void TopBase(double[] x, int i0, int i1, out double top, out double baseLevel)
         {
             if (x == null) throw new ArgumentNullException("x");
             CheckGate(i0, i1, x.Length);
-            top = Percentile(x, i0, i1, 0.95);
-            baseLevel = Percentile(x, i0, i1, 0.05);
+            int count = i1 - i0 + 1;
+            double min = x[i0], max = x[i0];
+            for (int i = i0; i <= i1; i++)
+            {
+                if (x[i] < min) min = x[i];
+                if (x[i] > max) max = x[i];
+            }
+            if (max <= min)
+            {
+                top = max;
+                baseLevel = max;
+                return;
+            }
+            double width = (max - min) / TopBaseBuckets;
+            var hist = new int[TopBaseBuckets];
+            for (int i = i0; i <= i1; i++)
+            {
+                int b = (int)((x[i] - min) / width);
+                if (b < 0) b = 0;
+                if (b > TopBaseBuckets - 1) b = TopBaseBuckets - 1;
+                hist[b]++;
+            }
+            int modeA = 0;
+            for (int b = 1; b < TopBaseBuckets; b++)
+            {
+                if (hist[b] > hist[modeA]) modeA = b;
+            }
+            // a real level concentrates: the primary mode's own bucket
+            if (hist[modeA] * 32 < count)
+            {
+                // unimodal: the percentile law (a spread, not two levels)
+                top = Percentile(x, i0, i1, 0.95);
+                baseLevel = Percentile(x, i0, i1, 0.05);
+                return;
+            }
+            int floor = Math.Max(2, count / 200);
+            int modeB = -1;
+            for (int b = 0; b < TopBaseBuckets; b++)
+            {
+                if (Math.Abs(b - modeA) < TopBaseSeparationBuckets) continue;
+                if (hist[b] < floor) continue;
+                if (modeB < 0 || hist[b] > hist[modeB]) modeB = b;
+            }
+            if (modeB < 0)
+            {
+                // one level only: the percentile law keeps the old spread
+                top = Percentile(x, i0, i1, 0.95);
+                baseLevel = Percentile(x, i0, i1, 0.05);
+                return;
+            }
+            int aLo = modeA, aHi = modeA;
+            while (aLo - 1 >= 0 && aLo - 1 >= modeA - TopBaseClusterCap
+                && hist[aLo - 1] * 4 >= hist[modeA])
+            {
+                aLo--;
+            }
+            while (aHi + 1 < TopBaseBuckets && aHi + 1 <= modeA + TopBaseClusterCap
+                && hist[aHi + 1] * 4 >= hist[modeA])
+            {
+                aHi++;
+            }
+            int bLo = modeB, bHi = modeB;
+            while (bLo - 1 >= 0 && bLo - 1 >= modeB - TopBaseClusterCap
+                && hist[bLo - 1] * 4 >= hist[modeB])
+            {
+                bLo--;
+            }
+            while (bHi + 1 < TopBaseBuckets && bHi + 1 <= modeB + TopBaseClusterCap
+                && hist[bHi + 1] * 4 >= hist[modeB])
+            {
+                bHi++;
+            }
+            double sumA = 0, sumB = 0;
+            int nA = 0, nB = 0;
+            for (int i = i0; i <= i1; i++)
+            {
+                int b = (int)((x[i] - min) / width);
+                if (b < 0) b = 0;
+                if (b > TopBaseBuckets - 1) b = TopBaseBuckets - 1;
+                if (b >= aLo && b <= aHi)
+                {
+                    sumA += x[i];
+                    nA++;
+                }
+                else if (b >= bLo && b <= bHi)
+                {
+                    sumB += x[i];
+                    nB++;
+                }
+            }
+            double levelA = nA > 0 ? sumA / nA : (modeA + 0.5) * width + min;
+            double levelB = nB > 0 ? sumB / nB : (modeB + 0.5) * width + min;
+            top = levelA > levelB ? levelA : levelB;
+            baseLevel = levelA > levelB ? levelB : levelA;
         }
 
         /// <summary>Overshoot in % of amplitude: (Max - Top)/(Top - Base)*100; NaN when flat.</summary>

@@ -16,15 +16,20 @@
 //   * Vrms = the true RMS = sqrt(mean(x²)) (DC + AC together);
 //   * Vmax/Vmin/Vpp = the extremes of the window;
 //   * FrequencyHz = the MEDIAN of the intervals between RISING
-//     mid-crossings (mid = (Vmin+Vmax)/2, the DeepMeasure rule), NaN
-//     with < 2 crossings — an honest absence, never an invented
-//     frequency. R5-1 (the audit's median law, RunningMeasurements'
-//     own): the old MEAN period borrowed every dropout's gap and every
-//     glitch's extra crossing (thirty flattened pulses of a 250 Hz
-//     square read 242.5 Hz; the median outvotes the corrupt intervals
-//     and answers the true pace);
-//   * CounterEdges = the count of rising mid-crossings (the event
-//     counter), CounterHz = edges / window seconds.
+//     SCHMITT crossings, NaN with < 2 crossings — an honest absence,
+//     never an invented frequency. R5-1 (the audit's median law,
+//     RunningMeasurements' own): the old MEAN period borrowed every
+//     dropout's gap and every glitch's extra crossing (thirty
+//     flattened pulses of a 250 Hz square read 242.5 Hz; the median
+//     outvotes the corrupt intervals and answers the true pace).
+//     R43 (the R37 ledger's own leftover — S11-02/S11-03's family):
+//     the raw midpoint rule with INTEGER stamps is retired; the
+//     engine rides the live R282x Schmitt law (arm below mid, stamp
+//     at mid + 5% of Vpp, the stamp INTERPOLATED sub-sample) — the
+//     same engine as MeasurementMath.Frequency, one truth;
+//   * CounterEdges = the count of the SCHMITT-qualified rising edges
+//     (the debounced event counter — a noisy edge counts ONCE),
+//     CounterHz = edges / window seconds.
 //
 // Refusals (ArgumentException, the messages exact):
 //   "The sample array is null or empty."
@@ -93,16 +98,36 @@ namespace Enf.OcsFFT.Core.Signals
             }
             variance /= n;
             double mid = (vmin + vmax) / 2.0;
-            // R5-1 (the audit's median law): the crossing INDICES
-            // themselves — the median needs every interval, not just the
-            // span and the count the mean lived on.
-            List<int> rising = new List<int>();
+            // R43 (S11-02/S11-03's family, the R37 leftover): the R282x
+            // Schmitt law — arm below mid, stamp at mid + 5% of Vpp, the
+            // stamp INTERPOLATED. The raw midpoint rule fired on every
+            // noise wiggle at the mid (a 10 Hz sine with 5 mV of noise
+            // minted dozens of crossings per true edge and the median
+            // read the NOISE period — tens of kHz), and the integer
+            // stamps quantized a 100.4-sample period to 100/101. The
+            // counter counts the DEBOUNCED edges now (a noisy edge is
+            // ONE event).
+            double band = 0.05 * (vmax - vmin);
+            var rising = new List<double>();
+            bool armed = false;
+            double prev = samples[0];
             for (int i = 1; i < n; i++)
             {
-                if (samples[i - 1] < mid && samples[i] >= mid)
+                double s = samples[i];
+                if (!armed)
                 {
-                    rising.Add(i);
+                    if (s < mid) armed = true;
                 }
+                else if (s >= mid + band)
+                {
+                    double denom = s - prev;
+                    double f = denom > 0 ? (mid + band - prev) / denom : 0.0;
+                    if (f < 0.0) f = 0.0;
+                    if (f > 1.0) f = 1.0;
+                    rising.Add(i - 1 + f);
+                    armed = false;
+                }
+                prev = s;
             }
             int edges = rising.Count;
             var reading = new DmmReading

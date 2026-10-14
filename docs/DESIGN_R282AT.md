@@ -8621,3 +8621,50 @@ stale-slot write back, the mirror's ring law corrupted) + the silent
 control; full battery 324/324.
 
 Firmware untouched. Stamp R282.138 / 0.1.138.
+
+## PART R43 — the algorithmic round: the DMM's raw crossings + the dual-mode TopBase
+
+**The DMM's frequency/counter (the R37 ledger's own leftover — the V2
+report never named it) — DONE.** DmmAnalysis still rode the raw
+midpoint rule with INTEGER stamps, the exact diseases S11-02/S11-03
+fixed everywhere else in R37: a noisy edge minted dozens of crossings
+(the median read the NOISE period — tens of kHz on a 10 Hz sine; the
+counter counted the bounces) and a 100.4-sample period quantized to
+10000.0 Hz. THE LAW: the R282x Schmitt engine, the same engine as
+MeasurementMath.Frequency — arm below mid, stamp at mid + 5% of Vpp,
+the stamp INTERPOLATED sub-sample, the median of the stamp spans; the
+counter counts the SCHMITT-QUALIFIED edges (a noisy edge is ONE
+event). Every existing golden survives BIT-EXACT: the clean square's
+250.0/999 (the stamps land at i-0.45, exactly 4 samples apart), the
+dropout median's 250.0/969, DC's honest NaN (a flat signal never
+arms), the one-edge NaN. The R5-1 pin amended in place (List<int> ->
+the double list + band), naming R43.
+
+**S11-06 (TopBase's percentiles read the base as "top") — DONE.** The
+whole-window sort with P95/P5: any pulse under 5% duty puts the 95th
+percentile AT THE BASE — Overshoot/Preshoot read NaN or nonsense —
+and every call cost O(N log N). THE LAW: the dual-mode histogram,
+O(N): 256 buckets; the primary mode's own bucket must hold >= n/32
+samples (a real LEVEL concentrates — Gaussian noise holds ~1.3% in
+the tallest bucket and falls back to the percentile law, a spread not
+two levels); the second mode is the tallest bucket at least 8 buckets
+(~3% of span) away with >= max(2, n/200) samples (duty down to ~0.5%
+still reads; a lone spike's bucket holds 1 and is refused); each
+level is refined to the MEAN of its cluster — the contiguous buckets
+holding at least a quarter of the mode's population, extension capped
+at 4 buckets per side (the noise spread merges, empty gaps stop, the
+clusters can never meet). The golden pulse stays EXACT (top 1.0 /
+base 0.0 — the cluster holds only exact-1.0 samples and the mean of
+identical doubles is exact; Overshoot 20%, Preshoot 10% within
+1e-9); flat stays flat (the NaN overshoot); the falling fixture's two
+equal modes read 1.0/0.0.
+
+**Meters:** the R43 pins in check #324 (the three DMM Schmitt tokens,
+the integer-list ban, the raw-rule ban, the seven TopBase tokens, the
+fallback percentile, the six test pins, the executed mirror); the
+R5-1 DMM pin amended in place, naming R43; negative battery 3/3 (the
+raw midpoint rule back, the pure-percentile TopBase back, the
+mirror's concentration law removed) + the silent control; full
+battery 324/324; the console meter: 3039 = 3033 + 6.
+
+Firmware untouched. Stamp R282.139 / 0.1.139.
