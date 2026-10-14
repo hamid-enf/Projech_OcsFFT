@@ -91,6 +91,18 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly int MaxAppendPoints =
             Enf.OcsFFT.Core.Streams.AppendPointCap.Parse(
                 Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK") ?? string.Empty);
+
+        /// <summary>S9-01 (the V2 audit's heal item): the heal is the ONE
+        /// handoff with a DEFAULT ceiling. It fires exactly when a series
+        /// sits SICK — the state the SciChart payload report lived in —
+        /// so an unarmed environment must not hand it whole mirror
+        /// epochs (up to MirrorMaxCapacity = 4M points, ~2 MB/event of
+        /// LOH on the UI thread; the render window's own payload ceiling
+        /// is 8192). The default matches that ceiling; an armed
+        /// budget:N governs when present (the bench's own knob, even
+        /// looser). The fold keeps every extremum — the healed trace is
+        /// visually the same trace.</summary>
+        private const int DefaultHealCapPoints = 8192;
         // the one-shot witness per handoff class (rolling/static/parametric/
         // heal/legacy): a clamped handoff is NAMED, never silent — the
         // bench reads the requested cap against what actually landed
@@ -319,7 +331,17 @@ namespace Enf.OcsFFT.Charting.Views
             }
             AppendCapped(series, x, y, false, "static");   // GPT-F13: the boundary (the envelope re-fold keeps every extremum)
             _lines[line].DataSeries = series;
-            MirrorStatic(line, y, t0Seconds, stride / sampleRateHz);
+            // S10-02 (the V2 audit's static-mirror item): the stride>1
+            // handoff above is a (min,max) PAIR per bucket — TWO grid
+            // elements per stride — so the mirror's dx is HALF the bucket
+            // width, not the bucket width. The full-width dx doubled the
+            // static record's time axis (_gridTotal = 2*drawn at
+            // stride/fs): JumpEnd landed at twice the true end, the nav
+            // region and the overview envelope rode the doubled span (the
+            // right half of the nav was empty). stride == 1 is the raw
+            // array — dx = 1/fs, exact.
+            MirrorStatic(line, y, t0Seconds,
+                stride > 1 ? stride / (2.0 * sampleRateHz) : 1.0 / sampleRateHz);
             UpdateNavRegion();
         }
 
@@ -511,11 +533,17 @@ namespace Enf.OcsFFT.Charting.Views
                 // GPT-F13: the heal owns ONE point budget — the epochs walk
                 // separately but the cap covers the REBUILD, allocated by
                 // each epoch's share of the remaining span (the allocator's
-                // own law; the total never exceeds the cap by more than one
-                // pair per epoch). Unarmed (the normal shape): the allocator
-                // is null and every epoch rebuilds 1:1, exactly as before.
+                // own law; the total never exceeds the cap). R41/S9-01: the
+                // budget defaults to DefaultHealCapPoints when the env arm
+                // is off — no handoff in this chart may hand SciChart a
+                // multi-million-point payload on a sick line.
                 Enf.OcsFFT.Core.Streams.AppendPointCap.HealAllocator healBudget = null;
-                if (MaxAppendPoints > 0)
+                // S9-01: the budget ALWAYS exists now — the armed cap when
+                // the env names one, the DEFAULT ceiling when it does not
+                // (the old unarmed shape rebuilt every epoch 1:1: up to 4M
+                // points in ONE Append, on a sick chart, on the UI thread).
+                int healCap = MaxAppendPoints > 0 ? MaxAppendPoints : DefaultHealCapPoints;
+                if (healCap > 0)
                 {
                     long totalSpan = 0;
                     for (int ei = 0; ei < view.EpochCount; ei++)
@@ -526,7 +554,7 @@ namespace Enf.OcsFFT.Charting.Views
                             view.Total - 1);
                         if (eHi >= eLo) totalSpan += eHi - eLo + 1;
                     }
-                    healBudget = new Enf.OcsFFT.Core.Streams.AppendPointCap.HealAllocator(MaxAppendPoints, totalSpan);
+                    healBudget = new Enf.OcsFFT.Core.Streams.AppendPointCap.HealAllocator(healCap, totalSpan);
                 }
                 for (int ei = 0; ei < view.EpochCount; ei++)
                 {

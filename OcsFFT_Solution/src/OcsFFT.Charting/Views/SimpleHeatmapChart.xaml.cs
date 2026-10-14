@@ -75,6 +75,29 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly bool SinkDrop =
             string.Equals(SinkMode, "drop", StringComparison.OrdinalIgnoreCase);
         private static readonly int SinkBudgetCap = ParseSinkBudgetCap(SinkMode);
+
+        // S10b-01 (the V2 audit's heatmap item): the DEFAULT cell budget.
+        // The arms above were env-only — an un-instrumented bench handed
+        // SciChart the WHOLE bins x capacity grid per call (the STFT live
+        // grid reaches 2049 x 4800 = 9.8M cells; the scalogram's one-shot
+        // SetData 96 x 32768 = 3.1M). The default caps the payload at
+        // 1,000,000 cells, max-pooled with the axis steps SCALED by the
+        // pooling factors — the pooled span is EXACT (each pooled cell
+        // spans a whole block of original cells; the env arm's old shape
+        // kept the original steps and compressed the display into the
+        // top-left corner). The common displays are identity: the
+        // persistence grid (256x200 = 51,200) and the STFT's default
+        // (513x300 = 154k) sit far under it. The report's own recommendation
+        // (a push-rate throttle + series reuse via UpdateZValues) needs
+        // bench experimentation — deferred with named prerequisites.
+        private const int DefaultCellBudget = 1000 * 1000;
+
+        /// <summary>S10b-01: the EFFECTIVE cell budget — the env arm's
+        /// budget:N when armed, the default when not.</summary>
+        private int CellCap
+        {
+            get { return SinkBudgetCap > 0 ? SinkBudgetCap : DefaultCellBudget; }
+        }
         private int _lastSinkMs;               // the slow arm's 1/s gate
         private double[,] _poolScratch;        // the budget arm's pooled grid (reused)
 
@@ -100,11 +123,16 @@ namespace Enf.OcsFFT.Charting.Views
         /// allocation).</summary>
         private double[,] PoolGrid(double[,] z)
         {
+            return PoolGrid(z, CellCap);
+        }
+
+        private double[,] PoolGrid(double[,] z, int cap)
+        {
             int yBins = z.GetLength(0);
             int xBins = z.GetLength(1);
             int cells = yBins * xBins;
-            if (cells <= SinkBudgetCap) return z;
-            double scale = Math.Sqrt((double)SinkBudgetCap / cells);
+            if (cells <= cap) return z;
+            double scale = Math.Sqrt((double)cap / cells);
             int py = Math.Max(1, (int)Math.Floor(yBins * scale));
             int px = Math.Max(1, (int)Math.Floor(xBins * scale));
             if (_poolScratch == null || _poolScratch.GetLength(0) != py
@@ -143,6 +171,9 @@ namespace Enf.OcsFFT.Charting.Views
         {
             InitializeComponent();
             _palette = (HeatmapColorPalette)FindResource("SpectroPalette");
+            Core.Log.Info("Chart sink: the HEATMAP handoffs carry a DEFAULT cell budget of "
+                + DefaultCellBudget.ToString("N0", CultureInfo.InvariantCulture)
+                + " cells (S10b-01, axis-exact max-pooling — peaks kept, the span exact).");
             if (SinkOff || SinkSlow || SinkDrop || SinkBudgetCap > 0)
             {
                 Core.Log.Info("Chart sink arms cover the HEATMAP handoffs (R282at-B51): off cuts the SciChart handoff, slow hands it over at most 1x/s, drop shows a 2x2 stub, budget:N max-pools the payload to at most N cells (peaks kept) — every SetData caller (persistence, spectrogram, scalogram, eye).");
@@ -251,9 +282,21 @@ namespace Enf.OcsFFT.Charting.Views
                 if (_lastSinkMs != 0 && nowMs - _lastSinkMs < 1000) return;
                 _lastSinkMs = nowMs;
             }
-            else if (SinkBudgetCap > 0)
+            else
             {
+                // S10b-01: the budget is the DEFAULT now (the env arm only
+                // overrode it). The pooled steps SCALE with the pooling
+                // factors so the pooled span is EXACT — the old env shape
+                // kept the original steps and the pooled display covered
+                // only px/xBins of the axis span.
+                int yBins0 = z.GetLength(0);
+                int xBins0 = z.GetLength(1);
                 z = PoolGrid(z);
+                if (z.GetLength(0) != yBins0 || z.GetLength(1) != xBins0)
+                {
+                    yStep = yStep * yBins0 / z.GetLength(0);
+                    xStep = xStep * xBins0 / z.GetLength(1);
+                }
             }
             var series = new SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries
                 .UniformHeatmapDataSeries<double, double, double>(z, xStart, xStep, yStart, yStep, null);
@@ -263,7 +306,11 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Color scale range (dB for spectrograms) — palette AND legend stay in sync (one instance).</summary>
         public void SetColorRange(double minimum, double maximum)
         {
-            if (maximum <= minimum) throw new ArgumentOutOfRangeException("maximum");
+            // S10b-02 (the V2 audit's range item): maximum <= minimum is
+            // FALSE for NaN — a NaN range reached the palette and every
+            // cell rendered against NaN. The positive form refuses NaN,
+            // ±Inf-equal and backwards ranges alike.
+            if (!(maximum > minimum)) throw new ArgumentOutOfRangeException("maximum");
             _palette.Minimum = minimum;
             _palette.Maximum = maximum;
             Legend.Minimum = minimum;   // stage 5.7: the legend's label range
@@ -350,6 +397,14 @@ namespace Enf.OcsFFT.Charting.Views
             }
             _streamFrames = newCount;
 
+            // S10b-02 (the V2 audit's finite-guard item): -Inf (log10(0),
+            // a zero-power dB) and NaN reached the colour texture raw. The
+            // palette's own range is the law: anything not strictly inside
+            // clamps to the nearest edge — visually identical to the
+            // palette's own clamping, the texture stays finite.
+            double guardFloor = _palette.Minimum;
+            double guardCeiling = _palette.Maximum;
+
             // Copy the newest `add` frames into the right-most columns.
             int firstNew = _streamFrames - add;
             for (int i = 0; i < add; i++)
@@ -362,13 +417,50 @@ namespace Enf.OcsFFT.Charting.Views
                 int col = firstNew + i;
                 for (int b = 0; b < _streamBins; b++)
                 {
-                    _streamZ[b, col] = row[b];
+                    double v = row[b];
+                    if (!(v > guardFloor)) v = guardFloor;
+                    else if (!(v < guardCeiling)) v = guardCeiling;
+                    _streamZ[b, col] = v;
                 }
             }
 
+            // S10b-01: the STREAM handoff rides the sink family at last —
+            // the B51 arms covered SetData only, and the live waterfall
+            // built a fresh series on the WHOLE bins x capacity array
+            // every push (the STFT live grid reaches 9.8M cells), with no
+            // off/slow arm at all. The matrix stays current in every mode
+            // (the ring law above); only what SciChart ingests changes.
+            if (SinkOff) return;
+            if (SinkSlow)
+            {
+                int nowMs = Environment.TickCount;
+                if (_lastSinkMs != 0 && nowMs - _lastSinkMs < 1000) return;
+                _lastSinkMs = nowMs;
+            }
+            double[,] handoff = _streamZ;
+            double useXStep = _streamXStep;
+            double useYStep = _streamYStep;
+            if (SinkDrop)
+            {
+                handoff = SinkDropStub;   // the visible 2x2 stub
+            }
+            else
+            {
+                int binsFull = _streamBins;
+                int colsFull = _streamZ.GetLength(1);
+                double[,] pooled = PoolGrid(_streamZ, CellCap);
+                if (!ReferenceEquals(pooled, _streamZ))
+                {
+                    // the axis-exact pooling: the steps scale with the
+                    // factors, the span stays the true span
+                    handoff = pooled;
+                    useYStep = _streamYStep * binsFull / pooled.GetLength(0);
+                    useXStep = _streamXStep * colsFull / pooled.GetLength(1);
+                }
+            }
             var series = new SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries
                 .UniformHeatmapDataSeries<double, double, double>(
-                    _streamZ, firstFrameTimeSeconds, _streamXStep, 0.0, _streamYStep, null);
+                    handoff, firstFrameTimeSeconds, useXStep, 0.0, useYStep, null);
             Heatmap.DataSeries = series;
         }
 

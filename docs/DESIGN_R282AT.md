@@ -8472,3 +8472,71 @@ the silent control; full battery 324/324; the console meter:
 3030 = 3017 + 13.
 
 Firmware untouched. Stamp R282.136 / 0.1.136.
+
+## PART R41 — the chart family (the heal's default ceiling, the static mirror's dx, the heatmap's default budget + the finite guards)
+
+**S9-01 (the heal path had no default payload ceiling) — DONE.** The
+env arm (GPT-F13) made budget:N opt-in: unarmed, the heal rebuilt every
+mirror epoch 1:1 — up to MirrorMaxCapacity = 4M points in ONE Append,
+~2 MB/event of LOH on the UI thread, fired exactly when the series sat
+SICK (the state the SciChart payload report lived in; the render
+window's own payload ceiling is 8192). THE LAW: the heal's budget
+ALWAYS exists now — DefaultHealCapPoints = 8192 (the render window's
+own ceiling) when the env arm is off, the armed budget:N when it is on
+(the bench's own knob, even looser). The HealAllocator folds each
+epoch to its share (the envelope keeps every extremum — the healed
+trace is visually the same trace); the mirror pins every Append under
+the cap on the disease shapes (one 4M epoch, 100 skewed, 1000 fat).
+The GPT-F13 pin amended in place (HealAllocator(healCap, ...)), naming
+R41.
+
+**S10-02 (the static mirror doubled the time axis) — DONE.** The
+stride>1 handoff builds a (min,max) PAIR per bucket — 2*drawn grid
+elements — but the mirror rode dx = stride/fs: _gridTotal = 2*drawn at
+the full bucket width, so a static record's span read DOUBLE (JumpEnd
+landed at twice the true end — the right half of the nav empty; the
+overview envelope compressed into the left half). THE LAW: dx =
+stride/(2*fs) when stride > 1 (each pair = two consecutive elements
+half a bucket apart — the span identity holds to the half-bucket);
+dx = 1/fs when stride == 1 (the raw array, exact). The mirror pins the
+1M-record law: the span 2x -> 1x, JumpEnd inside one bucket of the
+true end.
+
+**S10b-01 (the heatmap payload uncapped by default) — DONE.** The B51
+arms were env-only, and the live waterfall (PushStreamFrames) had NO
+gate at all — a fresh UniformHeatmapDataSeries on the WHOLE bins x
+capacity array every push (the STFT live grid reaches 2049x4800 =
+9.8M cells; the scalogram's one-shot SetData 96x32768 = 3.1M). THE
+LAW: a DEFAULT cell budget (1,000,000 cells) with AXIS-EXACT
+max-pooling — the pooled steps scale with the pooling factors, so the
+pooled span is EXACT (each pooled cell spans a whole block of original
+cells; the old env arm kept the original steps and compressed the
+display into the top-left corner — that latent bug died with the
+default). The common displays are identity: the persistence grid
+(256x200 = 51,200) and the STFT's default (513x300 = 154k) sit far
+under it. The stream path joins the sink family (off cuts the SciChart
+handoff — the matrix ring stays current; slow gates it to 1x/s; drop
+shows the 2x2 stub; the budget pools with the scaled steps). The
+report's own further recommendations (a push-rate throttle <= 10 Hz +
+series reuse via UpdateZValues) need bench experimentation — deferred
+with named prerequisites.
+
+**S10b-02 (-Inf/NaN in the frames; the NaN range) — DONE.** -Inf
+(log10(0), a zero-power dB) and NaN reached the colour texture raw;
+SetColorRange's `maximum <= minimum` is FALSE for NaN, so a NaN range
+reached the palette. THE LAW: the palette's own range is the guard —
+!(v > floor) -> floor and !(v < ceiling) -> ceiling in the stream copy
+loop (visually identical to the palette's own clamping, the texture
+stays finite), and !(maximum > minimum) refuses the range (NaN,
+Inf-equal, backwards).
+
+**Meters:** the R41 pins in check #324 (the three SimpleLineChart
+tokens, the nine SimpleHeatmapChart tokens, the env-only-condition
+ban, the executed mirror); the GPT-F13 heal pin amended in place
+(healCap), naming R41; negative battery 3/3 (the heal back to
+unarmed-unlimited, the dx back to the doubled span, the mirror's dx
+law corrupted) + the silent control; full battery 324/324; the console
+meter unchanged (a Charting-layer round — no Core self-tests; the
+mirror is the meter).
+
+Firmware untouched. Stamp R282.137 / 0.1.137.

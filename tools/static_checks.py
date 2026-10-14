@@ -16958,7 +16958,7 @@ def check_gpt_f13_append_cap():
                 "AppendCapped(series, x, y, false, \"rolling\");",
                 "AppendCapped(series, x, samples, false, \"legacy-append\");",
                 "AppendCapped(series, xs, ys, false, \"heal\");",
-                "new Enf.OcsFFT.Core.Streams.AppendPointCap.HealAllocator(MaxAppendPoints, totalSpan);",
+                "new Enf.OcsFFT.Core.Streams.AppendPointCap.HealAllocator(healCap, totalSpan);",   # R41/S9-01: the heal budget defaults to 8192 when the env arm is off
                 "int alloc = healBudget.Next(n);",
                 "int maxBuckets = Math.Max(2, budget / 2);"):
         if tok not in chart:
@@ -26545,6 +26545,51 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r40_s14.py must PASS (the S14-02/06/07 laws): ' + r40r.stdout.strip()[-200:])
         except Exception as r40ex:
             problems.append('mirror_r40_s14.py failed to run: ' + str(r40ex))
+
+    # ---- R41 (the V2 audit's chart family): S9-01 — the heal path had
+    # NO default payload ceiling (whole mirror epochs, up to 4M points,
+    # on a SICK series, on the UI thread); the heal's budget now
+    # defaults to 8192 (the render window's own ceiling) when the env
+    # arm is off. S10-02 — the static mirror for a decimated line rode
+    # dx = stride/fs on the (min,max) PAIR array (2*drawn elements):
+    # the static record's time axis was DOUBLED (JumpEnd at twice the
+    # true end, the nav/overview on the doubled span); dx is
+    # stride/(2*fs) when stride > 1. S10b-01 — the heatmap payload was
+    # uncapped by default and the live waterfall had NO sink gate at
+    # all: a default 1M-cell budget with AXIS-EXACT max-pooling (the
+    # steps scale with the factors; the old env arm compressed the
+    # display into the top-left corner). S10b-02 — -Inf/NaN reached
+    # the colour texture raw and SetColorRange accepted a NaN range. ----
+    slc41 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views', 'SimpleLineChart.xaml.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('private const int DefaultHealCapPoints = 8192;',
+                  'int healCap = MaxAppendPoints > 0 ? MaxAppendPoints : DefaultHealCapPoints;',
+                  'stride > 1 ? stride / (2.0 * sampleRateHz) : 1.0 / sampleRateHz'):
+        if token not in slc41:
+            problems.append('SimpleLineChart lost an R41 piece (missing %r, S9-01/S10-02)' % token)
+    shc41 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views', 'SimpleHeatmapChart.xaml.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('private const int DefaultCellBudget = 1000 * 1000;',
+                  'get { return SinkBudgetCap > 0 ? SinkBudgetCap : DefaultCellBudget; }',
+                  'private double[,] PoolGrid(double[,] z, int cap)',
+                  'yStep = yStep * yBins0 / z.GetLength(0);',
+                  'if (!(maximum > minimum)) throw new ArgumentOutOfRangeException("maximum");',
+                  'if (!(v > guardFloor)) v = guardFloor;',
+                  'else if (!(v < guardCeiling)) v = guardCeiling;',
+                  'if (SinkOff) return;',
+                  'useYStep = _streamYStep * binsFull / pooled.GetLength(0);'):
+        if token not in shc41:
+            problems.append('SimpleHeatmapChart lost an R41 piece (missing %r, S10b-01/02)' % token)
+    if 'if (SinkBudgetCap > 0)' in shc41:
+        problems.append('the env-only budget condition is back — the default cell budget must always pool (R41/S10b-01)')
+    mirror41 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r41_chart.py')
+    if not os.path.exists(mirror41):
+        problems.append('tools/mirrors/mirror_r41_chart.py must exist (mirror-first: the S9-01/S10-02/S10b laws, R41)')
+    else:
+        try:
+            r41r = subprocess.run([sys.executable, mirror41], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r41r.stdout:
+                problems.append('mirror_r41_chart.py must PASS (the chart family laws): ' + r41r.stdout.strip()[-200:])
+        except Exception as r41ex:
+            problems.append('mirror_r41_chart.py failed to run: ' + str(r41ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
