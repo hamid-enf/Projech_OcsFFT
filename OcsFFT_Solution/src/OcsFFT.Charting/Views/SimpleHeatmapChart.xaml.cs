@@ -635,15 +635,25 @@ namespace Enf.OcsFFT.Charting.Views
         /// doing whatever it was doing (auto-scroll or the user's zoom).</summary>
         public void SetFreqRange(double fMin, double fMax)
         {
-            if (fMax <= fMin) throw new ArgumentOutOfRangeException("fMax");
+            // S10b-04 (the V2 audit's axis item): `<=` is FALSE for NaN — a
+            // NaN range reached the axis. The positive form (the
+            // SetColorRange law, R41) refuses NaN, ±Inf and backwards.
+            if (!(fMax > fMin) || double.IsNaN(fMin) || double.IsInfinity(fMin)
+                || double.IsNaN(fMax) || double.IsInfinity(fMax))
+                throw new ArgumentOutOfRangeException("fMax");
             ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(fMin, fMax);
         }
 
         /// <summary>Pin both axes to fixed ranges.</summary>
         public void SetAxisRanges(double xMin, double xMax, double yMin, double yMax)
         {
-            if (xMax <= xMin) throw new ArgumentOutOfRangeException("xMax");
-            if (yMax <= yMin) throw new ArgumentOutOfRangeException("yMax");
+            // S10b-04: the same !(max > min) + finite law on both axes
+            if (!(xMax > xMin) || double.IsNaN(xMin) || double.IsInfinity(xMin)
+                || double.IsNaN(xMax) || double.IsInfinity(xMax))
+                throw new ArgumentOutOfRangeException("xMax");
+            if (!(yMax > yMin) || double.IsNaN(yMin) || double.IsInfinity(yMin)
+                || double.IsNaN(yMax) || double.IsInfinity(yMax))
+                throw new ArgumentOutOfRangeException("yMax");
             ((NumericAxis)Chart.XAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(xMin, xMax);
             ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(yMin, yMax);
         }

@@ -16954,7 +16954,7 @@ def check_gpt_f13_append_cap():
                 "Enf.OcsFFT.Core.Streams.AppendPointCap.FoldEnvelope(x, y, cap, out fx, out fy);",
                 "GPT-F13 append cap (",
                 "AppendCapped(series, x, y, false, \"static\");",
-                "AppendCapped(series, xs, ys, true, \"parametric\");",
+                "AppendCapped(series, sx, sy, true, \"parametric\");",   # R42/S9-04: the seam copy (Inf joins NaN at the boundary)
                 "AppendCapped(series, x, y, false, \"rolling\");",
                 "AppendCapped(series, x, samples, false, \"legacy-append\");",
                 "AppendCapped(series, xs, ys, false, \"heal\");",
@@ -23710,7 +23710,7 @@ def check_r282at_a_round():
                   "public double Fps { get { lock (_gate) { return _fps; } } }",
                   "public int BigGapCount { get { lock (_gate) { return _bigGapCount; } } }",
                   "_fps = _framesInWindow / seconds;",
-                  "if (_gapRing[i] > 50.0) _bigGapCount++;"):
+                  "if (_gapSort[i] > 50.0) _bigGapCount++;"):   # R42/S10b-07: the count rides the ordered copy (the raw ring is circular now)
         if token not in fps:
             problems.append("FpsMeter must carry '" + token + "'")
 
@@ -26590,6 +26590,76 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r41_chart.py must PASS (the chart family laws): ' + r41r.stdout.strip()[-200:])
         except Exception as r41ex:
             problems.append('mirror_r41_chart.py failed to run: ' + str(r41ex))
+
+    # ---- R42 (the V2 audit's P3 sweep, batch 1 — the non-finite
+    # defences): S12-04 — the older trigger engines validated nothing
+    # but `<= 0` / `>` comparisons (all FALSE for NaN: a NaN
+    # level/rate/bound passed the ctor and the engine silently never
+    # fired); the ValidateRule pattern (finite at the border) now guards
+    # PulseWidth/Window/Runt/EdgeStream/EdgeTrigger.Find.
+    # S11-07 — AcRms rode the sqrt(rms^2 - mean^2) detour (the
+    # catastrophic-cancellation path); it IS the two-pass StdDev.
+    # S10-04 — the overview's per-column min/max poisoned its column
+    # permanently on a NaN sample. S9-04 — the static X-Y path passed
+    # +/-Inf to SciChart raw (only NaN was seamed). S10b-04 — the
+    # heatmap axes accepted a NaN range. S10b-07 — FpsMeter's gap ring,
+    # once full, overwrote only the last slot (a stale percentile
+    # window above ~240 fps). ----
+    adv42 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'AdvancedTrigger.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('The pulse level must be a finite number.',
+                  'Window bounds must be finite numbers.',
+                  'Runt bounds must be finite numbers.',
+                  'The edge level must be a finite number.'):
+        if token not in adv42:
+            problems.append('a trigger ctor lost its finite guard (missing %r, R42/S12-04)' % token)
+    if 'if (sampleRateHz <= 0) throw' in adv42:
+        problems.append('the bare `<= 0` rate guard is back in AdvancedTrigger — NaN passes it (R42/S12-04)')
+    edge42 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'EdgeTrigger.cs')).decode('utf-8-sig', errors='replace')
+    if edge42.count('The edge level must be a finite number.') != 3:
+        problems.append('an EdgeTrigger surface lost its level guard (R42/S12-04: both Find overloads + the CoupledEdgeDetector ctor)')
+    if 'if (sampleRateHz <= 0) throw' in edge42 or 'if (band <= 0) throw' in edge42:
+        problems.append('a bare comparison guard is back in EdgeTrigger — NaN passes it (R42/S12-04)')
+    mm42 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'MeasurementMath.cs')).decode('utf-8-sig', errors='replace')
+    if 'result.AcRms = result.StdDev;' not in mm42:
+        problems.append('AcRms lost its StdDev identity (R42/S11-07)')
+    if 'result.Rms * result.Rms - result.Mean * result.Mean' in mm42:
+        problems.append('the catastrophic-cancellation AcRms detour is back (R42/S11-07)')
+    slc42 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views', 'SimpleLineChart.xaml.cs')).decode('utf-8-sig', errors='replace')
+    if 'double.IsNaN(xs[i]) || double.IsInfinity(xs[i])' not in slc42:
+        problems.append('the static X-Y seam lost its Inf half (R42/S9-04)')
+    if 'double.IsNaN(xv) || double.IsInfinity(xv)' not in slc42:
+        problems.append('the X-Y snapshot seam lost its Inf half (R42/S9-04)')
+    if slc42.count('if (double.IsNaN(v) || double.IsInfinity(v)) continue;') != 2:
+        problems.append('an overview pass lost its non-finite skip (R42/S10-04: both passes)')
+    fps42 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'FpsMeter.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('private int _gapHead;',
+                  '_gapRing[_gapHead] = gapMs;',
+                  'Array.Copy(_gapRing, _gapHead, _gapSort, 0, tail);',
+                  '_gapHead = 0;'):
+        if token not in fps42:
+            problems.append('the rolling gap ring lost a piece (missing %r, R42/S10b-07)' % token)
+    if '_gapCount < GapRingSize ? _gapCount : GapRingSize - 1' in fps42:
+        problems.append('the stale-slot ring write is back (R42/S10b-07)')
+    shc42 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views', 'SimpleHeatmapChart.xaml.cs')).decode('utf-8-sig', errors='replace')
+    if 'if (!(fMax > fMin) || double.IsNaN(fMin)' not in shc42 \
+            or 'if (!(xMax > xMin) || double.IsNaN(xMin)' not in shc42:
+        problems.append('a heatmap axis lost its !(max > min) + finite guard (R42/S10b-04)')
+    for token in ('R42/S12-04 the edge family refuses',
+                  'R42/S12-04 the pulse/window/runt ctors refuse',
+                  'R42/S12-04 the guards refuse NOTHING legal',
+                  'R42/S11-07 AcRms rides the two-pass StdDev'):
+        if token not in stc:
+            problems.append('the R42 family lost a test pin (missing %r)' % token)
+    mirror42 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r42_guards.py')
+    if not os.path.exists(mirror42):
+        problems.append('tools/mirrors/mirror_r42_guards.py must exist (mirror-first: the non-finite defence laws, R42)')
+    else:
+        try:
+            r42r = subprocess.run([sys.executable, mirror42], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r42r.stdout:
+                problems.append('mirror_r42_guards.py must PASS (the non-finite defence laws): ' + r42r.stdout.strip()[-200:])
+        except Exception as r42ex:
+            problems.append('mirror_r42_guards.py failed to run: ' + str(r42ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

@@ -391,12 +391,33 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _lines[line].DataSeries = series;   // reattach if another mode stole the line
             }
+            // S9-04 (the V2 audit's static X-Y item): only NaN was seamed
+            // on this path — ±Inf reached SciChart raw and broke
+            // AcceptsUnsortedData's auto-ranging. Any non-finite member of
+            // a pair seams BOTH sides to NaN (the honest hole — the same
+            // law as TrySnapshotXyPair below). The copy is made ONLY when
+            // a non-finite value exists (zero cost on clean data).
+            double[] sx = xs, sy = ys;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                if (double.IsNaN(xs[i]) || double.IsInfinity(xs[i])
+                    || double.IsNaN(ys[i]) || double.IsInfinity(ys[i]))
+                {
+                    if (ReferenceEquals(sx, xs))
+                    {
+                        sx = (double[])xs.Clone();
+                        sy = (double[])ys.Clone();
+                    }
+                    sx[i] = double.NaN;
+                    sy[i] = double.NaN;
+                }
+            }
             using (series.SuspendUpdates())   // R282at-B23: the batch law, uniformly (the parametric pair lands as ONE update)
             {
                 series.Clear();
-                if (xs.Length > 0)
+                if (sx.Length > 0)
                 {
-                    AppendCapped(series, xs, ys, true, "parametric");   // GPT-F13: unsorted — the stride-sample, never a fold
+                    AppendCapped(series, sx, sy, true, "parametric");   // GPT-F13: unsorted — the stride-sample, never a fold
                 }
             }
             _streaming = false;
@@ -1333,7 +1354,8 @@ namespace Enf.OcsFFT.Charting.Views
                     int slotY = (int)((headY + (i - yStart)) % capY);
                     double xv = ringX[slotX];
                     double yv = ringY[slotY];
-                    if (double.IsNaN(xv) || double.IsNaN(yv))
+                    if (double.IsNaN(xv) || double.IsInfinity(xv)
+                        || double.IsNaN(yv) || double.IsInfinity(yv))
                     {
                         outX[w] = double.NaN;   // the honest seam — a hole on either line breaks the pair
                         outY[w] = double.NaN;
@@ -3368,6 +3390,11 @@ namespace Enf.OcsFFT.Charting.Views
                     {
                         double v;
                         if (!TryGetSample(line, g, out v)) continue;
+                        // S10-04 (the V2 audit's overview item): a NaN
+                        // sample poisoned the column permanently (NaN < x
+                        // is false — no later sample ever corrected it) and
+                        // the envelope drew a NaN point. Skip non-finite.
+                        if (double.IsNaN(v) || double.IsInfinity(v)) continue;
                         if (v < lineMin) lineMin = v;
                         if (v > lineMax) lineMax = v;
                     }
@@ -3379,6 +3406,7 @@ namespace Enf.OcsFFT.Charting.Views
                     {
                         double v;
                         if (!TryGetSample(line, g, out v)) continue;
+                        if (double.IsNaN(v) || double.IsInfinity(v)) continue;   // S10-04
                         double x = MirrorX(line, g);   // R282ac: the sample's own epoch
                         int col = (int)Math.Floor((x - _navX.Base) / _navX.Span * columns);
                         if (col < 0) col = 0;

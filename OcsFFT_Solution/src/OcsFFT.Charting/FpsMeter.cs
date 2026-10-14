@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Charting
         private const int GapRingSize = 240;
         private readonly double[] _gapRing = new double[GapRingSize];
         private readonly double[] _gapSort = new double[GapRingSize];
+        private int _gapHead;   // S10b-07: the rolling ring's head
         private int _gapCount;
 
         // R282at: the published window's backed properties (locked gets)
@@ -149,7 +150,14 @@ namespace Enf.OcsFFT.Charting
                 double gapMs = 1000.0 * (now - _lastFrameTicks) / Stopwatch.Frequency;
                 if (gapMs > _maxGapMs) _maxGapMs = gapMs;
                 if (gapMs > _maxGapEverMs) _maxGapEverMs = gapMs;   // R282at-B9: the latch
-                _gapRing[_gapCount < GapRingSize ? _gapCount : GapRingSize - 1] = gapMs;
+                // S10b-07 (the V2 audit's ring item): once full, the old
+                // write kept overwriting ONLY the last slot — the
+                // percentiles read a stale window with one fresh sample
+                // (visible above ~240 fps, where 1 s holds more gaps than
+                // the ring). A true rolling ring: the head advances
+                // modularly, the oldest gap falls off.
+                _gapRing[_gapHead] = gapMs;
+                _gapHead = (_gapHead + 1) % GapRingSize;
                 if (_gapCount < GapRingSize) _gapCount++;
             }
             _lastFrameTicks = now;
@@ -190,12 +198,23 @@ namespace Enf.OcsFFT.Charting
             _maxGapMsPub = _maxGapMs;
 
             // R253-c: the distribution — sort a COPY of the ring's live
-            // prefix (the ring itself stays unsorted for the next window's
-            // appends; overwriting the tail beyond the prefix is fine).
+            // window (the ring itself stays unsorted for the next window's
+            // appends). S10b-07: the FULL ring is circular — the two
+            // segments copy in TIME ORDER (oldest first); the window's
+            // reset returns the head to slot 0 with the count.
             int n = _gapCount;
             if (n > 0)
             {
-                Array.Copy(_gapRing, _gapSort, n);
+                if (n == GapRingSize)
+                {
+                    int tail = GapRingSize - _gapHead;
+                    Array.Copy(_gapRing, _gapHead, _gapSort, 0, tail);
+                    Array.Copy(_gapRing, 0, _gapSort, tail, _gapHead);
+                }
+                else
+                {
+                    Array.Copy(_gapRing, _gapSort, n);
+                }
                 Array.Sort(_gapSort, 0, n);
                 _gapP50Ms = _gapSort[n / 2];
                 _gapP95Ms = _gapSort[PercentileIndex(n, 0.95)];
@@ -203,7 +222,7 @@ namespace Enf.OcsFFT.Charting
                 _bigGapCount = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    if (_gapRing[i] > 50.0) _bigGapCount++;
+                    if (_gapSort[i] > 50.0) _bigGapCount++;
                 }
             }
             else
@@ -218,6 +237,7 @@ namespace Enf.OcsFFT.Charting
             _pointsInWindow = 0;
             _maxGapMs = 0;
             _gapCount = 0;
+            _gapHead = 0;   // S10b-07: the new window starts at slot 0
             _windowStartTicks = _clock.ElapsedTicks;
         }
     }

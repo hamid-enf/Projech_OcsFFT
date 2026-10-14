@@ -77,6 +77,11 @@ namespace Enf.OcsFFT.Core.Signals
         public static int Find(double[] samples, int fromIndex, double level, TriggerEdge edge)
         {
             if (samples == null) throw new ArgumentNullException("samples");
+            // S12-04 (the V2 audit's NaN-guard sweep): a NaN level makes
+            // every crossing comparison false — the search silently returns
+            // -1 for the whole capture. Refuse it at the border.
+            if (double.IsNaN(level) || double.IsInfinity(level))
+                throw new ArgumentException("The edge level must be a finite number.");
             if (fromIndex < 1) fromIndex = 1;
 
             for (int i = fromIndex; i < samples.Length; i++)
@@ -106,11 +111,16 @@ namespace Enf.OcsFFT.Core.Signals
             double sampleRateHz)
         {
             if (samples == null) throw new ArgumentNullException("samples");
-            if (band <= 0) throw new ArgumentOutOfRangeException("band",
+            // S12-04: the finite guards — NaN passes every `<= 0` comparison
+            if (double.IsNaN(level) || double.IsInfinity(level))
+                throw new ArgumentException("The edge level must be a finite number.");
+            if (double.IsNaN(band) || double.IsInfinity(band) || band <= 0)
+                throw new ArgumentOutOfRangeException("band",
                 "The coupling hysteresis band must be > 0.");
             if (stableSamples < 1) throw new ArgumentOutOfRangeException("stableSamples",
                 "The sustained width must be >= 1 sample.");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz",
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)   // S12-04: NaN passes <=
+                throw new ArgumentOutOfRangeException("sampleRateHz",
                 "The sample rate must be > 0.");
             switch (coupling)
             {
@@ -199,11 +209,16 @@ namespace Enf.OcsFFT.Core.Signals
             TriggerCoupling coupling, double band, int stableSamples,
             double sampleRateHz)
         {
-            if (band <= 0) throw new ArgumentOutOfRangeException("band",
+            // S12-04: the finite guards — NaN passes every `<= 0` comparison
+            if (double.IsNaN(level) || double.IsInfinity(level))
+                throw new ArgumentException("The edge level must be a finite number.");
+            if (double.IsNaN(band) || double.IsInfinity(band) || band <= 0)
+                throw new ArgumentOutOfRangeException("band",
                 "The coupling hysteresis band must be > 0.");
             if (stableSamples < 1) throw new ArgumentOutOfRangeException("stableSamples",
                 "The sustained width must be >= 1 sample.");
-            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz",
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)   // S12-04: NaN passes <=
+                throw new ArgumentOutOfRangeException("sampleRateHz",
                 "The sample rate must be > 0.");
             if (coupling != TriggerCoupling.NoiseReject
                 && coupling != TriggerCoupling.HfReject

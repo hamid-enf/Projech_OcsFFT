@@ -8540,3 +8540,84 @@ meter unchanged (a Charting-layer round — no Core self-tests; the
 mirror is the meter).
 
 Firmware untouched. Stamp R282.137 / 0.1.137.
+
+## PART R42 — the P3 sweep, batch 1: the non-finite defences (S12-04, S11-07, S10-04, S9-04, S10b-04, S10b-07)
+
+**S12-04 (the older trigger engines validated nothing but `<= 0` /
+`>` — all FALSE for NaN) — DONE.** A NaN level/rate/bound passed the
+ctor and the engine silently never fired (every crossing comparison
+is false for NaN; PulseWidth's `sampleRateHz <= 0`, Window/Runt's
+`lower > upper`, EdgeStream's bare assignments). THE LAW: the
+ValidateRule pattern — finite at the border — on PulseWidthTrigger
+(rate + level + width bounds), WindowTrigger, RuntTrigger (lower/
+upper), EdgeStreamTrigger (level) and EdgeTrigger (the level in BOTH
+Find overloads + the CoupledEdgeDetector ctor; band and rate join as
+positive-finite). SetupHold already rode NumericGuard — untouched.
+The tests pin the refusals AND the refusal-of-nothing-legal (negative
+levels, zero levels, ordinary bounds all pass — the finite law, not a
+positivity law). The self-test meter: 3033 = 3030 + 3.
+
+**S11-07 (AcRms's detour) — DONE.** sqrt(max(0, rms^2 - mean^2)) is
+the same quantity on a WORSE path: the catastrophic-cancellation
+subtraction (a 1e8 DC against a 1e-4 ripple cancels 24 digits — the
+mirror's fixture reads ~0 while the ripple is 1e-4). THE LAW: AcRms =
+the two-pass StdDev, one line. Both existing golden pins already
+carried the StdDev value (the fixtures have no giant DC) — no pin
+moved.
+
+**S10-04 (the overview's NaN column) — DONE.** A NaN sample assigned
+into a column poisoned it permanently (NaN < x is false — no later
+sample ever corrected colMin/colMax) and the envelope drew a NaN
+point. THE LAW: non-finite samples skip in BOTH overview passes (the
+per-line extent and the per-column envelope).
+
+**S9-04 (±Inf on the static X-Y path) — DONE.** Only NaN was seamed;
+±Inf reached SciChart raw and broke AcceptsUnsortedData's
+auto-ranging. THE LAW: any non-finite member of a pair seams BOTH
+sides to NaN — SetParametricData builds the seam copy ONLY when a
+non-finite value exists (zero cost on clean data), and
+TrySnapshotXyPair's existing seam gains the Inf half. The GPT-F13
+boundary pin amended in place (sx/sy), naming R42.
+
+**S10b-04 (the heatmap axes accepted a NaN range) — DONE.** `max <=
+min` is FALSE for NaN. THE LAW: !(max > min) + finite on
+SetFreqRange and both axes of SetAxisRanges (the SetColorRange law,
+R41, on the axes).
+
+**S10b-07 (FpsMeter's stale-slot ring) — DONE.** Once full, the write
+kept overwriting ONLY the last slot — the percentiles read a stale
+window with one fresh sample (visible above ~240 fps, where one
+second holds more gaps than the ring). THE LAW: a true rolling ring
+(the head advances modularly, the window's reset returns it to slot
+0); the reader copies the FULL ring's two segments in TIME ORDER, and
+the big-gap count rides the ordered copy (the R282at-A pin amended in
+place, naming R42).
+
+**Adjudicated CLOSED on the tree:** S9-03 (the rate guards) — all
+three sites already carry the full NaN/Inf/`<= 0` guard. **Deferred
+with named prerequisites:** S11-06 (TopBase's percentile-to-histogram
+rework — an algorithmic change on a pinned surface; the next
+algorithmic round with DmmAnalysis's raw-crossing rework, which the
+V2 report never named but the R37 ledger owns), S9-05 (the
+SetPointMarkers cap — caller ceilings read in S15/S17), S10-05 (the
+overview lock-scope — a reshaping round), S10b-03/05/06 (the heatmap
+double-buffer, the XyTrace batches, the TimelineStrip rebuild), the
+rest of the S12/S13/S14 P3s.
+
+**A sandbox note for the record:** between R41 and R42 the workspace
+was RESET to the base commit (adb46fd) — everything came back whole
+from the pushed branch (git reset --hard origin/arena; the full
+battery re-ran 324/324 green BEFORE any R42 edit touched the tree;
+numpy reinstalled for the r39/r40 mirrors). The pushed branch was
+never at risk.
+
+**Meters:** the R42 pins in check #324 (the four ctor-guard tokens,
+the bare-comparison bans, the AcRms identity + detour ban, the seam
+tokens, the two-pass skip count, the four ring tokens + stale-write
+ban, the axis guards, the four test pins, the executed mirror); the
+GPT-F13 parametric pin and the R282at-A big-gap pin amended in place,
+each naming R42; negative battery 3/3 (the AcRms detour back, the
+stale-slot write back, the mirror's ring law corrupted) + the silent
+control; full battery 324/324.
+
+Firmware untouched. Stamp R282.138 / 0.1.138.

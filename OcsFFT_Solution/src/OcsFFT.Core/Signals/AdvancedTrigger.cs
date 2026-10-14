@@ -93,10 +93,20 @@ namespace Enf.OcsFFT.Core.Signals
         public PulseWidthTrigger(double level, TriggerEdge edge, PulseCondition condition,
             double thresholdSeconds, double minSeconds, double maxSeconds, double sampleRateHz)
         {
-            if (sampleRateHz <= 0) throw new ArgumentException("Sample rate must be positive.");
+            // S12-04 (the V2 audit's NaN-guard sweep): `<= 0` is FALSE for
+            // NaN — a NaN rate/level/bound passed the ctor and the engine
+            // silently never fired. The ValidateRule pattern (finite at the
+            // border) now guards the family (SetupHold already rode
+            // NumericGuard; EdgeStream/Edge.Find below).
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
+                throw new ArgumentException("Sample rate must be positive.");
+            if (double.IsNaN(level) || double.IsInfinity(level))
+                throw new ArgumentException("The pulse level must be a finite number.");
             if (condition == PulseCondition.InRange || condition == PulseCondition.OutOfRange)
             {
-                if (minSeconds > maxSeconds)
+                if (double.IsNaN(minSeconds) || double.IsInfinity(minSeconds)
+                    || double.IsNaN(maxSeconds) || double.IsInfinity(maxSeconds)
+                    || minSeconds < 0 || minSeconds > maxSeconds)
                 {
                     throw new ArgumentException("Pulse width range: min must not exceed max.");
                 }
@@ -179,6 +189,12 @@ namespace Enf.OcsFFT.Core.Signals
 
         public WindowTrigger(double lower, double upper, WindowEvent windowEvent)
         {
+            // S12-04: NaN passes `lower > upper` both ways — refuse it here
+            if (double.IsNaN(lower) || double.IsInfinity(lower)
+                || double.IsNaN(upper) || double.IsInfinity(upper))
+            {
+                throw new ArgumentException("Window bounds must be finite numbers.");
+            }
             if (lower > upper)
             {
                 throw new ArgumentException("Window: lower must not exceed upper.");
@@ -241,6 +257,12 @@ namespace Enf.OcsFFT.Core.Signals
 
         public RuntTrigger(double lower, double upper, RuntDirection direction)
         {
+            // S12-04: the same finite guard — NaN passed the comparison
+            if (double.IsNaN(lower) || double.IsInfinity(lower)
+                || double.IsNaN(upper) || double.IsInfinity(upper))
+            {
+                throw new ArgumentException("Runt bounds must be finite numbers.");
+            }
             if (lower > upper)
             {
                 throw new ArgumentException("Runt: lower must not exceed upper.");
@@ -368,6 +390,10 @@ namespace Enf.OcsFFT.Core.Signals
 
         public EdgeStreamTrigger(double level, TriggerEdge edge)
         {
+            // S12-04: a NaN level never fires (every crossing comparison is
+            // false for NaN) — refuse it at the border
+            if (double.IsNaN(level) || double.IsInfinity(level))
+                throw new ArgumentException("The edge level must be a finite number.");
             _level = level;
             _edge = edge;
         }

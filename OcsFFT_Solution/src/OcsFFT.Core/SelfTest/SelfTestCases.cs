@@ -4212,6 +4212,67 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(EdgeTrigger.IsCrossing(0.24, 0.25, 0.25, TriggerEdge.Rising), "level sample belongs to high side");
             SelfTest.Check(!EdgeTrigger.IsCrossing(0.25, 0.24, 0.25, TriggerEdge.Rising), "equal-to-below is not a rising edge");
 
+            // ---- R42 (S12-04): the NaN-guard sweep on the trigger family ----
+            // Every `<= 0` / `>` comparison is FALSE for NaN — a NaN
+            // level/rate/bound passed the old ctors and the engine
+            // silently never fired. The ValidateRule pattern (finite at
+            // the border) now guards the family.
+            SelfTest.Check(
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    EdgeTrigger.Find(ramp, 1, double.NaN, TriggerEdge.Rising);
+                }, "guard")
+                && SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    EdgeTrigger.Find(ramp, 1, double.PositiveInfinity, TriggerEdge.Rising);
+                }, "guard")
+                && SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    new EdgeStreamTrigger(double.NaN, TriggerEdge.Rising);
+                }, "guard")
+                && SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    new EdgeStreamTrigger(double.NegativeInfinity, TriggerEdge.Rising);
+                }, "guard"),
+                "R42/S12-04 the edge family refuses a NaN/Inf level at the border (the old crossings' all-false silence — a NaN level never fired, Find returned -1 for the whole capture)");
+            SelfTest.Check(
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    new PulseWidthTrigger(double.NaN, TriggerEdge.Rising, PulseCondition.GreaterThan,
+                        0.15, 0, 0, 1000.0);
+                }, "guard")
+                && SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.InRange,
+                        0.15, double.NaN, 0.1, 1000.0);
+                }, "guard")
+                && SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
+                        0.15, 0, 0, double.NaN);
+                }, "guard")
+                && SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    new WindowTrigger(double.NaN, 0.7, WindowEvent.Enter);
+                }, "guard")
+                && SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    new WindowTrigger(0.1, double.PositiveInfinity, WindowEvent.Enter);
+                }, "guard")
+                && SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    new RuntTrigger(double.NaN, 0.7, RuntDirection.Positive);
+                }, "guard"),
+                "R42/S12-04 the pulse/window/runt ctors refuse NaN/Inf levels, bounds and rates (NaN passed every old `<= 0` / `>` comparison — the engine was silently dead)");
+            SelfTest.Check(
+                new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
+                    0.15, 0, 0, 1000.0) != null
+                && new WindowTrigger(0.1, 0.7, WindowEvent.Enter) != null
+                && new EdgeStreamTrigger(-1.25, TriggerEdge.Falling) != null
+                && EdgeTrigger.Find(ramp, 1, -0.05, TriggerEdge.Both) == -1
+                && EdgeTrigger.Find(ramp, 1, 0.05, TriggerEdge.Rising) == 1,
+                "R42/S12-04 the guards refuse NOTHING legal: negative levels, zero levels, ordinary bounds all pass (the finite law, not a positivity law)");
+
             // --------------------------------------------------------------
             // Basic acquisition: sine 1 kHz @ 48 kS/s, level 0.25, rising.
             // 48 samples/period; sample[1]=0.1305 < 0.25, sample[2]=0.2588
@@ -13551,6 +13612,22 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(ss.Mean) < 1e-12 && Math.Abs(MeasurementMath.Median(sine, 0, 999)) < 1e-12,
                 "statistics: 10 exact cycles of a 1.5 V sine -> RMS = StdDev = AC-RMS = 1.5/sqrt(2) = 1.0606601717…, mean = median = 0",
                 "rms " + ss.Rms.ToString("R", CultureInfo.InvariantCulture));
+
+            // ---- R42 (S11-07): AcRms IS StdDev — one two-pass path ----
+            {
+                // the cancellation fixture the detour could not survive: a
+                // big DC against a small ripple (rms^2 ~ 1e16 vs ripple^2
+                // ~ 1e-8 — 24 orders apart; the subtraction path returns 0)
+                var bigDc = new double[1024];
+                for (int i = 0; i < bigDc.Length; i++)
+                {
+                    bigDc[i] = 1e8 + 1e-4 * Math.Sin(2.0 * Math.PI * 7.0 * i / bigDc.Length);
+                }
+                MeasurementStats sb = MeasurementMath.Statistics(bigDc, 0, bigDc.Length - 1);
+                SelfTest.Check(sb.AcRms == sb.StdDev && sb.AcRms > 1e-5,
+                    "R42/S11-07 AcRms rides the two-pass StdDev (sqrt(rms^2-mean^2) cancelled 16+ digits on a 1e8 DC against a 1e-4 ripple — it read ~0; the ripple survives now)",
+                    "AcRms " + sb.AcRms.ToString("E3", CultureInfo.InvariantCulture));
+            }
 
             // ---- area ---------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Area(

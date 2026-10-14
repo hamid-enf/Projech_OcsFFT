@@ -147,7 +147,12 @@ namespace Enf.OcsFFT.Core.Signals
             variance /= result.Count;
             result.StdDev = Math.Sqrt(variance);
             result.Rms = Math.Sqrt(sumSquares / result.Count);
-            result.AcRms = Math.Sqrt(Math.Max(0.0, result.Rms * result.Rms - result.Mean * result.Mean));
+            // S11-07 (the V2 audit's AcRms item): the sqrt(rms^2 - mean^2)
+            // detour was the same quantity on a WORSE path — the
+            // catastrophic-cancellation subtraction (a big DC against a
+            // small ripple cancels 16+ digits). The two-pass StdDev above
+            // is the law.
+            result.AcRms = result.StdDev;
             // R282at-B8 (agent 2's 270 ms): the median's sort is GONE from
             // the live path — the stats panel never displayed it (the cells
             // are n/mean/min/max/sigma/RMS) and the sort was ~90% of the
