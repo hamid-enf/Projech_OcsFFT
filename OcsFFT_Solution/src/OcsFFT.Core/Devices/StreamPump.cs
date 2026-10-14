@@ -84,6 +84,17 @@ namespace Enf.OcsFFT.Core.Devices
         private bool _disposed;
         private double[] _pumpSlice;   // the PUMP thread's own buffer (never the UI's)
         private string _growthNotice;   // R282ao: the growth fence's handoff — written under _gate, fired OUTSIDE it
+        // R32/V2 S2-02: the growth protocol's handoff — the verdict's plan,
+        // stashed under _gate by AppendCore, consumed by
+        // GrowStagingAndAppend on the SAME pump thread (the only writer of
+        // staging). No fence needed: single-thread by construction.
+        private int _growCapPending;
+        private long _growCeilingDropped;
+        // R32/V2 S2-03: the stage's own honest death — set when its PumpOnce
+        // threw on the pump thread; the pump disarms the stage and keeps
+        // the others alive, and the tap's own overflow accounting keeps
+        // counting the loss where it happens (never silently).
+        private volatile bool _pumpFaulted;
 
         // R282ac (the segment ledger — his «چشمک» bench): the staging sits
         // BETWEEN the tap's holes and the UI, and for its whole life it
@@ -153,6 +164,28 @@ namespace Enf.OcsFFT.Core.Devices
             get { lock (_gate) { return _totalAppended; } }   // R282g: the monotonic total, never re-seated
         }
 
+        /// <summary>R32/V2 S2-03: this stage's pump pass threw — the pump
+        /// disarmed it (named once, logged, the StageFaulted event fired)
+        /// and kept the OTHER stages alive. A faulted stage pulls nothing;
+        /// its tap keeps its own overflow accounting, so the loss is
+        /// counted where it happens.</summary>
+        public bool PumpFaulted
+        {
+            get { return _pumpFaulted; }
+        }
+
+        internal void MarkPumpFaulted()
+        {
+            _pumpFaulted = true;
+        }
+
+        /// <summary>R32/V2 S2-03: the tap's own channel id — the honest
+        /// name for the fault notices and the UI's one-line hint.</summary>
+        public string ChannelId
+        {
+            get { return _tap.ChannelId; }
+        }
+
         /// <summary>One pump pass (PUMP THREAD ONLY): move EVERYTHING the
         /// tap currently holds into staging, in order, in slices of
         /// StreamDrain.SlicePointsPerPull. Returns the samples moved. A
@@ -171,6 +204,7 @@ namespace Enf.OcsFFT.Core.Devices
             int moved = 0;
             int got;
             long batchWire;
+            bool growthPending;   // R32/V2 S2-02: the verdict's handoff — the growth protocol runs OUTSIDE the gate
             // R282ac: the SEGMENT pull — a batch never spans a wire hole,
             // and its own true device start rides along (the loop crosses
             // holes; it ends only when the tap is dry, so one pass still
@@ -178,6 +212,7 @@ namespace Enf.OcsFFT.Core.Devices
             while ((got = _tap.GenerateIntoSegments(_pumpSlice,
                        _pumpSlice.Length, out batchWire)) > 0)
             {
+                growthPending = false;
                 lock (_gate)
                 {
                     if (_disposed) return moved;
@@ -198,7 +233,19 @@ namespace Enf.OcsFFT.Core.Devices
                         _segWire.Enqueue(batchWire);
                     }
                     _stagedWireHead = batchWire + got;
-                    AppendCore(_pumpSlice, got);
+                    growthPending = !AppendCore(_pumpSlice, got);
+                }
+                if (growthPending)
+                {
+                    // R32/V2 S2-02: the growth's expensive half runs with the
+                    // gate OPEN — the allocation and the copy of the live
+                    // contents may never hold the UI's reads hostage at the
+                    // deep rungs (the old shape held _gate across
+                    // new double[newCap] + the copy: growth only ever fired
+                    // while the UI was ALREADY behind, and the growth itself
+                    // pushed it further behind — the audit's reinforcing
+                    // loop).
+                    GrowStagingAndAppend(_pumpSlice, got);
                 }
                 // R282ao: the growth notice fires OUTSIDE the gate — the
                 // logger can never stall the ring, and the re-seat it reports
@@ -229,7 +276,7 @@ namespace Enf.OcsFFT.Core.Devices
         // power-of-two rung that allocates.
         private const int MaxStagingElements = 1 << 27;
 
-        private void AppendCore(double[] values, int count)
+        private bool AppendCore(double[] values, int count)
         {
             // R282g (his data-integrity law — «هیچ دیتایی رو نریزی دور ...
             // ممکنه تاخیر نمایش داشته باشیم ولی دیتایی نباید از دست بره»):
@@ -275,7 +322,203 @@ namespace Enf.OcsFFT.Core.Devices
                     AdvanceWire(_drained);   // R282ac: the oldest left — the ledger crosses with it
                     buffered = _appended - _drained;
                 }
-                double[] grown;
+                // R32/V2 S2-02: THE VERDICT. The ladder and the ceiling
+                // accounting (pure bookkeeping) stay under the gate; the
+                // EXPENSIVE half — the allocation and the copy of the live
+                // contents — no longer runs here. The old shape held _gate
+                // across `new double[newCap]` + the copy (hundreds of ms at
+                // the deep rungs) while GenerateInto/BufferedCount on the
+                // UI thread queued behind it: growth only ever fired while
+                // the UI was ALREADY behind, and the growth itself pushed it
+                // further behind — the audit's reinforcing loop. The plan
+                // hands to the pump thread (the staging's only writer);
+                // PumpOnce runs GrowStagingAndAppend with the gate OPEN.
+                _growCapPending = newCap;
+                _growCeilingDropped = ceilingDropped;
+                return false;
+            }
+            AppendPlainLocked(values, n);
+            return true;
+        }
+
+        /// <summary>The plain in-gate append — the old AppendCore tail,
+        /// the fast path every batch takes when the ring has room.</summary>
+        private void AppendPlainLocked(double[] values, int n)
+        {
+            int capacity = _staging.Length;
+            int write = (int)(_appended % capacity);
+            int first2 = Math.Min(n, capacity - write);
+            Array.Copy(values, 0, _staging, write, first2);
+            if (first2 < n) Array.Copy(values, first2, _staging, 0, n - first2);
+            _appended += n;
+            _totalAppended += n;
+        }
+
+        /// <summary>R32/V2 S2-02: the R282ao fence's ONE composer — the
+        /// fast path and the in-gate fallback both name the rung through
+        /// it, so the notice composes exactly once in the source (the B21
+        /// OOM fallback keeps its own FAILED notice, its own law).</summary>
+        private void ComposeGrowthNoticeLocked(int oldCap, int newCap,
+            long buffered, long ceilingDropped)
+        {
+            _growthNotice = "Stream pump — staging grew: "
+                + oldCap.ToString("#,0", CultureInfo.InvariantCulture)
+                + " -> " + newCap.ToString("#,0", CultureInfo.InvariantCulture)
+                + " samples/ch (undrained "
+                + buffered.ToString("#,0", CultureInfo.InvariantCulture)
+                + "; ceiling-dropped "
+                + ceilingDropped.ToString("#,0", CultureInfo.InvariantCulture)
+                + "; R282g).";
+        }
+
+        /// <summary>R32/V2 S2-02: the growth protocol — the expensive half
+        /// of the staging growth, run on the pump thread with the gate
+        /// OPEN. THE SAFETY (the single-writer law): only this thread
+        /// appends (_appended is ours alone — PumpOnce is the only caller),
+        /// and the gate's other users only ever advance _drained (readers
+        /// consuming from the front). So while the gate is open: no append
+        /// can land (the appender is parked right here), the old ring's
+        /// live contents are FROZEN for us, and a reader may only SHRINK
+        /// what must be carried, never move it. The commit re-verifies the
+        /// world and either swaps the pre-built ring in (the common case:
+        /// no big copy under the gate at all) or falls back to the old
+        /// in-gate growth when a drain slipped through the window (rare,
+        /// bounded — and a drain that beats us there is exactly why the UI
+        /// was behind in the first place).</summary>
+        private void GrowStagingAndAppend(double[] values, int n)
+        {
+            // Phase 1 — the snapshot (one cheap gate pass): the world the
+            // copy will be based on
+            double[] oldRing;
+            int oldCap;
+            long read0;
+            long buffered0;
+            int newCap;
+            lock (_gate)
+            {
+                oldRing = _staging;
+                oldCap = oldRing.Length;
+                read0 = _drained;
+                buffered0 = _appended - read0;
+                newCap = _growCapPending;
+            }
+
+            // Phase 2 — the expensive half, gate OPEN. The relief check
+            // first: a drain that slipped in since the verdict may have
+            // made the whole growth unnecessary (the commit re-verifies —
+            // this is only the allocation guard).
+            double[] grown = null;
+            if (buffered0 + n > oldCap)
+            {
+                try
+                {
+                    grown = new double[newCap];
+                }
+                catch (OutOfMemoryException)
+                {
+                    // the commit's fallback re-runs the old law under the
+                    // gate, its own B21 net included
+                    grown = null;
+                }
+                if (grown != null)
+                {
+                    // the copy, OUTSIDE the gate: [read0.._appended) of the
+                    // old ring -> [0..buffered0) of the new one — exactly
+                    // the old law's copy, one gate-window early
+                    int read = (int)(read0 % oldCap);
+                    int first = Math.Min((int)buffered0, oldCap - read);
+                    Array.Copy(oldRing, read, grown, 0, first);
+                    if (first < (int)buffered0)
+                    {
+                        Array.Copy(oldRing, 0, grown, first, (int)buffered0 - first);
+                    }
+                }
+            }
+
+            // Phase 3 — the commit (gate held): re-verify, swap, or fall back
+            lock (_gate)
+            {
+                if (_disposed) return;   // the teardown owns the world now
+                long bufferedNow = _appended - _drained;
+                if (bufferedNow + n <= _staging.Length)
+                {
+                    // the drain relieved the wall while we worked — no
+                    // growth after all (the honest cheap exit)
+                    AppendPlainLocked(values, n);
+                    return;
+                }
+                if (grown != null && _drained == read0
+                    && ReferenceEquals(_staging, oldRing))
+                {
+                    // THE FAST PATH: the world is exactly the one we copied
+                    // — swap the pre-built ring in, rebase, append. No big
+                    // copy under the gate: the UI's reads waited only for
+                    // this swap (microseconds), never for the allocation or
+                    // the copy that built it.
+                    long reseatShift = read0;
+                    if (reseatShift != 0 && _segLocal.Count > 0)
+                    {
+                        long[] locals = _segLocal.ToArray();
+                        _segLocal.Clear();
+                        for (int i = 0; i < locals.Length; i++)
+                        {
+                            _segLocal.Enqueue(locals[i] - reseatShift);
+                        }
+                    }
+                    if (reseatShift != 0) _wireCursorLocal -= reseatShift;
+                    _staging = grown;
+                    _drained = 0;              // re-seat: the ring's origin moves
+                    _appended = bufferedNow;
+                    ComposeGrowthNoticeLocked(oldCap, newCap, bufferedNow,
+                        _growCeilingDropped);
+                    if (ScopeDiag.Enabled) ScopeDiag.Mark(
+                        ScopeDiag.SiteStagingGrow, oldCap, newCap, bufferedNow);   // R282at-B22: the array-growth king, watched
+                    AppendPlainLocked(values, n);
+                    return;
+                }
+                // THE FALLBACK: a drain slipped through the window (or the
+                // outside allocation failed) — the old law, whole, under
+                // the gate, with the pre-built ring reused when it is
+                // exactly the rung the ladder names
+                GrowInGateLocked(values, n, grown);
+            }
+        }
+
+        /// <summary>R32/V2 S2-02: the fallback — the old growth law,
+        /// whole, under the gate (a drain slipped through the growth
+        /// window, or the outside allocation failed). The pre-built ring is
+        /// reused when it is exactly the rung the ladder names; a fresh
+        /// in-gate allocation stays the rare arm's rare arm, and the B21
+        /// OOM net is verbatim.</summary>
+        private void GrowInGateLocked(double[] values, int n, double[] prebuilt)
+        {
+            int oldCap = _staging.Length;   // R282ao: the fence names the rung being left
+            int newCap = oldCap;
+            long ceilingDropped = 0;   // R282ao: this growth's tail-loss (0 until the absolute ceiling)
+            long buffered = _appended - _drained;
+            while (buffered + n > newCap && newCap < MaxStagingElements)
+            {
+                int doubled = newCap * 2;
+                newCap = doubled < 0 || doubled > MaxStagingElements
+                    ? MaxStagingElements : doubled;
+            }
+            if (buffered + n > newCap)
+            {
+                // The absolute ceiling of a single array: keep the
+                // NEWEST (the tail) — the last resort, counted, never
+                // silent (a 1 GiB staging depth is a dead UI, not a
+                // stall).
+                long drop = buffered + n - newCap;
+                _drained += drop;
+                _overflowDropped += drop;
+                ceilingDropped = drop;   // R282ao: the fence reports it with the rung
+                AdvanceWire(_drained);   // R282ac: the oldest left — the ledger crosses with it
+                buffered = _appended - _drained;
+            }
+            double[] grown = prebuilt != null && prebuilt.Length == newCap
+                ? prebuilt : null;   // R32/V2 S2-02: reuse the gate-open allocation when the rung matches
+            if (grown == null)
+            {
                 try
                 {
                     grown = new double[newCap];
@@ -312,58 +555,35 @@ namespace Enf.OcsFFT.Core.Devices
                     _totalAppended += n;
                     return;
                 }
-                int read = (int)(_drained % _staging.Length);
-                int first = Math.Min((int)buffered, _staging.Length - read);
-                Array.Copy(_staging, read, grown, 0, first);
-                if (first < (int)buffered)
-                {
-                    Array.Copy(_staging, 0, grown, first, (int)buffered - first);
-                }
-                _staging = grown;
-                // R282ac: the ledger rides the re-seat — every queued boundary
-                // and the accounting cursor shift by the same origin (the
-                // CONTENT and its holes are unchanged; only the indices move)
-                long reseatShift = _drained;
-                if (reseatShift != 0 && _segLocal.Count > 0)
-                {
-                    long[] locals = _segLocal.ToArray();
-                    _segLocal.Clear();
-                    for (int i = 0; i < locals.Length; i++)
-                    {
-                        _segLocal.Enqueue(locals[i] - reseatShift);
-                    }
-                }
-                if (reseatShift != 0) _wireCursorLocal -= reseatShift;
-                _drained = 0;              // re-seat: the ring's origin moves
-                _appended = buffered;
-                // R282ao (the staging-growth fence): the re-seat names itself —
-                // the ladder is the telemetry of the memory wall. His 13:32:49
-                // death: the 134,217,728 rung -> 268,435,456 = 2,147,483,648
-                // bytes of double[] in ONE object — the .NET Framework
-                // single-array ceiling — with 31.9 GB of RAM still free; the
-                // last rung logged + the terminating exception names the
-                // killing allocation without inference. LOG-ONLY: the growth
-                // law above is untouched; the notice is handed to the pump
-                // thread and fired OUTSIDE the gate (the logger never stalls
-                // the ring).
-                _growthNotice = "Stream pump — staging grew: "
-                    + oldCap.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " -> " + newCap.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " samples/ch (undrained "
-                    + buffered.ToString("#,0", CultureInfo.InvariantCulture)
-                    + "; ceiling-dropped "
-                    + ceilingDropped.ToString("#,0", CultureInfo.InvariantCulture)
-                    + "; R282g).";
-                if (ScopeDiag.Enabled) ScopeDiag.Mark(
-                    ScopeDiag.SiteStagingGrow, oldCap, newCap, buffered);   // R282at-B22: the array-growth king, watched
             }
-            int capacity = _staging.Length;
-            int write = (int)(_appended % capacity);
-            int first2 = Math.Min(n, capacity - write);
-            Array.Copy(values, 0, _staging, write, first2);
-            if (first2 < n) Array.Copy(values, first2, _staging, 0, n - first2);
-            _appended += n;
-            _totalAppended += n;
+            int read = (int)(_drained % _staging.Length);
+            int first = Math.Min((int)buffered, _staging.Length - read);
+            Array.Copy(_staging, read, grown, 0, first);
+            if (first < (int)buffered)
+            {
+                Array.Copy(_staging, 0, grown, first, (int)buffered - first);
+            }
+            _staging = grown;
+            // R282ac: the ledger rides the re-seat — every queued boundary
+            // and the accounting cursor shift by the same origin (the
+            // CONTENT and its holes are unchanged; only the indices move)
+            long reseatShift = _drained;
+            if (reseatShift != 0 && _segLocal.Count > 0)
+            {
+                long[] locals = _segLocal.ToArray();
+                _segLocal.Clear();
+                for (int i = 0; i < locals.Length; i++)
+                {
+                    _segLocal.Enqueue(locals[i] - reseatShift);
+                }
+            }
+            if (reseatShift != 0) _wireCursorLocal -= reseatShift;
+            _drained = 0;              // re-seat: the ring's origin moves
+            _appended = buffered;
+            ComposeGrowthNoticeLocked(oldCap, newCap, buffered, ceilingDropped);
+            if (ScopeDiag.Enabled) ScopeDiag.Mark(
+                ScopeDiag.SiteStagingGrow, oldCap, newCap, buffered);   // R282at-B22: the array-growth king, watched
+            AppendPlainLocked(values, n);
         }
 
         public double[] Generate(int count)
@@ -568,6 +788,12 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
+        /// <summary>R32/V2 S2-03: one stage's pump pass threw — the pump
+        /// disarmed that stage and kept the others alive. Raised on the
+        /// pump thread; a throwing consumer is named and swallowed (the
+        /// pump thread never dies for a listener's sake).</summary>
+        public event Action<PumpedSampleSource, Exception> StageFaulted;
+
         /// <summary>Start the pump thread. Refuses a second Start (one
         /// thread per pump — the ownership is the whole design).</summary>
         public void Start()
@@ -595,15 +821,62 @@ namespace Enf.OcsFFT.Core.Devices
         /// core, immune to every stall the UI thread can suffer.</summary>
         private void Run()
         {
+            // R32/V2 S2-03: the stages still on the rotation — a faulted
+            // stage is disarmed for the pump's life (a code fault throws
+            // every pass; retrying it would only spin the log), and when
+            // the LAST one dies the loop below ends: a pump with no live
+            // work exits honestly instead of spinning dead.
+            int live = 0;
+            for (int i = 0; i < _stages.Count; i++)
+            {
+                PumpedSampleSource first = _stages[i];
+                if (first != null && !first.PumpFaulted) live++;
+            }
             try
             {
-                while (!_stop)
+                while (!_stop && live > 0)
                 {
                     for (int i = 0; i < _stages.Count; i++)
                     {
-                        _stages[i].PumpOnce();
+                        PumpedSampleSource stage = _stages[i];
+                        if (stage == null || stage.PumpFaulted) continue;
+                        try
+                        {
+                            stage.PumpOnce();
+                        }
+                        catch (Exception stageEx)
+                        {
+                            // R32/V2 S2-03: THE ISOLATION LAW. The old shape
+                            // wrapped the WHOLE loop in one try: the first
+                            // stage to throw killed the pump for EVERY
+                            // channel (one channel's fault froze all the
+                            // displays, silently, while their taps kept
+                            // counting overflows) — and the thread died with
+                            // _thread still set, so IsRunning lied forever.
+                            // Now: the faulted stage is disarmed (named
+                            // once; its tap's own overflow accounting keeps
+                            // counting the loss where it happens), the other
+                            // stages keep pumping, and the UI hears it.
+                            stage.MarkPumpFaulted();
+                            live--;
+                            string faultName = stage.ChannelId != null
+                                ? stage.ChannelId : "?";
+                            ScopeDiag.FaultDump("stream pump stage fault — "
+                                + faultName + ": " + stageEx.GetType().Name);   // R282at-B22: the ring's tail rides the fault
+                            Log.Error("Stream pump — stage fault on "
+                                + faultName + " (stage disarmed, the pump lives)", stageEx);
+                            Action<PumpedSampleSource, Exception> faulted = StageFaulted;
+                            if (faulted != null)
+                            {
+                                try { faulted(stage, stageEx); }
+                                catch (Exception evEx)
+                                {
+                                    Log.Error("Stream pump — a StageFaulted consumer failed", evEx);
+                                }
+                            }
+                        }
                     }
-                    Thread.Sleep(1);
+                    if (live > 0) Thread.Sleep(1);
                 }
             }
             catch (Exception pumpEx)
@@ -611,9 +884,23 @@ namespace Enf.OcsFFT.Core.Devices
                 // R282at-B21 (the outside audit's F-07): this thread had NO
                 // catch — any fault (the 2 GiB growth OOM among them) was an
                 // unhandled thread exception: a silent process death. It
-                // names itself and disarms; the app lives.
+                // names itself and disarms; the app lives. (R32: now the
+                // LAST RESORT — the per-stage net above keeps one channel's
+                // fault from ever reaching it.)
                 ScopeDiag.FaultDump("stream pump thread fault — " + pumpEx.GetType().Name);   // R282at-B22: the ring's tail rides the fault
                 Log.Error("Stream pump — thread fault (pump disarmed)", pumpEx);
+            }
+            finally
+            {
+                // R32/V2 S2-03: the honest exit — a dead thread clears its
+                // own registration (the E-1 ReferenceEquals ownership law: a
+                // restarted pump's fresh thread can never be clobbered by
+                // the old thread's dying breath). IsRunning reads _thread
+                // and no longer lies about a zombie.
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_thread, Thread.CurrentThread)) _thread = null;
+                }
             }
         }
 

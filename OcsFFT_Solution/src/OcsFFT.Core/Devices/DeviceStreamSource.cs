@@ -102,6 +102,15 @@ namespace Enf.OcsFFT.Core.Devices
             _device.DataAvailable += OnFrame;
         }
 
+        /// <summary>R32/V2 S2-03: the channel this ring serves — the
+        /// honest name for the pump's stage-fault notices and the UI's
+        /// one-line hint (read-only; the id is fixed at construction).
+        /// </summary>
+        public string ChannelId
+        {
+            get { return _channelId; }
+        }
+
         public double SampleRateHz
         {
             get { lock (_gate) { return _sampleRateHz; } }

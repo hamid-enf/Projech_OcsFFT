@@ -6074,6 +6074,22 @@ namespace Enf.OcsFFT.App.Views
             DetachPump();   // idempotent — a previous run's pump never survives a rebuild
             if (_runDeviceTaps.Count == 0) return;   // synthetic/serial sources: no border ring at risk
             StreamPump pump = new StreamPump("ENF stream pump");
+            // R32/V2 S2-03: the stage-fault news reaches the UI — the pump
+            // disarms the faulted stage and keeps the others alive (the
+            // isolation law), but the user must HEAR which display froze
+            // and why: one hint line (the hint law); the log already
+            // carries the exception itself.
+            pump.StageFaulted += delegate(PumpedSampleSource faultedStage, Exception stageFault)
+            {
+                string faultChannel = faultedStage != null && faultedStage.ChannelId != null
+                    ? faultedStage.ChannelId : "?";
+                string faultKind = stageFault != null ? stageFault.GetType().Name : "?";
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    ConfigHint.Text = faultChannel + ": the stream stage faulted (" + faultKind
+                        + ") — its display froze, the other channels still run; restart the run to recover it.";
+                }));
+            };
             int wrapped = 0;
             for (int ch = 0; ch < _sources.Length; ch++)
             {

@@ -7813,4 +7813,90 @@ existing Transport suites stay green — the ladder is bit-identical
 and the border only rejects inputs no test ever fed; the mirror and
 the static check are the round's witnesses, the R29/R30 precedent).
 
-Firmware untouched. Stamp R282.123 / 0.1.123.
+
+---
+
+## PART R32 — V2 S2-02 + S2-03: the StreamPump cluster (the gate-open growth + the stage isolation)
+
+Both S2 P2s verified on the live tree before the fix.
+
+**S2-02 — the growth held the gate.** AppendCore ran `new
+double[newCap]` AND the copy of the live contents with `_gate` held.
+At the deep rungs (512 Mi -> 1 Gi samples) that is a ~224 ms lock hold
+(zero 1 GiB at ~6 GB/s + copy 512 MiB at ~12 GB/s) while the UI's
+GenerateInto/BufferedCount queue behind it — and growth only ever
+fires while the UI is ALREADY behind (that is why the staging grew);
+the growth itself pushes the UI further behind: the audit's
+reinforcing loop. At 3 MS/s the drain was denied 671,088 samples/ch
+for certain.
+
+THE LAW (the audit's own shape):
+
+1. **The verdict** — the ladder and the ceiling accounting (pure
+   bookkeeping) stay under the gate; AppendCore returns the verdict
+   and hands the plan to the pump thread.
+2. **The protocol** — the allocation and the copy run on the pump
+   thread with the gate OPEN. Safe by the single-writer law: only the
+   pump thread appends (`_appended` is ours alone); the gate's other
+   users only ever advance `_drained` (readers consuming from the
+   front). The copied world is frozen; a reader can only SHRINK what
+   must be carried, never move it.
+3. **The commit** — re-verify under the gate, then:
+   - the FAST PATH (no drain slipped in): swap the pre-built ring in,
+     rebase, append — no big work under the gate at all (the UI's
+     reads waited microseconds, never the 224 ms);
+   - the RELIEF EXIT: a drain that caught up during the window
+     cancels the growth whole (the gate-open window is a dividend, not
+     just an absence of harm);
+   - the FALLBACK: a drain slipped in (or the outside allocation
+     failed) — the old law, whole, under the gate, reusing the
+     pre-built ring when it is exactly the rung the ladder names; the
+     B21 OOM net verbatim.
+   The R282ao fence composes exactly once (the composer helper — the
+   `_growthNotice` count stays 6) and still fires outside the gate.
+   Honest note: the pump THREAD is busy either way (it builds the
+   ring); the block-ring remains the deeper endgame for that half —
+   this round takes the audit's own law: the UI's reads may never
+   queue behind the growth.
+
+**S2-03 — one stage's fault killed every channel.** Run() wrapped the
+whole loop in ONE try: the first PumpOnce to throw ended the loop for
+EVERY stage (all displays froze silently while their taps kept
+counting overflows) — and the thread died with `_thread` still set,
+so IsRunning lied forever.
+
+THE LAW — the isolation:
+
+1. A per-stage try: the faulted stage is DISARMED (named once; its
+   tap's own overflow accounting keeps counting the loss where it
+   happens), the other stages keep pumping.
+2. The StageFaulted event reaches the UI — the App subscribes at
+   AttachPump and the user hears which display froze and why, one
+   hint line on the dispatcher (the hint law).
+3. The B21 outer catch stays as the LAST RESORT (its tokens
+   untouched); a throwing event consumer is named and swallowed.
+4. The FINALLY clears the dead thread's own registration
+   (ReferenceEquals — the E-1 ownership law): IsRunning can no longer
+   lie about a zombie, and a restarted pump's fresh thread is never
+   clobbered. A pump with every stage dead exits honestly (the live
+   counter) instead of spinning dead.
+5. The honest names: DeviceStreamSource exposes its ChannelId; the
+   stage carries it.
+
+**Meters:** mirror_r32 (9 proofs — the UI-wait law by number with the
+relief dividend; the randomized equivalence: 400 schedules x 220
+batches with drains slipping INSIDE the growth windows, delivered
+sequence + counters bit-identical to the old law, all three commit
+paths exercised; the isolation truth table; the zombie/restart-race
+law; four source-pin groups) — the mirror caught a REAL compile error
+(AppendCore's signature was still void). Static check #323 (the
+allocation ban in the verdict — comment-aware; the verdict -> brace ->
+protocol anchor; the three-phase tokens; the bare-stage-call ban; the
+finally; the UI wiring). R282ao amended (the fire anchor evolved to
+the handoff shape — an evolution, not drift; the notice text and its
+6-touch count stand). Negative battery 14/14 RED. Full battery static
+323/323. No new self-test (the existing pump battery's laws are
+untouched — the mirror proved the equivalence; the R29/R30/R31
+precedent).
+
+Firmware untouched. Stamp R282.124 / 0.1.124.

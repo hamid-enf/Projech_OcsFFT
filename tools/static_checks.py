@@ -22990,14 +22990,24 @@ def check_r282ao_round():
                         "(decl + compose x2 + test + read + clear — the B21 OOM "
                         "fallback composes its own notice)")
 
-    # (2) the fire sits OUTSIDE the gate -- pinned by the three-line anchor:
-    # AppendCore closes inside the lock, the brace closes, THEN the fire
-    fire_anchor = ("AppendCore(_pumpSlice, got);\n"
-                   "                }\n"
-                   "                // R282ao: the growth notice fires OUTSIDE the gate")
-    if pump.count(fire_anchor) != 1:
+    # (2) the fire sits OUTSIDE the gate -- pinned by the anchor: the
+    # verdict closes inside the lock (R32 evolution, S2-02: the call now
+    # hands the verdict to growthPending; the growth protocol itself runs
+    # in the if-block BELOW the lock -- the anchor pins that order), and
+    # THEN the fire. The fence's own law is unchanged: composed under the
+    # gate (exactly once -- the R32 composer helper), fired outside it.
+    fire_a = ("growthPending = !AppendCore(_pumpSlice, got);\n"
+              "                }\n"
+              "                if (growthPending)\n"
+              "                {\n")
+    fire_b = ("                    GrowStagingAndAppend(_pumpSlice, got);\n"
+              "                }\n"
+              "                // R282ao: the growth notice fires OUTSIDE the gate")
+    ia = pump.find(fire_a)
+    ib = pump.find(fire_b)
+    if pump.count(fire_a) != 1 or pump.count(fire_b) != 1 or not (0 <= ia < ib):
         problems.append("the growth fence must fire outside the gate (the "
-                        "AppendCore -> brace -> fire anchor)")
+                        "verdict -> brace -> protocol-after-the-brace -> fire anchor)")
     if pump.count("Log.Info(notice);   // R282ao: the growth fence — fired outside the gate") != 1:
         problems.append("the growth fence's Log.Info fire line is missing")
 
@@ -25878,6 +25888,157 @@ def check_r31_honest_exit_round():
     return problems
 
 
+def check_r32_staging_gate_round():
+    """R32 (V2 S2-02 + S2-03 -- the StreamPump cluster: the gate-open
+    growth + the stage isolation). S2-02: AppendCore ran
+    new double[newCap] AND the copy of the live contents with _gate
+    held -- a multi-hundred-ms lock hold at the deep rungs (zero 1 GiB
+    + copy 512 MiB ~ 224 ms) while the UI's GenerateInto/BufferedCount
+    queued behind it: growth only ever fires while the UI is ALREADY
+    behind, and the growth itself pushes it further behind (the
+    audit's reinforcing loop). THE LAW: the verdict (ladder + ceiling
+    accounting) stays under the gate; the allocation and the copy run
+    on the pump thread with the gate OPEN (safe by the single-writer
+    law: only the pump appends, readers only advance _drained); the
+    commit re-verifies and either swaps the pre-built ring in (the
+    fast path -- no big work under the gate), takes the relief exit
+    (a drain that caught up cancels the growth), or falls back to the
+    old law under the gate (a drain slipped in -- rare, bounded).
+    S2-03: Run() wrapped the whole loop in ONE try -- the first
+    stage to throw killed the pump for EVERY channel and the thread
+    died with _thread still set (IsRunning lied forever). THE LAW: the
+    isolation -- a faulted stage is disarmed (named once, the
+    StageFaulted event reaches the UI's one-line hint), the others
+    keep pumping, the B21 outer catch stays as the last resort, and
+    the FINALLY clears the dead thread's own registration
+    (ReferenceEquals -- the E-1 ownership law)."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r32.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r32.py is missing (the staging-gate mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r32 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        pump = rd("OcsFFT.Core/Devices/StreamPump.cs")
+        tap = rd("OcsFFT.Core/Devices/DeviceStreamSource.cs")
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    except Exception as ex:
+        return ["R32 read failed: " + str(ex)]
+
+    def method_body(src, signature):
+        i = src.find(signature)
+        if i < 0:
+            return ""
+        j = src.find("\n        private ", i + len(signature))
+        j2 = src.find("\n        public ", i + len(signature))
+        ends = [x for x in (j, j2) if x > 0]
+        return src[i:min(ends) if ends else len(src)]
+
+    # ---- S2-02: the verdict/protocol split ---------------------------
+    verdict = method_body(pump, "private bool AppendCore(double[] values, int count)")
+    if not verdict:
+        return ["AppendCore vanished or lost its bool verdict (R32)"]
+    import re as _re32
+    verdict_code = _re32.sub(r"//.*", "", verdict)   # the verdict's comments NAME the old law; the ban is on code
+    if "new double[" in verdict_code:
+        problems.append("the VERDICT must not allocate -- the expensive half belongs to the gate-open protocol (R32 -- S2-02)")
+    for tok in ("_growCapPending = newCap;",
+                "_growCeilingDropped = ceilingDropped;",
+                "return false;",
+                "AppendPlainLocked(values, n);"):
+        if tok not in verdict:
+            problems.append("the verdict lost the token %r (R32)" % tok)
+    # the ladder + the ceiling accounting stay under the gate (the verdict)
+    for tok in ("while (buffered + n > newCap && newCap < MaxStagingElements)",
+                "long drop = buffered + n - newCap;",
+                "ceilingDropped = drop;"):
+        if tok not in verdict:
+            problems.append("the verdict lost the ladder/ceiling token %r (R32)" % tok)
+
+    # the protocol call sits AFTER the lock block (the verdict -> brace -> protocol)
+    a = "growthPending = !AppendCore(_pumpSlice, got);\n                }\n                if (growthPending)\n                {\n"
+    b = "                    GrowStagingAndAppend(_pumpSlice, got);\n                }\n"
+    ia, ib = pump.find(a), pump.find(b)
+    if pump.count(a) != 1 or pump.count(b) != 1 or not (0 <= ia < ib):
+        problems.append("the growth protocol must run OUTSIDE the lock block (the verdict -> brace -> protocol anchor, R32)")
+    if "bool growthPending;   // R32/V2 S2-02" not in pump:
+        problems.append("the growthPending handoff declaration is missing (R32)")
+
+    proto = method_body(pump, "private void GrowStagingAndAppend(double[] values, int n)")
+    if not proto:
+        return ["GrowStagingAndAppend vanished (R32)"]
+    for tok in ("new double[newCap];",                   # the allocation, gate OPEN
+                "int read = (int)(read0 % oldCap);",     # the copy, gate OPEN
+                "if (_disposed) return;",                # the teardown owns the world at commit
+                "if (bufferedNow + n <= _staging.Length)",   # the relief exit
+                "AppendPlainLocked(values, n);",
+                "if (grown != null && _drained == read0",
+                "ReferenceEquals(_staging, oldRing)",
+                "_staging = grown;",
+                "_drained = 0;              // re-seat: the ring's origin moves",
+                "GrowInGateLocked(values, n, grown);"):
+        if tok not in proto:
+            problems.append("the growth protocol lost the token %r (R32)" % tok)
+
+    fallback = method_body(pump, "private void GrowInGateLocked(double[] values, int n, double[] prebuilt)")
+    if not fallback:
+        return ["GrowInGateLocked vanished (R32)"]
+    for tok in ("prebuilt.Length == newCap",              # the gate-open allocation is reused when the rung matches
+                "staging growth FAILED (OutOfMemory at ",  # the B21 net, verbatim
+                "SiteStagingFallback",
+                "AppendPlainLocked(values, n);"):
+        if tok not in fallback:
+            problems.append("the fallback lost the token %r (R32)" % tok)
+    for tok in ("private void AppendPlainLocked(double[] values, int n)",
+                "private void ComposeGrowthNoticeLocked(int oldCap, int newCap,"):
+        if tok not in pump:
+            problems.append("the pump lost the helper %r (R32)" % tok)
+
+    # ---- S2-03: the isolation law ------------------------------------
+    for tok in ("public event Action<PumpedSampleSource, Exception> StageFaulted;",
+                "private volatile bool _pumpFaulted;",
+                "public bool PumpFaulted",
+                "internal void MarkPumpFaulted()",
+                "public string ChannelId"):
+        if tok not in pump:
+            problems.append("the isolation law lost the token %r (R32 -- S2-03)" % tok)
+    if "public string ChannelId" not in tap:
+        problems.append("DeviceStreamSource must expose its ChannelId (the honest stage name, R32)")
+
+    run_body = method_body(pump, "private void Run()")
+    if not run_body:
+        return ["StreamPump.Run vanished (R32)"]
+    if "_stages[i].PumpOnce();" in run_body:
+        problems.append("the bare un-guarded stage call is back -- every stage's pass must ride its own try (R32 -- S2-03)")
+    for tok in ("try\n                        {\n                            stage.PumpOnce();",
+                "stage.MarkPumpFaulted();",
+                "live--;",
+                "while (!_stop && live > 0)",
+                "if (stage == null || stage.PumpFaulted) continue;",
+                "Log.Error(\"Stream pump — stage fault on \"",
+                "try { faulted(stage, stageEx); }",
+                "Log.Error(\"Stream pump — thread fault (pump disarmed)\", pumpEx);",
+                "ScopeDiag.FaultDump(\"stream pump thread fault",
+                "if (ReferenceEquals(_thread, Thread.CurrentThread)) _thread = null;"):
+        if tok not in run_body:
+            problems.append("Run lost the isolation token %r (R32 -- S2-03)" % tok)
+
+    # ---- the UI hears it ----------------------------------------------
+    if "pump.StageFaulted += delegate(PumpedSampleSource faultedStage, Exception stageFault)" not in scope:
+        problems.append("the scope must subscribe to StageFaulted (the UI hears which display froze, R32)")
+    if ": the stream stage faulted (" not in scope:
+        problems.append("the stage-fault hint line is missing (R32)")
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -25890,6 +26051,7 @@ CHECKS.extend([
     ("R29 the Ref A grid round (V2 S4-02 -- Ref A keeps its own grid: the store freezes the acquired stream's clock AND mode with the volts; the live-minus-reference difference carries THE GRID GUARD — a clock or mode mismatch bars the subtraction (an unchanged 1 kHz sine read as a 1.760-of-2V beat at half the rate; a PeakDetect-vs-Sample swap swings 1.900 at the SAME clock), line 6 cleared, the one-line hint names both grids and fires ONCE per episode; a re-match unlatches and the difference returns; the frozen display state stays drawable)", check_r29_ref_grid_round),
     ("R30 the recorder-roll round (V2 S7-03 -- the single-rate recorder: the grid identity (rate, mode, decim, depth) is banked at arm time; a mid-run change ROLLS to a fresh -partN segment stamped with the new rate and the hub's current provenance — the old file finalizes clean on its own grid (a 1 kHz tone across a 1 MS/s->500 kS/s drop used to read as 500 Hz on replay); a failed roll disarms honestly and the chunk still reaches the tap; the stop hint names the whole run; the disabled-channel arm is refused outright)", check_r30_recorder_roll_round),
     ("R31 the honest-exit round (V2 S1-04/S1-05/S1-11/S1-12/S1-13/S1-20 -- every path out of the transport leaves a state the next call can name: a Stop the board never confirmed still ends the host session honestly; Faulted is not a grave (Close recovers, the error latch re-arms); an Open whose Start throws leaks nothing; a serial re-open closes the old port first; the rate ladder solves in closed form (bit-identical, zero iterations -- the 480,000,000-iteration degenerate-cap freeze dies); a poisoned hardware-FFT measurement dies at the parse border)", check_r31_honest_exit_round),
+    ("R32 the staging-gate round (V2 S2-02/S2-03 -- the verdict/protocol split: the staging growth's allocation and copy run with the gate OPEN (the single-writer law), the commit re-verifies and swaps/relieves/falls back; and the stage isolation: one stage's fault disarms THAT stage, the others keep pumping, the B21 catch stays the last resort, and the finally clears the dead thread's own registration — IsRunning can no longer lie)", check_r32_staging_gate_round),
 ])
 
 
