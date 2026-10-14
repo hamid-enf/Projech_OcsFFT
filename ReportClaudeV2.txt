@@ -1,4 +1,6 @@
-# OcsFFT R282.92 — ممیزی خط‌به‌خط (دفتر پیشرفت)
+# OcsFFT R282.92 — ممیزی خط‌به‌خط (دفتر پیشرفت) — جلد ۱
+
+> **جلد ۲ (S9 به بعد، شامل چارت، اندازه‌گیری، تریگر، FFT):** [https://claude.ai/artifact/5X1gSyxgG89LB4xExza6Yb](https://claude.ai/artifact/5X1gSyxgG89LB4xExza6Yb) این جلد شامل نقشهٔ بخش‌ها و یافته‌های S1–S8 است؛ جدول وضعیت همیشه در همین جلد به‌روز می‌شود.
 
 **روش:** هر بخش فایل‌به‌فایل و خط‌به‌خط خوانده می‌شود، بعد یافته‌ها همین‌جا ثبت می‌شود. برای ادامه فقط بنویس «ادامه»؛ از اولین بخش «در انتظار» شروع می‌شود. هیچ کدی تغییر نمی‌کند. هر یافته: `file:line`، مکانیزم، راه‌حل، اطمینان (مطمئن / محتمل / فرضیه).
 
@@ -7,21 +9,22 @@
 ## نقشهٔ بخش‌ها (به ترتیب جریان داده)
 
 | # | بخش | فایل‌ها (خط) | وضعیت |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | S1 | پروتکل و ترنسپورت | EnfProtocol 1250 ✅، EnfDevice 1568 ✅، WireDevice، WireSource، WireProtocol، ITransport، SerialPortTransport، LoopbackTransport، PortEnumerator ✅ | ✅ کامل (۹ فایل غیرتست) |
-| S2 | پمپ و فریم‌کدک | Devices/* ۷ فایل، Streams/FrameCodec، StreamSimulator (جمعاً ۲۵۰۹ خط) | ✅ کامل |
+| S2 | پمپ و فریم‌کدک | Devices/\* ۷ فایل، Streams/FrameCodec، StreamSimulator (جمعاً ۲۵۰۹ خط) | ✅ کامل |
 | S3 | تپ و حلقهٔ عمیق | ScopeTapHub 588، ScopeAcquisition 399 (+DeepRing)، StreamDrain 194، DeepRecorder 212 | ✅ کامل |
 | S4 | اسکوپ ۱ (۱–۲۷۰۰) | OscilloscopeWindow.xaml.cs | ✅ کامل |
 | S5 | اسکوپ ۲ (۲۷۰۰–۵۷۸۰) | همان (Run/Stop، تریگر، تاریخچه، جلسه، TryBuildSources، AttachPump) | ✅ کامل |
 | S6 | اسکوپ ۳ (۵۷۸۰–۸۱۳۰) | همان (TeardownDevice، SCPI، drain، ProcessAcquiredChunk) | ✅ کامل |
 | S7 | اسکوپ ۴ (۸۱۳۰–۱۰۸۳۰) | همان (RenderRollingLiveView، pin، فایل، جست‌وجو، ضبط، census، نمایش XY/persistence، DeepMeasure) | ✅ کامل |
 | S8 | اسکوپ ۵ (۱۰۸۳۰–۱۳۵۶۶) + XAML | همان (export، ref، math، DMM، mask، autoset، cursors، OnWindowClosed) + OscilloscopeWindow.xaml (۱۳۱۶ خط، بخش تریگر) | ✅ کامل |
-| S9 | چارت ۱ | SimpleLineChart.xaml.cs (۱–۲۰۰۰) | در انتظار |
-| S10 | چارت ۲ | SimpleLineChart (۲۰۰۰–۴۰۶۲)، XyTraceChart، Heatmap | در انتظار |
-| S11 | اندازه‌گیری | RunningMeasurements 1260، MeasurementMath، DeepMeasure | در انتظار |
-| S12 | تریگر | EdgeTrigger، AdvancedTrigger، TriggerCombo 888، SetupHold، TriggeredAcquisition، TriggerProof | در انتظار |
-| S13 | FFT هسته | FftEngine، WindowFunctions، PeakInterpolation، SpectrumAnalyzer 790 | در انتظار |
-| S14 | FFT اندازه‌ها | Peak/Harmonics/Metrics/Distortion/Averager/Markers/Mask/Ffta* | در انتظار |
+| S9 | چارت ۱ (۱–۲۰۶۰) | SimpleLineChart.xaml.cs (آینه، RenderStreamWindow، XY، heal، annotations) | ✅ کامل |
+| S10 | چارت ۲ (۲۰۶۰–۴۰۶۲) | SimpleLineChart (nav، overview، کرسر، MirrorAppend، epoch) | ✅ کامل |
+| S10b | چارت ۳ | XyTraceChart 151، SimpleHeatmapChart 545، ChartingBoot 259، FpsMeter 224، EngineeringLabelProvider 99، ZoomToolbar 198، TimelineStrip 299 | ✅ کامل |
+| S11 | اندازه‌گیری | RunningMeasurements 1260، MeasurementMath 417، DeepMeasure 250، CursorMath 77، FiniteGuard 57 | ✅ کامل |
+| S12 | تریگر | EdgeTrigger 367، AdvancedTrigger 414، TriggerCombo 888، SetupHoldTrigger 183، TriggeredAcquisition 405 ✅؛ WaveformRules 553 و TriggerProof 314 (مرور سریع، موازی‌سازی stream/offline) | ✅ کامل (۲ فایل مرور سریع) |
+| S13 | FFT هسته | FftEngine 235، WindowFunctions 441، PeakInterpolation 330، SpectrumAnalyzer 790، SpectrumPreprocess 79، SpectrumAverager 163، FftaNative 466 (جمعاً ۲٬۵۰۴) | ✅ کامل |
+| S14 | FFT اندازه‌ها و ابزارها | ۱۴ فایل Core/Fft (۳٬۲۷۱ خط): Harmonics، Metrics، DistortionMetrics، PeakDetector، HarmonicLimits، Presets، Markers، Mask، ZoneMask، Editor، Export، Emc، Cwt، Capabilities | ✅ کامل |
 | S15 | FFT UI | FftAnalyzerWindow 4298 + XAML | در انتظار |
 | S16 | STFT | StftAnalyzer، StftStreamer، SpectrogramWindow 1681، Cwt/Scalogram | در انتظار |
 | S17 | بقیه | دیکدرها، آنالایزرهای ثانویه، Power/Audio/Motor | در انتظار |
@@ -63,7 +66,7 @@
 
 **S1-13 (P2، مطمئن) — `_stream.Start()` بیرون از `try` است.** `:368-376`: اگر `Start` پرتاب کند (پورت اشغال، دسترسی)، `_command` که در `:368` باز شده بسته نمی‌شود و فقط شاخهٔ `catch` در `:449-454` آن را می‌بندد. **راه‌حل:** `Start()` را داخل همان `try` ببر.
 
-**S1-14 (P2، مطمئن؛ مرتبط با گزارش SciChart) — تخصیص‌های ترد دریافت UDP.** در هر datagram: `byte[]` + `IPEndPoint` از `UdpClient.Receive` (همان `IPEndPoint.Snapshot` که در کالبدشکافی دوم گزارش SciChart دیده شد)، `before` (`:1110`)، `rawChannels` و `short[count]` برای هر کانال (`:1158-1162,1202-1205`)، `List<PendingFrame>` (`:1174,1209`)، `double[]` به ازای هر کانال و `DeviceFrame/DeviceChannelData/EventArgs` (`:1265-1291`)؛ حدود ۱۰–۱۵ شیء به ازای هر datagram در ~۵٫۵k datagram/ث. این علت ثابت‌شدهٔ کرش نیست؛ ولی چون کالبدشکافی‌ها خرابی را همسایهٔ تخصیص‌های جوان همین ترد نشان می‌دهند، یک **بازوی A/B** پیشنهاد می‌شود: `Socket.ReceiveFrom` روی بافر از پیش‌تخصیص‌یافته (حلقهٔ بافر)، EndPoint ثابت، و فریم/آرایه‌های حلقه‌ای؛ اگر زمان‌تا-مرگ فرق کرد، شاهد مستقیم است (در تقاطع با آیتم ۶ب).
+**S1-14 (P2، مطمئن؛ مرتبط با گزارش SciChart) — تخصیص‌های ترد دریافت UDP.** در هر datagram: `byte[]` + `IPEndPoint` از `UdpClient.Receive` (همان `IPEndPoint.Snapshot` که در کالبدشکافی دوم گزارش SciChart دیده شد)، `before` (`:1110`)، `rawChannels` و `short[count]` برای هر کانال (`:1158-1162,1202-1205`)، `List<PendingFrame>` (`:1174,1209`)، `double[]` به ازای هر کانال و `DeviceFrame/DeviceChannelData/EventArgs` (`:1265-1291`)؛ حدود ۱۰–۱۵ شیء به ازای هر datagram در \~۵٫۵k datagram/ث. این علت ثابت‌شدهٔ کرش نیست؛ ولی چون کالبدشکافی‌ها خرابی را همسایهٔ تخصیص‌های جوان همین ترد نشان می‌دهند، یک **بازوی A/B** پیشنهاد می‌شود: `Socket.ReceiveFrom` روی بافر از پیش‌تخصیص‌یافته (حلقهٔ بافر)، EndPoint ثابت، و فریم/آرایه‌های حلقه‌ای؛ اگر زمان‌تا-مرگ فرق کرد، شاهد مستقیم است (در تقاطع با آیتم ۶ب).
 
 **S1-15 (P2، مطمئن) — مصرف‌کنندهٔ کند روی ترد دریافت اجرا می‌شود.** `handler(this, ...)` در `EmitFrame` (`:1291`) روی ترد UDP است؛ مصرف‌کنندهٔ کند بافر ۴MB سوکت را پر می‌کند (حدود ۲ ثانیه در 2 MB/s) و بعد نمونه در کرنل گم می‌شود، بی‌هیچ اثر در `DseqGaps` تا S1-09 رفع نشود. **راه‌حل:** صف bounded با شمارندهٔ drop بین پمپ و مصرف‌کننده (ارتباط با S2/StreamPump).
 
@@ -102,13 +105,14 @@
 فایل‌ها (خط‌به‌خط): `IAcquisitionDevice` (۵۲)، `DeviceModel` (۲۷۲)، `DeviceStreamSource` (۴۰۷)، `StreamPump` (۶۳۶)، `SimulationBackend` (۲۳۸)، `FileBackend` (۲۷۹)، `AdcSampleTimeTable` (۱۶۷)، `Streams/FrameCodec` (۱۸۹)، `Streams/StreamSimulator` (۲۶۹).
 
 **سالم دیده شد و راستی‌آزمایی ریاضی:**
+
 - دفتر قطعه‌ها (segment ledger) در `DeviceStreamSource` و `PumpedSampleSource`: ردیابی دستی `AdvanceWire` و بازنشانی ring هنگام رشد (`StreamPump.cs:323-338`) سازگار است؛ مرز، پرش wire، و حذف قدیمی‌ترین همه با هم می‌گذرند. هیچ حالت اشتباهی در منطق ledger پیدا نشد.
 - `AdcSampleTimeTable`: `ConversionCycles = bits/2 + 0.5` ⇒ 8.5/7.5/6.5/5.5/4.5 چرخه برای ۱۶/۱۴/۱۲/۱۰/۸ بیت (درست)؛ `MaxRateHz(85, 16) = 36 MHz / 17 = 2.1176 MS/s` (با کامنت ۴۷۲ ns یکی است)؛ نقطهٔ ‎−۳ dB دریچه `0.4425/Ts` (مقدار دقیق sinc ‎0.4429/Ts، خطای ‎۰٫۱٪ ناچیز)؛ فرمول امپدانس منبع (`τ = Ts / ln 2^(N+1)`) با قانون نیم‌LSB می‌خواند.
 - پمپ: `PumpOnce` هرگز دو قفل را تو در تو نمی‌گیرد و `Log` را بیرون از `_gate` صدا می‌زند؛ خروج از رشد با OOM ring فعلی را نگه می‌دارد و می‌شمارد (`:283-314`).
 
 **S2-01 (P1، مطمئن از کد) — نرخ تپ بعد از اولین فریم از مقدار مؤثر به نرخ درخواستی می‌پرد؛ S1-10 قطعی شد.** `OscilloscopeWindow.xaml.cs:5441-5443` تپ را با `boardEffGrid` (نرخ مؤثر، با نیت «محور نمونه نباید دروغ بگوید») می‌سازد، ولی `DeviceStreamSource.OnFrame` در `:179` هر فریم را `_sampleRateHz = frame.SampleRateHz` می‌کند و `EnfDevice.EmitFrame` در `EnfDevice.cs:1268` مقدار **درخواستی** را می‌گذارد. نتیجه: همهٔ خواننده‌های `_sources[ch].SampleRateHz` پس از اولین فریم نرخ خام را می‌بینند؛ از جمله ماشهٔ `EdgeStreamTrigger(…stable…, rate)` و `BuildAdvancedTrigger(rate, …)` (`OscilloscopeWindow.xaml.cs:3801,3815,4270`). اثر: در حالت‌های MINMAX/AVG/SKIP/RMS/SUM (K≥۲) نرخ ‎K برابر (یا ‎K/2) اشتباه می‌شود و پایداری ماشه/holdoff/آستانهٔ زمانی غلط؛ در نرخ off-ladder (۱۱۰ kHz خواسته، ۱۰۹٬۹۹۱ اجراشده) خطای ‎۹۰ ppm. رفتار وابسته به زمان است (اول درست، بعد غلط) که ردیابی را سخت می‌کند. **راه‌حل (یک خط):** در `EnfDevice.EmitFrame` `SampleRateHz = EffectiveSampleRateHz > 0 ? EffectiveSampleRateHz : request.SampleRateHz`. **تست:** MINMAX با K=۴ در ۱ MS/s ⇒ `tap.SampleRateHz == 500000` پس از اولین فریم؛ ۱۱۰ kHz ⇒ ۱۰۹٬۹۹۱.
 
-**S2-02 (P2، مطمئن) — تخصیص و کپی رشد staging زیر `_gate`.** `PumpOnce` قفل را می‌گیرد (`StreamPump.cs:181`) و `AppendCore` همان‌جا `new double[newCap]` (`:281`) و دو `Array.Copy` (`:317-321`) را اجرا می‌کند. در رشد از ۱M به ۲M نمونه حدود ۸ MB؛ ولی نزدیک سقف (۱ GiB) تخصیص صفرشده و کپی صدها میلی‌ثانیه است و `GenerateInto`/`BufferedCount` رابط UI روی همان قفل منتظر می‌مانند: رشد فقط وقتی رخ می‌دهد که UI عقب است و خودِ رشد UI را عقب‌تر می‌کند (حلقهٔ تقویتی). **راه‌حل:** آرایهٔ جدید را بیرون از قفل بساز، سپس زیر قفل بازبینی (`buffered` ثابت؟) و swap کن؛ یا ring قطعه‌ای (لیست بلوک‌های ثابت) تا رشد بدون کپی باشد. **تست:** UI متوقف ۵ ثانیه در ۳×۱ MS/s ⇒ بیشینهٔ زمان انتظار `GenerateInto` پس از ازسرگیری < ۵ ms.
+**S2-02 (P2، مطمئن) — تخصیص و کپی رشد staging زیر `_gate`.** `PumpOnce` قفل را می‌گیرد (`StreamPump.cs:181`) و `AppendCore` همان‌جا `new double[newCap]` (`:281`) و دو `Array.Copy` (`:317-321`) را اجرا می‌کند. در رشد از ۱M به ۲M نمونه حدود ۸ MB؛ ولی نزدیک سقف (۱ GiB) تخصیص صفرشده و کپی صدها میلی‌ثانیه است و `GenerateInto`/`BufferedCount` رابط UI روی همان قفل منتظر می‌مانند: رشد فقط وقتی رخ می‌دهد که UI عقب است و خودِ رشد UI را عقب‌تر می‌کند (حلقهٔ تقویتی). **راه‌حل:** آرایهٔ جدید را بیرون از قفل بساز، سپس زیر قفل بازبینی (`buffered` ثابت؟) و swap کن؛ یا ring قطعه‌ای (لیست بلوک‌های ثابت) تا رشد بدون کپی باشد. **تست:** UI متوقف ۵ ثانیه در ۳×۱ MS/s ⇒ بیشینهٔ زمان انتظار `GenerateInto` پس از ازسرگیری \< ۵ ms.
 
 **S2-03 (P2، مطمئن) — `StreamPump.IsRunning` بعد از مرگ پمپ هنوز `true` است و یک خطا کل پمپ را خاموش می‌کند.** `Run` (`:596-618`) استثنا را فقط لاگ می‌کند و `_thread` را تغییر نمی‌دهد (`IsRunning` در `:551`)، و `try` بیرون حلقهٔ stage‌هاست، پس خطای یک کانال پمپ همهٔ کانال‌ها را از کار می‌اندازد. UI نمی‌تواند بفهمد؛ تپ‌ها سرریز می‌کنند (شمرده می‌شود) ولی نمایش یخ می‌زند. **راه‌حل:** `try/catch` به‌ازای هر stage، پرچم `Faulted` + رویداد به UI، و `IsRunning` واقعی (`thread.IsAlive`).
 
@@ -126,9 +130,10 @@
 
 **S2-10 (P3) — `StreamSimulator` با `FramesPerSecond = NaN` حلقه‌ٔ بی‌پایان می‌شود.** `:107` شرط `<= 0` برای NaN نادرست است و در `AdvanceTo` (`:152-183`) `frameAt` همیشه NaN است و هیچ شاخهٔ `break` اجرا نمی‌شود. `ValidateRate` (`:136`) هم NaN را می‌پذیرد. **راه‌حل:** `!(x > 0)` / `!(x >= 0 && x <= 1)`.
 
-**S2-11 (P3، کارایی) — تقسیم `long %` برای هر نمونه زیر قفل** در `DeviceStreamSource.cs:243-246,264,293,349` (روی ترد UDP و ترد پمپ). ‎۳٫۸M تقسیم بر ثانیه ناچیز (~۴۰ ms/s) ولی با `Array.Copy` دو قطعه‌ای (همان‌طور که `PumpedSampleSource` می‌کند) زمان نگه‌داشتن قفل ده‌ها برابر کم می‌شود و تقابل با UDP کمتر.
+**S2-11 (P3، کارایی) — تقسیم `long %` برای هر نمونه زیر قفل** در `DeviceStreamSource.cs:243-246,264,293,349` (روی ترد UDP و ترد پمپ). ‎۳٫۸M تقسیم بر ثانیه ناچیز (\~۴۰ ms/s) ولی با `Array.Copy` دو قطعه‌ای (همان‌طور که `PumpedSampleSource` می‌کند) زمان نگه‌داشتن قفل ده‌ها برابر کم می‌شود و تقابل با UDP کمتر.
 
 ### جمع‌بندی S2
+
 **P1:** S2-01. **P2:** S2-02، S2-03، S2-04. بقیه P3. با S2-01 هر چهار یافتهٔ P1/P2 مسیر زندهٔ ENF مرتبط با S1-09 و S1-15 هستند.
 
 ---
@@ -138,6 +143,7 @@
 فایل‌ها (خط‌به‌خط): `App/Services/ScopeTapHub.cs` (۵۸۸)، `Core/Signals/ScopeAcquisition.cs` (۳۹۹، شامل `DeepRing`، `Envelope`، `Averager`)، `Core/Signals/StreamDrain.cs` (۱۹۴)، `Core/Capture/DeepRecorder.cs` (۲۱۲). `ScopeDiag.cs` (۲۳۹، فقط ابزار عیب‌یابی) در S17 با ابزارها می‌آید.
 
 **سالم دیده شد و راستی‌آزمایی:**
+
 - منطق `ScopeTapChannel.ReadNew` (`:195-256`) را برای همهٔ شاخه‌ها دستی ردیابی کردم: حفره پیش از `from`، دقیقاً در `from`، و در انتهای داده‌ای که برمی‌گردد؛ `want` هرگز از حفره عبور نمی‌کند و حفره همراه آخرین داده گزارش می‌شود. مشکلی نیافتم. `SnapshotLatest` (`:268-284`) فقط دُم بعد از آخرین حفره را می‌دهد (FFT هرگز روی درز نمی‌رود).
 - `NoteGap` همراه `FedAt = _written` قبل از `CopyIn` همان قاعدهٔ «نقطهٔ شروع داده پس از حفره» را دارد و ادغام حفره‌های مجاور درست است (`:114-132`). **مسیر آینه برای حفره آماده است؛ فقط منبع (`EnfDevice`) ایندکس واقعی نمی‌دهد (S1-09).**
 - `DeepRing`: حساب `_head/_count` در `AddRange` و `CopyTail` و `CopyHead` با seam درست است؛ قفل برگ (`DeepRing._gate`) زیر `ScopeTapChannel._gate` ترتیب ثابت دارد، پس بن‌بست ندارد.
@@ -163,6 +169,7 @@
 **S3-09 (P3) — `StreamDrain.PointsPerTick` سرریز `int` برای تیک‌های بسیار بلند.** `(int)Math.Ceiling(perTick)` (`:86,127`) اگر `perTick > int.MaxValue` شود (نرخ ۲ MS/s و تیک > ‎۳۵۸ s) منفی می‌شود و به‌جای سقف، به کف ۱۰۰۰ گیر می‌کند. در عمل دست‌نیافتنی؛ `Math.Min(…, MaxPointsPerTick)` پیش از cast کافی است.
 
 ### جمع‌بندی S3
+
 **P2:** S3-01، S3-02، S3-03. بقیه P3. هیچ یافتهٔ P1 تازه‌ای نبود؛ **حفرهٔ UDP همچنان یک خطای منبع است (S1-09)**، نه آینه.
 
 ---
@@ -184,6 +191,7 @@
 **S4-05 (P3) — جزئیات UI:** `CompositionTarget.Rendering += OnCompositionFrame` (`:1370`) رویداد ایستاست؛ آزادسازی آن در `OnWindowClosed` در S8 تأیید می‌شود. `SdivSecondsAtIndex` شاخص خارج از بازه را بی‌صدا به ۲۰۰ µs می‌برد (`:121-125`)، که پنهان‌کنندهٔ خطای شاخص است (فقط مسیر داخلی).
 
 ### جمع‌بندی S4
+
 **P2:** S4-01، S4-02. بقیه P3. ریشهٔ مشکلات نرخ (S2-01) و حفره (S1-09) در این بخش دیده نمی‌شود؛ در S5–S7 به مصرف‌کننده‌ها می‌رسیم.
 
 ---
@@ -192,7 +200,7 @@
 
 **سالم دیده شد:** ترتیب گیت‌های `TryBuildSources` درست است — کف/سقف نرخ، سقف زمان‌نمونه، سقف فرستندهٔ برد همه **قبل از دست‌زدن به سخت‌افزار** انجام می‌شوند (`:5129-5256`)؛ `board` که به ران نرسید در `finally` بسته می‌شود (`:5458-5466`)؛ تغییر نردبان، پنجره و `RefreshTriggerWindow` هر ثبت را از knob زنده می‌خوانند؛ بازسازی «رکورد یخ‌زده» با حفظ نسبت pre/post و کلمپ دو سر درست است (`:4149-4172`)؛ وضعیت تریگر هنگام ساخت جلسه و بازگرداندن آن با کلید ثابت (`trig.*`) انجام می‌شود؛ `AveragingDecimator` carry را بین chunkها نگه می‌دارد (`:5580-5602`).
 
-**S5-01 (P1 کاندید، از کد مطمئنم؛ تأیید با بنچ لازم است) — در حالت Triggered یک منبع زندهٔ «خشک» به‌جای انتظار، «تمام‌شده» حساب می‌شود.** `TriggeredAcquisition.CaptureMulti/CaptureMultiAdvanced` در اولین `Generate` تهی روی کانال تریگر حلقه را می‌شکند (`TriggeredAcquisition.cs:124-126,306-308`) و پس‌ازتریگر کوتاه می‌شود (`:209,371`، «honest short post»). این طراحی برای منابع متناهی (فایل، شبیه‌ساز) درست است. ولی `StartTriggered` منابع را **مستقیماً** `DeviceStreamSource` می‌گذارد؛ `AttachPump` فقط در `StartRolling` صدا زده می‌شود (`OscilloscopeWindow.xaml.cs:3082` در برابر نبودنش در `:3504-3678`)، و قرارداد `DeviceStreamSource.Generate` صریحاً می‌گوید «ممکن است هیچ برنگرداند» (`DeviceStreamSource.cs:10-11`). مصرف‌کنندهٔ سریع‌تر از سیم (چند µs کار در برابر ≈۴ ms برای هر ۴۰۹۶ نمونه در ۱ MS/s) به‌طور مکرر خشک می‌بیند. پیامدها: (۱) `CollectTriggeredWindows` هر بار «NO TRIGGER — tail shown (source exhausted or stopped)» برمی‌گرداند و بعد از `Sleep(40)` دوباره امتحان می‌کند؛ لبه‌ای که بین دو فراخوانی می‌آید فقط اگر هنوز در ring تپ باشد پیدا می‌شود؛ (۲) وقتی لبه نزدیک انتهای دادهٔ موجود است، پنجرهٔ پس‌ازتریگر **کوتاه** تحویل می‌شود (`TriggerIndexInWindow` درست ولی `post` ناقص)؛ در زمان‌پایهٔ کند (مثلاً ۲۰۰ ms/div در ۱ MS/s ⇒ ‎۲M نمونه) پس‌ازتریگر عملاً همیشه کوتاه است چون نیمی از پنجره هنوز نیامده؛ (۳) پیش‌ازتریگر فقط از دادهٔ بافرشدهٔ همان فراخوانی ساخته می‌شود. جست‌وجوی من برای آداپتور مسدودکننده (`WaitForSamples`/`Blocking…`) چیزی نیافت. **راه‌حل:** یک `LiveSourceAdapter` که `Generate` را تا رسیدن دادهٔ تازه یا `cancel` معطل نگه دارد (event-signal از `OnFrame`، سقف ۵۰ ms برای پاسخ به Stop)، و `triggerExhausted` فقط برای منبع‌های `IsFinite` معنی شود. **تست:** ۲۰۰ ms/div، ۱ MS/s، تریگر لبه ۱ kHz ⇒ `Windows[trig].Length == pre+post` در ۱۰۰٪ از ۱۰۰ capture (امروز انتظار می‌رود < ۱۰۰٪).
+**S5-01 (P1 کاندید، از کد مطمئنم؛ تأیید با بنچ لازم است) — در حالت Triggered یک منبع زندهٔ «خشک» به‌جای انتظار، «تمام‌شده» حساب می‌شود.** `TriggeredAcquisition.CaptureMulti/CaptureMultiAdvanced` در اولین `Generate` تهی روی کانال تریگر حلقه را می‌شکند (`TriggeredAcquisition.cs:124-126,306-308`) و پس‌ازتریگر کوتاه می‌شود (`:209,371`، «honest short post»). این طراحی برای منابع متناهی (فایل، شبیه‌ساز) درست است. ولی `StartTriggered` منابع را **مستقیماً** `DeviceStreamSource` می‌گذارد؛ `AttachPump` فقط در `StartRolling` صدا زده می‌شود (`OscilloscopeWindow.xaml.cs:3082` در برابر نبودنش در `:3504-3678`)، و قرارداد `DeviceStreamSource.Generate` صریحاً می‌گوید «ممکن است هیچ برنگرداند» (`DeviceStreamSource.cs:10-11`). مصرف‌کنندهٔ سریع‌تر از سیم (چند µs کار در برابر ≈۴ ms برای هر ۴۰۹۶ نمونه در ۱ MS/s) به‌طور مکرر خشک می‌بیند. پیامدها: (۱) `CollectTriggeredWindows` هر بار «NO TRIGGER — tail shown (source exhausted or stopped)» برمی‌گرداند و بعد از `Sleep(40)` دوباره امتحان می‌کند؛ لبه‌ای که بین دو فراخوانی می‌آید فقط اگر هنوز در ring تپ باشد پیدا می‌شود؛ (۲) وقتی لبه نزدیک انتهای دادهٔ موجود است، پنجرهٔ پس‌ازتریگر **کوتاه** تحویل می‌شود (`TriggerIndexInWindow` درست ولی `post` ناقص)؛ در زمان‌پایهٔ کند (مثلاً ۲۰۰ ms/div در ۱ MS/s ⇒ ‎۲M نمونه) پس‌ازتریگر عملاً همیشه کوتاه است چون نیمی از پنجره هنوز نیامده؛ (۳) پیش‌ازتریگر فقط از دادهٔ بافرشدهٔ همان فراخوانی ساخته می‌شود. جست‌وجوی من برای آداپتور مسدودکننده (`WaitForSamples`/`Blocking…`) چیزی نیافت. **راه‌حل:** یک `LiveSourceAdapter` که `Generate` را تا رسیدن دادهٔ تازه یا `cancel` معطل نگه دارد (event-signal از `OnFrame`، سقف ۵۰ ms برای پاسخ به Stop)، و `triggerExhausted` فقط برای منبع‌های `IsFinite` معنی شود. **تست:** ۲۰۰ ms/div، ۱ MS/s، تریگر لبه ۱ kHz ⇒ `Windows[trig].Length == pre+post` در ۱۰۰٪ از ۱۰۰ capture (امروز انتظار می‌رود \< ۱۰۰٪).
 
 **S5-02 (P2، مطمئن) — `Parse` تنها دروازهٔ عددی ۲۵+ کادر است و NaN و ±Infinity را می‌پذیرد.** `OscilloscopeWindow.xaml.cs:13538-13547`: `double.TryParse("NaN"/"Infinity", Float, Invariant)` موفق است. اعتبارسنجی‌های بعدی (`:3455-3499`) همه با `<`/`>`/`<=` هستند و برای NaN نادرست می‌شوند: سطح NaN، حد glitch NaN، timeout NaN، holdoff NaN، lower/upper NaN **همه معتبر شمرده می‌شوند**؛ نتیجه «Single — ARMED» تا ابد یا تریگری که هرگز نمی‌گیرد، بدون پیام. (`CmbWindowBox` با "inf" جداگانه مدیریت می‌شود، پس رد Infinity در `Parse` چیزی نمی‌شکند.) **راه‌حل:** در `Parse`، `if (double.IsNaN(value) || double.IsInfinity(value))` ⇒ خطای «Invalid number». یک تغییر، ۲۵ کادر را درست می‌کند (S4-01 فقط روی دو `TryParse` مستقل بود). **تست:** هر کادر با «NaN» و «Infinity» ⇒ `ConfigHint` خطا و Run نمی‌شود.
 
@@ -211,6 +219,7 @@
 **S5-09 (P3) — `TryBuildSources` تا ۱٫۵ ثانیه UI را می‌ایستاند** (`_deviceTeardown.Wait(1500)`، `:5106`)؛ بهتر از ۳ ثانیهٔ قبلی، ولی هنوز فریز؛ جایگزین: تلاش غیرمسدود و پیام «دوباره Run» بدون Wait.
 
 ### جمع‌بندی S5
+
 **P1 کاندید:** S5-01 (تریگر زنده). **P2:** S5-02، S5-03، S5-04، S5-05، S5-06. بقیه P3. ایدهٔ #4 گزارش اول (Setup preset) در این بخش اصلاح شد.
 
 ---
@@ -220,6 +229,7 @@
 **سالم دیده شد:** ترتیب teardown درست و بدون وارونگی است: drain ← pump ← stage ← tap ← تسک تریگر ← teardown قبلی ← `device.Stop` ← `Close` (blind STOP) ← `Dispose` (`:5790-5897`)؛ دروازهٔ نسل (`_drainGeneration`) هر مرحلهٔ drain را قابل‌بازنشستن می‌کند (`:6267,6415,6605,6703`)؛ ده خطای متوالی tick ⇒ Stop نام‌دار (`:7141-7155`)؛ ثبت حفره: `NoteGap` فقط از ledger منبع می‌آید و اندازهٔ آن در شبکهٔ خروجی است (`:7935-7947`) — پس **بعد از رفع S1-09 حفرهٔ UDP تا FFT/STFT می‌رسد**؛ کلیدهای SCPI از ترد TCP به مالک مارشال می‌شوند (`MainWindow.xaml.cs:877,ExecuteScpiOnOwner`)، پس دسترسی کنترل‌های WPF از ترد دیگر نیست.
 
 **تعدیل اولویت یافته‌های S1/S3 با شاهد S5/S6:**
+
 - **S1-11** (Stop بدون پاسخ ⇒ وضعیت Streaming)، **S1-13** (`_stream.Start()` بیرون از try) و **S1-20** (`SerialPortTransport.Open` بدون گارد): با `TeardownDevice` (`device.Stop` در `try`، سپس `Close` همیشه، `:5823-5897`) و `finally { board.Dispose() }` در `TryBuildSources` (`:5458-5466`) اثرشان در مسیر برنامه خنثی است ⇒ **P3** (فقط برای فراخواننده‌های دیگر مثل پنل پاریتی FFT و ابزارها فعال می‌ماند).
 - **S1-12** (دستگاه Faulted دیگر Open نمی‌شود): برای هر ران `EnfDevice` تازه ساخته می‌شود (`:5291`) ⇒ **P3**.
 - **S1-15** (مصرف‌کنندهٔ کند روی ترد دریافت): مصرف‌کنندهٔ `DataAvailable` در مسیر ENF فقط `DeviceStreamSource.OnFrame` است (memcpy زیر قفل کوتاه) ⇒ **P3**.
@@ -229,13 +239,14 @@
 
 **S6-02 (P2، از کد مطمئن؛ اثر عددی با تست) — `Average` و `Envelope` در Rolling روی برش‌های ناهم‌تراز عمل می‌کنند.** `ProcessAcquiredChunk` برای هر برش (حداکثر ۴۰۹۶ نمونه، گاهی `ExactSlice` ناقص) `_avgers[ch].Process(chunk)` را صدا می‌زند (`:7815-7824`)؛ `Averager` نمونهٔ i هر برش را با نمونهٔ i برش قبلی میانگین نمایی می‌گیرد (`ScopeAcquisition.cs:199-203`) و طول متفاوت آن را صفر می‌کند (`:192-198`). این برای «اکتساب‌های تکرارشونده» (Triggered، هم‌تراز با تریگر) معنا دارد، نه جریان پیوسته بدون هم‌ترازی. مثال: سینوس ۱ kHz در ۱ MS/s، برش ۴۰۹۶ ⇒ هر برش ۹۶ نمونه (۰٫۰۹۶ سیکل) جابه‌جا می‌شود و EMA با N=16 دامنه را کوچک می‌کند (ضریب ≈ sinc-مانند)، پس Vpp نمایش‌داده‌شده کمتر از حالت Sample می‌شود. `Envelope` هم min/max را در همان اندیس بین برش‌ها می‌گیرد ⇒ برای سیگنال تناوبی ناهم‌تراز نوار پر (±A) می‌دهد، نه شکل موج. راهنمای UI (`:2267-2271`) می‌گوید «سیگنال تکرارشونده تقویت می‌شود» که در Rolling درست نیست. **راه‌حل:** در Rolling این دو را غیرفعال کن یا هم‌ترازشان کن (فقط وقتی ماشه فعال است)، یا «Average» را در Rolling میانگین‌گیر زمانی (boxcar) تعریف کن و نام آن را HighRes-N بگذار. **تست:** سینوس ۱ kHz، ۱ Vpp، Rolling، Average N=16 ⇒ Vpp اندازه‌گیری‌شده در ۱٪ حالت Sample (امروز انتظار می‌رود بیشتر منحرف شود).
 
-**S6-03 (P2، حساب دستی با اعداد واقعی؛ نیاز به تست عددی) — رند کردن شمارهٔ شروع در حالت decimation حفرهٔ دروغین ۱ نمونه‌ای می‌سازد.** پس از decimation، `wireStart = (wireStart + D/2)/D` (`:7871`) بر شبکهٔ خروجی گرد می‌کند، ولی `AveragingDecimator` carry دارد: نمونهٔ اول خروجی شامل نمونه‌های carryشده از برش قبل است. مثال (D=3، برش ۶۴ که کف `sliceLen` در نرخ پایین است، `:6477-6480`): برش‌ها از w=۰،۶۴،۱۲۸،۱۹۲ شروع می‌شوند؛ خروجی هر برش ۲۱،۲۱،۲۲،… و carry ۱،۲،۰. شروع خروجی `(w+1)/3`: ۰، ۲۱، **۴۳**، ۶۴؛ پایان برش دوم = ۲۱+۲۱ = ۴۲ ⇒ شروع بعدی (۴۳) > پایان (۴۲) ⇒ `NoteGap(ch, 1)` (`:7940-7943`)، و بعد برش چهارم شروع ۶۴ < پایان ۶۵ (هم‌پوشانی ۱ نمونه). یعنی در حالت decimation (نرخ‌های زیر ۳٫۷ kS/s که برای فرکانس‌های کم ساخته شد) **تقریباً هر چند برش یک حفرهٔ دروغین به FFT/STFT اعلام می‌شود** (که `ReadNew` را قطع و پنجره را ریست می‌کند) و `FeedStreamMirror` نمونه‌ها را با لرزش ±۱ نمونه جا می‌دهد. همین گرد کردن برای HighRes (`(w+1)/2`، `:7872`) با برش فرد تکرار می‌شود. **راه‌حل:** شمارندهٔ خروجی `outEnd[ch]` را نگه دار و حفره را فقط وقتی بنویس که در شبکهٔ **خام** (پیش از decimation) `wireStart_raw > rawEnd` باشد؛ بعد حفره را به‌صورت `ceil(missing/D)` تبدیل کن، و شروع خروجی همیشه `outEnd` پیوسته باشد. **تست:** D=3، برش ۶۴، ۱۰۰۰ برش بدون حذف ⇒ `NoteGap` صفر بار و `GapSeq` تغییر نکند.
+**S6-03 (P1 مشروط — در S10-01 با شبیه‌سازی ارتقا یافت؛ نخست P2، حساب دستی با اعداد واقعی؛ نیاز به تست عددی) — رند کردن شمارهٔ شروع در حالت decimation حفرهٔ دروغین ۱ نمونه‌ای می‌سازد.** پس از decimation، `wireStart = (wireStart + D/2)/D` (`:7871`) بر شبکهٔ خروجی گرد می‌کند، ولی `AveragingDecimator` carry دارد: نمونهٔ اول خروجی شامل نمونه‌های carryشده از برش قبل است. مثال (D=3، برش ۶۴ که کف `sliceLen` در نرخ پایین است، `:6477-6480`): برش‌ها از w=۰،۶۴،۱۲۸،۱۹۲ شروع می‌شوند؛ خروجی هر برش ۲۱،۲۱،۲۲،… و carry ۱،۲،۰. شروع خروجی `(w+1)/3`: ۰، ۲۱، **۴۳**، ۶۴؛ پایان برش دوم = ۲۱+۲۱ = ۴۲ ⇒ شروع بعدی (۴۳) > پایان (۴۲) ⇒ `NoteGap(ch, 1)` (`:7940-7943`)، و بعد برش چهارم شروع ۶۴ \< پایان ۶۵ (هم‌پوشانی ۱ نمونه). یعنی در حالت decimation (نرخ‌های زیر ۳٫۷ kS/s که برای فرکانس‌های کم ساخته شد) **تقریباً هر چند برش یک حفرهٔ دروغین به FFT/STFT اعلام می‌شود** (که `ReadNew` را قطع و پنجره را ریست می‌کند) و `FeedStreamMirror` نمونه‌ها را با لرزش ±۱ نمونه جا می‌دهد. همین گرد کردن برای HighRes (`(w+1)/2`، `:7872`) با برش فرد تکرار می‌شود. **راه‌حل:** شمارندهٔ خروجی `outEnd[ch]` را نگه دار و حفره را فقط وقتی بنویس که در شبکهٔ **خام** (پیش از decimation) `wireStart_raw > rawEnd` باشد؛ بعد حفره را به‌صورت `ceil(missing/D)` تبدیل کن، و شروع خروجی همیشه `outEnd` پیوسته باشد. **تست:** D=3، برش ۶۴، ۱۰۰۰ برش بدون حذف ⇒ `NoteGap` صفر بار و `GapSeq` تغییر نکند.
 
 **S6-04 (P3، مطمئن) — `SetSampleRate` در SCPI با NaN/غیرمثبت بی‌صدا پایین‌ترین پله را می‌گذارد.** `Math.Log(NaN)` ⇒ فاصله NaN، همهٔ مقایسه‌ها نادرست، `best` همان ۰ می‌ماند (`:5944-5956`)؛ `SetRateDial(RateLadderValues[0])` (کم‌ترین نرخ). **راه‌حل:** `if (!(hz > 0) || double.IsInfinity(hz)) throw ScpiError("-224,Illegal parameter value")`. اعتبارسنجی موتور SCPI در S17 دقیق‌تر خوانده می‌شود.
 
 **S6-05 (P3) — ترد drain بودجه را از فیلد ساده می‌خواند، نه از snapshot.** `RunDrainTick` برای `sliceLen` و بودجه `_activeSampleRate` و `_pointsPerTick` (`:6344-6348,6477-6480`) را مستقیم می‌خواند، در حالی که `_drainIn.ActiveSampleRate` همان تیک موجود است (`:6421,7805`). هنگام چرخاندن knob نرخ، ممکن است یک تیک بودجه با نرخ جدید و هندسه با نرخ قدیم ساخته شود (بی‌ضرر ولی خلاف «قانون ۲: یک snapshot در هر تیک»). **راه‌حل:** همهٔ خواندن‌ها از `_drainIn`.
 
 ### جمع‌بندی S6
+
 **P2:** S6-01، S6-02، S6-03 و S3-02 (تأیید شد). **P3:** S6-04، S6-05 و تنزل S1-11/12/13/15/20. هیچ P1 تازه‌ای نبود.
 
 ---
@@ -259,6 +270,7 @@
 **S7-07 (P3، UX، مطمئن) — `FormatValue` فرمت ثابت `F4`.** (`:10259-10262`) کوچک‌ترین گام ۱۰۰ µV است، در حالی که LSB ۱۶ بیت روی ۳٫۳ V ≈ ۵۰ µV است؛ میانگین‌ها و Vpp زیر ۱۰۰ µV صفر یا گرد نشان داده می‌شوند. `KnobFormat.Engineering` موجود است؛ استفاده از آن (۴ رقم معنادار) مشکل را حل می‌کند.
 
 ### جمع‌بندی S7
+
 **P2:** S7-01، S7-02، S7-03. بقیه P3. با S7-01 فهرست «مصرف‌کننده‌های نرخ» کامل شد: `S2-01` (نرخ درخواستی در K≥۲) و `S7-01` (نرخ Hi-Res در ring) هر دو از نبود یک «نرخ واحد» می‌آیند؛ پیشنهاد معماری: یک `AcquiredStream` که `Rate` و `Epoch` را هم‌زمان با نمونه‌ها حمل کند.
 
 ---
@@ -284,196 +296,218 @@
 **S8-08 (ایده، P3) — Autoset فقط عمودی است.** `OnAutoSet` (`:12444-12603`) فقط V/div و position را اصلاح می‌کند و به دنبال «سیگنال قابل‌خواندن» می‌گردد؛ زمان‌پایه و سطح تریگر را نه. ایدهٔ جدید با معیار پذیرش در گزارش اول (§۷، بند ۷) اضافه شد.
 
 ### جمع‌بندی S8
+
 **P2:** S8-01، S8-02. بقیه P3. **با S8 فایل `OscilloscopeWindow.xaml.cs` (۱۳٬۵۶۶ خط) تمام شد.** جمع یافته‌های اسکوپ (S4–S8): P1 کاندید ۱ (S5-01)، P2 هجده مورد، بقیه P3. بزرگ‌ترین خوشه‌ها: (۱) «نرخ واحد» (S2-01، S7-01، S8-01)، (۲) درز حفره در ریشه‌های مختلف (S1-09، S6-01، S6-03، S7-04، S8-07)، (۳) دروازه‌های ورودی عددی (S4-01، S5-02، S8-06).
 
-**دفتر:** S8 ✅. بعدی: **S9** ← `OcsFFT.Charting/Views/SimpleLineChart.xaml.cs` خطوط ۱–۲۰۰۰ (آینهٔ جریان، `RenderStreamWindow`، `BeginStreamRenderPass`، مدیریت SciChart).
 
 
 
-# OcsFFT R282.92 — طرح اجرایی لیست باز، ممیزی و ایده‌ها
+# OcsFFT R282.92 — ممیزی خط‌به‌خط، جلد ۲ (S9 به بعد)
 
-برای ایجنت مقصد. فقط گزارش است؛ هیچ کدی تغییر نکرده. هر ادعا یا `file:line` دارد، یا صراحتاً «طرح پیشنهادی» / «نیاز به راستی‌آزمایی» برچسب خورده. اعداد معیار پذیرش پیشنهادند، نه اندازه‌گیری.
-
-## ۰) دامنهٔ واقعی (صادقانه)
-
-**خوانده شد:** `BuildInfo.Id = R282.92`، `docs/TASK_LEDGER.md` (T-1..T-30)، `SCICHART_BUG_REPORT.md`، `ARCH_NEXTGEN_ANALOG.md`، ثابت‌های `EnfProtocol.cs`، قرارداد `IDecoder.cs`، API ی `TerminalBuffer`، کد glass در `DigitalLaneChart` و `LogicAnalyzerWindow`، فهرست فایل‌های تریگر.
-
-**خوانده نشد:** خط‌به‌خط ۱۵۰ هزار خط کد؛ XAML تب Trigger اسکوپ؛ بدنهٔ موتورهای تریگر. zip **فیرمور و `libs/` ندارد**، پس هر ادعای سمت فیرمور فقط از docs و پروتکل C# است. سندباکس کامپایلر ندارد، پس هیچ پچی کامپایل نشده.
-
-**وضعیت یافته‌های ممیزی قبلی (R282.55) روی این بیلد:** شاهد رفع در کد: `StftStreamer.Gap` (`StftStreamer.cs:364`)، `ScopeTapHub.GapSeq` (`ScopeTapHub.cs:107-139`)، `RecWindowCap=5M` (`RunningMeasurements.cs:245`)، deskew جدا از مسیر داده با `_lineSkew` (`SimpleLineChart.xaml.cs:514-516`)، THD با کرنل lobe (`SpectrumAnalyzer.cs:627-686`)؛ ledger هم R5-3، R7-2، R7-3..5، R5-4، R3-3، R4-3، R4-4، P2-10، P2-11، R8-3 را بسته نشان می‌دهد. **راستی‌آزمایی نشد:** P0-2 (ریست STFT روی تغییر نرخ؛ فقط `_liveRunId` در `SpectrogramWindow.xaml.cs:57` دیده شد)، R5-1 (فرکانس با درون‌یابی زیرنمونه؛ grep نتیجه‌ای نداد)، R4-1 (شبکهٔ bucket مطلق). این سه را اول با grep چک کن.
-
-**دو تعارض/نکتهٔ مهم برای تصمیم صاحب پروژه:**
-1. `ARCH_NEXTGEN_ANALOG.md` اصل ۷ می‌گوید «پروتکل سخت‌افزار یخ‌زده است»؛ ولی آیتم ۵ دستور جدید می‌خواهد. راه‌حل: فقط **افزودنی** (دستور و tag جدید؛ فلش قدیمی نادیده می‌گیرد، مثل قانون R278 «غیاب echo = نشانهٔ نسخه»).
-2. گزارش SciChart فقط می‌گوید payload ۸k-۱۶k می‌کُشد و ۲ نقطه زنده می‌ماند؛ **سقف امن هنوز ناشناخته** است (T-12 فعال). آیتم‌های ۶ب و ۶د به هم گره خورده‌اند.
+**این جلد ادامهٔ دفتر اصلی است.** نقشهٔ بخش‌ها، روش و بخش‌های S1–S8 در **جلد ۱** هستند. هر یافته: `file:line`، مکانیزم، راه‌حل، اطمینان. هیچ کدی تغییر نکرده است.
 
 ---
 
-## ۱) پنل اندازه‌گیری با glass regions (اسکوپ)
+## S9 — چارت ۱: آینه، `RenderStreamWindow`، XY، heal، annotationها (`SimpleLineChart.xaml.cs` ۱–۲۰۶۰)
 
-**واقعیت:** glass برای لاجیک‌آنالایزر ساخته شده (`DigitalLaneChart.xaml.cs:827-840`، کارت‌ها در `LogicAnalyzerWindow.xaml.cs:719-814`). اسکوپ ندارد.
+**سالم دیده شد (کیفیت بالا):** `RenderStreamWindow` پنجره را روی آینهٔ مطلق می‌سازد: قفل برگ برای هر خط، کپی دو‌قطعه‌ای ring (`:837-851`)، نقشهٔ اپوک‌به‌اپوک با `Dx` خودش، سطل‌بندی min/max با نردبان توان‌دو (`:780-786`)، سطل خالی ⇒ جفت NaN صادقانه (`:1008-1014`)، و scratch فقط وقتی طول عوض شود ساخته می‌شود (`:863-868`)؛ `ContainsNaN = true` در `DataDistributionCalculator` برای سری FIFO (`:1404`)؛ سری FIFO ثابت با `Clear()` داخل `SuspendUpdates` استفاده می‌شود و هرگز عوض نمی‌شود (`RestartStreamKeepingSeries`، `:1561-1601`) که همان mitigation «بدون swap بومی»‌ست؛ `TrySnapshotXyPair` جفت را روی **اندیس مطلق شبکه** می‌بندد و حفره در هر خط ⇒ درز NaN (`:1118-1200`)؛ رشد آینه تخصیص را بیرون از قفل می‌کند (`:1485-1487`)؛ نظارهٔ UIA با `OnCreateAutomationPeer` null‌شده (`:1688-1696`).
 
-**طرح:**
-- ناحیه در دامنهٔ **اندیس مطلق نمونه** ذخیره شود، نه X نمایش (وگرنه با slide/Time/Div جابه‌جا می‌شود).
-- اندازه‌گیری روی **حلقهٔ خام عمیق** (قانون Tektronix، اصل ۲ ARCH) با موتور موجود (`MeasurementMath`/`DeepMeasure`)، نه روی نقاط رسم‌شده.
-- هر ناحیه کارت: کانال، Vpp، Mean، RMS، Freq، Duty، Rise/Fall.
-- ناحیه‌ای که از حلقه بیرون رفت: «—» و پرچم out-of-record، نه مقدار کهنه.
-- مرز ناحیه همیشه داخل VisibleRange کلمپ شود (درس R271: annotation بیرون از بازه نامرئی است و لرزش می‌سازد).
-- UI: دکمهٔ Add region، درگ لبه/بدنه، حداکثر ۴ ناحیه.
+**S9-01 (P2، مطمئن؛ احتمالاً مرتبط با کرش SciChart) — مسیر heal بدون سقف payload است.** `RebuildStreamFromMirror` (`:412-453`) برای هر اپوک آینه `xs/ys` می‌سازد و **کل** آن را با یک `series.Append(xs, ys)` می‌فرستد؛ آینه تا `MirrorMaxCapacity = 4M` نمونه نگه می‌دارد (`:2649`) و سری FIFO تا `RenderFifoMaxCapacity = 2M` (`:2653`)، یعنی هر heal تا چند میلیون نقطه (کامنت خود پروژه: «\~2 MB/event»، `OscilloscopeWindow.xaml.cs:8115-8118`). در همان حال مسیر رندر عادی با سقف ۸۱۹۲ نقطه (`:8241`) محافظت شده چون گزارش SciChart می‌گوید payload ≥ ۸k–۱۶k می‌کُشد. نکتهٔ بدتر: heal فقط وقتی فعال می‌شود که سری «بیمار» دیده شود، یعنی در حالتی که چارت از قبل ناپایدار است. هزینهٔ جانبی: دو آرایهٔ LOH تا ‎۶۴ MB در هر رویداد روی ترد UI (تخمین ۵۰–۱۵۰ ms فریز). **راه‌حل:** heal را با درخواست یک `RenderStreamWindow` اجباری (همان پنجرهٔ فعلی، سقف ۸۱۹۲) انجام بده؛ نتیجهٔ دیداری یکی است چون نقاط خارج از پنجره هرگز رسم نمی‌شدند. **تست:** `OCSFFT_CHART_SINK` با یک heal اجباری در ۶۰۰ ثانیهٔ Run ⇒ بزرگ‌ترین `Append` ≤ ۸۱۹۲ نقطه (از `ScopeDiag.SiteRenderAppend`).
 
-**معیار پذیرش:**
-- سینوس 1 kHz، 3 Vpp، ناحیه روی دقیقاً ۵ دوره: Vpp خطا ≤ ۱ LSB، Freq خطا ≤ 0.05%.
-- تغییر Time/Div از 1ms تا 100ms/div: اعداد کارت **بیت‌به‌بیت** ثابت.
-- در رولینگ، ناحیه با داده می‌لغزد و وقتی از حلقه خارج شد «—» می‌شود.
-- ۴ ناحیه در 1 MS/s: افزایش p95 زمان tick ≤ ۰٫۵ ms.
+**S9-02 (P2 کاندید، نیاز به راستی‌آزمایی در S10) — آینهٔ ایستا برای سری decimate‌شده با مختصات دوبرابر نوشته می‌شود.** `SetLineData` در حالت `stride > 1` آرایهٔ `y` را با **دو نقطه به‌ازای هر سطل** (min، max) می‌سازد (`:226-243`) ولی `MirrorStatic(line, y, t0, stride / sampleRateHz)` (`:248`) آن را با گام `stride/fs` برای **هر عنصر** می‌نگارد؛ یعنی عنصر k در آینه روی `t0 + k·stride/fs` می‌نشیند در حالی که روی چارت روی `t0 + ⌊k/2⌋·stride/fs` است ⇒ هر مصرف‌کنندهٔ آینهٔ ایستا (مقدار-در-زمان کرسر، جفت XY ایستا، DrawMath روی نمایش) محور زمان را ۲ برابر کشیده می‌بیند. `MirrorStatic` را در S10 می‌خوانم تا یا تأیید یا رد شود.
 
-**ریسک:** هزینهٔ اسکن حلقه در 1 MS/s (اندازه‌گیری روی پس‌زمینه با throttle ۱۰ Hz)؛ قانون «یک خواندن در هر tick» باید حفظ شود. **اندازه: M.**
+**S9-03 (P3، مطمئن) — گارد نرخ NaN را رد نمی‌کند.** `if (sampleRateHz <= 0) throw` در `SetLineData` (`:199`)، `FeedStreamMirror` (`:532`) و `AppendStream` (`:1314`) برای NaN نادرست است ⇒ `x[i] = NaN`. همان خانوادهٔ S2-04/S7-06؛ **راه‌حل:** `!(sampleRateHz > 0) || double.IsInfinity(sampleRateHz)`.
+
+**S9-04 (P3، مطمئن) — داده‌های غیرمتناهی در مسیر ایستا/XY کنترل نمی‌شوند.** `SetParametricData` (`:262-306`) و `TrySnapshotXyPair` (`:1185`) فقط NaN را درز می‌کنند؛ `±Inf` به SciChart می‌رسد و `AcceptsUnsortedData` محور خودکار را خراب می‌کند. مسیر رولینگ با `FiniteGuard.HoldLast` محافظت شده (S4)، ولی نمودار XY ایستا و ریاضی نه. **راه‌حل:** `double.IsNaN(v) || double.IsInfinity(v)` ⇒ NaN.
+
+**S9-05 (P3، به‌ازای سقف مصرف‌کننده بررسی شود) — `SetPointMarkers` درجه ۲ است و هر نشانگر دو annotation می‌سازد.** تخصیص lane با حلقهٔ تودرتو `O(count² · lanes)` (`:1846-1881`) و `Chart.Annotations.Add` برای خط و چیپ (`:1886-1911`)؛ ده‌ها هزار annotation SciChart را کند و UI را می‌ایستاند. سقف فراخواننده‌ها (جست‌وجو/دیکدر) را در S7/S17 چک می‌کنم؛ **راه‌حل:** سقف ۲۰۰ در خود چارت + «+N more».
+
+### جمع‌بندی S9
+
+**P2:** S9-01، S9-02 (کاندید). بقیه P3. نتیجهٔ کلیدی برای آزمایش ۶ب: **سقف ۸۱۹۲ فقط روی رندر عادی اعمال می‌شود؛ heal تا میلیون‌ها نقطه می‌فرستد** — هر آزمایش «payload=N» باید heal را هم شامل شود وگرنه سقف امن اشتباه نتیجه می‌گیرد.
 
 ---
 
-## ۲) Trigger view — نمای کامل تریگر
+## S10 — چارت ۲: ناوبری، overview، کرسر، آینه و epoch (`SimpleLineChart.xaml.cs` ۲۰۶۰–۴۰۶۲)
 
-**واقعیت:** موتورها در Core هستند: `EdgeStreamTrigger`، `PulseWidthTrigger`، `WindowTrigger`، `RuntTrigger` (`AdvancedTrigger.cs:79,172,227,361`)، `WaveformRuleStream`، `SequenceTrigger`، `ZoneTrigger` (`TriggerCombo.cs:60,514,638`)، `SetupHoldTrigger`، به‌علاوهٔ `TriggerProof`. اسکوپ حالت Triggered دارد (`OscilloscopeWindow.xaml:122-123`) و تب Trigger (`:923`). **اول موجودی UI فعلی تب بررسی شود؛ من بدنهٔ XAML را نخواندم.**
+**سالم دیده شد:** `SetXRange/SetYRange` NaN/Inf را رد می‌کنند (`:2112-2125`) — الگوی درستی که `Parse` اسکوپ (S5-02) ندارد؛ خواندن کرسر روی آینه epoch‌محور و صادق است: «سوراخ» سوراخ خوانده می‌شود، و با sinc روشن دقیقاً همان هستهٔ رسم‌شده را به‌کار می‌برد (`TryGetDrawnValueAtLocked`، `:3892-3986`)؛ `MirrorAppendLocked` با یک یا دو `Array.Copy` پیوسته می‌نویسد (`:3828-3837`) و `PruneEpochs` برای هر دور رینگ epochهای مرده را برمی‌دارد (`:3632-3667`)؛ نقشهٔ سیم‌کشی رویدادهای ناوبری (`IsEchoOfPush`/`LooksLikeAutoRange`) با رد پژواک برای سازگاری با SciChart کار می‌کند؛ `QuietSciChartSurface` و `OnCreateAutomationPeer` UIA را خاموش می‌کنند (`:4055-4062`).
 
-**طرح (مایل‌استون):**
-- M1 فقط Edge: خط سطح قابل‌درگ روی چارت + باند hysteresis + نشانگر موقعیت T (pre/post) + وضعیت Armed/Trig'd/Auto/Stopped + شمارندهٔ رخداد/ثانیه + holdoff.
-- M2: Pulse، Window، Runt با همان نمایش.
-- M3: Sequence، Rule، Zone، Setup/Hold با ویرایشگر مخصوص.
-- هر نوع یک «پیش‌نمایش اثبات» دارد که از `TriggerProof` روی سیگنال مصنوعی نشان می‌دهد کجا تریگر می‌شد.
-- مسیر تریگر طبق گزارش خودت سالم است؛ UI فقط به موتور وصل شود و منطق دست نخورد.
+**S10-01 (P1 مشروط، با شبیه‌سازی کد؛ تأیید روی برد لازم) — S6-03 قطعی شد: گردکردن `wireStart` در decimation باعث دور انداختن chunk و باز شدن epoch دروغین در آینهٔ چارت می‌شود.** آینه برای هر chunk `predictedNext = last.X0 + (total − last.Start)·Dx` را حساب می‌کند و اگر `|x0 − predictedNext| > ۰٫۵·Dx` باشد، یا epoch جدید باز می‌کند (جهش جلو) یا — اگر `x0 < predictedNext − tol` — **کل chunk را دور می‌ریزد و `bw=` را زیاد می‌کند** (`:3762-3788`). ورودی `x0` از `wireStart` گردشدهٔ drain می‌آید (`OscilloscopeWindow.xaml.cs:7871`: `(w + D/2)/D`) در حالی که `AveragingDecimator` carry دارد و تعداد خروجی هر برش `⌊(carry+S)/D⌋` است؛ این دو فقط وقتی با هم می‌خوانند که D بر طول برش S بخش‌پذیر باشد. من منطق آینه (`:3762-3788`)، فرمول decimation (`:7871`) و `D = ⌈3700/fs⌉` (`:5140`) را با S=۶۴ (کف `sliceLen`) شبیه‌سازی کردم (۲۰۰۰ برش، بدون هیچ حفرهٔ واقعی):
 
-**معیار پذیرش:**
-- برای هر نوع، فیکسچر مصنوعی: اندیس تریگر دقیقاً برابر اندیس مورد انتظار (خطا = ۰ نمونه).
-- درگ سطح: تغییر آستانه در ≤ ۱ فریم رندر؛ هیچ retarget وسط پرواز فریم SciChart (درس مرگ‌های B26).
-- تغییر نوع تریگر وسط ران: وضعیت ریست می‌شود و رخداد قدیمی نمی‌ماند.
+| fs (Hz) | D | chunkهای دورریخته | epochهای دروغین |
+| --- | --- | --- | --- |
+| ۱، ۲، ۵، ۱۰، ۲۰ | ۳۷۰۰…۱۸۵ | ۰ | ۰ |
+| **۵۰** | ۷۴ | ۲۷۰ | ۲۷۰ |
+| **۱۰۰** | ۳۷ | ۵۴۰ | ۱۰۲۷ |
+| **۲۰۰** | ۱۹ | ۷۳۶ | ۱۰۵۲ |
+| ۵۰۰، ۱۰۰۰، ۲۰۰۰، ۳۰۰۰ | ۸، ۴، ۲، ۲ | ۰ | ۰ |
 
-**ریسک:** retarget پشت‌سرهم سری+محور وسط فریم همان الگوی مرگ ثبت‌شده در ARCH §۰ است؛ هر حرکت سطح باید با settle/dwell موجود هم‌گام شود. **اندازه: M (Edge) تا L (همه).**
+یعنی در نرخ‌هایی مثل ۵۰/۱۰۰/۲۰۰ Hz (که در نردبان «چند هرتز تا کیلوهرتز» رایج‌اند) ۱۳ تا ۳۷٪ chunkها از آینه حذف و بیش از نیمی از برش‌ها epoch دروغین می‌سازند. چون `MirrorEpochCap = 64` است، هر بار سقف پر شود `PruneEpochs` قدیمی‌ترین epoch را **با داده‌اش** اخراج می‌کند (`:3640-3666`) ⇒ افق آینه به چند صد نمونه می‌رسد. نمود: چشمک/سوراخ در رولینگ، کرسر «—»، `bw=` و `ep=` بالا؛ در حالی که ScopeTapHub (تپ FFT) همهٔ نمونه‌ها را می‌گیرد، پس نمایش و آنالیز از هم جدا می‌شوند. (مدل من از خواندن کد است؛ مشخصاً فرض می‌کند `FeedStreamMirror` همان `wireStart` را می‌گیرد، که از `:7947-7965` و `:7960-8020` استنباط شد.) **راه‌حل:** در drain برای هر کانال شمارندهٔ خروجی `outEnd` نگه دار؛ وقتی شبکهٔ **خام** پیوسته است (`wireStartRaw == rawEnd`)، `wireStartOut = outEnd` دقیقاً (بدون گردکردن)؛ فقط اگر `wireStartRaw > rawEnd` حفره بنویس و `outStart = outEnd + ⌈(wireStartRaw − rawEnd)/D⌋` و carry decimator را صفر کن. HighRes همین قاعده (`:7872`). **تست:** شبیه‌ساز بالا با کد واقعی (یا ScopeDiag) ⇒ برای هر fs صفر دورریخته و صفر epoch؛ روی برد: Rolling در ۱۰۰ Hz به مدت ۶۰ s ⇒ `bw=0 ep=1`.
 
----
+**S10-02 (P2، مطمئن؛ S9-02 تأیید شد) — آینهٔ ایستا برای سری decimate‌شده محور زمان را دو برابر می‌کند و ناوبری/overview را خراب می‌کند.** `MirrorStaticLocked` آرایهٔ `ys` را خطی با `_gridDx = dx` می‌نگارد (`:3695-3709`) و `SetLineData` برای `stride > 1` آرایهٔ ‎(min,max)×سطل با طول `2·drawn` و `dx = stride/fs` می‌فرستد (`:226-248`)؛ ⇒ `_gridTotal = 2·drawn` و `latestX = x0 + (2·drawn−1)·dx`، `visibleSpan = (2·drawn−1)·dx` در `TryGetDrawnWindow` (`:4017-4035`) در حالی که دادهٔ واقعی `(drawn−1)·dx` است. هر رکورد ایستای بزرگ‌تر از `maxPoints` (رکورد یخ‌زده، فایل بارگذاری‌شده، export) این مسیر را می‌گیرد، پس: ناحیهٔ `_navX` (`UpdateNavRegion`، `:2979-2994`) دو برابر، `JumpEnd` به x دو برابر انتهای واقعی می‌رود (نیمهٔ راست خالی)، و overview سیگنال را در نیمهٔ چپ فشرده می‌کشد (`RedrawOverviewEnvelopeInner`، `:3223-3243`). **راه‌حل:** `MirrorStatic(line, y, t0, stride / (2.0 * sampleRateHz))` وقتی `stride > 1` (هر جفت min/max دو عنصر متوالی با فاصلهٔ نصف سطل)، یا آینه فقط نقطهٔ وسط هر سطل را نگه دارد. **تست:** رکورد ۱M نمونه‌ای ایستا، `JumpEnd` ⇒ `VisibleRange.Max ≤ t_end + ε` و ناحیهٔ overview = بازهٔ داده.
 
-## ۳) Stream-to-terminal
+**S10-03 (P3) — `TryGetDrawnValueAtLocked` برای آینهٔ ایستا همیشه «miss» می‌دهد.** `MirrorStaticLocked` جدول epoch را خالی می‌کند (`:3708`) و تابع خواندن کرسر با `epochs.Count == 0` برمی‌گردد (`:3913`)؛ اسکوپ برای ایستا از `CursorMath` استفاده می‌کند (S8) پس آسیبی نیست، ولی پنل‌های دیگر (FFT/ابزارها) که به کرسر چارت تکیه کنند «—» می‌گیرند. در S15/S17 مصرف‌کننده‌ها را چک می‌کنم.
 
-**واقعیت:** `Direction` اکنون Rx/Tx/Info/Error/Wire است (`Enums.cs:282-293`)؛ `TerminalBuffer.Append/AppendText/Tail` موجود (`TerminalBuffer.cs:91-156`)؛ رخدادهای دیکد در `Capture/DecodeEvents.cs` و `EventDatabase.cs`. الگوی کنسول Wire (R281: صف bounded ۵۱۲، drop نام‌دار، فقط هنگام subscribe، ذخیره نمی‌شود) قالب این کار است.
+**S10-04 (P3) — ستون NaN در overview.** اولین نمونهٔ NaN یک ستون `colMin/colMax = NaN` می‌گذارد و مقایسه‌های بعدی با NaN نادرست‌اند ⇒ هرگز اصلاح نمی‌شود، و `AddEnvelopePath` نقطهٔ NaN می‌دهد (`:3231-3243,3271`)؛ فقط برای خطوط ایستا با NaN (فایل بارگذاری‌شده). **راه‌حل:** `if (double.IsNaN(v) || double.IsInfinity(v)) continue;` در حلقه.
 
-**طرح:**
-- رابط `IStreamSink` در Core؛ منابع: ردیف‌های دیکد، اندازه‌گیری‌های دوره‌ای، رخدادها (تریگر، hole، overflow).
-- مصرف روی worker با صف bounded؛ تخلیه به ترمینال با نرخ ≤ ۳۰ Hz و batch.
-- یک مقدار enum جدید (`Stream`) با رنگ خودش، یا `Info` با پیشوند؛ **قبل از افزودن enum همهٔ `switch` ها را grep کن** (رنگ، export، ذخیره).
-- سطر drop: «[N rows dropped]»؛ بدون subscriber هزینه صفر.
+**S10-05 (P3) — نمودار overview قفل آینه را برای ‎۱۶k نمونه × O(epoch) نگه می‌دارد.** حلقهٔ `RedrawOverviewEnvelopeInner` (`:3212-3243`) زیر `_mirrorGates[line]` دو بار `TryGetSample` و یک بار `MirrorX` (که خودش O(epochs) تا ۶۴ است، `:3610-3624`) به‌ازای هر نمونه می‌زند (حدود ۱۶k × ۶۴ ≈ ۱M عملیات هر ۲۰۰ ms، تخمین ۱–۳ ms)، و ترد drain همان‌جا برای `FeedStreamMirror` منتظر می‌ماند. **راه‌حل:** مثل `RenderStreamWindow` دو کپی کوچک زیر قفل و محاسبه بیرون قفل.
 
-**معیار پذیرش:**
-- UART دموی 115200: ردیف‌ها به ترتیب و با زمان‌مهر؛ هم‌خوان با CSV دیکدر.
-- سیل ۱۰۰k ردیف/ثانیه: افزایش p99 زمان فریم UI ≤ ۲ ms، drop شمرده و نمایش داده شود، حافظه ثابت.
-- بدون subscriber: تخصیص مسیر داغ = ۰ (شمارندهٔ census).
+### جمع‌بندی S10
 
-**ریسک:** سقف پاراگراف/بایت ترمینال؛ ازدحام تایمر Normal (درس R8-3: سقف تقاضا `max(16, FrameIntervalMs)`). **اندازه: M.**
+**P1 مشروط:** S10-01 (decimation). **P2:** S10-02. بقیه P3. با S10-01، S6-03 از P2 به **P1 مشروط** ارتقا یافت؛ شبیه‌ساز در بالا برای بازتولید است. مهم‌ترین توصیه برای حفاظت از کل خط لولهٔ آینه: یک تست mirror با مدل decimator + چند fs.
 
 ---
 
-## ۴) دیکدرهای بیشتر: MIDI، MDIO، SWD، USB
+## S10b — چارت ۳: XY، هیت‌مپ، راه‌انداز، FPS، برچسب، نوار ابزار، تایم‌لاین (۱٬۷۷۵ خط)
 
-**واقعیت:** ۱۹ فایل دیکدر در `Signals/Decoders/`؛ قرارداد `IDecoder`: تابع خالص `(LogicCapture, DecoderConfig) → DecoderResult`، پین با نقش، برای خطای داده throw نمی‌کند، سقف ۱۶ لِین؛ طبق هدر `IDecoder.cs` افزودن دیکدر **تغییر UI لازم ندارد**.
+فایل‌ها (خط‌به‌خط): `XyTraceChart` (۱۵۱)، `SimpleHeatmapChart` (۵۴۵)، `ChartingBoot` (۲۵۹)، `FpsMeter` (۲۲۴)، `EngineeringLabelProvider` (۹۹)، `ZoomToolbar` (۱۹۸)، `TimelineStrip` (۲۹۹). `DigitalLaneChart` (۱٬۸۹۴) و `ScopeDemoWindow` در S17 (لاجیک‌آنالایزر/دمو).
 
-**ترتیب و طرح:**
-1. **MIDI (S):** روی UART 31250 8N1 (`UartDecoder` را بازاستفاده کن، لایهٔ پیام روی آن). معیار: بایت‌های `90 3C 7F` → «Note On ch1 C4 vel127»؛ running status درست؛ بایت داده بدون status = خطا.
-2. **MDIO (S-M):** clause 22 و 45، preamble ۳۲ بیت یک، فیلدهای ST/OP/PHY/REG/TA/DATA. معیار: فریم read/write مصنوعی فیلدها را درست می‌دهد؛ TA خراب = خطای نام‌دار.
-3. **SWD (M):** SWCLK/SWDIO، بسته: start، APnDP، RnW، A[3:2]، parity، stop، park، turnaround، ACK، data32، parity. معیار: پاسخ DPIDR با مقدار رایج Cortex-M4 `0x2BA01477` و parity درست؛ ACK خطا/WAIT/FAULT برچسب‌دار. برای تفکیک نمونه‌برداری حداقل ~۸ نمونه در هر دورهٔ SWCLK لازم است (قاعدهٔ سرانگشتی).
-4. **USB (L، آخر):** LS/FS دیفرانسیلی D+/D− با ۱٫۵/۱۲ Mbit؛ با قاعدهٔ ≥ ۴ نمونه/بیت یعنی ≥ ۴۸ MS/s برای FS. **با بنچ ۱ MS/s ممکن نیست**؛ فقط بعد از مسیر دیجیتال سریع و روی کپچر شبیه‌ساز. HS خارج از محدوده.
+**سالم دیده شد:** `ChartingBoot` هر تنظیم بومی SciChart (لایسنس، رندرر، موتور DX، MSAA) را در try/catch جدا می‌گذارد و علت شکست را در فیلد نام‌دار نگه می‌دارد (`LastApplyError/LastRendererError/LastEngineError`)؛ `FpsMeter` درصدک‌های p50/p95/p99 فاصلهٔ فریم را با یک حلقهٔ ۲۴۰تایی و مرتب‌سازی روی کپی حساب می‌کند (`:195-206`)؛ هیت‌مپ جابه‌جایی ستون‌ها را با `Array.Copy` روی ردیف‌های ‎`double[,]` درست انجام می‌دهد (چینش row-major، `:345-349`)؛ بازهٔ رنگ هیت‌مپ و راهنما با هم به‌روز می‌شوند (`:264-271`)؛ کرسر/نشانگر هیت‌مپ فقط وقتی رویداد می‌دهد که `Convert.ToDouble` موفق شود.
 
-قانون پروژه: mirror-first، golden قبل از کد، دموی سینتتیک (کاتالوگ ۱۹ → بیشتر)، pin map صریح (D-1).
+**S10b-01 (P2، مطمئن؛ برای آزمایش ۶ب) — payload هیت‌مپ به‌صورت پیش‌فرض بی‌سقف است.** `SetData` (`:258-260`) و `PushStreamFrames` (`:369-372`) هر بار یک `UniformHeatmapDataSeries` تازه روی **کل** آرایهٔ `bins × capacity` می‌سازند و جایگزین می‌کنند؛ مثلاً ۴۰۹۶ bin × ۶۰۰ فریم ≈ ۲٫۴۶M سلول در هر push. سقف فقط با متغیر محیطی `OCSFFT_CHART_SINK=budget:N` فعال می‌شود (`:77,254-257`) و `PoolGrid` با max-pooling کاهش می‌دهد. هر دو گزارش SciChart دربارهٔ payload بزرگ و swap سری هستند؛ پس آزمایش «payload=N» در ۶ب باید هیت‌مپ را هم شامل شود و سقف امن آن جدا تعیین شود. **راه‌حل:** سقف پیش‌فرض سلول (مثلاً از آزمایش) + نرخ push ≤ ۱۰ Hz + بازاستفادهٔ سری با `DataSeries.UpdateZValues` به‌جای ساخت سری جدید (آزمایش لازم است).
 
-**ریسک:** رابطهٔ نرخ نمونه با سرعت پروتکل؛ دیکدر باید خطای «sample rate too low» نام‌دار بدهد. **اندازه: MIDI S، MDIO S-M، SWD M، USB L.**
+**S10b-02 (P2، مطمئن) — `-Inf`/NaN در فریم‌های STFT گارد نمی‌شود.** `PushStreamFrames` مقدار `row[b]` را خام کپی می‌کند (`:363-366`)؛ `SetColorRange` هم NaN را رد نمی‌کند (`maximum <= minimum` برای NaN نادرست است، `:266`). `-Inf` از `log10(0)` یا توان صفر dB به بافت رنگ می‌رسد. **راه‌حل:** `if (!(v > floorDb)) v = floorDb;` در همین حلقه (floor = حداقل بازهٔ رنگ) و `!(max > min)`؛ تولیدکنندهٔ `StftAnalyzer` در S16 چک می‌شود.
 
----
+**S10b-03 (P3) — هر push بعد از پر شدن، کل ماتریس را جابه‌جا می‌کند.** برای ۴۰۹۶ × ۶۰۰ حدود ۲٫۴M double ≈ ۱۹ MB `memmove` در هر push (تخمین ۳–۵ ms) به‌علاوهٔ ساخت سری. **راه‌حل:** بافر ۲× ظرفیت و فقط هر `capacity` فریم یک‌بار کپی؛ پنجره با `xStart` جابه‌جا شود.
 
-## ۵) ورودی دیجیتال سخت‌افزاری ENF
+**S10b-04 (P3) — محدوده‌های محور NaN/Inf را رد نمی‌کنند.** `SetFreqRange` (`:509-512`) و `SetAxisRanges` (`:516-521`) فقط `max <= min` را می‌سنجند؛ `SimpleLineChart` همین را «سمِ محور بومی» نامیده و رد می‌کند (`SimpleLineChart.xaml.cs:2112-2125`). **راه‌حل:** همان گارد در هیت‌مپ.
 
-**واقعیت:** دستورها `0x01..0x13، 0x15، 0x16، 0x17، 0x18` (`EnfProtocol.cs:40-53,139-145`)؛ **هیچ دستور دیجیتال نیست**. tagهای دیده‌شده: `0x01-06، 0x10-15، 0x23-28، 0x29-2E، 0x31-35`؛ بازهٔ `0x16-0x22` در grep من خالی بود ولی قبل از انتخاب کل جدول را بخوان. `TagHwCaps=0x04` (`:96`) برای اعلام قابلیت موجود است؛ معنای بیت‌ها را نخواندم (فیکسچر تست `0x0F` دارد، `EnfDeviceSelfTest.cs:920`).
+**S10b-05 (P3) — `XyTraceChart` بدون سقف payload و بدون فیلتر غیرمتناهی.** `SetTrace` (`:64-82`) با `stride` ساده نمونه‌برداری می‌کند (قله‌های باریک حذف می‌شوند)، `AppendTrail` (`:101-113`) هر اندازه که فراخواننده بدهد یک‌جا `Append` می‌کند و NaN/Inf را فیلتر نمی‌کند. **راه‌حل:** Append در بسته‌های ≤ ۴۰۹۶، و برای نقاط ردپا `NaN` به‌جای `±Inf`.
 
-**طرح (افزودنی):**
-- **کپ:** یک بیت جدید در HwCaps («digital capture»)؛ بدون آن، برنامه روی دموها می‌ماند.
-- **دستور:** `CmdSetDigitalConfig = 0x19` (آزاد؛ بعد از `0x18`) با TLVهای: فعال، ماسک لِین (u16)، نرخ، پیش‌ماشه. tagها از بازهٔ آزاد جدول.
-- **نمونه‌برداری:** GPIO IDR با همان تایمر/DMA آنالوگ، تا هم‌زمانی آنالوگ-دیجیتال **ساختاری** باشد (skew ثابت و مستند)؛ یک کلمهٔ ۱۶‌بیتی به ازای هر نمونه، مطابق `LogicCapture.MaxLanes=16`.
-- **قاب:** همان `sid+dseq+chunk` اسکوپ؛ gap با `dseq` تشخیص داده شود و به `LogicCapture` به‌صورت درز صادق برسد.
-- **مسیر داده تا UI:** `WireDevice`/`WireSource` → منبع جدید `LogicCapture` → همان پشتهٔ دیکدر (بدون مسیر موازی).
-- پهنای باند: ۱۶ بیت × 1 MS/s = 2 MB/s؛ روی UDP/اترنت مشکلی نیست، روی سریال USB باید سنجیده شود.
+**S10b-06 (P3، نیاز به S17) — `TimelineStrip` در هر `SetWindow`/تغییر اندازه مدل را از نو می‌سازد** (`:66-90`)؛ `TimelineModel.Prepare` روی کل `EventDatabase` اجرا می‌شود. اگر فراخوان هر فریم باشد، O(events) در هر فریم است؛ فراوانی فراخوان را در S17 می‌خوانم.
 
-**معیار پذیرش:**
-- M1 (بدون سخت‌افزار): تست loopback روی `LoopbackTransport`: الگوی ۱۶‌بیتی معلوم → کپچر بیت‌به‌بیت برابر؛ فلش قدیمی (بدون کپ) = پیام «فیرمور دیجیتال ندارد»، بدون کرش.
-- M2: hole تزریقی در dseq = درز صادق، نه کپچر دوخته‌شده.
-- M3 (برد): جامپر ۱ kHz روی D0 → فرکانس در Measurement ≤ 0.1%؛ ۱۰ دقیقه بدون gap در 1 MS/s.
-- M4: skew آنالوگ-دیجیتال روی لبهٔ مشترک ≤ ۱ نمونه، عدد مستند.
+**S10b-07 (P3) — `FpsMeter` وقتی حلقه پر است، همیشه آخرین خانه را بازنویسی می‌کند** (`:152-153`) به‌جای چرخش؛ فقط در نمایشگر > ۲۴۰ fps اثر دارد.
 
-**ریسک:** فیرمور در این zip نیست؛ تعارض با اصل ۷ (بالا)؛ ظرفیت DMA/SDRAM در H7؛ ۱۶ لِین با کاتالوگ ۱۰ لِین (ROADMAP §1a: D0..D9) نمی‌خواند — **تصمیم صاحب پروژه: ۱۰ یا ۱۶ لِین؟** **اندازه: L.**
+### جمع‌بندی S10b و کل چارت (S9–S10b)
+
+**P1 مشروط:** S10-01 (decimation). **P2:** S9-01، S10-02، S10b-01، S10b-02. بقیه P3. **درس کلیدی برای ۶ب:** سه مسیر payload بزرگ وجود دارد که آزمایش باید همه را بگیرد: (۱) `RenderStreamWindow` (سقف ۸۱۹۲)، (۲) heal (`RebuildStreamFromMirror`، تا ۴M نقطه)، (۳) هیت‌مپ (تا ≈۲٫۵M سلول در push).
 
 ---
 
-## ۶) آیتم‌های مهندسی باز
+## S11 — اندازه‌گیری: `RunningMeasurements`، `MeasurementMath`، `DeepMeasure`، `CursorMath`، `FiniteGuard` (۲٬۰۶۱ خط)
 
-### ۶الف) رسم کسری در Time/Div پایین (پوشش ۱/۱۰ تا ۱/۲ پنجره)
-منبع: T-11 بند ۲. علت را من تأیید نکردم.
-- **طرح:** قانون R5-3/T-16 («تاریخچه مال جریان است نه knob») به نمایش هم تعمیم یابد: بعد از settle، پنجرهٔ جدید از **حلقهٔ عمیق** پر شود (مثل بازسازی فریز R278)، نه از لبهٔ جریان. اول ابزار: چاپ `cov=` به‌ازای هر پلهٔ نردبان.
-- **معیار:** در هر پله از 1 µs تا 1 s/div و نرخ 100k و 1M، `cov ≥ 99%` ظرف ≤ ۲ فریم بعد از settle؛ بدون چشمک.
-- **ریسک:** payload بزرگ‌تر به SciChart (۶ب)؛ تداخل با نردبان 5-بیتی R4-3. **M.**
+**سالم دیده شد:** `RunningMeasurements` Schmitt با باند ±۵٪ از Vpp «پیوستهٔ ران» دارد و لبهٔ بالا/پایین نامتقارن مهر می‌شود (`:997-1023`)؛ مجموع پنجرهٔ دقیق (≤ ۸۱۹۲ نمونه) با «کم‌کردن نمونهٔ خروجی» و بازمحاسبهٔ کامل هر `cap` نمونه رانش جمع را صفر نگه می‌دارد (`:1058-1085`)؛ پنجرهٔ قطعه‌ای ۱۰۲۴تایی با حذف قطعه بر پایهٔ `end <= total − window` درست است (`:1135-1147`)؛ `Duty` با median دوره‌های کامل و لبهٔ کهنه (`> ۳×median`) صفر می‌شود (`:371-415`)؛ `MeasurementStats.StdDev` دو‌گذره است (`MeasurementMath.cs:130-140`)؛ `DeepMeasure` زمان خیز/افت را ۱۰–۹۰٪ با درون‌یابی خطی حساب می‌کند و مخرج‌ها همیشه مثبت‌اند (`DeepMeasure.cs:201-240`)؛ `FiniteGuard.HoldLast` حالت آخر را بین chunkها نگه می‌دارد (`FiniteGuard.cs:35-55`).
 
-### ۶ب) گزارش باگ SciChart و سقف امن payload
-- **ارسال گزارش (S):** `SCICHART_BUG_REPORT.md` آماده است (نسخهٔ 8.0.0.27737، دو runtime، سه کالبدشکافی).
-- **آزمایش سقف (S هر بازو):** با `OCSFFT_CHART_SINK` و بازوی جدید «payload = N» برای N ∈ {2، 256، 1k، 2k، 4k، 8k}؛ هر بازو ۳ بار ۲۰ دقیقه روی هر دو runtime در کانفیگ مرگ. سقف امن = بزرگ‌ترین N که ۳/۳ زنده ماند، تقسیم بر ۲.
-- **ایدهٔ جدید (فرضیه، ارزان):** هر سه کالبدشکافی خرابی را در همسایگی تخصیص‌های جوان ترد UDP نشان می‌دهند. اگر کد native بعد از بازگشت `Append` هنوز آرایه را می‌خواند/می‌نویسد، آرایه‌های payload را **pinned و ثابت** نگه دار (`GC.AllocateArray(pinned: true)` روی net10؛ `GCHandle` روی net472) و بازاستفاده کن. بازوی مستقل. اگر زنده ماند، هم علت روشن‌تر می‌شود هم mitigation بدون کاهش payload.
-- **ایدهٔ دوم (فرضیه):** به‌جای `Clear()+Append(کل پنجره)` فقط نمونهٔ جدید append شود (FIFO)؛ حجم هر فراخوانی کوچک می‌ماند.
-- **معیار:** یک بازو ۳×۲۰ دقیقه بدون مرگ روی هر دو runtime + پاسخ/ارجاع SciChart.
-- **ریسک:** سقف ممکن است خیلی پایین باشد و کیفیت نمایش را بزند؛ آن‌وقت ۶د مهم‌تر می‌شود. **S تا M.**
+**S11-01 (P2، مطمئن) — `MeasurementMath.Delay` همبستگی بدون حذف میانگین و بدون نرمال‌سازی است ⇒ با آفست DC همیشه به lag=۰ متمایل می‌شود.** `sum += a[i]*b[j]` فقط روی نمونه‌های هم‌پوشان (`:329-340`)؛ تعداد هم‌پوشانی با `|lag|` کم می‌شود پس جملهٔ DC (`N_overlap·mean_a·mean_b`) با lag بزرگ‌تر کوچک می‌شود و بیشینه تقریباً همیشه روی lag=۰ می‌نشیند. سیگنال‌های تک‌قطبی ADC (۰ … ۳٫۳ V، آفست ۱٫۶۵ V) دقیقاً همین‌اند. `Phase` (`:347-357`) هم همین Delay را می‌گیرد، پس فاز غلط می‌شود. **راه‌حل:** `(a[i]−ā)·(b[j]−b̄)` و تقسیم بر تعداد هم‌پوشانی (یا ضریب نرمال Pearson)؛ و همبستگی FFT-محور (برای N=۱M و ۲۰۴۹ lag حدود ۲×۱۰⁹ MAC ≈ ۲ s). **تست:** دو سینوس ۱ kHz با آفست ۱٫۶۵ V و تأخیر ۲۵ µs در ۱ MS/s ⇒ Delay = ۲۵٫۰ µs و Phase = ۹۰° (امروز انتظار می‌رود ۰).
 
-### ۶ج) جفت‌شدن X-Y در تک‌شات یخ‌زده
-منبع: T-13 («مرز شناخته‌شده: تک‌شات یخ‌زده هنوز جفت‌شدن شماری دارد»).
-- **طرح:** رکورد تک‌شات هم اندیس مطلق سیم را نگه دارد (همان قانون آینهٔ استریم)؛ جفت روی اندیس مطلق؛ حفره = درز NaN.
-- **معیار:** حلقهٔ هیسترزیس مصنوعی با حفره فقط در X: حلقه بسته می‌ماند، چرخش فاز ندارد؛ تعداد نقطهٔ جفت‌شده = تعداد اندیس مشترک.
-- **ریسک:** تداخل با قانون پارامتریک B55 (`SetParametricData`/`InvalidateMirror`). **S-M.**
+**S11-02 (P2، مطمئن) — `MeasurementMath.Frequency` و `DeepMeasure.Analyze` آستانهٔ وسط را بدون هیسترزیس عبور می‌دهند.** `x[i−1] < mid && x[i] >= mid` (`MeasurementMath.cs:282-287`، `DeepMeasure.cs:134-137`). برای سیگنال کند با نویز، هر لبهٔ واقعی چند عبور می‌سازد؛ spanهای کوتاه اکثریت می‌شوند و median (`:290-295`) به جای دورهٔ واقعی دورهٔ نویز را می‌دهد. مثال: سینوس ۱۰ Hz، ۱ Vpp، نویز ۱ mV rms در ۱ MS/s ⇒ شیب در عبور ۶۳ V/s = ۶۳ µV/نمونه، کوچک‌تر از نویز ⇒ ده‌ها عبور در هر لبه ⇒ frequency در حد ده‌ها kHz. `RunningMeasurements` همین مسئله را با Schmitt حل کرده؛ این دو نه. **راه‌حل:** Schmitt (آستانه‌های ‎mid ± ۱۰٪Vpp) و مهر زمان با درون‌یابی خطی. **تست:** سینوس ۱۰ Hz + نویز ⇒ ۱۰ Hz ±۱٪.
 
-### ۶د) نردبان معماری (SPSC، MMF، سه‌فرایندی، نرخ چند-هرتزی)
-منبع: T-5..T-8 (همه ⬜) و ARCH D1/D2.
-- **داوری پس از محکومیت payload:** ارزش سه‌فرایندی **نمی‌افتد**، چون ریشهٔ مرگ‌ها native در مسیر SciChart است و جداکردن رندر جلوی «مرگ ⇒ از دست رفتن دریافت» را می‌گیرد؛ ولی اگر ۶ب سقف امن قابل‌قبولی بدهد، فوریتش کم می‌شود.
-- **ترتیب:** T-5 (حلقهٔ SPSC + قرارداد MMF) اول، چون مستقل است و مسیر دیجیتال ۱۶‌بیتی (آیتم ۵) هم سود می‌برد. T-6 فقط بعد از نتیجهٔ ۶ب. T-8 بعد.
-- **معیار T-5:** بازپخش دترمینیستیک؛ ۱G نمونه شبیه‌سازی؛ تخصیص حالت پایدار = ۰؛ gap ها حفظ؛ تست قرارداد دو طرف.
-- **معیار T-6:** کشتن پروسهٔ UI → بازیابی ≤ ۲ s بدون gap در حلقه (از ledger).
-- **ریسک:** پیچیدگی IPC؛ هزینهٔ بالا. **L هر کدام.**
+**S11-03 (P2، مطمئن؛ R5-1 هنوز باز است) — فرکانس زنده median فاصله‌های صحیح‌نمونه است ⇒ وضوح ۰٫۵ نمونه.** `_crossings` از نوع `long` (`:178,1008`) و `MedianUpInterval` میانهٔ اعداد صحیح یا میانگین دو عدد صحیح را برمی‌گرداند (`:893-925`). در ۱۰ kHz و ۱ MS/s (۱۰۰ نمونه/دوره) دورهٔ واقعی ۱۰۰٫۴ نمونه ⇒ فاصله‌ها ۱۰۰ و ۱۰۱ با نسبت ۶۰/۴۰ ⇒ median=۱۰۰ ⇒ ۱۰٫۰۰۰ kHz به‌جای ۹٫۹۶۰ kHz (+۰٫۴٪). برای ابزار اندازه‌گیری زیر استاندارد است. **راه‌حل:** مهر لبه با درون‌یابی زیرنمونه (double) و `f = fs·(N−1)/(t_last − t_first)` وقتی همهٔ لبه‌ها در یک window‌اند؛ median فقط برای رد پرت‌ها (outlier) و میانگین برای مقدار. **تست:** سینوس ایدئال ۹٫۹۶۰ kHz در ۱ MS/s ⇒ ‎9.960 kHz ±0.05٪.
+
+**S11-04 (P2، مطمئن؛ زنجیره با S5-02) — `CursorMath.ValueAt` با `t = NaN` استثنا می‌دهد.** `t < x0 || t > xEnd` برای NaN نادرست است، `pos = NaN`، `(int)pos = int.MinValue` و `ys[int.MinValue]` ⇒ `IndexOutOfRangeException` (`:48-55`). مسیر: کادر کرسر با `Parse("NaN")` (S5-02) یا `SetCursors(…NaN…)` (S10، بدون گارد). **راه‌حل:** `if (double.IsNaN(t) || double.IsInfinity(t)) return null;` در ابتدا.
+
+**S11-05 (P3، مطمئن) — `GateWindow` سرریز int.** `(int)Math.Ceiling(fromSeconds × fs)` (`:90-91`) برای حاصل‌ضرب > ۲٫۱۴۷×۱۰⁹ رفتار تعریف‌نشده دارد (معمولاً `int.MinValue`): گیت پس از انتهای ضبط ۳۰۰۰ s در ۱ MS/s به‌جای خطا، `i0 = 0` می‌شود. **راه‌حل:** حساب با `double` و کلمپ پیش از cast.
+
+**S11-06 (P3) — Top/Base با صدک ۵/۹۵٪ برای پالس‌های کم‌کار خراب است.** `TopBase` (`:191-196`) کل پنجره را مرتب می‌کند؛ اگر پالس \< ۵٪ پنجره را بگیرد صدک ۹۵ = سطح پایه ⇒ `Overshoot/Preshoot` NaN یا بی‌معنی (`:204,246`)، و هر فراخوان O(N log N) است (۵M نمونه ≈ ۰٫۵ s). **راه‌حل:** مد دوگانهٔ هیستوگرام (دو سطل پرجمعیت) و هیستوگرام ۲۵۶ سطلی O(N).
+
+**S11-07 (P3) — `AcRms` از `√(rms² − mean²)` محاسبه می‌شود** (`:142`) در حالی که `StdDev` دوگذره در همان ساختار موجود است؛ برای DC بزرگ و ریپل کوچک اختلاف بی‌ضرر ولی بی‌دلیل است. **راه‌حل:** `AcRms = StdDev`.
+
+**S11-08 (P3، مطمئن) — `RunningMeasurements` گارد غیرمتناهی ندارد و از `chunk` خام تغذیه می‌شود.** ورودی آن `chunk` (`OscilloscopeWindow.xaml.cs:8045,8051`) است، ولی `FiniteGuard.HoldLast` فقط روی `view` نمایش اعمال می‌شود (`:1692`). یک NaN تک `_sum`، `_sumSquares`، `_refMin/_refMax` را تا Reset خراب می‌کند؛ پس Rms/Mean همیشه NaN و فرکانس ۰ (چون `_refMax > _refMin` نادرست می‌شود، `:997`). مسیر برد همیشه متناهی است؛ ولی منابع فایل/شبیه‌ساز/ریاضی می‌توانند NaN بدهند. **راه‌حل:** `if (!FiniteGuard.IsFinite(sample)) return;` در `AddSample` (و شمارندهٔ `NonFinite`).
+
+**S11-09 (P3) — `AddMeasurement` فقط NaN را رد می‌کند** (`MeasurementMath.cs:373`)؛ `±Inf` به رویداد/گزارش می‌رسد. **راه‌حل:** رد `IsInfinity` هم.
+
+### جمع‌بندی S11
+
+**P2:** S11-01، S11-02، S11-03، S11-04. بقیه P3. S11-03 نشان می‌دهد R5-1 در R282.92 هنوز باز است. بزرگ‌ترین ریسک دقت: Delay/Phase با آفست DC (S11-01) و فرکانس نویزی بدون هیسترزیس (S11-02).
 
 ---
 
-## ۷) ایده‌های جدید فراتر از لیست
+## S12 — تریگر: موتورها و اکتساب تریگرشده (۲٬۳۲۰ خط خط‌به‌خط + ۸۶۷ خط مرور)
 
-با grep روی identifier ها بررسی شد (نبودِ identifier یعنی «پیدا نکردم»، نه «حتماً نیست»؛ قبل از شروع تأیید شود).
+خط‌به‌خط: `EdgeTrigger` (۳۶۷)، `AdvancedTrigger` (۴۱۴)، `TriggerCombo` (۸۸۸)، `SetupHoldTrigger` (۱۸۳)، `TriggeredAcquisition` (۴۰۵). مرور سریع: `WaveformRules` (۱–۳۳۰ از ۵۵۳: ارزیابی offline همان قواعد، با همان ساختار `Crossings/Pulses/NextCrossing`) و `TriggerProof` (۱–۱۲۰ از ۳۱۴: شکل موج طلایی ۳۰۰ نمونه‌ای ‎۱ kHz با حالت‌های pulse/runt/glitch/slow-edge). `DigitalTrigger` و `LogicTrigger` در S17 با لاجیک‌آنالایزر.
 
-1. ~~**Reference waveforms**~~ — **حذف شد (اشتباه گزارش اولیه):** `Ref A` (ذخیرهٔ پنجره، نمایش، و اختلاف زنده − مرجع) از قبل هست (`OscilloscopeWindow.xaml.cs:720-722,2476-2512`)؛ grep اولیهٔ من با نام‌های اشتباه جست‌وجو کرد. آنچه هنوز نیست: بیش از یک مرجع (Ref B…)، ذخیرهٔ مرجع روی دیسک، و نگهداری نرخ نمونهٔ مرجع (S4-02 در دفتر ممیزی). 
-2. **Probe presets و واحد/آفست هر کانال** (×1/×10/×100، آمپر با شنت، واحد سفارشی): مقیاس خارجی وجود دارد (×1000 در ledger دیده شد) ولی preset نام‌دار با واحد در grep نبود. معیار: ×10 مقدار نمایش، readout و FFT را یکسان ×10 کند. **S-M.**
-3. **ذخیره تصویر/Copy چارت با کارت‌های اندازه‌گیری** (`RenderTargetBitmap` در کد نبود): معیار: یک کلید → PNG با 2× وضوح شامل چارت و کارت‌ها. **S.**
-4. **Setup preset / Save-Recall اسکوپ** — **اصلاح شد:** ذخیره/بازگردانی جلسه (`.enfsession`: پیکربندی + تاریخچه + نتایج) از قبل هست (`OscilloscopeWindow.xaml.cs:4605-4700,4840-5000`)؛ ولی round-trip ناقص است (S5-06 در دفتر ممیزی: coupling/probe/invert/BW/skew، حالت اکتساب، زمان نمونه، transfer و K ذخیره نمی‌شوند). آنچه پیشنهاد می‌شود: تکمیل کلیدهای جلسه + اسلات‌های نام‌دار سریع بدون دیالوگ فایل + «Default Setup». معیار: ذخیره → بستن → بازکردن ⇒ همهٔ knobها بیت‌به‌بیت برگردند. **S-M.**
-5. **خود-کالیبراسیون DAC→ADC روی خود برد:** برد DAC و ADC دارد؛ حلقهٔ داخلی چند پلهٔ ولتاژ بفرستد و گین/آفست ADC را گزارش کند. معیار: خطای هر پله ≤ X LSB (X با برد اندازه‌گیری شود)، گزارش خودکار در HTML Report. **M** (فیرمور لازم).
-6. **پنل سلامت لینک:** اطلاعات پراکندهٔ `wire=`/gap/overflow/`dseq` در یک پنل دائمی. معیار: تزریق hole = شمارنده و زمان آخرین hole ظرف ≤ ۱ ثانیه. **S.**
-7. **Autoset کامل (زمان‌پایه + سطح تریگر + عمودی):** `OnAutoSet` امروز فقط V/div و position را تنظیم می‌کند (`OscilloscopeWindow.xaml.cs:12444-12603`). پیشنهاد: فرکانس غالب را (از `RunningMeasurements.FrequencyHz` یا قلهٔ FFT) بخوان، زمان‌پایه را طوری بگذار که ۳–۵ دوره دیده شود، سطح تریگر را روی ۵۰٪ دامنه و لبهٔ صعودی بگذار. معیار: سینوس ۱ kHz، ۱ Vpp، آفست ۰٫۵ V ⇒ پس از Autoset: ۳–۵ دوره روی صفحه، تریگر پایدار (نوسان لبه ≤ ۱ نمونه)، دامنه ۶۰–۹۰٪ ارتفاع؛ زمان اجرا ≤ ۱ ثانیه؛ برای DC و نویز صرف تغییری نکند. **S-M.**
+**سالم دیده شد:** `WaveformRuleStream` و `SequenceTrigger` و `EventCountTrigger` اعتبارسنجی NaN/Inf/منفی را کامل دارند (`TriggerCombo.cs:92-101,442-503,540-553,809-822`)؛ holdoff «از دست رفته، نه صف‌شده» تعریف شده و هر دو موتور پیش از رد holdoff تغذیه می‌شوند تا حالت درونی نمی‌ماند (`:578-582`)؛ تقسیم نقش ‎A→B در `SequenceTrigger` شامل `a <= b <= deadline` و منقضی‌شدن بر شاخص ورود است؛ `CoupledEdgeDetector.NoiseReject` لبه را در سطح اصلی مهر می‌کند و فقط با باند آرمینگ می‌دهد (`EdgeTrigger.cs:296-302`)؛ `RuntTrigger` ماشین حالت متقارن مثبت/منفی با حالت «Unknown» دارد و لبهٔ ساختگی نمی‌سازد؛ `WaveformRuleStream` و `WaveformRules.Evaluate` با یک مدل تعریف‌شده‌اند، پس offline/stream از هم جدا نمی‌روند.
+
+**S12-01 (P2، مطمئن؛ با شبیه‌سازی منطق کد تأیید شد) — `SetupHoldTrigger` روی نمونهٔ اول لبهٔ ساختگی می‌سازد و بی‌درنگ fire می‌کند.** `DetectEdge` با `state == 0` («نامعلوم») مثل حالت مخالف رفتار می‌کند: `if (state <= 0) { state = 1; return dir != Falling; }` (`SetupHoldTrigger.cs:133-137,141-145`). نمونهٔ اول داده و کلاک (هر دو خارج از باند) لبهٔ ساختگی ثبت می‌کنند و چون `_lastDataEdge > index − setup` برقرار است (برای setup > ۰)، `Feed` همان `index` را برمی‌گرداند (`:92-97`). شبیه‌سازی: کلاک ثابت ۳٫۳ V و داده ثابت ۳٫۳ V (بدون هیچ لبه) ⇒ fire در ایندکس ۰؛ کلاک بالا و داده پایین ⇒ باز هم ۰. چون `CaptureMultiAdvanced` در هر فراخوانی `trigger.Reset()` می‌کند (`TriggeredAcquisition.cs:294`)، **هر تلاش اکتساب با سیگنال ساکن فوراً تریگر کاذب می‌دهد.** سایر موتورها (Pulse، Window، Runt، Rule، Coupled) نمونهٔ اول را فقط seed می‌کنند. **راه‌حل:** وقتی `state == 0` فقط `state` را ست کن و `false` برگردان. **تست:** کلاک/داده ثابت برای ۱۰۰۰ نمونه ⇒ صفر fire؛ یک لبهٔ داده ۱ µs قبل از لبهٔ کلاک با setup=۲ µs ⇒ دقیقاً یک fire.
+
+**S12-02 (P2، مطمئن از کد؛ زنجیره با S5-01) — حالت داخلی تریگر در هر فراخوانی اکتساب صفر می‌شود و ترکیب با AC coupling آن را از کار می‌اندازد.** `CaptureMultiAdvanced` اول `trigger.Reset()` را صدا می‌زند (`:294`) و `CaptureMulti` پایه `hasPrev = false` دارد (`:109`)؛ هر فراخوانی با منبع زنده فقط تا خشک‌شدن tap ادامه می‌دهد (S5-01) و `CollectTriggeredWindows` بعد از `Sleep(40)` دوباره شروع می‌کند. در `CoupledEdgeDetector` برای AC فیلتر بالاگذر با `AcCornerHz = ۱۰ Hz` (`ScopeChannel.cs:67`) اول با `_acY = 0` و `_acPrevX = 0` شروع می‌شود، پس نمونهٔ اول خروجی ‎`a·x ≈ x` یعنی تمام DC را وارد می‌کند و با τ = ۱/(۲π·۱۰) ≈ ۱۵٫۹ ms می‌میرد (`EdgeTrigger.cs:236-238`). برای سیگنال با آفست DC (مثلاً ۱٫۶۵ V + ۱۰۰ mV AC و سطح ۰) تا حدود ۸۰ ms (۵τ) y هرگز از سطح ۰ نمی‌گذرد؛ اگر هر فراخوانی با ۴۰ ms داده شروع شود، **تریگر AC تقریباً هیچ‌وقت نمی‌گیرد.** همین مشکل برای جست‌وجوی ایستا (`EdgeTrigger.Find` با AC روی فایل بارگذاری‌شده) در ۸۰ ms اول است. `NoiseReject` (`_armedRise/_armedFall`) و `HfReject` (طول run) هم بین فراخوانی‌ها گم می‌شوند. **راه‌حل:** (۱) حالت AC را با نمونهٔ اول مقداردهی کن: `_acPrevX = first; _acY = 0` (پایدارِ ورودی DC)؛ (۲) نمونهٔ `prev` و حالت آشکارساز را بین فراخوانی‌های حلقهٔ زنده نگه دار (آشکارساز در طول Run یکی باشد). **تست:** سینوس ۱ kHz با آفست ۱٫۶۵ V، سطح ۰، AC coupling ⇒ تریگر پایدار از اولین دوره؛ ۱۰۰ capture متوالی ⇒ ۱۰۰ تریگر.
+
+**S12-03 (P1 کاندید — همان S5-01، شواهد تکمیلی) — منبع زندهٔ خشک «تمام‌شده» است.** `chunks[trig].Length == 0` ⇒ `triggerExhausted` ⇒ `break` (`TriggeredAcquisition.cs:124-126,306-308`) و پس‌ازتریگر با `next.Length == 0` کوتاه می‌شود (`:209,371`)؛ بازگشت «NO TRIGGER — tail» دادهٔ بررسی‌شده را مصرف می‌کند (`tailRings` snapshot، `:236-241,397-402`). همراه S12-02 اثر ترکیبی: هر فراخوانی هم حالت تریگر را از نو شروع می‌کند هم فقط روی بخشی از جریان.
+
+**S12-04 (P3، مطمئن) — موتورهای قدیمی‌تر اعتبارسنجی NaN ندارند.** `PulseWidthTrigger` (`AdvancedTrigger.cs:96-102`)، `WindowTrigger` (`:182-185`)، `RuntTrigger` (`:244-247`)، `EdgeStreamTrigger` (`:369-388`)، `SetupHoldTrigger` (`:58-61`) و `EdgeTrigger.Find` فقط `<= 0`/`>` می‌سنجند که برای NaN نادرست است؛ سطح/آستانهٔ NaN بی‌صدا هرگز fire نمی‌کند. `WaveformRuleStream.ValidateRule` الگوی درست را دارد؛ همان گارد را به اینها هم بده (تکمیل‌کنندهٔ S5-02: رفع در `Parse` و دفاع در عمق).
+
+**S12-05 (P3، طراحی) — قاعدهٔ Edge/Width/Glitch/Runt در `WaveformRuleStream` روی عبور از باند هیسترزیس fire می‌کند، نه روی خود سطح.** `rising = !_high && sample >= Level + Hysteresis` (`TriggerCombo.cs:166-171`) و `Crossings` offline همان را می‌گیرد؛ پس نقطهٔ تریگر به‌اندازهٔ `H/شیب` بعد از عبور واقعی از سطح است و با دامنه/شیب جابه‌جا می‌شود. مثال: هیسترزیس ۵٪ از ۳ Vpp = ۱۵۰ mV، لبهٔ ۰٫۱ V/µs ⇒ ۱٫۵ µs تأخیر (۱٫۵ نمونه در ۱ MS/s). `NoiseReject` در `EdgeTrigger` درست عمل می‌کند (آرمینگ با باند، مهر در سطح). **راه‌حل:** آرمینگ با باند و مهر در عبور از `Level` (درون‌یابی خطی به شاخص کسری برای نمایش). **تست:** لبهٔ ۰٫۱ V/µs، دو دامنهٔ ۱ و ۳ Vpp ⇒ جابه‌جایی نقطهٔ تریگر ≤ ۱ نمونه.
+
+**S12-06 (P3، تأیید معنایی؛ S8-05 بسته شد) — «Edge» در Pulse Width یعنی لبهٔ پایان‌دهندهٔ پالس.** `PulseWidthTrigger.Feed` (`:126-145`): با `Edge = Rising` پهنا از لبهٔ **قبلی** (که فرود است) تا لبهٔ صعود سنجیده می‌شود، یعنی پالس منفی؛ و `PulseWidthRule` در UI همین‌طور می‌نگارد (S8-05). رفتار سازگار است؛ فقط برچسب UI باید بگوید «پالسی که با لبهٔ صعودی تمام می‌شود». **راه‌حل:** tooltip/برچسب.
+
+**S12-07 (P3) — `ZoneTrigger.FindFirst` برای هر کاندید ناحیه را کامل می‌پیماید.** تا ۴۰۹۶ کاندید × پهنای ناحیه (`:720-725,757-766`)؛ برای ناحیهٔ ۱M نمونه‌ای ≈ ۴×۱۰⁹ مقایسه. **راه‌حل:** شاخص min/max پنجره‌ای (sparse table یا deque) یا خروج زودهنگام با حد.
+
+**S12-08 (P3، مشروط، پیوند S2-01) — پهنا/زمان‌ها از نرخ منبع می‌آیند.** `fs = sources[trig].SampleRateHz` (`TriggeredAcquisition.cs:86,269`) و ماشه‌های `PulseWidth`، `WaveformRuleStream`، `Sequence`، `AC corner` آن را می‌گیرند. در Triggered فقط افت زیر ۳٫۷ kS/s رد می‌شود (`OscilloscopeWindow.xaml.cs:5130-5142`)؛ حالت‌های K≥۲ (MINMAX/AVG/…) را رد نمی‌کند، پس پس از اولین فریم (S2-01) پهنا و holdoff در آن حالت‌ها K برابر خطا دارند. **راه‌حل:** رفع S2-01 یا رد صریح K≥۲ در Triggered.
+
+### جمع‌بندی S12
+
+**P2:** S12-01، S12-02. **P1 کاندید:** S12-03 (= S5-01). بقیه P3. توصیهٔ آزمایش: `TriggerProof` را با منبعی که «خشک‌شدن» را شبیه‌سازی می‌کند (برش‌های تصادفی ۰..N با سقف) و با سیگنال دارای DC اجرا کن؛ چهار سناریوی S12-01/02/03 همان‌جا بازتولید می‌شوند.
 
 ---
 
-## ۸) چینش و وابستگی‌ها
+## S13 — FFT هسته: موتور، پنجره، درون‌یابی قله، تحلیل طیف، میانگین‌گیر، FFTA (۲٬۵۰۴ خط)
 
-**پاسخ به سؤال شما:** ورودی دیجیتال **لازم نیست** قبل از SWD/MIDI/MDIO بیاید، چون دیکدرها توابع خالص روی `LogicCapture`‌اند و با دموی مصنوعی تست می‌شوند. فقط USB به سرعت مسیر دیجیتال وابسته است. توصیه: دیکدرها موازیِ طراحی پروتکل پیش بروند و اولین کپچر واقعی دیکدرها را راستی‌آزمایی کند.
+فایل‌ها (خط‌به‌خط): `FftEngine` (۲۳۵)، `WindowFunctions` (۴۴۱)، `PeakInterpolation` (۳۳۰)، `SpectrumAnalyzer` (۷۹۰)، `SpectrumPreprocess` (۷۹)، `SpectrumAverager` (۱۶۳)، `FftaNative` (۴۶۶). بقیهٔ `Core/Fft` (`FftHarmonics`، `FftMetrics`، `DistortionMetrics`، `FftPeakDetector`، `HarmonicLimits`، `SpectrumMarkers`، `SpectrumMask`، `SpectrumZoneMask`، `SpectrumEditor`، `SpectrumExport`، `SpectrumPresets`، `EmcAnalysis`، `CwtAnalysis`، `FftaCapabilities`) در S14؛ STFT در S16.
 
-| فاز | مایل‌استون | وابستگی |
-|---|---|---|
-| A پایداری | ۶ب آزمایش + ارسال گزارش؛ ۶ج؛ ۶الف؛ سه مورد راستی‌آزمایی‌نشدهٔ §۰ | هیچ |
-| B بدون سخت‌افزار | ۱ (glass)؛ ۳ (stream)؛ ۴: MIDI → MDIO → SWD؛ ۲-M1 (Edge) | A (کم) |
-| C سخت‌افزار | ۵: M1 loopback → M2 hole → M3 برد → M4 skew؛ بعد USB | تصمیم ۱۰/۱۶ لِین؛ تعارض اصل ۷ |
-| D معماری | T-5 SPSC؛ T-6 فقط بعد از نتیجهٔ ۶ب؛ T-8 | ۶ب |
-| E | ۲-M2/M3؛ ایده‌های §۷ | B |
+**ریاضی راستی‌آزمایی‌شده:** پنجره‌های کسینوسی دوره‌ای (`2πi/N`)، ضرایب Blackman-Harris چهارجمله‌ای (۰٫۳۵۸۷۵ …)، FlatTop پنج‌جمله‌ای (مجموع w(0) ≈ ‎−۰٫۰۰۰۴ مطابق استاندارد) و Blackman سه‌جمله‌ای درست‌اند (`WindowFunctions.cs:99-104`)؛ بهرهٔ همدوس = a₀ برای پنجرهٔ کسینوسی و `ΣW/N` برای Kaiser/Gaussian؛ ENBW = `N·Σw²/(Σw)²` (`:264`)؛ نرمال‌سازی دامنه `2/N` (و `1/N` برای DC و Nyquist) ÷ بهرهٔ همدوس (`SpectrumAnalyzer.cs:586-588`) و RMS = ÷√۲ (`:385`)؛ تصحیح Rayleigh برای میانهٔ کف نویز ‎`10·log₁₀(1/ln2) = +1٫۵۹ dB` (`:112-113`)؛ quickselect با Hoare (`:134-152`)؛ درون‌یابی WindowMatched با bracketing و رد صادقانهٔ لوب یک‌طرفه (`PeakInterpolation.cs:99-133`) و Quinn `τ(x)` با فرمول مقاله (`:202-211`)؛ ژاکوبسن `Re[(X₋−X₊)/(2X₀−X₋−X₊)]` به‌صورت `Re(num·conj(den))/|den|²` (`:252-259`)؛ کش کرنل ۶تایی MRU با `Array.Copy` (`WindowFunctions.cs:320-394`)؛ DetrendLinear با معادلهٔ نرمال بدون cancellation مضر در n تا ۱۶M (`SpectrumPreprocess.cs:46-76`).
 
-هر مایل‌استون یک کارت با معیار عددی و mirror/golden قبل از کد (قانون پروژه). بعد از هر پچ، چک ایستای جدید برای کلاس خطا (درس CS0127 و CS0165).
+**S13-01 (P2، کارایی، مطمئن) — `RealForward` برای هر bin سینوس/کسینوس می‌گیرد و جدول twiddle ندارد.** `:127-128`: `Math.Cos(2πk/n)` و `Math.Sin(...)` برای `k = 0..N/2` در **هر** تبدیل؛ در N=۱M حدود ۱M فراخوانی مثلثاتی (تخمین ۲۰–۴۰ ms) که با خود butterflyها هم‌مرتبه است. `Transform` هم twiddle را با ضرب بازگشتی `cr,ci` می‌سازد (`:208-232`)؛ خطای آن با k رشد می‌کند (برای N=۱M در k≈۵×۱۰⁵ حدود ۶×۱۰⁻¹¹ ≈ ‎−۲۰۰ dB، بی‌ضرر برای double ولی بی‌دلیل). **راه‌حل:** جدول `cos/sin` به‌ازای N (نیمه یا ربع با تقارن) کش‌شده مثل کش پنجره، مشترک بین `Forward` و `RealForward`. **تست:** N=۲۲⁰ ⇒ زمان `RealForward` ≥ ۳۰٪ کمتر؛ خروجی با نسخهٔ قبلی تا ۱۰⁻¹² برابر.
 
-## ۹) ریسک‌های کلی
+**S13-02 (P2، کارایی، مطمئن) — `SpectrumAnalyzer.Analyze` برای سیگنال حقیقی FFT مختلط N‌نقطه‌ای کامل می‌زند.** `:471-473`: پنجره در `re`، `im = new double[n]` صفر، `FftEngine.Forward(re, im)` — در حالی که `FftEngine.RealForward` (FFT مختلط N/2 + بازترکیب) موجود است و `MeasureFromSpectrum` خروجی یک‌طرفهٔ N/2+1 را می‌پذیرد (`:517-527`). این مسیر اصلی FFT اسکوپ/تحلیل‌گر است (`FftAnalyzerWindow.xaml.cs:1183`)، پس زمان و حافظه ≈ ۲ برابر لازم است (آرایهٔ `im` اضافی N). **راه‌حل:** `Analyze` از `RealForward(block, re1, im1, zr, zi)` با بافر‌های قابل‌استفادهٔ مجدد (overload پنج‌پارامتری موجود، `FftEngine.cs:103-137`) استفاده کند؛ مصرف‌کنندهٔ `Re/Im` تمام‌طول (ویرایشگر طیف و IFFT) باید با `RealInverse` (N/2+1) هماهنگ شود. **تست:** N=۲¹۸ ⇒ زمان نصف و `Amplitudes` تا ۱۰⁻¹² برابر.
 
-- **پروتکل/سخت‌افزار:** تعارض اصل ۷؛ فیرمور در zip نیست؛ ۱۰ یا ۱۶ لِین.
-- **رندر:** هر قابلیت جدید روی چارت (glass، سطح تریگر) ورودی به SciChart است؛ باید از settle/dwell عبور کند.
-- **حافظه/تاریخچه:** ناحیه‌های glass و ترمینال استریم باید سقف و drop نام‌دار داشته باشند.
-- **UX:** صفحهٔ Trigger با ۸ نوع؛ M1 فقط Edge تا ازدحام نشود.
-- **راستی‌آزمایی:** هیچ‌یک از ادعاهای «طرح» اجرا نشده؛ هر عدد معیار باید در اولین بنچ کالیبره شود.
+**S13-03 (P3، مطمئن) — ورودی غیرمتناهی به‌صورت «کف ‎−۲۴۰ dB» پنهان می‌شود.** `db = amp > 0 ? 20·log₁₀(amp) : DbFloor` (`SpectrumAnalyzer.cs:593`): NaN > ۰ نادرست است، پس طیف داده‌ای NaN مثل سکوت واقعی ‎−۲۴۰ dB دیده می‌شود، در حالی که `Amplitudes` همچنان NaN است و قله/THD صفر می‌شود (`:599-609,754-760`). **راه‌حل:** شمارندهٔ `NonFiniteSamples` در `Analyze` و نمایش «ورودی نامعتبر» در UI (یا NaN در `Db`).
+
+**S13-04 (P3، طراحی) — THD هارمونیک‌های بالای Nyquist را حذف می‌کند و درون‌یابی پیش‌فرض ندارد.** `bin < half` (`:714`) هارمونیک‌های بالای fs/۲ (که اَلیاس می‌شوند) را صفر می‌گذارد ⇒ THD برای پایهٔ > fs/(2H) کم‌گزارش می‌شود؛ و `Analyze` پیش‌فرض `InterpolationMethod.None` است (`:420-421`) پس `FundamentalAmplitude` همان دامنهٔ بین‌ستون با اتلاف scalloping تا ۳٫۹۲ dB (Rect)، ۱٫۴۲ dB (Hann)، ≈۰٫۰۱ dB (FlatTop) است. **راه‌حل:** گزارش «n هارمونیک بالای Nyquist حذف شد» و پیش‌فرض WindowMatched/Jacobsen در UI. **تست:** سینوس ۱ V در f=k+۰٫۵ بین، Hann بدون درون‌یابی ⇒ ≈ ‎−۱٫۴۲ dB؛ با WindowMatched ⇒ خطا \< ۰٫۰۵ dB.
+
+**S13-05 (P3، مطمئن) — `SpectrumAverager` NaN/Inf را برای همیشه نگه می‌دارد و α=NaN را می‌پذیرد.** `Linear`، `Rms` و `Exponential` حالت را با `_state[i] += (x − _state[i])/m` و مشابه به‌روز می‌کنند (`SpectrumAverager.cs:129-131,139-141,147-149`)؛ یک NaN/Inf آن bin را تا `Reset` خراب می‌کند. `PeakHold` NaN را نادیده می‌گیرد ولی `+Inf` را برای همیشه نگه می‌دارد (`:154-157`). سازنده/setter فقط `<= 0 || > 1` را می‌سنجند (`:61-64,89`) که برای NaN نادرست است. **راه‌حل:** `if (!IsFinite(input[i])) continue;` و `!(alpha > 0 && alpha <= 1)`.
+
+**S13-06 (P3) — Parabolic روی دامنهٔ خطی است.** `PeakInterpolation.cs:239-247` سه نقطه `α,β,γ` را خطی می‌گیرد؛ برای پنجره‌های لوب گاوسی‌مانند، تفاضل روی `dB` (یا `ln`) بایاس را از حدود ۰٫۱ دسته به \< ۰٫۰۱ دسته می‌رساند. WindowMatched این را حل کرده، پس فقط وقتی کاربر Parabolic را انتخاب می‌کند اثر دارد. **راه‌حل:** سه نقطه را با `ln(max(a, 1e-30))` تبدیل کن.
+
+**S13-07 (P3) — `FftaSession` دو بار native صدا می‌زند و `IsAvailable` شکست را کش نمی‌کند.** `GetSpectrumRe()` و `GetSpectrumIm()` هر کدام هر دو آرایه را می‌سازند و `GetSpectrum` می‌زنند و فقط یکی را برمی‌گردانند (`FftaNative.cs:372-388`)؛ هرکس هر دو را بخواهد کار را دوبار انجام می‌دهد. `IsAvailable` فقط موفقیت را کش می‌کند (`:71-100`) و هر دسترسی دوباره P/Invoke ناموفق (و استثنای first-chance) می‌زند؛ امروز فقط در سازندهٔ `FftaSession` مصرف می‌شود (grep)، پس اثر ناچیز است. **راه‌حل:** `GetSpectrum(out re, out im)` و کش شکست با تلاش مجدد دوره‌ای.
+
+### جمع‌بندی S13
+
+**P2 (هر دو کارایی):** S13-01، S13-02. بقیه P3. نتیجه برای هدف «افزایش FPS»: دو بهبود مستقل و کم‌ریسک داریم (جدول twiddle + `RealForward` در `Analyze`) که زمان FFT اسکوپ را تقریباً نصف می‌کنند. ریاضی هسته (پنجره‌ها، نرمال‌سازی، ENBW، Rayleigh، درون‌یابی) بدون خطای محاسباتی پیدا شد.
+
+---
+
+## S14 — FFT: اندازه‌ها، ماسک‌ها، EMC، ویرایشگر، CWT (۳٬۲۷۱ خط، ۱۴ فایل)
+
+**سالم دیده شد:** جدول IEC 61000-3-2 Class A (H2=۱٫۰۸، H4=۰٫۴۳، H6=۰٫۳۰، `۱٫۸۴/h` برای زوج ۸–۴۰، H3=۲٫۳۰، H5=۱٫۱۴، H7=۰٫۷۷، H9=۰٫۴۰، H11=۰٫۳۳، H13=۰٫۲۱، `۲٫۲۵/h` برای فرد ۱۵–۳۹) و Class B = ‎۱٫۵×A با مقدار استاندارد می‌خواند (`HarmonicLimits.cs:141-151,175`)؛ `HarmonicGate` مقدار NaN را «NotMeasured» می‌کند و Inf را رد (`:196-209`)؛ `SpectrumEditor` ترتیب undo/redo، تقارن مزدوج و اندازهٔ باقیماندهٔ موهومی را درست نگه می‌دارد (`:337-363`)؛ `SpectrumZoneMask` قطعه‌ها را نیم‌باز و بدون هم‌پوشانی می‌پذیرد (`:97-106,136`)؛ `SpectrumMarkers.ReadRefined` قلهٔ محلی ±۱ را جست‌وجو می‌کند و روش درون‌یابی را مثل `SpectrumAnalyzer` اعمال می‌کند (`:311-389`).
+
+**S14-01 (P1، مطمئن از کد؛ تأیید ساده با تست) — حکم EMC همیشه PASS است: حد dBµV با طیف dBV مقایسه می‌شود.** `UpdateEmcVerdict` مستقیم `line.Evaluate(_lastMeasure.Frequencies, _lastMeasure.Db)` را صدا می‌زند (`FftAnalyzerWindow.xaml.cs:3452`)؛ خطوط حد `EmcLimits.Cispr32ClassB*` با `LimitLine.Parse` در واحد «MHz dBuV» ساخته شده‌اند (`EmcAnalysis.cs:233-237,317-323`: ۶۶ dBµV در ۰٫۱۵ MHz، ۵۶ در ۰٫۵–۵، ۶۰ در ۳۰) و `Db = 20·log₁₀(ولت قله)` یعنی **dBV** است (`SpectrumAnalyzer.cs:593`). فاصلهٔ این دو ۱۲۰ dB است (به‌علاوهٔ ۳٫۰۱ dB تفاوت قله و RMS)، و در `FftAnalyzerWindow.xaml.cs` هیچ تبدیل dBµV (grep: `dBuV/dBµV/dBV/۱۲۰`) نیست. مثال: سینوس ۱ mV rms در ۱ MHz ⇒ `Db ≈ ‎−۵۷ dBV` ⇒ `margin = ۵۶ − (−۵۷) = +۱۱۳ dB` ⇒ **PASS**، در حالی که معادل ۶۰ dBµV یعنی ۴ dB بالای حد QP است و باید FAIL شود. حکم تا ورودی ‎≈ ۲ V قله هرگز FAIL نمی‌شود؛ و «ذخیرهٔ خودکار هنگام FAIL جدید» (`:3470`) هرگز فعال نمی‌شود. **راه‌حل:** `dBµV = Db + 120 − 3.0103` (قله → rms) به‌علاوهٔ ضریب اصلاح کاربر (کابل/LISN/پروب، dB) پیش از `Evaluate`، و برچسب «pre-compliance (indicative)». **تست:** ۱ mV rms در ۱ MHz ⇒ ‎۶۰٫۰ dBµV و QP margin = ‎−۴٫۰ dB ⇒ FAIL؛ ۱۰۰ µV rms ⇒ ۴۰ dBµV ⇒ PASS با margin = ‎+۱۶.
+
+**S14-02 (P2، مطمئن) — ماسک‌های انطباق روی NaN «fail-open» هستند.** `LimitLine.Evaluate` (`EmcAnalysis.cs:285-304`): `margin = limit − db[i]` NaN ⇒ هر دو مقایسهٔ `margin < worst` و `margin < 0` نادرست ⇒ نه تخطی ثبت می‌شود و نه بدترین margin؛ `SpectrumZoneMask.Evaluate` (`:140-147`) هم `db[k] < MinDb` و `> MaxDb` را برای NaN نادرست می‌بیند ⇒ PASS. (`HarmonicGate` درست NaN را NotMeasured می‌کند.) `Analyze` کف ‎−۲۴۰ می‌دهد پس از مسیر زنده NaN نمی‌آید، ولی ورودی import/خارجی می‌تواند بدهد. **راه‌حل:** `if (!(db >= -1e30 && db <= 1e30)) → FAIL/NotMeasured`.
+
+**S14-03 (P2، مطمئن؛ با شبیه‌سازی الگوریتم) — THD+N/SINAD/SFDR/IMD/SNR عرض لوب سیگنال را ثابت ‎±۲ bin می‌گیرند، مستقل از پنجره.** `ThdPlusNAnalyze` (`DistortionMetrics.cs:106-121`)، `SfdrAnalyze` (`:162`)، `ImdAnalyze` (`:244-245`) و `SnrAnalyze/OthersPowers` (`SpectrumPresets.cs:320`) انرژی خارج از ‎±۲ bin را «نویز+اعوجاج» می‌شمارند. لوب اصلی Hann ‎±۲، Blackman-Harris ‎±۴ و FlatTop ‎±۵ bin است. شبیه‌سازی دقیق همان الگوریتم روی سینوس **ایدئال** (بدون نویز و اعوجاج) در f = ۱۰٫۱۲۳۴ kHz، N=۶۵۵۳۶:
+
+| پنجره | کف THD+N گزارش‌شده | معادل |
+| --- | --- | --- |
+| Rect | ‎−۱۰٫۶ dB | ۲۹٫۵٪ |
+| Hann | ‎−۳۳٫۵ dB | ۲٫۱٪ |
+| Blackman-Harris | ‎−۲۷٫۳ dB | ۴٫۳٪ |
+| FlatTop | ‎−۱۳٫۸ dB | ۲۰٫۳٪ |
+
+(مقدار درست ایدئال: عددی ≈ ‎−۳۰۰ dB.) پس اندازهٔ THD+N/SINAD زیر ‎≈ ‎−۳۳ dB با هیچ پنجره‌ای قابل‌اعتماد نیست؛ تجهیزات صوتی معمول ‎−۸۰…‎−۱۰۰ dB دارند. `SpectrumAnalyzer.SnrPowerRatioDb` با پارامتر `guardBins` و `dcPocketBins` همین مسئله را درست حل کرده (`:187-219`)، و `FftMetrics.Compute` هم `ExclusionBins` پیکربندی‌پذیر دارد. **راه‌حل:** `WindowFunctions.MainLobeHalfWidthBins(kind)` (Rect ۱، Hann ۲، Hamming ۲، Blackman ۳، BH ۴، FlatTop ۵، Kaiser ⌈β/π⌉+۱ با حاشیه ۱) و به‌کارگیری آن به‌جای ۲؛ جیب DC به همین عرض. **تست:** سینوس ایدئال با هر پنجره ⇒ THD+N ≤ ‎−۱۰۰ dB.
+
+**S14-04 (P2، مطمئن؛ با شبیه‌سازی عددی) — نویز در `FftMetrics.Compute` به اندازهٔ ENBW بیش‌گزارش می‌شود ⇒ SNR/SINAD/ENOB پایین.** `noisePower += 0.5·amp²` روی دامنهٔ بین‌ستون پنجره‌شده (`FftMetrics.cs:198-205`) بدون تقسیم بر ENBW. بر پایهٔ Parseval، `Σ 0.5·amp² = ENBW·σ²`. نویز سفید با σ²=۱ و N=۶۵۵۳۶: Rect ‎۰٫۹۹۲، Hann ‎۱٫۴۸۹ (+۱٫۷۳ dB)، Blackman-Harris ‎۱٫۹۹۲ (+۲٫۹۹ dB)، FlatTop ‎۳٫۷۵۰ (+۵٫۷۴ dB). نتیجه: SNR و SINAD به همان مقدار کم و ENOB تا ‎۰٫۹۵ بیت (`۵٫۷۴/۶٫۰۲`) کم‌گزارش می‌شود؛ و `NoiseFloor` (میانگین دامنه) هم ربط ساده‌ای با چگالی ندارد. **راه‌حل:** `noisePower /= EnbwBins` (و `ENBW` را به `FftMetricsConfig` بده)، یا از `SnrPowerRatioDb` استفاده کن. **تست:** نویز σ=۰٫۱ + سینوس ۱ Vpk ⇒ SNR ‎= ۲۰·log₁₀(۱/(√2·۰٫۱)) ‎= ۱۷٫۰ dB با هر پنجره (±۰٫۲).
+
+**S14-05 (P2، مطمئن) — `FftMetrics.Sfdr` هارمونیک‌ها را از spurها کنار می‌گذارد و ENOB نسبت به full-scale نیست.** `excluded` اطراف DC، پایه و **همهٔ هارمونیک‌ها** را علامت می‌زند (`:183-192`) و `largestSpur` فقط روی بقیه است (`:198-206`) ⇒ «SFDR» غیرهارمونیک است؛ SFDR دیتاشیت بدترین spur **شامل** هارمونیک‌هاست (که معمولاً همان است)، و `DistortionMetrics.SfdrAnalyze` همین‌طور حساب می‌کند (`:160-169`)، پس دو عدد SFDR در برنامه ناسازگارند. `Enob = (SINAD − 1.76)/6.02` (`:216-218`) نسبت به دامنهٔ **سیگنال** است؛ ENOB استاندارد `+ 20·log₁₀(FS/A)` دارد و برای سیگنال ‎−۶ dBFS یک بیت کم‌گزارش می‌شود. **راه‌حل:** SFDR با هارمونیک‌ها (و فیلد «SFDR غیرهارمونیک» جدا)؛ ENOB با پارامتر `fullScaleVolts`.
+
+**S14-06 (P2، کارایی، مطمئن) — جست‌وجوی قله با prominence در بدترین حالت O(N²) است.** `Prominence(db, i)` برای هر نامزد تا اولین bin بلندتر در هر دو سو اسکن می‌کند (`SpectrumMarkers.cs:155-177`) و `HighestPeak/NextPeakRight/NextPeakLeft` آن را برای **همهٔ** نامزدها صدا می‌زنند (`:190-226`). در طیف نزولی رنگی (نویز ۱/f، فیلتر پایین‌گذر؛ در صوت/ولتاژ رایج است) سمت راست هر قله هرگز bin بلندتری نمی‌بیند ⇒ هر اسکن O(N). تعداد نامزدها ≈ N/3؛ برای ۲۶۲k bin حدود ‎۱×۱۰¹⁰ مقایسه ⇒ ده‌ها ثانیه فریز اگر روی UI صدا زده شود. **راه‌حل:** الگوریتم پشتهٔ خطی (مانند تعریف prominence در scipy) یا قطع اسکن به‌محض رسیدن به `excursionDb`. **تست:** طیف ۱/f تصادفی با ۲۶۲k bin ⇒ `HighestPeak` \< ۵۰ ms.
+
+**S14-07 (P2، مطمئن) — اسکالوگرام روی ترد UI، همگشت مستقیم و بدون نرمال‌سازی مقیاس.** (الف) `OnAnalyze` هم‌گام `CwtAnalysis.Analyze` را صدا می‌زند (`ScalogramWindow.xaml.cs:134`)؛ سقف نمونه ۳۲۷۶۸ است (`:26`) ولی همگشت مستقیم `O(مقیاس × N × هسته)` است و نیم‌هستهٔ گاوسی `a·√(2·ln 10⁴) ≈ ۴٫۲۹·a` با `a` تا ‎۴·۲⁸ = ۱۰۲۴ (حدود ۴۴۰۰ تپ) ⇒ ۹۶ مقیاس × ۳۲۷۶۸ × \~۴k ≈ ‎۱٫۴×۱۰¹⁰ MAC (تخمین ۱۰–۲۰ ثانیه فریز). (ب) هسته نرمال‌سازی ‎۱/a ندارد (`CwtAnalysis.cs:126-131`) و `Render` مستقیم `۱۰·log₁₀(|W|²)` را رنگ می‌کند (`:156`)؛ پاسخ ویولت به سینوس دامنه A متناسب با `a` است ⇒ روشنایی ‎`۲۰·log₁₀ a` dB رشد می‌کند (برای نسبت مقیاس ۱۶× حدود ۲۴ dB): فرکانس‌های پایین روشن‌تر دیده می‌شوند. (ج) لبه‌ها با صفر پر می‌شوند و مخروط تأثیر (COI) علامت نمی‌خورد. **راه‌حل:** `Task.Run` + FFT-همگشت برای هر مقیاس (`O(S·N log N)`) + ‎÷a در هسته + هاشور COI. **تست:** دو سینوس هم‌دامنه با فاصلهٔ یک اکتاو ⇒ دو رنگ ±۱ dB؛ ۹۶ مقیاس × ۳۲۷۶۸ در \< ۲ s.
+
+**S14-08 (P3) — آشکارسازهای CISPR مدلی بر پایهٔ نرخ فریم‌اند.** `ac = 1 − exp(−Tframe/τ_charge)` با τ=۱ ms (`EmcAnalysis.cs:147-154`): برای فریم ≥ ۵ ms ضریب ≈ ۱ و QP به «قلهٔ هر فریم با افت کند» تبدیل می‌شود؛ RBW برابر `fs/N` است نه ۹ kHz/۱۲۰ kHz استاندارد CISPR 16-1-1؛ پس خروجی راهنمایی است و باید چنین برچسب بخورد. `Math.Pow(10, db/20)` برای هر bin در هر فریم (۵۰۰k فراخوانی در ۱M نقطه، `:143-144`) و `Log10` در `TraceDb` هزینهٔ ثابت چند ده ms است.
+
+**S14-09 (P3) — خروجی و ماسک‌ها.** `SpectrumExport` مقدار NaN/Inf را به‌صورت `NaN`/`Infinity` می‌نویسد (`R(...)`، `:194-197`) که JSON معتبر نیست؛ فرمت `"R"` روی net472 در برخی مقادیر round-trip نمی‌شود (مشکل شناخته‌شدهٔ .NET Framework؛ `G17` امن است) در حالی که ساخت دوقلوی net10 رفتار دیگری دارد؛ متن کامل STFT (فریم×bin×≈۱۲ بایت) در حافظه ساخته می‌شود (`:134-151`) و برای ماتریس بزرگ به GB می‌رسد ⇒ نوشتن جریانی. `SpectrumMask`: نام شکل‌ها با منحنی واقعی نمی‌خواند — `Kaiser` همان smoothstep مکعبی (`:297`) و `FlatTop` همان smootherstep (`:294`) است؛ و cutoff/باند NaN بی‌صدا ماسک صفر می‌دهد (`:91,109,137`).
+
+**S14-10 (P3) — ناسازگاری‌های کوچک.** (۱) `FftPeakDetector` وقتی دو قله در `MinDistanceBins` باشند اولینِ اسکن‌شده (فرکانس کمتر) را نگه می‌دارد، نه بلندتر را (`:168-169`). (۲) THD هارمونیک‌های بالای Nyquist را دو جا متفاوت می‌گیرد: `FftHarmonics.Extract` با `EnableAliasing` آلیاس می‌کند (`:105-108`) ولی `SpectrumAnalyzer.MeasureCore` حذف می‌کند (`:714`). (۳) `SpectrumHold.Average` میانگین در حوزهٔ dB (log-average) است (`SpectrumMarkers.cs:497-499`) و با میانگین توان ≈ ‎۲٫۵ dB فرق دارد؛ برچسب بزن. (۴) `FftaCapabilities.Supports` ثابت است و وجود واقعی DLL/CMSIS را نمی‌سنجد (`:79-82`). (۵) نقاط IM3/IMD در `Ip3Analyze` و `ImdAnalyze` روی bin صحیح `2f₁−f₂` خوانده می‌شوند (`SpectrumPresets.cs:135-136`، `DistortionMetrics.cs:237-239`): برای تن‌های غیرهمدوس محصول ±۱ bin جابه‌جا و تا ۳٫۹ dB (Rect) scalloping دارد ⇒ IM کم‌گزارش؛ ±۲ bin بیشینهٔ محلی را بگیر. (۶) `SpectrumPresets.SnrAnalyze` «قلهٔ bin در برابر میانهٔ کف هر bin» است (`:165-207`) و با `FftMetrics.Snr` (باند کامل) حدود ۱۰·log₁₀(N/۲/ENBW) ≈ ۴۳ dB (N=۶۵۵۳۶) فرق دارد؛ نام «SNR» را به «tone-to-floor (per bin)» تغییر بده.
+
+### جمع‌بندی S14
+
+**P1:** S14-01 (حکم EMC همیشه PASS). **P2:** S14-02، S14-03، S14-04، S14-05، S14-06، S14-07. بقیه P3. بزرگ‌ترین ریسک محصول: کاربر ممکن است گزارش PASS انطباق EMC یا THD+N بسیار خوب بگیرد که از نظر ریاضی بی‌معنی است. توصیهٔ آزمایش: یک مجموعهٔ golden برای هر ۵ عدد (SNR، SINAD، THD+N، SFDR، ENOB) با سینوس ایدئال و سینوس+نویز معلوم برای هر ۴ پنجره.
+
+**دفتر:** S14 ✅. بعدی: **S15** ← رابط FFT: `OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs` (۴٬۲۹۸ خط) + XAML.
+
+
+
+
 
 
 
