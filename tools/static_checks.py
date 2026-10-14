@@ -25528,6 +25528,93 @@ def check_r28_session_round():
     return problems
 
 
+def check_r29_ref_grid_round():
+    """R29 (V2 S4-02 -- Ref A keeps its own grid). OnRefACycle stored
+    only the raw volts and the channel: a rate/decim/mode change after
+    the store made "live - reference" subtract two DIFFERENT sample
+    grids index-by-index -- a fabricated drift with a straight face
+    (the mirror: an unchanged 1 kHz sine read as a 1.760-of-2V beat at
+    half the rate; a PeakDetect-vs-Sample swap swings 1.900 at the
+    SAME clock). THE LAW: the store freezes the acquired stream's OWN
+    clock and mode with the volts (_refARateHz/_refAAcqMode, the
+    R282as clock); the difference state carries THE GRID GUARD -- a
+    clock OR mode mismatch bars the difference (line 6 cleared, a
+    one-line hint naming both grids, fired ONCE per episode via the
+    latch); a re-match unlatches and the difference returns; the
+    frozen display state stays drawable (a static trace of volts is
+    always honest)."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r29.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r29.py is missing (the Ref A grid mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r29 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    except Exception as ex:
+        return ["R29 read failed: " + str(ex)]
+
+    def method_body(src, signature):
+        i = src.find(signature)
+        if i < 0:
+            return ""
+        j = src.find("\n        private ", i + len(signature))
+        return src[i:j if j > 0 else len(src)]
+
+    store_region = method_body(scope, "private void OnRefACycle(object sender, RoutedEventArgs e)")
+    draw = method_body(scope, "private void DrawRefA()")
+    if not store_region or not draw:
+        return ["the Ref A methods vanished (R29)"]
+
+    # (1) the fields + the store (the grid frozen WITH the volts)
+    for tok in ("private double _refARateHz;",
+                "private AcquireMode _refAAcqMode;",
+                "private bool _refAExpired;"):
+        if tok not in scope:
+            problems.append("the Ref A grid field %r is missing (R29)" % tok)
+    for tok in ("_refARateHz = MeasurementRateHz();",
+                "_refAAcqMode = _acquireMode;",
+                "_refAExpired = false;"):
+        if tok not in store_region:
+            problems.append("the Ref A store lost %r (R29 — the volts without their grid)" % tok)
+
+    # (2) the grid guard: BOTH arms, BEFORE the subtraction
+    guard_cond = "if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode)"
+    sub = "_refADiffScratch[i] = _refALiveScratch[i] - _refA[i];"
+    if guard_cond not in draw:
+        problems.append("DrawRefA lost the grid guard's condition (R29)")
+    if sub not in draw:
+        problems.append("DrawRefA lost its subtraction (the guard must guard SOMETHING — R29)")
+    elif draw.find(guard_cond) > draw.find(sub):
+        problems.append("the grid guard must run BEFORE the subtraction (R29)")
+    if "double r29LiveRate = MeasurementRateHz();" not in draw:
+        problems.append("the guard's clock must be the live MeasurementRateHz() (R29)")
+
+    # (3) the mismatch behavior: clear + the honest hint + the latch
+    for tok in ("if (!_refAExpired)",   # the latch: the hint fires ONCE per episode, never a per-tick rewrite
+                "_refAExpired = true;",
+                "ScopeChart.ClearLine(6);",
+                "Ref A EXPIRED",
+                "cycle Ref A to re-store it on this grid."):
+        if tok not in draw:
+            problems.append("the guard's mismatch path lost %r (R29)" % tok)
+    if draw.find("_refAExpired = true;") > draw.find("Ref A EXPIRED"):
+        problems.append("the latch must fire BEFORE the hint is spoken (R29)")
+    # the latch resets when the grid matches again (the re-match draws)
+    tail = draw[draw.find(guard_cond):]
+    if "_refAExpired = false;" not in tail:
+        problems.append("the guard must unlatch when the grid matches again (the re-match draws — R29)")
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -25537,6 +25624,7 @@ CHECKS.extend([
     ("R26 the S6 cluster (V2 S6-02 + S6-03 -- the rolling modes ride the STREAM engines: the EMA in TIME (the aligned engine kept ~20% of a 1 kHz sine on unaligned slices) and the sliding-window min/max envelope (the aligned one drew the full +/-A band); the aligned engines stay for the Triggered contract; the output-grid anchor is CONTINUITY-driven: on a continuous raw stream the start IS the previous output end, a gap only on a REAL raw jump converted as ceil(missing/rawPerOutput) — the old rounding opened 333 false NoteGaps per 1000 chunks at D=3; the rounding shapes are BANNED)", check_r26_rolling_modes_round),
     ("R27 the honest-ledger round (V2 S6-01 -- the recorder SEWED holes shut and posed reshaped modes as raw: a 1000-sample hole read back as a fabricated continuous waveform. THE LAW: the drain notes every REAL hole BEFORE the Append that follows it (the R26 anchor's own gapOut, one law with the tap); the header carries [[index, missing]...] in the FILE's own grid + the exact total (the count law: recorded + holes = produced), first-256-verbatim with honest totals beyond the cap; the provenance + the audit's acquire_mode key ride the header; the readers parse and VALIDATE the ledger (backwards/out-of-span/missing<=0/totals-mismatch are CORRUPT); the slot grew 1024->20480 with every reader deriving the payload offset from the length field (compatible both ways); both capture-open paths say the holes out loud; the empty source_params dict is BANNED)", check_r27_ledger_round),
     ("R28 the session round (V2 S5-06 -- the COMPLETE session round trip: the acquisition front end rides the config — both channels' coupling/probe/invert/BW/deskew, the acquire mode + N, sinc, the memory depth, the ADC sample time, the transfer family + K, the trigger coupling + reject, the display mode; 21 keys with session_schema as the migration anchor; ContainsKey-guarded restores (schema-1 files keep their defaults); the EFFECTIVE truths are saved (the clamped deskew, the clamped N, K=1-by-law on RAW -- never a disabled combo's stale index); the order is the law (avgcount before mode, xfer.mode before xfer.k, trig.coupling before trig.reject); the audit's acceptance: twist -> save -> reset -> restore -> re-save is bit-identical)", check_r28_session_round),
+    ("R29 the Ref A grid round (V2 S4-02 -- Ref A keeps its own grid: the store freezes the acquired stream's clock AND mode with the volts; the live-minus-reference difference carries THE GRID GUARD — a clock or mode mismatch bars the subtraction (an unchanged 1 kHz sine read as a 1.760-of-2V beat at half the rate; a PeakDetect-vs-Sample swap swings 1.900 at the SAME clock), line 6 cleared, the one-line hint names both grids and fires ONCE per episode; a re-match unlatches and the difference returns; the frozen display state stays drawable)", check_r29_ref_grid_round),
 ])
 
 

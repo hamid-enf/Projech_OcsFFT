@@ -7617,3 +7617,55 @@ back, the K restore unguarded, the order swapped, both raw-text saves
 back, the schema anchor removed, the R format dropped, two more
 restores removed, a self-test token removed). Battery: static
 319/319. Firmware untouched. Stamp R282.120 / 0.1.120.
+
+
+## PART R29 — Ref A keeps its own grid (V2 S4-02)
+
+OnRefACycle stored only the raw volts (_refA) and the channel. If the
+rate, the decimation or the acquire mode changed after the store,
+"live - reference" subtracted two DIFFERENT sample grids index-by-index
+and produced a fabricated drift with a straight face — verified on the
+current tree (the R25 scratches and the R282as rate laws never touched
+the store). The mirror's numbers: an UNCHANGED 1 kHz sine stored at
+1 MS/s and read at 500 kS/s swings 1.760 of the 2 V peak-to-peak scale
+(a beat once every 1000 samples — the same INDEX names a different TIME
+on each grid); the mode arm is worse: PeakDetect pairs vs Sample
+singles at the SAME 1 MS/s clock swing 1.900 — a rate-only guard would
+wave exactly this through.
+
+THE LAW (the audit's own shape, both arms):
+* THE STORE freezes the acquired stream's OWN clock and mode with the
+  volts: _refARateHz = MeasurementRateHz() (the R282as clock — the
+  per-mode acquired rate: HighRes halves it, the decimator divides it)
+  and _refAAcqMode. The old shape kept the volts and nothing else.
+* THE GRID GUARD bars the difference when either arm mismatches (the
+  clock OR the mode — pairs and singles can share a rate and still
+  disagree about what an index IS): line 6 is cleared, the one-line
+  hint names both grids and the way back ("cycle Ref A to re-store it
+  on this grid"), and the latch fires the hint ONCE per episode —
+  never a per-tick rewrite of the shared hint line. A re-match
+  unlatches and the difference returns on the next tick.
+* The frozen display state (state 1) stays drawable — a static trace
+  of volts is always honest; only the DIFFERENCE was ever lying.
+
+METERS: mirror_r29.py, 8 proofs — M1/M1b the disease measured on both
+arms (1.760 beat / 1.900 pair-single at the same clock), M2 the
+verdict matrix (match draws, rate bars, same-clock mode bars, HighRes
+bars on both arms, re-match draws), M3 the clock law per mode, M4 the
+latch law (60 mismatching ticks -> ONE hint; the re-match draws all
+60), M5a/M5b the source pins.
+
+NO NEW SELF-TESTS (the honest note, the R24/R28 session precedent):
+the round is UI orchestration — the store and the guard live in the
+Window; the disease's arithmetic and the guard's verdicts are the
+mirror's own numbers, and the static check pins the shapes.
+
+GUARDS (check #320): the three fields, the store's three tokens (the
+clock, the mode, the latch reset), the guard's condition with BOTH
+arms, the guard BEFORE the subtraction, the live clock read, the
+mismatch path (the latch condition itself, the clear, the honest hint
+text), and the unlatch on the re-match. NEGATIVE BATTERY 9/9 RED (the
+store removed, the guard disabled, each arm dropped separately, the
+guard hoisted dead above the subtraction, the clear dropped, the latch
+removed, the unlatch dropped, the hint text removed). Battery: static
+320/320. Firmware untouched. Stamp R282.121 / 0.1.121.

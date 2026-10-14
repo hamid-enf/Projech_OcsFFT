@@ -751,6 +751,14 @@ namespace Enf.OcsFFT.App.Views
         private double[] _refA;                         // the stored reference (raw volts)
         private int _refACh;
         private int _refAState;                         // 0 off · 1 show · 2 live - ref
+        // R29/V2 S4-02: the reference's own grid — the acquired stream's
+        // clock and the mode that shaped it, frozen WITH the volts. The
+        // old shape kept only the samples, and the difference silently
+        // subtracted two different sample grids after a rate/decim/mode
+        // change. The latch fires the expired hint ONCE per episode.
+        private double _refARateHz;
+        private AcquireMode _refAAcqMode;
+        private bool _refAExpired;
         private bool _trendOn;
         private double[] _chanSkew;                     // per-channel deskew (seconds)
         private int _deepBufferCap = 1000000;           // the memory-depth option
@@ -2565,6 +2573,13 @@ namespace Enf.OcsFFT.App.Views
                 _refA = new double[n];
                 _deepBuffer[ch].CopyTail(_refA);
                 _refACh = ch;
+                // R29/V2 S4-02: freeze the reference's OWN grid with the
+                // volts — the ring rides the ACQUIRED stream (the R282as
+                // law), so the stream's own clock and mode ARE the grid
+                // the samples were taken on.
+                _refARateHz = MeasurementRateHz();
+                _refAAcqMode = _acquireMode;
+                _refAExpired = false;
                 if (_trendOn)
                 {
                     _trendOn = false;   // line 6 is shared
@@ -2880,6 +2895,33 @@ namespace Enf.OcsFFT.App.Views
             }
             // state 2: the sample-aligned difference (live tail - the reference)
             int ch = _refACh;
+            // R29/V2 S4-02: THE GRID GUARD. The difference is only honest
+            // when the live tail rides the SAME acquired grid the
+            // reference was frozen on — the same clock AND the same
+            // acquire mode (PeakDetect pairs and Sample singles can share
+            // a rate and still disagree about what an index IS). On a
+            // mismatch the difference is BARRED, never a fabricated
+            // drift: line 6 goes empty and the one-line hint names both
+            // grids and the way back. The latch fires the hint ONCE per
+            // episode, not every tick.
+            double r29LiveRate = MeasurementRateHz();
+            if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode)
+            {
+                if (!_refAExpired)
+                {
+                    _refAExpired = true;
+                    ScopeChart.ClearLine(6);
+                    if (DisplayHint != null)
+                    {
+                        DisplayHint.Text = "Ref A EXPIRED — the reference was frozen on "
+                            + FormatRate(_refARateHz) + "S/s " + _refAAcqMode
+                            + "; the live grid is " + FormatRate(r29LiveRate) + "S/s " + _acquireMode
+                            + ". The difference would subtract two different sample grids — cycle Ref A to re-store it on this grid.";
+                    }
+                }
+                return;
+            }
+            _refAExpired = false;
             if (_deepBuffer == null || _deepBuffer[ch].Count < _refA.Length) return;
             // R25/V2 S5-05: live/diff became REUSED scratches — the
             // steady-state allocation is ZERO (the old shape allocated
