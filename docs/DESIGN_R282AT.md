@@ -8668,3 +8668,72 @@ mirror's concentration law removed) + the silent control; full
 battery 324/324; the console meter: 3039 = 3033 + 6.
 
 Firmware untouched. Stamp R282.139 / 0.1.139.
+
+## PART R44 — S15: the FFT analyzer face — the static cursor read (S10-03's consumer)
+
+**The V2 report's S15 section was never written (the report ends at
+its own ledger line "بعدی: S15") — the round ran as a direct
+adjudication of FftAnalyzerWindow.xaml.cs (4,537 lines) + XAML, with
+the two cross-references that point INTO it from earlier sections.**
+
+**S10-03's consumer — DONE (the round's law).** Confirmed on the tree:
+`MirrorStaticLocked` (the SetLineData path — the analyzer windows'
+own static arm) sets the uniform grid, the linear flag and the count,
+then EMPTIES the epoch table («the static mirror is linear — no
+epochs», R282ac). But `TryGetDrawnValueAtLocked` refuses the moment
+`epochs.Count == 0` — the read walks the table. So every cursor read
+on a STATIC chart missed: the FFT analyzer's A/B readout showed the
+positions but the dB level columns never filled, on every static
+spectrum, forever — while the scope's streamed charts read fine (the
+append path mints an epoch per contiguous grid). THE LAW: the static
+mirror is linear AND COMPLETE — it publishes ONE whole epoch
+`{Start=0, X0=x0, Dx=dx}` (a re-publish replaces it whole; no
+stacking). Consumers re-adjudicated before the edit: the scope-only
+paths (BeginStreamRenderPass's anchor pass, StreamOldestX) never run
+on static charts; the epoch-pool copies early-out on `_gridLinear`;
+TryGetSample's linear branch is untouched; MirrorX's walk returns the
+same x as the legacy fallback. The read's own doc always said "static
+= the decimated trace" — the intent finally has its table.
+
+**S1-04 — adjudicated CLOSED on the tree (the report's own S15
+question, "گارد در مصرف‌کننده است یا نه").** The finite border lives
+UPSTREAM at the transport: `EnfFftResults.TryParse` (the R31 round)
+refuses the whole datagram on any non-finite float — "a poisoned
+measurement dies HERE, whole" — and F0Hz is u32 mHz, finite by
+construction. The consumer (the parity panel) can never see a
+non-finite. The R44 pins now guard all EIGHT metric guards in
+TryParse (the round's negative #2 found the first pin draft watched
+only one — the pin was hardened to the full set before the battery).
+
+**The rest of the window — adjudicated healthy, no edit:** the live
+law (R257 tap + timer + double-buffered snapshot), the R258 freeze
+hold, the R260 mask riding, the R269 honest-state line, the GPT-F04/
+F05 session cursor + provenance pairing, the R282 close-without-
+waiting (the parity disable leaves the UI thread), the analysis
+worker (Task.Run + BeginInvoke marshal, the R282aq/as GC diet), the
+mask campaign (async-void event shape, stop flag honored, fresh
+snapshots per verdict), Closed → StopLive + HwParityStop (tap
+disposed, timer stopped, event unsubscribed both arms).
+
+**A sandbox note (the second reset):** the workspace came back from
+the base commit again — recovered whole from the pushed branch, the
+full battery re-ran 324/324 green BEFORE any R44 edit (the live
+`SetLineData` path never overlapped the running battery), numpy
+reinstalled. **A tooling lesson for the record:** `edit_file` strips
+the UTF-8 BOM — the battery's own BOM check caught it (one FAIL in
+the first post-edit run) and the BOM was restored; the battery then
+ran 324/324 whole.
+
+**Meters:** the R44 pins in check #324 (the one-epoch publish token,
+the empty-table ban, the eight-guard S1-04 transport pin, the
+executed mirror); mirror mirror_r44_static_epoch.py (the disease
+documented, the read exact at x0/xLast and between samples, the
+honest misses, the re-publish law, the consumer's A/B columns
+filling, the invalidate law, the streamed hole law, the
+static-after-stream replacement, the parametric refusal); negatives
+3/3 (the empty table back, the transport guard gutted, the mirror's
+consumer law corrupted) + the silent control; full battery 324/324.
+No new C# self-tests (Charting has no self-test host — the chart
+rounds' law: mirror + pins); the console meter stays 3039.
+
+Firmware untouched. Stamp R282.140 / 0.1.140.

@@ -26720,6 +26720,43 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r43_algorithms.py must PASS (the DMM Schmitt + dual-mode TopBase laws): ' + r43r.stdout.strip()[-200:])
         except Exception as r43ex:
             problems.append('mirror_r43_algorithms.py failed to run: ' + str(r43ex))
+
+    # ---- R44 (the S15 round): the static mirror's cursor read —
+    # S10-03's consumer, confirmed on the tree. MirrorStaticLocked (the
+    # SetLineData path) set the uniform grid and EMPTIED the epoch
+    # table («the static mirror is linear — no epochs», R282ac), but
+    # TryGetDrawnValueAtLocked refuses at epochs.Count == 0 — every
+    # cursor read on a STATIC chart missed, so the FFT analyzer's A/B
+    # readout never showed the dB level on any static spectrum. THE
+    # LAW: the static mirror publishes ONE whole epoch
+    # {Start=0, X0, Dx}. S1-04 adjudicated CLOSED on the tree: the
+    # finite border already lives in EnfFftResults.TryParse (a
+    # poisoned measurement dies whole at the transport border; F0Hz is
+    # u32 mHz — finite by construction). ----
+    slc44 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views', 'SimpleLineChart.xaml.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('Epochs(line).Add(new MirrorEpoch { Start = 0, X0 = x0, Dx = dx });',):
+        if token not in slc44:
+            problems.append('the static mirror lost its ONE whole epoch (R44/S10-03): missing %r' % token)
+    if 'the static mirror is linear — no epochs' in slc44:
+        problems.append('the R282ac empty-table law is back in MirrorStaticLocked (R44 — the static cursor read dies with it)')
+    ep44 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfProtocol.cs')).decode('utf-8-sig', errors='replace')
+    ep44_halves = ep44.split('R31/V2 S1-04')
+    for hw_metric in ('AmplitudeV', 'RmsV', 'SnrDb', 'ThdPercent', 'SinadDb', 'Enob', 'SfdrDb', 'NoiseFloorDb'):
+        if len(ep44_halves) < 2 or ('double.IsNaN(x.' + hw_metric + ')') not in ep44_halves[1][:2000]:
+            problems.append('the transport finite border (S1-04) lost its guard on ' + hw_metric + ' in EnfFftResults.TryParse')
+            break
+    if len(ep44_halves) >= 2 and 'return false;' not in ep44_halves[1][:2000]:
+        problems.append('the transport finite border (S1-04) must keep its whole-datagram refusal in EnfFftResults.TryParse')
+    mirror44 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r44_static_epoch.py')
+    if not os.path.exists(mirror44):
+        problems.append('tools/mirrors/mirror_r44_static_epoch.py must exist (mirror-first: the static-epoch law, R44)')
+    else:
+        try:
+            r44r = subprocess.run([sys.executable, mirror44], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r44r.stdout:
+                problems.append('mirror_r44_static_epoch.py must PASS (the static-epoch law): ' + r44r.stdout.strip()[-200:])
+        except Exception as r44ex:
+            problems.append('mirror_r44_static_epoch.py failed to run: ' + str(r44ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

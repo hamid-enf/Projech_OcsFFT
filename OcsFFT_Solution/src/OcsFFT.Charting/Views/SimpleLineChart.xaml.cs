@@ -3888,7 +3888,21 @@ namespace Enf.OcsFFT.Charting.Views
             _mirrorStart[line] = 0;
             _mirrorCount[line] = ys.Length;
             _mirrorHead[line] = 0;
-            Epochs(line).Clear();   // R282ac: the static mirror is linear — no epochs
+            // R44 (S15/S10-03's consumer — the FFT analyzer's A/B
+            // readout): the static mirror is linear AND COMPLETE — ONE
+            // whole epoch names it. The R282ac empty table made every
+            // cursor read miss (TryGetDrawnValueAtLocked refuses at
+            // epochs.Count == 0), so the analyzer's level columns never
+            // filled on a static spectrum — "A 1.2 kHz · B 3.4 kHz" with
+            // the dB forever absent, while the scope's streamed charts
+            // read fine (the append path mints an epoch per grid). The
+            // scope-only consumers never run on static charts (the
+            // render-pass anchor, StreamOldestX) and the epoch-pool
+            // copies early-out on _gridLinear; TryGetSample's linear
+            // branch is untouched; a re-publish replaces the epoch whole
+            // (no stacking).
+            Epochs(line).Clear();
+            Epochs(line).Add(new MirrorEpoch { Start = 0, X0 = x0, Dx = dx });
         }
 
         private void MirrorAppend(int line, double[] ys, double x0, double dx)
