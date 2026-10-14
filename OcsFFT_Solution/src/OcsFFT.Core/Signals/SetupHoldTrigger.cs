@@ -22,6 +22,9 @@
 //     hold window; a new clock edge supersedes any open window;
 //   * chunking-invariant (all state lives between Feed calls); Reset()
 //     returns to the born state.
+//   * S12-01 (the V2 audit's first-sample item): the first sample SEEDS
+//     the band state — an unknown start side is not an edge. A static
+//     clock and a static data line never fire at index 0.
 //
 // The honest limits, documented: the two streams are sampled at the SAME
 // rate and are index-aligned (the adapter's own precondition); a
@@ -123,14 +126,30 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>The Schmitt-banded edge detector shared by both
         /// channels. A crossing in the unasked direction still moves the
-        /// state (it re-arms the asked direction) but never fires.</summary>
+        /// state (it re-arms the asked direction) but never fires.
+        /// S12-01 (the V2 audit's first-sample item): the UNKNOWN state
+        /// (0) only SEEDS the band — the first sample establishes which
+        /// side the line starts on and NEVER fires. The born-state
+        /// detector used to treat sample zero as an edge in whatever
+        /// direction it landed: a static-high clock and a static-high
+        /// data line both "crossed" at index 0, and since every
+        /// acquisition begins with Reset(), every capture of a still
+        /// signal convicted itself immediately (the audit's simulation:
+        /// constant 3.3 V on both lines fired at 0). The seed law: no
+        /// edge without a KNOWN start side — the law the other engines
+        /// (Pulse, Window, Runt, Rule, Coupled) already carry.</summary>
         private bool DetectEdge(ref int state, double sample, double level, EdgeDir dir)
         {
             bool above = sample > level + _hysteresis;
             bool below = sample < level - _hysteresis;
             if (above)
             {
-                if (state <= 0)
+                if (state == 0)
+                {
+                    state = 1;
+                    return false;   // S12-01: the seed — the side is learned, nothing crossed
+                }
+                if (state < 0)
                 {
                     state = 1;
                     return dir != EdgeDir.Falling;
@@ -138,7 +157,12 @@ namespace Enf.OcsFFT.Core.Signals
             }
             else if (below)
             {
-                if (state >= 0)
+                if (state == 0)
+                {
+                    state = -1;
+                    return false;   // S12-01: the seed law's low half
+                }
+                if (state > 0)
                 {
                     state = -1;
                     return dir != EdgeDir.Rising;

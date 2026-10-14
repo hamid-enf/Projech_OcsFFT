@@ -8134,4 +8134,55 @@ pre-compliance label, the NaN/Inf-parse rejection, the wired XAML
 box, the four golden-pair pins); negative battery 3/3 + the silent
 control; full battery 324/324; the console meter: 3000 = 2994 + 6.
 
-Firmware untouched. Stamp R282.130 / 0.1.130.
+
+---
+
+## PART R35 — the trigger seed laws (V2 audit S12-01 + S12-02)
+
+**S12-01, confirmed live:** SetupHoldTrigger's DetectEdge treated the
+UNKNOWN band state (0) as the opposite band — sample zero of both the
+clock and the data line registered as "edges", and since every
+acquisition begins with Reset(), every capture of a STILL signal
+self-convicted at index 0 (the audit's simulation: constant 3.3 V on
+both lines fired at 0). The fix is the seed law: state 0 only learns
+the side, never fires — the law the other engines already carry.
+This round's own find: the old test (i) carried a "FIXTURE LAW" that
+PINNED the buggy behavior ("the engine counts the priming sample as
+an edge, so the fixture starts AT the level to dodge the index-0
+fire") — a prior round had dodged the engine bug in the fixture. The
+fixture is natural now (a 0.0 start) and the dodge is retired.
+
+**S12-02, confirmed worse than the audit knew:** the live capture
+loop builds a FRESH EdgeStreamTrigger per attempt (the live knobs —
+level and window are read per capture), so the AC DC-blocker is
+reborn every attempt — and its born state (y=0, prevX=0) makes the
+first sample's output a·x: the FULL DC pours in and decays with the
+15.9 ms pole. A 1.65 V-offset signal at level 0 crossed nothing for
+~80 ms — "the AC trigger almost never fired" (the audit's verdict,
+exact). The fix, without breaking the live knobs: the seed INSIDE the
+detector — the priming sample charges prevX and outputs zero, so a
+constant input couples to EXACTLY 0 from the very first sample. No
+warm-up, no 5·tau wait; the array Find rides the same one engine and
+healed with it.
+
+**Tests (+4):** still-high/still-low ⇒ zero fires; the audit's
+acceptance pair (a data edge 1 µs before the clock edge, setup 2 µs ⇒
+exactly one fire at the clock sample); the audit's scenario (1.65 V
+DC + a 100 mV 1 kHz sine at level 0 ⇒ fires from the first period —
+the born-state blocker held the coupled trace above 1.3 V and never
+fired); pure DC ⇒ never (the seed's clean side). The existing R256 AC
+pin (Find == 10) was hand-verified under both laws and survives
+unchanged. NOTE: that test's comment names tools/mirror_r256_ac.py,
+which does not exist in the tree (a stale reference, recorded here).
+
+S12-03/S5-01 (a dry live source read as exhausted — the
+LiveSourceAdapter blocking design) is deferred with a documented
+verdict: it is its own large round, not a tag-along.
+
+**Meters:** the R35 pins in check #324 (the three seed tokens, the
+born-state bans, the AC seed tokens + the exact prevX count, the
+natural fixture, the dodge ban, the four test pins); negative battery
+4/4 + the silent control; full battery 324/324; the console meter:
+3004 = 3000 + 4.
+
+Firmware untouched. Stamp R282.131 / 0.1.131.

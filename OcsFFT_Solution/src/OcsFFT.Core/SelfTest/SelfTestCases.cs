@@ -24345,6 +24345,48 @@ VAL_ 300 Bbb 0 ""x"" ;
                     TriggerCoupling.AC, 0.05, 2, 1000.0).ToString(
                         CultureInfo.InvariantCulture));
 
+            // ---- S12-02 (the V2 audit's AC-settle item): the SEED -----
+            // The audit's scenario: 1.65 V of DC + a 100 mV 1 kHz sine,
+            // trigger level 0, AC coupling. The born-state blocker
+            // (y=0, prevX=0) poured the FULL DC in at sample zero
+            // (y[0] = a*1.65) and decayed with the 15.9 ms pole: the
+            // coupled trace sat above 1.3 V for the whole fixture and
+            // the trigger crossed NOTHING (and the live capture loop
+            // builds a fresh detector per attempt, so the real scope
+            // never warmed up either). With the seed the offset is GONE
+            // from the first sample: the coupled trace IS the 100 mV
+            // sine and the trigger fires from the first period.
+            {
+                double[] s12Sine = new double[300];
+                for (int i = 0; i < s12Sine.Length; i++)
+                {
+                    s12Sine[i] = 1.65 + 0.1 * Math.Sin(2.0 * Math.PI * 1000.0 * i / 100000.0);
+                }
+                var s12Ac = new EdgeStreamTrigger(0.0, TriggerEdge.Rising,
+                    TriggerCoupling.AC, 0.05, 2, 100000.0);
+                int s12AcFires = 0;
+                long s12AcFirst = -1;
+                for (int i = 0; i < s12Sine.Length; i++)
+                {
+                    long s12Hit = s12Ac.Feed(i, s12Sine[i]);
+                    if (s12Hit >= 0)
+                    {
+                        s12AcFires++;
+                        if (s12AcFirst < 0) s12AcFirst = s12Hit;
+                    }
+                }
+                SelfTest.Check(s12AcFires >= 2 && s12AcFirst <= 110,
+                    "S12-02 the AC seed: 1.65 V DC + a 100 mV 1 kHz sine at level 0 fires from the FIRST period (the DC is gone at sample zero; the born-state blocker held the coupled trace above 1.3 V and never fired)",
+                    "fires=" + s12AcFires + " first=" + s12AcFirst);
+            }
+            {
+                double[] s12Flat = new double[300];
+                for (int i = 0; i < s12Flat.Length; i++) s12Flat[i] = 1.65;
+                SelfTest.Check(StreamFirstHit(s12Flat, 0.0, TriggerEdge.Rising,
+                        TriggerCoupling.AC, 0.05, 2, 100000.0) < 0,
+                    "S12-02 the AC seed's clean side: a constant 1.65 V couples to EXACTLY zero from the first sample — no crossing, no fire, forever");
+            }
+
             // ---- NoiseReject: the armed hysteresis ------------------------
             double[] noisy = { 0.6, 0.48, 0.52, 0.48, 0.52, 0.0, 1.0, 1.0 };
             SelfTest.Check(
@@ -33549,20 +33591,19 @@ steps:
             // (i) R23: the CLOCK EDGE is the same disease's twin — the
             // edge combo fed case 11 while hidden. A falling-edge clock
             // with a stale "Rising" never fires; "Falling" convicts the
-            // setup violation at the falling edge. FIXTURE LAW: the data
-            // line starts EXACTLY at its level (0.5) — the engine counts
-            // the priming sample as an edge in the direction of whatever
-            // side it starts on, so a 0.0-start would plant lastDataEdge
-            // = 0 and the index-0 window would fire (the mirror caught
-            // this fixture bug before the battery ran). Starting AT the
-            // level arms nothing; the real transition at 29 is the only
-            // data edge.
+            // setup violation at the falling edge. S12-01: the data line
+            // now starts LOW (0.0) — the seed law makes a 0.0-start the
+            // NATURAL fixture. The OLD engine counted the priming sample
+            // as an edge, so the fixture had to start AT the level (0.5)
+            // to dodge the index-0 self-conviction (the old FIXTURE LAW
+            // dodge); the engine is honest now and the dodge is retired.
+            // The real transition at 29 is the only data edge.
             double[] fallClock = new double[100];
             double[] fallData = new double[100];
             for (int i = 0; i < 100; i++)
             {
                 fallClock[i] = i < 30 ? 1.0 : 0.0;   // the clock starts HIGH, FALLS at 30
-                fallData[i] = i < 29 ? 0.5 : 1.0;    // starts AT the level (no priming edge); rises at 29, inside (28, 30]
+                fallData[i] = i < 29 ? 0.0 : 1.0;    // starts LOW (the seed arms, no edge); rises at 29, inside (28, 30]
             }
             SetupHoldTrigger rising = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising);
             bool risingFired = false;
@@ -33578,8 +33619,56 @@ steps:
                 if (f >= 0 && fallingFire < 0) fallingFire = f;
             }
             SelfTest.Check(!risingFired && fallingFire == 30,
-                "R23 clock edge: a falling-edge clock is BLIND under a stale Rising (never fires — its only priming edge at index 0 finds no data edge to convict) and convicts at 30 under Falling — the edge combo is a real input, it must be visible",
+                "R23 clock edge: a falling-edge clock is BLIND under a stale Rising (never fires — no rising edge exists to convict) and convicts at 30 under Falling — the edge combo is a real input, it must be visible",
                 "rising=" + risingFired + " falling=" + fallingFire);
+
+            // ---- S12-01 (the V2 audit's first-sample item): the seed law
+            // The audit's simulations, made fixtures: a STILL input never
+            // convicted itself. The born-state detector counted sample
+            // zero as an edge on both lines — a static-high clock and a
+            // static-high data line both "crossed" at index 0; a
+            // static-high clock with static-LOW data fired at 0 too (the
+            // data's priming "edge" sat inside the clock's index-0 setup
+            // window). Every acquisition begins with Reset(), so every
+            // capture of a still signal faked.
+            int s12StillFires = 0;
+            SetupHoldTrigger s12StillHigh = new SetupHoldTrigger(
+                1000000.0, 0.000002, 0.000001, 0.5, 0.5, 0, TriggerEdge.Rising);
+            for (int i = 0; i < 1000; i++)
+            {
+                if (s12StillHigh.Feed(i, 3.3, 3.3) >= 0) s12StillFires++;
+            }
+            SetupHoldTrigger s12StillLow = new SetupHoldTrigger(
+                1000000.0, 0.000002, 0.000001, 0.5, 0.5, 0, TriggerEdge.Rising);
+            for (int i = 0; i < 1000; i++)
+            {
+                if (s12StillLow.Feed(i, 3.3, 0.0) >= 0) s12StillFires++;
+            }
+            SelfTest.Check(s12StillFires == 0,
+                "S12-01 the seed law: a static-high clock with static-high data AND with static-low data never fires (the born-state detector used to convict a still input at index 0 — every capture of a quiet signal faked)",
+                "fires=" + s12StillFires);
+
+            // the audit's acceptance pair: a data edge 1 us before the
+            // clock edge, setup = 2 us -> EXACTLY one fire, AT the clock
+            // sample (the old engine added the index-0 self-conviction).
+            SetupHoldTrigger s12Pair = new SetupHoldTrigger(
+                1000000.0, 0.000002, 0.000001, 0.5, 0.5, 0, TriggerEdge.Rising);
+            int s12PairFires = 0;
+            long s12PairFirst = -1;
+            for (int i = 0; i < 1100; i++)
+            {
+                double s12Clock = i < 1000 ? 0.0 : 1.0;   // the real rising edge at 1000
+                double s12Data = i < 999 ? 3.3 : 0.0;     // the data falls at 999, 1 us before
+                long s12F = s12Pair.Feed(i, s12Clock, s12Data);
+                if (s12F >= 0)
+                {
+                    s12PairFires++;
+                    if (s12PairFirst < 0) s12PairFirst = s12F;
+                }
+            }
+            SelfTest.Check(s12PairFires == 1 && s12PairFirst == 1000,
+                "S12-01 the audit's pair: a data edge 1 us before the clock edge with setup 2 us fires EXACTLY once, AT the clock sample (index 1000)",
+                "fires=" + s12PairFires + " first=" + s12PairFirst);
         }
     }
 

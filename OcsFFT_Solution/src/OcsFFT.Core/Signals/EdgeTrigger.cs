@@ -233,9 +233,30 @@ namespace Enf.OcsFFT.Core.Signals
             long result = -1;
             if (_coupling == TriggerCoupling.AC)
             {
-                _acY = _acA * (_acY + sample - _acPrevX);
-                _acPrevX = sample;
-                sample = _acY;
+                if (!_hasPrev)
+                {
+                    // S12-02 (the V2 audit's AC-settle item): THE SEED —
+                    // the priming sample charges the DC-blocker's input
+                    // memory instead of flooding it. The born state
+                    // (y=0, prevX=0) made the first sample's output
+                    // a*(0 + x - 0) = a*x: the FULL DC poured in and
+                    // decayed with the 15.9 ms pole — a 1.65 V-offset
+                    // signal at level 0 crossed nothing for ~80 ms, and
+                    // the live capture loop builds a fresh detector per
+                    // attempt (the live knobs), so the AC trigger almost
+                    // never fired. x[0] as prevX with a zero output: a
+                    // constant input couples to EXACTLY 0 from the very
+                    // first sample — no warm-up, no 5*tau wait.
+                    _acPrevX = sample;
+                    _acY = 0;
+                    sample = 0.0;
+                }
+                else
+                {
+                    _acY = _acA * (_acY + sample - _acPrevX);
+                    _acPrevX = sample;
+                    sample = _acY;
+                }
             }
             if (!_hasPrev)
             {

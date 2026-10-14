@@ -26260,6 +26260,40 @@ def check_r33_using_coverage_round():
                   'WorstMarginDb - 16.0'):
         if token not in stc:
             problems.append('the S14-01 golden pair lost a pin (missing %r, R34)' % token)
+
+    # ---- R35 (the V2 audit's S12-01/S12-02 — the trigger seed laws).
+    # S12-01: SetupHold's born-state detector counted sample zero as an
+    # edge — a still signal self-convicted at index 0 (every acquisition
+    # begins with Reset). The UNKNOWN band state must only SEED. S12-02:
+    # the AC blocker's priming sample must charge prevX and output zero —
+    # the born state (y=0, prevX=0) poured the full DC in (y[0]=a*x) and
+    # an offset signal crossed nothing for ~80 ms; the live loop builds a
+    # fresh detector per attempt, so the AC trigger almost never fired. ----
+    sht = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'SetupHoldTrigger.cs')).decode('utf-8-sig', errors='replace')
+    edt = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'EdgeTrigger.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('// S12-01: the seed — the side is learned, nothing crossed',
+                  "// S12-01: the seed law's low half",
+                  "S12-01 (the V2 audit's first-sample item): the first sample SEEDS"):
+        if token not in sht:
+            problems.append('the SetupHold seed law lost a piece (missing %r, R35)' % token)
+    for token in ('if (state <= 0)', 'if (state >= 0)'):
+        if token in sht:
+            problems.append('the born-state edge is back — state 0 must seed, never fire (found %r, R35/S12-01)' % token)
+    for token in ("S12-02 (the V2 audit's AC-settle item): THE SEED",
+                  'sample = 0.0;'):
+        if token not in edt:
+            problems.append('the AC seed lost a piece (missing %r, R35)' % token)
+    if edt.count('_acPrevX = sample;') != 2:
+        problems.append('the AC blocker must write prevX exactly twice (the seed + the steady branch; found %d, R35)' % edt.count('_acPrevX = sample;'))
+    for token in ('fallData[i] = i < 29 ? 0.0 : 1.0;',
+                  'the dodge is retired',
+                  'fires=" + s12PairFires + " first=" + s12PairFirst',
+                  's12AcFires >= 2 && s12AcFirst <= 110',
+                  'StreamFirstHit(s12Flat, 0.0, TriggerEdge.Rising,'):
+        if token not in stc:
+            problems.append('the R35 trigger fixtures/tests lost a pin (missing %r)' % token)
+    if 'fallData[i] = i < 29 ? 0.5 : 1.0;' in stc:
+        problems.append('the (i) fixture is back to the AT-the-level dodge — the seed law retired it (R35)')
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
