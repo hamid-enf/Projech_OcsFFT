@@ -7940,4 +7940,44 @@ The bench warnings (SYSLIB0051 in Codec.cs, CA1416 in HostIdentity.cs)
 are the documented B39 legacy — known, accepted, unrelated to this
 break.
 
-Firmware untouched. Stamp R282.125 / 0.1.125.
+
+---
+
+## PART R33b — the App build-fix (the compile-fix round, continued)
+
+The bench build passed Core and died on the App with nine errors (both
+TFMs, all in OscilloscopeWindow.xaml.cs):
+
+- **Six CS0029 — the R26 leftovers.** The stream-engine round (T-56)
+  moved the field declarations, the element constructions and the fresh
+  locals to `StreamAverager`/`StreamEnvelope` but left four sites on
+  the OLD types: the two array creations (`new Averager[N]`,
+  `new Envelope[N]`), the two pending-swap fields, and the two adopt
+  locals. The App build had been dark for seven rounds.
+- **Two CS1061 — R30's own gap.** The roll verdict read
+  `DeepRecorder.SampleRateHz`, a member that did not exist: the class
+  kept the rate only in the private `_sampleRateHz` (set once in the
+  constructor).
+- **One CS0165.** `r30Fresh` is assigned in the try and the catch
+  nulls `recRoll` — the correlation "recRoll != null => assigned" is
+  real but invisible to C#'s definite-assignment analysis.
+
+**The fixes:** the `SampleRateHz` read-only property beside `Path`
+(the file's own rate — exactly what the header carries; zero behavior
+change); the six App sites aligned to the Stream* types; the null seed
+(`DeepRecorder r30Fresh = null;` — the compiler's own idiom).
+
+**The sweep:** no old-type array creation, pending field or adopt
+local remains; the old `Averager`/`Envelope` types live only in their
+own self-test batteries (the old EMA law) with no App consumer; the
+member accesses on `_avgers[ch]` already resolved against Stream* in
+the failing build (the compiler's error list was complete).
+
+**Meters:** check #324 extended with the R33b pins (seven App tokens,
+the DeepRecorder property, four banned old shapes in the App);
+negative battery 4/4; mirror_r30 and mirror_r26 green after the fix
+(the roll law and the stream-engine laws untouched); full battery
+324/324. The CA1416/SYSLIB0051 warnings are the documented B39
+legacy.
+
+Firmware untouched. Stamp R282.126 / 0.1.126.

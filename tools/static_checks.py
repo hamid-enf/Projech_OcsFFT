@@ -26167,6 +26167,36 @@ def check_r33_using_coverage_round():
         problems.append('DeviceStreamSource lost using System.Threading (the R33 fix)')
     if 'Monitor.PulseAll(_gate);' not in dss or 'Monitor.Wait(_gate' not in dss:
         problems.append('DeviceStreamSource lost the R20 wait/pulse law itself')
+
+    # ---- R33b: the App-side compile laws (the bench's second catch) ----
+    # The R26 stream-engine law left four OLD-typed sites in the App (the
+    # array creations, the pending-swap fields, the adopt locals) and R30
+    # referenced a DeepRecorder member that did not exist -- the App build
+    # was dark for seven rounds until the bench caught CS0029 x6 +
+    # CS1061 x2 + CS0165.
+    try:
+        scope = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views',
+                                       'OscilloscopeWindow.xaml.cs')).decode('utf-8-sig')
+        rec = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Capture',
+                                     'DeepRecorder.cs')).decode('utf-8-sig')
+    except Exception as ex:
+        return problems + ['R33b read failed: ' + str(ex)]
+    for tok in ('private volatile ScopeAcquisition.StreamAverager[] _acqSwapAvgPending;',
+                'private volatile ScopeAcquisition.StreamEnvelope[] _acqSwapEnvPending;',
+                '_avgers = new ScopeAcquisition.StreamAverager[',
+                '_envelopes = new ScopeAcquisition.StreamEnvelope[',
+                'ScopeAcquisition.StreamAverager[] adoptAvg = _acqSwapAvgPending;',
+                'ScopeAcquisition.StreamEnvelope[] adoptEnv = _acqSwapEnvPending;',
+                'DeepRecorder r30Fresh = null;'):
+        if tok not in scope:
+            problems.append('the App-side compile law lost the pin %r (R33b)' % tok)
+    for banned in ('new ScopeAcquisition.Averager[', 'new ScopeAcquisition.Envelope[',
+                   'ScopeAcquisition.Averager[] _acqSwapAvgPending',
+                   'ScopeAcquisition.Averager[] adoptAvg'):
+        if banned in scope:
+            problems.append('the OLD engine types are back in the App arrays (%r) -- the R26 law owns them (R33b)' % banned)
+    if 'public double SampleRateHz { get { return _sampleRateHz; } }' not in rec:
+        problems.append('DeepRecorder lost its own rate property (the R30 roll verdict reads it, R33b)')
     return problems
 
 

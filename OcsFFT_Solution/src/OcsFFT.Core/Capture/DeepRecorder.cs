@@ -166,6 +166,12 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>Target file path.</summary>
         public string Path { get { return _path; } }
 
+        /// <summary>R30/V2 S7-03: the file's OWN rate — the arm-time law
+        /// the roll verdict reads (the recorder is a single-rate law; the
+        /// property names exactly what the header carries, set once at
+        /// construction and never moved).</summary>
+        public double SampleRateHz { get { return _sampleRateHz; } }
+
         public DeepRecorder(string path, double sampleRateHz, string sourceType)
             : this(path, sampleRateHz, sourceType, null)
         {

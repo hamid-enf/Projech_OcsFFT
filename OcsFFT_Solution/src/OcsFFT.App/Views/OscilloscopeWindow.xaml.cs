@@ -300,8 +300,8 @@ namespace Enf.OcsFFT.App.Views
         private long _recordWindowPending;
         private double _recordWindowPendingSeconds;   // R5-2: the ask's own span — the cap's naming line needs it frozen beside the ask
         private volatile bool _recordWindowPendingValid;
-        private volatile ScopeAcquisition.Averager[] _acqSwapAvgPending;
-        private volatile ScopeAcquisition.Envelope[] _acqSwapEnvPending;
+        private volatile ScopeAcquisition.StreamAverager[] _acqSwapAvgPending;   // R33b: the swap carries STREAM engines (R26/V2 S6-02) — the old types left here broke the App build for seven rounds
+        private volatile ScopeAcquisition.StreamEnvelope[] _acqSwapEnvPending;
         private volatile ScopeAcquisition.DeepRing[] _deepSwapPending;
         private int _boxSpentCount;                 // R282ag: the census's boxs= (the box deaths this second)
         // R282at A5 (THE CENSUS STRUCTURAL SNAPSHOT, design law 5): the
@@ -1370,10 +1370,10 @@ namespace Enf.OcsFFT.App.Views
 
             // R232: the acquisition engine's per-channel state
             _deepBuffer = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
-            _avgers = new ScopeAcquisition.Averager[ChannelCatalog.AnalogInputCount];
+            _avgers = new ScopeAcquisition.StreamAverager[ChannelCatalog.AnalogInputCount];
             _decimators = new AveragingDecimator[ChannelCatalog.AnalogInputCount];
             _chanCfg = new ScopeChannel[ChannelCatalog.AnalogInputCount];
-            _envelopes = new ScopeAcquisition.Envelope[ChannelCatalog.AnalogInputCount];
+            _envelopes = new ScopeAcquisition.StreamEnvelope[ChannelCatalog.AnalogInputCount];
             _acqStats = new AcquisitionStats[ChannelCatalog.AnalogInputCount];
             _tickMeas = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
             _trendRing = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
@@ -6970,8 +6970,8 @@ namespace Enf.OcsFFT.App.Views
                 ApplyRecordWindow(_recordWindowPending, _recordWindowPendingSeconds);
                 _recordWindowPendingValid = false;
             }
-            ScopeAcquisition.Averager[] adoptAvg = _acqSwapAvgPending;
-            ScopeAcquisition.Envelope[] adoptEnv = _acqSwapEnvPending;
+            ScopeAcquisition.StreamAverager[] adoptAvg = _acqSwapAvgPending;
+            ScopeAcquisition.StreamEnvelope[] adoptEnv = _acqSwapEnvPending;
             if (adoptAvg != null && adoptEnv != null)
             {
                 _acqSwapAvgPending = null;
@@ -8591,7 +8591,7 @@ namespace Enf.OcsFFT.App.Views
                     + "-part" + r30Next.ToString(CultureInfo.InvariantCulture)
                     + System.IO.Path.GetExtension(r30Base));
                 double r30OldRate = recRoll.SampleRateHz;
-                DeepRecorder r30Fresh;
+                DeepRecorder r30Fresh = null;   // R33b: the try/catch leaves the correlation (recRoll != null => assigned) invisible to definite-assignment analysis — the null seed is the compiler's own idiom
                 try
                 {
                     r30Fresh = new DeepRecorder(r30SegPath, rate,
