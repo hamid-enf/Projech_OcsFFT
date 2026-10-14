@@ -92,9 +92,15 @@ def main():
     # the divisions read the frozen snapshot's geometry and ROUND to the
     # nearest output slot (the truncation bias died with the audit's
     # R3-2).
+    # AMENDED (R26, V2 S6-03): the ROUNDING RETIRED — it was the disease
+    # (the decimator's carried partial group jitters the rounded anchor
+    # +/-1 output: 333 false NoteGaps per 1000 chunks at D=3/64). The
+    # anchor is CONTINUITY-driven now: the start IS the previous output
+    # end on a continuous raw stream; a REAL raw jump notes
+    # ceil(missing/rawPerOutput).
     ok_a3 = ("haveWireStart = TryGetWireStart(ch, generated, out wireStart);" in scope \
-        and "if (geo.DecimFactor > 1) wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;" in scope \
-        and "if (geo.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;" in scope \
+        and "if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0)" in scope \
+        and "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;" in scope \
         and "double xOffset = di != null ? di.XOffsetSeconds[ch]" in scope \
         and "ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);" in scope)
     check("A3: the drain feeds the mirror THROUGH the wire clock (the "

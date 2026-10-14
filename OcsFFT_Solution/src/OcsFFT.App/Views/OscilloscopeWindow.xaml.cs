@@ -241,6 +241,12 @@ namespace Enf.OcsFFT.App.Views
         // against the old one's end); -1/never-set = no wire clock yet.
         private long[] _tapWireEnd;
         private double[] _tapWireRate;
+        // R26/V2 S6-03: the anchor's continuity state — the output grid's
+        // raw-per-output ratio (D, x2 for HighRes) and the RAW grid's own
+        // end. The gap verdict reads the RAW grid (pre-decimation); the
+        // output anchor steps by the OUTPUT counter, never by rounding.
+        private long[] _tapWireRatio;
+        private long[] _tapRawWireEnd;
         // R251s (the lockstep ledger): per-tick flags — which registered
         // channel rides a LOCKSTEP source (the ENF board's pump stages and
         // device taps: one grid position = one instant of EVERY channel).
@@ -718,7 +724,7 @@ namespace Enf.OcsFFT.App.Views
         // dictionary, the raw-tick jagged, the stats tail)
         private AcquireMode _acquireMode = AcquireMode.Sample;
         private int _avgCount = 16;
-        private ScopeAcquisition.Averager[] _avgers;
+        private ScopeAcquisition.StreamAverager[] _avgers;   // R26/V2 S6-02: the STREAM engines — the time-domain law for a continuous run
         // R282as: the lossless low-rate decimator (per-channel carry) and
         // the measurement stream's OWN rate (the acquire-mode law — the
         // meters' honest clock; 0 = the drain has not spoken this run)
@@ -733,7 +739,7 @@ namespace Enf.OcsFFT.App.Views
         // cursors, DMM, measurements, recorder, deep buffer, X-Y,
         // persistence, math) sees the CONDITIONED volts.
         private ScopeChannel[] _chanCfg;
-        private ScopeAcquisition.Envelope[] _envelopes;
+        private ScopeAcquisition.StreamEnvelope[] _envelopes;   // R26/V2 S6-02: the sliding-window min/max envelope
 
         // R236 — THE COMPLETION SET: sin(x)/x display reconstruction, the
         // acquisition statistics (+trend/histogram), Ref A, deskew, the
@@ -1357,10 +1363,10 @@ namespace Enf.OcsFFT.App.Views
             for (int ch = 0; ch < _deepBuffer.Length; ch++)
             {
                 _deepBuffer[ch] = new ScopeAcquisition.DeepRing(DeepBufferCap);
-                _avgers[ch] = new ScopeAcquisition.Averager(_avgCount);
+                _avgers[ch] = new ScopeAcquisition.StreamAverager(_avgCount);
                 _decimators[ch] = new AveragingDecimator();   // R282as: the low-rate carry, per channel
                 _chanCfg[ch] = new ScopeChannel();       // R235: the front end (DC, 1X, no limit — the canon defaults)
-                _envelopes[ch] = new ScopeAcquisition.Envelope(_avgCount);
+                _envelopes[ch] = new ScopeAcquisition.StreamEnvelope(_avgCount);
                 _tickMeas[ch] = new RunningMeasurements();   // R236: this acquisition's own numbers
                 _trendRing[ch] = new ScopeAcquisition.DeepRing(512);   // R236: the Vpp trend
             }
@@ -2304,12 +2310,12 @@ namespace Enf.OcsFFT.App.Views
                 // drain adopts at its tick head (exactly where the slices
                 // read the geometry); with the drain stopped the UI adopts
                 // its own ask directly. Same fresh state, same law.
-                var freshAvg = new ScopeAcquisition.Averager[_avgers.Length];
-                var freshEnv = new ScopeAcquisition.Envelope[_envelopes.Length];
+                var freshAvg = new ScopeAcquisition.StreamAverager[_avgers.Length];
+                var freshEnv = new ScopeAcquisition.StreamEnvelope[_envelopes.Length];
                 for (int ch = 0; ch < freshAvg.Length; ch++)
                 {
-                    freshAvg[ch] = new ScopeAcquisition.Averager(_avgCount);   // fresh state, same law
-                    freshEnv[ch] = new ScopeAcquisition.Envelope(_avgCount);   // R235: fresh cycle, same N
+                    freshAvg[ch] = new ScopeAcquisition.StreamAverager(_avgCount);   // fresh state, same law
+                    freshEnv[ch] = new ScopeAcquisition.StreamEnvelope(_avgCount);   // R235: fresh cycle, same N
                 }
                 if (_running && !_triggerMode)
                 {
@@ -2330,10 +2336,10 @@ namespace Enf.OcsFFT.App.Views
                     : _acquireMode == AcquireMode.HighRes
                         ? "Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter; the interval rate halves)."
                         : _acquireMode == AcquireMode.Average
-                            ? "Average: the running mean over N = " + _avgCount
-                                + " windows — the repetitive signal reinforces, uncorrelated noise cancels (sigma falls exactly 1/sqrt(N))."
-                            : "Envelope: the minimum and maximum of each sample pair across the last N = " + _avgCount
-                                + " acquisitions — a glitch that appears ONCE stays on screen for the whole cycle (the interval rate halves; the time axis follows honestly).";
+                            ? "Average: the exponential mean across the LIVE stream, N = " + _avgCount
+                                + " — a causal low-pass in TIME (sigma falls exactly 1/sqrt(N); the corner sits at fs/(pi*(N-1)))."
+                            : "Envelope: the minimum and maximum of the last N = " + _avgCount
+                                + " SAMPLES, pair by pair — a glitch stays visible for N samples; the pair count is preserved (the full rate holds).";
         }
 
         /// <summary>R235: the CHANNEL menu — a real scope's channel button:
@@ -3352,10 +3358,14 @@ namespace Enf.OcsFFT.App.Views
             // first sample), and the OLD run's holes died with its rings.
             _tapWireEnd = new long[_sources.Length];
             _tapWireRate = new double[_sources.Length];
+            _tapWireRatio = new long[_sources.Length];
+            _tapRawWireEnd = new long[_sources.Length];
             for (int twi = 0; twi < _tapWireEnd.Length; twi++)
             {
                 _tapWireEnd[twi] = -1;
                 _tapWireRate[twi] = -1.0;
+                _tapWireRatio[twi] = -1;
+                _tapRawWireEnd[twi] = -1;
             }
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", AdcResolutionBits(),
                 BuildTapProvenance(tapRate, _acquireMode, _decimFactor));   // GPT-F05: the provenance rides the header from sample zero
@@ -8236,13 +8246,23 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (geo.AcquireMode == AcquireMode.Average)
             {
+                // R26/V2 S6-02: the STREAM average — the time-domain EMA
+                // across the continuous stream. The old index-aligned
+                // Averager mixed sample i of each slice with sample i of
+                // the previous one: on an unaligned stream that was a
+                // sinc-like attenuation (a 1 kHz sine at 1 MS/s in
+                // 4096-sample slices kept ~20% of its amplitude). The
+                // aligned engine is the Triggered contract (its own
+                // tests + mirror pin it); the rolling drain rides TIME.
                 chunk = _avgers[ch].Process(chunk);   // the accumulator itself — read-only consumers
             }
             else if (geo.AcquireMode == AcquireMode.Envelope)
             {
-                // R235: min/max of each pair across the last N
-                // acquisitions — the peak-detect draw law (two points
-                // per pair: the count is preserved, the FULL rate holds)
+                // R26/V2 S6-02: the STREAM envelope — the sliding min/max
+                // of the last N samples, two points per pair (the count
+                // is preserved, the FULL rate holds). The old
+                // acquisition-aligned envelope drew the full +/-A band on
+                // an unaligned stream — not a waveform.
                 chunk = _envelopes[ch].Process(chunk);
             }
             if (chunk.Length == 0) return chunk;
@@ -8290,8 +8310,57 @@ namespace Enf.OcsFFT.App.Views
                 // E-3 (R3-2) ROUNDING halves the worst post-hole
                 // seam while keeping the between-pulls steps exact
                 // (the pulls are fixed slices).
-                if (geo.DecimFactor > 1) wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;
-                if (geo.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;
+                // R26/V2 S6-03: the output-grid anchor is CONTINUITY-
+                // DRIVEN, never rounding-driven. The decimator's carry
+                // crosses chunk boundaries — a chunk's first output
+                // group STARTED in the previous chunk, so rounding the
+                // raw start onto the output grid jittered the anchor by
+                // +/-1 output: at D=3 with 64-sample slices the old
+                // starts read 0, 21, 43(!), 64 against ends 21, 42, 65 —
+                // a FALSE NoteGap(1) on a continuous stream every few
+                // chunks (and a 1-sample overlap right after), cutting
+                // the FFT's ReadNew and jittering the mirror's epochs.
+                // THE LAW: on a continuous raw stream the output start IS
+                // the previous output end (the carry's own arithmetic);
+                // a gap is declared only when the RAW grid jumped, and
+                // its size is ceil(missing / rawPerOutput).
+                long rawStart = wireStart;   // the RAW grid's start (pre-division)
+                long rawPerOutput = 1;
+                if (geo.DecimFactor > 1) rawPerOutput *= geo.DecimFactor;
+                if (geo.AcquireMode == AcquireMode.HighRes) rawPerOutput *= 2;
+                if (_tapWireEnd != null && ch < _tapWireEnd.Length)
+                {
+                    if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0)
+                    {
+                        // a new grid (or the very first anchor) rebases:
+                        // the floor point of THIS grid — the old end is
+                        // another grid's truth and never a gap
+                        wireStart = rawStart / rawPerOutput;
+                    }
+                    else if (rawStart > _tapRawWireEnd[ch])
+                    {
+                        // a REAL hole on the raw grid — carry its honest
+                        // output-grid size forward (the partial group at
+                        // the hole was dropped by ClearCarry)
+                        long missing = rawStart - _tapRawWireEnd[ch];
+                        long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;
+                        ScopeTapHub.NoteGap(ch, gapOut);
+                        wireStart = _tapWireEnd[ch] + gapOut;
+                    }
+                    else
+                    {
+                        // continuous: the output counter IS the truth
+                        wireStart = _tapWireEnd[ch];
+                    }
+                    _tapWireRate[ch] = rate;
+                    _tapWireRatio[ch] = rawPerOutput;
+                    _tapRawWireEnd[ch] = rawStart + generated;   // the RAW end (generated = the source's own count)
+                    _tapWireEnd[ch] = wireStart + chunk.Length;
+                }
+                else if (rawPerOutput > 1)
+                {
+                    wireStart = rawStart / rawPerOutput;   // no continuity state: the honest floor
+                }
             }
 
             // E-1 (the audit's F-03): capture ONCE — the check, the
@@ -8356,16 +8425,10 @@ namespace Enf.OcsFFT.App.Views
             // never compares against the old one's end.
             if (ScopeTapHub.HasSubscribers)
             {
-                if (haveWireStart && _tapWireEnd != null && ch < _tapWireEnd.Length)
-                {
-                    if (rate == _tapWireRate[ch] && _tapWireEnd[ch] >= 0
-                        && wireStart > _tapWireEnd[ch])
-                    {
-                        ScopeTapHub.NoteGap(ch, wireStart - _tapWireEnd[ch]);
-                    }
-                    _tapWireRate[ch] = rate;
-                    _tapWireEnd[ch] = wireStart + chunk.Length;
-                }
+                // R26/V2 S6-03: the gap note now lives in the anchor law
+                // above (continuity-driven, on the RAW grid) — this block
+                // only feeds; the counters are maintained unconditionally
+                // so the anchor is stable whether or not the FFT listens.
                 ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
             }
 

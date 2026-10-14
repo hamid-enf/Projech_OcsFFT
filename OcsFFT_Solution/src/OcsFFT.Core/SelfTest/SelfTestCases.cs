@@ -1565,6 +1565,184 @@ namespace Enf.OcsFFT.Core
                 && acqSeedNext[0] == 0.5 && acqSeedNext[1] == 0.5
                 && Math.Abs(acqSeedNext[2] - (1 + 0.4 * (0.5 - 1))) <= 1e-12,
                 "acquisition modes: a poisoned SEED re-seeds from the next finite sample (NaN and Inf seeds adopt 0.5; a finite seed keeps its EMA)");
+
+            // --- R26 (the V2 audit, S6-02): the STREAMING acquisition
+            //     modes. The aligned Averager/Envelope average sample i
+            //     of each ACQUISITION against sample i of the previous
+            //     one — the Triggered contract. A rolling stream has no
+            //     alignment: 4096-sample slices of a 1 kHz sine at
+            //     1 MS/s shift 96 samples (0.096 cycle) per slice, and
+            //     the aligned EMA attenuated the amplitude to ~20% while
+            //     the aligned envelope drew the full +/-A band. The
+            //     rolling drain now rides the STREAM engines: the EMA in
+            //     TIME (sample-to-sample) and the sliding min/max of the
+            //     last N samples.
+            // (a) THE AUDIT'S OWN ACCEPTANCE TEST: 1 kHz, 1 Vpp, 1 MS/s,
+            //     Average N=16 in 4096-sample slices -> the measured Vpp
+            //     stays within 1% of Sample mode (the aligned engine kept
+            //     ~20%: the disease, measured below).
+            var r26fs = 1000000.0;
+            var r26Sine = new double[4096 * 56];
+            for (int ci = 0; ci < r26Sine.Length; ci++) r26Sine[ci] = 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * ci / r26fs);
+            var r26Stream = new ScopeAcquisition.StreamAverager(16);
+            double r26VppMin = double.PositiveInfinity, r26VppMax = double.NegativeInfinity;
+            var r26AlignedWitness = new ScopeAcquisition.Averager(16);   // the disease, on the same slices
+            double r26AlignMin = double.PositiveInfinity, r26AlignMax = double.NegativeInfinity;
+            // 48 warm-up chunks: the aligned accumulator's transient decays
+            // as (14/17)^c (at c=48 it is 4e-4 — the steady sinc-like
+            // factor is what is left); the stream EMA settles far faster
+            for (int cc = 0; cc < 56; cc++)
+            {
+                var slice = new double[4096];
+                Array.Copy(r26Sine, cc * 4096, slice, 0, 4096);
+                double[] sm = r26Stream.Process(slice);
+                double[] al = r26AlignedWitness.Process(slice);
+                if (cc < 48) continue;   // the EMA warm-up
+                for (int ci = 0; ci < 4096; ci++)
+                {
+                    if (sm[ci] < r26VppMin) r26VppMin = sm[ci];
+                    if (sm[ci] > r26VppMax) r26VppMax = sm[ci];
+                    if (al[ci] < r26AlignMin) r26AlignMin = al[ci];
+                    if (al[ci] > r26AlignMax) r26AlignMax = al[ci];
+                }
+            }
+            SelfTest.Check(Math.Abs((r26VppMax - r26VppMin) - 1.0) <= 0.01,
+                "R26 stream average: the audit's acceptance — 1 kHz / 1 Vpp / 1 MS / N=16 in 4096-sample slices keeps Vpp within 1% of Sample mode",
+                "streamVpp=" + (r26VppMax - r26VppMin).ToString("0.0000", CultureInfo.InvariantCulture));
+            SelfTest.Check((r26AlignMax - r26AlignMin) < 0.5,
+                "R26 the disease, measured: the ALIGNED averager on the same unaligned slices kept under half the sine (the index-mixed EMA attenuates ~0.21 — the sinc-like factor; the stream engine is the cure)",
+                "alignedVpp=" + (r26AlignMax - r26AlignMin).ToString("0.0000", CultureInfo.InvariantCulture));
+
+            // (b) the noise law survives the change of domain: the EMA in
+            // time still brings uncorrelated noise to exactly 1/sqrt(N)
+            var r26Noise = new ScopeAcquisition.StreamAverager(16);
+            var r26Rng = new Random(26);
+            var r26In = new double[60000];
+            for (int ci = 0; ci < r26In.Length; ci++) r26In[ci] = r26Rng.NextDouble() * 2 - 1;
+            double[] r26NoiseOut = null;
+            for (int ci = 0; ci < r26In.Length; ci += 1000)
+            {
+                var piece = new double[1000];
+                Array.Copy(r26In, ci, piece, 0, 1000);
+                r26NoiseOut = r26Noise.Process(piece);
+            }
+            double r26InSq = 0, r26OutSq = 0;
+            for (int ci = 0; ci < r26In.Length; ci++) r26InSq += r26In[ci] * r26In[ci];
+            for (int ci = 0; ci < r26NoiseOut.Length; ci++) r26OutSq += r26NoiseOut[ci] * r26NoiseOut[ci];   // the LAST chunk — the steady state
+            double r26InSigma = Math.Sqrt(r26InSq / r26In.Length);
+            double r26OutSigma = Math.Sqrt(r26OutSq / r26NoiseOut.Length);
+            SelfTest.Check(Math.Abs(r26OutSigma - r26InSigma / 4.0) <= 0.15 * (r26InSigma / 4.0),
+                "R26 stream average: the noise law holds in time — uncorrelated noise falls to exactly 1/sqrt(16) of the MEASURED input sigma",
+                "in=" + r26InSigma.ToString("0.0000", CultureInfo.InvariantCulture) + " out=" + r26OutSigma.ToString("0.0000", CultureInfo.InvariantCulture));
+
+            // (c) chunking invariance: the stream EMA is a pure per-sample
+            // recursion — 1-at-a-time, whole, and random chunkings are
+            // bit-identical
+            var r26Rng2 = new Random(262);
+            var r26One = new ScopeAcquisition.StreamAverager(8);
+            var r26All = new ScopeAcquisition.StreamAverager(8);
+            var r26Mix = new ScopeAcquisition.StreamAverager(8);
+            var r26OneOut = new double[5000];
+            var r26AllOut = new double[5000];
+            var r26MixOut = new double[5000];
+            var r26MixSrc = new double[5000];
+            for (int ci = 0; ci < 5000; ci++) r26MixSrc[ci] = Math.Sin(ci * 0.01) + 0.1 * Math.Cos(ci * 0.37);
+            for (int ci = 0; ci < 5000; ci++)
+            {
+                var one = r26One.Process(new double[] { r26MixSrc[ci] });
+                r26OneOut[ci] = one[0];
+            }
+            var whole = r26All.Process(r26MixSrc);
+            Array.Copy(whole, r26AllOut, 5000);
+            int r26Pos = 0;
+            while (r26Pos < 5000)
+            {
+                int take = Math.Min(5000 - r26Pos, 1 + r26Rng2.Next(97));
+                var piece = new double[take];
+                Array.Copy(r26MixSrc, r26Pos, piece, 0, take);
+                var mo = r26Mix.Process(piece);
+                Array.Copy(mo, 0, r26MixOut, r26Pos, take);
+                r26Pos += take;
+            }
+            bool r26Same = true;
+            for (int ci = 0; ci < 5000; ci++)
+            {
+                if (r26OneOut[ci] != r26AllOut[ci] || r26AllOut[ci] != r26MixOut[ci]) r26Same = false;
+            }
+            SelfTest.Check(r26Same,
+                "R26 stream average: 1-at-a-time, whole and random chunkings are bit-identical (a pure per-sample recursion — the chunking law)");
+
+            // (d) the stream envelope: a 1-sample glitch stays visible for
+            // exactly N samples, then is gone
+            var r26Env = new ScopeAcquisition.StreamEnvelope(16);
+            var r26Flat = new double[201];
+            r26Flat[100] = 5.0;
+            double[] r26EnvOut = r26Env.Process(r26Flat);
+            int r26GlitchPoints = 0;
+            for (int ci = 0; ci < r26EnvOut.Length; ci++) if (r26EnvOut[ci] >= 4.9) r26GlitchPoints++;
+            bool r26Gone = true;
+            for (int ci = 120; ci < r26EnvOut.Length; ci++) if (r26EnvOut[ci] > 0.0) r26Gone = false;
+            SelfTest.Check(r26EnvOut.Length == 200 && r26GlitchPoints == 16 && r26Gone,
+                "R26 stream envelope: the 1-sample glitch stays visible for exactly N=16 samples (16 output points across 8 pairs), then the window moves past",
+                "points=" + r26GlitchPoints + " out=" + r26EnvOut.Length);
+
+            // (e) the envelope hugs a clean sine — and the aligned
+            //     envelope's +/-A band, measured on the same slices
+            var r26EnvS = new ScopeAcquisition.StreamEnvelope(16);
+            double r26Hug = 0;
+            var r26EnvAlign = new ScopeAcquisition.Envelope(16);
+            double r26Band = 0;
+            for (int cc = 0; cc < 20; cc++)
+            {
+                var slice = new double[4096];
+                Array.Copy(r26Sine, cc * 4096, slice, 0, 4096);
+                double[] se = r26EnvS.Process(slice);
+                double[] ae = r26EnvAlign.Process(slice);
+                if (cc < 4) continue;
+                for (int ci = 0; ci + 1 < se.Length; ci += 2)
+                {
+                    double spread = se[ci + 1] - se[ci];
+                    if (spread > r26Hug) r26Hug = spread;
+                }
+                for (int ci = 0; ci + 1 < ae.Length; ci += 2)
+                {
+                    double spread = ae[ci + 1] - ae[ci];
+                    if (spread > r26Band) r26Band = spread;
+                }
+            }
+            SelfTest.Check(r26Hug < 0.11 && r26Band > 0.8,
+                "R26 stream envelope: a 1 kHz sine's 16-sample window hugs the waveform (worst pair spread < 0.11 V) while the ALIGNED envelope drew the full +/-A band (> 0.8 V) on the same unaligned slices",
+                "hug=" + r26Hug.ToString("0.000", CultureInfo.InvariantCulture) + " band=" + r26Band.ToString("0.000", CultureInfo.InvariantCulture));
+
+            // (f) the stream envelope's carry: odd chunks never drop or
+            // double a sample — any chunking is bit-identical
+            var r26EnvA = new ScopeAcquisition.StreamEnvelope(8);
+            var r26EnvB = new ScopeAcquisition.StreamEnvelope(8);
+            var r26EnvSrc = new double[3000];
+            for (int ci = 0; ci < 3000; ci++) r26EnvSrc[ci] = Math.Sin(ci * 0.05) * (1 + 0.3 * Math.Sin(ci * 0.003));
+            var r26EnvWhole = r26EnvA.Process(r26EnvSrc);
+            var r26EnvPieces = new List<double>();
+            var r26Rng3 = new Random(263);
+            int r26Ep = 0;
+            while (r26Ep < 3000)
+            {
+                int take = Math.Min(3000 - r26Ep, 1 + r26Rng3.Next(50));
+                var piece = new double[take];
+                Array.Copy(r26EnvSrc, r26Ep, piece, 0, take);
+                var po = r26EnvB.Process(piece);
+                for (int ci = 0; ci < po.Length; ci++) r26EnvPieces.Add(po[ci]);
+                r26Ep += take;
+            }
+            var r26EnvPieceArr = r26EnvPieces.ToArray();
+            bool r26EnvSame = r26EnvWhole.Length == r26EnvPieceArr.Length;
+            for (int ci = 0; r26EnvSame && ci < r26EnvWhole.Length; ci++)
+            {
+                if (r26EnvWhole[ci] != r26EnvPieceArr[ci]) r26EnvSame = false;
+            }
+            SelfTest.Check(r26EnvSame,
+                "R26 stream envelope: whole and random (odd-including) chunkings are bit-identical — the 1-sample carry never drops or doubles a pair",
+                "whole=" + r26EnvWhole.Length + " pieces=" + r26EnvPieceArr.Length);
+
             var acqRing = new ScopeAcquisition.DeepRing(1000);
             var acqStream = new double[2500];
             for (int ci = 0; ci < 2500; ci++) acqStream[ci] = ci * 0.5;

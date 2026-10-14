@@ -7376,3 +7376,93 @@ BATTERY 7/7 RED (the loop back, both states' allocations back, the
 guard removed, the per-tick scratch allocation, the live pull through
 the locking indexer, the axis/diff swap). Battery: static 316/316.
 Firmware untouched. Stamp R282.117 / 0.1.117.
+
+
+## PART R26 — the S6 cluster: the rolling modes' engines + the anchor's
+rounding disease (V2 S6-02 + S6-03)
+
+Two findings, one stream — the ROLLING drain.
+
+S6-02 (the wrong engines): Average and Envelope in ROLLING ran the
+ACQUISITION-ALIGNED engines on an unaligned stream. The aligned
+Averager mixes sample i of each acquisition window with sample i of
+the previous one — but a rolling stream's slices are not acquisitions:
+4096-sample slices of a 1 kHz sine at 1 MS/s shift 96 samples per
+slice, so the aligned mean IS a sinc-like filter that kept ~20.7% of
+the amplitude (the mirror's steady-state number, 0.207 — the audit's
+acceptance test: Vpp within 1% of the Sample mode; the old engine was
+at 20.7%). The aligned Envelope drew the min/max across whole
+acquisitions — on a rolling stream that is the full +/-A band
+(0.998 of the sine's span), a band, not an envelope (the stream one
+hugs at 0.047). THE KEY DISCOVERY: the Triggered path NEVER used these
+engines (its windows are RAW), so the aligned pair was only ever alive
+in the unaligned contexts (rolling + AutoSweep) — exactly where it was
+wrong. THE FIX: two new Core engines, and the rolling drain rides
+them: StreamAverager (the EMA in TIME — the exponential mean
+sample-to-sample across the whole LIVE stream, alpha = 2/(N+1), the
+noise law 1/sqrt(N) intact, non-finite inputs skipped and the
+accumulator reseeded, chunking-invariant bit-identical) and
+StreamEnvelope (the sliding min/max of the last N SAMPLES — two points
+per pair, the count preserved (the R282as full-rate law), a monotonic
+wedge queue, the odd tail carried across chunks so every sample is
+seen exactly once). The aligned engines STAY (the Triggered contract
+is untouched); the DisplayHint texts now tell the truth about which
+law is running (the EMA's corner at fs/(pi*(N-1)), the envelope's
+N-sample glitch memory).
+
+S6-03 (the anchor's rounding disease): the output-grid anchor was
+ROUNDING-driven — wireStart = (wireStart + D/2)/D after decimation —
+but the lossless decimator CARRIES partial groups across chunks, so
+the rounded anchor jitters by +/-1 output on a continuous stream. At
+D=3 with 64-sample slices the old starts read 0, 21, 43(!), 64
+against ends 21, 42, 65 — a FALSE NoteGap(1) every few chunks (333
+false gaps AND 333 one-sample overlaps per 1000 chunks in the mirror),
+cutting the FFT's ReadNew and jittering the mirror's epochs; the
+HighRes twin (the x2 reshape) fired the same disease on every OTHER
+odd-length chunk (50/100). THE FIX: the anchor is CONTINUITY-driven.
+The verdict rides the RAW grid: on a continuous raw stream the output
+start IS the previous output end (the carry's own arithmetic — the
+output counter cannot disagree with itself); a gap is declared only
+when the RAW grid really jumped, and its size is
+ceil(missing/rawPerOutput) (a real 5-raw-sample hole at D=3 reads 2
+output samples — never zero, never rounded away). The raw-per-output
+ratio (D, x2 for HighRes) is tracked per channel (_tapWireRatio/
+_tapRawWireEnd), a rate or ratio change rebases (floor at the raw
+start), and the counters are maintained UNCONDITIONALLY (the anchor is
+stable whether or not the FFT listens). Five older pins were amended
+to the new law (E-3's R3-2 rounding, R282as's wire-clock units,
+R282aa's mirror A3, R282at's StreamEnvelope retirement ban — the new
+ScopeAcquisition.StreamEnvelope is a different engine; the retired
+display-decimation shapes stay banned by their own tokens — and P1-4's
+ledger/order law).
+
+METERS: mirror_r26.py, 12 proofs — M1 the false-gap autopsy (the OLD
+anchor: 333 gaps + 333 overlaps per 1000 continuous chunks at D=3/64,
+every gap exactly 1; the NEW law: zero; the HighRes odd-slice twin
+50/100 -> 0), M2 the real holes (ceil: 5->2, 9->3 output samples; the
+HighRes twin on odd 63-sample slices), M3 the disease measured (the
+aligned averager kept 0.2073 of a 1 kHz sine's Vpp where the stream
+one holds 0.9987 — the audit's 1% acceptance PASSES; the aligned
+envelope's 0.998 band vs the stream's 0.047 hug), M4 the engine laws
+(the 1-sample glitch stays visible exactly N=16 points; the noise law
+1/sqrt(N) in time; chunking invariance bit-identical on random splits).
+
+SELF-TESTS: 7 new Checks (2850 -> 2857) — the audit's acceptance
+(Vpp within 1% of Sample mode), the disease measured on the aligned
+engine, the noise law, the 1-at-a-time vs whole-feed equivalence, the
+glitch's N-point memory, the envelope's sine hug, and the
+random-split chunking invariance.
+
+GUARDS (check #317): the stream engines' own tokens (the alpha ctor,
+the non-finite skip/reseed, the monotonic wedge, the odd-tail carry,
+the unordered NaN verdict), the aligned engines must STAY, the UI
+wiring (the field types, the constructions, the mode swap, the call
+sites' shape), the honest DisplayHint texts, the anchor law's tokens
+(rawStart/rawPerOutput/the rate-ratio rebase/the ceil conversion/the
+continuous branch/the counter maintenance), the two old rounding
+shapes BANNED, and the 7 self-test prefixes. NEGATIVE BATTERY 11/11
+RED (the aligned engine back in any of the three wiring sites, both
+rounding shapes back, the continuous branch back to rounding, the ceil
+degraded to floor, the counters unmaintained, the old false hint, the
+carry dropped, a self-test token removed). Battery: static 317/317.
+Firmware untouched. Stamp R282.118 / 0.1.118.

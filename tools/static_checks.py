@@ -13832,10 +13832,19 @@ def check_e3_drain_geometry_snapshot():
     # AMENDED (P1-4): the anchor is computed ONCE, hoisted above every
     # consumer (the tap's ledger reads it too); the XY branch's duplicate
     # twin (wireStartXy) is retired — one arithmetic, one verdict.
-    for tok in ("wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;",
-                "wireStart = (wireStart + 1) / 2;"):
+    # AMENDED (R26, V2 S6-03): the ROUNDING RETIRED — the rounding WAS
+    # the disease (the decimator carries partial groups across chunks, so
+    # the rounded anchor jittered +/-1 output: 333 false NoteGaps per
+    # 1000 chunks at D=3/64). The anchor is CONTINUITY-driven: the start
+    # IS the previous output end on a continuous raw stream; a REAL raw
+    # jump notes ceil(missing/rawPerOutput).
+    for tok in ("long rawStart = wireStart;",
+                "if (geo.DecimFactor > 1) rawPerOutput *= geo.DecimFactor;",
+                "if (geo.AcquireMode == AcquireMode.HighRes) rawPerOutput *= 2;",
+                "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;",
+                "wireStart = _tapWireEnd[ch];"):
         if tok not in block:
-            problems.append("the wire-start division must ROUND to the nearest output slot (R3-2): missing %r" % tok)
+            problems.append("the continuity-driven anchor law (R26 S6-03) lost %r" % tok)
     if "wireStart /= _decimFactor" in block or "wireStartXy /= _decimFactor" in block:
         problems.append("the truncating wire-start division is back (R3-2)")
 
@@ -14133,11 +14142,15 @@ def check_p14_wire_hole_tap():
     # (4) the scope's ledger: the fields, the run-start seed, the rebase,
     #     and the ORDER (anchor -> NoteGap -> FeedChunk, inside the
     #     ProcessAcquiredChunk body — the mark must land BEFORE the chunk)
+    # AMENDED (R26, V2 S6-03): the gap verdict rides the RAW grid now
+    # (rate/ratio change or a raw jump), and the note is
+    # ceil(missing/rawPerOutput) — the old output-grid subtraction read
+    # the rounding jitter as holes.
     for tok in ("private long[] _tapWireEnd;",
                 "private double[] _tapWireRate;",
                 "_tapWireEnd[twi] = -1;",
-                "if (rate == _tapWireRate[ch] && _tapWireEnd[ch] >= 0",
-                "ScopeTapHub.NoteGap(ch, wireStart - _tapWireEnd[ch]);",
+                "if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0",
+                "ScopeTapHub.NoteGap(ch, gapOut);",
                 "_tapWireEnd[ch] = wireStart + chunk.Length;"):
         if tok not in scope:
             problems.append("the tap's wire ledger (P1-4): the scope lost %r" % tok)
@@ -14148,7 +14161,7 @@ def check_p14_wire_hole_tap():
         mend = scope.find("\n        private ", mstart)
         body = scope[mstart:mend if mend > 0 else len(scope)]
         anchor_i = body.find("bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);")
-        note_i = body.find("ScopeTapHub.NoteGap(ch, wireStart - _tapWireEnd[ch]);")
+        note_i = body.find("ScopeTapHub.NoteGap(ch, gapOut);")
         # (GPT-F14 amendment: the feed NAMES its front end now — the third
         # argument is the transformer itself; the order law is unchanged)
         feed_i = body.find("ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);")
@@ -23496,9 +23509,14 @@ def check_r282as_round():
     # AMENDED (E-3, R8-1 + R3-2; E-3b CS0841 — the belt local geo):
     # the divisions read the snapshot and ROUND to the nearest output
     # slot (the truncation bias died).
-    for token in ("if (geo.DecimFactor > 1) wireStart = (wireStart + geo.DecimFactor / 2) / geo.DecimFactor;",
-                  "if (geo.AcquireMode == AcquireMode.HighRes) wireStart = (wireStart + 1) / 2;",
-                  "haveWireStart = TryGetWireStart(ch, generated, out wireStart);",
+    # AMENDED (R26, V2 S6-03): the rounding RETIRED (it WAS the disease —
+    # the carried partial group jittered the rounded anchor +/-1 output);
+    # the anchor is CONTINUITY-driven now, the output clock's own law.
+    for token in ("haveWireStart = TryGetWireStart(ch, generated, out wireStart);",
+                  "long rawStart = wireStart;",
+                  "if (geo.DecimFactor > 1) rawPerOutput *= geo.DecimFactor;",
+                  "if (geo.AcquireMode == AcquireMode.HighRes) rawPerOutput *= 2;",
+                  "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;",
                   "ProcessAcquiredChunk(ch, chunk, false);"):
         if token not in scope:
             problems.append("the wire-clock unit law must carry '" + token + "'")
@@ -23857,8 +23875,14 @@ def check_r282at_chart_surgery():
     ], "the slice-boundary seams (A6)", "OscilloscopeWindow")
 
     # (5) the retirements — window + self-test + the file itself
-    if "StreamEnvelope" in scope or "DisplayStride" in scope:
-        problems.append("OscilloscopeWindow still carries the retired envelope machinery (StreamEnvelope/DisplayStride)")
+    # AMENDED (R26, V2 S6-02): ScopeAcquisition.StreamEnvelope is a NEW
+    # engine (the rolling min/max over the live stream's last N samples —
+    # the S6-02 law); the RETIRED display-decimation machinery stays
+    # banned by its own shapes: DisplayStride, the static AnchorXs API,
+    # and the unqualified Core type (new StreamEnvelope( — the retired
+    # file's own ctor shape).
+    if "DisplayStride" in scope or "StreamEnvelope.AnchorXs(" in scope or "new StreamEnvelope(" in scope:
+        problems.append("OscilloscopeWindow still carries the retired envelope-decimation machinery (DisplayStride / the old StreamEnvelope shapes)")
     if "new StreamEnvelope(" in st or "StreamEnvelope.AnchorXs(" in st:
         problems.append("SelfTestCases still carries the retired envelope blocks")
     if os.path.exists(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "StreamEnvelope.cs")):
@@ -25126,12 +25150,142 @@ def check_r25_render_loop_round():
     return problems
 
 
+
+
+def check_r26_rolling_modes_round():
+    """R26 (V2 S6-02 + S6-03 -- the S6 cluster). S6-02: Average and
+    Envelope in ROLLING ran the ACQUISITION-ALIGNED engines on an
+    unaligned stream -- the Averager mixes sample i of each slice with
+    sample i of the previous one (4096-sample slices of a 1 kHz sine at
+    1 MS/s shift 96 samples per slice), a sinc-like attenuation that
+    kept ~20% of the amplitude; the Envelope drew the full +/-A band.
+    THE LAW: the rolling drain rides the STREAM engines -- StreamAverager
+    (the EMA in TIME, sample-to-sample across the whole stream, the
+    noise law 1/sqrt(N) intact) and StreamEnvelope (the sliding min/max
+    of the last N samples, two points per pair, the count preserved --
+    the R282as full-rate law). The aligned engines stay (the Triggered
+    contract). S6-03: the output-grid anchor was ROUNDING-driven --
+    (wireStart + D/2)/D -- but the decimator CARRIES partial groups
+    across chunks, so the rounded anchor jittered +/-1 output: at D=3
+    with 64-sample slices the anchors read 0,21,43(!),64 against ends
+    21,42,65 -- a FALSE NoteGap(1) every few chunks (333 per 1000 in
+    the mirror) plus 1-sample overlaps, cutting the FFT's ReadNew and
+    jittering the mirror's epochs. THE LAW: the anchor is CONTINUITY-
+    driven -- on a continuous raw stream the output start IS the
+    previous output end; a gap is declared only when the RAW grid
+    jumped, converted as ceil(missing/rawPerOutput); the counters are
+    maintained unconditionally (the anchor is stable whether or not the
+    FFT listens)."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r26.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r26.py is missing (the S6-cluster mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r26 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        acq = rd("OcsFFT.Core/Signals/ScopeAcquisition.cs")
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        cases = rd("OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    except Exception as ex:
+        return ["R26 read failed: " + str(ex)]
+
+    # (1) the stream engines (Core) + the aligned engines STAY (the Triggered contract)
+    for tok in ("public sealed class StreamAverager",
+                "_alpha = 2.0 / (n + 1);",
+                "if (!_has || double.IsNaN(_y) || double.IsInfinity(_y))",
+                "public sealed class StreamEnvelope",
+                "_out[2 * k] = _minVal[_minHead];",
+                "_out[2 * k + 1] = _maxVal[_maxHead];",
+                "_carryHas = chunk.Length - consumed == 1;",
+                "if (double.IsNaN(v) || double.IsInfinity(v)) return;   // unordered — not a min/max fact"):
+        if tok not in acq:
+            problems.append("ScopeAcquisition lost the stream-engine token %r (R26 S6-02)" % tok)
+    for tok in ("public sealed class Averager", "public sealed class Envelope"):
+        if tok not in acq:
+            problems.append("the ALIGNED engine %r must STAY (the Triggered contract, R26) — the stream law replaced its ROLLING use, not the engine" % tok)
+
+    # (2) the UI wiring: the arrays, the construction, the swap, both call sites
+    for tok in ("private ScopeAcquisition.StreamAverager[] _avgers;",
+                "private ScopeAcquisition.StreamEnvelope[] _envelopes;",
+                "_avgers[ch] = new ScopeAcquisition.StreamAverager(_avgCount);",
+                "_envelopes[ch] = new ScopeAcquisition.StreamEnvelope(_avgCount);",
+                "freshAvg[ch] = new ScopeAcquisition.StreamAverager(_avgCount);",
+                "freshEnv[ch] = new ScopeAcquisition.StreamEnvelope(_avgCount);"):
+        if tok not in scope:
+            problems.append("the scope lost the stream-engine wiring token %r (R26 S6-02)" % tok)
+
+    # (3) the honest hint texts (the old claims were false in Rolling)
+    for tok in ("the exponential mean across the LIVE stream",
+                "the minimum and maximum of the last N = ",
+                " a glitch stays visible for N samples"):
+        if tok not in scope:
+            problems.append("the DisplayHint lost the honest stream-mode text %r (R26 S6-02)" % tok)
+    for banned in (" windows — the repetitive signal reinforces, uncorrelated noise cancels",
+                   " acquisitions — a glitch that appears ONCE stays on screen for the whole cycle"):
+        if banned in scope:
+            problems.append("the old (false-in-Rolling) DisplayHint claim is back (R26 S6-02): %r" % banned)
+
+    # (4) the anchor law: continuity-driven, RAW-grid verdict, ceil conversion
+    for tok in ("long rawStart = wireStart;   // the RAW grid's start (pre-division)",
+                "long rawPerOutput = 1;",
+                "if (geo.DecimFactor > 1) rawPerOutput *= geo.DecimFactor;",
+                "if (geo.AcquireMode == AcquireMode.HighRes) rawPerOutput *= 2;",
+                "if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0)",
+                "wireStart = rawStart / rawPerOutput;",
+                "else if (rawStart > _tapRawWireEnd[ch])",
+                "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;",
+                "ScopeTapHub.NoteGap(ch, gapOut);",
+                "wireStart = _tapWireEnd[ch] + gapOut;",
+                "wireStart = _tapWireEnd[ch];",
+                "_tapWireRatio[ch] = rawPerOutput;",
+                "_tapRawWireEnd[ch] = rawStart + generated;",
+                "private long[] _tapWireRatio;",
+                "private long[] _tapRawWireEnd;",
+                "_tapWireRatio[twi] = -1;",
+                "_tapRawWireEnd[twi] = -1;"):
+        if tok not in scope:
+            problems.append("the anchor law lost the token %r (R26 S6-03)" % tok)
+
+    # (5) the OLD rounding shapes must be GONE
+    for banned in ("(wireStart + geo.DecimFactor / 2) / geo.DecimFactor",
+                   "(wireStart + 1) / 2;"):
+        if banned in scope:
+            problems.append("the old rounding-driven anchor is back (R26 S6-03): %r" % banned)
+
+    # (6) the tap block: the feed only (the gap note lives in the anchor law)
+    for tok in ("// R26/V2 S6-03: the gap note now lives in the anchor law",
+                "the counters are maintained unconditionally"):
+        if tok not in scope:
+            problems.append("the tap block lost its R26 note %r" % tok)
+
+    # (7) the self-tests (anchored at each Check's own PREFIX)
+    for tok in ("R26 stream average: the audit's acceptance",
+                "R26 the disease, measured",
+                "R26 stream average: the noise law",
+                "R26 stream average: 1-at-a-time",
+                "R26 stream envelope: the 1-sample glitch",
+                "R26 stream envelope: a 1 kHz sine's",
+                "R26 stream envelope: whole and random"):
+        if tok not in cases:
+            problems.append("the R26 self-test lost its token: %r" % tok)
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
     ("R23 the setup-hold clock-surface round (V2 S8-02 -- the setup & hold CLOCK LEVEL is VISIBLE and labelled: type 11 joins the level families with the label swapped to Clock level:, and the CLOCK EDGE twin is visible too (a stale hidden Rising blinded a falling-edge clock); the case-11 ctor wiring pins that the visible row/combo ARE the wired inputs; the old hidden shapes are BANNED)", check_r23_setup_hold_surface_round),
     ("R24 the auto-sweep handoff round (V2 S5-03 -- the AUTO sweep handoff leaves the UI thread: the worker waits the old capture task (250 ms, OFF the UI), AutoSweep runs ONLY after the old task completed, a task that will not exit DEFERS the sweep (no third consumer, no sample theft) and the next tick retries; the generation rides BOTH capture loop heads so a task that missed the flag window still exits (the revival disease is dead); the in-flight gate owns the cycle; the on-UI wait shapes are BANNED)", check_r24_auto_sweep_round),
     ("R25 the render-loop round (V2 S5-04 + S5-05 -- DrawZoom pulls its window through CopyTail(skipTail = fromEnd - span): ONE lock + two memcpys instead of 125k locking-indexer hits per tick (~7.5M locks/s on the UI at 60 fps); DrawRefA's three window-sized per-tick allocations became REUSED scratches with the LENGTH-PURE axis cache (0 bytes steady-state instead of ~24 MB/tick of LOH churn); the old shapes are BANNED and the axis rebuild lives inside its length guard)", check_r25_render_loop_round),
+    ("R26 the S6 cluster (V2 S6-02 + S6-03 -- the rolling modes ride the STREAM engines: the EMA in TIME (the aligned engine kept ~20% of a 1 kHz sine on unaligned slices) and the sliding-window min/max envelope (the aligned one drew the full +/-A band); the aligned engines stay for the Triggered contract; the output-grid anchor is CONTINUITY-driven: on a continuous raw stream the start IS the previous output end, a gap only on a REAL raw jump converted as ceil(missing/rawPerOutput) — the old rounding opened 333 false NoteGaps per 1000 chunks at D=3; the rounding shapes are BANNED)", check_r26_rolling_modes_round),
 ])
 
 

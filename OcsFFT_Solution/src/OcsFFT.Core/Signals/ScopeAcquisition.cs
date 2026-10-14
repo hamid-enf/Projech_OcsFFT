@@ -229,6 +229,167 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        /// <summary>R26/V2 S6-02: the STREAMING average — the time-domain
+        /// law for a continuous (rolling) run. The acquisition-aligned
+        /// Averager above averages sample i of each ACQUISITION against
+        /// sample i of the previous one — meaningful only when every
+        /// acquisition starts at the same trigger; a rolling stream has
+        /// no alignment (4096-sample slices of a 1 kHz sine at 1 MS/s
+        /// shift 96 samples per slice = 0.096 cycle, and the
+        /// index-aligned EMA attenuated the amplitude to ~20% — the
+        /// audit's sinc-like factor, measured). THIS engine is the same
+        /// exponential mean (alpha = 2/(N+1), the noise variance exactly
+        /// 1/N) applied SAMPLE-TO-SAMPLE across the whole stream — a
+        /// causal low-pass whose corner sits at fs*alpha/(2*pi): the
+        /// "average N" promise, honestly kept in time. Non-finite inputs
+        /// are skipped (the R19 S3-03 law); a poisoned state re-seeds
+        /// from the next finite sample. Process returns a REUSED buffer
+        /// — read-only consumers within the same tick.</summary>
+        public sealed class StreamAverager
+        {
+            private readonly double _alpha;
+            private double _y;
+            private bool _has;
+            private double[] _out;
+
+            public StreamAverager(int n)
+            {
+                if (n < 2 || n > 512) throw new ArgumentOutOfRangeException("n",
+                    "Average depth must be 2..512 (got " + n + ").");
+                _alpha = 2.0 / (n + 1);
+            }
+
+            public double[] Process(double[] chunk)
+            {
+                if (chunk == null) throw new ArgumentNullException("chunk");
+                if (chunk.Length == 0) return chunk;
+                if (_out == null || _out.Length != chunk.Length) _out = new double[chunk.Length];
+                for (int i = 0; i < chunk.Length; i++)
+                {
+                    double x = chunk[i];
+                    if (double.IsNaN(x) || double.IsInfinity(x))
+                    {
+                        // the input is skipped; the state keeps its last
+                        // finite value (pre-seed: the non-finite point
+                        // passes through — the finite gate downstream
+                        // owns the display honesty)
+                        _out[i] = _has ? _y : x;
+                        continue;
+                    }
+                    if (!_has || double.IsNaN(_y) || double.IsInfinity(_y))
+                    {
+                        _y = x;
+                        _has = true;
+                    }
+                    else
+                    {
+                        _y += _alpha * (x - _y);
+                    }
+                    _out[i] = _y;
+                }
+                return _out;
+            }
+
+            public void Reset()
+            {
+                _y = 0;
+                _has = false;
+            }
+        }
+
+        /// <summary>R26/V2 S6-02: the STREAMING envelope — the time-domain
+        /// law. The acquisition-aligned Envelope above holds the min/max
+        /// of each sample pair across the last N ACQUISITIONS (a glitch
+        /// stayed on screen for N trigger-aligned acquisitions); on an
+        /// unaligned stream that degenerated into the full +/-A band —
+        /// not a waveform. THIS engine slides a window of the last N
+        /// SAMPLES over the stream (the monotonic wedge: O(1) amortized
+        /// per sample) and emits, for each consecutive pair, the
+        /// window's (min, max) — two points per pair, the count
+        /// preserved (the R282as full-rate law). A glitch stays visible
+        /// for N samples; a clean sine's envelope hugs its own waveform.
+        /// An odd tail sample CARRIES to the next chunk (the decimator's
+        /// own continuity law — never dropped, never doubled). Non-finite
+        /// samples are not pushed (they do not order); the window holds
+        /// the last N finite samples.</summary>
+        public sealed class StreamEnvelope
+        {
+            private readonly int _n;
+            private readonly long[] _minIdx;
+            private readonly double[] _minVal;
+            private readonly long[] _maxIdx;
+            private readonly double[] _maxVal;
+            private int _minHead, _minCount;
+            private int _maxHead, _maxCount;
+            private long _pushed;            // the absolute finite-sample counter
+            private bool _carryHas;          // the odd tail's one-sample carry
+            private double _carryX;
+            private double[] _out;
+
+            public StreamEnvelope(int n)
+            {
+                if (n < 2 || n > 512) throw new ArgumentOutOfRangeException("n",
+                    "Envelope depth must be 2..512 (got " + n + ").");
+                _n = n;
+                int cap = n + 2;             // the wedge never holds more than n+1
+                _minIdx = new long[cap]; _minVal = new double[cap];
+                _maxIdx = new long[cap]; _maxVal = new double[cap];
+            }
+
+            public double[] Process(double[] chunk)
+            {
+                if (chunk == null) throw new ArgumentNullException("chunk");
+                int extra = _carryHas ? 1 : 0;
+                int pairs = (extra + chunk.Length) / 2;
+                if (_out == null || _out.Length != 2 * pairs) _out = new double[2 * pairs];
+                for (int k = 0; k < pairs; k++)
+                {
+                    double a = (k == 0 && _carryHas) ? _carryX : chunk[2 * k - extra];
+                    double b = chunk[2 * k + 1 - extra];
+                    Push(a);
+                    Push(b);
+                    long expire = _pushed - _n;   // indices below this left the window
+                    while (_minCount > 0 && _minIdx[_minHead] < expire)
+                    {
+                        _minHead = (_minHead + 1) % _minIdx.Length;
+                        _minCount--;
+                    }
+                    while (_maxCount > 0 && _maxIdx[_maxHead] < expire)
+                    {
+                        _maxHead = (_maxHead + 1) % _maxIdx.Length;
+                        _maxCount--;
+                    }
+                    _out[2 * k] = _minVal[_minHead];
+                    _out[2 * k + 1] = _maxVal[_maxHead];
+                }
+                int consumed = 2 * pairs - extra;   // chunk samples this call consumed
+                _carryHas = chunk.Length - consumed == 1;
+                if (_carryHas) _carryX = chunk[chunk.Length - 1];
+                return _out;
+            }
+
+            private void Push(double v)
+            {
+                if (double.IsNaN(v) || double.IsInfinity(v)) return;   // unordered — not a min/max fact
+                long idx = _pushed++;
+                while (_minCount > 0 && _minVal[(_minHead + _minCount - 1) % _minIdx.Length] >= v) _minCount--;
+                int slot = (_minHead + _minCount) % _minIdx.Length;
+                _minIdx[slot] = idx; _minVal[slot] = v; _minCount++;
+                while (_maxCount > 0 && _maxVal[(_maxHead + _maxCount - 1) % _maxIdx.Length] <= v) _maxCount--;
+                slot = (_maxHead + _maxCount) % _maxIdx.Length;
+                _maxIdx[slot] = idx; _maxVal[slot] = v; _maxCount++;
+            }
+
+            public void Reset()
+            {
+                _minHead = 0; _minCount = 0;
+                _maxHead = 0; _maxCount = 0;
+                _pushed = 0;
+                _carryHas = false;
+                _carryX = 0;
+            }
+        }
+
         /// <summary>A circular sample buffer: O(1) Append (one or two
         /// seam copies of the chunk), zero shifting, one pinned array.
         /// The 1M-point deep buffer's List.RemoveRange(0, ...) moved up
