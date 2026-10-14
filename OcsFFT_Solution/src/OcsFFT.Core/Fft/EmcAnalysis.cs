@@ -303,11 +303,34 @@ namespace Enf.OcsFFT.Core.Fft
             if (frequenciesHz.Length != db.Length)
                 throw new ArgumentException("Frequencies and values must be parallel.");
             LimitVerdict verdict = null;
+            bool nonFinite = false;
             for (int i = 0; i < frequenciesHz.Length; i++)
             {
                 double? limit = ValueAtMhz(frequenciesHz[i] / 1e6);
                 if (limit == null) continue;
-                double margin = limit.Value - db[i];
+                // S14-02 (the V2 audit's fail-open item): a reading that is
+                // not a finite number (NaN, ±Inf — an imported trace can
+                // carry them; the live analyzer floors at -240) is a
+                // VIOLATION, never a silent pass. The old margin
+                // comparisons were all false for NaN: a mid-trace NaN was
+                // never judged, and -Inf read a +Inf margin (a pass).
+                double v = db[i];
+                if (!(v >= -1e30 && v <= 1e30))
+                {
+                    nonFinite = true;
+                    if (verdict == null)
+                    {
+                        verdict = new LimitVerdict();
+                        verdict.WorstMarginDb = double.NaN;
+                        verdict.WorstFrequencyHz = frequenciesHz[i];
+                    }
+                    if (verdict.FirstViolationHz == null)
+                    {
+                        verdict.FirstViolationHz = frequenciesHz[i];
+                    }
+                    continue;
+                }
+                double margin = limit.Value - v;
                 if (verdict == null)
                 {
                     verdict = new LimitVerdict();
@@ -324,7 +347,10 @@ namespace Enf.OcsFFT.Core.Fft
                     verdict.FirstViolationHz = frequenciesHz[i];
                 }
             }
-            if (verdict != null) verdict.Pass = verdict.WorstMarginDb >= 0;
+            if (verdict != null)
+            {
+                verdict.Pass = verdict.WorstMarginDb >= 0 && !nonFinite;
+            }
             return verdict;
         }
 

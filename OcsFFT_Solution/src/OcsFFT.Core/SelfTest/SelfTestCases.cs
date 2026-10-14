@@ -19745,6 +19745,57 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(SpectrumPeakSearch.HighestPeak(db, 1000) == -1,
                 "highest peak (excursion 1000) -> none -> -1");
 
+            // ---- R40 (S14-06): the linear prominences ---------------------
+            // The searches ride AllProminences (the aggregate-stack law)
+            // now; every value must stay EXACTLY the walk's own.
+            {
+                double[] table = SpectrumPeakSearch.AllProminences(db);
+                bool same = table.Length == db.Length;
+                for (int i = 0; same && i < db.Length; i++)
+                {
+                    same = table[i] == SpectrumPeakSearch.Prominence(db, i);
+                }
+                // the audit's own disease shape: a descending 1/f spectrum
+                // (the walk's right side never finds a taller bin)
+                var fall = new double[3000];
+                for (int k = 0; k < fall.Length; k++) fall[k] = -12.0 * Math.Log10(k + 1);
+                double[] tableFall = SpectrumPeakSearch.AllProminences(fall);
+                for (int i = 0; i < fall.Length; i += 7)
+                {
+                    if (tableFall[i] != SpectrumPeakSearch.Prominence(fall, i)) { same = false; break; }
+                }
+                // a seeded random spectrum + a plateau field
+                var rnd40 = new Random(4242);
+                var noise = new double[2000];
+                for (int k = 0; k < noise.Length; k++) noise[k] = rnd40.NextDouble() * -25.0;
+                double[] tableNoise = SpectrumPeakSearch.AllProminences(noise);
+                for (int i = 0; i < noise.Length; i++)
+                {
+                    if (tableNoise[i] != SpectrumPeakSearch.Prominence(noise, i)) { same = false; break; }
+                }
+                SelfTest.Check(same,
+                    "S14-06 the aggregate-stack prominences are EXACTLY the walk's own values (the shoulder fixture, a 3000-bin descending 1/f, a seeded random spectrum) — the O(N) table the searches ride",
+                    "checked " + (db.Length + fall.Length / 7 + noise.Length) + " indices, all ==");
+            }
+            {
+                // the 262k-bin acceptance: the O(N^2) walk was ~1e10
+                // comparisons here; the table must stay in the milliseconds
+                var big = new double[262144];
+                var rndBig = new Random(262144);
+                for (int k = 0; k < big.Length; k++)
+                {
+                    big[k] = -12.0 * Math.Log10(k + 1) + rndBig.NextDouble() * 2.0 - 1.0;
+                }
+                var clock = Stopwatch.StartNew();
+                int found = SpectrumPeakSearch.HighestPeak(big, 6.0);
+                clock.Stop();
+                SelfTest.Check(found >= 1 && SpectrumPeakSearch.IsCandidate(big, found)
+                    && SpectrumPeakSearch.Prominence(big, found) >= 6.0
+                    && clock.ElapsedMilliseconds < 200,
+                    "S14-06 the 262144-bin 1/f worst case: HighestPeak answers in < 200 ms (the per-candidate walk was O(N^2) — tens of seconds)",
+                    found + " in " + clock.ElapsedMilliseconds + " ms");
+            }
+
             // ---- the marker table --------------------------------------------
             var set = new SpectrumMarkerSet();
             int m1 = set.Add(5000);
@@ -20869,6 +20920,32 @@ VAL_ 300 Bbb 0 ""x"" ;
             double[] outF = { 50000, 100000 };
             SelfTest.Check(qp.Evaluate(outF, new double[] { 80, 90 }) == null,
                 "verdict: a trace entirely outside the span -> no verdict (not a fake pass)");
+
+            // ---- R40 (S14-02): the fail-closed law ------------------------
+            // An imported trace can carry NaN/Inf; the old margin
+            // comparisons were all false for NaN (a silent pass) and -Inf
+            // read a +Inf margin. A non-finite in-span reading is a
+            // VIOLATION now.
+            double[] nanDb = { 40, double.NaN, 45 };
+            LimitVerdict vNan = qp.Evaluate(passF, nanDb);
+            SelfTest.Check(vNan != null && !vNan.Pass
+                && vNan.FirstViolationHz == 1000000
+                && Math.Abs(vNan.WorstMarginDb - 11.0) < tol,
+                "R40/S14-02 a NaN mid-trace FAILS CLOSED: the violation sits at 1 MHz (the old comparisons were all false -> the NaN was never judged), the worst margin stays the FINITE worst (11 dB at 10 MHz)");
+            double[] negInfDb = { 40, double.NegativeInfinity, 45 };
+            LimitVerdict vNeg = qp.Evaluate(passF, negInfDb);
+            SelfTest.Check(vNeg != null && !vNeg.Pass && vNeg.FirstViolationHz == 1000000,
+                "R40/S14-02 -Inf mid-trace FAILS (the old margin was +Inf — a pass)");
+            double[] posInfDb = { 40, double.PositiveInfinity, 45 };
+            LimitVerdict vPos = qp.Evaluate(passF, posInfDb);
+            SelfTest.Check(vPos != null && !vPos.Pass && vPos.FirstViolationHz == 1000000,
+                "R40/S14-02 +Inf mid-trace still FAILS (the one direction the old law caught — now via the same guard)");
+            double[] nanFirstDb = { double.NaN, 50, 45 };
+            LimitVerdict vFirst = qp.Evaluate(passF, nanFirstDb);
+            SelfTest.Check(vFirst != null && !vFirst.Pass
+                && vFirst.FirstViolationHz == 160000
+                && double.IsNaN(vFirst.WorstMarginDb),
+                "R40/S14-02 a NaN as the FIRST in-span bin: no finite margin exists, the worst reads NaN and the verdict is FAIL — never a pass");
 
             SelfTest.CheckThrows<FormatException>(delegate { LimitLine.Parse(""); },
                 "limits: an empty line refused");
@@ -30170,6 +30247,98 @@ steps:
                     "The largest wavelet needs at least 1849 samples, got 64."),
                 "cwt the refusals: too short, a bad rate, too many octaves, "
                 + "a wavelet that cannot fit");
+
+            // ---- C6 (R40/S14-07a): the FFT correlation == the direct sum --
+            {
+                const int ne = 1024;
+                var rndCwt = new Random(99);
+                var xe = new double[ne];
+                for (int i = 0; i < ne; i++) xe[i] = rndCwt.NextDouble() * 2.0 - 1.0;
+                CwtResult re = CwtAnalysis.Analyze(xe, fs, 3, 2);
+                // the direct reference — the R196 law's own dot product
+                double worst = 0, scaleMax = 0;
+                for (int m = 0; m < re.ScaleSamples.Length; m++)
+                {
+                    double a = re.ScaleSamples[m];
+                    int half = (int)Math.Ceiling(a * Math.Sqrt(2.0 * Math.Log(1.0 / 1e-4)));
+                    for (int b = 0; b < ne; b += 5)
+                    {
+                        double sr = 0, si = 0;
+                        for (int j = -half; j <= half; j++)
+                        {
+                            int i = b + j;
+                            if (i >= 0 && i < ne)
+                            {
+                                double t = j / a;
+                                double env = Math.Exp(-0.5 * t * t) / a;
+                                sr += xe[i] * env * Math.Cos(6.0 * t);
+                                si -= xe[i] * env * Math.Sin(6.0 * t);
+                            }
+                        }
+                        double direct = sr * sr + si * si;
+                        double diff = Math.Abs(direct - re.MagnitudeSq[m, b]);
+                        if (diff > worst) worst = diff;
+                        if (direct > scaleMax) scaleMax = direct;
+                    }
+                }
+                SelfTest.Check(worst <= 1e-9 * scaleMax,
+                    "R40/S14-07a the FFT correlation is the SAME sum as the direct dot product (the wrapped kernel, X*conj(K), the inverse — rel < 1e-9)",
+                    "worst " + worst.ToString("E2", CultureInfo.InvariantCulture)
+                    + " vs max " + scaleMax.ToString("E2", CultureInfo.InvariantCulture));
+            }
+
+            // ---- C7 (R40/S14-07b): the 1/a law — equal tones read equal --
+            {
+                const int no = 16384;
+                double fLo = CwtAnalysis.ScaleFrequencyHz(64.0, fs);
+                var xo = new double[no];
+                for (int i = 0; i < no; i++)
+                {
+                    xo[i] = Math.Cos(2.0 * Math.PI * fLo * i / fs)
+                        + Math.Cos(2.0 * Math.PI * 2.0 * fLo * i / fs);
+                }
+                CwtResult ro = CwtAnalysis.Analyze(xo, fs, 6, 4);
+                int rowLo = -1, rowHi = -1;
+                for (int m = 0; m < ro.ScaleSamples.Length; m++)
+                {
+                    if (Math.Abs(ro.ScaleSamples[m] - 64.0) < 1e-9) rowLo = m;
+                    if (Math.Abs(ro.ScaleSamples[m] - 32.0) < 1e-9) rowHi = m;
+                }
+                double lo = 0, hi = 0;
+                for (int b = 3000; b < 13000; b++)
+                {
+                    if (ro.MagnitudeSq[rowLo, b] > lo) lo = ro.MagnitudeSq[rowLo, b];
+                    if (ro.MagnitudeSq[rowHi, b] > hi) hi = ro.MagnitudeSq[rowHi, b];
+                }
+                double delta = 10.0 * Math.Log10(hi / lo);
+                SelfTest.Check(Math.Abs(delta) <= 1.0,
+                    "R40/S14-07b the 1/a L1 normalization: two equal-amplitude sines an octave apart read within 1 dB (the un-normalized kernel brightened 20log10(a) — 6 dB per octave — toward the coarse rows)",
+                    delta.ToString("F3", CultureInfo.InvariantCulture) + " dB");
+            }
+
+            // ---- C8 (R40/S14-07c): the cone of influence -------------------
+            {
+                CwtResult rc = CwtAnalysis.Analyze(new double[4096], fs, 4, 2);
+                bool coiOk = rc.CoiSamples.Length == 8;
+                for (int m = 0; coiOk && m < rc.CoiSamples.Length; m++)
+                {
+                    coiOk = Math.Abs(rc.CoiSamples[m]
+                        - Math.Sqrt(2.0) * rc.ScaleSamples[m]) < 1e-12;
+                }
+                SelfTest.Check(coiOk,
+                    "R40/S14-07c the cone of influence: CoiSamples[m] = sqrt(2)*a (the Torrence-Compo e-folding — the window draws the edge-contaminated wedge)");
+            }
+
+            // ---- C9 (R40/S14-07a): the worst legal setting's own clock -----
+            {
+                var zeros = new double[32768];
+                var clockCwt = Stopwatch.StartNew();
+                CwtAnalysis.Analyze(zeros, fs, 8, 12);
+                clockCwt.Stop();
+                SelfTest.Check(clockCwt.ElapsedMilliseconds < 6000,
+                    "R40/S14-07a the worst legal setting (96 scales x 32768 samples) transforms in < 6 s even debugged — the direct correlation was ~1.4e10 MACs (tens of seconds; the freeze the audit measured)",
+                    clockCwt.ElapsedMilliseconds + " ms");
+            }
         }
 
         private static int ArgTime(CwtResult r, int scale)
@@ -30401,6 +30570,28 @@ steps:
                 "mask the bounds: a -80 dB FLOOR fails the 4 too-quiet "
                 + "bins; both bounds NaN = a region that never fails; "
                 + "the ctor SORTS (out-of-order input is legal)");
+
+            // ---- S4 (R40/S14-02): the fail-closed law ---------------------
+            // A judged bin whose reading is not a finite number FAILS —
+            // the old bound checks (x < min, x > max) are both false for
+            // NaN, so an imported NaN read PASS.
+            var dbNan = new double[100];
+            for (int k = 0; k < 100; k++) dbNan[k] = -60.0;
+            dbNan[15] = double.NaN;        // 150 Hz — inside [100, 600)
+            SpectrumZoneMaskResult rNan = mask.Evaluate(freqs, dbNan);
+            SelfTest.Check(rNan.FailCount == 1 && rNan.PassCount == 45
+                && rNan.OutsideCount == 50 && !rNan.Passed
+                && Math.Abs(rNan.FirstFailHz - 150.0) < 1e-12,
+                "R40/S14-02 a NaN inside a judged segment FAILS and names 150 Hz (the old checks were both false -> the bin counted as a PASS)");
+            dbNan[15] = double.NegativeInfinity;
+            SpectrumZoneMaskResult rInf = mask.Evaluate(freqs, dbNan);
+            SelfTest.Check(rInf.FailCount == 1 && !rInf.Passed,
+                "R40/S14-02 -Inf inside a judged segment FAILS (the old floor check x < min was false for it)");
+            dbNan[15] = -60.0;
+            dbNan[0] = double.NaN;         // 0 Hz — OUTSIDE every segment
+            SpectrumZoneMaskResult rOut = mask.Evaluate(freqs, dbNan);
+            SelfTest.Check(rOut.FailCount == 0 && rOut.OutsideCount == 50 && rOut.Passed,
+                "R40/S14-02 a NaN OUTSIDE every segment stays counted, never judged (the span law is untouched)");
 
             // ---- S3: the refusals --------------------------------------
             SelfTest.Check(

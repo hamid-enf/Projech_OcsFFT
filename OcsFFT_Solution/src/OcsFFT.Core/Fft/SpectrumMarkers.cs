@@ -185,14 +185,83 @@ namespace Enf.OcsFFT.Core.Fft
             return db[i] >= db[i - 1] && db[i] > db[i + 1];
         }
 
+        /// <summary>S14-06 (the V2 audit's prominence item): ALL the
+        /// prominences in ONE linear pass — the aggregate-stack law. For
+        /// every index i: the saddle on each side is the minimum from i to
+        /// the nearest STRICTLY higher bin (or the edge) — the same ranges
+        /// the walk in <see cref="Prominence"/> visits — so every value is
+        /// BIT-IDENTICAL to the walk's (min over the same doubles, the
+        /// same Math.Max and subtraction). The walk is O(N) per candidate
+        /// and a descending spectrum (1/f noise, a low-pass skirt) never
+        /// finds a taller right bin: the old searches, which walked EVERY
+        /// candidate, were O(N^2) — ~1e10 comparisons at 262k bins, tens
+        /// of seconds on the UI thread. Each stack entry carries the
+        /// minimum of its segment; popping merges the segments, so the
+        /// total work is <= 4N stack operations.</summary>
+        internal static double[] AllProminences(double[] db)
+        {
+            int n = db.Length;
+            var prom = new double[n];
+            if (n <= 1)
+            {
+                if (n == 1) prom[0] = 0.0;
+                return prom;
+            }
+            var rightSaddle = new double[n];
+            var leftSaddle = new double[n];
+            var stackIdx = new int[n];
+            var stackMin = new double[n];
+            // the right side: i runs from the edge inwards; the stack
+            // holds the not-yet-dominated barriers, their segment minima
+            int sp = 0;
+            for (int i = n - 1; i >= 0; i--)
+            {
+                double agg = db[i];
+                while (sp > 0 && db[stackIdx[sp - 1]] <= db[i])
+                {
+                    if (stackMin[sp - 1] < agg) agg = stackMin[sp - 1];
+                    sp--;
+                }
+                rightSaddle[i] = agg;
+                stackIdx[sp] = i;
+                stackMin[sp] = agg;
+                sp++;
+            }
+            // the left side, mirrored
+            sp = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double agg = db[i];
+                while (sp > 0 && db[stackIdx[sp - 1]] <= db[i])
+                {
+                    if (stackMin[sp - 1] < agg) agg = stackMin[sp - 1];
+                    sp--;
+                }
+                leftSaddle[i] = agg;
+                stackIdx[sp] = i;
+                stackMin[sp] = agg;
+                sp++;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                double higher = leftSaddle[i] > rightSaddle[i]
+                    ? leftSaddle[i] : rightSaddle[i];
+                prom[i] = db[i] - higher;
+            }
+            return prom;
+        }
+
         /// <summary>The next qualifying peak strictly right of a bin
         /// (leftmost first), or -1.</summary>
         public static int NextPeakRight(double[] db, int fromBin, double excursionDb)
         {
             if (db == null) throw new ArgumentNullException("db");
+            // S14-06: the table replaces the per-candidate walk (O(N), and
+            // the values are the walk's own — the equivalence is pinned)
+            double[] prom = AllProminences(db);
             for (int i = fromBin + 1; i <= db.Length - 2; i++)
             {
-                if (IsCandidate(db, i) && Prominence(db, i) >= excursionDb) return i;
+                if (IsCandidate(db, i) && prom[i] >= excursionDb) return i;
             }
             return -1;
         }
@@ -202,9 +271,10 @@ namespace Enf.OcsFFT.Core.Fft
         public static int NextPeakLeft(double[] db, int fromBin, double excursionDb)
         {
             if (db == null) throw new ArgumentNullException("db");
+            double[] prom = AllProminences(db);   // S14-06
             for (int i = Math.Min(fromBin - 1, db.Length - 2); i >= 1; i--)
             {
-                if (IsCandidate(db, i) && Prominence(db, i) >= excursionDb) return i;
+                if (IsCandidate(db, i) && prom[i] >= excursionDb) return i;
             }
             return -1;
         }
@@ -214,10 +284,11 @@ namespace Enf.OcsFFT.Core.Fft
         public static int HighestPeak(double[] db, double excursionDb)
         {
             if (db == null) throw new ArgumentNullException("db");
+            double[] prom = AllProminences(db);   // S14-06
             int best = -1;
             for (int i = 1; i <= db.Length - 2; i++)
             {
-                if (IsCandidate(db, i) && Prominence(db, i) >= excursionDb)
+                if (IsCandidate(db, i) && prom[i] >= excursionDb)
                 {
                     if (best < 0 || db[i] > db[best]) best = i;
                 }

@@ -136,12 +136,20 @@ namespace Enf.OcsFFT.Core.Fft
                     if (seg.StartHz <= f && f < seg.EndHz)
                     {
                         judged = true;
-                        bool ok = true;
-                        if (!double.IsNaN(seg.MinDb) && db[k] < seg.MinDb)
+                        // S14-02 (the V2 audit's fail-open item): a judged
+                        // bin whose reading is not a finite number FAILS —
+                        // the old bound checks (x < min, x > max) are both
+                        // FALSE for NaN, so an imported NaN read PASS. The
+                        // compliance direction is fail-closed. (A NaN BOUND
+                        // still means "no bound on that side" — that
+                        // convention is the user's, not the data's.)
+                        double v = db[k];
+                        bool ok = v >= -1e30 && v <= 1e30;
+                        if (ok && !double.IsNaN(seg.MinDb) && v < seg.MinDb)
                         {
                             ok = false;
                         }
-                        if (!double.IsNaN(seg.MaxDb) && db[k] > seg.MaxDb)
+                        if (ok && !double.IsNaN(seg.MaxDb) && v > seg.MaxDb)
                         {
                             ok = false;
                         }

@@ -8397,3 +8397,78 @@ division gone, the mirror's FlatTop guard corrupted) + the silent
 control; full battery 324/324; the console meter: 3017 = 3011 + 6.
 
 Firmware untouched. Stamp R282.135 / 0.1.135.
+
+## PART R40 — the S14 family, part 2 (fail-closed masks, linear prominences, the scalogram's three laws)
+
+**S14-02 (the masks fail OPEN on NaN) — DONE.** LimitLine.Evaluate's
+margin comparisons are all false for a NaN (a mid-trace NaN was
+silently never judged) and -Inf read a +Inf margin — a PASS;
+SpectrumZoneMask's bound checks passed a NaN bin. THE LAW: a judged
+bin whose reading is not a finite number (NaN, ±Inf — an imported
+trace can carry them; the live analyzer floors at -240) is a
+VIOLATION: LimitLine fails with FirstViolationHz naming the bin and
+the worst margin riding the FINITE bins only (NaN as the first in-span
+bin: the worst margin reads NaN, still FAIL); the zone mask counts it
+in FailCount with FirstFailHz naming it. A NaN BOUND still means "no
+bound on that side" — the user's convention, not the data's. A NaN
+OUTSIDE every segment stays counted, never judged (the span law is
+untouched). +Inf already failed the old way (margin -Inf) — now via
+the same guard, pinned.
+
+**S14-06 (the O(N^2) prominence search) — DONE.** The walk scans each
+way until a strictly higher bin; on a descending spectrum (1/f noise,
+a low-pass skirt — common in audio and voltage) the right walk never
+finds one: O(N) per candidate, and the searches walked EVERY
+candidate — ~1e10 comparisons at 262k bins, tens of seconds on the UI
+thread (the analyzer's marker auto-search calls HighestPeak there).
+THE LAW: SpectrumPeakSearch.AllProminences — the aggregate-stack
+table, one pass per side, each stack entry carrying its segment's
+minimum; BIT-IDENTICAL to the walk's values (min over the same
+ranges, the same Math.Max and subtraction — the equivalence is pinned
+per index on the shoulder fixture, a 3000-bin descending 1/f and a
+seeded random spectrum), <= 4N stack operations. All three searches
+ride the table; the public single-query Prominence stays the walk
+(the reference law, its goldens untouched). The 262144-bin 1/f
+acceptance: HighestPeak answers in < 200 ms.
+
+**S14-07 (the scalogram) — DONE, three laws.** (a) THE FFT
+CORRELATION: W(b) = IFFT(FFT(x)·conj(FFT(psi))) at L = pow2 >=
+N + half(kernel) — the SAME sum as the direct dot product (pinned
+against an inline direct reference, rel < 1e-9), O(S·L log L) instead
+of O(S·N·kernel): the worst legal setting (96 scales x 32768) was
+~1.4e10 MACs — tens of seconds ON THE UI THREAD (OnAnalyze was
+synchronous); the window now runs the transform in Task.Run with an
+analyzing gate, and the transform itself answers the 96x32768 case in
+< 6 s even debugged (the C# self-test's own clock; numpy's mirror:
+0.25 s). The PAD LAW is exact: L >= N + half keeps every negative-tap
+read inside x's zero pad; L == N wraps the kernel's tail onto real
+samples (the mirror pins the break, the negative battery corrupts
+exactly this). A note the debug run taught us: the conj in X·conj(K)
+is magnitude-irrelevant for a REAL signal (the correlation against
+psi and conj(psi) are conjugates) — the law keeps it for the
+complex-input generality. (b) THE 1/a L1 NORMALIZATION: the Morlet
+response to an equal-amplitude tone grows with a — the un-normalized
+heat brightened 20·log10(a) dB toward the coarse rows (~6 dB per
+octave; the audit's 16x scale ratio = 24 dB). The kernel now carries
+1/a; two equal-amplitude tones an octave apart read within 1 dB
+(pinned). The R196 ridge/delta/chirp pins ride on (a per-row constant
+never moves an argmax); the C2 contrast pin survived with margin
+(2.47x / 3.59x against the 2.0x bar — computed in the mirror BEFORE
+the C# was touched). (c) THE CONE OF INFLUENCE:
+CwtResult.CoiSamples[m] = sqrt(2)·a (the Torrence-Compo e-folding);
+the window draws the cone as the below-floor dark wedge (the R83
+unwritten-cell law — the palette clamps), widening toward the coarse
+rows, and the measure line names it.
+
+**Meters:** the R40 pins in check #324 (the two fail-closed guards,
+the AllProminences pieces + the three table rides + the per-candidate
+walk ban, the FFT/pad/1/a/COI tokens + the direct-loop ban, the
+window's Task.Run gate + COI draw + the synchronous-call ban, the
+eight test pins, the executed mirror); negative battery 3/3 (the zone
+guard back to fail-open, the O(N^2) walk back in HighestPeak, the
+mirror's pad law dropped — the last one a genuine catch: the conj
+typo is magnitude-invisible on real signals, the pad law is not) +
+the silent control; full battery 324/324; the console meter:
+3030 = 3017 + 13.
+
+Firmware untouched. Stamp R282.136 / 0.1.136.

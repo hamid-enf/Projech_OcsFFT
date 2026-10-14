@@ -26474,6 +26474,77 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r39_lobe.py must PASS (the S14-03/04/05 laws): ' + r39r.stdout.strip()[-200:])
         except Exception as r39ex:
             problems.append('mirror_r39_lobe.py failed to run: ' + str(r39ex))
+
+    # ---- R40 (the V2 audit's S14 family, part 2): S14-02 — the
+    # compliance masks failed OPEN on NaN (LimitLine's margin
+    # comparisons are all false for a mid-trace NaN; the zone mask's
+    # bound checks pass it): a judged bin whose reading is not finite
+    # is a VIOLATION now (fail-closed). S14-06 — the prominence walk
+    # is O(N) per candidate on a descending spectrum and the searches
+    # walked EVERY candidate (O(N^2), ~1e10 comparisons at 262k bins):
+    # AllProminences, the aggregate-stack table (bit-identical values,
+    # <= 4N ops) rides all three searches. S14-07 — the scalogram's
+    # direct correlation ran ON THE UI THREAD, un-normalized and with
+    # no cone: the FFT correlation (the same sum, pinned), the 1/a L1
+    # normalization and the sqrt(2)a COI are the law; the window runs
+    # the transform on a worker and draws the cone. ----
+    zm = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumZoneMask.cs')).decode('utf-8-sig', errors='replace')
+    if 'bool ok = v >= -1e30 && v <= 1e30;' not in zm:
+        problems.append('the zone mask lost its fail-closed guard (R40/S14-02)')
+    emc40 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'EmcAnalysis.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('if (!(v >= -1e30 && v <= 1e30))',
+                  'verdict.Pass = verdict.WorstMarginDb >= 0 && !nonFinite;'):
+        if token not in emc40:
+            problems.append('LimitLine lost a fail-closed piece (missing %r, R40/S14-02)' % token)
+    smk = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumMarkers.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('internal static double[] AllProminences(double[] db)',
+                  'rightSaddle[i] = agg;',
+                  'leftSaddle[i] = agg;'):
+        if token not in smk:
+            problems.append('the linear prominences lost a piece (missing %r, R40/S14-06)' % token)
+    if smk.count('double[] prom = AllProminences(db);') != 3:
+        problems.append('a peak search stopped riding the prominence table (R40/S14-06: NextPeakRight/Left + HighestPeak)')
+    if 'Prominence(db, i) >= excursionDb' in smk:
+        problems.append('the per-candidate walk is back in a search — the O(N^2) disease (R40/S14-06)')
+    cwt = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'CwtAnalysis.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('int len = FftEngine.NextPowerOfTwo(n + hmax);',
+                  'double env = Math.Exp(-0.5 * t * t) / a;',
+                  'result.CoiSamples[m] = Math.Sqrt(2.0) * result.ScaleSamples[m];',
+                  'pr[k] = xr[k] * kr[k] + xi[k] * ki[k];'):
+        if token not in cwt:
+            problems.append('the scalogram lost an R40/S14-07 piece (missing %r)' % token)
+    if 'sr += samples[i] * kr[j + half];' in cwt:
+        problems.append('the direct correlation loop is back — the FFT law owns the transform (R40/S14-07a)')
+    sgw = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'ScalogramWindow.xaml.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('using System.Threading.Tasks;',
+                  'Task.Run(delegate',
+                  'private bool _analyzing;',
+                  'double coiFloor = max - 70.0 - 1.0;',
+                  'if (b < coi || b > n - 1 - coi) z[row, b] = coiFloor;'):
+        if token not in sgw:
+            problems.append('the scalogram window lost an R40/S14-07 piece (missing %r)' % token)
+    if 'result = CwtAnalysis.Analyze(samples, fs, octaves, voices);' in sgw:
+        problems.append('the synchronous Analyze-on-the-UI-thread call is back (R40/S14-07a)')
+    for token in ('R40/S14-02 a NaN mid-trace FAILS CLOSED',
+                  'R40/S14-02 a NaN inside a judged segment FAILS',
+                  'S14-06 the aggregate-stack prominences are EXACTLY',
+                  'S14-06 the 262144-bin 1/f worst case',
+                  'R40/S14-07a the FFT correlation is the SAME sum',
+                  'R40/S14-07b the 1/a L1 normalization',
+                  'R40/S14-07c the cone of influence',
+                  'R40/S14-07a the worst legal setting'):
+        if token not in stc:
+            problems.append('the R40 family lost a test pin (missing %r)' % token)
+    mirror40 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r40_s14.py')
+    if not os.path.exists(mirror40):
+        problems.append('tools/mirrors/mirror_r40_s14.py must exist (mirror-first: the S14-02/06/07 laws, R40)')
+    else:
+        try:
+            r40r = subprocess.run([sys.executable, mirror40], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r40r.stdout:
+                problems.append('mirror_r40_s14.py must PASS (the S14-02/06/07 laws): ' + r40r.stdout.strip()[-200:])
+        except Exception as r40ex:
+            problems.append('mirror_r40_s14.py failed to run: ' + str(r40ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

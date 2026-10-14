@@ -3,13 +3,14 @@
 // chirp over 16384 samples at 48 kS/s (0.341 s) — INSIDE the map's
 // span (the 6-octave/4-voice scale set maps 213 Hz .. 11.5 kHz at
 // 48 kS/s). Loaded captures analyze their first 32768 samples (the
-// direct correlation is O(N*K), one-shot). The display is honest
+// R40 FFT correlation, one-shot on a worker). The display is honest
 // about its axes: the y rows are log-spaced in frequency, so the axis
 // shows the ROW INDEX (row 0 at the bottom = the coarsest scale = the
 // lowest map frequency) and the measure line carries the map.
 
 using System;
 using System.Globalization;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.Core;
@@ -28,6 +29,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _demoSamples;
         private CaptureData _loadedCapture;
         private string _loadedFileName;
+        private bool _analyzing;   // S14-07: the re-entrancy gate
 
         public ScalogramWindow()
         {
@@ -128,17 +130,43 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Octaves and voices must be whole numbers.";
                 return;
             }
-            CwtResult result;
-            try
+            // S14-07a (the V2 audit's scalogram item): the transform runs
+            // on a WORKER — the old synchronous call froze the UI for the
+            // whole O(scales x N x kernel) correlation (the worst legal
+            // setting was tens of seconds). The FFT correlation (Core's
+            // R40 law) made it fast; this makes the UI honest regardless.
+            if (_analyzing) return;
+            _analyzing = true;
+            AnalyzeButton.IsEnabled = false;
+            HintText.Text = "Analyzing on a worker thread…";
+            int oct = octaves, voc = voices;
+            double fsRun = fs;
+            double[] run = samples;
+            string src = source;
+            Task.Run(delegate
             {
-                result = CwtAnalysis.Analyze(samples, fs, octaves, voices);
-            }
-            catch (Exception ex)
-            {
-                HintText.Text = "Analysis failed: " + ex.Message;
-                return;
-            }
-            Render(result, fs, samples.Length, source);
+                CwtResult result = null;
+                string error = null;
+                try
+                {
+                    result = CwtAnalysis.Analyze(run, fsRun, oct, voc);
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
+                Dispatcher.BeginInvoke((Action)delegate
+                {
+                    _analyzing = false;
+                    AnalyzeButton.IsEnabled = true;
+                    if (result == null)
+                    {
+                        HintText.Text = "Analysis failed: " + error;
+                        return;
+                    }
+                    Render(result, fsRun, run.Length, src);
+                });
+            });
         }
 
         private void Render(CwtResult r, double fs, int n, string source)
@@ -156,6 +184,21 @@ namespace Enf.OcsFFT.App.Views
                     double db = 10.0 * Math.Log10(r.MagnitudeSq[m, b] + 1e-300);
                     z[row, b] = db;
                     if (db > max) max = db;
+                }
+            }
+            // S14-07c: the cone of influence — within sqrt(2)*a samples of
+            // an edge the correlation is missing kernel mass (the zero
+            // pad) and the reading is untrustworthy. The cone is drawn as
+            // the BELOW-FLOOR dark wedge (the R83 unwritten-cell law: the
+            // palette clamps), widening toward the coarse rows.
+            double coiFloor = max - 70.0 - 1.0;
+            for (int m = 0; m < scales; m++)
+            {
+                int row = scales - 1 - m;
+                double coi = r.CoiSamples[m];
+                for (int b = 0; b < n; b++)
+                {
+                    if (b < coi || b > n - 1 - coi) z[row, b] = coiFloor;
                 }
             }
             HeatChart.SetData(z, 0.0, 1.0 / fs, 0.0, 1.0);
@@ -187,14 +230,21 @@ namespace Enf.OcsFFT.App.Views
                 CultureInfo.InvariantCulture)).Append(" s");
             sb.Append("  |  colors ").Append((max - 70.0).ToString("F0",
                 CultureInfo.InvariantCulture)).Append(" .. ").Append(max.ToString("F0",
-                CultureInfo.InvariantCulture)).Append(" rel dB");
+                CultureInfo.InvariantCulture)).Append(" rel dB (L1-normalized, 1/a)");
+            sb.Append("  |  COI ±").Append(Math.Sqrt(2.0).ToString("0.###",
+                CultureInfo.InvariantCulture)).Append("·a (the dark edge wedges: ")
+                .Append(r.CoiSamples[scales - 1].ToString("0.#",
+                    CultureInfo.InvariantCulture)).Append(" samples at the finest, ")
+                .Append(r.CoiSamples[0].ToString("0.#",
+                    CultureInfo.InvariantCulture)).Append(" at the coarsest — edge readings there are untrustworthy)");
             sb.Append("  |  ").Append(source);
             MeasureText.Text = sb.ToString();
             HintText.Text = "Scalogram done — the chirp's ridge sweeps upward "
                 + "through the rows (frequency = 6·fs/(2π·a) per row, the "
                 + "measure line carries both ends). The magnitudes are "
-                + "UN-normalized |W|² in relative dB — the view half; the "
-                + "ridge positions are what the view is for.";
+                + "L1-normalized |W|² (the 1/a in the kernel — equal-amplitude "
+                + "tones read equal across scales); the dark edge wedges are "
+                + "the cone of influence (±√2·a samples, edge-contaminated).";
         }
     }
 }
