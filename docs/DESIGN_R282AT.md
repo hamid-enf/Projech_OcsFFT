@@ -1,4 +1,4 @@
-# DESIGN R282at — THE DRAIN-OFF-UI ROUND (D1, the >1 MS/s charter's architecture round)
+﻿# DESIGN R282at — THE DRAIN-OFF-UI ROUND (D1, the >1 MS/s charter's architecture round)
 
 Evidence base: the three parallel agents' reports (Agent_reports, his
 65f4430) + the on-code verification pass (every load-bearing claim
@@ -7668,4 +7668,76 @@ text), and the unlatch on the re-match. NEGATIVE BATTERY 9/9 RED (the
 store removed, the guard disabled, each arm dropped separately, the
 guard hoisted dead above the subtraction, the clear dropped, the latch
 removed, the unlatch dropped, the hint text removed). Battery: static
-320/320. Firmware untouched. Stamp R282.121 / 0.1.121.
+320/320. 
+---
+
+## PART R30 — V2 S7-03: the single-rate recorder (the segmented roll + the disabled-channel refusal)
+
+The finding's two halves, both verified on the live tree:
+
+**(a) The arm-time rate freeze.** `OnRecordDisk` built the recorder
+with `MeasurementRateHz()` at arm time and the constructor's own
+comment confessed: "A mode switch mid-recording is a header-vs-stream
+divergence the format cannot express — the recorder is a single-rate
+law, like the dial." A mid-run change (Hi-Res halves the rate, the
+dial moves, the decimator changes) left the recorder appending to the
+same file: ONE sample_rate in the header, TWO grids in the payload.
+The mirror's number: a 1 kHz tone recorded across a 1 MS/s -> 500 kS/s
+drop reads its whole post-change half as a **500 Hz** tone on replay —
+the header re-tunes every sample of the second grid.
+
+**(b) The disabled-channel zero-sample file.** The drain skips a
+disabled channel's chunks entirely (`if (_enable[ch].IsChecked !=
+true) continue`), so arming on a disabled channel wrote a ZERO-sample
+file with a straight face — no warning, no samples, ever.
+
+**The law (the audit's own shape):**
+
+1. **The grid identity** — the recorded grid's own identity (rate,
+   acquire mode, decim factor, average depth) is banked at arm time
+   (`_recBasePath`, `_recSegment`, `_recSamplesAll`, `_recAcqMode`,
+   `_recDecim`, `_recDepth`). A same-rate mode change
+   (Sample -> PeakDetect) keeps the clock but changes what an index
+   IS — the roll's verdict rides all four arms.
+2. **The roll** — on a mismatch in `ProcessAcquiredChunk`, BEFORE the
+   Append: the current file finalizes CLEAN on its own grid
+   (`_recSamplesAll += recRoll.SamplesWritten; recRoll.Close();`), and
+   a fresh segment opens — `-part2`, `-part3`, … hanging off the
+   arm-time base name — stamped with the NEW rate and the hub's own
+   CURRENT provenance (`ScopeTapHub.Current.Provenance` — the drain
+   tick restamps it on every geometry change; exactly what the
+   analyzers see). No sample ever lands on the wrong grid; no sample
+   is lost (the stop hint reports the whole run's total).
+3. **The failure law** — a segment that cannot open (disk full, bad
+   path) disarms the recording HONESTLY: the old file finalizes, the
+   hint names the reason, and the chunk STILL reaches the tap/chart
+   (no return-from-the-middle; the pipeline never dies with the
+   recording).
+4. **The stop-vs-swap guard** — a stop that lands between the roll's
+   read and the swap owns the OLD instance; the fresh segment is
+   disposed unopened rather than reviving a stopped recording
+   (`ReferenceEquals` — the E-1 ownership pattern).
+5. **The stop hint** — the whole run's numbers: every rolled
+   segment's count banked at its Close, the last segment's at the
+   stop, and the segment count named when the run rolled ("N segments
+   — a mid-run rate change rolled the file; every segment is
+   single-rate").
+6. **The refusal** — arming on a DISABLED channel is refused with the
+   explicit one-line error ("CHn is DISABLED — enable it (or pick the
+   other channel) before recording."), BEFORE any file is created.
+
+**Meters:** mirror_r30 (8 proofs — the disease's number, the roll
+arithmetic, the four-arm verdict matrix, the failure law, the refusal
+law, and three source-pin groups) all green; static check #321 (the
+arm/roll/stop pins, the no-return failure path, the roll-before-Append
+order); E-1/F-03 amended for the post-roll capture read (an evolution,
+not drift); negative battery 11/11 RED (the refusal removed, the
+identity degraded to rate-only, the roll removed, the hub provenance
+lost, the clean Close removed, the stop-vs-swap guard removed, the
+capture read dropped, the sample bank removed, the failure path
+returning, the stop-hint note removed, the arm-time state reset
+removed); full battery static 321/321. No new self-test (an
+orchestration round — the R24/R28/R29 precedent; the mirror and the
+static check are the witnesses).
+
+Firmware untouched. Stamp R282.122 / 0.1.122.

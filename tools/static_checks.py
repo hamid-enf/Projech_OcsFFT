@@ -15412,7 +15412,7 @@ def check_e1_teardown_lifecycle():
         problems.append("the deferred disposal helper must exist (the one bundle, two call sites)")
 
     # (3) F-03 — the recorder ownership
-    for tok in ("DeepRecorder recCapture = _recorder;",
+    for tok in ("DeepRecorder recCapture = recRoll != null ? recRoll : _recorder;",   # R30: the roll may have swapped the instance — the capture rides the swap
                 "if (recCapture != null && ch == _recChannel)",
                 "recCapture.Append(chunk);",
                 "if (ReferenceEquals(_recorder, recCapture))",
@@ -25615,6 +25615,118 @@ def check_r29_ref_grid_round():
     return problems
 
 
+def check_r30_recorder_roll_round():
+    """R30 (V2 S7-03 -- the single-rate recorder: segmented rolls + the
+    disabled-channel refusal). The recorder stamped its rate ONCE at
+    arm time; a mid-run change (Hi-Res halves the rate, the dial moves,
+    the decimator changes) left it silent: ONE sample_rate in the
+    header, TWO grids in the payload (the mirror: a 1 kHz tone across a
+    1 MS/s -> 500 kS/s drop reads its post-change half as a 500 Hz tone
+    on replay). And arming on a DISABLED channel wrote a zero-sample
+    file with no warning (the drain skips a disabled channel's chunks
+    entirely). THE LAW: the recorded grid's identity (rate, mode,
+    decim, depth) is banked at arm time; on a mismatch the recorder
+    ROLLS -- the current file finalizes clean on its own grid and a
+    fresh -partN segment opens with the NEW rate and the hub's own
+    current provenance; a failed roll disarms honestly and the chunk
+    still reaches the tap; the stop hint names the whole run; the
+    disabled-channel arm is refused outright."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r30.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r30.py is missing (the recorder-roll mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r30 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    except Exception as ex:
+        return ["R30 read failed: " + str(ex)]
+
+    def method_body(src, signature):
+        i = src.find(signature)
+        if i < 0:
+            return ""
+        j = src.find("\n        private ", i + len(signature))
+        return src[i:j if j > 0 else len(src)]
+
+    arm_body = method_body(scope, "private void OnRecordDisk(object sender, RoutedEventArgs e)")
+    drain_body = method_body(scope, "private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,")
+    finalize_body = method_body(scope, "private void FinalizeRecordingCore(DeepRecorder rec)")
+    if not arm_body or not drain_body or not finalize_body:
+        return ["the recording methods vanished (R30)"]
+
+    # (1) the segment state + the grid identity fields
+    for tok in ("private string _recBasePath;",
+                "private int _recSegment = 1;",
+                "private long _recSamplesAll;",
+                "private AcquireMode _recAcqMode;",
+                "private int _recDecim = 1;",
+                "private int _recDepth;"):
+        if tok not in scope:
+            problems.append("the segment-state field %r is missing (R30)" % tok)
+
+    # (2) the arm: the refusal BEFORE the file, the state banked AFTER it
+    if "is DISABLED — enable it (or pick the other channel) before recording." not in arm_body:
+        problems.append("the disabled-channel refusal text is missing (R30)")
+    if arm_body.find("is DISABLED") > arm_body.find("new DeepRecorder("):
+        problems.append("the refusal must fire BEFORE the file is created (R30)")
+    for tok in ("_recBasePath = dialog.FileName;",
+                "_recSegment = 1;",
+                "_recAcqMode = _acquireMode;",
+                "_recDecim = _decimFactor;",
+                "_recDepth = _avgCount;"):
+        if tok not in arm_body:
+            problems.append("the arm lost the bank token %r (R30)" % tok)
+
+    # (3) the roll: the four-arm condition, the naming, the fresh segment,
+    #     the clean close, the stop-vs-swap guard, the failure law
+    for tok in ("DeepRecorder recRoll = _recorder;",
+                "recRoll.SampleRateHz != rate",
+                "_recAcqMode != geo.AcquireMode",
+                "_recDecim != geo.DecimFactor",
+                "_recDepth != geo.AvgCount",
+                '"scope-record/CH" + (_recChannel + 1),',
+                "ScopeTapHub.Current.Provenance);",
+                "_recSamplesAll += recRoll.SamplesWritten;",
+                "recRoll.Close();",
+                "r30Fresh.Dispose();   // keep the data — the stop owns the run",
+                "recCapture = recRoll != null ? recRoll : _recorder;"):
+        if tok not in drain_body:
+            problems.append("the roll lost the token %r (R30)" % tok)
+    if '-part" + r30Next.ToString(CultureInfo.InvariantCulture)' not in drain_body:
+        problems.append("the segment naming must hang off the base as -partN (R30)")
+    roll_i = drain_body.find("DeepRecorder recRoll = _recorder;")
+    append_i = drain_body.find("recCapture.Append(chunk);")
+    if not (0 <= roll_i < append_i):
+        problems.append("the roll must run BEFORE the Append (R30)")
+    # the failure path may not drop the chunk from the pipeline: no bare
+    # return between the roll and the Append's try
+    between = drain_body[roll_i:drain_body.find("DeepRecorder recCapture =")]
+    if "return" in between:
+        problems.append("the roll's failure path must NOT return from ProcessAcquiredChunk — the chunk still reaches the tap/chart (R30)")
+    # the re-bank after the roll
+    for tok in ("_recAcqMode = geo.AcquireMode;",
+                "_recDecim = geo.DecimFactor;",
+                "_recDepth = geo.AvgCount;"):
+        if tok not in drain_body:
+            problems.append("the roll lost the re-bank token %r (R30)" % tok)
+
+    # (4) the stop hint: the whole run's numbers
+    for tok in ("_recSamplesAll += samples;",
+                "segments — a mid-run rate change rolled the file; every segment is single-rate)"):
+        if tok not in finalize_body:
+            problems.append("the stop hint lost the token %r (R30)" % tok)
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -25625,6 +25737,7 @@ CHECKS.extend([
     ("R27 the honest-ledger round (V2 S6-01 -- the recorder SEWED holes shut and posed reshaped modes as raw: a 1000-sample hole read back as a fabricated continuous waveform. THE LAW: the drain notes every REAL hole BEFORE the Append that follows it (the R26 anchor's own gapOut, one law with the tap); the header carries [[index, missing]...] in the FILE's own grid + the exact total (the count law: recorded + holes = produced), first-256-verbatim with honest totals beyond the cap; the provenance + the audit's acquire_mode key ride the header; the readers parse and VALIDATE the ledger (backwards/out-of-span/missing<=0/totals-mismatch are CORRUPT); the slot grew 1024->20480 with every reader deriving the payload offset from the length field (compatible both ways); both capture-open paths say the holes out loud; the empty source_params dict is BANNED)", check_r27_ledger_round),
     ("R28 the session round (V2 S5-06 -- the COMPLETE session round trip: the acquisition front end rides the config — both channels' coupling/probe/invert/BW/deskew, the acquire mode + N, sinc, the memory depth, the ADC sample time, the transfer family + K, the trigger coupling + reject, the display mode; 21 keys with session_schema as the migration anchor; ContainsKey-guarded restores (schema-1 files keep their defaults); the EFFECTIVE truths are saved (the clamped deskew, the clamped N, K=1-by-law on RAW -- never a disabled combo's stale index); the order is the law (avgcount before mode, xfer.mode before xfer.k, trig.coupling before trig.reject); the audit's acceptance: twist -> save -> reset -> restore -> re-save is bit-identical)", check_r28_session_round),
     ("R29 the Ref A grid round (V2 S4-02 -- Ref A keeps its own grid: the store freezes the acquired stream's clock AND mode with the volts; the live-minus-reference difference carries THE GRID GUARD — a clock or mode mismatch bars the subtraction (an unchanged 1 kHz sine read as a 1.760-of-2V beat at half the rate; a PeakDetect-vs-Sample swap swings 1.900 at the SAME clock), line 6 cleared, the one-line hint names both grids and fires ONCE per episode; a re-match unlatches and the difference returns; the frozen display state stays drawable)", check_r29_ref_grid_round),
+    ("R30 the recorder-roll round (V2 S7-03 -- the single-rate recorder: the grid identity (rate, mode, decim, depth) is banked at arm time; a mid-run change ROLLS to a fresh -partN segment stamped with the new rate and the hub's current provenance — the old file finalizes clean on its own grid (a 1 kHz tone across a 1 MS/s->500 kS/s drop used to read as 500 Hz on replay); a failed roll disarms honestly and the chunk still reaches the tap; the stop hint names the whole run; the disabled-channel arm is refused outright)", check_r30_recorder_roll_round),
 ])
 
 

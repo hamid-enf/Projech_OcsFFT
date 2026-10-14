@@ -858,6 +858,21 @@ namespace Enf.OcsFFT.App.Views
         // Stage 4.7: deep memory — streaming disk recording + big-file lazy open.
         private DeepRecorder _recorder;
         private int _recChannel;
+        // R30/V2 S7-03: the segmented recording — a .enfcap carries ONE
+        // sample grid, so a mid-run rate change ROLLS to a fresh file.
+        // The arm-time name is the base; the rolls hang off it as
+        // -part2, -part3, …; the stop hint reports the whole run.
+        private string _recBasePath;
+        private int _recSegment = 1;
+        private long _recSamplesAll;
+        // R30/V2 S7-03: the recorded grid's OWN identity — the rate AND
+        // the geometry that shaped the samples (the mode's reshaping,
+        // the decimator, the average depth). A same-rate mode change
+        // (Sample -> PeakDetect) keeps the clock but changes what an
+        // index IS; the roll's verdict rides all four.
+        private AcquireMode _recAcqMode;
+        private int _recDecim = 1;
+        private int _recDepth;
         private const long BigFileLazySamples = 4000000;   // > 4 M samples: header-only open
         private string _loadedBigPath;
         private long _loadedBigCount;
@@ -8528,7 +8543,97 @@ namespace Enf.OcsFFT.App.Views
             // handed FinalizeRecordingCore(null) (SamplesWritten read
             // before any null guard), and after a quick re-arm it
             // finalized SOMEONE ELSE'S new recording.
-            DeepRecorder recCapture = _recorder;
+            // R30/V2 S7-03: THE SINGLE-RATE LAW. A .enfcap carries ONE
+            // sample grid (the recorder's own header comment: a
+            // single-rate law, like the dial) — but the run's ACQUIRED
+            // rate can change mid-recording: a mode switch halves
+            // HighRes, the dial moves, the decimator changes, and the
+            // old recorder kept appending to the SAME file — one
+            // sample_rate in the header, TWO grids in the payload (his
+            // file then played every post-change sample at the wrong
+            // speed). THE LAW: when the recorded channel's acquired
+            // rate no longer matches the file's own rate, the recorder
+            // ROLLS — the current file finalizes CLEAN on its own
+            // grid, and a fresh segment (-part2, -part3, …) opens
+            // stamped with the NEW rate and the hub's own current
+            // provenance (the drain tick restamps it on every geometry
+            // change — exactly what the analyzers see). No sample ever
+            // lands on the wrong grid; the stop hint names the run.
+            DeepRecorder recRoll = _recorder;
+            if (recRoll != null && ch == _recChannel
+                && (recRoll.SampleRateHz != rate
+                    || _recAcqMode != geo.AcquireMode
+                    || _recDecim != geo.DecimFactor
+                    || _recDepth != geo.AvgCount))
+            {
+                if (_recSegment < 1) _recSegment = 1;
+                int r30Next = _recSegment + 1;
+                string r30Base = _recBasePath != null ? _recBasePath : recRoll.Path;
+                string r30SegPath = System.IO.Path.Combine(
+                    System.IO.Path.GetDirectoryName(r30Base),
+                    System.IO.Path.GetFileNameWithoutExtension(r30Base)
+                    + "-part" + r30Next.ToString(CultureInfo.InvariantCulture)
+                    + System.IO.Path.GetExtension(r30Base));
+                double r30OldRate = recRoll.SampleRateHz;
+                DeepRecorder r30Fresh;
+                try
+                {
+                    r30Fresh = new DeepRecorder(r30SegPath, rate,
+                        "scope-record/CH" + (_recChannel + 1),
+                        ScopeTapHub.Current.Provenance);
+                }
+                catch (Exception r30Ex)
+                {
+                    // the segment could not open (disk full, bad path):
+                    // disarm the recording HONESTLY and keep this chunk
+                    // OUT of it — never keep appending to the wrong
+                    // grid, never drop the chunk from the tap/chart.
+                    if (ReferenceEquals(_recorder, recRoll)) _recorder = null;
+                    DeepRecorder r30Failed = recRoll;
+                    string r30Why = r30Ex.Message;
+                    string r30SegName = System.IO.Path.GetFileName(r30SegPath);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        FinalizeRecordingCore(r30Failed);
+                        ConfigHint.Text = "Recording stopped: the acquired rate changed to "
+                            + FormatRate(rate) + "S/s and the next segment (" + r30SegName
+                            + ") could not start — " + r30Why;
+                    }));
+                    recRoll = null;
+                }
+                if (recRoll != null)
+                {
+                    // a stop that landed between the read and the swap
+                    // owns the OLD instance — the fresh segment dies
+                    // unopened rather than reviving a stopped recording.
+                    if (ReferenceEquals(_recorder, recRoll))
+                    {
+                        _recSamplesAll += recRoll.SamplesWritten;
+                        recRoll.Close();   // the old segment finalizes CLEAN — its own grid, its own truth
+                        _recSegment = r30Next;
+                        _recAcqMode = geo.AcquireMode;
+                        _recDecim = geo.DecimFactor;
+                        _recDepth = geo.AvgCount;
+                        _recorder = r30Fresh;
+                        recRoll = r30Fresh;
+                        double r30From = r30OldRate;
+                        int r30SegIndex = r30Next;
+                        string r30SegName = System.IO.Path.GetFileName(r30SegPath);
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            ConfigHint.Text = "Recording: the acquired rate changed ("
+                                + FormatRate(r30From) + " -> " + FormatRate(rate)
+                                + "S/s) — rolled to segment " + r30SegIndex
+                                + " (" + r30SegName + "); every file stays single-rate.";
+                        }));
+                    }
+                    else
+                    {
+                        r30Fresh.Dispose();   // keep the data — the stop owns the run
+                    }
+                }
+            }
+            DeepRecorder recCapture = recRoll != null ? recRoll : _recorder;
             if (recCapture != null && ch == _recChannel)
             {
                 try
@@ -10411,6 +10516,17 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _recChannel = Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, RecChannelCombo.SelectedIndex));   // R253
+            // R30/V2 S7-03: the disabled-channel refusal. The drain skips
+            // a disabled channel's chunks entirely (`if (_enable[ch]
+            // .IsChecked != true) continue`) — the old path armed the
+            // recorder anyway and wrote a ZERO-sample file with a
+            // straight face, no warning, no samples, ever.
+            if (_recChannel == 0 ? Ch1Enable.IsChecked != true : Ch2Enable.IsChecked != true)
+            {
+                ConfigHint.Text = "CH" + (_recChannel + 1).ToString(CultureInfo.InvariantCulture)
+                    + " is DISABLED — enable it (or pick the other channel) before recording.";
+                return;
+            }
             try
             {
                 // R282as (the exactly-2x fix): the recording is stamped
@@ -10429,6 +10545,14 @@ namespace Enf.OcsFFT.App.Views
                 _recorder = new DeepRecorder(dialog.FileName, MeasurementRateHz(),
                     "scope-record/CH" + (_recChannel + 1),
                     BuildTapProvenance(MeasurementRateHz(), _acquireMode, _decimFactor));
+                // R30/V2 S7-03: the segment state — the arm-time name is
+                // the base every roll hangs off; the run's own counters.
+                _recBasePath = dialog.FileName;
+                _recSegment = 1;
+                _recSamplesAll = 0;
+                _recAcqMode = _acquireMode;
+                _recDecim = _decimFactor;
+                _recDepth = _avgCount;
             }
             catch (Exception ex)
             {
@@ -10458,6 +10582,13 @@ namespace Enf.OcsFFT.App.Views
             if (rec == null) return;   // E-1 (F-03): the marshal path can no longer hand null — the guard stays, the class dies here
             long samples = rec.SamplesWritten;
             string fileName = Path.GetFileName(rec.Path);
+            // R30/V2 S7-03: the run's own totals — the last segment's
+            // numbers plus every rolled segment before it (the roll
+            // banked each one's count at its Close).
+            _recSamplesAll += samples;
+            long r30All = _recSamplesAll;
+            int r30Segs = _recSegment;
+            samples = r30All;
             try
             {
                 rec.Close();
@@ -10469,7 +10600,11 @@ namespace Enf.OcsFFT.App.Views
             RecordButton.Content = "Record…";
             string note = "recorded " + samples.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples (" + (samples * 8 / 1048576.0).ToString("F1", CultureInfo.InvariantCulture)
-                + " MB) → " + fileName + " — reopen with Open .enfcap…";
+                + " MB) → " + fileName
+                + (r30Segs > 1
+                    ? " (" + r30Segs.ToString(CultureInfo.InvariantCulture) + " segments — a mid-run rate change rolled the file; every segment is single-rate)"
+                    : "")
+                + " — reopen with Open .enfcap…";
             ConfigHint.Text = ConfigHint.Text != null && ConfigHint.Text.Length > 0
                 ? ConfigHint.Text + "  ·  " + note
                 : note;
