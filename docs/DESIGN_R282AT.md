@@ -7466,3 +7466,89 @@ rounding shapes back, the continuous branch back to rounding, the ceil
 degraded to floor, the counters unmaintained, the old false hint, the
 carry dropped, a self-test token removed). Battery: static 317/317.
 Firmware untouched. Stamp R282.118 / 0.1.118.
+
+
+## PART R27 — the recording's honest ledger (V2 S6-01)
+
+The old recorder SEWED every hole shut: `recCapture.Append(chunk)`
+wrote the samples back-to-back and ignored the wire index entirely, and
+the .enfcap format (even after R21) had no hole concept. A recording
+with a 1000-sample hole read back as a fabricated continuous waveform —
+a phase jump in every later FFT/STFT window (the mirror's number: a
+733-sample hole at 1 kHz/1 MS/s puts every post-hole sample 263.88° of
+phase away from where a continuous read puts them; max error 1.488 of
+the +/-1 amplitude). And the recorded chunk had already been through
+decimation/PeakDetect/HighRes/Average, so "a channel recording" in
+those modes was never the raw stream — the file said nothing about
+what the samples were.
+
+THE LAW (the audit's own shape, on the R26 anchor's shoulders):
+* THE FEED: the drain notes every REAL hole BEFORE the Append that
+  follows it — `NoteGap(gapOut)`, the R26 anchor's own output-grid
+  verdict (one law, one arithmetic with the tap: raw 1000 at D=3 notes
+  334 file samples). The rebase branch (rate/ratio change) and the
+  ledger-less sources note NOTHING — no fabricated holes; a mid-run
+  basis change is S7-03's own finding, not silently folded here.
+* THE LEDGER: the header carries `gaps: [[index, missing]...]` in the
+  FILE's own sample grid, `gaps_total_missing` (the exact sum of EVERY
+  hole), and `gaps_truncated` beyond the 256-entry cap (the FIRST
+  entries ride verbatim — the earliest holes stay exact). The count
+  law: sample_count + gaps_total_missing = the stream's own produced
+  count. A note before any sample was appended is ignored (the hole
+  predates the recording); missing <= 0 is the hub's own no-op.
+* THE DECLARATION: the run's provenance rides the header (the GPT-F05
+  contract the tap header and CaptureFile.Save already carry — the
+  acquire mode, the decimator, the average depth) plus the audit's own
+  `source_params.acquire_mode` key. An Average recording says
+  ExponentialMean N=16, a HighRes one says BlockMean at the halved
+  rate, a PeakDetect one says PeakEnvelope — never a raw pose.
+* THE SLOT: 1024 -> 20480 bytes. Every reader derives the payload
+  offset from the 4-byte length field (verified: Load, ReadHeader,
+  LoadRange, LoadDecimated — no hardcoded 1035 anywhere), so old
+  readers open the new files and new readers open the old ones; the
+  R21 offset arithmetic rides the ReservedHeaderBytes symbol. The
+  writer's own indentation arithmetic at the WORST legal ledger (256
+  pairs, 19-digit missing, the provenance + every optional key) is
+  17 596 bytes — fits with margin; an over-budget header THROWS
+  loudly, never a corrupt file.
+* THE READERS: the ledger is parsed and VALIDATED on both paths (Load
+  and the header-only big-file open) into the typed CaptureGap[] —
+  missing <= 0, out-of-span indices, BACKWARDS (non-monotone) entries
+  and totals mismatches are CORRUPT (a file that misnames its own
+  holes never loads as truth). THE GRID LAW (the mirror's own catch):
+  the indices live in the FILE's grid, not the raw grid — the first
+  draft enforced a raw-grid overlap rule that would have rejected the
+  writer's own (400,1000),(800,733) output as corrupt.
+* THE READOUT: both capture-open paths say the holes out loud — one
+  line joining the R21 interrupted readout: "Recorded with N holes — M
+  samples missing (marked in the header)".
+
+METERS: mirror_r27.py, 14 proofs — M1 the count law (both grids), M1b
+the ratio conversion, M2/M2b the sewn seam measured (263.88°), M3 the
+truncation law, M4/M4b/M4c the slot budget + the belt, M5/M5c the
+offset law both ways, M6/M6c the feed law (one assignment site, the
+order anchor -> note -> Append), M7/M7b the validation matrix.
+
+SELF-TESTS: 11 new Checks (2857 -> 2868) — the count law, the
+provenance carry, the sewn seam measured, the truncation law, the
+no-op laws, NoteGap-after-Close, the mode declarations, the legacy
+3-arg shape, crash recovery (the checkpoint keeps the ledger), the
+slot belt at 11-digit magnitudes, and the reader's corruption verdict.
+
+GUARDS (check #318): the recorder's tokens (the slot, the cap, the
+note's own no-op laws, the ledger fields, the honest keys, the F-05
+provenance, the belt), the empty source_params dict BANNED, the
+reader's typed ledger on BOTH classes + the full validation matrix
+(the monotone condition itself pinned), the drain's feed (one
+assignment site — a fabricated rebase gap is structurally banned — and
+the anchor -> note -> Append order), the arm site's 4-arg ctor, both
+open paths' holes sentence with the R21 readout undisturbed, and the
+11 self-test prefixes. NEGATIVE BATTERY 13/13 RED (the note removed,
+raw units fed to the file-grid ledger, the note moved after the
+Append, a fabricated rebase gap, the provenance-less ctor, the empty
+dict back, the mode key removed, the cap removed, a pre-recording hole
+recorded, a backwards ledger accepted, the big-file path blinded, the
+sentence silenced, a self-test token removed). Battery: static
+318/318 (the R177a literal-style check caught a real missing-quote
+CS1003 in the round's own parser text before the battery ran).
+Firmware untouched. Stamp R282.119 / 0.1.119.

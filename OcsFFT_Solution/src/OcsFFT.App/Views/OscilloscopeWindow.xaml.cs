@@ -5807,6 +5807,29 @@ namespace Enf.OcsFFT.App.Views
         /// stream's own rate when the rolling drain has spoken (HighRes
         /// halves it; PeakDetect/Envelope keep the full rate), the run's
         /// grid rate otherwise (triggered windows ride the RAW grid).</summary>
+        /// <summary>R27/V2 S6-01: the one-line holes readout for an
+        /// opened recording — the count, the exact missing total (every
+        /// hole the stream reported, the writer's cap included), and the
+        /// truncation named when the ledger kept only the first entries.
+        /// Empty when the recording is clean (the old hint stays
+        /// untouched).</summary>
+        private static string RecordingHolesSentence(CaptureGap[] gaps, long totalMissing, bool truncated)
+        {
+            if (gaps == null || gaps.Length == 0) return "";
+            string sentence = " Recorded with "
+                + gaps.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + (truncated ? "+" : "")
+                + " hole" + (gaps.Length == 1 && !truncated ? "" : "s") + " — "
+                + totalMissing.ToString("N0", CultureInfo.InvariantCulture)
+                + " sample" + (totalMissing == 1 ? "" : "s") + " missing (marked in the header";
+            if (truncated)
+            {
+                sentence += "; first " + gaps.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " marked, ledger truncated, totals exact";
+            }
+            return sentence + ").";
+        }
+
         private double MeasurementRateHz()
         {
             // R282at part B: while the rolling drain is LIVE its rate is
@@ -8278,6 +8301,7 @@ namespace Enf.OcsFFT.App.Views
             // the hole shut and the FFT block / STFT frame drew a fabricated
             // phase jump the mirror itself would never draw.
             long wireStart = 0;   // R177b: initialized at the declaration (the hint below re-assigns inside a bare if)
+            long recGap = 0;   // R27/V2 S6-01: the REAL hole this chunk rides behind (output grid), for the recorder's ledger
             bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
             if (wireStartHint >= 0)
             {
@@ -8345,6 +8369,7 @@ namespace Enf.OcsFFT.App.Views
                         long missing = rawStart - _tapRawWireEnd[ch];
                         long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;
                         ScopeTapHub.NoteGap(ch, gapOut);
+                        recGap = gapOut;   // R27/V2 S6-01: the recorder's own ledger sees the same verdict (one law, one arithmetic)
                         wireStart = _tapWireEnd[ch] + gapOut;
                     }
                     else
@@ -8375,6 +8400,17 @@ namespace Enf.OcsFFT.App.Views
             {
                 try
                 {
+                    // R27/V2 S6-01: the recorder's honest ledger — a REAL
+                    // hole is noted BEFORE the Append that follows it, in
+                    // the recorded stream's OWN grid (gapOut — the same
+                    // output count the tap heard). The payload stays
+                    // contiguous (the format's law); the header carries
+                    // [[index, missing]…] + the exact total, so the count
+                    // law holds: recorded + holes = the stream's own
+                    // produced count. A rebased ledger (rate/ratio change)
+                    // and a ledger-less source note NOTHING — the S7-03
+                    // class, never a fabricated hole.
+                    if (recGap > 0) recCapture.NoteGap(recGap);
                     recCapture.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
                 }
                 catch (Exception recEx)
@@ -9125,6 +9161,11 @@ namespace Enf.OcsFFT.App.Views
                     _loadedBigCount = header.SampleCount;
                     _loadedFileName = Path.GetFileName(dialog.FileName);
                     DisplayLoadedCapture();
+                    // R27/V2 S6-01: the holes sentence — the header's own
+                    // ledger, one line (the trace draws the seam as
+                    // continuous; the file never lies about it again).
+                    string bigHoles = RecordingHolesSentence(
+                        header.Gaps, header.GapsTotalMissing, header.GapsTruncated);
                     if (header.Interrupted)
                     {
                         // R21/V2 S3-01: a recovered recording — say so, with
@@ -9132,7 +9173,12 @@ namespace Enf.OcsFFT.App.Views
                         // checkpoint is gone).
                         ConfigHint.Text = "Opened an INTERRUPTED recording — recovered "
                             + header.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
-                            + " samples (checksum-verified); the tail after the last checkpoint was lost.";
+                            + " samples (checksum-verified); the tail after the last checkpoint was lost."
+                            + bigHoles;
+                    }
+                    else if (bigHoles.Length > 0)
+                    {
+                        ConfigHint.Text = "Opened the recording." + bigHoles;
                     }
                     return;
                 }
@@ -9160,13 +9206,21 @@ namespace Enf.OcsFFT.App.Views
             RetireLazyScan();   // R22: the full load owns the screen; a pending lazy walk is retired
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
+            // R27/V2 S6-01: the holes sentence (the same ledger, the full
+            // load's own parse — one law, both paths).
+            string holes = RecordingHolesSentence(loaded.Gaps, loaded.GapsTotalMissing, loaded.GapsTruncated);
             if (loaded.Interrupted)
             {
                 // R21/V2 S3-01: a recovered recording — say so, with the
                 // honest loss bound (the tail since the last checkpoint).
                 ConfigHint.Text = "Opened an INTERRUPTED recording — recovered "
                     + loaded.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples (checksum-verified); the tail after the last checkpoint was lost.";
+                    + " samples (checksum-verified); the tail after the last checkpoint was lost."
+                    + holes;
+            }
+            else if (holes.Length > 0)
+            {
+                ConfigHint.Text = "Opened the recording." + holes;
             }
         }
 
@@ -10232,8 +10286,16 @@ namespace Enf.OcsFFT.App.Views
                 // played it 2x fast. (A mode switch mid-recording is a
                 // header-vs-stream divergence the format cannot express —
                 // the recorder is a single-rate law, like the dial.)
+                // R27/V2 S6-01: the arm-time provenance rides the header
+                // too (the GPT-F05 contract the tap header and
+                // CaptureFile.Save already carry) — what the recorded
+                // samples ARE: the acquire mode, the decimator, the
+                // average depth. A PeakDetect/HighRes/Average recording
+                // is never read as a raw waveform again; the same one
+                // builder as the tap (one law, one build site).
                 _recorder = new DeepRecorder(dialog.FileName, MeasurementRateHz(),
-                    "scope-record/CH" + (_recChannel + 1));
+                    "scope-record/CH" + (_recChannel + 1),
+                    BuildTapProvenance(MeasurementRateHz(), _acquireMode, _decimFactor));
             }
             catch (Exception ex)
             {

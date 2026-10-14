@@ -7710,6 +7710,22 @@ namespace Enf.OcsFFT.Core
     // ====================================================================
     internal static class DeepMemoryTests
     {
+        /// <summary>R27/V2 S6-01: a plain run of distinct values (the
+        /// chunk's own position on the stream's grid).</summary>
+        private static double[] R27Run(int from, int len)
+        {
+            var d = new double[len];
+            for (int i = 0; i < len; i++) d[i] = from + i;
+            return d;
+        }
+
+        /// <summary>R27/V2 S6-01: the 1 kHz sine at 1 MS/s (the sewn-seam
+        /// measurement's truth).</summary>
+        private static double R27Sine(int pos)
+        {
+            return Math.Sin(2.0 * Math.PI * 1000.0 * pos / 1000000.0);
+        }
+
         public static void Run()
         {
             SelfTest.Section("Deep memory (disk recorder · range loading)");
@@ -7926,6 +7942,238 @@ namespace Enf.OcsFFT.Core
                 double[] r21krange = CaptureFile.LoadRange(r21kill, 4999, 10);
                 SelfTest.Check(r21kh.SampleCount == 5000 && r21kh.Interrupted && r21krange.Length == 1,
                     "R21 ReadHeader/LoadRange: the header is the truth (count 5 000, flagged) and ranges clamp to the claimed span");
+
+                // ----------------------------------------------------------
+                // R27/V2 S6-01: the recording's honest ledger. The old
+                // recorder SEWED every hole shut (Append only) and said
+                // nothing about what the samples were: a 1000-sample hole
+                // read back as a fabricated continuous waveform (a phase
+                // jump in every later FFT/STFT window), and a PeakDetect/
+                // HighRes/Average recording posed as raw. THE LAW: every
+                // REAL hole is noted BEFORE the Append that follows it;
+                // the header carries [[index, missing]…] in the FILE's
+                // own grid + the exact total (the count law: recorded +
+                // holes = the stream's produced count), and the run's
+                // provenance rides the header (the F-05 contract).
+                // ----------------------------------------------------------
+                string r27a = Path.Combine(dir, "r27-ledger.enfcap");
+                var r27Rec = new DeepRecorder(r27a, 1000000.0, "scope-record/CH1",
+                    new AcquisitionProvenance(7, 1000000.0, 1000000.0, WireFamily.Raw, 1,
+                        AcquireMode.Sample, 12, 1, 0));
+                r27Rec.Append(R27Run(0, 400));
+                r27Rec.NoteGap(1000);            // a REAL hole: 1000 samples lost
+                r27Rec.Append(R27Run(1000, 400));
+                r27Rec.NoteGap(733);             // a second hole
+                r27Rec.Append(R27Run(1733, 400));
+                r27Rec.Close();
+                CaptureData r27Loaded = CaptureFile.Load(r27a);
+                bool r27CountLaw = r27Loaded.Samples.Length == 1200
+                    && r27Loaded.Gaps.Length == 2
+                    && r27Loaded.Gaps[0].Index == 400 && r27Loaded.Gaps[0].Missing == 1000
+                    && r27Loaded.Gaps[1].Index == 800 && r27Loaded.Gaps[1].Missing == 733
+                    && r27Loaded.GapsTotalMissing == 1733 && !r27Loaded.GapsTruncated
+                    && r27Loaded.Samples.Length + r27Loaded.GapsTotalMissing == 2933;
+                SelfTest.Check(r27CountLaw,
+                    "R27 the count law: the ledger names both holes at their FILE-grid indices, the total is exact, and recorded (1200) + holes (1733) = the stream's produced 2933",
+                    "gaps=" + r27Loaded.Gaps.Length + " total=" + r27Loaded.GapsTotalMissing
+                        + " len=" + r27Loaded.Samples.Length);
+
+                // the provenance + the audit's own key ride the header
+                object r27Mode;
+                r27Loaded.SourceParams.TryGetValue("acquire_mode", out r27Mode);
+                SelfTest.Check(r27Loaded.Provenance != null
+                    && r27Loaded.Provenance.Representation == SampleRepresentation.RawUniform
+                    && r27Loaded.Provenance.EffectiveSampleRateHz == 1000000.0
+                    && r27Loaded.Provenance.RunId == 7
+                    && Convert.ToInt64(r27Mode) == (long)AcquireMode.Sample,
+                    "R27 the provenance rides the recording: what the samples ARE (raw, the effective rate, the run) + the audit's own source_params.acquire_mode key",
+                    "rep=" + (r27Loaded.Provenance == null ? "null" : r27Loaded.Provenance.Representation.ToString()));
+
+                // ----------------------------------------------------------
+                // THE SEWN SEAM, measured: a 1 kHz sine at 1 MS/s with a
+                // 733-sample hole. The file's samples are the truth's
+                // samples (the recording is faithful); WITH the ledger the
+                // true timeline reconstructs exactly — WITHOUT it (the old
+                // file) every post-hole sample reads at the wrong phase.
+                // ----------------------------------------------------------
+                string r27b = Path.Combine(dir, "r27-seam.enfcap");
+                var r27Sine = new DeepRecorder(r27b, 1000000.0, "scope-record/CH1",
+                    new AcquisitionProvenance(0, 1000000.0, 1000000.0, WireFamily.Raw, 1,
+                        AcquireMode.Sample, 12, 1, 0));
+                int r27HoleAt = 400, r27HoleMissing = 733;
+                int r27Pos = 0;
+                var r27Pre = new double[400];
+                for (int i = 0; i < r27Pre.Length; i++) r27Pre[i] = R27Sine(r27Pos + i);
+                r27Pos += r27Pre.Length;
+                r27Sine.Append(r27Pre);
+                r27Pos += r27HoleMissing;               // the board's hole: those samples never arrived
+                r27Sine.NoteGap(r27HoleMissing);
+                var r27Post = new double[2000];
+                for (int i = 0; i < r27Post.Length; i++) r27Post[i] = R27Sine(r27Pos + i);
+                r27Pos += r27Post.Length;
+                r27Sine.Append(r27Post);
+                r27Sine.Close();
+                CaptureData r27Seam = CaptureFile.Load(r27b);
+                double r27WithLedger = 0.0, r27Sewn = 0.0;
+                for (int j = 0; j < r27Seam.Samples.Length; j++)
+                {
+                    int truePos = j < r27Seam.Gaps[0].Index
+                        ? j : j + r27HoleMissing;      // the ledger's own reconstruction
+                    double errLedger = Math.Abs(r27Seam.Samples[j] - R27Sine(truePos));
+                    if (errLedger > r27WithLedger) r27WithLedger = errLedger;
+                    double errSewn = Math.Abs(r27Seam.Samples[j] - R27Sine(j));   // the old assumption: continuity
+                    if (errSewn > r27Sewn) r27Sewn = errSewn;
+                }
+                SelfTest.Check(r27Seam.Gaps.Length == 1
+                    && r27Seam.Gaps[0].Index == r27HoleAt
+                    && r27Seam.Gaps[0].Missing == r27HoleMissing
+                    && r27WithLedger < 1e-12 && r27Sewn > 0.9,
+                    "R27 the sewn seam, measured: WITH the ledger the true timeline reconstructs exactly (max error < 1e-12); the old continuity assumption reads every post-hole sample at the wrong phase (max error > 0.9 of full scale)",
+                    "ledger=" + r27WithLedger.ToString("E2", CultureInfo.InvariantCulture)
+                        + " sewn=" + r27Sewn.ToString("E2", CultureInfo.InvariantCulture));
+
+                // ----------------------------------------------------------
+                // TRUNCATION: 300 holes > the 256-entry cap. The FIRST 256
+                // ride the header verbatim; the totals stay exact.
+                // ----------------------------------------------------------
+                string r27c = Path.Combine(dir, "r27-trunc.enfcap");
+                var r27Trunc = new DeepRecorder(r27c, 1000.0, "scope-record/CH1");
+                long r27TruncProduced = 0;
+                for (int h = 0; h < 300; h++)
+                {
+                    r27Trunc.Append(R27Run(0, 100));
+                    r27TruncProduced += 100;
+                    r27Trunc.NoteGap(10);
+                    r27TruncProduced += 10;
+                }
+                r27Trunc.Close();
+                CaptureData r27Tr = CaptureFile.Load(r27c);
+                SelfTest.Check(r27Tr.Gaps.Length == DeepRecorder.MaxGapEntries
+                    && r27Tr.GapsTruncated
+                    && r27Tr.Gaps[0].Index == 100 && r27Tr.Gaps[0].Missing == 10
+                    && r27Tr.Gaps[255].Index == 25600
+                    && r27Tr.GapsTotalMissing == 3000
+                    && r27Tr.Samples.Length + r27Tr.GapsTotalMissing == r27TruncProduced,
+                    "R27 the truncation law: the first 256 entries ride verbatim (first at 100, last kept at 25 600), gaps_truncated names the cut, and the totals stay EXACT (30 000 recorded + 3 000 holed = 33 000 produced)",
+                    "kept=" + r27Tr.Gaps.Length + " total=" + r27Tr.GapsTotalMissing
+                        + " produced=" + r27TruncProduced);
+
+                // ----------------------------------------------------------
+                // THE NO-OP LAWS: missing <= 0 ignored; a note before ANY
+                // sample appended ignored (the hole predates the file).
+                // ----------------------------------------------------------
+                string r27d = Path.Combine(dir, "r27-noop.enfcap");
+                var r27Noop = new DeepRecorder(r27d, 1000.0, "scope-record/CH1");
+                r27Noop.NoteGap(0);
+                r27Noop.NoteGap(-5);
+                r27Noop.NoteGap(500);              // before the first Append — predates the recording
+                r27Noop.Append(R27Run(0, 50));
+                r27Noop.NoteGap(0);
+                r27Noop.Close();
+                CaptureData r27No = CaptureFile.Load(r27d);
+                SelfTest.Check(r27No.Gaps.Length == 0 && r27No.GapsTotalMissing == 0
+                    && !r27No.GapsTruncated && r27No.Samples.Length == 50,
+                    "R27 the no-op laws: zero/negative missing ignored, a hole that predates the recording ignored (the file never saw those samples) — a clean header, no fabricated holes");
+                SelfTest.CheckThrows<ObjectDisposedException>(
+                    delegate { r27Noop.NoteGap(7); },
+                    "R27 NoteGap after Close rejected (the same law as Append)");
+
+                // ----------------------------------------------------------
+                // THE MODE DECLARATIONS: what the samples ARE. Average ->
+                // ExponentialMean, HighRes -> BlockMean at half rate,
+                // PeakDetect -> PeakEnvelope at full rate; the legacy
+                // 3-arg recorder writes the pre-F05 shape (no keys).
+                // ----------------------------------------------------------
+                string r27e = Path.Combine(dir, "r27-modes.enfcap");
+                var r27Avg = new DeepRecorder(r27e, 1000000.0, "scope-record/CH1",
+                    new AcquisitionProvenance(0, 1000000.0, 1000000.0, WireFamily.Raw, 1,
+                        AcquireMode.Average, 12, 1, 16));
+                r27Avg.Append(R27Run(0, 64));
+                r27Avg.Close();
+                CaptureData r27AvgL = CaptureFile.Load(r27e);
+                string r27f = Path.Combine(dir, "r27-hires.enfcap");
+                var r27Hr = new DeepRecorder(r27f, 500000.0, "scope-record/CH1",
+                    new AcquisitionProvenance(0, 1000000.0, 500000.0, WireFamily.Raw, 1,
+                        AcquireMode.HighRes, 12, 1, 0));
+                r27Hr.Append(R27Run(0, 64));
+                r27Hr.Close();
+                CaptureData r27HrL = CaptureFile.Load(r27f);
+                string r27g = Path.Combine(dir, "r27-peak.enfcap");
+                var r27Pk = new DeepRecorder(r27g, 1000000.0, "scope-record/CH1",
+                    new AcquisitionProvenance(0, 1000000.0, 1000000.0, WireFamily.Raw, 1,
+                        AcquireMode.PeakDetect, 12, 1, 0));
+                r27Pk.Append(R27Run(0, 64));
+                r27Pk.Close();
+                CaptureData r27PkL = CaptureFile.Load(r27g);
+                SelfTest.Check(r27AvgL.Provenance != null
+                    && r27AvgL.Provenance.Representation == SampleRepresentation.ExponentialMean
+                    && r27AvgL.Provenance.AverageDepth == 16
+                    && r27HrL.Provenance != null
+                    && r27HrL.Provenance.Representation == SampleRepresentation.BlockMean
+                    && r27HrL.Provenance.EffectiveSampleRateHz == 500000.0
+                    && r27HrL.SampleRateHz == 500000.0
+                    && r27PkL.Provenance != null
+                    && r27PkL.Provenance.Representation == SampleRepresentation.PeakEnvelope
+                    && r27PkL.Provenance.EffectiveSampleRateHz == 1000000.0,
+                    "R27 the mode declarations: an Average recording says ExponentialMean N=16, a HighRes one says BlockMean at the halved rate (the file's own fs = 500 kHz), a PeakDetect one says PeakEnvelope — never a raw pose",
+                    "avg=" + r27AvgL.Provenance.Representation + " hr=" + r27HrL.Provenance.Representation
+                        + " pk=" + r27PkL.Provenance.Representation);
+                SelfTest.Check(r27Tr.Provenance == null && !r27Tr.SourceParams.ContainsKey("acquire_mode"),
+                    "R27 the legacy shape: the 3-argument recorder writes the pre-F05 header (no provenance, no acquire_mode) — old readers and old tests byte-compatible");
+
+                // ----------------------------------------------------------
+                // CRASH RECOVERY keeps the ledger: the checkpoint header
+                // carries the holes noted so far (the header is the truth).
+                // ----------------------------------------------------------
+                string r27h = Path.Combine(dir, "r27-crash.enfcap");
+                var r27Crash = new DeepRecorder(r27h, 1000.0, "scope-record/CH1");
+                r27Crash.Append(R27Run(0, 300));
+                r27Crash.NoteGap(250);
+                r27Crash.Append(R27Run(0, 300));
+                r27Crash.FlushCheckpoint();
+                r27Crash.Append(R27Run(0, 300));      // past the checkpoint: the crash tail
+                CaptureData r27Cr = CaptureFile.Load(r27h);   // no Close: the interrupted law
+                SelfTest.Check(r27Cr.Interrupted && r27Cr.Samples.Length == 600
+                    && r27Cr.Gaps.Length == 1
+                    && r27Cr.Gaps[0].Index == 300 && r27Cr.Gaps[0].Missing == 250
+                    && r27Cr.Samples.Length + r27Cr.GapsTotalMissing == 850,
+                    "R27 crash recovery keeps the ledger: the checkpointed span (600 samples) carries its hole (index 300, missing 250) — the count law holds on the recovered span",
+                    "len=" + r27Cr.Samples.Length + " gaps=" + r27Cr.Gaps.Length);
+
+                // ----------------------------------------------------------
+                // THE SLOT BELT: the worst legal ledger (256 entries at
+                // 11-digit magnitudes) still fits the reserved slot, and
+                // the READER rejects a ledger that misnames itself.
+                // ----------------------------------------------------------
+                string r27i = Path.Combine(dir, "r27-belt.enfcap");
+                var r27Belt = new DeepRecorder(r27i, 1000.0, "scope-record/CH1");
+                for (int h = 0; h < DeepRecorder.MaxGapEntries; h++)
+                {
+                    r27Belt.Append(R27Run(0, 10));
+                    r27Belt.NoteGap(99999999999L);      // 11 digits — the byte-budget worst class
+                }
+                r27Belt.Close();
+                CaptureData r27BeltL = CaptureFile.Load(r27i);
+                SelfTest.Check(r27BeltL.Gaps.Length == DeepRecorder.MaxGapEntries
+                    && r27BeltL.GapsTotalMissing == DeepRecorder.MaxGapEntries * 99999999999L,
+                    "R27 the slot belt: the worst legal ledger (256 entries at 11-digit magnitudes) fits the reserved header slot — Close and Load both clean",
+                    "gaps=" + r27BeltL.Gaps.Length + " total=" + r27BeltL.GapsTotalMissing);
+
+                string r27j = Path.Combine(dir, "r27-bad.enfcap");
+                CaptureFile.Save(r27j, new CaptureData
+                {
+                    SampleRateHz = 1000.0,
+                    Samples = new double[100],
+                    SourceType = "hand",
+                    SourceParams = new Dictionary<string, object>
+                    {
+                        { "gaps", new List<object> { new long[] { 20, 5 }, new long[] { 12, 5 } } },   // the file counter ran backwards: 12 after 20
+                        { "gaps_total_missing", 10L }
+                    }
+                });
+                SelfTest.CheckThrows<InvalidDataException>(
+                    delegate { CaptureFile.Load(r27j); },
+                    "R27 the reader's law: a backwards ledger (index 12 after 20 — the file's own counter never runs backwards) is CORRUPT — a file that misnames its own holes never loads as truth");
 
                 // ----------------------------------------------------------
                 // R22/V2 S7-02: the lazy trigger-scan engine. The big-file

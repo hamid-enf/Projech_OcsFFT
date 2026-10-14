@@ -25279,6 +25279,147 @@ def check_r26_rolling_modes_round():
     return problems
 
 
+def check_r27_ledger_round():
+    """R27 (V2 S6-01 -- the recording's honest ledger). The old
+    recorder SEWED every hole shut (Append only, wireStart ignored) and
+    said nothing about what the samples were: a 1000-sample hole read
+    back as a fabricated continuous waveform (a phase jump in every
+    later FFT/STFT window), and a PeakDetect/HighRes/Average recording
+    posed as raw. THE LAW: the drain notes every REAL hole BEFORE the
+    Append that follows it (the R26 anchor's own verdict, the output
+    grid's count -- one law, one arithmetic with the tap); the header
+    carries [[index, missing]...] in the FILE's own grid + the exact
+    total (the count law: recorded + holes = the stream's produced
+    count), first-256-verbatim with honest totals beyond the cap; the
+    provenance rides the header (the GPT-F05 contract) with the audit's
+    own source_params.acquire_mode key; the readers parse and VALIDATE
+    the ledger (a file that misnames its own holes never loads as
+    truth); the slot grew 1024 -> 20480 with every reader deriving the
+    payload offset from the length field (compatible both ways); and
+    both capture-open paths say the holes out loud."""
+    problems = []
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r27.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r27.py is missing (the ledger mirror)")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True,
+                             text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r27 must run clean:\n" + run.stdout.strip())
+
+    def rd(rel):
+        return read_text(os.path.join(SOLUTION, "src", rel)).decode("utf-8-sig", errors="replace")
+
+    try:
+        rec = rd("OcsFFT.Core/Capture/DeepRecorder.cs")
+        cap = rd("OcsFFT.Core/Capture/CaptureFile.cs")
+        scope = rd("OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+        cases = rd("OcsFFT.Core/SelfTest/SelfTestCases.cs")
+    except Exception as ex:
+        return ["R27 read failed: " + str(ex)]
+
+    # (1) the recorder: the slot, the cap, the note, the ledger fields
+    for tok in ("public const int ReservedHeaderBytes = 20480;",
+                "public const int MaxGapEntries = 256;",
+                "public void NoteGap(long missing)",
+                "if (missing <= 0) return;   // the honest no-op (the tap hub's own law)",
+                "if (_samplesWritten == 0) return;   // the hole predates the recording",
+                "_gapMissingAll += missing;",
+                "_gaps.Add(new long[] { _samplesWritten, missing });",
+                "_gapsTruncated = true;",
+                "Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
+                ": this(path, sampleRateHz, sourceType, null)",
+                "Header does not fit the reserved slot ("):
+        if tok not in rec:
+            problems.append("DeepRecorder lost the ledger token %r (R27)" % tok)
+
+    # (2) the honest header: the audit's keys + the F-05 provenance
+    for tok in ('sp["acquire_mode"] = (int)_provenance.AcquireMode;',
+                'sp["gaps"] = entries;',
+                'sp["gaps_total_missing"] = _gapMissingAll;',
+                'if (_gapsTruncated) sp["gaps_truncated"] = "true";',
+                'header["provenance"] = _provenance.ToDict();'):
+        if tok not in rec:
+            problems.append("the recorder's header lost the honest key %r (R27)" % tok)
+    if '{ "source_params", new Dictionary<string, object>() },' in rec:
+        problems.append("the recorder's source_params is the old EMPTY dict again (R27) — the ledger + the mode ride it now")
+
+    # (3) the reader: the typed ledger + the validation matrix
+    for tok in ("public sealed class CaptureGap",
+                "private static CaptureGap[] ParseGaps(",
+                "gaps must be a list of [index, missing] pairs",
+                "gap missing must be",
+                "gap index outside the file's span",
+                "if (index < prevIndex)",
+                "prevIndex = index;",
+                "gap indices must be non-decreasing",
+                "disagrees with the ledger's own sum",
+                "is below the kept entries' own sum"):
+        if tok not in cap:
+            problems.append("CaptureFile lost the reader-law token %r (R27)" % tok)
+    if cap.count("public CaptureGap[] Gaps = new CaptureGap[0];") != 2:
+        problems.append("the typed ledger must ride BOTH CaptureData and CaptureHeaderInfo (found %d of 2, R27)"
+                        % cap.count("public CaptureGap[] Gaps = new CaptureGap[0];"))
+    for tok in ("loaded.Gaps = ParseGaps(loaded.SourceParams, storedCount",
+                "Gaps = gaps,"):
+        if tok not in cap:
+            problems.append("the reader lost the parse site %r (R27)" % tok)
+
+    # (4) the drain: the note rides the anchor's real-hole branch, in
+    #     order (note BEFORE the Append), and only there
+    for tok in ("long recGap = 0;",
+                "recGap = gapOut;",
+                "if (recGap > 0) recCapture.NoteGap(recGap);"):
+        if tok not in scope:
+            problems.append("the drain lost the feed token %r (R27)" % tok)
+    if scope.count("recGap = gapOut;") != 1:
+        problems.append("recGap must be assigned in EXACTLY ONE place — the anchor's real-hole branch (found %d, R27)"
+                        % scope.count("recGap = gapOut;"))
+    # the ONLY other mention is the declaration: a fabricated gap on the
+    # rebase/ledger-less branches (a rate change posing as a hole) is a
+    # SECOND assignment — structurally banned (declaration + the one
+    # lawful assignment stripped; nothing may remain).
+    stripped = scope.replace("long recGap = 0;", "", 1).replace("recGap = gapOut;", "", 1)
+    if "recGap = " in stripped:
+        problems.append("recGap has an assignment beyond the real-hole branch (R27) — the rebase and ledger-less paths must leave it 0 (a fabricated hole)")
+    a = scope.find("recGap = gapOut;")
+    n = scope.find("if (recGap > 0) recCapture.NoteGap(recGap);")
+    f = scope.find("recCapture.Append(chunk);")
+    if not (0 <= a < n < f):
+        problems.append("the order broke (R27): the anchor's verdict, then the note, then the Append")
+
+    # (5) the arm site: the 4-arg ctor with the provenance builder
+    for tok in ("BuildTapProvenance(MeasurementRateHz(), _acquireMode, _decimFactor));",
+                "private static string RecordingHolesSentence("):
+        if tok not in scope:
+            problems.append("the scope lost the arm/hint token %r (R27)" % tok)
+
+    # (6) both capture-open paths say the holes out loud
+    for tok in ("header.Gaps, header.GapsTotalMissing, header.GapsTruncated);",
+                "loaded.Gaps, loaded.GapsTotalMissing, loaded.GapsTruncated);"):
+        if tok not in scope:
+            problems.append("a capture-open path lost its holes sentence call %r (R27)" % tok)
+    if scope.count("Opened an INTERRUPTED recording — recovered ") != 2:
+        problems.append("the R21 interrupted readout must stay on BOTH paths (R27 must not disturb it)")
+
+    # (7) the self-tests (anchored at each Check's own PREFIX)
+    for tok in ("R27 the count law: the ledger names both holes",
+                "R27 the provenance rides the recording",
+                "R27 the sewn seam, measured",
+                "R27 the truncation law: the first 256 entries",
+                "R27 the no-op laws",
+                "R27 NoteGap after Close rejected",
+                "R27 the mode declarations",
+                "R27 the legacy shape",
+                "R27 crash recovery keeps the ledger",
+                "R27 the slot belt",
+                "R27 the reader's law"):
+        if tok not in cases:
+            problems.append("the R27 self-test lost its token: %r" % tok)
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -25286,6 +25427,7 @@ CHECKS.extend([
     ("R24 the auto-sweep handoff round (V2 S5-03 -- the AUTO sweep handoff leaves the UI thread: the worker waits the old capture task (250 ms, OFF the UI), AutoSweep runs ONLY after the old task completed, a task that will not exit DEFERS the sweep (no third consumer, no sample theft) and the next tick retries; the generation rides BOTH capture loop heads so a task that missed the flag window still exits (the revival disease is dead); the in-flight gate owns the cycle; the on-UI wait shapes are BANNED)", check_r24_auto_sweep_round),
     ("R25 the render-loop round (V2 S5-04 + S5-05 -- DrawZoom pulls its window through CopyTail(skipTail = fromEnd - span): ONE lock + two memcpys instead of 125k locking-indexer hits per tick (~7.5M locks/s on the UI at 60 fps); DrawRefA's three window-sized per-tick allocations became REUSED scratches with the LENGTH-PURE axis cache (0 bytes steady-state instead of ~24 MB/tick of LOH churn); the old shapes are BANNED and the axis rebuild lives inside its length guard)", check_r25_render_loop_round),
     ("R26 the S6 cluster (V2 S6-02 + S6-03 -- the rolling modes ride the STREAM engines: the EMA in TIME (the aligned engine kept ~20% of a 1 kHz sine on unaligned slices) and the sliding-window min/max envelope (the aligned one drew the full +/-A band); the aligned engines stay for the Triggered contract; the output-grid anchor is CONTINUITY-driven: on a continuous raw stream the start IS the previous output end, a gap only on a REAL raw jump converted as ceil(missing/rawPerOutput) — the old rounding opened 333 false NoteGaps per 1000 chunks at D=3; the rounding shapes are BANNED)", check_r26_rolling_modes_round),
+    ("R27 the honest-ledger round (V2 S6-01 -- the recorder SEWED holes shut and posed reshaped modes as raw: a 1000-sample hole read back as a fabricated continuous waveform. THE LAW: the drain notes every REAL hole BEFORE the Append that follows it (the R26 anchor's own gapOut, one law with the tap); the header carries [[index, missing]...] in the FILE's own grid + the exact total (the count law: recorded + holes = produced), first-256-verbatim with honest totals beyond the cap; the provenance + the audit's acquire_mode key ride the header; the readers parse and VALIDATE the ledger (backwards/out-of-span/missing<=0/totals-mismatch are CORRUPT); the slot grew 1024->20480 with every reader deriving the payload offset from the length field (compatible both ways); both capture-open paths say the holes out loud; the empty source_params dict is BANNED)", check_r27_ledger_round),
 ])
 
 

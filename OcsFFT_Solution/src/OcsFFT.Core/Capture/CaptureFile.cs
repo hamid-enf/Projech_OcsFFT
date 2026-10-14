@@ -39,6 +39,28 @@ using System.Text;
 
 namespace Enf.OcsFFT.Core.Capture
 {
+    /// <summary>R27/V2 S6-01: one entry of a recording's hole ledger —
+    /// a REAL hole the stream reported while the recording ran. The
+    /// payload stays contiguous (the format's law); the ledger says
+    /// WHERE the seam is: samples[Index…] are the samples AFTER the
+    /// hole, so a phase-aware reader reconstructs the true timeline as
+    /// (j + Σ missing of every gap with Index ≤ j) / sample_rate.</summary>
+    public sealed class CaptureGap
+    {
+        /// <summary>Where the hole starts in the FILE's own sample grid
+        /// (0-based; the first post-hole sample lands at exactly this
+        /// file index).</summary>
+        public readonly long Index;
+        /// <summary>How many file-grid samples the hole spans (≥ 1).</summary>
+        public readonly long Missing;
+
+        public CaptureGap(long index, long missing)
+        {
+            Index = index;
+            Missing = missing;
+        }
+    }
+
     /// <summary>A loaded capture: samples + provenance.</summary>
     public sealed class CaptureData
     {
@@ -67,6 +89,16 @@ namespace Enf.OcsFFT.Core.Capture
         /// ignore it, old files load with null.
         /// </summary>
         public Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;
+
+        /// <summary>R27/V2 S6-01: the recording's hole ledger — empty on
+        /// files written before the contract (no gaps key) and on clean
+        /// runs. GapsTotalMissing counts EVERY hole the stream reported
+        /// (including entries the writer's cap dropped); the count law:
+        /// Samples.Length + GapsTotalMissing = the stream's own produced
+        /// count.</summary>
+        public CaptureGap[] Gaps = new CaptureGap[0];
+        public long GapsTotalMissing;
+        public bool GapsTruncated;
 
         /// <summary>
         /// Stage 3.8: optional annotations (points + regions). Written to the
@@ -144,6 +176,99 @@ namespace Enf.OcsFFT.Core.Capture
         // ------------------------------------------------------------------
         // Load (strict: any inconsistency throws InvalidDataException)
         // ------------------------------------------------------------------
+        // ------------------------------------------------------------------
+        // R27/V2 S6-01: the hole ledger's parse — ONE law for Load and
+        // ReadHeader. The entries are [[index, missing]…] in the FILE's
+        // own sample grid; a malformed ledger is CORRUPT (a file that
+        // misnames its own holes never loads as truth — the provenance
+        // contract's own rule).
+        // ------------------------------------------------------------------
+        private static CaptureGap[] ParseGaps(Dictionary<string, object> sourceParams,
+            long sampleCount, out long totalMissing, out bool truncated)
+        {
+            totalMissing = 0;
+            truncated = false;
+            if (sourceParams == null) return new CaptureGap[0];
+            object raw;
+            if (!sourceParams.TryGetValue("gaps", out raw) || raw == null)
+            {
+                return new CaptureGap[0];   // a clean run or a pre-contract file
+            }
+            var entries = raw as System.Collections.IEnumerable;
+            if (entries == null || entries is string)
+            {
+                throw Corrupt("gaps must be a list of [index, missing] pairs");
+            }
+            var gaps = new List<CaptureGap>();
+            long sum = 0;
+            long prevIndex = -1;   // the FILE-grid index of the previous hole
+            foreach (object entry in entries)
+            {
+                var pair = entry as System.Collections.IEnumerable;
+                if (pair == null || pair is string)
+                {
+                    throw Corrupt("gap entry must be an [index, missing] pair");
+                }
+                int n = 0;
+                long index = 0, missing = 0;
+                foreach (object el in pair)
+                {
+                    if (n == 0) index = AsLongValue(el, "gap index");
+                    else if (n == 1) missing = AsLongValue(el, "gap missing");
+                    else throw Corrupt("gap entry must be an [index, missing] pair");
+                    n++;
+                }
+                if (n != 2) throw Corrupt("gap entry must be an [index, missing] pair");
+                if (missing <= 0) throw Corrupt("gap missing must be ≥ 1, got " + missing);
+                if (index < 0 || index > sampleCount)
+                {
+                    throw Corrupt("gap index outside the file's span: " + index
+                                  + " (sample_count " + sampleCount + ")");
+                }
+                // THE GRID LAW: the indices live in the FILE's own sample
+                // grid (the recorder's monotone counter), NOT the raw
+                // grid — sample_count never contains the missing samples,
+                // so index+missing may exceed it freely. Only the FILE
+                // positions must be non-decreasing (the counter never
+                // runs backwards; adjacent holes at the same index are
+                // honest neighbors).
+                if (index < prevIndex)
+                {
+                    throw Corrupt("gap indices must be non-decreasing: " + index
+                                  + " after " + prevIndex);
+                }
+                prevIndex = index;
+                sum += missing;
+                gaps.Add(new CaptureGap(index, missing));
+            }
+            truncated = Dicts.AsString(sourceParams, "gaps_truncated", "") == "true";
+            totalMissing = Dicts.AsLong(sourceParams, "gaps_total_missing", 0);
+            if (totalMissing < 0) throw Corrupt("gaps_total_missing must be ≥ 0");
+            if (!truncated && totalMissing != sum)
+            {
+                throw Corrupt("gaps_total_missing (" + totalMissing
+                              + ") disagrees with the ledger's own sum (" + sum + ")");
+            }
+            if (truncated && totalMissing < sum)
+            {
+                throw Corrupt("gaps_total_missing (" + totalMissing
+                              + ") is below the kept entries' own sum (" + sum + ")");
+            }
+            return gaps.ToArray();
+        }
+
+        private static long AsLongValue(object v, string what)
+        {
+            if (v is long) return (long)v;
+            if (v is int) return (int)v;
+            if (v is double) return (long)(double)v;
+            if (v is bool || v is string)
+            {
+                throw Corrupt(what + " must be a number, got \"" + v + "\"");
+            }
+            throw Corrupt(what + " is not a number");
+        }
+
         public static CaptureData Load(string path)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
@@ -216,7 +341,7 @@ namespace Enf.OcsFFT.Core.Capture
                 createdUtc = default(DateTime); // honest: unknown, never invented
             }
 
-            return new CaptureData
+            var loaded = new CaptureData
             {
                 SampleRateHz = sampleRate,
                 Samples = FromLittleEndianBytes(payload, (int)storedCount),
@@ -240,6 +365,14 @@ namespace Enf.OcsFFT.Core.Capture
                 Interrupted = trailingBytes > 0
                               || Dicts.AsString(header, "interrupted", "false") == "true"
             };
+            // R27/V2 S6-01: the hole ledger, parsed and validated against
+            // the file's own count (the same law ReadHeader rides).
+            long gapTotal;
+            bool gapTrunc;
+            loaded.Gaps = ParseGaps(loaded.SourceParams, storedCount, out gapTotal, out gapTrunc);
+            loaded.GapsTotalMissing = gapTotal;
+            loaded.GapsTruncated = gapTrunc;
+            return loaded;
         }
 
         // ------------------------------------------------------------------
@@ -260,6 +393,13 @@ namespace Enf.OcsFFT.Core.Capture
             /// <summary>R21/V2 S3-01: the killed-recording flag (the header
             /// field or a trailing post-checkpoint tail — see Load).</summary>
             public bool Interrupted;
+
+            /// <summary>R27/V2 S6-01: the recording's hole ledger (the
+            /// big-file path sees the holes without reading the payload —
+            /// the same parse, the same validation, as Load).</summary>
+            public CaptureGap[] Gaps = new CaptureGap[0];
+            public long GapsTotalMissing;
+            public bool GapsTruncated;
         }
 
         /// <summary>
@@ -317,6 +457,14 @@ namespace Enf.OcsFFT.Core.Capture
                 double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
                 if (sampleRate <= 0) throw Corrupt("missing or invalid sample_rate");
 
+                // R27/V2 S6-01: the hole ledger rides the header-only open
+                // too (the big-file path sees the seams without reading
+                // the payload) — the same parse, the same validation.
+                long gapTotal;
+                bool gapTrunc;
+                CaptureGap[] gaps = ParseGaps(
+                    Dicts.Get(header, "source_params") as Dictionary<string, object>,
+                    storedCount, out gapTotal, out gapTrunc);
                 return new CaptureHeaderInfo
                 {
                     SampleRateHz = sampleRate,
@@ -324,7 +472,10 @@ namespace Enf.OcsFFT.Core.Capture
                     SourceType = Dicts.AsString(header, "source_type", ""),
                     PayloadOffset = payloadOffset,
                     Interrupted = payloadLength > storedCount * 8
-                                  || Dicts.AsString(header, "interrupted", "false") == "true"
+                                  || Dicts.AsString(header, "interrupted", "false") == "true",
+                    Gaps = gaps,
+                    GapsTotalMissing = gapTotal,
+                    GapsTruncated = gapTrunc
                 };
             }
         }

@@ -7,11 +7,19 @@
 // so a finalized recording opens with the normal CaptureFile.Load.
 //
 // How the header can carry a checksum that is only known at the end:
-// the constructor reserves a FIXED 1024-byte header slot containing a
+// the constructor reserves a FIXED header slot containing a
 // valid placeholder header padded with trailing spaces; Close() rewrites
 // that slot in place with the final sample_count and payload checksum
 // (same byte length — the payload is never moved). The app's JSON reader
 // (JavaScriptSerializer) ignores trailing whitespace after the object.
+//
+// R27/V2 S6-01 (the honest hole ledger): the slot grew 1024 -> 20480
+// bytes to carry the run's HOLE LEDGER + the provenance. Every reader
+// derives the payload offset from the 4-byte header LENGTH field (never
+// a hardcoded constant), so old readers open the new files and new
+// readers open the old 1024-slot files — the growth is compatible both
+// ways, and the R21 self-tests' offset arithmetic rides the
+// ReservedHeaderBytes symbol, not the literal.
 //
 // R21/V2 S3-01 + S3-02 (the recorder round):
 //   * BLOCK BUFFERING: appends land in one 64 KiB block (8192 samples);
@@ -30,9 +38,25 @@
 //     header field names it). The old law wrote the real header ONLY in
 //     Close: any crash left sample_count=0 and a zero checksum — the
 //     whole recording unreadable. Residual risk, stated honestly: a tear
-//     INSIDE the 1035-byte header rewrite itself can still cost the
+//     INSIDE the header-slot rewrite itself can still cost the
 //     file (same exposure class the old Close had every time); the
 //     checkpoint narrows the common case, it is not a journal.
+//
+// R27/V2 S6-01 (the recorder's honest ledger): Append SEWS holes shut
+// by design — the payload is a contiguous sample array. The old file
+// said nothing, so a 1000-sample hole read back as a fabricated
+// continuous waveform (a phase jump in every later FFT/STFT window).
+// THE LAW: the drain notes every REAL hole BEFORE the Append that
+// follows it (NoteGap, the output grid's own count — the R26 anchor's
+// verdict); the header carries the ledger — gaps: [[index, missing]…]
+// in the FILE's own sample grid, gaps_total_missing: the exact sum of
+// EVERY hole (the count law: sample_count + gaps_total_missing = the
+// stream's own produced count), gaps_truncated when the first
+// MaxGapEntries could not hold them all. The provenance rides the
+// header too (the GPT-F05 contract CaptureFile.Save already writes):
+// what the samples ARE — the acquire mode, the decimator, the average
+// depth — so a PeakDetect/HighRes/Average recording is never read as a
+// raw waveform again.
 //
 // Honesty rules:
 //   * An interrupted recording loads as the samples of its last
@@ -55,8 +79,21 @@ namespace Enf.OcsFFT.Core.Capture
     /// </summary>
     public sealed class DeepRecorder : IDisposable
     {
-        /// <summary>Reserved header slot size (JSON + space padding).</summary>
-        public const int ReservedHeaderBytes = 1024;
+        /// <summary>Reserved header slot size (JSON + space padding).
+        /// R27/V2 S6-01: 20480 — the base header + the provenance + the
+        /// worst-case hole ledger (MaxGapEntries pairs at full long
+        /// magnitude, the writer's own indentation arithmetic; the
+        /// mirror proves the budget). Readers derive the payload offset
+        /// from the length field, so the growth is compatible both
+        /// ways.</summary>
+        public const int ReservedHeaderBytes = 20480;
+
+        /// <summary>R27/V2 S6-01: the hole ledger's entry cap — the
+        /// FIRST this many holes ride the header verbatim; beyond it the
+        /// totals stay exact (gaps_total_missing counts EVERY hole) and
+        /// gaps_truncated names the cut. The worst case (this many pairs
+        /// at full long magnitude) still fits the reserved slot.</summary>
+        public const int MaxGapEntries = 256;
 
         /// <summary>R21/V2 S3-02: samples per buffered block (64 KiB —
         /// under the 85 KB LOH threshold, one FileStream.Write per full
@@ -81,6 +118,17 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly double _sampleRateHz;
         private readonly DateTime _createdUtc;
         private readonly string _sourceType;
+        // R27/V2 S6-01: the run's provenance (what the recorded samples
+        // ARE — the acquire mode, the decimator, the average depth; the
+        // GPT-F05 contract). Null = the legacy shape (no provenance
+        // key, a pre-F05-shaped file — the old 3-argument ctor).
+        private readonly Enf.OcsFFT.Core.Signals.AcquisitionProvenance _provenance;
+        // R27/V2 S6-01: the honest hole ledger — {index, missing} pairs
+        // in the FILE's own sample grid, the exact total (including
+        // entries the cap dropped), and the truncation flag.
+        private readonly List<long[]> _gaps = new List<long[]>();
+        private long _gapMissingAll;
+        private bool _gapsTruncated;
         private FileStream _stream;
         private bool _closed;
 
@@ -119,12 +167,23 @@ namespace Enf.OcsFFT.Core.Capture
         public string Path { get { return _path; } }
 
         public DeepRecorder(string path, double sampleRateHz, string sourceType)
+            : this(path, sampleRateHz, sourceType, null)
+        {
+        }
+
+        /// <summary>R27/V2 S6-01: the real ctor — the recording carries
+        /// its provenance (the arm-time snapshot: what the recorded
+        /// stream IS, the same builder the tap header rides; a mid-run
+        /// change is S7-03's own finding, not silently folded here).</summary>
+        public DeepRecorder(string path, double sampleRateHz, string sourceType,
+            Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             _path = path;
             _sampleRateHz = sampleRateHz;
             _sourceType = sourceType ?? "";
+            _provenance = provenance;
             _createdUtc = DateTime.UtcNow;
 
             // R21/V2 S3-01: FileShare.Read — the growing file's flushed
@@ -176,6 +235,40 @@ namespace Enf.OcsFFT.Core.Capture
                 }
                 _samplesWritten += samples.Length;
                 MaybeCheckpoint();
+            }
+        }
+
+        /// <summary>
+        /// R27/V2 S6-01 — note a REAL hole in the stream, BEFORE the
+        /// Append of the chunk that follows it. The payload stays a
+        /// contiguous array (the format's law); the hole rides the
+        /// HEADER's ledger: gaps[[index, missing]…] with index = the
+        /// position where the hole sits in the FILE's own sample grid,
+        /// and the exact total. The count law: sample_count +
+        /// gaps_total_missing = the stream's own produced count.
+        /// missing &lt;= 0 is the hub's own honest no-op; a note before
+        /// ANY sample was appended is ignored — that hole predates the
+        /// recording, the file never saw those samples. Beyond
+        /// MaxGapEntries the ledger keeps the FIRST entries (the
+        /// earliest holes stay exact) and the totals carry the whole
+        /// truth with gaps_truncated naming the cut.
+        /// </summary>
+        public void NoteGap(long missing)
+        {
+            lock (_gate)
+            {
+                if (_closed || _stream == null) throw new ObjectDisposedException("DeepRecorder");
+                if (missing <= 0) return;   // the honest no-op (the tap hub's own law)
+                if (_samplesWritten == 0) return;   // the hole predates the recording
+                _gapMissingAll += missing;
+                if (_gaps.Count < MaxGapEntries)
+                {
+                    _gaps.Add(new long[] { _samplesWritten, missing });
+                }
+                else
+                {
+                    _gapsTruncated = true;
+                }
             }
         }
 
@@ -315,8 +408,8 @@ namespace Enf.OcsFFT.Core.Capture
         }
 
         /// <summary>Rewrite the reserved slot in place (magic + length +
-        /// padded JSON — a fixed 1035-byte region; the payload is never
-        /// moved).</summary>
+        /// padded JSON — a fixed ReservedHeaderBytes region; the payload
+        /// is never moved).</summary>
         private void WriteHeaderSlot(long sampleCount, string checksum, string interrupted)
         {
             byte[] header = BuildHeader(sampleCount, checksum, interrupted);
@@ -325,6 +418,30 @@ namespace Enf.OcsFFT.Core.Capture
             byte[] lengthBytes = BitConverter.GetBytes(header.Length);
             _stream.Write(lengthBytes, 0, 4);
             _stream.Write(header, 0, header.Length);
+        }
+
+        /// <summary>R27/V2 S6-01: the honest source_params — the audit's
+        /// own keys. acquire_mode names what the samples are (the
+        /// provenance's own acquire mode, the simple key every reader
+        /// can parse without the F-05 contract); gaps/gaps_total_missing/
+        /// gaps_truncated carry the hole ledger (only when a hole was
+        /// ever noted — a clean run's header keeps the old shape).</summary>
+        private Dictionary<string, object> BuildSourceParams()
+        {
+            var sp = new Dictionary<string, object>();
+            if (_provenance != null)
+            {
+                sp["acquire_mode"] = (int)_provenance.AcquireMode;
+            }
+            if (_gaps.Count > 0)
+            {
+                var entries = new List<object>(_gaps.Count);
+                foreach (long[] g in _gaps) entries.Add(g);
+                sp["gaps"] = entries;
+                sp["gaps_total_missing"] = _gapMissingAll;
+                if (_gapsTruncated) sp["gaps_truncated"] = "true";
+            }
+            return sp;
         }
 
         private byte[] BuildHeader(long sampleCount, string checksum, string interrupted)
@@ -336,7 +453,7 @@ namespace Enf.OcsFFT.Core.Capture
                 { "sample_count", sampleCount },
                 { "created_utc", _createdUtc.ToString("o") },
                 { "source_type", _sourceType },
-                { "source_params", new Dictionary<string, object>() },
+                { "source_params", BuildSourceParams() },
                 { "checksum_fn", "fnv1a64" },
                 { "payload_checksum", checksum },
                 // R21/V2 S3-01: "true" while the recording is running (the
@@ -345,6 +462,13 @@ namespace Enf.OcsFFT.Core.Capture
                 // the unknown key, old files read back as "false".
                 { "interrupted", interrupted }
             };
+            // GPT-F05's own convention (CaptureFile.Save): the provenance
+            // key rides only when there is one — a legacy 3-arg recorder
+            // writes the pre-F05 shape, and old readers ignore the key.
+            if (_provenance != null)
+            {
+                header["provenance"] = _provenance.ToDict();
+            }
             byte[] json = new System.Text.UTF8Encoding(false).GetBytes(Json.Write(header));
             if (json.Length > ReservedHeaderBytes)
             {
