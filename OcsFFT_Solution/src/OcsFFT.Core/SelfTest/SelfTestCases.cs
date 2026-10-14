@@ -1560,8 +1560,14 @@ namespace Enf.OcsFFT.Core
                 "acquisition modes: after the poison the EMA converges normally (0.5 -> 0.7 in one step, alpha = 0.4)");
             var acqBadSeed = new ScopeAcquisition.Averager(4);
             double[] acqSeedOut = acqBadSeed.Process(new double[] { double.NaN, double.PositiveInfinity, 1, 1 });
+            // R33c: Process returns the LIVE accumulator — the same array
+            // the next chunk rewrites. The witness is snapshotted BEFORE
+            // the second Process (the old shape read it after and the
+            // re-seeded 0.5 had already overwritten the NaN it was
+            // asserting about).
+            double acqSeedFirst = acqSeedOut[0];
             double[] acqSeedNext = acqBadSeed.Process(new double[] { 0.5, 0.5, 0.5, 0.5 });
-            SelfTest.Check(double.IsNaN(acqSeedOut[0])
+            SelfTest.Check(double.IsNaN(acqSeedFirst)
                 && acqSeedNext[0] == 0.5 && acqSeedNext[1] == 0.5
                 && Math.Abs(acqSeedNext[2] - (1 + 0.4 * (0.5 - 1))) <= 1e-12,
                 "acquisition modes: a poisoned SEED re-seeds from the next finite sample (NaN and Inf seeds adopt 0.5; a finite seed keeps its EMA)");
@@ -1678,13 +1684,23 @@ namespace Enf.OcsFFT.Core
             var r26Flat = new double[201];
             r26Flat[100] = 5.0;
             double[] r26EnvOut = r26Env.Process(r26Flat);
-            int r26GlitchPoints = 0;
-            for (int ci = 0; ci < r26EnvOut.Length; ci++) if (r26EnvOut[ci] >= 4.9) r26GlitchPoints++;
+            // R33c: the honest count under this predicate. The 16-sample
+            // window is evaluated at every PAIR boundary, so a 1-sample
+            // glitch contaminates the last ceil(16/2) = 8 pair-columns
+            // (inputs 100..115) and rides the MAX of each — 8 output
+            // points >= 4.9, never 16 (the min of every contaminated
+            // column is still 0). The mirror_r26 model counts the pair
+            // COLUMNS (8 pairs x 2 = 16 values); this predicate counts
+            // elevated VALUES — both name the same law.
+            int r26GlitchMaxes = 0;
+            for (int ci = 0; ci < r26EnvOut.Length; ci++) if (r26EnvOut[ci] >= 4.9) r26GlitchMaxes++;
             bool r26Gone = true;
             for (int ci = 120; ci < r26EnvOut.Length; ci++) if (r26EnvOut[ci] > 0.0) r26Gone = false;
-            SelfTest.Check(r26EnvOut.Length == 200 && r26GlitchPoints == 16 && r26Gone,
-                "R26 stream envelope: the 1-sample glitch stays visible for exactly N=16 samples (16 output points across 8 pairs), then the window moves past",
-                "points=" + r26GlitchPoints + " out=" + r26EnvOut.Length);
+            SelfTest.Check(r26EnvOut.Length == 200 && r26GlitchMaxes == 8 && r26Gone
+                && r26EnvOut[99] == 0.0 && r26EnvOut[101] >= 4.9
+                && r26EnvOut[115] >= 4.9 && r26EnvOut[117] == 0.0,
+                "R26 stream envelope: the 1-sample glitch contaminates exactly 8 pair-columns (the 16-sample window is evaluated at every pair boundary; the glitch rides each column's max for inputs 100..115, then the window moves past)",
+                "maxes=" + r26GlitchMaxes + " out=" + r26EnvOut.Length);
 
             // (e) the envelope hugs a clean sine — and the aligned
             //     envelope's +/-A band, measured on the same slices

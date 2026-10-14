@@ -7980,4 +7980,49 @@ negative battery 4/4; mirror_r30 and mirror_r26 green after the fix
 324/324. The CA1416/SYSLIB0051 warnings are the documented B39
 legacy.
 
-Firmware untouched. Stamp R282.126 / 0.1.126.
+
+---
+
+## PART R33c — the first real run of the dark-build era's tests (2989/3)
+
+The bench passed the build and ran the console self-test: 2989 green,
+3 red — the first actual execution of every test written since T-50
+(the Core build had been dark; the counts were textual estimates).
+Three failures, each diagnosed on its own merits:
+
+1. **The IOException in the R21 checkpoint test — a REAL product bug,
+   on the reading side.** The mid-recording readout test loaded the
+   file while the recorder still held it; `File.ReadAllBytes` opens
+   with FileShare.Read alone, which does not permit the recorder's
+   write access. THE LAW (the reading half of R21's own law): a
+   capture file is readable at ANY stage of its life — the reader
+   shares write. The `ReadAllBytesShared` helper in Load, and all
+   three probe/range streams in CaptureFile now open
+   `FileShare.Read | FileShare.Write`.
+2. **The poisoned-seed test — a TEST bug (the witness read too
+   late).** `Averager.Process` returns the LIVE accumulator, so the
+   first chunk's output and the second's are the same array; the
+   `IsNaN(acqSeedOut[0])` condition was read after the second chunk
+   had re-seeded it to 0.5. The product's law is exactly right
+   (hand-traced: NaN skip, Inf skip, 1 re-seeds, then 0.8/0.68). The
+   witness is snapshotted before the mutating call now.
+3. **The R26 envelope glitch test — an EXPECTATION bug (a count
+   inconsistent with its own predicate).** The 16-sample window is
+   evaluated at every PAIR boundary: a 1-sample glitch contaminates
+   exactly 8 pair-columns (inputs 100..115) and rides each column's
+   MAX — 8 output points >= 4.9, never 16 (every contaminated
+   column's min is still 0). The mirror_r26 model builds the same law
+   with column counting (8 x 2 = 16 values) and is green — both name
+   one law. The test now expects 8 with span-boundary pins
+   (out[99]==0, out[101]>=4.9, out[115]>=4.9, out[117]==0).
+
+**Meters:** check #324 extended with the R33c pins (the share helper,
+the File.ReadAllBytes ban, the exact three-stream token count — the
+first prose-count pin was blind to the helper's own doc comment and
+the N2 probe caught it; the seed snapshot; the pair-cadence
+expectation); negative battery 5/5; full battery 324/324. The console
+expectation after the fixes: **2992/0** — and the bench itself is the
+CI runner now (the R279 round's wish, come true by the owner's own
+build).
+
+Firmware untouched. Stamp R282.127 / 0.1.127.

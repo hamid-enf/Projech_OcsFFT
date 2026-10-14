@@ -26197,6 +26197,39 @@ def check_r33_using_coverage_round():
             problems.append('the OLD engine types are back in the App arrays (%r) -- the R26 law owns them (R33b)' % banned)
     if 'public double SampleRateHz { get { return _sampleRateHz; } }' not in rec:
         problems.append('DeepRecorder lost its own rate property (the R30 roll verdict reads it, R33b)')
+
+    # ---- R33c: the bench-caught self-test laws (the first real run of
+    # the dark-build era's tests: 2989/3) ----
+    try:
+        cap = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Capture',
+                                     'CaptureFile.cs')).decode('utf-8-sig')
+        stc = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest',
+                                     'SelfTestCases.cs')).decode('utf-8-sig')
+    except Exception as ex:
+        return problems + ['R33c read failed: ' + str(ex)]
+    # the reader's share law: a capture file is readable at ANY stage of
+    # its life (the recorder holds Write+FileShare.Read; the READER must
+    # allow that writer to coexist)
+    if 'private static byte[] ReadAllBytesShared(string path)' not in cap:
+        problems.append('CaptureFile lost the shared reader helper (R33c)')
+    # the CODE tokens only (the helper's own doc comment names the law in prose — a prose count is blind)
+    if cap.count('FileShare.Read | FileShare.Write, 1 << 16)') != 3:
+        problems.append('CaptureFile must share WRITE on all three probe/range stream opens (found %d)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16)'))
+    if 'FileAccess.Read, FileShare.Read | FileShare.Write))' not in cap:
+        problems.append('the shared reader helper lost its own share-write open (R33c)')
+    if 'File.ReadAllBytes(' in cap:
+        problems.append('CaptureFile must not use File.ReadAllBytes (it opens FileShare.Read alone — the live recorder refuses it, R33c)')
+    # the seed witness: Process returns the LIVE accumulator — the
+    # snapshot must be taken BEFORE the second chunk rewrites it
+    if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
+        problems.append('the poisoned-seed witness lost its pre-mutation snapshot (R33c)')
+    if 'double.IsNaN(acqSeedFirst)' not in stc:
+        problems.append('the poisoned-seed check must read the snapshotted witness (R33c)')
+    # the envelope count: the pair cadence — ceil(N/2) elevated maxes, never N
+    if 'r26GlitchMaxes == 8' not in stc:
+        problems.append('the R26 envelope test must expect the PAIR-CADENCE count (8 elevated maxes, not 16 — R33c)')
+    if 'r26EnvOut[115] >= 4.9' not in stc or 'r26EnvOut[117] == 0.0' not in stc:
+        problems.append('the R26 envelope test lost its span boundary pins (R33c)')
     return problems
 
 

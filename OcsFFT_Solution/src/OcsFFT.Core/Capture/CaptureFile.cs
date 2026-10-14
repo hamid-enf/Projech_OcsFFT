@@ -269,10 +269,40 @@ namespace Enf.OcsFFT.Core.Capture
             throw Corrupt(what + " is not a number");
         }
 
+        /// <summary>R33c (the R21 law's READING half): a capture file is
+        /// readable at ANY stage of its life. The recorder holds
+        /// FileAccess.Write with FileShare.Read, so the READER must allow
+        /// that writer to coexist — FileShare.Read | FileShare.Write. The
+        /// old File.ReadAllBytes opened with FileShare.Read alone and the
+        /// live recorder's write access refused it (IOException, "being
+        /// used by another process"): the R21 mid-recording readout test
+        /// caught it at the bench — the first real run of the dark-build
+        /// era's tests.</summary>
+        private static byte[] ReadAllBytesShared(string path)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open,
+                FileAccess.Read, FileShare.Read | FileShare.Write))
+            {
+                long length = stream.Length;
+                if (length < 0 || length > int.MaxValue)
+                {
+                    throw Corrupt("file too large to load whole: " + length);
+                }
+                byte[] buffer = new byte[length];
+                int read = ReadFill(stream, buffer, 0, (int)length);
+                if (read != (int)length)
+                {
+                    throw Corrupt("file changed size while reading: got " + read
+                        + " of " + length);
+                }
+                return buffer;
+            }
+        }
+
         public static CaptureData Load(string path)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            byte[] all = File.ReadAllBytes(path);
+            byte[] all = ReadAllBytesShared(path);
 
             // Layout: [7-byte magic][4-byte header length][JSON][payload].
             // The magic "ENFCAP1" is SEVEN bytes -- every offset below is
@@ -410,7 +440,7 @@ namespace Enf.OcsFFT.Core.Capture
         public static CaptureHeaderInfo ReadHeader(string path)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16)   // R33c: the reading half — a live recording stays readable)
             {
                 var probe = new byte[1024 * 1024];
                 int got = ReadFill(stream, probe, 0, Math.Min(probe.Length, (int)Math.Min(stream.Length, int.MaxValue)));
@@ -493,7 +523,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (start >= info.SampleCount || count == 0) return new double[0];
             if (count > info.SampleCount - start) count = info.SampleCount - start;
 
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16)   // R33c: the reading half — a live recording stays readable)
             {
                 stream.Seek(info.PayloadOffset + start * 8, SeekOrigin.Begin);
                 var payload = new byte[count * 8];
@@ -525,7 +555,7 @@ namespace Enf.OcsFFT.Core.Capture
 
             long drawn = (count + stride - 1) / stride;
             var result = new double[drawn];
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16)   // R33c: the reading half — a live recording stays readable)
             {
                 var eight = new byte[8];
                 for (long i = 0; i < drawn; i++)
