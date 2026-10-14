@@ -8228,4 +8228,54 @@ exactly-one empty return BELOW the anchor, the Averager guard, the
 mirror's existence AND execution); negative battery 3/3 + the silent
 control; full battery 324/324.
 
-Firmware untouched. Stamp R282.132 / 0.1.132.
+
+---
+
+## PART R37 — the S11 measurement family (the audit's four P2s + guards)
+
+**S11-01 (Delay/Phase's DC sentence):** the raw product sum carried
+N_overlap*meanA*meanB, which shrinks with the lag — any offset-biased
+pair (a unipolar ADC trace) peaked at lag 0 and Phase inherited the
+lie. Mean-centered products, normalized by the overlap count (the
+covariance per sample), with the smallest-|lag| tie-break made
+explicit (the documented contract; without it the flat-channels test
+broke on exact zero ties). NOTE: the report's own 90 deg for its
+25 us @ 1 kHz pair was an arithmetic slip (25e-6 * 1000 * 360 = 9 deg)
+— the test pins the correct number and says so.
+
+**S11-02 (the raw midpoint rule, two sites):** the static frequency
+gate and DeepMeasure's cycle crossings fired on every noise wiggle at
+the mid — a 10 Hz sine's crossing slope is 31 uV/sample at 1 MS/s, so
+1 mV of noise minted dozens of crossings per true edge and the median
+read the NOISE period (tens of kHz). Both sites now ride the live
+engine's own R282x law: arm at mid, stamp at mid +/- 5% of Vpp.
+
+**S11-03 (the integer stamps):** the live rings quantized a
+100.4-sample period to the median of 100/101 = 100 — 9.960 kHz read
+10.000 kHz (+0.4%). The rings are double[] now and the stamp is the
+linear interpolation onto the rail between the two bracketing samples
+(the R282x arm/stamp decisions untouched — only the precision). The
+symmetric rail offsets keep square-wave duty EXACT (analysis + the
+existing +/-1e-4 tests), and the R5-1 glitch golden (== 250.0)
+survives: a synchronous 4-sample square stamps at a constant offset.
+
+**S11-04:** CursorMath.ValueAt passed NaN through the range check and
+indexed with garbage — the non-finite guard returns null.
+
+**The tag-alongs:** S11-05 (GateWindow's double-math clamp — a gate at
+3000 s on a 100-sample capture refuses instead of overflowing int and
+slicing sample 0), S11-08 (the run instrument's non-finite skip with a
+named counter — one NaN used to poison every reading until Reset) and
+S11-09 (AddMeasurement refuses infinity too).
+
+**Meters:** two old pins amended explicitly (the integer-stamp pins in
+check_r256 -> the fractional tokens; the R5-1 List<int> -> List<double>
++ the rails — the median law itself untouched); the R37 pins in check
+#324; negative battery 5/5 + the silent control; full battery
+324/324; the console meter: 3010 = 3004 + 6. Documented residuals:
+DmmAnalysis still rides the raw crossing detector (the report never
+named it — the P3 sweep's queue) and DeepMeasure's cycle bounds stay
+integer (the per-cycle slicing needs indices; the live readout carries
+the sub-sample stamps).
+
+Firmware untouched. Stamp R282.133 / 0.1.133.

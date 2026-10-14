@@ -15045,10 +15045,16 @@ def check_r51_median_crossing_frequency():
         problems.append("DmmAnalysis still carries the mean-period frequency (R5-1 — the dropout's gap rode it)")
 
     # (2) MeasurementMath: the median law + the mean ban
-    for tok in ("List<int> rising = new List<int>();",
+    # AMENDED (R37, V2 S11-02/S11-03): the crossing list is now DOUBLE and
+    # rides the live engine's R282x Schmitt rails (arm at mid, stamp at
+    # mid + 5% Vpp) with interpolated sub-sample stamps -- the raw midpoint
+    # rule read a noisy 10 Hz sine as tens of kHz. The MEDIAN law itself is
+    # untouched (the median of the crossing intervals).
+    for tok in ("List<double> rising = new List<double>();",
+                "double band = 0.05 * (max - min);",
                 "return sampleRateHz / Median(spans, 0, spans.Length - 1);"):
         if tok not in mm:
-            problems.append("MeasurementMath.Frequency lost the median law (R5-1): missing %r" % tok)
+            problems.append("MeasurementMath.Frequency lost the median law (R5-1; the Schmitt/fractional amendment is R37): missing %r" % tok)
     if "(crossings - 1) / ((last - first) / sampleRateHz)" in mm:
         problems.append("MeasurementMath.Frequency still carries the mean-period frequency (R5-1 — the phase readout inherits the bias)")
 
@@ -21503,11 +21509,11 @@ def check_r256_continuity():
     # (1) the continuous measurement law
     pins("RunningMeasurements.cs", meas,
         ["public void ResetRecord()",
-         "_crossings[_crossingHead] = _absIndex;",
-         "_downCrossings[_downHead] = _absIndex;",
+         "_crossings[_crossingHead] = InterpolatedCrossing(_absIndex,",   # R37/S11-03: the fractional stamp
+         "_downCrossings[_downHead] = InterpolatedCrossing(_absIndex,",
          "_refMin", "_refMax",
          "double mid = 0.5 * (_refMin + _refMax);"],
-        "the record resets, the absolute clock, the continuous Schmitt reference")
+        "the record resets, the absolute clock, the continuous Schmitt reference (the stamps are FRACTIONAL since R37/S11-03)")
     if code.count("ResetRecord()") < 2:
         problems.append("OscilloscopeWindow must call ResetRecord() in BOTH DisplayTriggered and the AutoSweep path (found %d)" % code.count("ResetRecord()"))
     if "_measurements[ch].Reset();" in code and "ResetRecord" not in code:
@@ -26328,6 +26334,55 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r36_s1001.py must PASS (the S10-01 red/green law): ' + r36r.stdout.strip()[-200:])
         except Exception as r36ex:
             problems.append('mirror_r36_s1001.py failed to run: ' + str(r36ex))
+
+    # ---- R37 (the V2 audit's S11 measurement family): four P2s + the
+    # finite guards. S11-01: Delay's raw product sum carried the DC
+    # sentence (any offset-biased pair peaked at lag 0) -- mean-centered,
+    # overlap-normalized now, with the smallest-|lag| tie-break. S11-02:
+    # the STATIC frequency gate + DeepMeasure rode the raw midpoint rule
+    # (a noisy 10 Hz read tens of kHz) -- the live engine's own R282x
+    # Schmitt law now. S11-03: the live crossing stamps are FRACTIONAL
+    # (a 100.4-sample period quantized to 100 -> +0.4%). S11-04: the
+    # cursor readout passed NaN into the index math. S11-05: GateWindow
+    # overflowed int on far gates. S11-08/09: the finite guards. ----
+    meas = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'RunningMeasurements.cs')).decode('utf-8-sig', errors='replace')
+    mmath = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'MeasurementMath.cs')).decode('utf-8-sig', errors='replace')
+    deep = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'DeepMeasure.cs')).decode('utf-8-sig', errors='replace')
+    cur = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'CursorMath.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('private readonly double[] _crossings = new double[CrossingRing];',
+                  'private readonly double[] _downCrossings = new double[CrossingRing];',
+                  'private static double InterpolatedCrossing(long index, double rail,',
+                  '_crossings[_crossingHead] = InterpolatedCrossing(_absIndex,',
+                  '_downCrossings[_downHead] = InterpolatedCrossing(_absIndex,',
+                  '_nonFinite++;'):
+        if token not in meas:
+            problems.append('the live measurement engine lost a fractional-stamp/finite-guard piece (missing %r, R37)' % token)
+    if 'private readonly long[] _crossings' in meas or 'private readonly long[] _downCrossings' in meas:
+        problems.append('the integer crossing rings are back -- the stamps must be fractional (R37/S11-03)')
+    if 'sum += (a[i] - meanA) * (b[j] - meanB);' not in mmath:
+        problems.append('Delay lost its mean-centered, overlap-normalized score (R37/S11-01)')
+    if '|| (score == best && Math.Abs(lag) < Math.Abs(bestLag)))' not in mmath:
+        problems.append('Delay lost the smallest-|lag| tie-break (the flat-channels contract, R37)')
+    if 'double band = 0.05 * (max - min);' not in mmath:
+        problems.append('the static frequency gate lost its Schmitt rails (R37/S11-02)')
+    if 'double band05 = 0.05 * result.Vpp;' not in deep:
+        problems.append('DeepMeasure lost its Schmitt rails (R37/S11-02)')
+    if 'if (double.IsNaN(t) || double.IsInfinity(t)) return null;' not in cur:
+        problems.append('the cursor readout lost its non-finite guard (R37/S11-04)')
+    if 'double want0 = Math.Ceiling(fromSeconds * sampleRateHz);' not in mmath:
+        problems.append('GateWindow lost its double-math clamp (R37/S11-05)')
+    if 'double.IsNaN(value) || double.IsInfinity(value)' not in mmath:
+        problems.append('AddMeasurement lost its infinity refusal (R37/S11-09)')
+    if 'if (double.IsNaN(sample) || double.IsInfinity(sample))' not in meas:
+        problems.append('the run instrument lost its non-finite skip (R37/S11-08)')
+    for token in ('S11-01 delay/phase under DC offset',
+                  'S11-02 the Schmitt gate',
+                  'S11-03 the fractional stamps',
+                  'S11-04 the cursor readout',
+                  'S11-05 the gate clamp',
+                  'S11-08 the finite guard'):
+        if token not in stc:
+            problems.append('the S11 family lost a test pin (missing %r, R37)' % token)
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

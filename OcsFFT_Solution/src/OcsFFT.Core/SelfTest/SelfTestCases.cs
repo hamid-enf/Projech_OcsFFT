@@ -3127,6 +3127,105 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(sineStats.Duty - 0.5) <= 0.02, "sine duty = 0.5", sineStats.Duty.ToString(CultureInfo.InvariantCulture));
 
             // --------------------------------------------------------------
+            // R37 (the V2 audit's S11 measurement family): the four P2s +
+            // the finite guards.
+            // --------------------------------------------------------------
+            {
+                // S11-01: Delay/Phase under DC offset — the audit's pair,
+                // with its 90 deg corrected: a 25 us delay at 1 kHz is
+                // 9.0 degrees (25e-6 * 1000 * 360), not 90 (the report's
+                // own arithmetic slip). The old raw-product correlation
+                // answered lag 0 on ANY offset-biased pair.
+                double s11Fs = 1000000.0;
+                var s11A = new double[2000];
+                var s11B = new double[2000];
+                for (int i = 0; i < s11A.Length; i++)
+                {
+                    s11A[i] = 1.65 + 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * i / s11Fs);
+                    s11B[i] = 1.65 + 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * (i - 25) / s11Fs);
+                }
+                double s11Delay = MeasurementMath.Delay(s11A, s11B, s11Fs, 0, 1999, 200);
+                double s11Phase = MeasurementMath.Phase(s11A, s11B, s11Fs, 0, 1999, 200);
+                SelfTest.Check(Math.Abs(s11Delay - 25.0e-6) <= 1.0e-6
+                    && Math.Abs(s11Phase - 9.0) <= 1.0,
+                    "S11-01 delay/phase under DC offset: the 1.65 V-offset pair with a 25 us delay reads 25.0 us and 9.0 deg (the audit's pair; its 90 deg was a slip - 25 us at 1 kHz is a 40th of a period) - the old raw correlation answered lag 0 on any offset-biased pair",
+                    "delay=" + s11Delay.ToString("R", CultureInfo.InvariantCulture)
+                    + " phase=" + s11Phase.ToString("R", CultureInfo.InvariantCulture));
+            }
+            {
+                // S11-02: the static frequency gate under noise — the
+                // audit's scenario: a 10 Hz sine + 1 mV of noise at 1 MS/s.
+                // The crossing slope is 31 uV/sample: the raw midpoint rule
+                // fired dozens of times per true edge and the median read
+                // the NOISE period (tens of kHz).
+                var s11Rnd = new Random(12345);
+                var s11Noisy = new double[500000];
+                for (int i = 0; i < s11Noisy.Length; i++)
+                {
+                    s11Noisy[i] = 0.5 * Math.Sin(2.0 * Math.PI * 10.0 * i / 1000000.0)
+                        + 0.001 * (2.0 * s11Rnd.NextDouble() - 1.0);
+                }
+                double s11F = MeasurementMath.Frequency(s11Noisy, 1000000.0, 0, s11Noisy.Length - 1);
+                SelfTest.Check(Math.Abs(s11F - 10.0) <= 0.1,
+                    "S11-02 the Schmitt gate: a 10 Hz sine with 1 mV of noise reads 10.0 Hz +/- 1% (the raw midpoint rule read the noise period - tens of kHz)",
+                    s11F.ToString("R", CultureInfo.InvariantCulture));
+            }
+            {
+                // S11-03: the live counter's sub-sample stamps — the
+                // audit's resolution golden: an ideal tone of period
+                // EXACTLY 100.4 samples at 1 MS/s. The integer stamps read
+                // the median of 100/101 = 100 -> 10.000 kHz (+0.4%).
+                var s11Live = new RunningMeasurements();
+                var s11Tone = new double[40160];   // 400 whole periods
+                for (int i = 0; i < s11Tone.Length; i++)
+                {
+                    s11Tone[i] = Math.Sin(2.0 * Math.PI * i / 100.4);
+                }
+                s11Live.Add(s11Tone);
+                double s11LiveF = s11Live.FrequencyHz(1000000.0);
+                SelfTest.Check(Math.Abs(s11LiveF - (1000000.0 / 100.4)) <= 5.0,
+                    "S11-03 the fractional stamps: the ideal 100.4-sample period reads 9960.2 Hz +/- 0.05% (the integer stamps quantized it to 10.000 kHz)",
+                    s11LiveF.ToString("R", CultureInfo.InvariantCulture));
+            }
+            {
+                // S11-04: the cursor value readout's non-finite guard.
+                double[] s11Ys = new double[] { 1.0, 2.0, 3.0 };
+                SelfTest.Check(CursorMath.ValueAt(0.0, 1e-6, s11Ys, double.NaN) == null
+                    && CursorMath.ValueAt(0.0, 1e-6, s11Ys, double.PositiveInfinity) == null
+                    && CursorMath.ValueAt(0.0, 1e-6, s11Ys, double.NegativeInfinity) == null,
+                    "S11-04 the cursor readout: NaN and +/-Inf t read as null (the old range check passed NaN through and indexed with garbage)");
+            }
+            {
+                // S11-05: the gate window's overflow — a gate far past the
+                // end must REFUSE, not slice sample 0.
+                bool s11Threw = false;
+                try
+                {
+                    int s11Gi0, s11Gi1;
+                    MeasurementMath.GateWindow(1000000.0, 100, 3000.0, 4000.0, out s11Gi0, out s11Gi1);
+                }
+                catch (ArgumentException) { s11Threw = true; }
+                SelfTest.Check(s11Threw,
+                    "S11-05 the gate clamp: a gate at 3000 s on a 100-sample capture refuses (the old (int)Math.Ceiling(3e9) overflowed negative and sliced sample 0)");
+            }
+            {
+                // S11-08: the run instrument's finite guard — one NaN used
+                // to poison every reading until Reset.
+                var s11Poison = new RunningMeasurements();
+                var s11Clean = new double[40160];
+                for (int i = 0; i < s11Clean.Length; i++)
+                {
+                    s11Clean[i] = 1.65 + 0.5 * Math.Sin(2.0 * Math.PI * i / 100.4);
+                }
+                s11Poison.Add(new double[] { double.NaN });
+                s11Poison.Add(s11Clean);
+                SelfTest.Check(!double.IsNaN(s11Poison.Rms) && !double.IsInfinity(s11Poison.Rms)
+                    && Math.Abs(s11Poison.FrequencyHz(1000000.0) - (1000000.0 / 100.4)) <= 5.0,
+                    "S11-08 the finite guard: a NaN sample is counted and skipped - Rms stays finite and the tone still reads true (one NaN used to poison the run until Reset)",
+                    s11Poison.Rms.ToString("R", CultureInfo.InvariantCulture));
+            }
+
+            // --------------------------------------------------------------
             // R282w: the analysis-table edge law ported to the LIVE counter
             // (his f/2 bench: the scope read exactly half the FFT's tone on
             // a composite — the Schmitt band skipped the shallow mid-dips

@@ -128,13 +128,39 @@ namespace Enf.OcsFFT.Core.Signals
             double low10 = vmin + 0.1 * result.Vpp;
             double high90 = vmin + 0.9 * result.Vpp;
 
-            // ---- mid-level crossings (EdgeTrigger rule) ---------------------
+            // ---- mid-level crossings — S11-02 (the V2 audit's hysteresis
+            // item): the LIVE engine's own law (R282x), arm at mid, stamp
+            // at mid +/- 5% of Vpp. The raw midpoint rule fired on every
+            // noise wiggle at the mid — a slow noisy signal minted dozens
+            // of crossings per true edge and the cycle table read the
+            // NOISE period. (The cycle bounds stay INTEGER sample indices
+            // — the per-cycle slicing needs them; the live readout carries
+            // the sub-sample stamps.) -------------------------------
+            double band05 = 0.05 * result.Vpp;
             var rising = new List<int>();
             var falling = new List<int>();
+            bool upArmed = false, downArmed = false;
             for (int i = 1; i < n; i++)
             {
-                if (samples[i - 1] < mid && samples[i] >= mid) rising.Add(i);
-                else if (samples[i - 1] >= mid && samples[i] < mid) falling.Add(i);
+                double s = samples[i];
+                if (!upArmed)
+                {
+                    if (s < mid) upArmed = true;
+                }
+                else if (s >= mid + band05)
+                {
+                    rising.Add(i);
+                    upArmed = false;
+                }
+                if (!downArmed)
+                {
+                    if (s > mid) downArmed = true;
+                }
+                else if (s <= mid - band05)
+                {
+                    falling.Add(i);
+                    downArmed = false;
+                }
             }
             result.CycleCount = Math.Max(0, rising.Count - 1);
             if (rising.Count < 2) return result;

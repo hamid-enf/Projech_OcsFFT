@@ -175,14 +175,21 @@ namespace Enf.OcsFFT.Core.Signals
         // stamp is bit-identical to the R282x law.
         private bool _upArmed = true;     // R282x: the asymmetric edge state (arm at mid, stamp at the band); R282z: rests ARMED
         private bool _downArmed;          // never armed at rest — a down stamps only after an up stamp armed it (the old laws' own asymmetry)
-        private readonly long[] _crossings = new long[CrossingRing];
+        // S11-03 (the V2 audit's resolution item): the crossing stamps are
+        // FRACTIONAL stream positions — the linearly interpolated crossing
+        // between the two bracketing samples. The integer stamp read a
+        // 100.4-sample period as 100 or 101 (median 100): a 9.960 kHz tone
+        // at 1 MS/s reported 10.000 kHz (+0.4%). The ring, the window
+        // serials, the stale guard and the R282x rails are UNTOUCHED — only
+        // the stamp's precision changed.
+        private readonly double[] _crossings = new double[CrossingRing];
         private int _crossingCount;       // crossings held in the ring (<= 64)
         private int _crossingHead;        // next write position
         // R254-a (the duty EDGE law): the down-crossing ring — the Schmitt
         // law's other half, recorded when the armed state falls below
         // mid - band. Together with the up-ring it yields complete cycles:
         // duty_k = (down_k - up_k) / (up_(k+1) - up_k).
-        private readonly long[] _downCrossings = new long[CrossingRing];
+        private readonly double[] _downCrossings = new double[CrossingRing];
         private int _downCount;
         private int _downHead;
         // R260 (the frequency-clock law, ENF's bench: the 50 Hz that read
@@ -263,6 +270,13 @@ namespace Enf.OcsFFT.Core.Signals
         // adds no samples, so its reading survives frozen — exactly the
         // asymmetry a bench counter shows.
         private long _samplesSinceUp;
+        // S11-03: the previous FINITE sample + its presence — the
+        // interpolation's left bracket (kept through non-finite skips).
+        private double _lastSample;
+        private bool _hasLastSample;
+        // S11-08 (the V2 audit's finite-guard item): non-finite samples
+        // fed to the run instrument — named, never silently zero.
+        private long _nonFinite;
         // R276 (the fixed adaptation cadence): the reference check fires on
         // this counter's grid — every 1024 samples FED, whatever the caller's
         // chunk sizes (chunk-independence is the Signals/ house rule; an
@@ -391,8 +405,8 @@ namespace Enf.OcsFFT.Core.Signals
                 int downCursor = 0;   // index into the walked downs (0 = oldest)
                 for (int k = 0; k + 1 < ups; k++)
                 {
-                    long up = _crossings[(oldestUp + k) % CrossingRing];
-                    long nextUp = _crossings[(oldestUp + k + 1) % CrossingRing];
+                    double up = _crossings[(oldestUp + k) % CrossingRing];
+                    double nextUp = _crossings[(oldestUp + k + 1) % CrossingRing];
                     // advance the cursor to the first down AFTER this up
                     while (downCursor < _downCount
                         && _downCrossings[(oldestDown + downCursor) % CrossingRing] <= up)
@@ -400,7 +414,7 @@ namespace Enf.OcsFFT.Core.Signals
                         downCursor++;
                     }
                     if (downCursor >= _downCount) break;
-                    long down = _downCrossings[(oldestDown + downCursor) % CrossingRing];
+                    double down = _downCrossings[(oldestDown + downCursor) % CrossingRing];
                     if (down < nextUp && nextUp > up)
                     {
                         duties[found++] = (double)(down - up) / (nextUp - up);
@@ -440,6 +454,9 @@ namespace Enf.OcsFFT.Core.Signals
             _refMax = 0;
             _refHas = false;
             _samplesSinceUp = 0;   // R275: the stale-edge clock starts with the run
+            _hasLastSample = false;   // S11-03: the interpolation's bracket starts with the run
+            _lastSample = 0;
+            _nonFinite = 0;   // S11-08
             _adaptFed = 0;      // R276: the adaptation cadence starts with the run
             _recWindow = 0;     // R275: a full reset returns to the since-reset law
             _recOpenBuf = null;
@@ -894,14 +911,14 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (_crossingCount < 2) return 0.0;
             int intervals = _crossingCount - 1;
-            long[] inWindow = new long[intervals];
-            long[] all = new long[intervals];
+            double[] inWindow = new double[intervals];
+            double[] all = new double[intervals];
             int sameWindow = 0, total = 0;
             int oldest = (_crossingHead - _crossingCount + CrossingRing) % CrossingRing;
             for (int k = 0; k < intervals; k++)
             {
-                long before = _crossings[(oldest + k) % CrossingRing];
-                long after = _crossings[(oldest + k + 1) % CrossingRing];
+                double before = _crossings[(oldest + k) % CrossingRing];
+                double after = _crossings[(oldest + k + 1) % CrossingRing];
                 if (after <= before) continue;   // defensive: a never-monotone stamp never divides
                 all[total++] = after - before;
                 if (_crossingWindow[(oldest + k) % CrossingRing]
@@ -924,8 +941,36 @@ namespace Enf.OcsFFT.Core.Signals
                 : 0.5 * (all[total / 2 - 1] + all[total / 2]);
         }
 
+        /// <summary>S11-03: the sub-sample crossing position between the
+        /// previous sample (index-1) and the stamping sample (index) —
+        /// linear interpolation onto the rail. The R282x rail decisions
+        /// (arm/stamp) are UNTOUCHED; only the stamp's precision changed.
+        /// Belt: a degenerate bracket (no previous sample, or a vertical
+        /// step) stamps AT the sample, exactly the old integer law.</summary>
+        private static double InterpolatedCrossing(long index, double rail,
+            double prev, double cur)
+        {
+            double denom = cur - prev;
+            if (denom <= 0) return index;
+            double f = (rail - prev) / denom;
+            if (f < 0.0) f = 0.0;
+            if (f > 1.0) f = 1.0;
+            return index - 1 + f;
+        }
+
         private void AddSample(double sample)
         {
+            // S11-08 (the V2 audit's finite-guard item): a non-finite
+            // sample never enters the run instrument — one NaN used to
+            // poison _sum/_sumSquares/_refMin/_refMax until Reset (Rms
+            // NaN forever, frequency 0). Counted and skipped whole: the
+            // stale clock, the rings and the sample clock all treat it as
+            // never fed.
+            if (double.IsNaN(sample) || double.IsInfinity(sample))
+            {
+                _nonFinite++;
+                return;
+            }
             // R275 (the stale-edge clock): advances on every sample FED —
             // an idle stream (trigger waiting) advances nothing, so a
             // frozen reading survives; zeroed the moment an up-crossing
@@ -1005,7 +1050,8 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     _upArmed = false;
                     _samplesSinceUp = 0;   // R275: a fresh edge — the stale clock restarts
-                    _crossings[_crossingHead] = _absIndex;   // the ABSOLUTE stream index (R256)
+                    _crossings[_crossingHead] = InterpolatedCrossing(_absIndex,
+                        mid + band, _hasLastSample ? _lastSample : sample, sample);   // R256's absolute clock, S11-03's sub-sample stamp
                     _crossingWindow[_crossingHead] = _windowSerial;   // R260: the window stamp
                     _crossingHead = (_crossingHead + 1) % CrossingRing;
                     if (_crossingCount < CrossingRing) _crossingCount++;
@@ -1017,12 +1063,15 @@ namespace Enf.OcsFFT.Core.Signals
                 else if (sample <= mid - band)
                 {
                     _downArmed = false;
-                    _downCrossings[_downHead] = _absIndex;   // R254-a: the duty law's other half
+                    _downCrossings[_downHead] = InterpolatedCrossing(_absIndex,
+                        mid - band, _hasLastSample ? _lastSample : sample, sample);   // R254-a + S11-03
                     _downWindow[_downHead] = _windowSerial;   // R260: the window stamp
                     _downHead = (_downHead + 1) % CrossingRing;
                     if (_downCount < CrossingRing) _downCount++;
                 }
             }
+            _lastSample = sample;   // S11-03: the interpolation's left bracket
+            _hasLastSample = true;
             _absIndex++;   // the sample clock never runs backwards within a run
 
             // R276 (the fixed adaptation cadence): the reference check runs

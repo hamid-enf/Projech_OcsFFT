@@ -87,19 +87,27 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("The gate must be a positive time span (from < to).");
             }
-            int raw0 = (int)Math.Ceiling(fromSeconds * sampleRateHz);
-            int raw1 = (int)Math.Floor(toSeconds * sampleRateHz);
-            if (raw0 > count - 1)
+            // S11-05 (the V2 audit's overflow item): the index math runs in
+            // DOUBLE and clamps into the capture's range BEFORE the cast —
+            // (int)Math.Ceiling(3000 s * 1 MS/s) overflowed to a negative
+            // and a gate past the end sliced sample 0 instead of refusing.
+            double want0 = Math.Ceiling(fromSeconds * sampleRateHz);
+            double want1 = Math.Floor(toSeconds * sampleRateHz);
+            if (want0 > count - 1)
             {
                 throw new ArgumentException("The gate starts after the capture end (last sample at "
                     + ((count - 1) / sampleRateHz).ToString("0.######", CultureInfo.InvariantCulture) + " s).");
             }
-            if (raw1 < 0)
+            if (want1 < 0)
             {
                 throw new ArgumentException("The gate ends before the first sample.");
             }
-            i0 = raw0 < 0 ? 0 : raw0;
-            i1 = raw1 > count - 1 ? count - 1 : raw1;
+            if (want0 < 0) want0 = 0;
+            if (want1 > count - 1) want1 = count - 1;
+            int raw0 = (int)want0;
+            int raw1 = (int)want1;
+            i0 = raw0;
+            i1 = raw1;
             if (i1 < i0)
             {
                 throw new ArgumentException("The gate falls between two samples (no sample inside).");
@@ -276,15 +284,35 @@ namespace Enf.OcsFFT.Core.Signals
                 if (x[i] > max) max = x[i];
             }
             double mid = (min + max) / 2.0;
-            // R5-1: the crossing INDICES themselves — the median needs
-            // every interval, not just the span and the count.
-            List<int> rising = new List<int>();
+            // S11-02 (the V2 audit's hysteresis item) + S11-03: the static
+            // gate now rides the LIVE engine's own law (R282x) — arm below
+            // mid, stamp at mid + 5% of Vpp — with the INTERPOLATED
+            // sub-sample crossing. The raw midpoint rule fired on every
+            // noise wiggle at the mid (a 10 Hz sine + 1 mV of noise minted
+            // dozens of crossings per true edge and the median read the
+            // NOISE period — tens of kHz), and the integer stamps quantized
+            // a 100.4-sample period to 100/101.
+            double band = 0.05 * (max - min);
+            List<double> rising = new List<double>();
+            bool armed = false;
+            double prev = x[i0];
             for (int i = i0 + 1; i <= i1; i++)
             {
-                if (x[i - 1] < mid && x[i] >= mid)
+                double s = x[i];
+                if (!armed)
                 {
-                    rising.Add(i);
+                    if (s < mid) armed = true;
                 }
+                else if (s >= mid + band)
+                {
+                    double denom = s - prev;
+                    double f = denom > 0 ? (mid + band - prev) / denom : 0.0;
+                    if (f < 0.0) f = 0.0;
+                    if (f > 1.0) f = 1.0;
+                    rising.Add(i - 1 + f);
+                    armed = false;
+                }
+                prev = s;
             }
             if (rising.Count < 2) return double.NaN;
             double[] spans = new double[rising.Count - 1];
@@ -322,20 +350,44 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("The lag bound must be at least 1 sample.");
             }
             CheckGate(i0, i1, a.Length);
+            // S11-01 (the V2 audit's DC-bias item): the raw product sum
+            // carried the DC sentence — N_overlap*meanA*meanB shrinks with
+            // the lag, so any offset-biased pair (a unipolar ADC trace,
+            // 0..3.3 V) peaked at lag=0 no matter the true delay (Phase
+            // inherited the same lie). Mean-centered products, normalized
+            // by the overlap count: the covariance per sample, whose peak
+            // IS the delay.
+            double meanA = 0.0, meanB = 0.0;
+            for (int i = i0; i <= i1; i++)
+            {
+                meanA += a[i];
+                meanB += b[i];
+            }
+            meanA /= (i1 - i0 + 1);
+            meanB /= (i1 - i0 + 1);
             double best = double.NegativeInfinity;
             int bestLag = 0;
             for (int lag = -maxLagSamples; lag <= maxLagSamples; lag++)
             {
                 double sum = 0.0;
+                long overlaps = 0;
                 for (int i = i0; i <= i1; i++)
                 {
                     int j = i + lag;
                     if (j < i0 || j > i1) continue;
-                    sum += a[i] * b[j];
+                    sum += (a[i] - meanA) * (b[j] - meanB);
+                    overlaps++;
                 }
-                if (sum > best)
+                double score = overlaps > 0 ? sum / overlaps : double.NegativeInfinity;
+                // S11-01: the normalization makes exact ties possible (flat
+                // channels score 0 at every lag) — the documented contract
+                // ("ties keep the smallest lag") is now EXPLICIT: a strict
+                // win, else the smaller |lag| wins (the old overlap decay
+                // broke ties toward 0 implicitly; the flat test pins it).
+                if (score > best
+                    || (score == best && Math.Abs(lag) < Math.Abs(bestLag)))
                 {
-                    best = sum;
+                    best = score;
                     bestLag = lag;
                 }
             }
@@ -370,9 +422,11 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("The measurement label must not be blank.");
             }
-            if (double.IsNaN(value))
+            if (double.IsNaN(value) || double.IsInfinity(value))
             {
-                throw new ArgumentException("The measurement value must be a number.");
+                // S11-09: infinity is not a measurement either — the raw
+                // NaN check let +/-Inf reach the event and the report.
+                throw new ArgumentException("The measurement value must be a finite number.");
             }
             bool pass = (minLimit == null || value >= minLimit.Value)
                      && (maxLimit == null || value <= maxLimit.Value);

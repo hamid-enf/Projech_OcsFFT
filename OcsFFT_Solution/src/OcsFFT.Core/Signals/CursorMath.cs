@@ -45,6 +45,10 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("Grid spacing dx must be positive (got " + dx + ").");
             }
 
+            // S11-04 (the V2 audit's NaN item): a non-finite t passed the
+            // range check ((int)NaN is undefined) and indexed with garbage —
+            // the cursor box's NaN parse crashed the readout.
+            if (double.IsNaN(t) || double.IsInfinity(t)) return null;
             double xEnd = x0 + (n - 1) * dx;
             if (t < x0 || t > xEnd) return null;
 
