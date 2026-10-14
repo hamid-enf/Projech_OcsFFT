@@ -8737,3 +8737,63 @@ No new C# self-tests (Charting has no self-test host — the chart
 rounds' law: mirror + pins); the console meter stays 3039.
 
 Firmware untouched. Stamp R282.140 / 0.1.140.
+
+## PART R45 — S16: the STFT/CWT family — the waterfall's per-push shift (S10b-03) + the XY trace's unbounded append (S10b-05)
+
+**The V2 report never wrote its S16 section either (it ends at the S15
+ledger line) — the round ran as a direct adjudication of the family:
+StftStreamer.cs, CwtAnalysis.cs, SpectrogramWindow (1,726),
+ScalogramWindow, SimpleHeatmapChart, XyTraceChart.**
+
+**S10b-03 (P3) — DONE (the round's law, the report's own design).**
+Once the waterfall filled, every push shifted the whole matrix left:
+bins × capacity per push — 19 MB of memmove at 4096 × 600, and the
+STFT live grid reaches 2049 × 4800 = 78 MB per push. THE LAW: the
+2×-capacity ring — writes append at the physical front; the
+compaction (copy the newest `capacity` columns to the physical head)
+runs only when the front reaches the ring's end, ONCE per `capacity`
+frames — amortized ~bins doubles per frame; the visible window stays
+the newest `capacity` columns (a >capacity batch keeps its newest
+frames; a mid-batch compaction loses nothing). The handoff: the ring
+WHOLE when it fits the cell budget (xStart = the physical column 0's
+time; the caller's pinned axis shows exactly the visible span — a
+manual zoom-out may reveal the ring's older half, real data at true
+times, never ghosts), and the pooled WINDOW when the ring exceeds the
+budget (identity when the window fits — a plain copy, never worse
+than the old shift; pooled with axis-exact scaled steps otherwise).
+The resident memory doubles (the report's own trade). The R83
+sentinel, the S10b-02 cell guards and the GPT-F08 segment reset ride
+unchanged (the reset now clears the whole ring and zeroes the ring
+cursors).
+
+**S10b-05 (P3) — DONE.** AppendTrail appended ANY size in one call
+(a monster play tick handed SciChart one unbounded array) and handed
+±Inf raw — ±Inf breaks AcceptsUnsortedData's auto-ranging (the S9-04
+family disease). THE LAW: appends ride in batches of ≤ 4096 pairs,
+and ±Inf seams to NaN per coordinate on BOTH paths (NaN is the honest
+break — a gap in the line; the streaming path never decimates; the
+stride stays the static preview's documented contract).
+
+**S10b-06 — stays deferred to S17** (the report's own prerequisite:
+the TimelineStrip call-frequency read). **Adjudicated healthy, no
+edit:** StftStreamer (the GPT-F07 absolute grid, the F-10
+allocation census, the F-11 never-silent counter, the R282h/k live
+laws), CwtAnalysis (the R40/S14-07 FFT correlation, the 1/a L1
+normalization, the cone of influence), ScalogramWindow (worker +
+re-entrancy gate, the +1e-300 log10 guard, the honest COI wedges),
+SpectrogramWindow (the E-2/P1-3/P1-4/R258-R261 family, the worker +
+marshal, the tap disposed on close).
+
+**Meters:** the R45 pins in check #324 (the six ring tokens, the
+shift ban, the four XY tokens, the unbatched-Append ban, the executed
+mirror); mirror mirror_r45_stream_ring.py (the ring's window matches
+a reference deque EXACTLY over 23 mixed pushes, the amortization
+measured >10× better than the old shift on the fixture, warm-up, the
+>capacity batch, the mid-batch compaction, both handoff arms, the
+segment reset, and the XY batch/seam laws); negatives 3/3 (the shift
+back, the unbatched append back, the mirror's amortization
+corrupted) + the silent control; full battery 324/324. No new C#
+self-tests (Charting has no self-test host — the chart rounds' law:
+mirror + pins); the console meter stays 3039.
+
+Firmware untouched. Stamp R282.141 / 0.1.141.

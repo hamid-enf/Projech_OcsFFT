@@ -25,6 +25,11 @@ namespace Enf.OcsFFT.Charting.Views
     {
         private bool _trailBegun;
 
+        /// <summary>S10b-05 (the V2 audit's XY item, R45): the append batch
+        /// cap — a monster Append handed SciChart one unbounded array per
+        /// call (the report asks <= 4096 pairs per call).</summary>
+        private const int AppendBatch = 4096;
+
         public XyTraceChart()
         {
             InitializeComponent();
@@ -72,8 +77,13 @@ namespace Enf.OcsFFT.Charting.Views
             var py = new double[drawn];
             for (int i = 0; i < drawn; i++)
             {
-                px[i] = xs[i * stride];
-                py[i] = ys[i * stride];
+                // S10b-05 (R45, the S9-04 family twin): ±Inf breaks the
+                // axis's auto-ranging raw at the series — NaN is the
+                // honest break (a gap in the line)
+                double sx = xs[i * stride];
+                double sy = ys[i * stride];
+                px[i] = double.IsInfinity(sx) ? double.NaN : sx;
+                py[i] = double.IsInfinity(sy) ? double.NaN : sy;
             }
             var series = new XyDataSeries<double, double> { AcceptsUnsortedData = true };
             series.Append(px, py);
@@ -109,7 +119,27 @@ namespace Enf.OcsFFT.Charting.Views
                 BeginTrail(20000);
                 series = Trace.DataSeries as XyDataSeries<double, double>;
             }
-            series.Append(xs, ys);
+            // S10b-05 (the V2 audit's XY item, R45): the append rides in
+            // batches of <= AppendBatch pairs (a monster play tick handed
+            // SciChart one unbounded array per call), and ±Inf seams to
+            // NaN per coordinate — ±Inf breaks AcceptsUnsortedData's
+            // auto-ranging (the S9-04 family disease), NaN is the honest
+            // break (a gap in the trail). The pairs themselves are never
+            // decimated (the streaming path's own contract).
+            for (int i = 0; i < xs.Length; i += AppendBatch)
+            {
+                int take = Math.Min(AppendBatch, xs.Length - i);
+                var bx = new double[take];
+                var by = new double[take];
+                for (int j = 0; j < take; j++)
+                {
+                    double x = xs[i + j];
+                    double y = ys[i + j];
+                    bx[j] = double.IsInfinity(x) ? double.NaN : x;
+                    by[j] = double.IsInfinity(y) ? double.NaN : y;
+                }
+                series.Append(bx, by);
+            }
         }
 
         /// <summary>Empty the trace.</summary>

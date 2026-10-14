@@ -25,11 +25,22 @@ namespace Enf.OcsFFT.Charting.Views
     public partial class SimpleHeatmapChart : UserControl
     {
         // Stage 5.7: live-waterfall state. The stream owns ONE preallocated
-        // array (bin rows x frame columns) — pushing frames shifts columns
-        // inside it and rebinds the series around the SAME array; no
-        // per-frame allocations (the R46 lesson).
+        // array — S10b-03 (the V2 audit's shift item, R45): a 2x-capacity
+        // RING (bin rows x 2 x frame columns). Writes APPEND at the
+        // physical front; the compaction (copy the newest `capacity`
+        // columns to the physical head) runs only when the front reaches
+        // the ring's end — ONCE per `capacity` frames, amortized to ~bins
+        // doubles per frame. The old law shifted the whole matrix left on
+        // EVERY push (bins x capacity per push — 19 MB at 4096 x 600, and
+        // the STFT live grid reaches 2049 x 4800 = 78 MB per push). The
+        // resident memory doubles (the report's own trade); the visible
+        // window stays the newest `capacity` frames. No per-frame
+        // allocations (the R46 lesson).
         private double[,] _streamZ;
         private int _streamBins;
+        private int _streamCapacity;   // S10b-03: the VISIBLE window's width (the ring is 2x)
+        private int _streamFront;      // S10b-03: the physical write column, in [0, 2*capacity]
+        private long _streamTotal;     // S10b-03: frames written since BeginStream/reset
         private int _streamFrames;
         private double _streamXStep;   // hop seconds
         private double _streamYStep;   // bin width Hz
@@ -340,7 +351,7 @@ namespace Enf.OcsFFT.Charting.Views
             if (bins < 1) throw new ArgumentOutOfRangeException("bins");
             if (xStepSeconds <= 0) throw new ArgumentOutOfRangeException("xStepSeconds");
             if (yStepHz <= 0) throw new ArgumentOutOfRangeException("yStepHz");
-            _streamZ = new double[bins, frameCapacity];
+            _streamZ = new double[bins, 2 * frameCapacity];   // S10b-03: the 2x ring
             // R83: unwritten cells read as BELOW any display floor (-240 dB
             // = SpectrumAnalyzer.DbFloor) so they render in the DARKEST
             // color. The zero-initialized array painted every not-yet-written
@@ -348,54 +359,48 @@ namespace Enf.OcsFFT.Charting.Views
             // the view showed them (zoom-out; the pre-R83 ring bug).
             for (int b = 0; b < bins; b++)
             {
-                for (int c = 0; c < frameCapacity; c++)
+                for (int c = 0; c < _streamZ.GetLength(1); c++)
                 {
                     _streamZ[b, c] = -240.0;
                 }
             }
             _streamBins = bins;
-            _streamFrames = 0;   // frames currently valid in the array
+            _streamCapacity = frameCapacity;   // S10b-03: the window; the ring carries 2x
+            _streamFront = 0;
+            _streamTotal = 0;
+            _streamFrames = 0;   // frames currently valid in the window
             _streamXStep = xStepSeconds;
             _streamYStep = yStepHz;
             Heatmap.DataSeries = null;
         }
 
         /// <summary>
-        /// Append frames (oldest first). The array keeps the newest
-        /// frameCapacity frames; the series is rebound with X starting at
-        /// <paramref name="firstFrameTimeSeconds"/> (the time of the OLDEST
-        /// frame now shown). No per-frame allocations after the initial
-        /// BeginStream — the same preallocated array is shifted in place.
+        /// Append frames (oldest first). The VISIBLE window keeps the newest
+        /// frameCapacity frames of the 2x-capacity ring (S10b-03, R45: no
+        /// per-push shift — the compaction runs once per capacity frames);
+        /// the series is rebound over the ring (or the pooled window) with
+        /// the visible span mapping to the frames' own times, the OLDEST
+        /// visible frame at <paramref name="firstFrameTimeSeconds"/>. No
+        /// per-frame allocations after the initial BeginStream.
         /// </summary>
         public void PushStreamFrames(List<double[]> framesOldestFirst, double firstFrameTimeSeconds)
         {
             if (_streamZ == null) throw new InvalidOperationException("Call BeginStream first.");
             if (framesOldestFirst == null) throw new ArgumentNullException("framesOldestFirst");
             if (framesOldestFirst.Count == 0) return;   // honest no-op
-            int capacity = _streamZ.GetLength(1);
-            int add = Math.Min(framesOldestFirst.Count, capacity);
+            int capacity = _streamCapacity;
+            int ringWidth = _streamZ.GetLength(1);   // S10b-03: 2 x capacity
+            int add = Math.Min(framesOldestFirst.Count, capacity);   // the newest `capacity` of the batch
 
-            // R83: CORRECT ring semantics — the valid count GROWS to capacity
-            // and only the OVERFLOW falls off the left. The 5.7 code shifted
-            // left by `add` on EVERY push, so the count never exceeded one
-            // batch: each tick erased the previous frames, the never-written
-            // cells stayed 0 dB (= the color CEILING) and ~94% of the window
-            // filled with yellow while the axis scrolled on (the "first
-            // moment fine, then it breaks" live-mode report).
-            int newCount = Math.Min(_streamFrames + add, capacity);
-            int shift = _streamFrames + add - newCount;
-            if (shift > 0 && _streamFrames > 0)
-            {
-                int keep = _streamFrames - shift;
-                if (keep > 0)
-                {
-                    for (int b = 0; b < _streamBins; b++)
-                    {
-                        Array.Copy(_streamZ, b * capacity + shift, _streamZ, b * capacity, keep);
-                    }
-                }
-            }
-            _streamFrames = newCount;
+            // R83: CORRECT window semantics — the visible count GROWS to
+            // capacity and only the OVERFLOW falls off the left. The 5.7
+            // code shifted left by `add` on EVERY push, so the count never
+            // exceeded one batch: each tick erased the previous frames, the
+            // never-written cells stayed 0 dB (= the color CEILING) and
+            // ~94% of the window filled with yellow while the axis scrolled
+            // on (the "first moment fine, then it breaks" live-mode
+            // report). S10b-03 (R45): the WINDOW is now the newest columns
+            // of the 2x ring — no per-push shift at all.
 
             // S10b-02 (the V2 audit's finite-guard item): -Inf (log10(0),
             // a zero-power dB) and NaN reached the colour texture raw. The
@@ -405,16 +410,26 @@ namespace Enf.OcsFFT.Charting.Views
             double guardFloor = _palette.Minimum;
             double guardCeiling = _palette.Maximum;
 
-            // Copy the newest `add` frames into the right-most columns.
-            int firstNew = _streamFrames - add;
-            for (int i = 0; i < add; i++)
+            // S10b-03 (the V2 audit's shift item — the report's own
+            // design, R45): append the newest frames at the physical
+            // front; CompactRing runs only when the front reaches the
+            // ring's end (once per `capacity` frames — amortized ~bins
+            // doubles per frame; the old law moved bins x capacity per
+            // push). A mid-batch compaction loses nothing: the frames
+            // written so far this batch are the newest, and the newest
+            // `capacity` columns are exactly what the compaction keeps.
+            for (int i = framesOldestFirst.Count - add; i < framesOldestFirst.Count; i++)
             {
-                double[] row = framesOldestFirst[framesOldestFirst.Count - add + i];
+                double[] row = framesOldestFirst[i];
                 if (row == null || row.Length < _streamBins)
                 {
                     throw new ArgumentException("Frame " + i + " carries fewer than " + _streamBins + " bins.");
                 }
-                int col = firstNew + i;
+                if (_streamFront == ringWidth)
+                {
+                    CompactRing();
+                }
+                int col = _streamFront;
                 for (int b = 0; b < _streamBins; b++)
                 {
                     double v = row[b];
@@ -422,7 +437,10 @@ namespace Enf.OcsFFT.Charting.Views
                     else if (!(v < guardCeiling)) v = guardCeiling;
                     _streamZ[b, col] = v;
                 }
+                _streamFront++;
+                _streamTotal++;
             }
+            _streamFrames = (int)Math.Min(_streamTotal, capacity);
 
             // S10b-01: the STREAM handoff rides the sink family at last —
             // the B51 arms covered SetData only, and the live waterfall
@@ -437,31 +455,121 @@ namespace Enf.OcsFFT.Charting.Views
                 if (_lastSinkMs != 0 && nowMs - _lastSinkMs < 1000) return;
                 _lastSinkMs = nowMs;
             }
-            double[,] handoff = _streamZ;
+            double[,] handoff;
             double useXStep = _streamXStep;
             double useYStep = _streamYStep;
+            double xStart;
             if (SinkDrop)
             {
                 handoff = SinkDropStub;   // the visible 2x2 stub
+                xStart = firstFrameTimeSeconds;
             }
             else
             {
-                int binsFull = _streamBins;
-                int colsFull = _streamZ.GetLength(1);
-                double[,] pooled = PoolGrid(_streamZ, CellCap);
-                if (!ReferenceEquals(pooled, _streamZ))
+                int visible = _streamFrames;
+                int lo = _streamFront - visible;   // the window's first physical column
+                long ringCells = (long)_streamBins * ringWidth;
+                if (ringCells <= CellCap)
                 {
-                    // the axis-exact pooling: the steps scale with the
-                    // factors, the span stays the true span
+                    // S10b-03: the ring fits the budget — hand it WHOLE.
+                    // The series starts at the PHYSICAL column 0's time;
+                    // the caller's pinned axis shows exactly the visible
+                    // span (a manual zoom-out may reveal the ring's older
+                    // half — real data at true times, never ghosts). The
+                    // per-push shift is gone entirely on this path.
+                    handoff = _streamZ;
+                    xStart = firstFrameTimeSeconds - lo * _streamXStep;
+                }
+                else
+                {
+                    // S10b-03 + S10b-01: the ring exceeds the cell budget —
+                    // hand the pooled WINDOW (identity when it fits: a
+                    // plain window copy, never worse than the old shift;
+                    // pooled with scaled steps otherwise — the span stays
+                    // EXACT over the visible frames).
+                    int binsFull = _streamBins;
+                    int colsFull = visible;
+                    double[,] pooled = PoolWindowColumns(_streamZ, lo, visible, CellCap);
                     handoff = pooled;
                     useYStep = _streamYStep * binsFull / pooled.GetLength(0);
                     useXStep = _streamXStep * colsFull / pooled.GetLength(1);
+                    xStart = firstFrameTimeSeconds;
                 }
             }
             var series = new SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries
                 .UniformHeatmapDataSeries<double, double, double>(
-                    handoff, firstFrameTimeSeconds, useXStep, 0.0, useYStep, null);
+                    handoff, xStart, useXStep, 0.0, useYStep, null);
             Heatmap.DataSeries = series;
+        }
+
+        /// <summary>S10b-03 (R45): the amortized compaction — copy the
+        /// newest `capacity` columns to the physical head. Runs when the
+        /// write front reaches the ring's end, i.e. once per `capacity`
+        /// frames: the steady-state cost is ~bins doubles per frame (the
+        /// old law shifted bins x capacity on EVERY push — 19 MB at
+        /// 4096 x 600, 78 MB at the STFT live grid's 2049 x 4800).
+        /// UI-thread only (the push arm's own helper).</summary>
+        private void CompactRing()
+        {
+            int width = _streamZ.GetLength(1);
+            for (int b = 0; b < _streamBins; b++)
+            {
+                Array.Copy(_streamZ, b * width + _streamCapacity,
+                    _streamZ, b * width, _streamCapacity);
+            }
+            _streamFront = _streamCapacity;
+        }
+
+        /// <summary>S10b-03 (R45): pool the ring's VISIBLE WINDOW
+        /// [colLo, colLo + colCount) down to at most cap cells — IDENTITY
+        /// (a plain window copy) when the window already fits, pooled with
+        /// axis-exact scaled steps otherwise (the PoolGrid law over a
+        /// column slice). The scratch is reused (zero steady-state
+        /// allocation).</summary>
+        private double[,] PoolWindowColumns(double[,] z, int colLo, int colCount, int cap)
+        {
+            int yBins = z.GetLength(0);
+            int xBins = colCount;
+            int cells = yBins * xBins;
+            int py, px;
+            if (cells <= cap)
+            {
+                py = yBins;
+                px = xBins;
+            }
+            else
+            {
+                double scale = Math.Sqrt((double)cap / cells);
+                py = Math.Max(1, (int)Math.Floor(yBins * scale));
+                px = Math.Max(1, (int)Math.Floor(xBins * scale));
+            }
+            if (_poolScratch == null || _poolScratch.GetLength(0) != py
+                || _poolScratch.GetLength(1) != px)
+            {
+                _poolScratch = new double[py, px];
+            }
+            int width = z.GetLength(1);
+            for (int dy = 0; dy < py; dy++)
+            {
+                int y0 = dy * yBins / py;      // integer block edges — the last block absorbs the remainder
+                int y1 = Math.Max(y0 + 1, (dy + 1) * yBins / py);
+                for (int dx = 0; dx < px; dx++)
+                {
+                    int x0 = colLo + dx * xBins / px;
+                    int x1 = Math.Max(x0 + 1, colLo + (dx + 1) * xBins / px);
+                    double m = z[y0, x0];
+                    for (int y = y0; y < y1; y++)
+                    {
+                        for (int x = x0; x < x1; x++)
+                        {
+                            double v = z[y, x];
+                            if (v > m) m = v;
+                        }
+                    }
+                    _poolScratch[dy, dx] = m;
+                }
+            }
+            return _poolScratch;
         }
 
         /// <summary>GPT-F08 (the external audit's heatmap item): the
@@ -484,14 +592,16 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (_streamZ == null) throw new InvalidOperationException("Call BeginStream first.");
             int bins = _streamBins;
-            int capacity = _streamZ.GetLength(1);
+            int ringWidth = _streamZ.GetLength(1);   // S10b-03: the WHOLE ring dies, not just the window
             for (int b = 0; b < bins; b++)
             {
-                for (int c = 0; c < capacity; c++)
+                for (int c = 0; c < ringWidth; c++)
                 {
                     _streamZ[b, c] = -240.0;   // GPT-F08: the R83 blank — 0 dB is a VALID signal value, never the sentinel
                 }
             }
+            _streamFront = 0;    // S10b-03: the ring cursors die with the segment
+            _streamTotal = 0;
             _streamFrames = 0;   // GPT-F08: the segment starts empty — the next push lands at column 0
             var series = new SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries
                 .UniformHeatmapDataSeries<double, double, double>(

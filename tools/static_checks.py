@@ -26757,6 +26757,55 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r44_static_epoch.py must PASS (the static-epoch law): ' + r44r.stdout.strip()[-200:])
         except Exception as r44ex:
             problems.append('mirror_r44_static_epoch.py failed to run: ' + str(r44ex))
+
+    # ---- R45 (the S16 round): S10b-03 — the heatmap's waterfall shifted
+    # the whole matrix left on EVERY push once full (bins x capacity per
+    # push — 19 MB at 4096 x 600, 78 MB at the STFT live grid's
+    # 2049 x 4800). THE LAW (the report's own design): the 2x-capacity
+    # ring — appends at the physical front, CompactRing once per
+    # capacity frames (amortized ~bins doubles per frame), the visible
+    # window the newest capacity columns, the ring handed whole when it
+    # fits the cell budget (xStart = the physical column 0's time) and
+    # the pooled WINDOW otherwise (span-exact). S10b-05 — XyTraceChart
+    # appended any size in one call and handed ±Inf raw (±Inf breaks
+    # AcceptsUnsortedData's auto-ranging — the S9-04 family): appends
+    # ride in <= 4096-pair batches and ±Inf seams to NaN per coordinate
+    # on BOTH paths. Adjudicated healthy, no edit: StftStreamer
+    # (GPT-F07/F10/F11 + R282h/k), CwtAnalysis (R40/S14-07),
+    # ScalogramWindow (worker + re-entrancy gate + the 1e-300 log10
+    # guard + the honest COI), SpectrogramWindow (the E-2/P1-3/P1-4/
+    # R258-R261 family). S10b-06 stays deferred to S17 (the report's
+    # own prerequisite — the call-frequency read). ----
+    shc45 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views', 'SimpleHeatmapChart.xaml.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('_streamZ = new double[bins, 2 * frameCapacity];',
+                  'private void CompactRing()',
+                  'if (_streamFront == ringWidth)',
+                  'private double[,] PoolWindowColumns(',
+                  'xStart = firstFrameTimeSeconds - lo * _streamXStep;',
+                  '_streamFront = 0;    // S10b-03: the ring cursors die with the segment'):
+        if token not in shc45:
+            problems.append('the heatmap lost an R45 ring piece (missing %r, S10b-03)' % token)
+    if 'Array.Copy(_streamZ, b * capacity + shift,' in shc45:
+        problems.append('the per-push whole-matrix shift is back in PushStreamFrames (R45/S10b-03)')
+    xy45 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views', 'XyTraceChart.xaml.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('private const int AppendBatch = 4096;',
+                  'for (int i = 0; i < xs.Length; i += AppendBatch)',
+                  'bx[j] = double.IsInfinity(x) ? double.NaN : x;',
+                  'px[i] = double.IsInfinity(sx) ? double.NaN : sx;'):
+        if token not in xy45:
+            problems.append('XyTraceChart lost an R45 piece (missing %r, S10b-05)' % token)
+    if 'series.Append(xs, ys);' in xy45:
+        problems.append('the unbatched monster Append is back in XyTraceChart (R45/S10b-05)')
+    mirror45 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r45_stream_ring.py')
+    if not os.path.exists(mirror45):
+        problems.append('tools/mirrors/mirror_r45_stream_ring.py must exist (mirror-first: the 2x ring + the XY batch/seam laws, R45)')
+    else:
+        try:
+            r45r = subprocess.run([sys.executable, mirror45], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r45r.stdout:
+                problems.append('mirror_r45_stream_ring.py must PASS (the 2x ring + the XY batch/seam laws): ' + r45r.stdout.strip()[-200:])
+        except Exception as r45ex:
+            problems.append('mirror_r45_stream_ring.py failed to run: ' + str(r45ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
