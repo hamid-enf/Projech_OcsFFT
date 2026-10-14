@@ -8278,4 +8278,58 @@ named it — the P3 sweep's queue) and DeepMeasure's cycle bounds stay
 integer (the per-cycle slicing needs indices; the live readout carries
 the sub-sample stamps).
 
-Firmware untouched. Stamp R282.133 / 0.1.133.
+
+---
+
+## PART R38 — three verdicts (S12-03 closed at T-50; S13-01 done; S13-02 deferred)
+
+**S12-03/S5-01 (a dry live source read as exhausted) — ALREADY CLOSED,
+by the R20 round (T-50).** The adjudication found the full law in the
+tree: the ILiveSampleSource.WaitForData interface (20 ms slices, a
+cancel checked between them), both capture paths consulting it
+(CaptureMulti, CaptureMultiAdvanced, the per-channel site), the
+implementation on DeviceStreamSource itself (the wait/pulse law whose
+missing using the R33 round later caught), the segmented path asking
+too — and the comprehensive tests: the full pre+post window waited
+out across the wire's silence, the finite twin keeping the honest
+short post, chunk-independence across the wait, the advanced path,
+the never-data source. The AC half closed with R35's seed law. The
+report's LiveSourceAdapter design was answered by a cleaner shape:
+the source itself answers.
+
+**S13-01 (the twiddle item) — DONE THIS ROUND.** RealForward's fixup
+evaluated Math.Cos and -Math.Sin for every bin on every transform —
+~N trig calls per frame on the STFT's hot loop (~1953 frames/s at
+hop 512). THE LAW: one table build per N with the IDENTICAL
+expressions — the outputs are bit-identical by construction, pinned
+by a round-trip self-test (the hit path and the post-eviction
+rebuild both reproduce every bin with ==) — served from a 4-slot
+ring under a lock; the published arrays are immutable, so a reader
+keeps a valid table even across its eviction. Transform's recursive
+twiddle is deliberately untouched (its ~6e-11 drift is documented-
+harmless; the frozen numerics of the complex paths stay frozen).
+The mirror's verdict: 99.9% of the trig gone at steady state
+(8,003,394 -> 4,098 calls over 1953 frames), and the live pair (the
+STFT at 4096 and the analyzer at 131072) builds exactly twice in an
+hour of alternation.
+
+**S13-02 (the packed switch for SpectrumAnalyzer.Analyze) — DEFERRED
+with a documented verdict.** The adjudication found it viable
+(MeasureFromSpectrum already accepts the one-sided N/2+1 buffer —
+"the editor's domain") and motivated (the per-live-frame
+`new double[n]` im is 1 MB of LOH garbage — the remaining half of
+the R282aq disease — plus half the butterflies). But it changes
+frozen numerics on the project's most-pinned surface (the R241
+doctrine; 42 Analyze call sites; the golden family), the sandbox has
+no compiler (the R33 lesson), and in the stateless shape the
+allocation volume is EQUAL (the win is CPU-only — the GC win needs a
+buffer-reuse overload for the live caller, its own design). The
+named prerequisites: the live-path buffer overload, the golden
+family as the gate, the R241 doctrine amendment.
+
+**Meters:** the R38 pins in check #324 (the seven cache tokens, the
+per-bin trig ban, the executed mirror, the round-trip test pin);
+negative battery 3/3 + the silent control; full battery 324/324;
+the console meter: 3011 = 3010 + 1.
+
+Firmware untouched. Stamp R282.134 / 0.1.134.

@@ -26383,6 +26383,39 @@ def check_r33_using_coverage_round():
                   'S11-08 the finite guard'):
         if token not in stc:
             problems.append('the S11 family lost a test pin (missing %r, R37)' % token)
+
+    # ---- R38 (the V2 audit's S13-01, the twiddle item): RealForward's
+    # fixup evaluated Math.Cos/-Math.Sin for EVERY bin on EVERY transform
+    # (~N trig calls per frame on the STFT's hot loop). THE LAW: one table
+    # build per N — the IDENTICAL expressions (bit-identical outputs by
+    # construction) — served from a 4-slot ring under a lock; Transform's
+    # recursive twiddle stays untouched (frozen numerics). S13-02 (the
+    # packed switch for SpectrumAnalyzer.Analyze) is DEFERRED with a
+    # documented verdict — see the T-73 ledger row. ----
+    eng = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'FftEngine.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('private const int TwiddleCacheSlots = 4;',
+                  'private static void TwiddleTable(int n, out double[] cosTable, out double[] sinTable)',
+                  'cosBuilt[k] = Math.Cos(2.0 * Math.PI * k / n);',
+                  'sinBuilt[k] = -Math.Sin(2.0 * Math.PI * k / n);',
+                  'TwiddleTable(n, out twCos, out twSin);',
+                  'double c = twCos[k];',
+                  'double s = twSin[k];'):
+        if token not in eng:
+            problems.append('the twiddle cache lost a piece (missing %r, R38/S13-01)' % token)
+    if 'double c = Math.Cos(2.0 * Math.PI * k / n);' in eng:
+        problems.append('the per-bin fixup trig is back — the fixup must read the table (R38/S13-01)')
+    if 'S13-01 the twiddle cache round-trip' not in stc:
+        problems.append('the S13-01 round-trip self-test is missing (R38)')
+    mirror38 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r38_twiddle.py')
+    if not os.path.exists(mirror38):
+        problems.append('tools/mirrors/mirror_r38_twiddle.py must exist (mirror-first: the S13-01 law, R38)')
+    else:
+        try:
+            r38r = subprocess.run([sys.executable, mirror38], capture_output=True, text=True, timeout=120)
+            if 'RESULT: PASS' not in r38r.stdout:
+                problems.append('mirror_r38_twiddle.py must PASS (the S13-01 cache law): ' + r38r.stdout.strip()[-200:])
+        except Exception as r38ex:
+            problems.append('mirror_r38_twiddle.py failed to run: ' + str(r38ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

@@ -120,12 +120,23 @@ namespace Enf.OcsFFT.Core.Fft
             }
             Forward(zr, zi);
 
+            // S13-01 (the V2 audit's twiddle item): the fixup's per-bin
+            // trig is CACHED per N — BIT-IDENTICAL by construction (the
+            // table holds the very expressions this loop used to evaluate
+            // per bin). ~N trig calls per transform on the STFT's hot
+            // loop (~2k frames/s at hop 512) was a constant tax; the
+            // cached fixup evaluates none. A 4-slot ring: the live STFT
+            // (one N) and the analyzer (another) never evict each other,
+            // and the published arrays are immutable — a reader keeps a
+            // valid table even across its eviction.
+            double[] twCos, twSin;
+            TwiddleTable(n, out twCos, out twSin);
             for (int k = 0; k <= half; k++)
             {
                 int kk = k % half;
                 int km = (half - k) % half;
-                double c = Math.Cos(2.0 * Math.PI * k / n);
-                double s = -Math.Sin(2.0 * Math.PI * k / n);
+                double c = twCos[k];
+                double s = twSin[k];
                 // A = (Z[k] + conj(Z[-k]))/2 — the even part
                 double ar = 0.5 * (zr[kk] + zr[km]);
                 double ai = 0.5 * (zi[kk] - zi[km]);
@@ -171,6 +182,65 @@ namespace Enf.OcsFFT.Core.Fft
             var time = new double[n];
             for (int i = 0; i < n; i++) time[i] = fr[i];
             return time;
+        }
+
+        // ------------------------------------------------------------------
+        // S13-01 (the V2 audit's twiddle item): the fixup twiddle cache.
+        // RealForward's recombination loop used to evaluate
+        // Math.Cos(2*pi*k/n) and -Math.Sin(...) for every k on EVERY
+        // transform — ~N trig calls per frame on the STFT's throughput
+        // path. THE LAW: one build per N (the identical expressions,
+        // bit-for-bit), served from a 4-slot ring under a lock; the
+        // arrays are immutable once published, so readers never copy and
+        // an eviction only drops the cache's own reference. Transform's
+        // recursive twiddle is deliberately UNTOUCHED (its drift, ~6e-11
+        // at k~5e5, is documented-harmless for double and the frozen
+        // numerics of the complex paths stay frozen).
+        // ------------------------------------------------------------------
+        private const int TwiddleCacheSlots = 4;
+        private static readonly object _twiddleGate = new object();
+        private static readonly int[] _twiddleN = new int[TwiddleCacheSlots];
+        private static readonly double[][] _twiddleCos = new double[TwiddleCacheSlots][];
+        private static readonly double[][] _twiddleSin = new double[TwiddleCacheSlots][];
+        private static int _twiddleVictim;
+
+        /// <summary>S13-01: fetch (building on a miss) the per-N fixup
+        /// tables — cos(2*pi*k/n) and -sin(2*pi*k/n) for k = 0..n/2. The
+        /// expressions are the EXACT ones the fixup loop evaluated per
+        /// bin, so the outputs are bit-identical to the uncached
+        /// engine.</summary>
+        private static void TwiddleTable(int n, out double[] cosTable, out double[] sinTable)
+        {
+            lock (_twiddleGate)
+            {
+                int slot = -1;
+                for (int i = 0; i < TwiddleCacheSlots; i++)
+                {
+                    if (_twiddleN[i] == n && _twiddleCos[i] != null)
+                    {
+                        slot = i;
+                        break;
+                    }
+                }
+                if (slot < 0)
+                {
+                    slot = _twiddleVictim;
+                    _twiddleVictim = (_twiddleVictim + 1) % TwiddleCacheSlots;
+                    int half = n / 2;
+                    var cosBuilt = new double[half + 1];
+                    var sinBuilt = new double[half + 1];
+                    for (int k = 0; k <= half; k++)
+                    {
+                        cosBuilt[k] = Math.Cos(2.0 * Math.PI * k / n);
+                        sinBuilt[k] = -Math.Sin(2.0 * Math.PI * k / n);
+                    }
+                    _twiddleN[slot] = n;
+                    _twiddleCos[slot] = cosBuilt;
+                    _twiddleSin[slot] = sinBuilt;
+                }
+                cosTable = _twiddleCos[slot];
+                sinTable = _twiddleSin[slot];
+            }
         }
 
         // ------------------------------------------------------------------

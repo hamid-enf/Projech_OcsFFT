@@ -5018,6 +5018,52 @@ namespace Enf.OcsFFT.Core
                     "P2-11 the work-buffer law: the allocation-free 5-arg core is bit-identical to the public packed transform, and the LIVE streamer stays bit-identical to the batch analyzer through the packed core (chunked feeds)",
                     "3-arg==5-arg: " + (packParityP11 ? "yes" : "NO")
                     + "; live==batch: " + (liveParityP11 ? "yes" : "NO"));
+
+                // ---- S13-01 (the V2 audit's twiddle item): the fixup
+                // cache's round-trip law. The table holds the IDENTICAL
+                // expressions the loop used to evaluate per bin, so a
+                // rebuilt table (after an eviction) must reproduce the
+                // engine's outputs BIT FOR BIT — the cached engine is
+                // indistinguishable from the uncached one.
+                {
+                    var s13Sig = new double[256];
+                    for (int i = 0; i < s13Sig.Length; i++)
+                    {
+                        s13Sig[i] = Math.Sin(2.0 * Math.PI * 37.0 * i / 256.0)
+                            + 0.3 * Math.Cos(2.0 * Math.PI * 101.0 * i / 256.0);
+                    }
+                    var s13aRe = new double[129]; var s13aIm = new double[129];
+                    FftEngine.RealForward(s13Sig, s13aRe, s13aIm);
+                    // the hit path: a second call at the same N is the same
+                    // published table — bit-identical trivially
+                    var s13hRe = new double[129]; var s13hIm = new double[129];
+                    FftEngine.RealForward(s13Sig, s13hRe, s13hIm);
+                    // the eviction path: five distinct Ns overflow the ring
+                    // (the fifth evicts N=256); the rebuild must land on the
+                    // same values — Math.Cos is deterministic, the build is
+                    // the identical expression
+                    foreach (int s13N in new int[] { 512, 1024, 2048, 4096, 8192 })
+                    {
+                        var s13Fill = new double[s13N];
+                        var s13fr = new double[s13N / 2 + 1]; var s13fi = new double[s13N / 2 + 1];
+                        FftEngine.RealForward(s13Fill, s13fr, s13fi);
+                    }
+                    var s13bRe = new double[129]; var s13bIm = new double[129];
+                    FftEngine.RealForward(s13Sig, s13bRe, s13bIm);
+                    bool s13Identical = true;
+                    for (int k = 0; k < 129; k++)
+                    {
+                        if (s13aRe[k] != s13bRe[k] || s13aIm[k] != s13bIm[k]
+                            || s13aRe[k] != s13hRe[k] || s13aIm[k] != s13hIm[k])
+                        {
+                            s13Identical = false;
+                            break;
+                        }
+                    }
+                    SelfTest.Check(s13Identical,
+                        "S13-01 the twiddle cache round-trip: the hit path AND the post-eviction rebuild reproduce the engine's outputs bit for bit (the table is the identical expression — the cached engine is indistinguishable)",
+                        s13Identical ? "all 129 bins ==" : "DIVERGED");
+                }
             }
         }
     }
