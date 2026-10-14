@@ -26294,6 +26294,40 @@ def check_r33_using_coverage_round():
             problems.append('the R35 trigger fixtures/tests lost a pin (missing %r)' % token)
     if 'fallData[i] = i < 29 ? 0.5 : 1.0;' in stc:
         problems.append('the (i) fixture is back to the AT-the-level dodge — the seed law retired it (R35)')
+
+    # ---- R36 (the V2 audit's S10-01, the low-rate half): the anchor
+    # advances on EVERY slice. The R26/R282as law was right, but the
+    # drain's early return for an empty decimated slice (D above the
+    # 64-sample slice floor: fs=50 -> D=74) sat BEFORE the anchor — the
+    # raw end froze and the next non-empty slice read a REAL RAW HOLE: a
+    # false NoteGap/recorder gap/mirror epoch every other slice (270/271
+    # per 2000 slices at fs=50; tools/mirrors/mirror_r36_s1001.py). ----
+    osc = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs')).decode('utf-8-sig', errors='replace')
+    pac = osc.split('private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,')[1].split('\n        private ')[0]
+    for token in ('an empty decimated slice does NOT return here',
+                  'the ONE early return — BELOW the anchor',
+                  'S10-01: no early return here either'):
+        if token not in pac:
+            problems.append('the S10-01 anchor-advance law lost a comment pin (missing %r, R36)' % token)
+    pre_e1 = pac.split("// E-1 (the audit's F-03)")[0]
+    empties = pre_e1.count('if (chunk.Length == 0) return chunk;')
+    if empties != 1:
+        problems.append('ProcessAcquiredChunk must carry EXACTLY ONE empty-chunk early return, BELOW the anchor (found %d, R36)' % empties)
+    if pre_e1.index('if (chunk.Length == 0) return chunk;') < pre_e1.index('wireStart = _tapWireEnd[ch];'):
+        problems.append('the empty-chunk return must sit BELOW the anchor (the raw end advances first, R36)')
+    scopea = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'ScopeAcquisition.cs')).decode('utf-8-sig', errors='replace')
+    if 'S10-01: an empty chunk is a no-op' not in scopea:
+        problems.append('the Averager lost its empty no-op guard (the low-rate stream average would reset per empty slice, R36)')
+    mirror36 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r36_s1001.py')
+    if not os.path.exists(mirror36):
+        problems.append('tools/mirrors/mirror_r36_s1001.py must exist (mirror-first: the S10-01 law before the code, R36)')
+    else:
+        try:
+            r36r = subprocess.run([sys.executable, mirror36], capture_output=True, text=True, timeout=120)
+            if 'RESULT: PASS' not in r36r.stdout:
+                problems.append('mirror_r36_s1001.py must PASS (the S10-01 red/green law): ' + r36r.stdout.strip()[-200:])
+        except Exception as r36ex:
+            problems.append('mirror_r36_s1001.py failed to run: ' + str(r36ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

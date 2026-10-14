@@ -8405,7 +8405,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (holeCapped) _decimators[ch].ClearCarry();
                 chunk = _decimators[ch].Process(chunk, geo.DecimFactor);   // E-3 (R8-1): the snapshot's D — one grid per tick
-                if (chunk.Length == 0) return chunk;
+                // S10-01 (the V2 audit's decimation item, the low-rate
+                // half): an empty decimated slice does NOT return here —
+                // it flows on (the front end and the modes all take an
+                // empty chunk) so the WIRE ANCHOR below still advances.
+                // At fs=50 (D=74 > the 64-sample slice floor) roughly
+                // every other slice holds only a partial group and emits
+                // nothing: the old early return froze the raw end, and
+                // the next non-empty slice read the frozen end as a REAL
+                // RAW HOLE — a false NoteGap on the tap (the FFT's
+                // ReadNew cut), a false recorder gap and a false mirror
+                // epoch: 270 false gaps / 271 false epochs per 2000
+                // slices (tools/mirrors/mirror_r36_s1001.py — the
+                // red/green tables). The ONE early return now lives
+                // BELOW the anchor.
             }
             chunk = _chanCfg[ch].Process(chunk);
 
@@ -8452,7 +8465,9 @@ namespace Enf.OcsFFT.App.Views
                 // an unaligned stream — not a waveform.
                 chunk = _envelopes[ch].Process(chunk);
             }
-            if (chunk.Length == 0) return chunk;
+            // S10-01: no early return here either — a mode-emptied slice
+            // (peak/high-res on a single raw sample) is continuous work
+            // too; the anchor below advances, then the ONE return fires.
             _drainAcqRateHz = rate;   // R282as/B: the meters ride the stream's OWN rate (worker-owned; published through the block)
             AnnounceAcquiredRate(rate);   // R282as: and so does the tap header (the FFT's own clock)
 
@@ -8551,6 +8566,15 @@ namespace Enf.OcsFFT.App.Views
                     wireStart = rawStart / rawPerOutput;   // no continuity state: the honest floor
                 }
             }
+
+            // S10-01: the ONE early return — BELOW the anchor. An empty
+            // slice (decimated to nothing, or a mode's complete-pairs
+            // floor) is continuous work: the anchor has just advanced and
+            // the raw end is current, so the next non-empty slice lands
+            // CONTIGUOUS — no false hole, no false epoch. Nothing below
+            // consumes an empty chunk (the tap, the recorder, the mirror
+            // all ride data).
+            if (chunk.Length == 0) return chunk;
 
             // E-1 (the audit's F-03): capture ONCE — the check, the
             // Append and the failure path must all see the SAME

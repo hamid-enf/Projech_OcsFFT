@@ -189,6 +189,13 @@ namespace Enf.OcsFFT.Core.Signals
             public double[] Process(double[] chunk)
             {
                 if (chunk == null) throw new ArgumentNullException("chunk");
+                // S10-01: an empty chunk is a no-op — the accumulator and
+                // the count survive (the Envelope's own convention a few
+                // classes below). Without the guard, a zero-length
+                // decimated slice (D above the slice floor, the low rates)
+                // would resize the accumulator to zero and RESET the
+                // stream average's state on every empty slice.
+                if (chunk.Length == 0) return chunk;
                 if (_accumulator == null || _accumulator.Length != chunk.Length)
                 {
                     _accumulator = new double[chunk.Length];

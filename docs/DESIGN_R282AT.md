@@ -8185,4 +8185,47 @@ natural fixture, the dodge ban, the four test pins); negative battery
 4/4 + the silent control; full battery 324/324; the console meter:
 3004 = 3000 + 4.
 
-Firmware untouched. Stamp R282.131 / 0.1.131.
+
+---
+
+## PART R36 — the S10-01 low-rate half (the audit's decimation item)
+
+Adjudicated on the current tree: the report's prescribed law (output-
+end continuity + the RAW-grid gap verdict + ceil(missing/D)) was
+already implemented by R26 (S6-03) and R282as, and works at fs >= 100
+(every slice emits). But the audit's own simulation, rebuilt as
+tools/mirrors/mirror_r36_s1001.py, shows the disease SURVIVES in the
+D-above-slice-floor regime: at fs=50 (D=74 > the 64-sample slice
+floor) roughly every other slice holds only a partial decimator group
+and emits NOTHING — and the empty-chunk early return sat BEFORE the
+anchor block. The raw end froze; the next non-empty slice read the
+frozen end as a REAL RAW HOLE: a false NoteGap on the tap (the FFT's
+ReadNew cut), a false recorder gap and a false mirror epoch — 270
+false gaps / 271 false epochs per 2000 slices at fs=50 (690/691 at
+fs=20; 33/34 at fs=1; the mirror's red table).
+
+**The fix — the anchor block stays exactly in place (every R26/
+R282as/P1-4 pin untouched):** both early returns (the decimated-empty
+and the mode-emptied) are retired, and ONE early return now sits
+BELOW the anchor. An empty slice is continuous work: the anchor
+advances, the raw end stays current, and the next non-empty slice
+lands CONTIGUOUS. The Averager gains the empty no-op guard (the
+Envelope's own convention — without it an empty slice would resize
+the accumulator to zero and reset the stream average). PeakDetect,
+HighRes, ScopeChannel.Process and both Envelopes were verified
+empty-safe; AnnounceAcquiredRate dedupes on its own.
+
+The mirror's green table: zero false gaps / one epoch at every
+ladder rate, and an injected REAL 64-sample hole at fs=100 still
+opens exactly one gap and one epoch — the fix did not blind the
+honest verdict. The named residual: the recorder's gap entry rides
+data, so a real hole landing inside a zero-output slice is named on
+the tap and the mirror but loses its one recorder-ledger entry
+(the fs<=50 regime; recorded, accepted).
+
+**Meters:** the R36 pins in check #324 (the three law comments,
+exactly-one empty return BELOW the anchor, the Averager guard, the
+mirror's existence AND execution); negative battery 3/3 + the silent
+control; full battery 324/324.
+
+Firmware untouched. Stamp R282.132 / 0.1.132.
