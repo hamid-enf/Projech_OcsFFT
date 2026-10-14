@@ -8333,3 +8333,67 @@ negative battery 3/3 + the silent control; full battery 324/324;
 the console meter: 3011 = 3010 + 1.
 
 Firmware untouched. Stamp R282.134 / 0.1.134.
+
+## PART R39 — the S14 metrics family (the window's own lobe, ENBW, the datasheet pair)
+
+**S14-03 (the fixed +/-2 lobe guards) — DONE.** The distortion
+family's exclusion guards (THD+N/SINAD, SFDR, IMD, SNR's floor scan)
+all rode a FIXED +/-2 bins. The cosine-sum windows are exact on a
+bin-centered tone — a K-term window's DTFT samples vanish beyond
++/-(K-1) bins — so the true guard is the WINDOW'S main-lobe half-width:
+Rect 1, Hann 2, Hamming 2, Blackman 3, BlackmanHarris 4, FlatTop 5
+(Kaiser ceil(beta/pi)+1, Gaussian ceil(3*sigma)+1, both off
+WindowParams.Default — no duplicated 8.6/0.5 literals, and a beta of 0
+degenerates to the Rect width). THE LAW: a new WindowFunctions.
+MainLobeHalfWidthBins(kind, wp) feeds every guard; the windowless
+overloads delegate with Hann (the historical width, call-compatible);
+the App passes its _analysisWindow/_analysisWindowParams at all seven
+metric call sites (4 presets + 3 quality views). The audit's table:
+an ideal tone read THD+N -27.3 dB (BH) / -13.8 dB (FlatTop) behind the
+fixed guard; the self-test now pins <= -180 dB through every cosine-sum
+window (the K-term exactness), with the leaked-lobe contrast (the BH
+and FlatTop spectra through the Hann-guard overloads) pinned visible.
+The :3101 comment ("(|k-qpeak| <= 2) STAYS") was read in full first:
+it governs the quality view's OWN peak-picking (the fixed window there
+identifies the fundamental on a Hann-shaped spectrum) — untouched; the
+metric functions behind it now ride the analysis window, which is the
+reconciliation the comment's own rationale (ThdPlusNAnalyze's signal
+group) asks for.
+
+**S14-04 (the undivided ENBW) — DONE, opt-in.** By Parseval the
+per-bin 0.5*amp^2 sum over non-excluded bins is ENBW*sigma^2, not
+sigma^2: the undivided sum over-reported noise by 10*log10(ENBW)
+(+1.73 dB Hann, +2.99 dB BH, +5.74 dB FlatTop — the mirror pins the
+exact laws at 1.761/3.020/5.764) and under-reported ENOB by up to
+0.95 bit. THE LAW: FftMetricsConfig.EnbwBins — the caller NAMES the
+window; <= 0 reads as 1.0 and the C-parity surface (the FFTA twin,
+R241) keeps its numbers bit-for-bit. The self-test rides the audit's
+acceptance: sigma=0.1 + 1 Vpk => SNR 17.0 dB with every window, the
+default config sitting exactly 10*log10(ENBW) lower.
+
+**S14-05 (the signal-referred SFDR/ENOB) — DONE, opt-in.** Two new
+knobs, both C-parity-safe by default: FftMetricsConfig.FullScaleVolts —
+the standard full-scale ENOB ((SINAD - 1.76 + 20log10(FS/A))/6.02; a
+-6.02 dBFS tone gains exactly 1.000 bit; <= 0 keeps the
+signal-referred C law) — and FftMetricsResult.SfdrTotal, the DATASHEET
+SFDR: one more pass excluding ONLY the fundamental's group, so the
+worst spur INCLUDING the harmonics is named (Sfdr above stays the
+C-twin's non-harmonic number, bit-for-bit; the datasheet number is
+almost always a harmonic — the self-test: Sfdr 53.98 dB vs SfdrTotal
+40.0 dB on the hand-checked synthetic). DistortionMetrics.SfdrAnalyze
+already searched the harmonics (only the fundamental's group excluded)
+— now window-guarded and pinned with the 1% third-harmonic case.
+
+**Meters:** the R39 pins in check #324 (the half-width table, the
+>=4 guard reads, the three windowed overload signatures, the guard
+usage count, the FftMetrics pieces, the window passed at all seven App
+call sites, the five test pins, the executed mirror); five old pins
+amended in place (R241's ENOB formula, the R267/R269/R281 quality-view
+calls, GPT-F12's NaN line) — every amendment names R39; the R177a
+string-precedence lesson: a comment ending in an alnum directly above
+a string literal trips the raw-text lookback (both new comments end in
+a period). Negative battery 3/3 (the fixed +/-2 back, the ENBW
+division gone, the mirror's FlatTop guard corrupted) + the silent
+control; full battery 324/324; the console meter: 3017 = 3011 + 6.
+
+Firmware untouched. Stamp R282.135 / 0.1.135.

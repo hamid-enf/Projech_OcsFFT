@@ -55,6 +55,23 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>The exclusion half-width in bins around DC, the
         /// fundamental and every found harmonic.</summary>
         public int ExclusionBins;
+        /// <summary>S14-04 (the V2 audit's ENBW item): the window's ENBW
+        /// in bins — the noise power (the per-bin 0.5*amp^2 sum) is
+        /// DIVIDED by it before SNR/SINAD/ENOB. By Parseval the sum over
+        /// non-excluded bins is ENBW*sigma^2, not sigma^2: the undivided
+        /// sum OVER-REPORTED noise by 10*log10(ENBW) (+1.73 dB Hann,
+        /// +2.99 dB BH, +5.74 dB FlatTop) and under-reported ENOB by up
+        /// to 0.95 bit. Values <= 0 read as 1.0 — the C-parity identity
+        /// (the C-twin surface keeps its numbers bit-for-bit unless the
+        /// caller names the window).</summary>
+        public double EnbwBins;
+        /// <summary>S14-05: the FULL-SCALE voltage for ENOB. The standard
+        /// ENOB is full-scale-referred: (SINAD - 1.76 + 20*log10(FS/A))/6.02.
+        /// The signal-referred formula (the C's own) understates ENOB by
+        /// 20*log10(FS/A)/6.02 bit for any tone below full scale (a
+        /// -6 dBFS tone loses exactly 1 bit). Values <= 0 keep the
+        /// signal-referred law (the C parity).</summary>
+        public double FullScaleVolts;
     }
 
     /// <summary>GPT-F12: the report's validity — an absent metric reads
@@ -112,6 +129,12 @@ namespace Enf.OcsFFT.Core.Fft
         public double Enob;
         /// <summary>Spurious-free dynamic range (dB).</summary>
         public double Sfdr;
+        /// <summary>S14-05: the DATASHEET SFDR — the worst spur INCLUDING
+        /// the harmonic groups (Sfdr above excludes them, the C-twin's own
+        /// semantics; the datasheet number is almost always a harmonic).
+        /// NaN exactly when Sfdr is (the status layer owns the absent
+        /// case).</summary>
+        public double SfdrTotal;
         /// <summary>peak/RMS of the time samples.</summary>
         public double CrestFactor;
         /// <summary>The MEAN magnitude over the un-excluded bins.</summary>
@@ -348,6 +371,19 @@ namespace Enf.OcsFFT.Core.Fft
             }
             result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : double.NaN;   // GPT-F12: unmeasured is NaN, never a claimed 0
 
+            // S14-05: the datasheet SFDR — one more pass over ALL bins
+            // above DC, excluding ONLY the fundamental's group (centres[1]
+            // when in band): the worst spur INCLUDING the harmonics.
+            double totalSpur = 0.0;
+            if (centreCount >= 2)
+            {
+                for (int k = 1; k < spectrumLength; k++)
+                {
+                    if (Math.Abs(k - centres[1]) <= cfg.ExclusionBins) continue;
+                    if (magnitude[k] > totalSpur) totalSpur = magnitude[k];
+                }
+            }
+
             // GPT-F12: THE STATUS LAYER — the report's own design. An
             // absent metric reads NaN and the status names why; +∞ is
             // written ONLY on the Valid path, and only when a valid
@@ -366,15 +402,28 @@ namespace Enf.OcsFFT.Core.Fft
 
             if (result.Status == FftMetricsStatus.Valid)
             {
-                result.Snr = noisePower > 0 ? Db10(signalPower / noisePower) : double.PositiveInfinity;
-                double nd = noisePower + distortionPower;
+                // S14-04: the noise power rides the window's ENBW (the
+                // per-bin sum is ENBW*sigma^2 by Parseval; <= 0 = the
+                // C-parity identity 1.0)
+                double enbw = cfg.EnbwBins > 0 ? cfg.EnbwBins : 1.0;
+                double noisePowerEnbw = noisePower / enbw;
+                result.Snr = noisePowerEnbw > 0 ? Db10(signalPower / noisePowerEnbw) : double.PositiveInfinity;
+                double nd = noisePowerEnbw + distortionPower;
                 result.Sinad = nd > 0 ? Db10(signalPower / nd) : double.PositiveInfinity;
                 result.Sndr = result.Sinad;
+                // S14-05: the FULL-SCALE-referred ENOB (<= 0 keeps the
+                // signal-referred C law)
+                double fsRef = cfg.FullScaleVolts > 0 && fundAmp > 0
+                    ? Db20(cfg.FullScaleVolts / fundAmp)
+                    : 0.0;
                 result.Enob = !double.IsInfinity(result.Sinad)
-                    ? (result.Sinad - 1.76) / 6.02
+                    ? (result.Sinad - 1.76 + fsRef) / 6.02
                     : double.PositiveInfinity;
                 result.Sfdr = largestSpur > 0 && fundAmp > 0
                     ? Db20(fundAmp / largestSpur)
+                    : double.PositiveInfinity;
+                result.SfdrTotal = totalSpur > 0 && fundAmp > 0
+                    ? Db20(fundAmp / totalSpur)
                     : double.PositiveInfinity;
             }
             else
@@ -387,7 +436,7 @@ namespace Enf.OcsFFT.Core.Fft
                 // The SFDR ternary's +∞-on-no-signal (which the C DOES
                 // write) is voted away by this round: no signal is not an
                 // infinitely clean spectrum.
-                result.Snr = result.Sinad = result.Sndr = result.Enob = result.Sfdr = double.NaN;
+                result.Snr = result.Sinad = result.Sndr = result.Enob = result.Sfdr = result.SfdrTotal = double.NaN;
             }
             result.CrestFactor = timeSamples != null ? CrestFactor(timeSamples) : 0.0;
             return result;

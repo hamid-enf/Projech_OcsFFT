@@ -309,6 +309,38 @@ namespace Enf.OcsFFT.Core.Fft
         /// definition): N*sum(w^2)/sum(w)^2. Hann is exactly 1.5, Rect
         /// exactly 1.0 — the published table values (Heinzel et al.),
         /// which the mirror pins for the whole fixed family.</summary>
+        /// <summary>S14-03 (the V2 audit's lobe item): the main lobe's
+        /// HALF-WIDTH in bins for the exclusion guards of the distortion
+        /// family (THD+N/SINAD/SFDR/IMD/SNR). The cosine-sum windows are
+        /// EXACT on a bin-centered tone (a K-term window's DTFT samples
+        /// vanish beyond +/-(K-1) bins), so these widths carry the whole
+        /// lobe and nothing else: Rect 1, Hann 2, Hamming 2, Blackman 3,
+        /// BlackmanHarris 4, FlatTop 5. The parametric windows take the
+        /// audit's own formulas: Kaiser ceil(beta/pi)+1, Gaussian
+        /// ceil(3*sigma)+1 (a conservative bound — the Gaussian response
+        /// is itself Gaussian, no exact zeros). The old guards excluded a
+        /// FIXED +/-2: a Blackman-Harris or FlatTop analysis leaked its
+        /// own signal lobe into "noise+distortion" (the audit's table:
+        /// an ideal tone read THD+N -27.3 dB (BH) / -13.8 dB (FlatTop)).</summary>
+        public static int MainLobeHalfWidthBins(WindowKind kind, WindowParams wp)
+        {
+            switch (kind)
+            {
+                case WindowKind.Rect: return 1;
+                case WindowKind.Hann: return 2;
+                case WindowKind.Hamming: return 2;
+                case WindowKind.Blackman: return 3;
+                case WindowKind.BlackmanHarris: return 4;
+                case WindowKind.FlatTop: return 5;
+                case WindowKind.Kaiser:
+                    return (int)Math.Ceiling((wp ?? WindowParams.Default).KaiserBeta
+                        / Math.PI) + 1;
+                case WindowKind.Gaussian:
+                    return (int)Math.Ceiling(3.0 * (wp ?? WindowParams.Default).GaussianSigma) + 1;
+                default: return 2;
+            }
+        }
+
         public static double EnbwBins(WindowKind kind, int blockLength, WindowParams wp)
         {
             if (blockLength < 1) throw new ArgumentOutOfRangeException("blockLength");

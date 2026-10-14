@@ -2470,7 +2470,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (sel == 1)
                 {
-                    SnrResult r = SpectrumPresets.SnrAnalyze(re, im, _analysisFs);
+                    SnrResult r = SpectrumPresets.SnrAnalyze(re, im, _analysisFs,
+                        _analysisWindow, _analysisWindowParams);   // S14-03: the guard rides the analysis window
                     PresetText.Text = "SNR   signal " + FormatDb(r.SignalDb)
                         + " dB · floor " + FormatDb(r.NoiseFloorDb)
                         + " dB · SNR " + FormatDb(r.SnrDb) + " dB";
@@ -2487,7 +2488,8 @@ namespace Enf.OcsFFT.App.Views
                     // same preset row - every non-fundamental bin above DC
                     // is the noise+distortion (the spectrum-analyzer form,
                     // stated - never a silent notch substitution).
-                    ThdPlusNResult r = DistortionMetrics.ThdPlusNAnalyze(re, im, _analysisFs);
+                    ThdPlusNResult r = DistortionMetrics.ThdPlusNAnalyze(re, im, _analysisFs,
+                        _analysisWindow, _analysisWindowParams);   // S14-03
                     PresetText.Text = "THD+N   " + r.ThdPlusNPercent.ToString("F4", CultureInfo.InvariantCulture)
                         + " % · " + FormatDb(r.ThdPlusNDb)
                         + " dB · SINAD " + FormatDb(r.SinadDb)
@@ -2497,14 +2499,16 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (sel == 4)
                 {
-                    SfdrResult r = DistortionMetrics.SfdrAnalyze(re, im, _analysisFs);
+                    SfdrResult r = DistortionMetrics.SfdrAnalyze(re, im, _analysisFs,
+                        _analysisWindow, _analysisWindowParams);   // S14-03
                     PresetText.Text = "SFDR   " + FormatDb(r.SfdrDb)
                         + " dB · carrier " + FormatFreqHz(r.CarrierHz)
                         + " · spur " + FormatFreqHz(r.SpurHz);
                 }
                 else
                 {
-                    ImdResult r = DistortionMetrics.ImdAnalyze(re, im, _analysisFs);
+                    ImdResult r = DistortionMetrics.ImdAnalyze(re, im, _analysisFs,
+                        _analysisWindow, _analysisWindowParams);   // S14-03
                     PresetText.Text = "IMD   f1 " + FormatFreqHz(r.F1Hz)
                         + " · f2 " + FormatFreqHz(r.F2Hz)
                         + " · " + r.ProductCount.ToString(CultureInfo.InvariantCulture)
@@ -3138,7 +3142,8 @@ namespace Enf.OcsFFT.App.Views
                     // R267a batch 2: the result types are NAMESPACE siblings
                     // (using Enf.OcsFFT.Core.Fft), not nested in the preset
                     // classes — the file's own call-site pattern is the law.
-                    SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz);
+                    SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz,
+                        _analysisWindow, _analysisWindowParams);   // S14-03
                     // R273 (his window sweep — A07 CONFIRMED): the preset's SNR
                     // is a bin-HEIGHT spread (the peak bin vs the median bin) —
                     // window-dependent by construction (the window's ENBW lifts
@@ -3216,7 +3221,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 try
                 {
-                    ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz);
+                    ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz,
+                        _analysisWindow, _analysisWindowParams);   // S14-03
                     double enob = (sinad.SinadDb - 1.76) / 6.02;
                     sb.Append("  THD+N  ").Append(sinad.ThdPlusNDb.ToString("F1", nl)).Append(" dB")
                       .Append("  SINAD ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
@@ -3249,7 +3255,8 @@ namespace Enf.OcsFFT.App.Views
                 // engines.
                 try
                 {
-                    SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz);
+                    SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz,
+                        _analysisWindow, _analysisWindowParams);   // S14-03
                     sb.Append("  SFDR    ").Append(sfdr.SfdrDb.ToString("F1", nl))
                       .Append(" dB (the largest spur outside the signal's group)").AppendLine();
                 }

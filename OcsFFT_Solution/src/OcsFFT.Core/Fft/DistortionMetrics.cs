@@ -83,9 +83,24 @@ namespace Enf.OcsFFT.Core.Fft
     {
         /// <summary>THD+N and SINAD: the signal is the fundamental's bin
         /// group (peak ± 2), everything else above DC is the
-        /// noise+distortion power.</summary>
+        /// noise+distortion power. S14-03: this windowless overload keeps
+        /// the historical Hann-width guard (±2) — pass the analysis window
+        /// for the true lobe width.</summary>
         public static ThdPlusNResult ThdPlusNAnalyze(double[] re,
             double[] im, double sampleRateHz)
+        {
+            return ThdPlusNAnalyze(re, im, sampleRateHz, WindowKind.Hann, null);
+        }
+
+        /// <summary>S14-03 (the V2 audit's lobe item): the windowed core —
+        /// the fundamental's group is the peak ± the WINDOW'S main-lobe
+        /// half-width (MainLobeHalfWidthBins), not a fixed ±2. The fixed
+        /// guard leaked the signal's own lobe into the noise+distortion on
+        /// every wide window: an ideal tone read THD+N −27.3 dB on
+        /// Blackman-Harris and −13.8 dB on FlatTop (the audit's table) —
+        /// numbers below −33 dB were untrustworthy with ANY window.</summary>
+        public static ThdPlusNResult ThdPlusNAnalyze(double[] re,
+            double[] im, double sampleRateHz, WindowKind window, WindowParams windowParams)
         {
             int n, bins;
             SpectrumPresets.ResolveBins(re, im, out n, out bins);
@@ -103,9 +118,10 @@ namespace Enf.OcsFFT.Core.Fft
                     peak = k;
                 }
             }
+            int guard = WindowFunctions.MainLobeHalfWidthBins(window, windowParams);
             double pSig = 0;
-            for (int k = Math.Max(1, peak - 2);
-                k <= Math.Min(bins - 1, peak + 2); k++)
+            for (int k = Math.Max(1, peak - guard);
+                k <= Math.Min(bins - 1, peak + guard); k++)
             {
                 pSig += re[k] * re[k] + im[k] * im[k];
             }
@@ -116,7 +132,7 @@ namespace Enf.OcsFFT.Core.Fft
             double pNd = 0;
             for (int k = 1; k < bins; k++)
             {
-                if (Math.Abs(k - peak) > 2)
+                if (Math.Abs(k - peak) > guard)
                 {
                     pNd += re[k] * re[k] + im[k] * im[k];
                 }
@@ -134,6 +150,15 @@ namespace Enf.OcsFFT.Core.Fft
         /// group against the carrier.</summary>
         public static SfdrResult SfdrAnalyze(double[] re, double[] im,
             double sampleRateHz)
+        {
+            return SfdrAnalyze(re, im, sampleRateHz, WindowKind.Hann, null);
+        }
+
+        /// <summary>S14-03: the windowed core — the signal group rides the
+        /// window's own main-lobe half-width (the fixed ±2 mis-sized the
+        /// group on every wide window).</summary>
+        public static SfdrResult SfdrAnalyze(double[] re, double[] im,
+            double sampleRateHz, WindowKind window, WindowParams windowParams)
         {
             int n, bins;
             SpectrumPresets.ResolveBins(re, im, out n, out bins);
@@ -156,10 +181,11 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 throw new ArgumentException("SFDR needs a signal.");
             }
+            int guard = WindowFunctions.MainLobeHalfWidthBins(window, windowParams);
             int spur = 0;
             for (int k = 1; k < bins; k++)
             {
-                if (Math.Abs(k - peak) > 2
+                if (Math.Abs(k - peak) > guard
                     && (spur == 0
                         || SpectrumPresets.PowerDb(re, im, k)
                             > SpectrumPresets.PowerDb(re, im, spur)))
@@ -186,6 +212,15 @@ namespace Enf.OcsFFT.Core.Fft
         /// tones — the CCIF-family sum.</summary>
         public static ImdResult ImdAnalyze(double[] re, double[] im,
             double sampleRateHz)
+        {
+            return ImdAnalyze(re, im, sampleRateHz, WindowKind.Hann, null);
+        }
+
+        /// <summary>S14-03: the windowed core — the tone groups ride the
+        /// window's main-lobe half-width (the tone-separation floor stays
+        /// its own knob).</summary>
+        public static ImdResult ImdAnalyze(double[] re, double[] im,
+            double sampleRateHz, WindowKind window, WindowParams windowParams)
         {
             int n, bins;
             SpectrumPresets.ResolveBins(re, im, out n, out bins);
@@ -241,8 +276,10 @@ namespace Enf.OcsFFT.Core.Fft
             for (int i = 0; i < candidates.Length; i++)
             {
                 int k = candidates[i];
-                if (k >= 1 && k <= bins - 1 && Math.Abs(k - best1) > 2
-                    && Math.Abs(k - best2) > 2 && !products.Contains(k))
+                if (k >= 1 && k <= bins - 1
+                    && Math.Abs(k - best1) > WindowFunctions.MainLobeHalfWidthBins(window, windowParams)
+                    && Math.Abs(k - best2) > WindowFunctions.MainLobeHalfWidthBins(window, windowParams)
+                    && !products.Contains(k))
                 {
                     products.Add(k);
                 }

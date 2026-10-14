@@ -6927,7 +6927,7 @@ def check_r241_fft_full_parity():
     # 0 — an all-excluded spectrum is NoNoiseBins, not a zero-noise one)
     for token in ("public struct FftMetricsConfig", "public int ExclusionBins;",
                   "public static double CrestFactor(double[] samples)",
-                  "(result.Sinad - 1.76) / 6.02",
+                  "(result.Sinad - 1.76 + fsRef) / 6.02",   # R39/S14-05: the full-scale term
                   "result.Sndr = result.Sinad;",
                   "double largestSpur = 0.0;",
                   "result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : double.NaN;"):
@@ -17317,7 +17317,7 @@ def check_gpt_f12_metrics_status():
                 "else if (!(signalPower > 0)) result.Status = FftMetricsStatus.NoFundamental;",
                 "else if (noiseCount == 0) result.Status = FftMetricsStatus.NoNoiseBins;",
                 "else result.Status = FftMetricsStatus.Valid;",
-                "result.Snr = result.Sinad = result.Sndr = result.Enob = result.Sfdr = double.NaN;",
+                "result.Snr = result.Sinad = result.Sndr = result.Enob = result.Sfdr = result.SfdrTotal = double.NaN;",   # R39: SfdrTotal rides the status law
                 "result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : double.NaN;",
                 "ffta_metrics.c has no else on signalPower"):
         if tok not in fm:
@@ -19870,7 +19870,7 @@ def check_r267_ergonomics_round():
          "SpectrumChart.SetLineData(4, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);",
          "private void UpdateWaveformHeader()",
          "ENOBst",   # R270: the sine-test ENOB keeps its line; the noise ENOB is the headline
-         "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz)",   # R269: the cleaned copies (DC pocket + skirt zeroed)
+         "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz,",   # R269+R39/S14-03: the cleaned copies, now window-guarded
          "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);"],   # R270: window-aware
         "the before overlay + the named header + the QUALITY block")
 
@@ -20106,8 +20106,8 @@ def check_r269_units_trust_round():
          "private void AnnounceLiveState()",
          "the ring holds ",
          "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);",   # R270: window-aware
-         "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz)",
-         "DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz)",
+         "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz,",
+         "DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz,",
          "the signal CARRIES a DC offset"],
         "the opt-in cursors + the weights + the states + the cleaned QUALITY")
 
@@ -22745,7 +22745,7 @@ def check_r281_round():
         problems.append("the console lost the ENF wire toggle / the LiveBoard rebind")
 
     ffa = read_text(os.path.join(app, "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
-    if "DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz)" not in ffa:
+    if "DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz," not in ffa:
         problems.append("SFDR lost from the QUALITY block (his «نداریمش» - the software twin)")
     if "8.2 vs 7.7" not in ffa or "2.7 dB / 6.02" not in ffa:
         problems.append("the parity footer lost the ENOB delta law (his bench numbers)")
@@ -26416,6 +26416,64 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r38_twiddle.py must PASS (the S13-01 cache law): ' + r38r.stdout.strip()[-200:])
         except Exception as r38ex:
             problems.append('mirror_r38_twiddle.py failed to run: ' + str(r38ex))
+
+    # ---- R39 (the V2 audit's S14 metrics family): S14-03 — the
+    # distortion family's exclusion guards rode a FIXED +/-2 bins; they
+    # now ride the WINDOW'S main-lobe half-width (the cosine-sum windows
+    # are exactly zero beyond +/-(K-1) bins on a bin-centered tone; the
+    # fixed guard read an ideal tone at THD+N -27 dB (BH) / -14 dB
+    # (FlatTop)). S14-04 — the noise power is ENBW*sigma^2 by Parseval;
+    # FftMetrics divides when the config names the window (<= 0 keeps the
+    # C-parity identity). S14-05 — the datasheet pair: SfdrTotal (the
+    # worst spur INCLUDING the harmonics) and the full-scale ENOB (<= 0
+    # keeps the signal-referred C law). ----
+    wfs = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'WindowFunctions.cs')).decode('utf-8-sig', errors='replace')
+    dis = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'DistortionMetrics.cs')).decode('utf-8-sig', errors='replace')
+    pre = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumPresets.cs')).decode('utf-8-sig', errors='replace')
+    fmt = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'FftMetrics.cs')).decode('utf-8-sig', errors='replace')
+    if 'public static int MainLobeHalfWidthBins(WindowKind kind, WindowParams wp)' not in wfs:
+        problems.append('the main-lobe half-width table is missing (R39/S14-03)')
+    if dis.count('WindowFunctions.MainLobeHalfWidthBins(window, windowParams)') < 4:
+        problems.append('the distortion family lost a windowed guard (R39/S14-03: THD+N core, SFDR core, the IMD pair)')
+    # the three windowed core overloads (their multi-line signature tails:
+    # THD+N splits re/im across lines, SFDR/IMD keep them on line one)
+    if dis.count('double[] im, double sampleRateHz, WindowKind window, WindowParams windowParams)') != 1 \
+            or dis.count('double sampleRateHz, WindowKind window, WindowParams windowParams)') != 3:
+        problems.append('a windowed core overload went missing (R39/S14-03: THD+N + SFDR + IMD)')
+    if dis.count('Math.Abs(k - peak) > guard') != 2:
+        problems.append('the THD+N/SFDR guard stopped riding the window half-width (R39/S14-03: the fixed +/-2 is back?)')
+    if pre.count('double sampleRateHz, WindowKind window, WindowParams windowParams)') != 1 \
+            or 'WindowFunctions.MainLobeHalfWidthBins(window, windowParams)' not in pre:
+        problems.append('SnrAnalyze lost its windowed guard (R39/S14-03)')
+    for token in ('public double EnbwBins;',
+                  'public double FullScaleVolts;',
+                  'public double SfdrTotal;',
+                  'double noisePowerEnbw = noisePower / enbw;',
+                  '(result.Sinad - 1.76 + fsRef) / 6.02',
+                  'result.SfdrTotal = totalSpur > 0 && fundAmp > 0',
+                  'result.Snr = result.Sinad = result.Sndr = result.Enob = result.Sfdr = result.SfdrTotal = double.NaN;'):
+        if token not in fmt:
+            problems.append('FftMetrics lost an S14-04/05 piece (missing %r, R39)' % token)
+    app39 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs')).decode('utf-8-sig', errors='replace')
+    if app39.count('_analysisWindow, _analysisWindowParams)') < 7:
+        problems.append('the analyzer window stopped passing the analysis window to the metric calls (R39/S14-03: 4 presets + 3 quality views)')
+    for token in ('S14-03 the main-lobe half-width table',
+                  'S14-03 the window\'s own guard',
+                  'S14-03 the disease pinned',
+                  'S14-04 the ENBW law',
+                  'S14-05 the datasheet pair'):
+        if token not in stc:
+            problems.append('the S14 family lost a test pin (missing %r, R39)' % token)
+    mirror39 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r39_lobe.py')
+    if not os.path.exists(mirror39):
+        problems.append('tools/mirrors/mirror_r39_lobe.py must exist (mirror-first: the S14 window-math laws, R39)')
+    else:
+        try:
+            r39r = subprocess.run([sys.executable, mirror39], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r39r.stdout:
+                problems.append('mirror_r39_lobe.py must PASS (the S14-03/04/05 laws): ' + r39r.stdout.strip()[-200:])
+        except Exception as r39ex:
+            problems.append('mirror_r39_lobe.py failed to run: ' + str(r39ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

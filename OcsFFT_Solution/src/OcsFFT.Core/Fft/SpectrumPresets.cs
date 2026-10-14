@@ -166,6 +166,15 @@ namespace Enf.OcsFFT.Core.Fft
         public static SnrResult SnrAnalyze(double[] re, double[] im,
             double sampleRateHz)
         {
+            return SnrAnalyze(re, im, sampleRateHz, WindowKind.Hann, null);
+        }
+
+        /// <summary>S14-03: the windowed core — the floor scan excludes the
+        /// signal group at the WINDOW'S main-lobe half-width (the fixed ±2
+        /// read the wide windows' own lobes as noise floor).</summary>
+        public static SnrResult SnrAnalyze(double[] re, double[] im,
+            double sampleRateHz, WindowKind window, WindowParams windowParams)
+        {
             int n, bins;
             ResolveBins(re, im, out n, out bins);
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
@@ -181,7 +190,8 @@ namespace Enf.OcsFFT.Core.Fft
                     peak = k;
                 }
             }
-            double[] others = OthersPowers(re, im, bins, peak);
+            double[] others = OthersPowers(re, im, bins, peak,
+                WindowFunctions.MainLobeHalfWidthBins(window, windowParams));
             if (others.Length == 0)
             {
                 throw new ArgumentException("SNR needs a signal clearly "
@@ -312,12 +322,12 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>The other bins' powers (1..bins-1, the exclude bin
         /// and DC dropped).</summary>
         private static double[] OthersPowers(double[] re, double[] im,
-            int bins, int exclude)
+            int bins, int exclude, int guard)
         {
             var list = new List<double>();
             for (int k = 1; k < bins; k++)
             {
-                if (Math.Abs(k - exclude) > 2)
+                if (Math.Abs(k - exclude) > guard)
                 {
                     list.Add(PowerDb(re, im, k));
                 }

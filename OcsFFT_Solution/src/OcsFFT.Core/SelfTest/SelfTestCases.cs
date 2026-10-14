@@ -32859,6 +32859,128 @@ steps:
                 "the metrics set: THD, SNR, SINAD (=SNDR), ENOB = (SINAD-1.76)/6.02, SFDR 60 dB, crest 32, the mean floor over the un-excluded bins");
 
             // --------------------------------------------------------------
+            // R39 (the V2 audit's S14 family): the window's own lobe in
+            // every exclusion guard (S14-03), ENBW in the noise power
+            // (S14-04), the datasheet SFDR + the full-scale ENOB (S14-05).
+            // --------------------------------------------------------------
+            {
+                // S14-03: the half-width table itself.
+                SelfTest.Check(
+                    WindowFunctions.MainLobeHalfWidthBins(WindowKind.Rect, null) == 1
+                    && WindowFunctions.MainLobeHalfWidthBins(WindowKind.Hann, null) == 2
+                    && WindowFunctions.MainLobeHalfWidthBins(WindowKind.Hamming, null) == 2
+                    && WindowFunctions.MainLobeHalfWidthBins(WindowKind.Blackman, null) == 3
+                    && WindowFunctions.MainLobeHalfWidthBins(WindowKind.BlackmanHarris, null) == 4
+                    && WindowFunctions.MainLobeHalfWidthBins(WindowKind.FlatTop, null) == 5
+                    && WindowFunctions.MainLobeHalfWidthBins(WindowKind.Kaiser, null) == 4      // ceil(8.6/pi)+1.
+                    && WindowFunctions.MainLobeHalfWidthBins(WindowKind.Gaussian, null) == 3,   // ceil(3*sigma)+1.
+                    "S14-03 the main-lobe half-width table (Rect 1, Hann 2, Hamming 2, Blackman 3, BH 4, FlatTop 5, Kaiser ceil(beta/pi)+1, Gaussian ceil(3*sigma)+1)");
+
+                // S14-03: the cosine-sum exactness — an ideal BIN-CENTERED
+                // tone through a K-term window has EXACTLY zero energy
+                // beyond +/-(K-1) bins, so with the window's own guard the
+                // THD+N floor is the floating dust, not the signal's lobe.
+                // The audit's table: the fixed +/-2 read -33.5 dB (Hann),
+                // -27.3 dB (BH), -13.8 dB (FlatTop) on an ideal tone.
+                int s39N = 4096;
+                double s39Fs = 48000.0;
+                var s39Sine = new double[s39N];
+                for (int i = 0; i < s39N; i++) s39Sine[i] = Math.Sin(2.0 * Math.PI * 100.0 * i / s39N);
+                bool s39AllDeep = true;
+                double s39BhLeak = 0, s39FtLeak = 0;
+                foreach (WindowKind s39W in new WindowKind[]
+                    { WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming,
+                      WindowKind.Blackman, WindowKind.BlackmanHarris, WindowKind.FlatTop })
+                {
+                    SpectrumResult s39R = SpectrumAnalyzer.Analyze(s39Sine, s39Fs, s39W, 2);
+                    ThdPlusNResult s39T = DistortionMetrics.ThdPlusNAnalyze(
+                        s39R.Re, s39R.Im, s39Fs, s39W, null);
+                    if (!(s39T.ThdPlusNDb <= -180.0)) s39AllDeep = false;
+                    if (s39W == WindowKind.BlackmanHarris) s39BhLeak = DistortionMetrics.ThdPlusNAnalyze(s39R.Re, s39R.Im, s39Fs).ThdPlusNDb;
+                    if (s39W == WindowKind.FlatTop) s39FtLeak = DistortionMetrics.ThdPlusNAnalyze(s39R.Re, s39R.Im, s39Fs).ThdPlusNDb;
+                }
+                SelfTest.Check(s39AllDeep,
+                    "S14-03 the window's own guard: an ideal bin-centered tone reads THD+N <= -180 dB through EVERY cosine-sum window (the K-term window is exactly zero beyond +/-(K-1) bins) — the fixed +/-2 guard read -27 dB (BH) and -14 dB (FlatTop)",
+                    "BH leak (Hann guard) " + s39BhLeak.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB, FlatTop leak " + s39FtLeak.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+                SelfTest.Check(s39BhLeak > -60.0 && s39FtLeak > -40.0,
+                    "S14-03 the disease pinned: the SAME spectra through the windowless (Hann-guard) overloads show the leaked lobe (BH and FlatTop both far above the -180 dB floor)",
+                    "BH " + s39BhLeak.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB, FlatTop " + s39FtLeak.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+
+                // S14-05's contrast: SfdrAnalyze's spur search INCLUDES the
+                // harmonics (only the fundamental's group is excluded).
+                var s39H = new double[s39N];
+                for (int i = 0; i < s39N; i++)
+                {
+                    s39H[i] = Math.Sin(2.0 * Math.PI * 100.0 * i / s39N)
+                        + 0.01 * Math.Sin(2.0 * Math.PI * 300.0 * i / s39N);
+                }
+                SpectrumResult s39Hr = SpectrumAnalyzer.Analyze(s39H, s39Fs, WindowKind.Hann, 2);
+                SfdrResult s39Sf = DistortionMetrics.SfdrAnalyze(s39Hr.Re, s39Hr.Im, s39Fs,
+                    WindowKind.Hann, null);
+                SelfTest.Check(s39Sf.SfdrDb > 38.0 && s39Sf.SfdrDb < 42.0
+                    && Math.Abs(s39Sf.SpurHz - 300.0 * s39Fs / s39N) < s39Fs / s39N,
+                    "S14-03/05 SFDR with the windowed guard: the 1% third harmonic IS the spur (40 dB, the datasheet convention — FftMetrics' non-harmonic Sfdr is the C-twin's own semantics, SfdrTotal below)",
+                    s39Sf.SfdrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB at " + s39Sf.SpurHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz");
+
+                // S14-04: ENBW in the noise power — the audit's acceptance:
+                // sigma=0.1 noise + a 1 Vpk sine -> SNR = 17.0 dB with EVERY
+                // window (the undivided sum over-reports by 10*log10(ENBW)).
+                int s39Nn = 65536;
+                var s39Rnd = new Random(777);
+                var s39Noisy = new double[s39Nn];
+                for (int i = 0; i < s39Nn; i++)
+                {
+                    s39Noisy[i] = Math.Sin(2.0 * Math.PI * 1000.0 * i / s39Nn)
+                        + 0.1 * (s39Rnd.NextDouble() * 2.0 - 1.0) * Math.Sqrt(3.0);   // uniform -> sigma 0.1
+                }
+                SpectrumResult s39Nr = SpectrumAnalyzer.Analyze(s39Noisy, s39Fs, WindowKind.BlackmanHarris, 2);
+                double s39Enbw = WindowFunctions.EnbwBins(WindowKind.BlackmanHarris, s39Nn, null);
+                double s39Peak = 0; int s39Pk = 0;
+                for (int k = 1; k < s39Nr.Amplitudes.Length; k++)
+                {
+                    if (s39Nr.Amplitudes[k] > s39Peak) { s39Peak = s39Nr.Amplitudes[k]; s39Pk = k; }
+                }
+                var s39CfgOn = new FftMetricsConfig { HarmonicCount = 0, ExclusionBins = 4, EnbwBins = s39Enbw };
+                var s39CfgOff = new FftMetricsConfig { HarmonicCount = 0, ExclusionBins = 4 };
+                FftMetricsResult s39On = FftMetrics.Compute(null, s39Nr.Amplitudes, null,
+                    s39Peak, s39Pk * s39Fs / s39Nn, s39Fs, s39Nn, s39CfgOn);
+                FftMetricsResult s39Off = FftMetrics.Compute(null, s39Nr.Amplitudes, null,
+                    s39Peak, s39Pk * s39Fs / s39Nn, s39Fs, s39Nn, s39CfgOff);
+                SelfTest.Check(Math.Abs(s39On.Snr - 17.0) < 0.5
+                    && Math.Abs((s39On.Snr - s39Off.Snr) - 10.0 * Math.Log10(s39Enbw)) < 0.15,
+                    "S14-04 the ENBW law: sigma=0.1 + 1 Vpk -> SNR 17.0 dB with the ENBW-named config, and the default config sits EXACTLY 10*log10(ENBW) LOWER (BH: 3.02 dB of over-reported noise)",
+                    "on " + s39On.Snr.ToString("F2", CultureInfo.InvariantCulture)
+                    + " dB, off " + s39Off.Snr.ToString("F2", CultureInfo.InvariantCulture)
+                    + " dB, 10log10(ENBW) " + (10.0 * Math.Log10(s39Enbw)).ToString("F2", CultureInfo.InvariantCulture) + " dB");
+
+                // S14-05: the datasheet SFDR (SfdrTotal, harmonics included)
+                // + the full-scale ENOB (a -6.021 dBFS tone gains exactly
+                // 1.000 bit: 20*log10(2)/6.02).
+                double s39F0 = 1000.0;
+                int s39K0 = (int)Math.Round(s39F0 / df);
+                int s39K3 = (int)Math.Round(3 * s39F0 / df);
+                int s39Kx = (int)Math.Round(10 * s39F0 / df);
+                var s39Mag = new double[N / 2 + 1];
+                for (int k = 1; k < s39Mag.Length; k++) s39Mag[k] = 0.0005;
+                s39Mag[s39K0] = 1.0; s39Mag[s39K3] = 0.01; s39Mag[s39Kx] = 0.002; s39Mag[0] = 0.0;
+                var s39Hs = FftHarmonics.Extract(s39Mag, null, N, Fs, s39F0,
+                    new HarmonicConfig { MaxHarmonics = 8, SearchWidthBins = 0, EnableAliasing = false });
+                var s39CfgFs = new FftMetricsConfig { HarmonicCount = 8, ExclusionBins = 1, FullScaleVolts = 2.0 };
+                var s39CfgSig = new FftMetricsConfig { HarmonicCount = 8, ExclusionBins = 1 };
+                FftMetricsResult s39Mf = FftMetrics.Compute(null, s39Mag, s39Hs, 1.0, s39F0, Fs, N, s39CfgFs);
+                FftMetricsResult s39Ms = FftMetrics.Compute(null, s39Mag, s39Hs, 1.0, s39F0, Fs, N, s39CfgSig);
+                SelfTest.Check(Math.Abs(s39Mf.Sfdr - 20.0 * Math.Log10(500.0)) < 1e-9
+                    && Math.Abs(s39Mf.SfdrTotal - 40.0) < 1e-9
+                    && Math.Abs((s39Mf.Enob - s39Ms.Enob) - 20.0 * Math.Log10(2.0) / 6.02) < 1e-9,
+                    "S14-05 the datasheet pair: Sfdr stays the C-twin's non-harmonic number (54 dB, the bin-10 spur) while SfdrTotal names the 1% third harmonic (40 dB), and the full-scale ENOB gains exactly 20log10(2)/6.02 = 1.000 bit for a half-scale tone",
+                    "Sfdr " + s39Mf.Sfdr.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB, SfdrTotal " + s39Mf.SfdrTotal.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB, dENOB " + (s39Mf.Enob - s39Ms.Enob).ToString("F4", CultureInfo.InvariantCulture) + " bit");
+            }
+
+            // --------------------------------------------------------------
             // R7-3..R7-5 (the audit's dead-code family): the three FFTA
             // twins are the PARITY SURFACE, not dead weight — and the
             // audit's three "defects" are the C library's OWN laws
