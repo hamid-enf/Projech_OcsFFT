@@ -8917,3 +8917,54 @@ mirror's IM window gutted) + the silent control; full battery
 324/324.
 
 Firmware untouched. Stamp R282.143 / 0.1.143.
+
+## PART R48 — S18, part 2: THE GOLDEN METRICS CORPUS
+
+**The S14 summary's own acceptance, delivered: "یک مجموعهٔ golden
+برای هر ۵ عدد (SNR، SINAD، THD+N، SFDR، ENOB) با سینوس ایدئال و
+سینوس+نویز معلوم برای هر ۴ پنجره."**
+
+**THE CORPUS (deterministic, portable C# ↔ Python):** the noise is a
+shared 64-bit LCG (state·6364136223846793005 +
+1442695040888963407 mod 2^64; u = ((state>>33)&0x7FFFFFFF)/2^31;
+sample = σ(2u−1), uniform ±σ, variance σ²/3) — bit-exact in both
+languages. The signal: a 1 Vpk coherent sine at EXACTLY bin 1000 of
+N=8192 at 48 kS/s, σ=0.002 → the ANALYTIC SNR =
+10·log10(0.5/(σ²/3)) = 55.74 dB. The pipeline is the REAL one —
+SpectrumAnalyzer.Analyze → the CG-compensated one-sided peak
+amplitudes → FftMetrics.Compute with ExclusionBins=4, the window's
+own EnbwBins and FullScaleVolts=1 — over the four classic windows
+(Rect, Hann, Hamming, the 3-term Blackman).
+
+**THE GOLDENS:** the ideal sine reads THD EXACTLY 0, SNR/SFDR above
+the 240 dB float-leakage floor (the cosine windows' Dirichlet zeros —
+only floating-point residue remains, ~314 dB), ENOB above 39 bits,
+and the coherent tone's CG-compensated peak EXACTLY 1.0. The
+known-noise sine: SNR within 0.5 dB of the window-INDEPENDENT
+analytic 55.74 dB on EVERY window (the ENBW law, S14-04's own
+evidence now golden on four windows), SINAD = SNR (THD+N with no
+harmonic model), ENOB exactly its own formula, and SFDR at the
+mirror-computed golden literals — Rect 82.868, Hann 80.225, Hamming
+80.688, Blackman 79.522 dB — the LCG's own fingerprint (the max
+noise bin; a different seed moves them, which the negative battery
+proves). The mirror (numpy) independently runs the same pipeline and
+asserts the same bands; the four windows agree within 0.5 dB.
+
+**A build-class lesson caught by the battery:** the first draft's
+locals (`peak`, `m`, `r`) collided with nested-scope names elsewhere
+in the self-test giant — the battery's own CS0136/D-7 check FAILED
+(2 of 324) and the locals were renamed to the g48 prefix before the
+full run.
+
+**Meters:** the R48 pins in check #324 (the five corpus tokens — the
+two test pins, the LCG constant, the SFDR literal array, the analytic
+constant — and the executed mirror); mirror mirror_r48_golden_corpus.py
+(the LCG determinism, the ideal-sine floor bounds, the analytic band
+on four windows, the ENOB formula, the peak exactness, the
+window-agreement law); 5 new C# self-tests (the console meter:
+3049 = 3044 + 5); negatives 3/3 (the SFDR literal corrupted — a
+different seed's fingerprint, the LCG constant corrupted, the
+mirror's ENBW division gutted) + the silent control; full battery
+324/324.
+
+Firmware untouched. Stamp R282.144 / 0.1.144.

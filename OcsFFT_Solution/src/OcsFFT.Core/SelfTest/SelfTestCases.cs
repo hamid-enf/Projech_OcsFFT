@@ -33429,6 +33429,100 @@ steps:
                     + " dB, off " + s39Off.Snr.ToString("F2", CultureInfo.InvariantCulture)
                     + " dB, 10log10(ENBW) " + (10.0 * Math.Log10(s39Enbw)).ToString("F2", CultureInfo.InvariantCulture) + " dB");
 
+                // ---- R48 (S18 part 2): THE GOLDEN METRICS CORPUS -----------
+                // The S14 summary's own acceptance: a golden set for every
+                // number that quantifies the analyzer — SNR, SINAD (THD+N's
+                // own name), ENOB, SFDR and THD — an ideal sine AND a
+                // known-noise sine, for each of the four classic windows.
+                // The noise is the SHARED 64-bit LCG (the twin of
+                // mirror_r48_golden_corpus.py — bit-exact here): state =
+                // state*6364136223846793005 + 1442695040888963407 (mod 2^64),
+                // u = ((state >> 33) & 0x7FFFFFFF)/2^31, sample =
+                // sigma*(2u - 1) — uniform +-sigma, variance sigma^2/3.
+                {
+                    const int g48n = 8192;
+                    const double g48fs = 48000.0;
+                    const int g48bin = 1000;
+                    const double g48sigma = 0.002;
+                    const double g48analyticSnr = 55.7403;   // 10*log10(0.5/(sigma^2/3))
+                    var g48windows = new[] { WindowKind.Rect, WindowKind.Hann,
+                        WindowKind.Hamming, WindowKind.Blackman };
+                    var g48sfdrGolden = new[] { 82.868, 80.225, 80.688, 79.522 };
+                    ulong g48state = 0x9E3779B97F4A7C15UL;
+                    var g48ideal = new double[g48n];
+                    var g48noisy = new double[g48n];
+                    for (int i = 0; i < g48n; i++)
+                    {
+                        double tone = Math.Sin(2.0 * Math.PI * g48bin * i / (double)g48n);
+                        g48state = unchecked(g48state * 6364136223846793005UL
+                            + 1442695040888963407UL);
+                        double u = ((g48state >> 33) & 0x7FFFFFFFUL) / 2147483648.0;
+                        g48ideal[i] = tone;
+                        g48noisy[i] = tone + g48sigma * (2.0 * u - 1.0);
+                    }
+
+                    // (1) the IDEAL sine: THD exactly 0, the float-leakage floor
+                    bool g48idealOk = true;
+                    string g48idealWorst = "";
+                    for (int wi = 0; wi < g48windows.Length; wi++)
+                    {
+                        SpectrumResult g48r = SpectrumAnalyzer.Analyze(g48ideal, g48fs, g48windows[wi], 0);
+                        double g48peak = 0; int g48pk = 0;
+                        for (int k = 1; k < r.Amplitudes.Length; k++)
+                        {
+                            if (g48r.Amplitudes[k] > g48peak) { g48peak = g48r.Amplitudes[k]; g48pk = k; }
+                        }
+                        var g48m = FftMetrics.Compute(g48ideal, g48r.Amplitudes, null, g48peak,
+                            g48pk * g48fs / g48n, g48fs, g48n, new FftMetricsConfig
+                            { HarmonicCount = 0, ExclusionBins = 4,
+                              EnbwBins = WindowFunctions.EnbwBins(g48windows[wi], g48n, null),
+                              FullScaleVolts = 1.0 });
+                        if (g48m.Status != FftMetricsStatus.Valid || g48m.ThdPercent != 0.0
+                            || !(g48m.Snr > 240.0) || !(g48m.Sfdr > 240.0) || !(g48m.Enob > 39.0)
+                            || Math.Abs(g48peak - 1.0) > 1e-9)
+                        {
+                            g48idealOk = false;
+                            g48idealWorst = g48windows[wi] + ": snr " + m.Snr.ToString("F1", CultureInfo.InvariantCulture)
+                                + " sfdr " + m.Sfdr.ToString("F1", CultureInfo.InvariantCulture)
+                                + " enob " + m.Enob.ToString("F1", CultureInfo.InvariantCulture)
+                                + " thd% " + m.ThdPercent.ToString("E2", CultureInfo.InvariantCulture)
+                                + " peak " + peak.ToString("F6", CultureInfo.InvariantCulture);
+                        }
+                    }
+                    SelfTest.Check(g48idealOk,
+                        "R48 the golden corpus, the ideal sine: on ALL FOUR windows THD reads EXACTLY 0 (no harmonic model), SNR/SFDR sit above the 240 dB float-leakage floor (the cosine windows' Dirichlet zeros), ENOB above 39 bits, and the coherent tone's CG-compensated peak reads EXACTLY 1.0",
+                        g48idealWorst);
+
+                    // (2) the KNOWN-NOISE sine: the analytic band, per window
+                    for (int wi = 0; wi < g48windows.Length; wi++)
+                    {
+                        SpectrumResult g48r = SpectrumAnalyzer.Analyze(g48noisy, g48fs, g48windows[wi], 0);
+                        double g48peak = 0; int g48pk = 0;
+                        for (int k = 1; k < r.Amplitudes.Length; k++)
+                        {
+                            if (g48r.Amplitudes[k] > g48peak) { g48peak = g48r.Amplitudes[k]; g48pk = k; }
+                        }
+                        var g48m = FftMetrics.Compute(g48noisy, g48r.Amplitudes, null, g48peak,
+                            g48pk * g48fs / g48n, g48fs, g48n, new FftMetricsConfig
+                            { HarmonicCount = 0, ExclusionBins = 4,
+                              EnbwBins = WindowFunctions.EnbwBins(g48windows[wi], g48n, null),
+                              FullScaleVolts = 1.0 });
+                        double g48wantEnob = (g48m.Sinad - 1.76 + 20.0 * Math.Log10(1.0 / g48peak)) / 6.02;
+                        SelfTest.Check(
+                            Math.Abs(g48m.Snr - g48analyticSnr) < 0.5
+                            && Math.Abs(g48m.Sinad - g48m.Snr) < 1e-9
+                            && Math.Abs(g48m.Enob - g48wantEnob) < 1e-9
+                            && Math.Abs(g48m.Sfdr - g48sfdrGolden[wi]) < 0.3
+                            && Math.Abs(g48peak - 1.0) < 0.01,
+                            "R48 the golden corpus, the known-noise sine (" + g48windows[wi]
+                            + "): SNR within 0.5 dB of the window-INDEPENDENT analytic 55.74 dB (the ENBW law), SINAD = SNR (THD+N with no harmonic model), ENOB exactly its own formula, SFDR at the mirror's golden literal " + g48sfdrGolden[wi].ToString("F3", CultureInfo.InvariantCulture) + " dB (the LCG's own max noise bin), the tone's peak still 1.0",
+                            "snr " + g48m.Snr.ToString("F3", CultureInfo.InvariantCulture)
+                            + " sfdr " + g48m.Sfdr.ToString("F3", CultureInfo.InvariantCulture)
+                            + " enob " + g48m.Enob.ToString("F3", CultureInfo.InvariantCulture)
+                            + " peak " + g48peak.ToString("F6", CultureInfo.InvariantCulture));
+                    }
+                }
+
                 // S14-05: the datasheet SFDR (SfdrTotal, harmonics included)
                 // + the full-scale ENOB (a -6.021 dBFS tone gains exactly
                 // 1.000 bit: 20*log10(2)/6.02).

@@ -26931,6 +26931,36 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r47_wrapup.py must PASS (the export/peak/IM laws): ' + r47r.stdout.strip()[-200:])
         except Exception as r47ex:
             problems.append('mirror_r47_wrapup.py failed to run: ' + str(r47ex))
+
+    # ---- R48 (the S18 wrap-up round, part 2 — THE GOLDEN METRICS CORPUS,
+    # the S14 summary's own acceptance): a golden set for every number
+    # that quantifies the analyzer — SNR, SINAD (THD+N's own name), ENOB,
+    # SFDR and THD — an ideal sine AND a known-noise sine, for each of
+    # the four classic windows. The noise rides the SHARED 64-bit LCG
+    # (state*6364136223846793005 + 1442695040888963407 mod 2^64 —
+    # bit-exact C# <-> Python); the noisy sine's SNR must sit at the
+    # window-INDEPENDENT analytic 10*log10(0.5/(sigma^2/3)) = 55.74 dB
+    # (the ENBW law); the four SFDR literals are the LCG's own
+    # fingerprint (the max noise bin — a different seed moves them);
+    # the ideal sine reads THD exactly 0 with SNR/SFDR above the 240 dB
+    # float-leakage floor. ----
+    for token in ('R48 the golden corpus, the ideal sine',
+                  'R48 the golden corpus, the known-noise sine',
+                  'g48state = unchecked(g48state * 6364136223846793005UL',
+                  'var g48sfdrGolden = new[] { 82.868, 80.225, 80.688, 79.522 };',
+                  'const double g48analyticSnr = 55.7403;'):
+        if token not in stc:
+            problems.append('the R48 golden corpus lost a piece (missing %r)' % token)
+    mirror48 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r48_golden_corpus.py')
+    if not os.path.exists(mirror48):
+        problems.append('tools/mirrors/mirror_r48_golden_corpus.py must exist (mirror-first: the golden corpus laws, R48)')
+    else:
+        try:
+            r48r = subprocess.run([sys.executable, mirror48], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r48r.stdout:
+                problems.append('mirror_r48_golden_corpus.py must PASS (the golden corpus laws): ' + r48r.stdout.strip()[-200:])
+        except Exception as r48ex:
+            problems.append('mirror_r48_golden_corpus.py failed to run: ' + str(r48ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
