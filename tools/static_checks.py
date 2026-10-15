@@ -27052,6 +27052,46 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r50_thd_alias.py must PASS (the alias law): ' + r50r.stdout.strip()[-200:])
         except Exception as r50ex:
             problems.append('mirror_r50_thd_alias.py failed to run: ' + str(r50ex))
+
+    # ---- R51 (the V2 audit's S14-08 cost item): THE DETECTOR
+    # REARRANGEMENT — the same function on the cheaper engine, and no
+    # round-trip where the linear source already exists. FeedDb's
+    # per-bin Math.Pow(10, db/20) (500k calls/frame on a 1M-point
+    # capture) becomes one multiply + a hardware-accelerated Exp (an
+    # EXACT identity; the ulp differences damp in the one-pole
+    # detector); Feed(result) rides the spectrum's OWN amplitudes
+    # (zero transcendentals; the dead bins' state is the TRUE 0, the
+    # old 1e-12 phantom gone); TraceDb floors a dead state at the
+    # house -240 (never -Inf); TraceLinear exposes the linear state. ----
+    for token in ('R51 the result path: Feed(result) rides',
+                  'R51 the dead-bin honesty: a dead bin',
+                  'R51 the fallback: a result with no amplitudes view'):
+        if token not in stc:
+            problems.append('the R51 detector-rearrangement corpus lost a piece (missing %r)' % token)
+    emc51 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft',
+                                   'EmcAnalysis.cs')).decode('utf-8-sig')
+    if 'env[i] = Math.Exp(db[i] * Ln10Over20);' not in emc51:
+        problems.append('the R51 FeedDb must ride the Exp engine (db*(ln10/20) — the exact identity, S14-08)')
+    if 'Math.Pow(10.0, db[i] / 20.0)' in emc51:
+        problems.append('the R51 old per-bin Pow conversion must be GONE (the 500k-calls/frame item, S14-08)')
+    if 'private static readonly double Ln10Over20 = Math.Log(10.0) / 20.0;' not in emc51:
+        problems.append('the R51 engine constant must be the runtime\'s own ln(10)/20')
+    if 'return Absorb((double[])spectrum.Amplitudes.Clone());' not in emc51:
+        problems.append('the R51 Feed(result) must ride the spectrum\'s own amplitudes (zero transcendentals, S14-08)')
+    if 'public double[] TraceLinear' not in emc51:
+        problems.append('the R51 TraceLinear must exist (the linear view, zero transcendentals)')
+    if '? 20.0 * Math.Log10(src[i])\n                        : SpectrumAnalyzer.DbFloor;' not in emc51:
+        problems.append('the R51 TraceDb must floor a dead state at the house DbFloor (never -Inf)')
+    mirror51 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r51_emc_cost.py')
+    if not os.path.exists(mirror51):
+        problems.append('tools/mirrors/mirror_r51_emc_cost.py must exist (mirror-first: the detector rearrangement, R51)')
+    else:
+        try:
+            r51r = subprocess.run([sys.executable, mirror51], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r51r.stdout:
+                problems.append('mirror_r51_emc_cost.py must PASS (the detector rearrangement): ' + r51r.stdout.strip()[-200:])
+        except Exception as r51ex:
+            problems.append('mirror_r51_emc_cost.py failed to run: ' + str(r51ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

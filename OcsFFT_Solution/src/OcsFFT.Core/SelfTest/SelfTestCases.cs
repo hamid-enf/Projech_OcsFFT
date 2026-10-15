@@ -21263,6 +21263,87 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(bandA.ChargeMs == 45.0 && bandA.DischargeMs == 500.0,
                 "QP: band A constants available (45 ms charge / 500 ms discharge - the 9..150 kHz band)");
 
+            // ---- R51 (the V2 audit's S14-08 cost item): the detector
+            // rearrangement. The goldens are the Python mirror's
+            // (tools/mirrors/mirror_r51_emc_cost.py, computed BEFORE
+            // the code).
+            {
+                // (1) THE RESULT PATH: a real analyzed two-tone spectrum
+                // — Feed(result) on the spectrum's OWN amplitudes agrees
+                // with FeedDb on the analyzer's dB view on EVERY bin
+                // (the dB view IS 20log10 of the same amplitudes; the
+                // engine differences are ulp-scale and the one-pole
+                // detector damps them).
+                int g51n = 1024;
+                var g51x = new double[g51n];
+                for (int g51i = 0; g51i < g51n; g51i++)
+                {
+                    g51x[g51i] = 0.25 * Math.Sin(2.0 * Math.PI * 40.0 * g51i / g51n)
+                        + 0.01 * Math.Sin(2.0 * Math.PI * 120.0 * g51i / g51n + 0.4);
+                }
+                SpectrumResult g51m = SpectrumAnalyzer.Analyze(g51x, 48000.0, WindowKind.Hann, 1);
+                var g51byResult = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.01);
+                var g51byDb = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.01);
+                for (int g51f = 0; g51f < 30; g51f++)
+                {
+                    g51byResult.Feed(g51m);
+                    g51byDb.FeedDb(g51m.Db);
+                }
+                double[] g51tr = g51byResult.TraceDb;
+                double[] g51td = g51byDb.TraceDb;
+                double g51worst = 0;
+                bool g51agree = g51tr.Length == g51td.Length;
+                for (int g51k = 0; g51k < g51tr.Length && g51agree; g51k++)
+                {
+                    double g51d = Math.Abs(g51tr[g51k] - g51td[g51k]);
+                    if (g51d > g51worst) g51worst = g51d;
+                    if (g51d > 1e-9) g51agree = false;
+                }
+                SelfTest.Check(g51agree && g51byResult.Frames == 30,
+                    "R51 the result path: Feed(result) rides the spectrum's OWN linear amplitudes (zero transcendentals per frame — the old path round-tripped them through 20log10 and back through a per-bin Pow) and agrees with FeedDb on the analyzer's dB view on every bin",
+                    "worst |delta| = " + g51worst.ToString("E2", CultureInfo.InvariantCulture) + " dB over "
+                    + g51tr.Length.ToString(CultureInfo.InvariantCulture) + " bins, "
+                    + g51byResult.Frames.ToString(CultureInfo.InvariantCulture) + " frames");
+                // (2) THE DEAD-BIN HONESTY + THE FLOOR + THE DEFENSIVE
+                // COPY: a synthetic spectrum with an EXACTLY dead bin —
+                // the linear state is the TRUE 0 (the old dB-floor
+                // phantom 1e-12 is gone), TraceDb reads the house floor
+                // -240 (never -Inf), an imported -Inf trace lands the
+                // same way, and TraceLinear is a defensive copy.
+                var g51syn = new SpectrumResult();
+                g51syn.Db = new[] { 20.0 * Math.Log10(0.5), -240.0, -40.0 };
+                g51syn.Amplitudes = new[] { 0.5, 0.0, 0.01 };
+                var g51dead = new SpectrumCisprDetector(CisprDetectorKind.Average, 0.01);
+                for (int g51f = 0; g51f < 25; g51f++) g51dead.Feed(g51syn);
+                double[] g51lin = g51dead.TraceLinear;
+                g51lin[0] = 999.0;   // the defensive-copy probe
+                var g51inf = new SpectrumCisprDetector(CisprDetectorKind.Average, 0.01);
+                for (int g51f = 0; g51f < 21; g51f++) g51inf.FeedDb(new[] { double.NegativeInfinity, -10.0 });
+                SelfTest.Check(g51dead.TraceLinear[1] == 0.0
+                    && g51dead.TraceDb[1] == SpectrumAnalyzer.DbFloor
+                    && Math.Abs(g51dead.TraceDb[0] - 20.0 * Math.Log10(0.5)) < 1e-9
+                    && g51dead.TraceLinear[0] != 999.0
+                    && g51inf.TraceLinear[0] == 0.0
+                    && g51inf.TraceDb[0] == SpectrumAnalyzer.DbFloor,
+                    "R51 the dead-bin honesty: a dead bin's LINEAR state is the TRUE 0 (the old path injected the dB floor's 1e-12 phantom — invisible in dB, a lie in the linear state), TraceDb floors it at the house -240 (never -Inf on a chart axis), an imported -Inf trace lands the same way, and TraceLinear is a defensive copy (the mutation never reached the state)",
+                    "dead linear " + g51dead.TraceLinear[1].ToString("E2", CultureInfo.InvariantCulture)
+                    + " / dead dB " + g51dead.TraceDb[1].ToString("F1", CultureInfo.InvariantCulture));
+                // (3) THE FALLBACK: a result without a consistent
+                // amplitudes view still feeds through the dB path (the
+                // defensive guard, never a NullReference).
+                var g51bare = new SpectrumResult();
+                g51bare.Db = new[] { -10.0, -10.0 };
+                g51bare.Amplitudes = null;
+                var g51fb = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.01);
+                g51fb.Feed(g51bare);
+                for (int g51f = 0; g51f < 50; g51f++) g51fb.Feed(g51bare);
+                SelfTest.Check(g51fb.Frames == 51
+                    && Math.Abs(g51fb.TraceDb[0] + 10.0) < 1e-12
+                    && Math.Abs(g51fb.TraceDb[1] + 10.0) < 1e-12,
+                    "R51 the fallback: a result with no amplitudes view feeds through the dB path (the defensive guard) — the constant-trace identity still holds exactly under the Exp engine",
+                    g51fb.TraceDb[0].ToString("F9", CultureInfo.InvariantCulture) + " dB");
+            }
+
             // the average detector: 50%-duty CYCLE MEAN + bounded ripple
             // (the mirror's pin: the sampled point is NOT the mean - a
             // finite-tau one-pole ripples; the mean over one full period

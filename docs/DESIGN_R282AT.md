@@ -9080,4 +9080,57 @@ the raw position; the mirror's mod wrap dropped — past-fs harmonics
 went negative and the truth check caught the under-read; the golden
 test token corrupted) + the silent control; full battery 324/324.
 
-Firmware untouched. Stamp R282.146 / 0.1.146.
+## PART R51 — S14-08, the cost item: THE DETECTOR REARRANGEMENT
+
+**The report's own numbers: Math.Pow(10, db/20) for EVERY bin in
+EVERY frame (500k calls on a 1M-point capture) in
+SpectrumCisprDetector's dB→linear conversion, plus Log10 in TraceDb
+as a fixed per-read cost. THE LAW: THE SAME FUNCTION ON THE CHEAPER
+ENGINE, AND NO ROUND-TRIP WHERE THE LINEAR SOURCE ALREADY EXISTS.**
+
+(1) FeedDb's conversion rides Math.Exp(db·(ln10/20)) — an EXACT
+identity (10^(db/20) ≡ e^(db·ln10/20); the mirror pins the worst
+relative agreement at 5.4e-15 over 285 001 points across the working
+range), one multiply + a hardware-accelerated Exp instead of a full
+generic Pow; the NaN/+Inf/−Inf semantics are Pow's own (the same
+limits). The ulp-scale double-rounding differences damp in the
+one-pole detector — the R162 goldens hold to their 1e-12 (the
+constant-trace identity re-verified under BOTH engines in the
+mirror).
+
+(2) Feed(SpectrumResult) rides the spectrum's OWN linear amplitudes —
+ZERO transcendentals per frame on the result path (the old path
+round-tripped them through 20·log10 inside Analyze and back through
+the per-bin Pow), and a dead bin's state is the TRUE 0: the old path
+injected the dB floor's 1e-12 phantom (invisible in dB — 20·log10 of
+it IS −240 — a lie in the linear state). A result without a
+consistent amplitudes view falls back to the dB path (the defensive
+guard).
+
+(3) TraceDb floors a dead state at the analyzer's own display floor
+(−240, the house DbFloor convention) — never −Inf on a chart axis;
+TraceLinear exposes the linear state directly (a defensive copy, zero
+transcendentals) for consumers that can ride linear and skip TraceDb's
+per-read Log10s — the dB view's per-read cost is its own nature,
+documented.
+
+**The cost shape (the mirror's instrumented replicas):** FeedDb N
+Pows/frame → N Exps/frame; Feed(result) N Pows/frame → 0. The
+detector state machine itself (the switched charge/discharge one-pole)
+is UNTOUCHED — the engines meet in the shared Absorb.
+
+**The pins (check #324):** three test tokens + the Exp-engine line +
+the ban on the old Pow line + the runtime's own ln(10)/20 constant +
+the amplitudes-clone call + TraceLinear + the DbFloor floor + the
+executed mirror (mirror_r51_emc_cost.py: the engine identity over
+285k points, the goldens under both engines, the result-path
+equivalence with the dead-bin honesty and the phantom witness, the
+call counts, the defensive copy, the −Inf import); 3 new C# self-tests
+(console meter: **3062 = 3059+3**); negative battery **3/3** (FeedDb
+reverted to Pow; the mirror's engine constant corrupted to ln10/10 —
+the alive-bin agreement caught it at −40 vs −80; Feed(result) reverted
+to the dB round-trip) + the silent control; full battery 324/324 —
+the BOM check itself caught the edit-tool BOM swallow mid-round (the
+recorded lesson, enforced by the battery).
+
+Firmware untouched. Stamp R282.147 / 0.1.147.

@@ -30,6 +30,25 @@
 // point is NOT the cycle mean), TWO classic dB slips (3 dB is x2, not
 // x1000; -27 dB is not 0.002), a discharge off-by-one, and the
 // underflow-only "dead channel".
+//
+// R51 (the V2 audit's S14-08 cost item): THE DETECTOR REARRANGEMENT —
+// the same function on the cheaper engine, and no round-trip where
+// the linear source already exists. The dB->linear conversion rode
+// Math.Pow(10, db/20) for EVERY bin in EVERY frame (500k calls on a
+// 1M-point capture); FeedDb now rides Math.Exp(db*(ln10/20)) — an
+// EXACT identity, ulp-scale double-rounding differences that the
+// one-pole detector damps (the R162 goldens hold to their 1e-12) —
+// one multiply + a hardware-accelerated Exp instead of a full
+// generic Pow. Feed(SpectrumResult) rides the spectrum's OWN linear
+// amplitudes (ZERO transcendentals per frame; the old path
+// round-tripped them through 20*log10 inside Analyze and back through
+// the per-bin Pow) and a dead bin's state is the TRUE 0 — the old
+// path injected the dB floor's 1e-12 phantom (invisible in dB, a lie
+// in the linear state). TraceDb floors a dead state at the
+// analyzer's own display floor (-240, the house DbFloor convention —
+// never -Inf on a chart axis); TraceLinear exposes the linear state
+// directly (a defensive copy, zero transcendentals) for consumers
+// that can ride linear and skip TraceDb's per-read Log10s.
 // =====================================================================
 
 using System;
@@ -75,6 +94,9 @@ namespace Enf.OcsFFT.Core.Fft
         private readonly double _avgMs;
         private double[] _qp;
         private double[] _avg;
+        // R51: ln(10)/20 — the Exp-engine constant (10^(db/20) ==
+        // e^(db*ln10/20), an exact identity).
+        private static readonly double Ln10Over20 = Math.Log(10.0) / 20.0;
 
         public SpectrumCisprDetector(CisprDetectorKind kind, double framePeriodSeconds)
             : this(kind, framePeriodSeconds, BandBcdChargeMs, BandBcdDischargeMs, DefaultAvgMs)
@@ -114,7 +136,9 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>Number of analyses folded into the current state.</summary>
         public int Frames { get; private set; }
 
-        /// <summary>The detector trace in dB (a defensive copy).</summary>
+        /// <summary>The detector trace in dB (a defensive copy). A dead
+        /// state reads the analyzer's own display floor (-240, the house
+        /// DbFloor convention) — never -Inf on a chart axis.</summary>
         public double[] TraceDb
         {
             get
@@ -122,32 +146,75 @@ namespace Enf.OcsFFT.Core.Fft
                 if (_qp == null) return new double[0];
                 double[] src = _kind == CisprDetectorKind.QuasiPeak ? _qp : _avg;
                 var copy = new double[src.Length];
-                for (int i = 0; i < src.Length; i++) copy[i] = 20.0 * Math.Log10(src[i]);
+                for (int i = 0; i < src.Length; i++)
+                {
+                    copy[i] = src[i] > 0
+                        ? 20.0 * Math.Log10(src[i])
+                        : SpectrumAnalyzer.DbFloor;
+                }
                 return copy;
             }
         }
 
+        /// <summary>R51 (S14-08): the LINEAR detector state, a defensive
+        /// copy — ZERO transcendentals. Consumers that can ride linear
+        /// (a dB-scaled chart axis, a linear readout) skip TraceDb's
+        /// per-read Log10s entirely.</summary>
+        public double[] TraceLinear
+        {
+            get
+            {
+                if (_qp == null) return new double[0];
+                double[] src = _kind == CisprDetectorKind.QuasiPeak ? _qp : _avg;
+                return (double[])src.Clone();
+            }
+        }
+
         /// <summary>Feed one analysis. True while live; false ONLY when
-        /// a length change forced an auto-restart.</summary>
+        /// a length change forced an auto-restart. R51 (S14-08): rides
+        /// the spectrum's OWN linear amplitudes — ZERO transcendentals
+        /// per frame (the old path round-tripped them through 20*log10
+        /// inside Analyze and back through a per-bin Pow), and a dead
+        /// bin's state is the TRUE 0 (the old dB-floor phantom 1e-12 is
+        /// gone — invisible in dB, a lie in the linear state).</summary>
         public bool Feed(SpectrumResult spectrum)
         {
             if (spectrum == null) throw new ArgumentNullException("spectrum");
+            if (spectrum.Amplitudes != null && spectrum.Db != null
+                && spectrum.Amplitudes.Length == spectrum.Db.Length)
+            {
+                return Absorb((double[])spectrum.Amplitudes.Clone());
+            }
             return FeedDb(spectrum.Db);
         }
 
         /// <summary>The dB-trace overload (the detector works on any dB
-        /// array, not only full results).</summary>
+        /// array, not only full results). R51 (S14-08, the cost item):
+        /// the conversion rides the cheaper engine —
+        /// Math.Exp(db*(ln10/20)) IS 10^(db/20) (an exact identity; the
+        /// ulp-scale double-rounding differences damp in the one-pole
+        /// detector — the R162 goldens hold to their 1e-12), one
+        /// multiply + a hardware-accelerated Exp instead of a full
+        /// generic Pow (500k calls/frame on a 1M-point capture). The
+        /// NaN/+Inf/-Inf semantics are Pow's own (same limits).</summary>
         public bool FeedDb(double[] db)
         {
             if (db == null) throw new ArgumentNullException("db");
             var env = new double[db.Length];
-            for (int i = 0; i < db.Length; i++) env[i] = Math.Pow(10.0, db[i] / 20.0);
-            if (_qp != null && _qp.Length == db.Length)
+            for (int i = 0; i < db.Length; i++) env[i] = Math.Exp(db[i] * Ln10Over20);
+            return Absorb(env);
+        }
+
+        /// <summary>The shared one-pole absorb (R51: the engines meet
+        /// here — the state machine is untouched).</summary>
+        private bool Absorb(double[] env)
+        {
+            if (_qp != null && _qp.Length == env.Length)
             {
                 double ac = 1.0 - Math.Exp(-_framePeriodSeconds / (_chargeMs / 1000.0));
                 double ad = 1.0 - Math.Exp(-_framePeriodSeconds / (_dischargeMs / 1000.0));
                 double aa = 1.0 - Math.Exp(-_framePeriodSeconds / (_avgMs / 1000.0));
-                for (int i = 0; i < db.Length; i++)
+                for (int i = 0; i < env.Length; i++)
                 {
                     double e = env[i];
                     double q = _qp[i];
@@ -158,7 +225,7 @@ namespace Enf.OcsFFT.Core.Fft
                 Frames++;
                 return true;
             }
-            bool restart = _qp != null && _qp.Length != db.Length;
+            bool restart = _qp != null && _qp.Length != env.Length;
             // The first frame PRECHARGES the state (a live trace, never
             // a cold ramp) - the SpectrumHold convention.
             _qp = (double[])env.Clone();
