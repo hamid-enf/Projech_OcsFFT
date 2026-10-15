@@ -9459,3 +9459,77 @@ reinstall; the first battery run failed 11 mirrors on the missing
 numpy alone, green after the install.
 
 Firmware untouched. Stamp R282.153 / 0.1.153.
+
+## PART R58 — THE CONSOLE-DEBT ROUND: 18 FAILURES, 18 ROOTS, ONE MIRROR
+
+**His bench ran the console self-test for the first time since the compile
+broke: 2994 passed, 18 failed. Every failure was a debt the never-run
+console expectations had accrued — the mirrors verified the math, the
+bench verified nothing. This round pays the debt: 7 engine laws, 1 mock
+law, 10 test truths — every number proven in mirror_r58_console_debt.py
+(36 laws, PASS) BEFORE the code landed. The mirror's own needle
+discipline caught five author errors on the way (the old-law
+normalization, the triangle's band arithmetic, the linear-feed env, the
+mask fixture's indexing, the 45-vs-49 pass count).**
+
+**The engines:**
+(1) **The falling edge interpolates** — InterpolatedCrossing's born-broken
+`denom <= 0` guard (written for the degenerate bracket, ate EVERY falling
+edge since R37): the down stamp was the integer sample, duty read +0.45
+samples on a 0/1 square (0.2545/0.7045 on his bench). `denom == 0` only.
+(2) **The static gates ride the live engine's R282z law** —
+MeasurementMath.Frequency and DeepMeasure started COLD: a signal that
+begins at mid going up lost its first rise (Phase read NaN), and a block
+whose only low sample before the first rise is sample 0 lost a cycle
+(9 read as 8). Armed at rest + the born-high marker at sample 0.
+(3) **TraceDb clamps the LOG at the display floor** — R51's rearrangement
+floored only the dead state; Feed(result)'s TRUE linear amplitudes
+printed -340 dB at sub-floor bins and the Feed/FeedDb agreement was off
+by ~100 dB. Never below -240, alive or dead.
+(4) **The limit verdict's NaN keeps the FINITE worst** — `margin < NaN`
+is always false, so the worst-margin race stopped at the first
+non-finite bin. The violation stands; the margin carries NaN only when
+no finite in-span bin exists.
+(5) **The mask fails closed on the READING** — the old law checked the
+NaN BOUND only; an imported NaN/−Inf reading passed both bound checks
+and read PASS.
+(6) **The test mock delivers SYNCHRONOUSLY** — the DirectDatagramSource's
+threadpool hop missed the device's 150 ms command windows under the
+console harness's load (4 received, 0 matched, every Open response
+late); the deterministic chain itself is mirror-proven whole. The real
+pump owns a dedicated thread (R55) — unaffected.
+
+**The test truths (each a fixture or expectation that never ran):** the
+S11-01 pair rides the offset SQUARE (the audit's own sine is
+mirror-proven unresolvable at a 2-period gate — the honest covariance
+answers 38 us; the square keeps every element of the point and answers
+25.0 EXACTLY; the old raw law misses it too — 52 us); the triangle
+expects the band law's own values (28/128/228, duty 0.50 — rise/fall
+0.4 ms survive untouched); the R282i oracle walks the SAME band law
+(the equivalence under test is the cursor walk — the old raw-mid oracle
+counted 778 cycles against the engine's 77); the weaker newcomer sits
+STRICTLY inside the distance (302, not 303 — at exactly MinDistanceBins
+both peaks are legal); R7-3 re-pointed at R47's taller-wins deviation
+(305 evicts 300 — the pin amended, the deviation named); the 262k
+acceptance seeds a +12 dB tone (the bare descending 1/f has NO >= 6 dB
+prominent local max — every bin's left neighbour is taller — found = -1
+honestly, .NET's own Random draw mirrored); the hostile spans are
+HAND-EDITED after legal insertion (the API's validation law stands);
+the width rides its own 1 MS/s (25 samples is 25 us only there — at the
+section's 100 kS/s the 25.5 us floor fired anyway); the born-high zone
+fixture has NINE candidates (the seed owns index 0); and two
+expectation slips corrected by the mirror (the finite worst is
+12.5474 dB — 56 + 4·log10(2)/log10(6) − 45 — not 11.0; the NaN-mask
+fixture passes 49 — it carries no hot bins, not 45).
+
+**The R7-3 pin and the R51 TraceDb pin were amended in place, each
+naming R58.** Negative battery **3/3** (the falling-edge guard back; the
+mask's fail-closed reading law removed; the mirror's duty law
+corrupted) — full battery red 1-of-325 each time + the silent control;
+full battery **325/325** (the R58 pins ride the R33 block; the R57
+compile-shadow scans passed over every new edit). The expected bench
+console meter: **>= 3012 passed, 0 failed** — the two UNCAUGHT sections
+now run to completion, so the total rises past the 3012 cases his log
+counted.
+
+Firmware untouched. Stamp R282.154 / 0.1.154.

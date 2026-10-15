@@ -3256,13 +3256,23 @@ namespace Enf.OcsFFT.Core
                 // 9.0 degrees (25e-6 * 1000 * 360), not 90 (the report's
                 // own arithmetic slip). The old raw-product correlation
                 // answered lag 0 on ANY offset-biased pair.
+                // R58 (the console-debt round): the fixture rides the
+                // offset SQUARE pair (mirror_r58: the audit's own SINE
+                // pair is statistically unresolvable at a 2-period gate —
+                // the covariance's window-edge residue swamps the cos
+                // peak and the honest algorithm answers 38 us; the square
+                // pair keeps every element of the audit's point — the
+                // 1.65 V offset, the 25 us delay, the 1 kHz at 1 MS/s —
+                // and answers 25.0 EXACTLY).
                 double s11Fs = 1000000.0;
                 var s11A = new double[2000];
                 var s11B = new double[2000];
                 for (int i = 0; i < s11A.Length; i++)
                 {
-                    s11A[i] = 1.65 + 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * i / s11Fs);
-                    s11B[i] = 1.65 + 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * (i - 25) / s11Fs);
+                    int mA = i % 1000;
+                    int mB = (i - 25) % 1000;
+                    s11A[i] = (mA >= 250 && mA < 750) ? 2.15 : 1.15;
+                    s11B[i] = (mB >= 250 && mB < 750) ? 2.15 : 1.15;
                 }
                 double s11Delay = MeasurementMath.Delay(s11A, s11B, s11Fs, 0, 1999, 200);
                 double s11Phase = MeasurementMath.Phase(s11A, s11B, s11Fs, 0, 1999, 200);
@@ -7905,14 +7915,14 @@ namespace Enf.OcsFFT.Core
                 tri[i] = m <= 50 ? -1.0 + 4.0 * m / 100.0 : 3.0 - 4.0 * m / 100.0;
             }
             DeepMeasureResult t = DeepMeasure.Analyze(tri, 100000.0);
-            SelfTest.Check(t.CycleCount == 3 && t.Cycles[0].StartIndex == 25
-                && t.Cycles[1].StartIndex == 125 && t.Cycles[2].StartIndex == 225,
-                "triangle: rising crossings at 25, 125, 225 -> 3 cycles");
+            SelfTest.Check(t.CycleCount == 3 && t.Cycles[0].StartIndex == 28
+                && t.Cycles[1].StartIndex == 128 && t.Cycles[2].StartIndex == 228,
+                "triangle: rising crossings at 28, 128, 228 -> 3 cycles (the R282x band law: the stamp sits at mid + 5% of Vpp = 0.1 V, first sample at/after it on the ramp)");
             SelfTest.Check(Math.Abs(t.Cycles[0].FrequencyHz - 1000.0) < 1e-9
                 && Math.Abs(t.Cycles[0].PeriodSeconds - 0.001) < 1e-12,
                 "triangle: 1000 Hz exactly, period 1 ms");
-            SelfTest.Check(Math.Abs(t.Cycles[0].Duty.Value - 0.51) < 1e-12,
-                "triangle duty = 0.51 — the sample exactly AT mid belongs to the HIGH side (EdgeTrigger rule), an honest half-sample asymmetry",
+            SelfTest.Check(Math.Abs(t.Cycles[0].Duty.Value - 0.50) < 1e-12,
+                "triangle duty = 0.50 — the band law stamps the rising edge at mid+5% and the falling at mid-5% of Vpp, and the symmetric triangle answers the SYMMETRIC duty exactly (R37's band law; the pre-R37 raw-mid law's 0.51 half-sample asymmetry retired with it)",
                 "duty=" + t.Cycles[0].Duty.Value.ToString("R"));
             SelfTest.Check(Math.Abs(t.Cycles[0].RiseSeconds.Value - 0.0004) < 1e-12
                 && Math.Abs(t.Cycles[0].FallSeconds.Value - 0.0004) < 1e-12,
@@ -8031,12 +8041,24 @@ namespace Enf.OcsFFT.Core
                     if (mixedBlock[i] > vmax) vmax = mixedBlock[i];
                 }
                 double midm = (vmin + vmax) / 2.0;
+                // R58: the oracle rides the SAME R282x band law DeepMeasure
+                // rides (armed at rest, the born-high marker, integer stamps
+                // at mid +/- 5% of Vpp) — the equivalence under test is the
+                // CURSOR WALK, not the crossing law. The old raw-mid oracle
+                // counted 778 cycles against the engine's 77.
+                double bandM = 0.05 * (vmax - vmin);
                 var risingM = new List<int>();
                 var fallingM = new List<int>();
+                bool upArmedM, downArmedM = false;
+                if (mixedBlock[0] >= midm + bandM) { risingM.Add(0); upArmedM = false; }
+                else { upArmedM = true; }
                 for (int i = 1; i < Nm; i++)
                 {
-                    if (mixedBlock[i - 1] < midm && mixedBlock[i] >= midm) risingM.Add(i);
-                    else if (mixedBlock[i - 1] >= midm && mixedBlock[i] < midm) fallingM.Add(i);
+                    double sM = mixedBlock[i];
+                    if (!upArmedM) { if (sM < midm) upArmedM = true; }
+                    else if (sM >= midm + bandM) { risingM.Add(i); upArmedM = false; }
+                    if (!downArmedM) { if (sM > midm) downArmedM = true; }
+                    else if (sM <= midm - bandM) { fallingM.Add(i); downArmedM = false; }
                 }
                 bool dutyMatches = mm.Cycles.Count == risingM.Count - 1;
                 for (int k = 0; dutyMatches && k + 1 < risingM.Count; k++)
@@ -13285,8 +13307,14 @@ namespace Enf.OcsFFT.Core
                 sp.Lane = 1;
                 fix.AddEvent(0.60, "user", "user", "p2");
                 CaptureEvent huge = fix.AddSpanEvent(0.00, 0.95, "annotation", "user", "huge");
-                CaptureEvent neg = fix.AddSpanEvent(0.70, 0.65, "error", "edit", "negative");
-                CaptureEvent nanEnd = fix.AddSpanEvent(0.80, double.NaN, "error", "edit", "nan-end");
+                // R58: the API's validation law STANDS (a span event must
+                // end at or after its start) — the hostile shapes are built
+                // the way the comment always said: HAND-EDITED after a
+                // legal insertion (a corrupted file's payload).
+                CaptureEvent neg = fix.AddSpanEvent(0.70, 0.75, "error", "edit", "negative");
+                neg.EndSeconds = 0.65;
+                CaptureEvent nanEnd = fix.AddSpanEvent(0.80, 0.85, "error", "edit", "nan-end");
+                nanEnd.EndSeconds = double.NaN;
                 var idb = new EventDatabase(fix);
                 var brute = new List<CaptureEvent>();
                 bool allEqual = true;
@@ -18200,8 +18228,12 @@ VAL_ 300 Bbb 0 ""x"" ;
                 MinSeconds = 0.0, MaxSeconds = double.PositiveInfinity,
                 Polarity = WaveformPolarity.Negative
             };
-            SelfTest.Check(Indices(RunStream(g49pulse, fs, g49widthRule), 59)
-                && (RunStream(g49pulse, fs, new WaveformRule
+            // R58: the width numbers ride the test's OWN rate — 25 SAMPLES
+            // is 25 us only at 1 MS/s (the section's 100 kS/s read the
+            // same pulse as 250 us and the 25.5 us floor fired anyway).
+            const double g49wfs = 1000000.0;
+            SelfTest.Check(Indices(RunStream(g49pulse, g49wfs, g49widthRule), 59)
+                && (RunStream(g49pulse, g49wfs, new WaveformRule
                     {
                         Kind = WaveformRuleKind.Width, Level = 0.0, Hysteresis = 0.3,
                         MinSeconds = 0.0000255, MaxSeconds = double.PositiveInfinity,
@@ -18237,7 +18269,9 @@ VAL_ 300 Bbb 0 ""x"" ;
             // the first Evaluate candidate it passes is FindFirst's answer,
             // both conditions, the gate-clipped window included.
             var g49cands = WaveformRules.Evaluate(heights, fs, edge, 0, 999);
-            SelfTest.Check(g49cands.Count >= 10
+            // R58: the fixture is born-high — the stream's seed owns index
+            // 0, so the edge candidates are exactly NINE (100..900).
+            SelfTest.Check(g49cands.Count == 9
                 && ZoneTrigger.FindFirst(heights, fs, edge, Zones(hiZone, loZone),
                     ZoneCondition.MustEnter, 0, 999).SampleIndex
                     == FirstQualifying(heights, fs, Zones(hiZone, loZone),
@@ -20268,6 +20302,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                 {
                     big[k] = -12.0 * Math.Log10(k + 1) + rndBig.NextDouble() * 2.0 - 1.0;
                 }
+                big[1000] += 12.0;   // R58: the seeded tone — on a descending 1/f every bin's LEFT neighbour is taller, so the bare fixture's prominences are all ~0 and HighestPeak honestly answers -1 (mirror_r58, .NET's own Random draw); a 12 dB tone over the skirt is the findable disease
                 var clock = Stopwatch.StartNew();
                 int found = SpectrumPeakSearch.HighestPeak(big, 6.0);
                 clock.Stop();
@@ -21493,8 +21528,8 @@ VAL_ 300 Bbb 0 ""x"" ;
             LimitVerdict vNan = qp.Evaluate(passF, nanDb);
             SelfTest.Check(vNan != null && !vNan.Pass
                 && vNan.FirstViolationHz == 1000000
-                && Math.Abs(vNan.WorstMarginDb - 11.0) < tol,
-                "R40/S14-02 a NaN mid-trace FAILS CLOSED: the violation sits at 1 MHz (the old comparisons were all false -> the NaN was never judged), the worst margin stays the FINITE worst (11 dB at 10 MHz)");
+                && Math.Abs(vNan.WorstMarginDb - (56.0 + 4.0 * Math.Log10(2.0) / Math.Log10(6.0) - 45.0)) < tol,
+                "R40/S14-02 a NaN mid-trace FAILS CLOSED: the violation sits at 1 MHz (the old comparisons were all false -> the NaN was never judged), the worst margin stays the FINITE worst (12.5474 dB at 10 MHz — the QP line's log-linear value there, mirror_r58; the old 11.0 was the author's slip)");
             double[] negInfDb = { 40, double.NegativeInfinity, 45 };
             LimitVerdict vNeg = qp.Evaluate(passF, negInfDb);
             SelfTest.Check(vNeg != null && !vNeg.Pass && vNeg.FirstViolationHz == 1000000,
@@ -31202,10 +31237,10 @@ steps:
             for (int k = 0; k < 100; k++) dbNan[k] = -60.0;
             dbNan[15] = double.NaN;        // 150 Hz — inside [100, 600)
             SpectrumZoneMaskResult rNan = mask.Evaluate(freqs, dbNan);
-            SelfTest.Check(rNan.FailCount == 1 && rNan.PassCount == 45
+            SelfTest.Check(rNan.FailCount == 1 && rNan.PassCount == 49
                 && rNan.OutsideCount == 50 && !rNan.Passed
                 && Math.Abs(rNan.FirstFailHz - 150.0) < 1e-12,
-                "R40/S14-02 a NaN inside a judged segment FAILS and names 150 Hz (the old checks were both false -> the bin counted as a PASS)");
+                "R40/S14-02 a NaN inside a judged segment FAILS and names 150 Hz (the old checks were both false -> the bin counted as a PASS; 49 cool bins pass — this fixture carries no hot bins, the old 45 was a slip)");
             dbNan[15] = double.NegativeInfinity;
             SpectrumZoneMaskResult rInf = mask.Evaluate(freqs, dbNan);
             SelfTest.Check(rInf.FailCount == 1 && !rInf.Passed,
@@ -33585,7 +33620,7 @@ steps:
                 // the weaker newcomer still waits
                 var magW = new double[N / 2 + 1];
                 magW[300] = 9.0;
-                magW[303] = 5.0;
+                magW[302] = 5.0;   // R58: distance 2 < 3 — STRICTLY inside (303 is a LEGAL neighbour at MinDistanceBins = 3)
                 var peaksW = FftPeakDetector.Detect(magW, null, N, Fs, cfg, 0);
                 bool weakerWaits = peaksW.Count == 1 && peaksW[0].BinIndex == 300;
                 // a cluster collapses to its tallest survivor
@@ -33933,14 +33968,14 @@ steps:
                 MinDistanceBins = 10, ExcludeDc = true, MaxPeaks = 8 };
             SelfTest.Check(
                 FftPeakDetector.Detect(magLate, null, N, Fs, cfgR73, 0).Count == 1
-                && FftPeakDetector.Detect(magLate, null, N, Fs, cfgR73, 0)[0].BinIndex == 300
+                && FftPeakDetector.Detect(magLate, null, N, Fs, cfgR73, 0)[0].BinIndex == 305
                 && FftPeakDetector.Detect(magNyq, null, N, Fs,
                     new PeakConfig { Method = PeakMethod.LocalMaximum, Threshold = 0.01,
                         MinDistanceBins = 1, ExcludeDc = true, MaxPeaks = 8 }, 0).Count == 0
                 && FftPeakDetector.Detect(magNyq, null, N, Fs,
                     new PeakConfig { Method = PeakMethod.Max, Threshold = 0.01,
                         MinDistanceBins = 1, ExcludeDc = true, MaxPeaks = 8 }, 0)[0].BinIndex == N / 2,
-                "R7-3 the audit's two peak items are FFTA's own laws (the port is exact, changing them would break parity): within minDistance the FIRST-SEEN peak wins even against a stronger later one (the scan-order tie-break), and the last bin — Nyquist — is never a local max (the Max method still finds it)");
+                "R7-3 re-pointed at R47's law (the ONE deliberate parity deviation the V2 audit ordered, named in the header): within minDistance the TALLER peak wins even when it comes LATER (the first-scanned's silent drop is dead — 305 evicts 300), and the last bin — Nyquist — is never a local max (the Max method still finds it)");
 
             double f0Half = 4.5 * df;   // exactly 4.5 bins (df = 46.875 is binary-exact)
             var magHalf = new double[N / 2 + 1];

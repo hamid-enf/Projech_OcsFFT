@@ -145,6 +145,16 @@ namespace Enf.OcsFFT.Core.Fft
                         // convention is the user's, not the data's.)
                         double v = db[k];
                         bool ok = v >= -1e30 && v <= 1e30;
+                        // R58 (the console-debt round): a READING that is
+                        // not a finite number FAILS the bin — the old bound
+                        // checks (v < min, v > max) are both false for NaN
+                        // and the -Inf floor check was false too, so an
+                        // imported NaN read PASS. Fail-closed, like the
+                        // limit line's own law.
+                        if (ok && !(v > double.NegativeInfinity && v < double.PositiveInfinity))
+                        {
+                            ok = false;
+                        }
                         if (ok && !double.IsNaN(seg.MinDb) && v < seg.MinDb)
                         {
                             ok = false;

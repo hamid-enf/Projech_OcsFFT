@@ -148,9 +148,22 @@ namespace Enf.OcsFFT.Core.Fft
                 var copy = new double[src.Length];
                 for (int i = 0; i < src.Length; i++)
                 {
-                    copy[i] = src[i] > 0
-                        ? 20.0 * Math.Log10(src[i])
-                        : SpectrumAnalyzer.DbFloor;
+                    // R58 (the console-debt round): the LOG clamps at the
+                    // display floor too — the born-broken shape floored
+                    // only the dead state, so Feed(result)'s TRUE linear
+                    // amplitudes printed -340 dB at sub-floor bins and the
+                    // Feed/FeedDb agreement was off by ~100 dB on his
+                    // bench. The house law: never below -240, alive or dead.
+                    if (src[i] > 0)
+                    {
+                        double d = 20.0 * Math.Log10(src[i]);
+                        copy[i] = d < SpectrumAnalyzer.DbFloor
+                            ? SpectrumAnalyzer.DbFloor : d;
+                    }
+                    else
+                    {
+                        copy[i] = SpectrumAnalyzer.DbFloor;
+                    }
                 }
                 return copy;
             }
@@ -384,12 +397,18 @@ namespace Enf.OcsFFT.Core.Fft
                 double v = db[i];
                 if (!(v >= -1e30 && v <= 1e30))
                 {
+                    // R58 (the console-debt round): the violation stands,
+                    // but the NaN must not poison the worst-margin race —
+                    // `margin < NaN` is always false, so the FINITE worst
+                    // never updated after a non-finite bin (his bench read
+                    // WorstMarginDb = NaN). The margin carries the honest
+                    // NaN only when NO finite in-span bin exists.
                     nonFinite = true;
                     if (verdict == null)
                     {
                         verdict = new LimitVerdict();
                         verdict.WorstMarginDb = double.NaN;
-                        verdict.WorstFrequencyHz = frequenciesHz[i];
+                        verdict.WorstFrequencyHz = null;
                     }
                     if (verdict.FirstViolationHz == null)
                     {
@@ -398,10 +417,10 @@ namespace Enf.OcsFFT.Core.Fft
                     continue;
                 }
                 double margin = limit.Value - v;
-                if (verdict == null)
+                if (verdict == null || double.IsNaN(verdict.WorstMarginDb))
                 {
-                    verdict = new LimitVerdict();
-                    verdict.WorstMarginDb = margin;
+                    if (verdict == null) verdict = new LimitVerdict();
+                    verdict.WorstMarginDb = margin;   // the first FINITE bin owns the margin race
                     verdict.WorstFrequencyHz = frequenciesHz[i];
                 }
                 else if (margin < verdict.WorstMarginDb)

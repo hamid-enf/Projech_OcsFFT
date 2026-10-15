@@ -139,7 +139,22 @@ namespace Enf.OcsFFT.Core.Signals
             double band05 = 0.05 * result.Vpp;
             var rising = new List<int>();
             var falling = new List<int>();
-            bool upArmed = false, downArmed = false;
+            // R58 (the console-debt round): the loop used to start at i = 1
+            // with a COLD arm — a block whose ONLY low sample before the
+            // first rise is sample 0 (the 1-low-then-high square) lost its
+            // first cycle (9 read as 8 on his bench). The live engine's
+            // R282z law: ARMED AT REST, and a born-high block marks sample
+            // 0 as its rising anchor.
+            bool upArmed, downArmed = false;
+            if (samples[0] >= mid + band05)
+            {
+                rising.Add(0);   // the born-high marker
+                upArmed = false;
+            }
+            else
+            {
+                upArmed = true;  // armed at rest
+            }
             for (int i = 1; i < n; i++)
             {
                 double s = samples[i];

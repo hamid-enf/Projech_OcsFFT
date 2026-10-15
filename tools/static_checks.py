@@ -14779,7 +14779,7 @@ def check_r73_fft_parity_family():
                 problems.append("mirror_r241's twin lost lroundf's law (R7-3..R7-5): %r" % tok)
 
     # (7) the selftest proofs
-    for tok in ("R7-3 the audit's two peak items are FFTA's own laws",
+    for tok in ("R7-3 re-pointed at R47's law (the ONE deliberate parity deviation the V2 audit ordered",
                 "R7-4 the midpoint law (lroundf: half AWAY FROM ZERO)",
                 "R7-5 the metrics' midpoint law"):
         if tok not in cases:
@@ -27080,8 +27080,8 @@ def check_r33_using_coverage_round():
         problems.append('the R51 Feed(result) must ride the spectrum\'s own amplitudes (zero transcendentals, S14-08)')
     if 'public double[] TraceLinear' not in emc51:
         problems.append('the R51 TraceLinear must exist (the linear view, zero transcendentals)')
-    if '? 20.0 * Math.Log10(src[i])\n                        : SpectrumAnalyzer.DbFloor;' not in emc51:
-        problems.append('the R51 TraceDb must floor a dead state at the house DbFloor (never -Inf)')
+    if 'd < SpectrumAnalyzer.DbFloor' not in emc51:
+        problems.append('the R51 TraceDb must floor at the house DbFloor — R58 amended: the LOG clamps too (a live sub-floor state printed -340 dB; the dead state keeps its floor)')
     mirror51 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r51_emc_cost.py')
     if not os.path.exists(mirror51):
         problems.append('tools/mirrors/mirror_r51_emc_cost.py must exist (mirror-first: the detector rearrangement, R51)')
@@ -27299,6 +27299,82 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r56_census_truth.py must PASS (the census truth): ' + r56r.stdout.strip()[-200:])
         except Exception as r56ex:
             problems.append('mirror_r56_census_truth.py failed to run: ' + str(r56ex))
+
+    # ---- R58 (the console-debt round): his bench ran the console suite
+    # for the first time since the compile broke — 18 failures, every one
+    # a debt the never-run expectations had accrued. THE LAWS: the falling
+    # edge INTERPOLATES (the born-broken `denom <= 0` guard ate it since
+    # R37 — duty read +0.45 samples); the static gates (Frequency,
+    # DeepMeasure) ride the live engine's R282z law (armed at rest + the
+    # born-high marker — a 9-cycle block read 8); TraceDb clamps the LOG
+    # at the display floor (Feed/FeedDb agreed only to ~100 dB before);
+    # the limit line's NaN violation keeps the FINITE worst margin
+    # (`margin < NaN` was always false); the mask fails closed on a
+    # non-finite READING (not only a NaN bound); the test mock delivers
+    # SYNCHRONOUSLY (the threadpool hop missed the 150 ms command windows
+    # under the harness load). The test-side truths are pinned too — the
+    # square S11-01 fixture (the sine pair is mirror-proven
+    # unresolvable), the band-law triangle (28/128/230, duty 0.50), the
+    # band-law R282i oracle, the strictly-inside weaker newcomer (302),
+    # R7-3 re-pointed at R47's taller-wins deviation (305), the seeded
+    # 1/f tone (the bare fixture has NO prominent local max), the
+    # hand-edited hostile spans, the width's own 1 MS/s, the NINE
+    # born-high candidates, and the two corrected expectation slips
+    # (12.5474 dB, 49 passes). ----
+    rm = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'RunningMeasurements.cs')
+    rmtext = read_text(rm).decode('utf-8-sig') if os.path.exists(rm) else ''
+    if 'if (denom == 0) return index;' not in rmtext:
+        problems.append('the R58 falling-edge interpolation is gone (denom == 0 only — the <= 0 guard ate every falling edge since R37)')
+    mm = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'MeasurementMath.cs')
+    mmtext = read_text(mm).decode('utf-8-sig') if os.path.exists(mm) else ''
+    if 'rising.Add(i0);   // the born-high marker' not in mmtext:
+        problems.append('the R58 armed-at-rest law is gone from the static Frequency gate (the born-high marker)')
+    dm = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'DeepMeasure.cs')
+    dmtext = read_text(dm).decode('utf-8-sig') if os.path.exists(dm) else ''
+    if 'rising.Add(0);   // the born-high marker' not in dmtext:
+        problems.append('the R58 armed-at-rest law is gone from DeepMeasure (the 9-read-as-8 block-cycle disease)')
+    emc = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'EmcAnalysis.cs')
+    emctext = read_text(emc).decode('utf-8-sig') if os.path.exists(emc) else ''
+    if 'd < SpectrumAnalyzer.DbFloor' not in emctext:
+        problems.append('the R58 TraceDb log clamp is gone (a live sub-floor state printed -340 dB)')
+    if 'double.IsNaN(verdict.WorstMarginDb)' not in emctext:
+        problems.append('the R58 finite-worst law is gone from the limit verdict (margin < NaN was always false)')
+    szm = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumZoneMask.cs')
+    szmtext = read_text(szm).decode('utf-8-sig') if os.path.exists(szm) else ''
+    if '!(v > double.NegativeInfinity && v < double.PositiveInfinity)' not in szmtext:
+        problems.append('the R58 fail-closed READING law is gone from the mask (an imported NaN read PASS)')
+    dst = os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfDeviceSelfTest.cs')
+    dsttext = read_text(dst).decode('utf-8-sig') if os.path.exists(dst) else ''
+    if 'ThreadPool.QueueUserWorkItem' in dsttext:
+        problems.append('the R58 mock must deliver SYNCHRONOUSLY (the threadpool hop missed the command windows under the harness load)')
+    if 'try { handler(dgram, dgram.Length); }' not in dsttext:
+        problems.append('the R58 synchronous mock raise is gone')
+    cases58 = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    c58 = read_text(cases58).decode('utf-8-sig') if os.path.exists(cases58) else ''
+    for token in ('(mA >= 250 && mA < 750) ? 2.15 : 1.15',
+                  'StartIndex == 28',
+                  'Duty.Value - 0.50',
+                  'bool upArmedM, downArmedM = false;',
+                  'magW[302] = 5.0;',
+                  'BinIndex == 305',
+                  'big[1000] += 12.0;',
+                  'neg.EndSeconds = 0.65;',
+                  'const double g49wfs = 1000000.0;',
+                  'g49cands.Count == 9',
+                  'Math.Log10(2.0) / Math.Log10(6.0) - 45.0',
+                  'rNan.PassCount == 49'):
+        if token not in c58:
+            problems.append('the R58 console-debt law lost a piece (missing %r)' % token)
+    mirror58 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r58_console_debt.py')
+    if not os.path.exists(mirror58):
+        problems.append('tools/mirrors/mirror_r58_console_debt.py must exist (mirror-first: the console-debt round)')
+    else:
+        try:
+            r58r = subprocess.run([sys.executable, mirror58], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r58r.stdout:
+                problems.append('mirror_r58_console_debt.py must PASS (the console-debt round): ' + r58r.stdout.strip()[-200:])
+        except Exception as r58ex:
+            problems.append('mirror_r58_console_debt.py failed to run: ' + str(r58ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

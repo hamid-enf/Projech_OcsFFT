@@ -950,8 +950,13 @@ namespace Enf.OcsFFT.Core.Signals
         private static double InterpolatedCrossing(long index, double rail,
             double prev, double cur)
         {
+            // R58 (the console-debt round): only a DEGENERATE bracket
+            // (prev == cur) stamps the integer — the born-broken `<= 0`
+            // guard ate every FALLING edge since R37 (the down stamp was
+            // the integer sample, duty read +0.45 samples on a 0/1
+            // square: 0.2545/0.7045 on his bench).
             double denom = cur - prev;
-            if (denom <= 0) return index;
+            if (denom == 0) return index;
             double f = (rail - prev) / denom;
             if (f < 0.0) f = 0.0;
             if (f > 1.0) f = 1.0;

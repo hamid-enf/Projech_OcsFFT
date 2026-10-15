@@ -1428,18 +1428,17 @@ namespace Enf.OcsFFT.Transport
         public void Dispose() { }
     }
 
-    /// <summary>The test-side stream plane: pushes arrive on a threadpool
-    /// thread (the thread-hop is the point — the device must be safe off
-    /// its caller's thread), but in STRICT arrival order: one drainer at
-    /// a time, exactly like the production UDP receive loop's single
-    /// thread. A naive per-datagram QueueUserWorkItem lets the scheduler
-    /// reorder two concurrent handlers — a race the real wire cannot
-    /// produce, and one that would flip this battery's dseq accounting.</summary>
+    /// <summary>The test-side stream plane: pushes arrive SYNCHRONOUSLY
+    /// on the caller's thread (R58: the old threadpool hop made the Open
+    /// handshake nondeterministic under the console harness's load — the
+    /// pool's thread injection ran later than the 150 ms command windows
+    /// and every response missed its deadline; a test mock must be
+    /// deterministic). The off-thread safety the hop once exercised is
+    /// the production pump's own shape — a DEDICATED receive thread
+    /// (R55) — and the device's cross-thread lock discipline is pinned
+    /// by the battery's own races.</summary>
     internal sealed class DirectDatagramSource : IEnfDatagramSource
     {
-        private readonly object _gate = new object();
-        private readonly Queue<byte[]> _queue = new Queue<byte[]>();
-        private bool _draining;
 
         public event Action<byte[], int> DatagramReceived;
         public int ReceiveErrors { get { return 0; } }   // the direct source never errors
@@ -1449,35 +1448,20 @@ namespace Enf.OcsFFT.Transport
 
         public void Raise(byte[] dgram)
         {
-            lock (_gate)
+            // R58 (the console-debt round): SYNCHRONOUS delivery. The old
+            // shape queued a ThreadPool work item — under the console
+            // harness's load the pool's thread injection ran later than
+            // the device's 150 ms command windows and EVERY Open response
+            // missed its deadline (4 received, 0 matched, on his bench).
+            // The real pump owns a DEDICATED thread (R55); a test mock
+            // must be deterministic. The handler runs inline on the
+            // caller's thread — OnDatagram takes _gate/_respGate, never
+            // the command lock, so the inline call is lock-order safe.
+            Action<byte[], int> handler = DatagramReceived;
+            if (handler != null)
             {
-                _queue.Enqueue(dgram);
-                if (_draining) return;   // the running drainer picks it up
-                _draining = true;
-            }
-            ThreadPool.QueueUserWorkItem(delegate { Drain(); });
-        }
-
-        private void Drain()
-        {
-            while (true)
-            {
-                byte[] dgram;
-                lock (_gate)
-                {
-                    if (_queue.Count == 0)
-                    {
-                        _draining = false;
-                        return;
-                    }
-                    dgram = _queue.Dequeue();
-                }
-                Action<byte[], int> handler = DatagramReceived;
-                if (handler != null)
-                {
-                    try { handler(dgram, dgram.Length); }   // R55: the length rides the event
-                    catch (Exception) { }   // a bad consumer never kills the pump
-                }
+                try { handler(dgram, dgram.Length); }
+                catch (Exception) { }   // a bad consumer never kills the pump
             }
         }
     }

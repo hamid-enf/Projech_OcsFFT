@@ -416,7 +416,16 @@ namespace Enf.OcsFFT.Core.Signals
             // a 100.4-sample period to 100/101.
             double band = 0.05 * (max - min);
             List<double> rising = new List<double>();
-            bool armed = false;
+            // R58 (the console-debt round): the static gate rides the LIVE
+            // engine's own R282z law — ARMED AT REST (a signal that starts
+            // at mid going up keeps its first rise; the cold start lost it
+            // and Phase read NaN on exactly that fixture) + the born-high
+            // marker at the gate's first sample (the live law's own shape).
+            bool armed = !(x[i0] >= mid + band);   // armed at rest unless born-high
+            if (!armed)
+            {
+                rising.Add(i0);   // the born-high marker
+            }
             double prev = x[i0];
             for (int i = i0 + 1; i <= i1; i++)
             {
