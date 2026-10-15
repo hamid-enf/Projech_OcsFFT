@@ -27092,6 +27092,46 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r51_emc_cost.py must PASS (the detector rearrangement): ' + r51r.stdout.strip()[-200:])
         except Exception as r51ex:
             problems.append('mirror_r51_emc_cost.py failed to run: ' + str(r51ex))
+
+    # ---- R52 (the V2 audit's S14-09 streaming half): THE STFT EXPORT
+    # NEVER MATERIALIZES THE MATRIX. WriteStftCsv hands the writer ONE
+    # ROW PER FRAME (field by field — the writer IS the buffer; explicit
+    # CRLF, never WriteLine; the caller's writer never disposed);
+    # StftToCsv stays the convenience wrapper (bit-identical); the view
+    # streams a StreamWriter over the file instead of building the whole
+    # frames x bins x ~17-byte text (GB on large captures). ----
+    for token in ('R52 the stream: WriteStftCsv hands the writer one row per frame',
+                  'R52 the big matrix: a 194x513 spectrogram streams'):
+        if token not in stc:
+            problems.append('the R52 streaming-export corpus lost a piece (missing %r)' % token)
+    se52 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft',
+                                  'SpectrumExport.cs')).decode('utf-8-sig')
+    if 'public static void WriteStftCsv(StftResult r, TextWriter writer)' not in se52:
+        problems.append('the R52 WriteStftCsv must exist (the streaming matrix law, S14-09)')
+    if 'WriteStftCsv(r, sw);' not in se52:
+        problems.append('the R52 StftToCsv must DELEGATE to the stream (the law lives in ONE place)')
+    if "sb.Append(',').Append(R(k * r.BinWidthHz));" in se52:
+        problems.append('the R52 old one-shot matrix loop must be GONE (the whole-text StringBuilder, S14-09)')
+    if 'writer.WriteLine' in se52:
+        problems.append('the R52 stream must write EXPLICIT CRLF (never WriteLine — the caller NewLine cannot change the file)')
+    if 'writer.Dispose' in se52 or 'writer.Close' in se52:
+        problems.append('the R52 stream must NEVER dispose the caller\'s writer (the caller owns the lifetime)')
+    spec52 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views',
+                                    'SpectrogramWindow.xaml.cs')).decode('utf-8-sig')
+    if 'SpectrumExport.WriteStftCsv(_lastResult, writer);' not in spec52:
+        problems.append('the R52 view must STREAM the CSV (a StreamWriter over the file, S14-09)')
+    if 'SpectrumExport.StftToCsv(_lastResult)' in spec52:
+        problems.append('the R52 view must not build the whole matrix string (the GB item, S14-09)')
+    mirror52 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r52_stft_stream.py')
+    if not os.path.exists(mirror52):
+        problems.append('tools/mirrors/mirror_r52_stft_stream.py must exist (mirror-first: the streaming law, R52)')
+    else:
+        try:
+            r52r = subprocess.run([sys.executable, mirror52], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r52r.stdout:
+                problems.append('mirror_r52_stft_stream.py must PASS (the streaming law): ' + r52r.stdout.strip()[-200:])
+        except Exception as r52ex:
+            problems.append('mirror_r52_stft_stream.py failed to run: ' + str(r52ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

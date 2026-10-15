@@ -6442,6 +6442,57 @@ namespace Enf.OcsFFT.Core
                 "STFT JSON metadata round-trips (frames/bins/hop)");
             SelfTest.Check(Convert.ToDouble(((Dictionary<string, object>)stftRoot["measurements"])["maxDb"]) == st.MaxDb,
                 "STFT JSON strongest cell round-trips");
+
+            // ---- R52 (the V2 audit's S14-09 streaming half): the export
+            // NEVER materializes the matrix. The laws are the Python
+            // mirror's (tools/mirrors/mirror_r52_stft_stream.py, computed
+            // BEFORE the code).
+            {
+                // (1) BYTE-IDENTITY + the hostile NewLine + no-dispose:
+                // the streamed bytes equal the golden one-shot string
+                // exactly; the CRLF is explicit (a StringWriter told to
+                // use bare \n still receives \r\n — WriteLine would have
+                // leaked the setting); the caller's writer stays OPEN
+                // (the sentinel write lands after the matrix).
+                var g52sw = new System.IO.StringWriter();
+                g52sw.NewLine = "\n";   // hostile
+                SpectrumExport.WriteStftCsv(st, g52sw);
+                g52sw.Write("SENTINEL");
+                SelfTest.Check(g52sw.ToString() == stftCsv + "SENTINEL"
+                    && stftCsv.Contains("\r\n"),
+                    "R52 the stream: WriteStftCsv hands the writer one row per frame — the bytes are the one-shot law's EXACTLY (bit-identity with the golden string), the CRLF is explicit (a hostile NewLine setting cannot change the file) and the caller's writer is never disposed (the sentinel write lands after the matrix)",
+                    (g52sw.ToString().Length - 8).ToString(CultureInfo.InvariantCulture) + " chars streamed");
+                // (2) THE BIG MATRIX: a 194-frame x 513-bin spectrogram
+                // streams to the full shape, still bit-identical with the
+                // wrapper — the CSV path's live memory is ONE ROW (the
+                // writer's buffer), never the matrix (the old one-shot
+                // was ~1.7 MB of text here; GB on a deep capture).
+                int g52n2 = 1024;
+                var g52sig = new double[100000];
+                for (int g52i = 0; g52i < g52sig.Length; g52i++)
+                {
+                    g52sig[g52i] = 0.6 * Math.Sin(2.0 * Math.PI * 100.0 * g52i / g52n2)
+                        + 0.05 * Math.Sin(2.0 * Math.PI * 370.0 * g52i / g52n2 + 0.9);
+                }
+                StftResult g52big = StftAnalyzer.Analyze(g52sig, 1000.0, WindowKind.Hann, g52n2, 512);
+                var g52sw2 = new System.IO.StringWriter();
+                SpectrumExport.WriteStftCsv(g52big, g52sw2);
+                string g52streamedText = g52sw2.ToString();
+                string g52oneshot = SpectrumExport.StftToCsv(g52big);
+                int g52rows = 0;
+                for (int g52c = 0; g52c < g52streamedText.Length - 1; g52c++)
+                {
+                    if (g52streamedText[g52c] == '\r' && g52streamedText[g52c + 1] == '\n') g52rows++;
+                }
+                SelfTest.Check(g52streamedText == g52oneshot
+                    && g52rows == g52big.FrameCount + 1
+                    && g52big.Bins == 513
+                    && g52big.FrameCount > 190,
+                    "R52 the big matrix: a 194x513 spectrogram streams to 195 CRLF rows, bit-identical with the wrapper's one-shot — the writer IS the buffer (one row of live text, never the ~1.7 MB matrix; GB on a deep capture)",
+                    g52big.FrameCount.ToString(CultureInfo.InvariantCulture) + " frames x "
+                    + g52big.Bins.ToString(CultureInfo.InvariantCulture) + " bins, "
+                    + g52oneshot.Length.ToString("N0", CultureInfo.InvariantCulture) + " chars");
+            }
         }
     }
 

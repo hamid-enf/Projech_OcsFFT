@@ -9133,4 +9133,44 @@ to the dB round-trip) + the silent control; full battery 324/324 —
 the BOM check itself caught the edit-tool BOM swallow mid-round (the
 recorded lesson, enforced by the battery).
 
-Firmware untouched. Stamp R282.147 / 0.1.147.
+## PART R52 — S14-09, the streaming half: THE STFT EXPORT NEVER MATERIALIZES THE MATRIX
+
+**The report's own words: the FULL STFT text (frames × bins × ~12
+bytes) is built in memory (:134-151) and reaches GB for a large
+matrix — stream it out instead. THE LAW: WriteStftCsv(result, writer)
+hands the caller's writer ONE ROW PER FRAME, field by field — the
+WRITER is the buffer (no row buffer, no matrix buffer), the bytes are
+the old one-shot law's EXACTLY: G17 numbers, EXPLICIT CRLF (never
+WriteLine — the caller's NewLine setting cannot change the file), the
+P2-9 cell-start times, the same validation. The writer is NEVER
+disposed there (the caller owns the stream's lifetime). StftToCsv
+stays as the convenience wrapper — a StringWriter handed to the
+stream, bit-identical to the old one-shot (the existing golden test
+passes untouched); the law lives in ONE place. The Spectrogram view's
+CSV branch streams a StreamWriter over the file (UTF-8 with the same
+preamble as WriteAllText — the file bytes are identical); the JSON
+path is metadata-only and unchanged.**
+
+The cost shape (the mirror's instrumented sinks): the streamed path's
+peak live bytes stay at header + one row (the 400×129 witness: 3 515
+vs the one-shot's 1 023 102 bytes; a 2000×513 matrix streams 2001
+rows at the same one-row peak — the header and the first row share
+the writer's first buffer window, the honest bound). Byte-identity is
+pinned on three shapes, with a hostile NewLine sink proving the CRLF
+never leaks, the P2-9 cell law on the frame rows, the G17 round-trips
+and the JN null for a NaN cell.
+
+**The pins (check #324):** two test tokens + the WriteStftCsv
+signature + the wrapper's delegation call + the ban on the old
+one-shot matrix loop + the WriteLine/Dispose bans + the view's
+streaming call + the ban on the view's whole-string call + the
+executed mirror (mirror_r52_stft_stream.py); 2 new C# self-tests
+(console meter: **3064 = 3062+2**); negative battery **3/3** (the
+wrapper reverted to its own StringBuilder body; the view reverted to
+the whole-text WriteAllText; the mirror's per-row cadence dropped —
+the peak-live witness caught 1 023 102 bytes) + the silent control;
+full battery 324/324. The round began with the FOURTH sandbox reset
+(recovered: the ff-only merge to origin — d59df30 — plus the numpy
+reinstall; the battery green before any edit).
+
+Firmware untouched. Stamp R282.148 / 0.1.148.

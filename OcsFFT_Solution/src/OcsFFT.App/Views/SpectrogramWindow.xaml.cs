@@ -1440,11 +1440,25 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                string content = dialog.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-                    ? SpectrumExport.StftToJson(_lastResult, _lastSourceKind ?? "unknown",
-                        _lastSourceName ?? "", "exported from the ENF STFT Spectrogram")
-                    : SpectrumExport.StftToCsv(_lastResult);
-                System.IO.File.WriteAllText(dialog.FileName, content, Encoding.UTF8);
+                if (dialog.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    string content = SpectrumExport.StftToJson(_lastResult, _lastSourceKind ?? "unknown",
+                        _lastSourceName ?? "", "exported from the ENF STFT Spectrogram");
+                    System.IO.File.WriteAllText(dialog.FileName, content, Encoding.UTF8);
+                }
+                else
+                {
+                    // R52 (S14-09, the streaming half): the matrix NEVER
+                    // materializes — one row per write straight into the
+                    // file (the old whole-text string reached GB on large
+                    // captures). UTF-8 with the same preamble as
+                    // WriteAllText: the file bytes are identical.
+                    using (var writer = new System.IO.StreamWriter(
+                        dialog.FileName, false, Encoding.UTF8))
+                    {
+                        SpectrumExport.WriteStftCsv(_lastResult, writer);
+                    }
+                }
                 HintText.Text = "Exported: " + dialog.FileName
                     + "  ·  " + _lastResult.FrameCount.ToString("N0", CultureInfo.InvariantCulture)
                     + " frames x " + _lastResult.Bins.ToString("N0", CultureInfo.InvariantCulture)

@@ -21,10 +21,22 @@
 // metadata (source, analysis settings, measurements) + parallel data
 // arrays. Spectrogram JSON carries metadata (the matrix belongs in the
 // companion CSV; a 184x513 JSON matrix would be ~20 MB of noise).
+//
+// R52 (the V2 audit's S14-09 streaming half): THE STFT EXPORT NEVER
+// MATERIALIZES THE MATRIX. WriteStftCsv hands the writer ONE ROW PER
+// FRAME, field by field — the WRITER is the buffer (the old one-shot
+// built frames x bins x ~17 bytes of text in memory and reached GB on
+// large captures). The bytes are the old law's exactly: G17 numbers,
+// EXPLICIT CRLF (never WriteLine — the caller's NewLine setting cannot
+// change the file), the P2-9 cell-start times. The writer is never
+// disposed here (the caller owns the stream's lifetime). StftToCsv
+// stays as the convenience wrapper — a StringWriter handed to the
+// stream — bit-identical to the old one-shot.
 // =====================================================================
 
 using System;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace Enf.OcsFFT.Core.Fft
@@ -122,33 +134,53 @@ namespace Enf.OcsFFT.Core.Fft
         /// row per frame. P2-9: `time_s` is the frame's CELL start —
         /// (k·hop + (N−hop)/2)/fs, the cell [t, t + hop/fs) centered on its
         /// window (the same law the heatmap draws and the markers read;
-        /// N == hop keeps the old window-start values bit-identical).</summary>
+        /// N == hop keeps the old window-start values bit-identical).
+        /// R52: the convenience wrapper — the matrix streams through a
+        /// StringWriter; the law lives in ONE place (WriteStftCsv) and
+        /// the bytes are the old one-shot's exactly.</summary>
         public static string StftToCsv(StftResult r)
         {
+            var sw = new StringWriter();
+            WriteStftCsv(r, sw);
+            return sw.ToString();
+        }
+
+        /// <summary>R52 (S14-09, the streaming half): THE MATRIX NEVER
+        /// MATERIALIZES — one row per frame, field by field, straight
+        /// into the caller's writer (the writer IS the buffer; the old
+        /// one-shot built the whole frames x bins x ~17-byte text in
+        /// memory and reached GB on large captures). The bytes are the
+        /// old law's exactly (G17, explicit CRLF — never WriteLine, the
+        /// caller's NewLine setting cannot change the file — and the
+        /// P2-9 cell-start times). The writer is NEVER disposed here:
+        /// the caller owns the stream's lifetime.</summary>
+        public static void WriteStftCsv(StftResult r, TextWriter writer)
+        {
             if (r == null) throw new ArgumentNullException("r");
+            if (writer == null) throw new ArgumentNullException("writer");
             if (r.Db == null || r.FrameCount == 0 || r.Bins == 0)
             {
                 throw new ArgumentException("Spectrogram result carries no frames.");
             }
 
-            var sb = new StringBuilder();
-            sb.Append("time_s");
+            writer.Write("time_s");
             for (int k = 0; k < r.Bins; k++)
             {
-                sb.Append(',').Append(R(k * r.BinWidthHz));
+                writer.Write(',');
+                writer.Write(R(k * r.BinWidthHz));
             }
-            sb.Append("\r\n");
+            writer.Write("\r\n");
             for (int f = 0; f < r.FrameCount; f++)
             {
-                sb.Append(R(r.FrameStartSeconds[f]));
+                writer.Write(R(r.FrameStartSeconds[f]));
                 var row = r.Db[f];
                 for (int k = 0; k < r.Bins; k++)
                 {
-                    sb.Append(',').Append(R(row[k]));
+                    writer.Write(',');
+                    writer.Write(R(row[k]));
                 }
-                sb.Append("\r\n");
+                writer.Write("\r\n");
             }
-            return sb.ToString();
         }
 
         // ------------------------------------------------------------------
