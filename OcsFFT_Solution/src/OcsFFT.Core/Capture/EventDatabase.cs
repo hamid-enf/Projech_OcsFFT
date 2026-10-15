@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.Core.Capture
     {
         private readonly List<CaptureEvent> _events;   // master, time-sorted (stable)
         private readonly double[] _times;              // parallel start times (binary search)
+        private readonly double _maxSpanSeconds;       // R46 (S10b-06): the longest span — Intersecting's lookback bound
         private readonly Dictionary<string, List<CaptureEvent>> _byKind;
         private readonly Dictionary<string, List<CaptureEvent>> _bySource;
         private readonly Dictionary<int, List<CaptureEvent>> _byLane;
@@ -86,10 +87,22 @@ namespace Enf.OcsFFT.Core.Capture
             // already, but interleaved decode feeds and hand-edited files are not.
             _events = _events.OrderBy(e => e.TimeSeconds).ToList();
             _times = new double[_events.Count];
+            double maxSpan = 0.0;
             for (int i = 0; i < _events.Count; i++)
             {
                 _times[i] = _events[i].TimeSeconds;
+                // R46 (S10b-06): the longest span, once — the database is
+                // immutable after construction. Negative spans (hand-edited
+                // files) and NaN ends only SHRINK the needed lookback, so
+                // they are skipped here by the plain > comparison.
+                double? end = _events[i].EndSeconds;
+                if (end.HasValue)
+                {
+                    double span = end.Value - _events[i].TimeSeconds;
+                    if (span > maxSpan) maxSpan = span;
+                }
             }
+            _maxSpanSeconds = maxSpan;
             _byKind = new Dictionary<string, List<CaptureEvent>>();
             _bySource = new Dictionary<string, List<CaptureEvent>>();
             _byLane = new Dictionary<int, List<CaptureEvent>>();
@@ -175,8 +188,24 @@ namespace Enf.OcsFFT.Core.Capture
         {
             var result = new List<CaptureEvent>();
             if (fromSeconds > toSeconds) return result;
-            foreach (CaptureEvent entry in _events)
+            // R46 (S10b-06, the S17 read): the timeline strip re-prepares
+            // per USER VIEW ACTION (the chart's UserViewChanged — every
+            // wheel tick, pinch delta, pan and jump — plus each decode
+            // refresh), and each re-prepare called THIS — a whole-list
+            // walk per zoom tick on the UI thread. THE LAW: an event that
+            // starts before the window can only reach it through its span,
+            // and its end = start + span <= start + _maxSpanSeconds — so
+            // every candidate carries start >= from - _maxSpanSeconds. The
+            // scan runs [LowerBound(from - maxSpan), UpperBound(to)):
+            // O(log N + candidates) instead of O(N). The degenerate case
+            // (one span covering everything) degrades honestly to the
+            // full scan — bounded by the data's own truth, never worse.
+            // The predicate is UNCHANGED (the mirror pins exact equality
+            // with the old scan over randomized fixtures).
+            int hi = UpperBound(toSeconds);
+            for (int i = LowerBound(fromSeconds - _maxSpanSeconds); i < hi; i++)
             {
+                CaptureEvent entry = _events[i];
                 double end = entry.EndSeconds.HasValue ? entry.EndSeconds.Value : entry.TimeSeconds;
                 if (entry.TimeSeconds <= toSeconds && end >= fromSeconds)
                 {

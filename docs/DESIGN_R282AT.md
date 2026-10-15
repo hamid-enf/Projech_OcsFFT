@@ -8797,3 +8797,58 @@ self-tests (Charting has no self-test host — the chart rounds' law:
 mirror + pins); the console meter stays 3039.
 
 Firmware untouched. Stamp R282.141 / 0.1.141.
+
+## PART R46 — S17: the decoders + the timeline — the MaxSpan lookback index (S10b-06)
+
+**The V2 report never wrote its S17 section either — the round ran as a
+direct adjudication of the family: the 21 decoders (5,799 lines),
+EventDatabase, TimelineModel, TimelineStrip, LogicAnalyzerWindow
+(3,104).**
+
+**S10b-06 — DONE (the round's law; the report's own prerequisite —
+"فراوانی فراخوان را در S17 می‌خوانم" — answered on the tree).** The
+frequency verdict: the strip's SetWindow fires per USER VIEW ACTION —
+the chart's UserViewChanged (every wheel tick, touch-pinch delta,
+pan, jump) plus each decode refresh — NEVER a render frame. But each
+re-prepare called EventDatabase.Intersecting, a WHOLE-LIST O(N) walk
++ a result allocation on the UI thread: a long decode session
+(100k+ events) paid a full list walk PER ZOOM TICK. THE LAW: the
+database is immutable after construction — the longest span (max
+over events of end − start, floored at 0; negative spans and NaN
+ends only shrink the requirement) is computed ONCE in the ctor.
+Intersecting scans [LowerBound(from − maxSpan), UpperBound(to)): an
+event starting before the window can only reach it through its span,
+and end = start + span ≤ start + maxSpan — every candidate carries
+start ≥ from − maxSpan. O(log N + candidates) instead of O(N); the
+degenerate case (one span covering everything) degrades honestly to
+the full scan, bounded by the data's own truth, never worse. The
+predicate is UNCHANGED — the mirror pins exact equality with the old
+scan (same events, same order) over 60 randomized databases × 25
+windows (mixed points/spans, a spanning-everything region, a
+hand-edited negative span, a NaN end), and the C# self-test sweeps
+windows against a brute-force twin on the same fixture shapes. The
+existing golden pins (the "0x48 'H'" intersecting checks) ride
+untouched.
+
+**The 21 decoders — adjudicated healthy, no edit:** the honest-error
+rule (DecoderResult.Error, never thrown for data reasons), TryParse
+borders everywhere (no double.Parse in the whole family), the
+samples-per-bit ≥ 2 guard family (which also protects the fs=0
+capture), pin mapping by role with honest unmapped-refusals.
+
+**A sandbox note (the THIRD reset):** the workspace came back from
+the base commit again — recovered whole from the pushed branch
+(a9b6d11), numpy reinstalled, the pre-round battery re-ran 324/324
+green before the round's edits.
+
+**Meters:** the R46 pins in check #324 (the three lookback tokens,
+the whole-list-scan ban scoped to Intersecting's body, the two test
+pins, the frequency-read comment at the wiring site, the executed
+mirror); mirror mirror_r46_event_index.py (the equality property,
+the edge windows, the cost law — 11 hits over 50k events touch
+~11+log, not 50k — and the honest degenerate case); 2 new C#
+self-tests (the console meter: 3041 = 3039 + 2); negatives 3/3 (the
+whole-list scan back, the lookback bound gutted, the mirror's
+lookback corrupted) + the silent control; full battery 324/324.
+
+Firmware untouched. Stamp R282.142 / 0.1.142.

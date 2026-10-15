@@ -168,6 +168,11 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.MeasureRegionChanged += delegate { RefreshMeasureCards(); };   // D-6: a glass box moved
             // R99: the timeline follows the chart's window; a click follows
             // the same contract as the inline bands (select the row, else zoom).
+            // R46 (S10b-06, the S17 read): the strip re-prepares per USER
+            // VIEW ACTION (wheel tick / pinch delta / pan / jump — never a
+            // render frame), plus each decode refresh. The O(N) whole-list
+            // Intersecting that rode every action now rides the database's
+            // MaxSpan lookback index (O(log N + window)).
             LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); };
             TimelineStrip.EventClicked += OnTimelineEventClicked;
             // Pattern trigger qualifiers (6.5): one small combo per lane,

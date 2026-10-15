@@ -26806,6 +26806,53 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r45_stream_ring.py must PASS (the 2x ring + the XY batch/seam laws): ' + r45r.stdout.strip()[-200:])
         except Exception as r45ex:
             problems.append('mirror_r45_stream_ring.py failed to run: ' + str(r45ex))
+
+    # ---- R46 (the S17 round — the decoders + the timeline): S10b-06's
+    # own prerequisite read ON the tree. The frequency verdict: the
+    # strip's SetWindow fires per USER VIEW ACTION (the chart's
+    # UserViewChanged — wheel tick, pinch delta, pan, jump — plus each
+    # decode refresh), never a render frame; each action called
+    # EventDatabase.Intersecting, a WHOLE-LIST O(N) walk on the UI
+    # thread. THE LAW: the database is immutable after construction —
+    # the longest span is computed ONCE in the ctor, and Intersecting
+    # scans [LowerBound(from - maxSpan), UpperBound(to)): an event
+    # starting before the window can only reach it through its span,
+    # and end = start + span <= start + maxSpan. O(log N + candidates);
+    # the degenerate case (one span covering everything) degrades
+    # honestly to the full scan. The predicate is unchanged (the
+    # mirror pins exact equality with the old scan). The 21 decoders
+    # adjudicated healthy: the honest-error rule, TryParse borders
+    # everywhere (no double.Parse in the family), the samples-per-bit
+    # >= 2 guard family. ----
+    ed46 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Capture', 'EventDatabase.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('private readonly double _maxSpanSeconds;',
+                  'double span = end.Value - _events[i].TimeSeconds;',
+                  'for (int i = LowerBound(fromSeconds - _maxSpanSeconds); i < hi; i++)'):
+        if token not in ed46:
+            problems.append('EventDatabase lost an R46 lookback piece (missing %r, S10b-06)' % token)
+    law46 = ed46.split('public List<CaptureEvent> Intersecting(double fromSeconds, double toSeconds)')
+    if len(law46) < 2 or 'foreach (CaptureEvent entry in _events)' in law46[1][:1800]:
+        problems.append('the whole-list scan is back in Intersecting (R46/S10b-06 — the per-zoom-tick O(N))')
+    law_window = law46[1][:1800] if len(law46) >= 2 else ''
+    if 'fromSeconds - _maxSpanSeconds' not in law_window:
+        problems.append('Intersecting lost its lookback bound (R46/S10b-06)')
+    for token in ('R46/S10b-06 the MaxSpan lookback',
+                  'R46/S10b-06 a span covering everything still reaches a late window'):
+        if token not in stc:
+            problems.append('the R46 family lost a test pin (missing %r)' % token)
+    law_window46 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'LogicAnalyzerWindow.xaml.cs')).decode('utf-8-sig', errors='replace')
+    if 'R46 (S10b-06, the S17 read)' not in law_window46:
+        problems.append('the frequency-read verdict comment must stay at the timeline wiring (R46/S10b-06)')
+    mirror46 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r46_event_index.py')
+    if not os.path.exists(mirror46):
+        problems.append('tools/mirrors/mirror_r46_event_index.py must exist (mirror-first: the MaxSpan lookback law, R46)')
+    else:
+        try:
+            r46r = subprocess.run([sys.executable, mirror46], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r46r.stdout:
+                problems.append('mirror_r46_event_index.py must PASS (the MaxSpan lookback law): ' + r46r.stdout.strip()[-200:])
+        except Exception as r46ex:
+            problems.append('mirror_r46_event_index.py failed to run: ' + str(r46ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

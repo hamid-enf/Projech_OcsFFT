@@ -13100,6 +13100,70 @@ namespace Enf.OcsFFT.Core
                 db.Density(1.0, 1.0, 4);
             }, "density: an empty window is rejected");
 
+            // ---- R46 (S10b-06): the MaxSpan lookback index ----------------
+            {
+                // the fixture: points, spans, ONE huge span, a hand-edited
+                // negative span and a NaN end — every shape the lookback
+                // must survive. The brute force below is the OLD law; the
+                // database's Intersecting is the NEW one — they must agree
+                // EXACTLY (order included) over a sweep of windows.
+                var fix = new UnifiedCapture();
+                fix.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+                fix.AddEvent(0.10, "user", "user", "p1");
+                CaptureEvent sp = fix.AddSpanEvent(0.20, 0.50, "decode", "uart", "span");
+                sp.Lane = 1;
+                fix.AddEvent(0.60, "user", "user", "p2");
+                CaptureEvent huge = fix.AddSpanEvent(0.00, 0.95, "annotation", "user", "huge");
+                CaptureEvent neg = fix.AddSpanEvent(0.70, 0.65, "error", "edit", "negative");
+                CaptureEvent nanEnd = fix.AddSpanEvent(0.80, double.NaN, "error", "edit", "nan-end");
+                var idb = new EventDatabase(fix);
+                var brute = new List<CaptureEvent>();
+                bool allEqual = true;
+                double worstFrom = 0, worstTo = 0;
+                for (double w = -0.05; w <= 1.05; w += 0.023)
+                {
+                    for (double span = 0.0; span <= 0.4; span += 0.037)
+                    {
+                        double from = w, to = w + span;
+                        brute.Clear();
+                        foreach (CaptureEvent e in idb.All())
+                        {
+                            double end = e.EndSeconds.HasValue ? e.EndSeconds.Value : e.TimeSeconds;
+                            if (e.TimeSeconds <= to && end >= from) brute.Add(e);
+                        }
+                        var got = idb.Intersecting(from, to);
+                        if (got.Count != brute.Count)
+                        {
+                            allEqual = false; worstFrom = from; worstTo = to;
+                            goto done;
+                        }
+                        for (int i = 0; i < got.Count; i++)
+                        {
+                            if (!ReferenceEquals(got[i], brute[i]))
+                            {
+                                allEqual = false; worstFrom = from; worstTo = to;
+                                goto done;
+                            }
+                        }
+                    }
+                }
+                done:
+                SelfTest.Check(allEqual,
+                    "R46/S10b-06 the MaxSpan lookback: Intersecting equals the whole-list scan exactly (same events, same order) over a window sweep on a database carrying points, spans, one huge span, a negative span and a NaN end",
+                    allEqual ? "" : "diverged at [" + worstFrom.ToString("0.###", CultureInfo.InvariantCulture)
+                        + ", " + worstTo.ToString("0.###", CultureInfo.InvariantCulture) + "]");
+                // the degenerate case stays honest: the huge span reaches a
+                // LATE window through the lookback
+                bool lateReach = false;
+                foreach (CaptureEvent e in idb.Intersecting(0.90, 0.94))
+                {
+                    if (ReferenceEquals(e, huge)) lateReach = true;
+                }
+                SelfTest.Check(lateReach,
+                    "R46/S10b-06 a span covering everything still reaches a late window (the lookback is bounded by the data's own longest span)",
+                    "huge span " + (lateReach ? "found" : "MISSED"));
+            }
+
             SelfTest.Check(db.Summary() == "7 events · annotation 2 · decode 1 · error 1 · measurement 1 · trigger 1 · user 1",
                 "summary: the status-bar line, kinds alphabetical",
                 db.Summary());
