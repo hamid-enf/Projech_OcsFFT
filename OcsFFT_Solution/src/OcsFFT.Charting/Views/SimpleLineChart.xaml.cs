@@ -3401,7 +3401,12 @@ namespace Enf.OcsFFT.Charting.Views
                 // law holds), and the canvas draw stays outside as ever.
                 double lineMin = double.PositiveInfinity;
                 double lineMax = double.NegativeInfinity;
-                bool drawable = false;
+                // R54 (S10-05) snapshot locals (declared here, assigned in
+                // the gate — the CS0136 law)
+                int snapCount = 0;
+                int epochCount = 0;
+                double gridX0Snap = 0;
+                double gridDxSnap = 0;
                 lock (_mirrorGates[line])
                 {
                     if (_lines[line].DataSeries == null || !_gridUniform[line]) continue;
@@ -3421,49 +3426,78 @@ namespace Enf.OcsFFT.Charting.Views
                     long stride = Math.Max(1, (last - first) / 8192);
                     if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
                         Core.ScopeDiag.SiteOverviewRead, line, total, _mirrorStart[line]);
-
-                    // pass 1: per-line vertical extent (each channel normalizes
-                    // into its own thumbnail scale, like a per-channel monitor)
+                    // R54 (S10-05): THE SNAPSHOT IS THE ONLY WORK UNDER THE
+                    // GATE — the scalars, the epoch table deep-copied into
+                    // the UI-thread scratches, and the strided sample view
+                    // (values WITH their g indices; a missed TryGetSample
+                    // skips exactly as the old walk did). One consistent
+                    // story: the B22 torn-read fix is intact. Both passes
+                    // and every MirrorX run OUTSIDE (the RenderStreamWindow
+                    // law) — the drain's FeedStreamMirror waits behind this
+                    // copy (~µs), never behind the overview's arithmetic.
+                    List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                    epochCount = epochs == null ? 0
+                        : Math.Min(epochs.Count, MirrorEpochCap);
+                    for (int i = 0; i < epochCount; i++)
+                    {
+                        _ovEpochStart[i] = epochs[i].Start;
+                        _ovEpochX0[i] = epochs[i].X0;
+                        _ovEpochDx[i] = epochs[i].Dx;
+                    }
+                    gridX0Snap = _gridX0[line];
+                    gridDxSnap = _gridDx[line];
+                    snapCount = 0;
                     for (long g = first; g <= last; g += stride)
                     {
                         double v;
                         if (!TryGetSample(line, g, out v)) continue;
-                        // S10-04 (the V2 audit's overview item): a NaN
-                        // sample poisoned the column permanently (NaN < x
-                        // is false — no later sample ever corrected it) and
-                        // the envelope drew a NaN point. Skip non-finite.
-                        if (double.IsNaN(v) || double.IsInfinity(v)) continue;
-                        if (v < lineMin) lineMin = v;
-                        if (v > lineMax) lineMax = v;
+                        _ovSnap[snapCount] = v;
+                        _ovG[snapCount] = g;
+                        snapCount++;
                     }
-                    if (lineMin > lineMax) continue;
-
-                    // pass 2: per-column min/max envelope (same stride)
-                    for (int c = 0; c < columns; c++) colHas[c] = false;
-                    for (long g = first; g <= last; g += stride)
-                    {
-                        double v;
-                        if (!TryGetSample(line, g, out v)) continue;
-                        if (double.IsNaN(v) || double.IsInfinity(v)) continue;   // S10-04
-                        double x = MirrorX(line, g);   // R282ac: the sample's own epoch
-                        int col = (int)Math.Floor((x - _navX.Base) / _navX.Span * columns);
-                        if (col < 0) col = 0;
-                        if (col >= columns) col = columns - 1;
-                        if (!colHas[col])
-                        {
-                            colHas[col] = true;
-                            colMin[col] = v;
-                            colMax[col] = v;
-                        }
-                        else
-                        {
-                            if (v < colMin[col]) colMin[col] = v;
-                            if (v > colMax[col]) colMax[col] = v;
-                        }
-                    }
-                    drawable = true;
                 }
-                if (!drawable) continue;
+                if (snapCount == 0) continue;
+
+                // pass 1: per-line vertical extent — OUTSIDE, on the
+                // snapshot (each channel normalizes into its own thumbnail
+                // scale, like a per-channel monitor)
+                for (int i = 0; i < snapCount; i++)
+                {
+                    double v = _ovSnap[i];
+                    // S10-04 (the V2 audit's overview item): a NaN
+                    // sample poisoned the column permanently (NaN < x
+                    // is false — no later sample ever corrected it) and
+                    // the envelope drew a NaN point. Skip non-finite.
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    if (v < lineMin) lineMin = v;
+                    if (v > lineMax) lineMax = v;
+                }
+                if (lineMin > lineMax) continue;
+
+                // pass 2: per-column min/max envelope — OUTSIDE; every
+                // MirrorX rides the copied epoch table (R282ac's law,
+                // the sample's own epoch, on the snapshot)
+                for (int c = 0; c < columns; c++) colHas[c] = false;
+                for (int i = 0; i < snapCount; i++)
+                {
+                    double v = _ovSnap[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;   // S10-04
+                    double x = OvSnapshotX(_ovG[i], epochCount, gridX0Snap, gridDxSnap);
+                    int col = (int)Math.Floor((x - _navX.Base) / _navX.Span * columns);
+                    if (col < 0) col = 0;
+                    if (col >= columns) col = columns - 1;
+                    if (!colHas[col])
+                    {
+                        colHas[col] = true;
+                        colMin[col] = v;
+                        colMax[col] = v;
+                    }
+                    else
+                    {
+                        if (v < colMin[col]) colMin[col] = v;
+                        if (v > colMax[col]) colMax[col] = v;
+                    }
+                }
                 if (lineMax - lineMin <= 0)
                 {
                     lineMin -= 0.5;
@@ -3472,6 +3506,35 @@ namespace Enf.OcsFFT.Charting.Views
                 AddEnvelopePath(canvas, colHas, colMin, colMax, lineMin, lineMax,
                     OverviewLineColors[line], h);
             }
+        }
+
+        // R54 (S10-05): the overview's snapshot scratches — UI-THREAD
+        // ONLY (the overview timer owns them; RedrawOverviewEnvelope
+        // runs on the UI). Sized to the stride law's worst copy: stride
+        // stays 1 up to a 16383-sample span, so the view is at most
+        // 16384 entries — sized to the LAW, never the hope.
+        private readonly long[] _ovEpochStart = new long[MirrorEpochCap];
+        private readonly double[] _ovEpochX0 = new double[MirrorEpochCap];
+        private readonly double[] _ovEpochDx = new double[MirrorEpochCap];
+        private readonly double[] _ovSnap = new double[16385];
+        private readonly long[] _ovG = new long[16385];
+
+        /// <summary>R54 (S10-05): the epoch-table replica for the
+        /// overview's outside-the-gate walk — MirrorX's exact law over
+        /// the snapshot scratch (newest-first scan; the legacy-grid
+        /// fallback), so NO sample-to-X mapping runs under the gate.
+        /// </summary>
+        private double OvSnapshotX(long g, int epochCount,
+            double x0Fallback, double dxFallback)
+        {
+            for (int i = epochCount - 1; i >= 0; i--)
+            {
+                if (g >= _ovEpochStart[i])
+                {
+                    return _ovEpochX0[i] + (g - _ovEpochStart[i]) * _ovEpochDx[i];
+                }
+            }
+            return x0Fallback + g * dxFallback;
         }
 
         private static void AddEnvelopePath(Canvas canvas, bool[] colHas, double[] colMin, double[] colMax,

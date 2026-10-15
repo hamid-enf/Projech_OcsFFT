@@ -9213,4 +9213,55 @@ more-chip text corrupted; the mirror's cap set to 1e9 — it collapsed
 into the quadratic and crashed without a PASS) + the silent control;
 full battery 324/324.
 
-Firmware untouched. Stamp R282.149 / 0.1.149.
+## PART R54 — S10-05: THE OVERVIEW OWNS A SNAPSHOT, NOT THE GATE
+
+**The report's own words: the overview chart holds the mirror lock
+for 16k samples × O(epoch) — RedrawOverviewEnvelopeInner under
+_mirrorGates[line] calls TryGetSample twice and MirrorX (itself
+O(epochs), up to 64) per sample (~16k × 64 ≈ 1M ops every 200 ms),
+and the drain thread waits right there for FeedStreamMirror. THE FIX
+(the report's own): like RenderStreamWindow — two small copies under
+the lock, compute outside.**
+
+THE LAW: under the line's leaf gate ONLY THE SNAPSHOT — the scalars
+(first/last/stride, the legacy-grid fallback), the epoch table
+deep-copied into the UI-thread scratches (≤ MirrorEpochCap = 64
+entries), and the STRIDED sample view (the walk's own stride; the
+values WITH their g indices — a missed TryGetSample skips exactly as
+the old walk did). One consistent story: the B22 torn-read fix is
+INTACT — the gate still orders the snapshot against the drain's
+append (the mirror's tearing witness proves a naive unlocked walk
+mixes the drain's ring rewrite into its story). OUTSIDE the gate:
+pass 1 (the per-line extent) and pass 2 (the per-column envelope,
+every sample-to-X mapping on the copied table — OvSnapshotX,
+MirrorX's exact law newest-first with the legacy fallback). The
+scratch sizing follows the stride LAW, never the hope: stride stays
+1 up to a 16383-sample span, so the worst copy is 16384 entries —
+_ovSnap/_ovG at 16385.
+
+The cost shape (the mirror's instrumented gate meter): the hold
+collapses from 550,044 ops (the old two-pass walk under the gate, 64
+epochs) to 8,334 (the strided copy alone) — 66×, and
+EPOCH-INDEPENDENT where the old hold grew linearly with the table;
+the drain's FeedStreamMirror now waits behind a copy (~µs), never
+behind the overview's arithmetic. The envelope is the OLD law's
+EXACTLY over 25 randomized grids (NaN cells and mirror-window misses
+included) — same stride, same samples, same epochs (copied under the
+same hold), same column math. The B22-era pin (the lock within the
+method's head) passes as-is; the SiteOverviewRead diagnostic stays
+in the gate; the R282h/R282at pins are untouched.
+
+**The pins (check #324):** the law comment + the two copy lines + the
+OvSnapshotX helper and its outside call + the scratch sizing + the
+exactly-one strided walk under the gate + the ban on a live MirrorX
+in the walk + both S10-04 non-finite skips + the executed mirror
+(mirror_r54_overview_snapshot.py); UI-side law — no C# self-test
+(the WPF chart is not instantiable headless; the R53 precedent; the
+console meter stays 3064); negative battery **3/3** (the outside walk
+reverted to the LIVE MirrorX — caught by the dead-code census as a
+caller-less OvSnapshotX AND the ban; the g-index copy dropped; the
+mirror taught to charge MirrorX under the gate — the
+epoch-independence check caught 541,710 vs 8,334) + the silent
+control; full battery 324/324.
+
+Firmware untouched. Stamp R282.150 / 0.1.150.

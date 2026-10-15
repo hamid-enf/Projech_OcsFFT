@@ -27166,6 +27166,48 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r53_marker_cap.py must PASS (the marker cap): ' + r53r.stdout.strip()[-200:])
         except Exception as r53ex:
             problems.append('mirror_r53_marker_cap.py failed to run: ' + str(r53ex))
+
+    # ---- R54 (the V2 audit's S10-05): THE OVERVIEW OWNS A SNAPSHOT,
+    # NOT THE GATE. RedrawOverviewEnvelopeInner held the line's leaf
+    # gate across BOTH strided passes with a live MirrorX (O(epochs))
+    # per sample (~16k x 64 ops every 200 ms) — the drain's
+    # FeedStreamMirror waited behind the overview's own arithmetic.
+    # THE LAW (the report's own fix, the RenderStreamWindow shape):
+    # under the gate ONLY the copy — the scalars, the epoch table
+    # deep-copied, the strided sample view (values WITH their g
+    # indices) — one consistent story (the B22 fix intact); both
+    # passes and every MirrorX run OUTSIDE on the snapshot. ----
+    chart54 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views',
+                                     'SimpleLineChart.xaml.cs')).decode('utf-8-sig')
+    for token in ('THE SNAPSHOT IS THE ONLY WORK UNDER THE',
+                  '_ovSnap[snapCount] = v;',
+                  '_ovG[snapCount] = g;',
+                  'private double OvSnapshotX(long g, int epochCount,',
+                  'double x = OvSnapshotX(_ovG[i], epochCount, gridX0Snap, gridDxSnap);',
+                  'new double[16385];',
+                  'if (snapCount == 0) continue;'):
+        if token not in chart54:
+            problems.append('the R54 overview-snapshot law lost a piece (missing %r, S10-05)' % token)
+    ov_body = chart54.split('private void RedrawOverviewEnvelopeInner()')[1].split('private static void AddEnvelopePath')[0]
+    if 'double x = MirrorX(line, g);' in ov_body:
+        problems.append('the R54 overview must not run a LIVE MirrorX in its walk (every sample-to-X mapping runs outside the gate, S10-05)')
+    if ov_body.count('for (long g = first; g <= last; g += stride)') != 1:
+        problems.append('the R54 gate must hold exactly ONE strided walk (the copy) — the old two-pass walks must be outside on the snapshot (S10-05)')
+    if ov_body.count('if (double.IsNaN(v) || double.IsInfinity(v)) continue;') != 2:
+        problems.append('the R54 outside passes must keep BOTH S10-04 non-finite skips (one per pass)')
+    if 'private readonly double[] _ovSnap = new double[16385];' not in chart54 \
+            or 'new long[MirrorEpochCap];' not in chart54:
+        problems.append('the R54 scratches must exist, sized to the stride law (16384 worst + the epoch cap, S10-05)')
+    mirror54 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r54_overview_snapshot.py')
+    if not os.path.exists(mirror54):
+        problems.append('tools/mirrors/mirror_r54_overview_snapshot.py must exist (mirror-first: the overview snapshot, R54)')
+    else:
+        try:
+            r54r = subprocess.run([sys.executable, mirror54], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r54r.stdout:
+                problems.append('mirror_r54_overview_snapshot.py must PASS (the overview snapshot): ' + r54r.stdout.strip()[-200:])
+        except Exception as r54ex:
+            problems.append('mirror_r54_overview_snapshot.py failed to run: ' + str(r54ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
