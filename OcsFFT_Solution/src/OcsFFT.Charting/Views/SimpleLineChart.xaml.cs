@@ -1964,6 +1964,21 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 throw new ArgumentException("times/labels must have equal length.");
             }
+            // R53 (the V2 audit's S9-05, degree-2): THE CHART OWNS THE
+            // CAP. The lane assignment below is O(count^2 * lanes) and
+            // every marker is TWO SciChart annotations — the search path
+            // hands the fires of a WHOLE deep window (thousands on a
+            // chatter capture), and past a few hundred the chart crawls
+            // and the UI freezes (the mirror's witness: 236,964,098 lane
+            // comparisons at N=5000 under the old law). At most
+            // MaxPointMarkers markers are placed — the FIRST ones, time
+            // order preserved — and ONE honest "+N more" chip (in this
+            // same family group) names the rest. At or below the cap the
+            // behavior is bit-identical to the old law.
+            const int MaxPointMarkers = 200;
+            int hiddenMarkers = times.Length > MaxPointMarkers
+                ? times.Length - MaxPointMarkers : 0;
+            int count = Math.Min(times.Length, MaxPointMarkers);
             // R282k (his verdict — «مارکرها روی همدیگی میفتن … خودش
             // تشخیص بده بر حسب اینکه چقدر از هم فاصله دارن و متنشون رو
             // بالا پایین کن که روی همدیگه نیفتن روی پیک قبلی یا بعدی»):
@@ -1986,7 +2001,9 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 xMin = double.PositiveInfinity;
                 xMax = double.NegativeInfinity;
-                for (int i = 0; i < times.Length; i++)
+                // R53: the fallback span describes the DRAWN markers (the
+                // hidden ones are not on the chart).
+                for (int i = 0; i < count; i++)
                 {
                     if (times[i] < xMin) xMin = times[i];
                     if (times[i] > xMax) xMax = times[i];
@@ -2008,7 +2025,6 @@ namespace Enf.OcsFFT.Charting.Views
             const double topMargin = 0.02;
             int maxLane = Math.Max(0, (int)Math.Floor((0.45 - topMargin) / lanePitch));
 
-            int count = times.Length;
             var left = new double[count];
             var right = new double[count];
             var lane = new int[count];
@@ -2058,7 +2074,7 @@ namespace Enf.OcsFFT.Charting.Views
                 lane[i] = chosen;
             }
 
-            for (int i = 0; i < times.Length; i++)
+            for (int i = 0; i < count; i++)
             {
                 var line = new VerticalLineAnnotation
                 {
@@ -2086,6 +2102,28 @@ namespace Enf.OcsFFT.Charting.Views
                 };
                 Chart.Annotations.Add(chip);
                 _pointMarkerAnnotations.Add(chip);
+            }
+            if (hiddenMarkers > 0)
+            {
+                // R53: the honest overflow notice — pinned to the
+                // top-right corner (fully relative, never tied to a data
+                // X), in the SAME family group (cleared with the rest).
+                var moreChip = new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.Relative,
+                    X1 = 0.99,
+                    Y1 = 0.02,
+                    Text = "+" + hiddenMarkers.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)
+                        + " more markers not shown",
+                    Foreground = MarkerTextBrush,
+                    Background = LabelChipBackground,
+                    FontSize = 11,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Right,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Top
+                };
+                Chart.Annotations.Add(moreChip);
+                _pointMarkerAnnotations.Add(moreChip);
             }
         }
 

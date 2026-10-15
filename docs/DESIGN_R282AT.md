@@ -9173,4 +9173,44 @@ full battery 324/324. The round began with the FOURTH sandbox reset
 (recovered: the ff-only merge to origin — d59df30 — plus the numpy
 reinstall; the battery green before any edit).
 
-Firmware untouched. Stamp R282.148 / 0.1.148.
+## PART R53 — S9-05: THE CHART OWNS THE MARKER CAP
+
+**The report's own words: SetPointMarkers is degree-2 — the lane
+allocation is a nested O(count²·lanes) loop and every marker adds TWO
+SciChart annotations; tens of thousands of annotations slow SciChart
+and freeze the UI. The caller caps were checked on the tree first
+(the report's own instruction): the mask path caps at 8, the FFT peak
+paths ride MaxPeaks — but the SEARCH path hands the fires of a WHOLE
+deep window (thousands on a chatter capture, tens of thousands on a
+1M-sample noise window). THE FIX (the report's own): a cap of 200 IN
+THE CHART ITSELF + an honest "+N more".**
+
+THE LAW: SetPointMarkers places at most MaxPointMarkers = 200 markers
+— the FIRST ones (time order preserved) — plus ONE "+N more" chip
+pinned to the top-right corner (fully relative coordinates, never
+tied to a data X) in the SAME family group (cleared with the rest).
+At or below the cap the behavior is bit-identical to the old law
+(every marker, no more-chip; 201 → 200 + "+1 more"). The fallback
+X-range scan rides the DRAWN markers too (the hidden ones are not on
+the chart). The cap bounds BOTH costs regardless of N: the lane
+loop's comparisons (the mirror's witness: 236,964,098 at N=5000 under
+the old law vs 102,000 capped — 2,323×) and the annotation count
+(≤ 2·200+1 = 401) — the freeze is structurally dead, and every
+consumer is covered once, forever (no caller needs to remember a
+cap). The R282k lane law itself is UNTOUCHED (its pins pass as-is).
+
+**The pins (check #324):** the cap constant + the hidden counter +
+the capped count line + the more-chip text + the family-group add +
+the ban on the old uncapped count line + the ban on times.Length
+loops in the placement + the executed mirror
+(mirror_r53_marker_cap.py: the cap, the first-200 order, the
+bit-identity at 0/1/7/199/200, the N-independence of the lane work
+and the annotation bound, the family bookkeeping); UI-side law — no
+C# self-test (the SciChart surface is not instantiable headless; the
+R49-tooltip precedent; the console meter stays 3064); negative
+battery **3/3** (the cap removed — count = times.Length again; the
+more-chip text corrupted; the mirror's cap set to 1e9 — it collapsed
+into the quadratic and crashed without a PASS) + the silent control;
+full battery 324/324.
+
+Firmware untouched. Stamp R282.149 / 0.1.149.

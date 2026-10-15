@@ -27132,6 +27132,40 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r52_stft_stream.py must PASS (the streaming law): ' + r52r.stdout.strip()[-200:])
         except Exception as r52ex:
             problems.append('mirror_r52_stft_stream.py failed to run: ' + str(r52ex))
+
+    # ---- R53 (the V2 audit's S9-05, degree-2): THE CHART OWNS THE
+    # MARKER CAP. SetPointMarkers' lane assignment is O(count^2*lanes)
+    # and every marker is TWO SciChart annotations; the search path
+    # hands a WHOLE deep window's fires (thousands). At most 200
+    # markers placed (the FIRST ones, time order preserved) + ONE
+    # honest "+N more" chip in the same family group; at or below the
+    # cap bit-identical; the lane work and the annotation count are
+    # N-independent past the cap (the mirror: 236,964,098 comparisons
+    # at N=5000 under the old law vs 102,000 capped). ----
+    chart53 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Charting', 'Views',
+                                     'SimpleLineChart.xaml.cs')).decode('utf-8-sig')
+    for token in ('const int MaxPointMarkers = 200;',
+                  'int hiddenMarkers = times.Length > MaxPointMarkers',
+                  'int count = Math.Min(times.Length, MaxPointMarkers);',
+                  'more markers not shown'):
+        if token not in chart53:
+            problems.append('the R53 marker-cap law lost a piece (missing %r, S9-05)' % token)
+    if 'int count = times.Length;' in chart53:
+        problems.append('the R53 old uncapped count line must be GONE (the degree-2 item, S9-05)')
+    if chart53.count('for (int i = 0; i < times.Length; i++)') != 0:
+        problems.append('the R53 drawing loop must ride the capped count (never times.Length, S9-05)')
+    if '_pointMarkerAnnotations.Add(moreChip);' not in chart53:
+        problems.append('the R53 more-chip must live in the point-marker family group (cleared with the rest, S9-05)')
+    mirror53 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r53_marker_cap.py')
+    if not os.path.exists(mirror53):
+        problems.append('tools/mirrors/mirror_r53_marker_cap.py must exist (mirror-first: the marker cap, R53)')
+    else:
+        try:
+            r53r = subprocess.run([sys.executable, mirror53], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r53r.stdout:
+                problems.append('mirror_r53_marker_cap.py must PASS (the marker cap): ' + r53r.stdout.strip()[-200:])
+        except Exception as r53ex:
+            problems.append('mirror_r53_marker_cap.py failed to run: ' + str(r53ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
