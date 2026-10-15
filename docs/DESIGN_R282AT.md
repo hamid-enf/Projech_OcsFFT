@@ -8967,4 +8967,75 @@ different seed's fingerprint, the LCG constant corrupted, the
 mirror's ENBW division gutted) + the silent control; full battery
 324/324.
 
-Firmware untouched. Stamp R282.144 / 0.1.144.
+## PART R49 — S12: the trigger family — THE STAMP LAW (S12-05), the label law (S12-06), the zone index (S12-07)
+
+**The V2 audit's S12-05: the stream trigger families fired on the
+HYSTERESIS BAND crossing — the returned index sat H/slope AFTER the
+actual level crossing and SHIFTED WITH amplitude and slope. THE LAW:
+arm with the band (the noise-immunity state machine is UNTOUCHED — a
+wiggle inside the band still never fires), STAMP at the level: the
+returned index is the FIRST SAMPLE AT/AFTER the interpolated level
+crossing, with the last sample strictly on the crossing's start side
+as the interpolation's other end (clamped to [prev+1, i]; with H = 0
+the law is BIT-IDENTICAL to the old one — the H=0 goldens never
+move, and the R153 battery at H=0 is the live proof).** The report's
+own fixture: H = 0.45 V on level 0, a 0.1 V/us and a 0.3 V/us edge
+both cross the level at sample 50; the old band law stamped them 55
+vs 52 — a 3-sample amplitude-dependent shift; the level law stamps
+BOTH at 50. The WIDTH now runs level-stamp to level-stamp: the
+asymmetric fixture (fall 0.2, rise 0.1 V/sample, H = 0.3) reads the
+TRUE 25 us where the old band-to-band read 26 — the H/slope bend on
+asymmetric edges is dead. The RUNT fires stamp at its closing
+LowLevel crossing (56, not the band-exit 57). RiseFallTime and
+Timeout KEEP their band anchors by design: the rise-time READING
+cancels the band delays to first order (both ends shift by H/slope)
+and Timeout's activity IS the band — neither is a stamp surface.
+NthEdge rides the same stamp as Edge.
+
+**S12-06 (the label law, UI-side):** the Pulse label in the trigger
+panel now names the engine's own convention in a one-line tooltip —
+"the width is the pulse that ENDS on the selected edge: a rising edge
+measures the LOW pulse that closes on it (a falling edge, the HIGH
+pulse)" — the PulseWidthRule wiring (:14397, Rising → negative
+polarity) is honest; only the naming was silent.
+
+**S12-07 (the zone index):** ZoneTrigger.FindFirst walked the zone
+window for EVERY candidate — up to 4096 candidates × the zone width
+(a 1 M-sample zone meant ~4e9 comparisons). THE LAW: one prefix-count
+array per zone over the gate; each candidate's window is an O(1)
+any-query (prefix[kEnd+1] − prefix[kStart] > 0), the SAME clamped
+windows and both-ends-inclusive band as Qualifies. The verdicts are
+EXACTLY the brute-force loop's — pinned three ways: the mirror's
+randomized equivalence (50 trials × 2 conditions), the C# self-test
+(FindFirst vs the still-public brute-force Qualifies on both
+conditions + the gate-clipped window + the null case), and the cost
+fixture (3 zones × 2100 + 200×3 ≪ brute).
+
+**S12-08 (closed on the tree, no edit):** the triggered windows ride
+the GPT-F05 law — RAW samples, decim = 1 (OscilloscopeWindow.xaml.cs
+:3824); a decimating trigger path would resample the very edges the
+stamps now name. Documented here as the family's boundary.
+
+**The engineering notes:** the trackers advance AFTER the state
+machine (TrackStampRefs on every Feed; the seed seeds them too), so a
+crossing at i interpolates from the newest entry at or before i−1;
+the seed branch's double call is idempotent. The ceiling of the
+crossing position always lands on prev+1 (frac ∈ (0,1] by the strict
+tracker sides) — the interpolation documents the law, the clamp
+enforces it. Reset clears the trackers.
+
+**The pins (check #324):** six test tokens + StampAtLevel + the
+double TrackStampRefs + the Edge/Width-Glitch/Runt stamp shapes + the
+prefix-count line + the tooltip token + the executed mirror
+(mirror_r49_trigger_stamps.py: the two-slope same-stamp, H=0
+bit-identity over 40 randomized trials × 5 families, the 25 us width
+vs the old 26, the runt 56, the wiggle immunity, the zone equivalence
+at a tenth of the brute-force work); 6 new C# self-tests (console
+meter: **3055 = 3049+6**); negative battery **3/3** (the Edge family
+reverted to the band index; the tooltip removed; the mirror's tracker
+taught to count ==level as below — the width read 28 us and the
+battery caught it; a floor-vs-ceil mirror corruption was
+mathematically INERT under the clamp and correctly did NOT fail —
+replaced) + the silent control; full battery 324/324.
+
+Firmware untouched. Stamp R282.145 / 0.1.145.

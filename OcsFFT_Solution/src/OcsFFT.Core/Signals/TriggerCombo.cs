@@ -80,6 +80,22 @@ namespace Enf.OcsFFT.Core.Signals
         private long _rfAnchor;       // R170 RiseTime/FallTime: the anchor crossing (-1 = none)
         private bool _hasLastFire;
         private long _lastFire;
+        // R49 (S12-05): the stamp trackers — the LAST sample strictly
+        // below/above a stamping level (the interpolation's other end).
+        // Updated on every sample AFTER the state machine, so a crossing
+        // at index i interpolates from the newest entry at or before i-1.
+        private bool _hasBelowLevel;
+        private long _belowLevelIndex;
+        private double _belowLevelValue;
+        private bool _hasAboveLevel;
+        private long _aboveLevelIndex;
+        private double _aboveLevelValue;
+        private bool _hasAboveLow;
+        private long _aboveLowIndex;
+        private double _aboveLowValue;
+        private bool _hasBelowHigh;
+        private long _belowHighIndex;
+        private double _belowHighValue;
 
         /// <summary>Build the stream trigger. holdoffSeconds = 0 disables holdoff.</summary>
         public WaveformRuleStream(WaveformRule rule, double sampleRateHz,
@@ -124,6 +140,10 @@ namespace Enf.OcsFFT.Core.Signals
             _rfAnchor = -1;
             _hasLastFire = false;
             _lastFire = 0;
+            _hasBelowLevel = false;
+            _hasAboveLevel = false;
+            _hasAboveLow = false;
+            _hasBelowHigh = false;
         }
 
         /// <summary>One sample in, one decision out; chunk boundaries are
@@ -132,6 +152,7 @@ namespace Enf.OcsFFT.Core.Signals
         public long Feed(long index, double sample)
         {
             long fire = FeedCore(index, sample);
+            TrackStampRefs(index, sample);   // R49: the trackers advance after the machine
             if (fire < 0)
             {
                 return -1;
@@ -145,6 +166,78 @@ namespace Enf.OcsFFT.Core.Signals
             return fire;
         }
 
+        /// <summary>R49 (S12-05): update the stamp trackers — the LAST
+        /// sample strictly below/above each stamping level. Called after
+        /// the state machine so a crossing at i interpolates from the
+        /// newest entry at or before i-1 (the seed call sites seed them
+        /// with the first sample).</summary>
+        private void TrackStampRefs(long index, double sample)
+        {
+            if (sample < _rule.Level)
+            {
+                _hasBelowLevel = true;
+                _belowLevelIndex = index;
+                _belowLevelValue = sample;
+            }
+            else if (sample > _rule.Level)
+            {
+                _hasAboveLevel = true;
+                _aboveLevelIndex = index;
+                _aboveLevelValue = sample;
+            }
+            if (sample > _rule.LowLevel)
+            {
+                _hasAboveLow = true;
+                _aboveLowIndex = index;
+                _aboveLowValue = sample;
+            }
+            if (sample < _rule.HighLevel)
+            {
+                _hasBelowHigh = true;
+                _belowHighIndex = index;
+                _belowHighValue = sample;
+            }
+        }
+
+        /// <summary>R49 (S12-05): THE STAMP — the first sample at/after
+        /// the INTERPOLATED level crossing (ceiling), between the tracker
+        /// entry (strictly on the crossing's start side) and the current
+        /// sample. The old law's index when no tracker entry exists (a
+        /// pathological start). With Hysteresis = 0 this is BIT-IDENTICAL
+        /// to the old law: the tracker is the last sample on the start
+        /// side, so the ceiling of the crossing position IS the first
+        /// sample past the level — the exact sample the old law fired
+        /// on.</summary>
+        private static long StampAtLevel(long index, double sample, double level,
+            bool hasPrev, long prevIndex, double prevValue)
+        {
+            if (!hasPrev) return index;
+            double frac;
+            if (prevValue < level && sample >= level)
+            {
+                double denom = sample - prevValue;
+                if (denom <= 0) return index;
+                frac = (level - prevValue) / denom;
+            }
+            else if (prevValue > level && sample <= level)
+            {
+                double denom = prevValue - sample;
+                if (denom <= 0) return index;
+                frac = (prevValue - level) / denom;
+            }
+            else
+            {
+                return index;   // no crossing between them — the old law's index
+            }
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            double pos = prevIndex + frac;
+            long stamp = (long)Math.Ceiling(pos);
+            if (stamp < prevIndex + 1) stamp = prevIndex + 1;
+            if (stamp > index) stamp = index;
+            return stamp;
+        }
+
         // ------------------------------------------------------------------
 
         private long FeedCore(long index, double sample)
@@ -156,6 +249,7 @@ namespace Enf.OcsFFT.Core.Signals
                 _highLow = sample >= _rule.LowLevel;
                 _highHigh = sample >= _rule.HighLevel;
                 _lastActivity = index;
+                TrackStampRefs(index, sample);   // R49: the seed seeds the trackers too
                 return -1;
             }
 
@@ -168,12 +262,17 @@ namespace Enf.OcsFFT.Core.Signals
                     if (rising)
                     {
                         _high = true;
-                        return _rule.Rising ? index : -1;
+                        // R49 (S12-05): arm on the band, STAMP at the level
+                        long stamp = StampAtLevel(index, sample, _rule.Level,
+                            _hasBelowLevel, _belowLevelIndex, _belowLevelValue);
+                        return _rule.Rising ? stamp : -1;
                     }
                     if (falling)
                     {
                         _high = false;
-                        return _rule.Rising ? -1 : index;
+                        long stamp = StampAtLevel(index, sample, _rule.Level,
+                            _hasAboveLevel, _aboveLevelIndex, _aboveLevelValue);
+                        return _rule.Rising ? -1 : stamp;
                     }
                     return -1;
                 }
@@ -190,7 +289,11 @@ namespace Enf.OcsFFT.Core.Signals
                         if (_rule.Rising)
                         {
                             _nthCount++;
-                            if (_nthCount % _rule.NthEdge == 0) return index;
+                            if (_nthCount % _rule.NthEdge == 0)
+                            {
+                                return StampAtLevel(index, sample, _rule.Level,   // R49: stamp at the level
+                                    _hasBelowLevel, _belowLevelIndex, _belowLevelValue);
+                            }
                         }
                     }
                     else if (falling)
@@ -199,7 +302,11 @@ namespace Enf.OcsFFT.Core.Signals
                         if (!_rule.Rising)
                         {
                             _nthCount++;
-                            if (_nthCount % _rule.NthEdge == 0) return index;
+                            if (_nthCount % _rule.NthEdge == 0)
+                            {
+                                return StampAtLevel(index, sample, _rule.Level,   // R49
+                                    _hasAboveLevel, _aboveLevelIndex, _aboveLevelValue);
+                            }
                         }
                     }
                     return -1;
@@ -212,7 +319,17 @@ namespace Enf.OcsFFT.Core.Signals
                     if (rising) _high = true;
                     else if (falling) _high = false;
                     else return -1;
-                    // A crossing at `index` closes the pulse the previous
+                    // R49 (S12-05): the crossing STAMPS at the level (the
+                    // band only arms). The width runs level-stamp to
+                    // level-stamp — the true level-to-level pulse, immune
+                    // to the asymmetric H/slope bend the band-to-band
+                    // width carried. With Hysteresis = 0 the stamps are
+                    // bit-identical to the old crossing indices.
+                    long stamp = StampAtLevel(index, sample, _rule.Level,
+                        rising ? _hasBelowLevel : _hasAboveLevel,
+                        rising ? _belowLevelIndex : _aboveLevelIndex,
+                        rising ? _belowLevelValue : _aboveLevelValue);
+                    // A crossing at `stamp` closes the pulse the previous
                     // crossing opened AND opens the next one - the state
                     // advances unconditionally, a fire never corrupts it.
                     long fire = -1;
@@ -224,7 +341,7 @@ namespace Enf.OcsFFT.Core.Signals
                             || (_rule.Polarity == WaveformPolarity.Negative && !_lastCrossRising);
                         if (familyMatch)
                         {
-                            double width = (index - _lastCrossIndex) / _sampleRateHz;
+                            double width = (stamp - _lastCrossIndex) / _sampleRateHz;
                             bool hit;
                             if (_rule.Kind == WaveformRuleKind.Glitch)
                             {
@@ -240,12 +357,12 @@ namespace Enf.OcsFFT.Core.Signals
                             }
                             if (hit)
                             {
-                                fire = index;   // fires at the CLOSING sample
+                                fire = stamp;   // R49: fires AT the closing LEVEL stamp
                             }
                         }
                     }
                     _hasLastCross = true;
-                    _lastCrossIndex = index;
+                    _lastCrossIndex = stamp;   // R49: the opener stamps at the level too
                     _lastCrossRising = rising;
                     return fire;
                 }
@@ -289,7 +406,12 @@ namespace Enf.OcsFFT.Core.Signals
                             _highHigh = true;
                             if (_runtOpen)
                             {
-                                long fire = !_runtTooDeep ? index : -1;
+                                // R49 (S12-05): the closing crossing STAMPS at
+                                // the HighLevel (the band only armed)
+                                long fire = !_runtTooDeep
+                                    ? StampAtLevel(index, sample, _rule.HighLevel,
+                                        _hasBelowHigh, _belowHighIndex, _belowHighValue)
+                                    : -1;
                                 _runtOpen = false;
                                 return fire;
                             }
@@ -317,7 +439,12 @@ namespace Enf.OcsFFT.Core.Signals
                             _highLow = false;
                             if (_runtOpen)
                             {
-                                long fire = !_runtReached ? index : -1;
+                                // R49 (S12-05): the closing crossing STAMPS at
+                                // the LowLevel (the band only armed)
+                                long fire = !_runtReached
+                                    ? StampAtLevel(index, sample, _rule.LowLevel,
+                                        _hasAboveLow, _aboveLowIndex, _aboveLowValue)
+                                    : -1;
                                 _runtOpen = false;
                                 return fire;
                             }
@@ -756,13 +883,52 @@ namespace Enf.OcsFFT.Core.Signals
             }
             List<WaveformMatch> candidates = WaveformRules.Evaluate(
                 samples, sampleRateHz, rule, i0, i1);
-            foreach (WaveformMatch candidate in candidates)
+            if (candidates.Count == 0) return null;
+            // R49 (the V2 audit's S12-07): the OLD shape walked the zone
+            // window for EVERY candidate — up to 4096 candidates x the zone
+            // width (a 1M-sample zone meant ~4e9 comparisons). THE LAW: one
+            // prefix-count array per zone over the gate; each candidate's
+            // window is an O(1) any-query (prefix[kEnd+1] - prefix[kStart]
+            // > 0). The verdicts are EXACTLY the brute-force loop's (the
+            // same clamped windows, the same both-ends-inclusive band) —
+            // the mirror pins the equivalence over randomized fixtures.
+            // Qualifies stays public and unchanged (the single-candidate
+            // honesty path).
+            int gate = i1 - i0 + 1;
+            var prefix = new int[gate + 1];
+            var alive = new bool[candidates.Count];
+            for (int ci = 0; ci < alive.Length; ci++) alive[ci] = true;
+            for (int z = 0; z < zones.Count; z++)
             {
-                if (Qualifies(samples, sampleRateHz, zones, condition,
-                    candidate.SampleIndex, i0, i1))
+                MaskSegment zone = zones[z];
+                for (int j = 0; j < gate; j++)
                 {
-                    return candidate;
+                    double v = samples[i0 + j];
+                    prefix[j + 1] = prefix[j] + (zone.MinValue <= v && v <= zone.MaxValue ? 1 : 0);
                 }
+                for (int ci = 0; ci < candidates.Count; ci++)
+                {
+                    if (!alive[ci]) continue;
+                    int candidateIndex = candidates[ci].SampleIndex;
+                    double kMin = candidateIndex + zone.StartSeconds * sampleRateHz;
+                    double kMax = candidateIndex + zone.EndSeconds * sampleRateHz;
+                    int kStart;
+                    int kEnd;
+                    if (double.IsInfinity(kMin) || kMin > i1) kStart = i1 + 1;
+                    else if (kMin < i0) kStart = i0;
+                    else kStart = (int)Math.Ceiling(kMin - 1e-9);
+                    if (double.IsInfinity(kMax) || kMax < i0) kEnd = i0 - 1;
+                    else if (kMax > i1) kEnd = i1;
+                    else kEnd = (int)Math.Floor(kMax + 1e-9);
+                    bool intersected = kStart <= kEnd
+                        && prefix[kEnd - i0 + 1] - prefix[kStart - i0] > 0;
+                    if (condition == ZoneCondition.MustEnter && !intersected) alive[ci] = false;
+                    else if (condition == ZoneCondition.MustNotEnter && intersected) alive[ci] = false;
+                }
+            }
+            for (int ci = 0; ci < candidates.Count; ci++)
+            {
+                if (alive[ci]) return candidates[ci];
             }
             return null;
         }

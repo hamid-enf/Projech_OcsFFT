@@ -17982,6 +17982,105 @@ VAL_ 300 Bbb 0 ""x"" ;
                     ZoneCondition.MustNotEnter, 0, 999).SampleIndex == 900,
                 "zone clipped by the gate: candidate 900's 150-sample window is cut at 999 and judged on the VISIBLE part - MustNotEnter finds 900");
 
+            // ---- R49 (the V2 audit's S12 family) --------------------------------
+            // S12-05 THE STAMP LAW: arm on the band, STAMP at the level. The
+            // goldens are the Python mirror's (tools/mirrors/
+            // mirror_r49_trigger_stamps.py, computed BEFORE the code).
+            // (1) the report's own fixture: a 0.1 V/us and a 0.3 V/us edge
+            // under H = 0.45 V. The old band law stamped them 3 samples
+            // apart (55 vs 52 — the amplitude-dependent shift); the level
+            // law stamps BOTH at the true crossing, sample 50.
+            double[] g49slow = new double[120];
+            double[] g49fast = new double[120];
+            for (int k = 0; k < g49slow.Length; k++)
+            {
+                g49slow[k] = k <= 90 ? 0.1 * (k - 50) : 4.0;
+                g49fast[k] = k <= 90 ? 0.3 * (k - 50) : 12.0;
+            }
+            var g49edgeLaw = new WaveformRule
+            {
+                Kind = WaveformRuleKind.Edge, Level = 0.0, Hysteresis = 0.45, Rising = true
+            };
+            SelfTest.Check(Indices(RunStream(g49slow, fs, g49edgeLaw), 50)
+                && Indices(RunStream(g49fast, fs, g49edgeLaw), 50),
+                "R49 stamp: the 0.1 V/us and 0.3 V/us edges under H = 0.45 V BOTH stamp at the level crossing (50) - the old band law stamped them 3 samples apart (55 vs 52), the amplitude-dependent shift the report named");
+            // (2) H = 0 bit-identity: the stamp is the FIRST sample at/after
+            // the crossing - the exact sample the old law fired on. Adding
+            // hysteresis must NOT move it.
+            double[] g49ramp = new double[100];
+            for (int k = 0; k < g49ramp.Length; k++) g49ramp[k] = -1.0 + 0.07 * k;
+            SelfTest.Check(Indices(RunStream(g49ramp, fs, new WaveformRule
+                    { Kind = WaveformRuleKind.Edge, Level = 0.0, Hysteresis = 0.0, Rising = true }), 15)
+                && Indices(RunStream(g49ramp, fs, new WaveformRule
+                    { Kind = WaveformRuleKind.Edge, Level = 0.0, Hysteresis = 0.2, Rising = true }), 15),
+                "R49 stamp: H = 0 is bit-identical to the old law (the ramp fires at 15, the first sample past the level) and the hysteresis does NOT move the stamp (15 again) - the band only arms");
+            // (3) the WIDTH reads the true level-to-level pulse: asymmetric
+            // slopes (fall 0.2, rise 0.1 V/sample), H = 0.3. The level
+            // crossings sit at 34/59 -> 25 us; the old band-to-band read
+            // 26 us (36/62) - the H/slope bend. 25.5 us must NOT match.
+            double[] g49pulse = new double[120];
+            for (int k = 0; k < g49pulse.Length; k++) g49pulse[k] = 1.0;
+            for (int k = 30; k < 40; k++) g49pulse[k] = 1.0 - 0.2 * (k - 29);
+            for (int k = 40; k < 50; k++) g49pulse[k] = -1.0;
+            for (int k = 50; k < 70; k++) g49pulse[k] = -1.0 + 0.1 * (k - 49);
+            var g49widthRule = new WaveformRule
+            {
+                Kind = WaveformRuleKind.Width, Level = 0.0, Hysteresis = 0.3,
+                MinSeconds = 0.0, MaxSeconds = double.PositiveInfinity,
+                Polarity = WaveformPolarity.Negative
+            };
+            SelfTest.Check(Indices(RunStream(g49pulse, fs, g49widthRule), 59)
+                && (RunStream(g49pulse, fs, new WaveformRule
+                    {
+                        Kind = WaveformRuleKind.Width, Level = 0.0, Hysteresis = 0.3,
+                        MinSeconds = 0.0000255, MaxSeconds = double.PositiveInfinity,
+                        Polarity = WaveformPolarity.Negative
+                    }).Count == 0),
+                "R49 stamp: the width runs level-stamp to level-stamp - the asymmetric fixture reads the TRUE 25 us (fires at the closer 59; the old band-to-band read 26), and a 25.5 us floor finds NOTHING");
+            // (4) the RUNT fire stamps at its closing LowLevel crossing:
+            // the fall (0.06/sample) crosses low = 0 between 55 (0.04) and
+            // 56 (-0.02) -> 55.33 -> the first sample at/after = 56.
+            double[] g49runt = new double[120];
+            for (int k = 0; k < g49runt.Length; k++) g49runt[k] = -0.3;
+            for (int k = 30; k < 40; k++) g49runt[k] = -0.3 + 0.07 * (k - 29);
+            for (int k = 40; k < 50; k++) g49runt[k] = 0.4;
+            for (int k = 50; k < 60; k++) g49runt[k] = 0.4 - 0.06 * (k - 49);
+            for (int k = 60; k < g49runt.Length; k++) g49runt[k] = -0.26;
+            SelfTest.Check(Indices(RunStream(g49runt, fs, new WaveformRule
+                {
+                    Kind = WaveformRuleKind.Runt, LowLevel = 0.0, HighLevel = 0.5,
+                    Hysteresis = 0.05, Polarity = WaveformPolarity.Positive
+                }), 56),
+                "R49 stamp: the runt (a 0.4 V pulse under a 0.5 V high) fires at its closing LowLevel stamp 56, not at the band-exit sample 57");
+            // (5) the noise immunity is UNTOUCHED: a wiggle inside the
+            // band never fires.
+            double[] g49wiggle = new double[50];
+            for (int k = 10; k < 40; k++) g49wiggle[k] = (k % 2 == 0) ? 0.02 : -0.02;
+            SelfTest.Check(RunStream(g49wiggle, fs, new WaveformRule
+                {
+                    Kind = WaveformRuleKind.Edge, Level = 0.0, Hysteresis = 0.05, Rising = true
+                }).Count == 0,
+                "R49 stamp: the band ARMING survives - a +-20 mV wiggle under H = 50 mV never fires");
+            // S12-07: FindFirst rides the per-zone prefix counts; Qualifies
+            // (the brute-force oracle, still public) must agree EXACTLY -
+            // the first Evaluate candidate it passes is FindFirst's answer,
+            // both conditions, the gate-clipped window included.
+            var g49cands = WaveformRules.Evaluate(heights, fs, edge, 0, 999);
+            SelfTest.Check(g49cands.Count >= 10
+                && ZoneTrigger.FindFirst(heights, fs, edge, Zones(hiZone, loZone),
+                    ZoneCondition.MustEnter, 0, 999).SampleIndex
+                    == FirstQualifying(heights, fs, Zones(hiZone, loZone),
+                    ZoneCondition.MustEnter, g49cands, 0, 999)
+                && ZoneTrigger.FindFirst(heights, fs, edge, Zones(hiZone, wideZone),
+                    ZoneCondition.MustNotEnter, 0, 999).SampleIndex
+                    == FirstQualifying(heights, fs, Zones(hiZone, wideZone),
+                    ZoneCondition.MustNotEnter, g49cands, 0, 999)
+                && ZoneTrigger.FindFirst(heights, fs, edge, Zones(hiZone, neverZone),
+                    ZoneCondition.MustEnter, 0, 999) == null
+                && FirstQualifying(heights, fs, Zones(hiZone, neverZone),
+                    ZoneCondition.MustEnter, g49cands, 0, 999) < 0,
+                "R49 zone index: the prefix-count FindFirst returns EXACTLY the first brute-force-qualifying candidate (MustEnter and the gate-clipped MustNotEnter) and null when no candidate qualifies - the verdicts are the old loop's, the walk is O(1) per candidate");
+
             // ---- refusals -----------------------------------------------------
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { new WaveformRuleStream(edge, 0.0, 0.0); },
@@ -18084,6 +18183,21 @@ VAL_ 300 Bbb 0 ""x"" ;
                 if (fires[i] != expected[i]) return false;
             }
             return true;
+        }
+
+        private static int FirstQualifying(double[] samples, double fs,
+            List<MaskSegment> zones, ZoneCondition condition,
+            List<WaveformMatch> candidates, int i0, int i1)
+        {
+            foreach (WaveformMatch candidate in candidates)
+            {
+                if (ZoneTrigger.Qualifies(samples, fs, zones, condition,
+                    candidate.SampleIndex, i0, i1))
+                {
+                    return candidate.SampleIndex;
+                }
+            }
+            return -1;
         }
 
         private static bool SameFires(params List<long>[] lists)

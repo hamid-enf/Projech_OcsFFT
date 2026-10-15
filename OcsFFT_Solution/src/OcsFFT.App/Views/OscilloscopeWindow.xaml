@@ -967,7 +967,12 @@
                 <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                     <StackPanel x:Name="PulseTrigPanel" Orientation="Horizontal" Visibility="Collapsed">
-                        <TextBlock Text="Pulse:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <!-- R49 (S12-06, the S8-05 semantic confirmation): the
+                             width is the pulse that ENDS on the selected edge —
+                             a rising edge measures the LOW pulse that closes on
+                             it, a falling edge the HIGH pulse. -->
+                        <TextBlock Text="Pulse:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                   ToolTip="The width is the pulse that ENDS on the selected edge: a rising edge measures the LOW pulse that closes on it (a falling edge, the HIGH pulse). The engine itself is consistent — this label names its convention." />
                         <ComboBox x:Name="PulseCondCombo" MinWidth="88" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                             <ComboBoxItem Content="&lt;" />
                             <ComboBoxItem Content="&gt;" />

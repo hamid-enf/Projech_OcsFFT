@@ -26961,6 +26961,55 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r48_golden_corpus.py must PASS (the golden corpus laws): ' + r48r.stdout.strip()[-200:])
         except Exception as r48ex:
             problems.append('mirror_r48_golden_corpus.py failed to run: ' + str(r48ex))
+
+    # ---- R49 (the V2 audit's S12 trigger family): THE STAMP LAW — the
+    # Edge/NthEdge/Width/Glitch/Runt streams ARM on the hysteresis band
+    # (the noise immunity untouched) but STAMP at the LEVEL: the first
+    # sample at/after the interpolated crossing (H = 0 stays bit-identical
+    # to the old law); the pulse-width tooltip names the engine's own
+    # pulse-that-ENDS-on-the-edge convention (S12-06); and
+    # ZoneTrigger.FindFirst rides per-zone prefix counts — an O(1)
+    # any-query per candidate instead of the up-to-4e9-comparison walk
+    # (S12-07). ----
+    for token in ('R49 stamp: the 0.1 V/us and 0.3 V/us edges under H = 0.45 V',
+                  'R49 stamp: H = 0 is bit-identical to the old law',
+                  'R49 stamp: the width runs level-stamp to level-stamp',
+                  'R49 stamp: the runt (a 0.4 V pulse under a 0.5 V high)',
+                  'R49 stamp: the band ARMING survives',
+                  'R49 zone index: the prefix-count FindFirst'):
+        if token not in stc:
+            problems.append('the R49 stamp-law corpus lost a piece (missing %r)' % token)
+    tcr49 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals',
+                                   'TriggerCombo.cs')).decode('utf-8-sig')
+    if 'private static long StampAtLevel(' not in tcr49:
+        problems.append('the R49 stamp helper StampAtLevel must exist (the level law, S12-05)')
+    if tcr49.count('TrackStampRefs(index, sample);') < 2:
+        problems.append('the R49 trackers must advance after the machine AND on the seed (S12-05)')
+    if 'return _rule.Rising ? stamp : -1;' not in tcr49 \
+            or 'return _rule.Rising ? -1 : stamp;' not in tcr49:
+        problems.append('the R49 Edge family must return the LEVEL stamp, not the band index (S12-05)')
+    if 'fire = stamp;   // R49: fires AT the closing LEVEL stamp' not in tcr49 \
+            or '_lastCrossIndex = stamp;' not in tcr49:
+        problems.append('the R49 Width/Glitch pulses must run stamp-to-stamp (S12-05)')
+    if 'StampAtLevel(index, sample, _rule.LowLevel,' not in tcr49 \
+            or 'StampAtLevel(index, sample, _rule.HighLevel,' not in tcr49:
+        problems.append('the R49 Runt closings must stamp at the Low/High LEVEL (S12-05)')
+    if 'prefix[kEnd - i0 + 1] - prefix[kStart - i0] > 0' not in tcr49:
+        problems.append('the R49 zone FindFirst must ride the prefix counts (S12-07)')
+    xamlr49 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views',
+                                     'OscilloscopeWindow.xaml')).decode('utf-8-sig')
+    if 'a rising edge measures the LOW pulse that closes on it' not in xamlr49:
+        problems.append('the R49 pulse-width tooltip must name the ends-on-the-edge convention (S12-06)')
+    mirror49 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r49_trigger_stamps.py')
+    if not os.path.exists(mirror49):
+        problems.append('tools/mirrors/mirror_r49_trigger_stamps.py must exist (mirror-first: the stamp laws, R49)')
+    else:
+        try:
+            r49r = subprocess.run([sys.executable, mirror49], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r49r.stdout:
+                problems.append('mirror_r49_trigger_stamps.py must PASS (the stamp laws): ' + r49r.stdout.strip()[-200:])
+        except Exception as r49ex:
+            problems.append('mirror_r49_trigger_stamps.py failed to run: ' + str(r49ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
