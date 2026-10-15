@@ -4338,51 +4338,51 @@ namespace Enf.OcsFFT.Core
             // silently never fired. The ValidateRule pattern (finite at
             // the border) now guards the family.
             SelfTest.Check(
-                SelfTest.CheckThrows<ArgumentException>(delegate
+                SelfTest.Throws<ArgumentException>(delegate
                 {
                     EdgeTrigger.Find(ramp, 1, double.NaN, TriggerEdge.Rising);
-                }, "guard")
-                && SelfTest.CheckThrows<ArgumentException>(delegate
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
                 {
                     EdgeTrigger.Find(ramp, 1, double.PositiveInfinity, TriggerEdge.Rising);
-                }, "guard")
-                && SelfTest.CheckThrows<ArgumentException>(delegate
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
                 {
                     new EdgeStreamTrigger(double.NaN, TriggerEdge.Rising);
-                }, "guard")
-                && SelfTest.CheckThrows<ArgumentException>(delegate
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
                 {
                     new EdgeStreamTrigger(double.NegativeInfinity, TriggerEdge.Rising);
-                }, "guard"),
+                }),
                 "R42/S12-04 the edge family refuses a NaN/Inf level at the border (the old crossings' all-false silence — a NaN level never fired, Find returned -1 for the whole capture)");
             SelfTest.Check(
-                SelfTest.CheckThrows<ArgumentException>(delegate
+                SelfTest.Throws<ArgumentException>(delegate
                 {
                     new PulseWidthTrigger(double.NaN, TriggerEdge.Rising, PulseCondition.GreaterThan,
                         0.15, 0, 0, 1000.0);
-                }, "guard")
-                && SelfTest.CheckThrows<ArgumentException>(delegate
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
                 {
                     new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.InRange,
                         0.15, double.NaN, 0.1, 1000.0);
-                }, "guard")
-                && SelfTest.CheckThrows<ArgumentException>(delegate
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
                 {
                     new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
                         0.15, 0, 0, double.NaN);
-                }, "guard")
-                && SelfTest.CheckThrows<ArgumentException>(delegate
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
                 {
                     new WindowTrigger(double.NaN, 0.7, WindowEvent.Enter);
-                }, "guard")
-                && SelfTest.CheckThrows<ArgumentException>(delegate
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
                 {
                     new WindowTrigger(0.1, double.PositiveInfinity, WindowEvent.Enter);
-                }, "guard")
-                && SelfTest.CheckThrows<ArgumentException>(delegate
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
                 {
                     new RuntTrigger(double.NaN, 0.7, RuntDirection.Positive);
-                }, "guard"),
+                }),
                 "R42/S12-04 the pulse/window/runt ctors refuse NaN/Inf levels, bounds and rates (NaN passed every old `<= 0` / `>` comparison — the engine was silently dead)");
             SelfTest.Check(
                 new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
@@ -21603,7 +21603,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "S14-01 the correction rides every bin: the PASS case + 20 dB correction lands exactly on the FAIL case's margin (a probe/LISN gain is not cosmetic)");
             SelfTest.CheckThrows<ArgumentException>(delegate
             { EmcLimits.Cispr32ClassBConductedQp.EvaluateDbuV(
-                new double[] { 1e6, 2e6 }, new double[] { 0.0 }); },
+                new double[] { 1e6, 2e6 }, new double[] { 0.0 }, 0.0); },
                 "S14-01 EvaluateDbuV: non-parallel frequency/value arrays refused");
         }
 
@@ -33834,7 +33834,7 @@ steps:
                     {
                         SpectrumResult g48r = SpectrumAnalyzer.Analyze(g48ideal, g48fs, g48windows[wi], 0);
                         double g48peak = 0; int g48pk = 0;
-                        for (int k = 1; k < r.Amplitudes.Length; k++)
+                        for (int k = 1; k < g48r.Amplitudes.Length; k++)
                         {
                             if (g48r.Amplitudes[k] > g48peak) { g48peak = g48r.Amplitudes[k]; g48pk = k; }
                         }
@@ -33848,11 +33848,11 @@ steps:
                             || Math.Abs(g48peak - 1.0) > 1e-9)
                         {
                             g48idealOk = false;
-                            g48idealWorst = g48windows[wi] + ": snr " + m.Snr.ToString("F1", CultureInfo.InvariantCulture)
-                                + " sfdr " + m.Sfdr.ToString("F1", CultureInfo.InvariantCulture)
-                                + " enob " + m.Enob.ToString("F1", CultureInfo.InvariantCulture)
-                                + " thd% " + m.ThdPercent.ToString("E2", CultureInfo.InvariantCulture)
-                                + " peak " + peak.ToString("F6", CultureInfo.InvariantCulture);
+                            g48idealWorst = g48windows[wi] + ": snr " + g48m.Snr.ToString("F1", CultureInfo.InvariantCulture)
+                                + " sfdr " + g48m.Sfdr.ToString("F1", CultureInfo.InvariantCulture)
+                                + " enob " + g48m.Enob.ToString("F1", CultureInfo.InvariantCulture)
+                                + " thd% " + g48m.ThdPercent.ToString("E2", CultureInfo.InvariantCulture)
+                                + " peak " + g48peak.ToString("F6", CultureInfo.InvariantCulture);
                         }
                     }
                     SelfTest.Check(g48idealOk,
@@ -33864,7 +33864,7 @@ steps:
                     {
                         SpectrumResult g48r = SpectrumAnalyzer.Analyze(g48noisy, g48fs, g48windows[wi], 0);
                         double g48peak = 0; int g48pk = 0;
-                        for (int k = 1; k < r.Amplitudes.Length; k++)
+                        for (int k = 1; k < g48r.Amplitudes.Length; k++)
                         {
                             if (g48r.Amplitudes[k] > g48peak) { g48peak = g48r.Amplitudes[k]; g48pk = k; }
                         }

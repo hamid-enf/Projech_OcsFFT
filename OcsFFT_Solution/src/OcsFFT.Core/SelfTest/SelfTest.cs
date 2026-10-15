@@ -574,6 +574,30 @@ namespace Enf.OcsFFT.Core
             }
         }
 
+        /// <summary>R57 (the bench compile-fix round): the BOOLEAN twin of
+        /// CheckThrows — for a guard FAMILY reported as ONE Check (the
+        /// && chain). Void cannot ride an operator: CheckThrows stays a
+        /// statement, this answers whether the guard threw, and the one
+        /// Check at the head of the chain carries the family's message.
+        /// The wrong-exception case returns false too (the family's Check
+        /// fails — the twin never swallows a wrong guard silently).</summary>
+        public static bool Throws<TException>(Action action) where TException : Exception
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (TException)
+            {
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static void Fail(string name, string detail)
         {
             _failed++;

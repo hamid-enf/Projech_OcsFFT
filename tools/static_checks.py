@@ -27376,6 +27376,479 @@ def check_r33_using_coverage_round():
 
 import re as _re33   # the sweep's own engine, module-level on purpose
 
+def check_r57_compile_shadow_round():
+    """R57 (the compile-fix round -- the COMPILE-SHADOW law). The bench
+    caught 10 CS errors the battery could not see (the sandbox has no
+    compiler; the Core build had been dark since R42's guard chains):
+    CS0019 x2 -- SelfTest.CheckThrows is VOID and rode an && chain;
+    CS7036 x1 -- EvaluateDbuV lost its correctionDb argument at one
+    call site; CS0103 x6 + CS1501 x1 -- the R48 golden-corpus block's
+    g-prefix rename left bare r/m/peak behind. THE LAW (three scans
+    over the self-test corpus, comments and strings stripped, the
+    bench compiler's own shadow until the sandbox grows one):
+    (1) CheckThrows is a STATEMENT -- its occurrence must be preceded
+    by ; { or }, never an operator (void cannot ride &&);
+    (2) every lowercase receiver (x.Member) must be declared in an
+    enclosing block-chain scope (locals, params, loop/lambdas/outs,
+    file fields) -- the CS0103 class;
+    (3) a call whose name is declared in the solution must match some
+    declared overload's arity (optional and extension-this params
+    counted honestly; BCL-collision names and non-solution receivers
+    are out of the law's reach, named not hidden)."""
+    problems = []
+    SRC = os.path.join(SOLUTION, "src")
+    TEST_FILES = [
+        "OcsFFT.Core/SelfTest/SelfTestCases.cs",
+        "OcsFFT.Transport/EnfDeviceSelfTest.cs",
+        "OcsFFT.Transport/EnfProtocolSelfTest.cs",
+        "OcsFFT.Transport/WireSelfTest.cs",
+        "OcsFFT.Licensing/LicensingSelfTest.cs",
+    ]
+
+    def strip_comments_strings(src):
+        out = []
+        i, n = 0, len(src)
+        while i < n:
+            c = src[i]
+            if src.startswith('@"', i):
+                j = i + 2
+                while j < n:
+                    if src[j] == '"':
+                        if j + 1 < n and src[j + 1] == '"':
+                            j += 2
+                            continue
+                        break
+                    j += 1
+                out.append('""')
+                i = j + 1
+                continue
+            if c == '"':
+                j = i + 1
+                while j < n:
+                    if src[j] == '\\':
+                        j += 2
+                        continue
+                    if src[j] == '"':
+                        break
+                    j += 1
+                out.append('""')
+                i = j + 1
+                continue
+            if c == "'":
+                j = i + 1
+                while j < n:
+                    if src[j] == '\\':
+                        j += 2
+                        continue
+                    if src[j] == "'":
+                        break
+                    j += 1
+                out.append("''")
+                i = j + 1
+                continue
+            if src.startswith('//', i):
+                j = src.find('\n', i)
+                if j < 0:
+                    j = n
+                i = j
+                continue
+            if src.startswith('/*', i):
+                j = src.find('*/', i + 2)
+                j = n if j < 0 else j + 2
+                out.append('\n' * src.count('\n', i, j))   # keep line geometry (exact line numbers)
+                i = j
+                continue
+            out.append(c)
+            i += 1
+        return ''.join(out)
+
+    # ---------------- scan 1: CheckThrows is a statement ----------------
+    def scan_checkthrows(all_texts):
+        problems = []
+        for rel, stripped in all_texts.items():
+            for m in re.finditer(r'SelfTest\s*\.\s*CheckThrows', stripped):
+                k = m.start() - 1
+                while k >= 0 and stripped[k] in ' \t\r\n':
+                    k -= 1
+                prev = stripped[k] if k >= 0 else ''
+                if prev not in ';{}':
+                    line = stripped[:m.start()].count('\n') + 1
+                    problems.append('%s:%d CheckThrows used as an expression (prev %r) — void cannot ride an operator (R57)' % (rel, line, prev))
+        return problems
+
+    BCL_SURFACE = set('ToString Equals GetHashCode GetType CompareTo Contains IndexOf Clone CopyTo ToArray GetEnumerator Dispose Close Open Read Write Add Remove Clear Insert TryGetValue Deconstruct'.split())
+    PRIM_TYPES = set('byte sbyte short ushort int uint long ulong float double decimal bool char string object var void'.split())
+    FLOW_KEYWORDS = set('return new throw else in out ref case typeof nameof sizeof default is as do when get set add remove where select from while for if switch catch using lock delegate checked unchecked params implicit explicit operator event namespace using var const'.split())
+    KEYWORDS = set('var return new throw else in out ref case typeof nameof sizeof default is as do when get set add remove this base value where select from while for if switch catch using lock delegate checked unchecked params object string int long short byte bool double float decimal char void class struct enum interface static public private protected internal sealed override virtual async partial const readonly namespace using event operator implicit explicit'.split())
+
+    def build_blocks(stripped):
+        """Every brace block with its span + method-like headers (params)."""
+        blocks = []
+        stack = []
+        header_start = 0
+        i, n = 0, len(stripped)
+        while i < n:
+            c = stripped[i]
+            if c == '{':
+                header = stripped[header_start:i]
+                stack.append({'start': i, 'header': header})
+            elif c == '}':
+                if stack:
+                    b = stack.pop()
+                    b['end'] = i
+                    blocks.append(b)
+                    header_start = i + 1
+            elif c in ';':
+                if not stack:
+                    header_start = i + 1
+            i += 1
+        return blocks
+
+    FLOW_HEADER = set('if for while switch catch using lock fixed get set add remove else do try finally checked unchecked foreach return new throw'.split())
+
+    def block_params(header):
+        """Params of a method-like header, else None."""
+        # last balanced (...) group in the header
+        best = None
+        for m in re.finditer(r'\(([()]*)\)\s*$', header.strip()):
+            best = m.group(1)
+        if best is None:
+            j = header.strip().rfind('(')
+            if j < 0:
+                return None
+            # walk to the matching close
+            d = 0
+            k = j
+            h = header.strip()
+            while k < len(h):
+                if h[k] == '(':
+                    d += 1
+                elif h[k] == ')':
+                    d -= 1
+                    if d == 0:
+                        best = h[j + 1:k]
+                        break
+                k += 1
+        if best is None:
+            return None
+        hm = re.search(r'([A-Za-z_]\w*)\s*\([^()]*\)\s*$', header.strip())
+        ident = hm.group(1) if hm else None
+        if ident is None or ident in FLOW_HEADER or ident in PRIM_TYPES:
+            return None
+        if '=' in header.replace('=>', '').replace('==', ''):
+            return None   # an assignment/initializer, not a declaration header
+        toks = header.replace('(', ' ').split()
+        # need a TYPE (or modifiers) before the name: at least two word tokens
+        if len([t for t in toks if re.match(r'^[\w<>\[\],.?]+$', t)]) < 2:
+            return None
+        return best
+
+    def split_args(s):
+        """Split a param/arg list on top-level commas (paren/bracket/brace/angle aware)."""
+        parts, depth, cur = [], 0, []
+        i, n = 0, len(s)
+        while i < n:
+            c = s[i]
+            if c in '([{':
+                depth += 1
+            elif c in ')]}':
+                depth -= 1
+            elif c == '<':
+                depth += 1   # generic brackets in param contexts (Dictionary<string, object>)
+            elif c == '>':
+                depth -= 1
+            elif c == ',' and depth == 0:
+                parts.append(''.join(cur))
+                cur = []
+                i += 1
+                continue
+            cur.append(c)
+            i += 1
+        parts.append(''.join(cur))
+        return [p for p in parts if p.strip()]
+
+    def file_field_names(stripped):
+        names = set()
+        for m in re.finditer(r'(?<![\w.])(_[A-Za-z_]\w*)\s*[;=]', stripped):
+            names.add(m.group(1))
+        return names
+
+    def scan_receivers(rel_paths_texts):
+        problems = []
+        for rel, stripped in rel_paths_texts.items():
+            fields = file_field_names(stripped)
+            blocks = build_blocks(stripped)
+            # params per method-like block; decl names associated to their innermost block
+            for b in blocks:
+                p = block_params(b['header'])
+                b['params'] = set()
+                if p is not None:
+                    for tok in split_args(p):
+                        toks = tok.replace('params ', ' ').split()
+                        if len(toks) >= 2:
+                            cand = toks[-1].strip('[]')
+                            if re.match(r'^[a-z_]\w*$', cand):
+                                b['params'].add(cand)
+                        elif toks and re.match(r'^[a-z_]\w*$', toks[0]):
+                            b['params'].add(toks[0])
+                b['decls'] = set()
+            by_pos = sorted(blocks, key=lambda b: b['start'])
+            import bisect
+            starts = [b['start'] for b in by_pos]
+
+            def innermost(pos):
+                k = bisect.bisect_right(starts, pos) - 1
+                while k >= 0:
+                    if by_pos[k]['end'] >= pos:
+                        return by_pos[k]
+                    k -= 1
+                return None
+
+            def enclosing(pos):
+                out = []
+                for b in by_pos:
+                    if b['start'] < pos < b['end']:
+                        out.append(b)
+                return out
+
+            decl_pats = [
+                r'\b(?:var)\s+([A-Za-z_]\w*)\s*=',
+                r'\b(?:double|float|int|uint|long|ulong|short|ushort|byte|sbyte|bool|string|char|object|decimal)(?:\s*\?\s*)?(?:\s*\[\s*\])*\s+([A-Za-z_]\w*)\s*[=;,)\]]',
+                r',\s*([a-z_]\w*)\s*=(?!=)',   # multi-declarator continuation (double a = 0, b = 0;)
+                r'\bout\s+(?:var\s+)?([A-Za-z_]\w*)\b',
+                r'\bref\s+(?:var\s+)?([A-Za-z_]\w*)\b',
+                r'\bforeach\s*\(\s*[\w<>\[\],.?]+\s+([A-Za-z_]\w*)\s+in\b',
+                r'\bfor\s*\([^;]*;\s*(?:int|long)\s+([A-Za-z_]\w*)\s*=',
+                r'\bcatch\s*\(\s*[\w.]+\s+([A-Za-z_]\w*)\s*\)',
+                r'\busing\s*\(\s*[\w<>\[\],.?]+\s+([A-Za-z_]\w*)\s*=',
+                r'(?<![\w.])([A-Z][\w.]*(?:<[^=;()]*>)?(?:\[\])?)\s+([a-z_]\w*)\s*[=;](?!=)',
+            ]
+            for pat in decl_pats:
+                for m in re.finditer(pat, stripped):
+                    name = m.group(m.lastindex if m.lastindex else 1)
+                    if m.re.pattern.startswith('(?<![\w.])([A-Z]'):
+                        name = m.group(2)
+                    b = innermost(m.start())
+                    if b is not None:
+                        b['decls'].add(name)
+            # lambda/delegate params -> innermost block
+            for m in re.finditer(r'(?<![\w.])([a-z_]\w*)\s*=>', stripped):   # single-param lambda (s => ...)
+                b = innermost(m.start())
+                if b is not None:
+                    b['decls'].add(m.group(1))
+            for m in re.finditer(r'\(([^(){}]*)\)\s*=>', stripped):
+                for tok in split_args(m.group(1)):
+                    toks = tok.split()
+                    if toks:
+                        cand = toks[-1].strip('[]')
+                        if re.match(r'^[a-z_]\w*$', cand):
+                            b = innermost(m.start())
+                            if b is not None:
+                                b['decls'].add(cand)
+            for m in re.finditer(r'\bdelegate\s*\(([^()]{0,200})\)', stripped):
+                for tok in split_args(m.group(1)):
+                    toks = tok.split()
+                    if len(toks) >= 2:
+                        cand = toks[-1].strip('[]')
+                        if re.match(r'^[a-z_]\w*$', cand):
+                            b = innermost(m.start())
+                            if b is not None:
+                                b['decls'].add(cand)
+            # receivers: universe = enclosing chain (params + decls) + file fields
+            for m in re.finditer(r'(?<![\w.])([a-z_]\w*)\s*\.', stripped):
+                name = m.group(1)
+                if name in KEYWORDS or name in PRIM_TYPES:
+                    continue
+                chain = enclosing(m.start())
+                universe = set(fields)
+                for b in chain:
+                    universe |= b['decls'] | b['params']
+                if name in universe:
+                    continue
+                line = stripped[:m.start()].count('\n') + 1
+                problems.append('%s:%d receiver %r not declared in any enclosing scope (R57 undeclared-receiver scan)' % (rel, line, name))
+        return problems
+
+    # ---------------- scan 3: call arity ----------------
+    CALL_KEYWORDS = set('return new throw else in out ref case typeof nameof sizeof default is as do when get set add remove where select from while for if switch catch using lock delegate checked unchecked params implicit explicit operator event namespace using var const'.split())
+    KEYWORDS = set('if for while switch catch using lock return throw else in is as typeof nameof sizeof default base this delegate checked unchecked new var do when case value get set add remove'.split())
+
+    def build_arity_map(all_src):
+        arities = {}
+        variadic = set()
+        def add(name, params):
+            if not params:
+                arities.setdefault(name, set()).add(0)
+                return
+            toks = params.split()
+            if any(t.startswith('params') for t in toks):
+                variadic.add(name)
+                return
+            parts = split_args(params)
+            n = len(parts)
+            is_ext = any(p.strip().startswith('this ') for p in parts)
+            first_opt = n
+            for idx, p in enumerate(parts):
+                if '=' in p:
+                    first_opt = idx
+                    break
+            s = arities.setdefault(name, set())
+            lo = first_opt - 1 if is_ext else first_opt   # an extension's 'this' receiver is not a call argument
+            for k in range(lo, n + 1):
+                s.add(k)
+        for rel, stripped in all_src.items():
+            # methods: TYPE NAME( ... )  — with optional generic on the name
+            for m in re.finditer(r'(?<![\w.])([A-Za-z_][\w<>\[\],.?]*)\s+([A-Za-z_]\w*)\s*(?:<[^<>]*>)?\s*\(', stripped):
+                g1, name = m.group(1), m.group(2)
+                if g1.split('.')[-1] in FLOW_KEYWORDS or name in KEYWORDS or name in FLOW_KEYWORDS:
+                    continue
+                params = balanced_params(stripped, m.end() - 1)
+                if params is None:
+                    continue
+                add(name, params)
+            # constructors: access-mod Name(
+            for m in re.finditer(r'\b(?:public|private|internal|protected)\s+([A-Z]\w*)\s*\(', stripped):
+                name = m.group(1)
+                if name in ('Override',):
+                    continue
+                params = balanced_params(stripped, m.end() - 1)
+                if params is None:
+                    continue
+                add(name, params)
+        return arities, variadic
+
+    def balanced_params(stripped, open_idx):
+        """Return the text between the balanced parens starting at open_idx ('(')."""
+        depth = 0
+        i = open_idx
+        n = len(stripped)
+        start = i + 1
+        while i < n:
+            c = stripped[i]
+            if c == '(':
+                depth += 1
+            elif c == ')':
+                depth -= 1
+                if depth == 0:
+                    return stripped[start:i]
+            elif c in ';{':  # a declaration would not contain these; bail (not a call/decl)
+                return None
+            i += 1
+        return None
+
+    GENERIC_TAIL = set('>()[],;{} \t\r\n')
+    GENERIC_BODY = set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_,.<>?[] \t\r\n')
+
+    def count_call_args(stripped, open_idx):
+        """Count args of the call whose '(' is at open_idx (strings already stripped).
+        Generic brackets (Dictionary<int, double>) are masked when the '<' rides an
+        identifier and the body is type-shaped — a bare comparison keeps its comma."""
+        depth = 0
+        commas = 0
+        i = open_idx
+        n = len(stripped)
+        while i < n:
+            c = stripped[i]
+            if (c == '<' and i > 0 and (stripped[i - 1].isalnum() or stripped[i - 1] in '_]')
+                    and i + 1 < n and stripped[i + 1] in 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_?(['):
+                # try to read an attached, type-shaped <...> group
+                j, d = i + 1, 1
+                while j < n and d > 0:
+                    cj = stripped[j]
+                    if cj == '<':
+                        d += 1
+                    elif cj == '>':
+                        d -= 1
+                    elif cj not in GENERIC_BODY:
+                        break
+                    j += 1
+                if d == 0 and j < n and stripped[j] in GENERIC_TAIL:
+                    i = j   # the group is atomic — its commas are generic, not argument commas
+                    continue
+            if c in '([{':
+                depth += 1
+            elif c in ')]}':
+                depth -= 1
+                if depth == 0:
+                    return commas + 1 if (commas or i > open_idx + 1) else 0
+            elif c == ',' and depth == 1:
+                commas += 1
+            i += 1
+        return None
+
+    def scan_arity(test_texts, arities, variadic, all_src):
+        problems = []
+        type_names = set()
+        for rel, stripped in all_src.items():
+            for m in re.finditer(r'\b(?:class|struct|enum|interface|record)\s+([A-Za-z_]\w*)', stripped):
+                type_names.add(m.group(1))
+        for rel, stripped in test_texts.items():
+            # mask typeof/default args to avoid generic commas
+            masked = re.sub(r'\btypeof\s*\([^()]*\)', 'x', stripped)
+            masked = re.sub(r'\bdefault\s*\([^()]*\)', 'x', masked)
+            for m in re.finditer(r'(?<![\w.])((?:[A-Za-z_]\w*\s*\.\s*)*)([A-Za-z_]\w*)\s*(?:<[^<>]*>)?\s*\(', masked):
+                name = m.group(2)
+                if name in CALL_KEYWORDS or name in variadic or name in BCL_SURFACE:
+                    continue
+                quals = re.findall(r'([A-Za-z_]\w*)\s*\.', m.group(1))
+                if quals and quals[0] not in type_names:
+                    continue   # a local/BCL receiver chain: name-collision territory, out of the law's reach
+                if name not in arities:
+                    continue
+                nargs = count_call_args(masked, m.end() - 1)
+                if nargs is None:
+                    continue
+                if nargs not in arities[name]:
+                    line = masked[:m.start()].count('\n') + 1
+                    problems.append('%s:%d call %s(%d args) matches no declared overload %r (R57 arity scan)' % (rel, line, name, nargs, sorted(arities[name])))
+        return problems
+
+
+    # ---- the corpus: strip, collect, scan ----
+    all_src = {}
+    for rel in TEST_FILES:
+        path = os.path.join(SRC, *rel.split("/"))
+        if not os.path.exists(path):
+            problems.append("the R57 compile-shadow corpus lost a file: " + rel)
+        else:
+            all_src[rel] = strip_comments_strings(read_text(path).decode("utf-8-sig"))
+    harness = os.path.join(SRC, "OcsFFT.Core", "SelfTest", "SelfTest.cs")
+    if os.path.exists(harness):
+        all_src["OcsFFT.Core/SelfTest/SelfTest.cs"] = strip_comments_strings(read_text(harness).decode("utf-8-sig"))
+    decl_src = {}
+    for dirpath, _dirs, files in os.walk(SRC):
+        for fn in files:
+            if fn.endswith(".cs"):
+                p = os.path.join(dirpath, fn)
+                decl_src[os.path.relpath(p, SRC).replace(os.sep, "/")] = strip_comments_strings(read_text(p).decode("utf-8-sig"))
+    for k, v in all_src.items():
+        decl_src.setdefault(k, v)
+    test_texts = {rel: all_src[rel] for rel in TEST_FILES if rel in all_src}
+    st_all = dict(test_texts)
+    if "OcsFFT.Core/SelfTest/SelfTest.cs" in all_src:
+        st_all["OcsFFT.Core/SelfTest/SelfTest.cs"] = all_src["OcsFFT.Core/SelfTest/SelfTest.cs"]
+
+    problems += scan_checkthrows(st_all)
+    problems += scan_receivers(test_texts)
+    arities, variadic = build_arity_map(decl_src)
+    problems += scan_arity(test_texts, arities, variadic, decl_src)
+
+    # ---- the fix pins: the ten bench errors, each named ----
+    harness_text = read_text(harness).decode("utf-8-sig") if os.path.exists(harness) else ""
+    cases_text = read_text(os.path.join(SRC, *TEST_FILES[0].split("/"))).decode("utf-8-sig") if os.path.exists(os.path.join(SRC, *TEST_FILES[0].split("/"))) else ""
+    if "public static bool Throws<TException>(Action action)" not in harness_text:
+        problems.append("the R57 boolean twin of CheckThrows (SelfTest.Throws) must exist -- void cannot ride an operator (CS0019)")
+    if cases_text.count("SelfTest.Throws<ArgumentException>(delegate") != 10:
+        problems.append("the R42 guard families ride the boolean twin at exactly ten links (the two && chains, CS0019)")
+    if "new double[] { 1e6, 2e6 }, new double[] { 0.0 }, 0.0); }," not in cases_text:
+        problems.append("the S14-01 EvaluateDbuV arity test must supply correctionDb (CS7036)")
+    if cases_text.count("k < g48r.Amplitudes.Length") != 2:
+        problems.append("the R48 golden corpus peak loops must read g48r (CS0103)")
+    if "g48m.Snr.ToString(\"F1\"" not in cases_text or "g48peak.ToString(\"F6\"" not in cases_text:
+        problems.append("the R48 golden corpus worst-line must read g48m/g48peak (CS0103/CS1501)")
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -27390,6 +27863,7 @@ CHECKS.extend([
     ("R31 the honest-exit round (V2 S1-04/S1-05/S1-11/S1-12/S1-13/S1-20 -- every path out of the transport leaves a state the next call can name: a Stop the board never confirmed still ends the host session honestly; Faulted is not a grave (Close recovers, the error latch re-arms); an Open whose Start throws leaks nothing; a serial re-open closes the old port first; the rate ladder solves in closed form (bit-identical, zero iterations -- the 480,000,000-iteration degenerate-cap freeze dies); a poisoned hardware-FFT measurement dies at the parse border)", check_r31_honest_exit_round),
     ("R32 the staging-gate round (V2 S2-02/S2-03 -- the verdict/protocol split: the staging growth's allocation and copy run with the gate OPEN (the single-writer law), the commit re-verifies and swaps/relieves/falls back; and the stage isolation: one stage's fault disarms THAT stage, the others keep pumping, the B21 catch stays the last resort, and the finally clears the dead thread's own registration — IsRunning can no longer lie)", check_r32_staging_gate_round),
     ("R33 the using-coverage round (the compile-fix: the R20 wait/pulse law landed without using System.Threading and the Core build went dark for 23 rounds until the bench caught CS0103 x3 -- now a permanent sweep: a bare unambiguous BCL type token requires its using, comments and strings stripped, member accesses and fully-qualified uses excluded)", check_r33_using_coverage_round),
+    ("R57 the compile-shadow round (the bench caught 10 CS errors the battery could not see -- CS0019 CheckThrows(void) riding && x2, CS7036 EvaluateDbuV missing correctionDb, CS0103/CS1501 the R48 g-prefix rename leaving bare r/m/peak -- the compile-fix: the boolean twin SelfTest.Throws for the two guard chains, the arity restored, the g48 names; and the permanent law: three compile-shadow scans over the self-test corpus -- CheckThrows-is-a-statement, undeclared-receiver-in-enclosing-scope, call-arity-vs-declared-overloads with honest optional/extension/BCL-collision rules)", check_r57_compile_shadow_round),
 ])
 
 

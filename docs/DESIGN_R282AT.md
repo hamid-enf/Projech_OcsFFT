@@ -9388,3 +9388,74 @@ written before the second application, and defined the code. The full
 battery and all three negatives were re-taken on the rebuilt tree.
 
 Firmware untouched. Stamp R282.152 / 0.1.152.
+
+## PART R57 — THE COMPILE-FIX ROUND: THE COMPILE-SHADOW LAW
+
+**His bench build (both TFMs) caught 10 CS errors the battery could not
+see — the sandbox has no compiler, and the Core build had been dark
+since R42's guard chains landed. The compiler log is the round's
+meter, his bench the only compiler.** The ten, by class:
+
+**CS0019 x2 — void cannot ride an operator.** R42's NaN-guard sweep
+wrote the two guard families as ONE Check per family with the
+individual CheckThrows links chained by && — but CheckThrows is VOID.
+THE FIX: the boolean twin `SelfTest.Throws<TException>(Action)` —
+returns whether the guard threw (the wrong-exception case returns
+false too: the twin never swallows a wrong guard); the ten links now
+ride it, one Check per family carries the message.
+
+**CS7036 x1 — the lost argument.** The S14-01 arity test's
+EvaluateDbuV call lost its correctionDb when the correction round
+rewrote the signature — every other call site was updated, this one
+was missed. THE FIX: `0.0` supplied.
+
+**CS0103 x6 + CS1501 x1 — the g-prefix rename's residue.** R48's
+golden-corpus block renamed its locals to g48-names; seven reads kept
+the bare r/m/peak. THE FIX: g48r/g48m/g48peak at all seven sites.
+
+**THE LAW (the permanent sweep, check #325 — the bench compiler's own
+shadow until the sandbox grows one):** three scans over the self-test
+corpus (the five test files), comments and strings stripped first:
+(1) **CheckThrows-is-a-statement** — its occurrence must be preceded
+by `;` `{` or `}`, never an operator (the CS0019 class);
+(2) **the undeclared-receiver scan** — every lowercase receiver
+(x.Member) must be declared in an enclosing block-chain scope (locals
+with initializers or not, nullable and array and qualified types,
+multi-declarators, outs/refs, loop and lambda and delegate params,
+file fields — the CS0103 class); block-scoped, not class-scoped: the
+g48 bug lived in a 33k-line method where a file-scope universe would
+have hidden it;
+(3) **the call-arity scan** — a call whose name is declared in the
+solution must match some declared overload's arity (optional params
+expand the set, an extension's `this` receiver is not an argument,
+variadic `params` are exempt, generic brackets are masked honestly, a
+comma inside `Dictionary<int, double>` is not an argument comma; calls
+on local/BCL receivers and BCL-collision names like ToString/Contains
+are OUT of the law's reach — named, not hidden).
+
+**The tune pass:** the scans were built standalone and iterated to
+silence on the clean tree first (62 -> 2 -> 0 receiver hits; 2103 ->
+772 -> 75 -> 15 -> 0 arity hits — the void-in-KEYWORDS parse bug, the
+generic-comma splits, the primitive receivers, the BCL surface), then
+embedded. **Negative battery 3/3** (a chain link reverted to
+CheckThrows; the EvaluateDbuV argument dropped again; the bare
+g48r/m/peak back) — each caught TWICE (the scan AND the pin), full
+battery red 1-of-325 each time + the silent control green. Full
+battery **325/325** (the new check rides CHECKS as #325).
+
+**The honest caveats, named:** his bench only compiled Core — the
+downstream projects (Transport/App/Charting) surface their own errors
+(if any) only after Core is green; the compile-shadow law covers the
+self-test corpus, not the whole tree. The expected console meter at
+the next bench run: **3064 - 10 = 3054** (the ten guard links now
+ride the boolean twin — one registration per family instead of ten;
+the last documented number 3064 never actually ran — the file did not
+compile). The net10 WARNINGS are not errors and stay named-not-fixed:
+SYSLIB0051 (Codec.cs's obsolete serialization ctor) and CA1416
+(HostIdentity's WMI calls, Windows-only by design). A sandbox note:
+the environment reset again mid-round (the repo back at the base
+commit, numpy gone) — restored by fetch + ff-only merge + numpy
+reinstall; the first battery run failed 11 mirrors on the missing
+numpy alone, green after the install.
+
+Firmware untouched. Stamp R282.153 / 0.1.153.
