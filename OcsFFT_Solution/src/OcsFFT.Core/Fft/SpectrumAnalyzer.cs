@@ -709,7 +709,26 @@ namespace Enf.OcsFFT.Core.Fft
                 double fundamentalBins = peakBin + delta;
                 for (int h = 2; h <= harmonicCount; h++)
                 {
-                    int bin = (int)Math.Round(fundamentalBins * h);
+                    // R50 (S14-10, the alias item): THE ALIAS LAW — one law
+                    // everywhere. A harmonic beyond Nyquist folds into the
+                    // band (bins: b mod N, mirrored around N/2 — the exact
+                    // bin-domain image of FftHarmonics.AliasFrequency) and
+                    // is MEASURED at its alias: the ADC already folded the
+                    // analog harmonic into the record (a 49.2 kHz 7th on a
+                    // 48 kS/s run IS the 1.22 kHz bin); the old guard
+                    // DROPPED it and silently under-read THD — the report's
+                    // own inconsistency: Extract folded while MeasureCore
+                    // dropped. Below Nyquist the fold is the identity —
+                    // every below-Nyquist golden is bit-identical. A fold
+                    // landing at DC (bin 0) or the Nyquist bin stays
+                    // honestly unmeasured (indistinguishable from offset);
+                    // a fold landing on another tone's bin reads the MERGED
+                    // bin — the collision honesty (sampling itself merged
+                    // the energies).
+                    double harmonicBins = fundamentalBins * h;
+                    double foldedBins = harmonicBins % n;
+                    if (foldedBins > half) foldedBins = n - foldedBins;
+                    int bin = (int)Math.Round(foldedBins);
                     double amplitude = 0;
                     if (bin >= 1 && bin < half)
                     {
@@ -721,14 +740,14 @@ namespace Enf.OcsFFT.Core.Fft
                             // parabola the fundamental wears
                             amplitude = PeakInterpolation.ParabolicAmplitude(
                                 result.Amplitudes[bin - 1], result.Amplitudes[bin],
-                                result.Amplitudes[bin + 1], fundamentalBins * h - bin);
+                                result.Amplitudes[bin + 1], foldedBins - bin);
                         }
                         else if (thdKernel != null)
                         {
                             // the window's own lobe at the harmonic's
                             // sub-bin offset — the raw bin's scalloping undone
                             amplitude /= PeakInterpolation.WindowLobeGain(
-                                thdKernel, fundamentalBins * h - bin);
+                                thdKernel, foldedBins - bin);
                         }
                         harmonicSquareSum += amplitude * amplitude;
                     }

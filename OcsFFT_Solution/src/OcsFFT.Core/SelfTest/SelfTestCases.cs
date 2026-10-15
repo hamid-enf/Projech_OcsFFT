@@ -2323,6 +2323,126 @@ namespace Enf.OcsFFT.Core
                         t71none.ThdPercent.ToString("F3", CultureInfo.InvariantCulture) + " % (recomputed from the raw bins)");
                 }
 
+                // ---- R50 (S14-10, the alias item): THE ALIAS LAW ---------
+                // The goldens are the Python mirror's (tools/mirrors/
+                // mirror_r50_thd_alias.py, computed BEFORE the code).
+                {
+                    // (1) THE DISEASE + THE CURE: f0 at bin 600 of N=4096
+                    // (fs 48 k); H2/H3 in band, H4..H6 mirror-folded past
+                    // Nyquist, H7/H8 wrapped past fs. The analog harmonics
+                    // alias INTO the record when sampled — the alias bins
+                    // carry their full energy. The old drop-law read
+                    // 22.361 % (H4..H8 silently gone); the alias law reads
+                    // the TRUE 28.966 %.
+                    int g50n = 4096;
+                    double g50fs = 48000.0;
+                    var g50h = new[] { 1.0, 0.2, 0.1, 0.15, 0.05, 0.08, 0.04, 0.03 };
+                    var g50x = new double[g50n];
+                    for (int g50i = 0; g50i < g50n; g50i++)
+                    {
+                        for (int g50hIx = 0; g50hIx < g50h.Length; g50hIx++)
+                        {
+                            g50x[g50i] += g50h[g50hIx] * Math.Sin(
+                                2.0 * Math.PI * 600 * (g50hIx + 1) * g50i / g50n
+                                + 0.3 * (g50hIx + 1) + 0.7);
+                        }
+                    }
+                    SpectrumResult g50m = SpectrumAnalyzer.Analyze(
+                        g50x, g50fs, WindowKind.Hann, 8);
+                    double g50truth = 100.0 * Math.Sqrt(
+                        0.2 * 0.2 + 0.1 * 0.1 + 0.15 * 0.15 + 0.05 * 0.05
+                        + 0.08 * 0.08 + 0.04 * 0.04 + 0.03 * 0.03);
+                    SelfTest.Check(
+                        Math.Abs(g50m.ThdPercent - g50truth) < 0.1
+                        && g50m.ThdPercent > 28.0
+                        && Math.Abs(g50m.HarmonicAmplitudes[2] - 0.15) < 0.005
+                        && Math.Abs(g50m.HarmonicAmplitudes[5] - 0.04) < 0.005,
+                        "R50 the alias law: the 48 kS/s run's 7th/8th harmonics (49.2/56.3 kHz — beyond fs) and H4..H6 (beyond Nyquist) fold into the band and ARE measured — THD reads the true 28.966 % where the old drop-law read 22.361 % (H4..H8 silently gone), and H4/H7 read their true 0.15/0.04 at the alias bins",
+                        g50m.ThdPercent.ToString("F3", CultureInfo.InvariantCulture) + " % vs truth "
+                        + g50truth.ToString("F3", CultureInfo.InvariantCulture)
+                        + " % (the old law read 22.361 %)");
+                    // (2) THE UNIFICATION: the two surfaces agree — Extract
+                    // with aliasing ON finds the same aliases MeasureCore
+                    // now measures; with OFF the twin stays honestly NOT
+                    // FOUND (the R7-x pinned surface, unchanged).
+                    var g50on = FftHarmonics.Extract(g50m.Amplitudes, null, g50n, g50fs,
+                        g50m.FundamentalHz, new HarmonicConfig
+                        { MaxHarmonics = 8, SearchWidthBins = 0, EnableAliasing = true });
+                    var g50off = FftHarmonics.Extract(g50m.Amplitudes, null, g50n, g50fs,
+                        g50m.FundamentalHz, new HarmonicConfig
+                        { MaxHarmonics = 8, SearchWidthBins = 0, EnableAliasing = false });
+                    bool g50agree = g50on.Count == 8 && g50off.Count == 8;
+                    for (int g50o = 4; g50o <= 8 && g50agree; g50o++)
+                    {
+                        g50agree = g50on[g50o - 1].Found
+                            && Math.Abs(g50on[g50o - 1].AmplitudePeak - g50h[g50o - 1]) < 0.005
+                            && !g50off[g50o - 1].Found;
+                    }
+                    SelfTest.Check(g50agree,
+                        "R50 the unification: Extract(EnableAliasing = true) finds H4..H8 at their aliases with the same amplitudes MeasureCore now measures (the report's exact complaint — two surfaces, two verdicts — is dead), while EnableAliasing = false stays the honest NOT-FOUND twin",
+                        "H4..H8 found at the aliases; the off-twin not found");
+                    // (3) BIT-IDENTITY below Nyquist: the fold is the
+                    // identity there — the raw-bin ratio recomputed by the
+                    // OLD law's own arithmetic must equal the reading.
+                    {
+                        int g50ln = 4096;
+                        var g50low = new double[g50ln];
+                        double[] g50la = { 1.0, 0.18, 0.12, 0.07, 0.05, 0.04, 0.03, 0.02 };
+                        for (int g50li = 0; g50li < g50ln; g50li++)
+                        {
+                            for (int g50hIx = 0; g50hIx < g50la.Length; g50hIx++)
+                            {
+                                g50low[g50li] += g50la[g50hIx] * Math.Sin(
+                                    2.0 * Math.PI * 50 * (g50hIx + 1) * g50li / g50ln
+                                    + 0.19 * (g50hIx + 1));
+                            }
+                        }
+                        SpectrumResult g50lm = SpectrumAnalyzer.Analyze(
+                            g50low, 48000.0, WindowKind.Hann, 8);
+                        double g50lraw = 0;
+                        for (int g50h2 = 2; g50h2 <= 8; g50h2++)
+                        {
+                            int g50b = (int)Math.Round((double)50 * g50h2);
+                            g50lraw += g50lm.Amplitudes[g50b] * g50lm.Amplitudes[g50b];
+                        }
+                        SelfTest.Check(
+                            Math.Abs(g50lm.ThdPercent
+                                - 100.0 * Math.Sqrt(g50lraw) / g50lm.Amplitudes[50]) < 1e-9,
+                            "R50 below Nyquist the alias law is BIT-IDENTICAL to the old raw-bin ratio (the fold is the identity there — every below-Nyquist golden, the R7-1/R274 benches included, reads its old number to the last bit)",
+                            g50lm.ThdPercent.ToString("F6", CultureInfo.InvariantCulture)
+                            + " % (the old law's own arithmetic)");
+                    }
+                    // (4) THE EDGE: f0 at bin 256 — H8 lands EXACTLY on the
+                    // Nyquist bin (2048) and stays honestly unmeasured; the
+                    // in-band H2..H7 all read.
+                    {
+                        int g50en = 4096;
+                        var g50ex = new double[g50en];
+                        double[] g50ea = { 1.0, 0.2, 0.11, 0.09, 0.07, 0.06, 0.05, 0.09 };
+                        for (int g50ei = 0; g50ei < g50en; g50ei++)
+                        {
+                            for (int g50hIx = 0; g50hIx < g50ea.Length; g50hIx++)
+                            {
+                                g50ex[g50ei] += g50ea[g50hIx] * Math.Sin(
+                                    2.0 * Math.PI * 256 * (g50hIx + 1) * g50ei / g50en
+                                    + 0.23 * (g50hIx + 1));
+                            }
+                        }
+                        SpectrumResult g50em = SpectrumAnalyzer.Analyze(
+                            g50ex, 48000.0, WindowKind.Hann, 8);
+                        double g50etruth = 100.0 * Math.Sqrt(
+                            0.2 * 0.2 + 0.11 * 0.11 + 0.09 * 0.09 + 0.07 * 0.07
+                            + 0.06 * 0.06 + 0.05 * 0.05);
+                        SelfTest.Check(
+                            Math.Abs(g50em.ThdPercent - g50etruth) < 0.05
+                            && g50em.HarmonicAmplitudes[6] == 0.0,
+                            "R50 the edge honesty: a harmonic aliased EXACTLY onto the Nyquist bin (f0 at bin 256, H8 = 2048) stays unmeasured (indistinguishable from the Nyquist fold) while the in-band H2..H7 all read — the truth without H8",
+                            g50em.ThdPercent.ToString("F3", CultureInfo.InvariantCulture) + " % vs truth "
+                            + g50etruth.ToString("F3", CultureInfo.InvariantCulture) + " %, H8 = "
+                            + g50em.HarmonicAmplitudes[6].ToString("F6", CultureInfo.InvariantCulture));
+                    }
+                }
+
                 // R273 (his window sweep — A07 CONFIRMED on his bench: the
                 // same tone read 7.0/6.6/6.0/5.4 bit under Rect/Hann/
                 // Hamming/BH): the SNR is a POWER RATIO, ENBW-normalized —

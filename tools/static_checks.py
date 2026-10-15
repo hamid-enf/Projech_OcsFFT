@@ -13889,9 +13889,9 @@ def check_r71_thd_one_law():
     for tok in ("double[] thdKernel = null;",
                 "thdKernel = PeakInterpolation.CenteredLobeKernel(windowCoefficients);",
                 "amplitude = PeakInterpolation.ParabolicAmplitude(",
-                "result.Amplitudes[bin + 1], fundamentalBins * h - bin);",
+                "result.Amplitudes[bin + 1], foldedBins - bin);",
                 "amplitude /= PeakInterpolation.WindowLobeGain(",
-                "thdKernel, fundamentalBins * h - bin);"):
+                "thdKernel, foldedBins - bin);"):
         if tok not in sa:
             problems.append("the THD one-law machinery (R7-1): SpectrumAnalyzer lost %r" % tok)
 
@@ -20578,10 +20578,13 @@ def check_r274_window_audit_round():
         problems.append("SpectrumAnalyzer.cs: the harmonics must ride the interpolated fundamental "
                         "(fundamentalBins = peakBin + delta — the raw peakBin*h law parked H8 3.8 bins off)")
     idx_decl = analyzer.find("double fundamentalBins = peakBin + delta;")
-    idx_use = analyzer.find("int bin = (int)Math.Round(fundamentalBins * h);")
+    idx_use = analyzer.find("int bin = (int)Math.Round(foldedBins);")
     if idx_decl < 0 or idx_use < 0 or not (idx_decl < idx_use):
         problems.append("SpectrumAnalyzer.cs: the fundamentalBins declaration must precede the harmonic "
                         "loop's Round (the R272a stale-seed class: a product computed before its inputs)")
+    if "double harmonicBins = fundamentalBins * h;" not in analyzer:
+        problems.append("SpectrumAnalyzer.cs: the R50 fold must consume the interpolated fundamental "
+                        "(harmonicBins = fundamentalBins * h — the R274 law rides inside the fold)")
 
     fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     for needle in ("int qhalf = qbins / 2;",
@@ -27010,6 +27013,45 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r49_trigger_stamps.py must PASS (the stamp laws): ' + r49r.stdout.strip()[-200:])
         except Exception as r49ex:
             problems.append('mirror_r49_trigger_stamps.py failed to run: ' + str(r49ex))
+
+    # ---- R50 (the V2 audit's S14-10 alias item): THE ALIAS LAW — one
+    # law everywhere. MeasureCore DROPPED beyond-Nyquist harmonics while
+    # FftHarmonics.Extract folded them (FFTA's own law) — the live THD
+    # path silently under-read. THE LAW: the harmonic position folds
+    # (b mod N, mirrored around N/2 — the bin-domain image of
+    # FftHarmonics.AliasFrequency) and is MEASURED at its alias; below
+    # Nyquist the fold is the identity (bit-identical goldens); a fold
+    # onto DC/Nyquist stays honestly unmeasured; a fold onto another
+    # tone's bin reads the merged bin (the collision honesty). ----
+    for token in ('R50 the alias law: the 48 kS/s run',
+                  'R50 the unification: Extract(EnableAliasing = true)',
+                  'R50 below Nyquist the alias law is BIT-IDENTICAL',
+                  'R50 the edge honesty: a harmonic aliased EXACTLY onto the Nyquist bin'):
+        if token not in stc:
+            problems.append('the R50 alias-law corpus lost a piece (missing %r)' % token)
+    sar50 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft',
+                                   'SpectrumAnalyzer.cs')).decode('utf-8-sig')
+    if 'R50 (S14-10, the alias item): THE ALIAS LAW' not in sar50:
+        problems.append('the R50 alias law must be named at the fold (SpectrumAnalyzer)')
+    if 'double foldedBins = harmonicBins % n;' not in sar50 \
+            or 'if (foldedBins > half) foldedBins = n - foldedBins;' not in sar50:
+        problems.append('the R50 fold must ride the bin-domain image of AliasFrequency (b mod N, mirrored around N/2)')
+    if 'int bin = (int)Math.Round(fundamentalBins * h);' in sar50:
+        problems.append('the R50 old drop-law bin line must be gone (the raw position never rounds to a bin)')
+    hr50 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft',
+                                  'FftHarmonics.cs')).decode('utf-8-sig')
+    if 'if (cfg.EnableAliasing) searchFreq = AliasFrequency(target, sampleRateHz);' not in hr50:
+        problems.append('the Extract twin keeps FFTA\'s own alias flag (the parity surface, unchanged — R50)')
+    mirror50 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r50_thd_alias.py')
+    if not os.path.exists(mirror50):
+        problems.append('tools/mirrors/mirror_r50_thd_alias.py must exist (mirror-first: the alias law, R50)')
+    else:
+        try:
+            r50r = subprocess.run([sys.executable, mirror50], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r50r.stdout:
+                problems.append('mirror_r50_thd_alias.py must PASS (the alias law): ' + r50r.stdout.strip()[-200:])
+        except Exception as r50ex:
+            problems.append('mirror_r50_thd_alias.py failed to run: ' + str(r50ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

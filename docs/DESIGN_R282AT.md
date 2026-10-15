@@ -9038,4 +9038,46 @@ battery caught it; a floor-vs-ceil mirror corruption was
 mathematically INERT under the clamp and correctly did NOT fail —
 replaced) + the silent control; full battery 324/324.
 
-Firmware untouched. Stamp R282.145 / 0.1.145.
+## PART R50 — S14-10, the alias item: THE ALIAS LAW for THD's beyond-Nyquist harmonics
+
+**The report's own words: THD took the harmonics above Nyquist
+DIFFERENTLY in two places — FftHarmonics.Extract folded them (FFTA's
+own FFTA_AliasFrequencyF32 law) while SpectrumAnalyzer.MeasureCore
+DROPPED them (the bin >= half guard) — the live measurement path
+silently under-read THD whenever a harmonic crossed Nyquist. THE LAW:
+ONE fold law everywhere.** MeasureCore folds the harmonic position
+into the band — bins: b mod N, mirrored around N/2, the exact
+bin-domain image of FftHarmonics.AliasFrequency — and MEASURES the
+alias: the sampled record genuinely contains it (the ADC already
+folded the analog harmonic into the band; a 49.2 kHz 7th on a
+48 kS/s run IS the 1.22 kHz bin). Below Nyquist the fold is the
+IDENTITY — every below-Nyquist golden is bit-identical (the R7-1/R274
+benches included, and the stale R7-1/R274 pins were re-pointed at the
+folded shapes, their intent unchanged). A fold landing at DC (bin 0)
+or the Nyquist bin stays honestly unmeasured (indistinguishable from
+offset); a fold landing on another tone's bin reads the MERGED bin —
+the collision honesty (sampling itself merged the energies; the
+mirror's synthetic edge pins it: H5/H6/H7 folding onto H3/H2/f0's own
+bins). Extract's EnableAliasing flag stays — the C parity surface,
+its honest NOT-FOUND twin unchanged; the two surfaces now agree
+(the report's exact complaint is dead).
+
+**The fixtures (the mirror's, computed BEFORE the code):** f0 at bin
+600 of N=4096 (fs 48 k), H2/H3 in band, H4..H6 mirror-folded, H7/H8
+wrapped past fs — THD climbs from the old drop-law's 22.361 % (H4..H8
+silently gone) to the TRUE 28.966 %, H4/H7 read their true 0.15/0.04
+at the alias bins; the unification: Extract(aliasing=true) finds the
+same aliases with the same amplitudes; bit-identity over 30 randomized
+below-Nyquist trials; the edge: f0 at bin 256 puts H8 EXACTLY on the
+Nyquist bin — honestly unmeasured, the in-band H2..H7 all read.
+
+**The pins (check #324):** four test tokens + the fold's two law
+lines + the law comment + the ban on the old raw-position Round line
++ the Extract twin's alias-flag line + the executed mirror
+(mirror_r50_thd_alias.py); 4 new C# self-tests (console meter:
+**3059 = 3055+4**); negative battery **3/3** (the fold reverted to
+the raw position; the mirror's mod wrap dropped — past-fs harmonics
+went negative and the truth check caught the under-read; the golden
+test token corrupted) + the silent control; full battery 324/324.
+
+Firmware untouched. Stamp R282.146 / 0.1.146.
