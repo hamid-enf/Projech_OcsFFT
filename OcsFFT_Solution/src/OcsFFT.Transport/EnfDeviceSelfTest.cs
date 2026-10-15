@@ -1441,7 +1441,7 @@ namespace Enf.OcsFFT.Transport
         private readonly Queue<byte[]> _queue = new Queue<byte[]>();
         private bool _draining;
 
-        public event Action<byte[]> DatagramReceived;
+        public event Action<byte[], int> DatagramReceived;
         public int ReceiveErrors { get { return 0; } }   // the direct source never errors
         public void Start() { }
         public void Stop() { }
@@ -1472,10 +1472,10 @@ namespace Enf.OcsFFT.Transport
                     }
                     dgram = _queue.Dequeue();
                 }
-                Action<byte[]> handler = DatagramReceived;
+                Action<byte[], int> handler = DatagramReceived;
                 if (handler != null)
                 {
-                    try { handler(dgram); }
+                    try { handler(dgram, dgram.Length); }   // R55: the length rides the event
                     catch (Exception) { }   // a bad consumer never kills the pump
                 }
             }

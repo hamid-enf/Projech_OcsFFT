@@ -59,8 +59,11 @@ namespace Enf.OcsFFT.Transport
         /// pump itself is being errored, not that nothing arrived).</summary>
         int ReceiveErrors { get; }
         /// <summary>Fires on the source's own thread, one datagram at a
-        /// time, in arrival order.</summary>
-        event Action<byte[]> DatagramReceived;
+        /// time, in arrival order. R55 (S1-14): the payload is
+        /// (buffer, length) — the buffer is a REUSED receive buffer,
+        /// valid ONLY during the handler (copy out anything you keep;
+        /// the parser does — index reads, payloads copied).</summary>
+        event Action<byte[], int> DatagramReceived;
     }
 
     /// <summary>The production stream plane: UDP 0.0.0.0:listenPort,
@@ -70,11 +73,25 @@ namespace Enf.OcsFFT.Transport
         private readonly int _listenPort;
         private UdpClient _client;
         private Thread _thread;
+        // R55 (S1-14, the A/B arm's pump half): THE PUMP IS
+        // ALLOCATION-FREE AT STEADY STATE. UdpClient.Receive allocated
+        // an exact-size byte[] + an IPEndPoint snapshot per datagram
+        // (~16.5k objects/s at the report's 5.5k datagrams/s — the
+        // allocations the SciChart autopsy saw bordering the damage).
+        // Socket.ReceiveFrom into ONE pre-allocated 65507-byte buffer
+        // (65535 - 20 IP - 8 UDP: every valid IPv4 UDP datagram fits;
+        // a bigger one is impossible on the wire — a hostile local
+        // jumbogram lands WSAEMSGSIZE, the existing counted-error law)
+        // with a REUSED remote EndPoint (mutated in place): zero
+        // steady-state allocations. The event carries the LENGTH.
+        private readonly byte[] _rxBuffer = new byte[65535 - 20 - 8];
+        private System.Net.EndPoint _rxRemote =
+            new IPEndPoint(IPAddress.Any, 0);
         private volatile bool _stopRequested;
         private bool _started;
         private int _receiveErrors;
 
-        public event Action<byte[]> DatagramReceived;
+        public event Action<byte[], int> DatagramReceived;
 
         /// <summary>Transient receive errors the pump survived (ICMP
         /// resets and friends) — 0 on a healthy wire.</summary>
@@ -132,19 +149,24 @@ namespace Enf.OcsFFT.Transport
 
         private void ReceiveLoop()
         {
-            IPEndPoint any = new IPEndPoint(IPAddress.Any, 0);
             while (!_stopRequested)
             {
-                byte[] dgram;
+                int received;
                 try
                 {
-                    dgram = _client.Receive(ref any);
+                    // R55: into the pre-allocated buffer, the EndPoint
+                    // reused — no byte[], no IPEndPoint snapshot.
+                    received = _client.Client.ReceiveFrom(
+                        _rxBuffer, 0, _rxBuffer.Length, SocketFlags.None,
+                        ref _rxRemote);
                 }
                 catch (SocketException)
                 {
                     if (_stopRequested) break;   // closed under us (Stop) — the clean exit
-                    // a transient socket error (e.g. a stray ICMP reset)
-                    // never kills the pump — count it and carry on
+                    // a transient socket error (e.g. a stray ICMP reset —
+                    // or WSAEMSGSIZE on a hostile jumbogram past the
+                    // 65507 buffer) never kills the pump — count it and
+                    // carry on
                     _receiveErrors++;
                     Thread.Sleep(10);
                     continue;
@@ -157,10 +179,12 @@ namespace Enf.OcsFFT.Transport
                 {
                     continue;
                 }
-                Action<byte[]> handler = DatagramReceived;
-                if (handler != null && dgram != null && dgram.Length > 0)
+                Action<byte[], int> handler = DatagramReceived;
+                if (handler != null && received > 0)
                 {
-                    try { handler(dgram); }
+                    // R55: the buffer is valid ONLY inside this call —
+                    // the handler must copy out anything it keeps.
+                    try { handler(_rxBuffer, received); }
                     catch (Exception) { }   // a bad consumer never kills the pump
                 }
             }
@@ -1065,13 +1089,13 @@ namespace Enf.OcsFFT.Transport
 
         // ---- R281: the wire tap's own formatters (pure, lock-free) ---------
 
-        private static string DescribeDatagram(byte[] dgram)
+        private static string DescribeDatagram(byte[] dgram, int length)
         {
-            if (dgram == null || dgram.Length < 12
+            if (dgram == null || length < 12
                 || dgram[0] != 0x45 || dgram[1] != 0x4E
                 || dgram[2] != 0x46 || dgram[3] != 0x53)
             {
-                return "RX " + (dgram == null ? 0 : dgram.Length).ToString(
+                return "RX " + (dgram == null ? 0 : length).ToString(
                     System.Globalization.CultureInfo.InvariantCulture) + " B (not ENFS)";
             }
             var sb = new StringBuilder(64);
@@ -1079,10 +1103,10 @@ namespace Enf.OcsFFT.Transport
                     System.Globalization.CultureInfo.InvariantCulture))
               .Append(" dseq=").Append(EnfProtocol.ReadU32(dgram, 8).ToString(
                     System.Globalization.CultureInfo.InvariantCulture))
-              .Append(" · ").Append(dgram.Length.ToString(
+              .Append(" · ").Append(length.ToString(
                     System.Globalization.CultureInfo.InvariantCulture)).Append(" B · ch:");
             int off = 12;
-            while (off + 3 <= dgram.Length)
+            while (off + 3 <= length)
             {
                 byte id = dgram[off];
                 int len = dgram[off + 1] | (dgram[off + 2] << 8);
@@ -1147,14 +1171,20 @@ namespace Enf.OcsFFT.Transport
             return sb.Length > 0 ? sb.ToString() : "(none)";
         }
 
-        private void OnDatagram(byte[] dgram)
+        private int[] _beforeCounts;   // R55: the reusable before-count scratch (pump thread)
+
+        private void OnDatagram(byte[] dgram, int length)
         {
+            // R55 (S1-14): dgram is the pump's REUSED buffer — valid
+            // only for this call; the parser reads by index and copies
+            // its payloads out (never retains), the tap reads by index
+            // — nothing here outlives the buffer.
             // R281: the wire tap — one line per arriving datagram, only
             // while subscribed (the guard is the cost law)
             Action<string> wireTap = WireLine;
             if (wireTap != null)
             {
-                wireTap(DescribeDatagram(dgram));
+                wireTap(DescribeDatagram(dgram, length));
             }
 
             List<PendingFrame> frames = null;
@@ -1167,7 +1197,7 @@ namespace Enf.OcsFFT.Transport
             lock (_gate)
             {
                 _datagramsReceived++;   // every arrival counts — the diagnostic wire
-                _bytesReceived += dgram.Length;   // R282: the RX meter — every byte, any content
+                _bytesReceived += length;   // R282: the RX meter — every byte, any content
                 // R251: the multi-channel law — snapshot every session
                 // channel's buffered count BEFORE the feed; what each gains
                 // through this datagram is one lockstep frame (the board
@@ -1177,10 +1207,18 @@ namespace Enf.OcsFFT.Transport
                 byte[] sessionChannelBytes = _sessionChannelBytes;
                 bool live = _state == DeviceState.Streaming && _sid != 0
                     && sessionChannels != null && sessionChannelBytes != null;
-                int[] before = null;
+                // R55 (S1-14): the before-counts ride a REUSABLE scratch
+                // (pump-thread state; reallocated ONLY when the
+                // session's channel count changes — was a fresh int[]
+                // per datagram, ~5.5k/s).
+                if (_beforeCounts == null
+                    || _beforeCounts.Length != sessionChannelBytes.Length)
+                {
+                    _beforeCounts = new int[sessionChannelBytes.Length];
+                }
+                int[] before = _beforeCounts;
                 if (live)
                 {
-                    before = new int[sessionChannelBytes.Length];
                     for (int i = 0; i < sessionChannelBytes.Length; i++)
                     {
                         // R282g: in SUM mode the frame's unit is a WINDOW —
@@ -1197,7 +1235,7 @@ namespace Enf.OcsFFT.Transport
                 // being counted garbage). The result is consumed now: the
                 // malformed datagram is counted by the parser and named
                 // ONCE per session on the wire.
-                if (!_parser.Feed(dgram))
+                if (!_parser.Feed(dgram, length))
                 {
                     if (!_malformedAnnounced)
                     {
@@ -1205,7 +1243,7 @@ namespace Enf.OcsFFT.Transport
                         if (wireTap != null)
                         {
                             wireTap("ENF stream: a malformed datagram was rejected WHOLE (len "
-                                + dgram.Length + ") — its valid chunks committed nothing; the count rides MalformedDatagrams");
+                                + length + ") — its valid chunks committed nothing; the count rides MalformedDatagrams");
                         }
                     }
                 }

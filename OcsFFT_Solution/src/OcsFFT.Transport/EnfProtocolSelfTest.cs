@@ -99,6 +99,47 @@ namespace Enf.OcsFFT.Transport
                 && samples[15] == 28672,
                 "STREAM: sample values byte-exact (the ramp -32768..28672)",
                 gotSamples ? samples[0] + "," + samples[15] : "none");
+            // ---- R55 (the V2 audit's S1-14): the PUMP'S OWN ALLOCATION
+            // LAW — the zero-alloc (buffer, length) parser overload. The
+            // laws are the Python mirror's (tools/mirrors/
+            // mirror_r55_udp_pump.py, computed BEFORE the code).
+            {
+                // (1) THE REUSED-BUFFER IDENTITY: the golden datagram
+                // copied into a 65507-byte buffer whose tail holds STALE
+                // bytes — Feed(buffer, length) parses it EXACTLY as the
+                // 1-arg exact-size feed does (same verdict, same samples);
+                // the stale tail beyond the length never leaks.
+                var r55buf = new byte[65535 - 20 - 8];
+                for (int r55i = 0; r55i < r55buf.Length; r55i++) r55buf[r55i] = 0xFF;
+                Array.Copy(dataDgram, r55buf, dataDgram.Length);
+                var r55parser = new EnfStreamParser();
+                bool r55fed = r55parser.Feed(r55buf, dataDgram.Length);
+                List<short> r55samples = null;
+                bool r55got = r55fed && r55parser.Samples.Count == 1
+                    && r55parser.Samples[3].TryGetValue((byte)0, out r55samples)
+                    && r55samples.Count == 16
+                    && r55samples[0] == -32768 && r55samples[15] == 28672
+                    && r55parser.DataDatagrams == 1 && r55parser.Garbage == 0
+                    && r55parser.TotalSamples(3) == 16;
+                SelfTest.Check(r55got,
+                    "R55 the reused-buffer identity: Feed(buffer, length) parses the golden datagram inside a stale-filled 65507 buffer EXACTLY as the exact-size 1-arg feed — the bytes beyond the length never leak into the parse",
+                    r55got ? "16 samples, 0 garbage" : "broken");
+                // (2) THE LENGTH IS THE WALL: a chunk header claiming to
+                // extend past the received LENGTH is malformed WHOLE —
+                // even when the bytes it claims physically EXIST in the
+                // buffer's stale tail (the pump's reused ring).
+                int r55cut = dataDgram.Length + 3;
+                r55buf[dataDgram.Length] = 0x02;      // a chunk id
+                r55buf[dataDgram.Length + 1] = 0x08;  // claims len 8
+                r55buf[dataDgram.Length + 2] = 0x00;
+                // the 8 claimed bytes sit in the stale tail — beyond the wall
+                var r55parser2 = new EnfStreamParser();
+                bool r55verdict = r55parser2.Feed(r55buf, r55cut);
+                SelfTest.Check(!r55verdict,
+                    "R55 the length is the wall: a chunk claiming to run past the received length is rejected WHOLE (transactional) — even though its claimed bytes physically sit in the reused buffer's stale tail (the exact-size semantics UdpClient.Receive used to buy with an allocation per datagram)",
+                    r55parser2.MalformedDatagrams == 1 ? "1 malformed" : "unexpected");
+            }
+
             SelfTest.Check(fed && parser.DataDatagrams == 1 && parser.Garbage == 0
                 && parser.DseqGaps == 0 && parser.TotalSamples(3) == 16,
                 "STREAM: counts (1 data datagram, 0 garbage, 0 gaps)");

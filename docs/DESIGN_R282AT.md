@@ -9264,4 +9264,71 @@ mirror taught to charge MirrorX under the gate — the
 epoch-independence check caught 541,710 vs 8,334) + the silent
 control; full battery 324/324.
 
-Firmware untouched. Stamp R282.150 / 0.1.150.
+## PART R55 — S1-14: THE PUMP ARM IS ALLOCATION-FREE AT STEADY STATE
+
+**The report's own words: per datagram the receive thread allocates
+a byte[] + IPEndPoint from UdpClient.Receive (the same
+IPEndPoint.Snapshot the SciChart autopsy saw bordering the damage),
+a before int[], rawChannels + short[count] per channel, a
+List<PendingFrame>, double[] per channel and DeviceFrame/
+DeviceChannelData/EventArgs — ~10-15 objects per datagram at ~5.5k
+datagrams/s. NOT the proven crash cause — but the autopsies show the
+damage adjacent to this thread's young allocations, so an A/B ARM is
+proposed: Socket.ReceiveFrom on a pre-allocated buffer, a fixed
+EndPoint, and looped frames; if the time-to-death changes, that is
+the direct witness (bench-bound).**
+
+THE DELIVERABLE HALF (the pump arm — the host side of the A/B):
+(1) the receive rides Socket.ReceiveFrom into ONE pre-allocated
+65507-byte buffer (65535 − 20 IP − 8 UDP: every valid IPv4 UDP
+datagram fits by construction; a bigger one is impossible on the
+wire — a hostile local jumbogram lands WSAEMSGSIZE, the pump's
+existing counted-error law); (2) the remote EndPoint is REUSED
+(ReceiveFrom mutates it in place — no IPEndPoint.Snapshot per
+datagram); (3) the event carries the LENGTH — (buffer, length) is
+exactly UdpClient.Receive's exact-size semantics (the stale tail
+never leaks into the parse — 200 random probes + the short-after-long
+case); the buffer is valid ONLY during the handler, and the parser
+reads by index and copies its payloads out (verified on the tree:
+zero field assignments of the array); (4) the before-counts ride a
+reusable scratch, reallocated ONLY when the session's channel count
+changes. The pump's own storm falls from 3 objects/datagram (16.5k/s
+at the report's 5.5k/s) to ~0 at steady state (0.8/s over a 10 s run
+with 5 channel changes). The 1-arg Feed stays (delegating — the 31
+existing test callers keep their law).
+
+THE BENCH-BOUND HALF (named, not hidden): the parse-side ~12
+objects/datagram (frames, per-channel arrays, EventArgs) STAY
+per-datagram — they ESCAPE to consumers, their pooling changes
+consumer-lifetime semantics, and the time-to-death verdict is the
+bench's A/B (the report's own framing: NOT the proven crash cause).
+The pump arm is the host side of that experiment: the bench now has
+a clean variable to flip.
+
+**The engineering notes:** the event signature change ripples to the
+interface, the class, the mock (DirectDatagramSource — the transport
+self-test's own source) and OnDatagram — all in the Transport
+assembly; the parser gains the (byte[], int) overload with the same
+transactional walk (off + 3 > length, off + len > length — the GPT-F02
+law on the new boundary). Two stale pins (the RX meter, the consumed
+Feed result) were re-pointed at the length shapes, their laws
+unchanged.
+
+**The pins (check #324):** the buffer sizing line + the ReceiveFrom
+shape + the reused remote + the (buffer, received) raise + the
+before-scratch guard + the 2-arg overload + the 1-arg delegation +
+the ban on _client.Receive(ref + the event type on both declarations
++ the law comment + two transport test tokens + the executed mirror
+(mirror_r55_udp_pump.py: the allocation counts 3/datagram → ~0, the
+sizing law incl. the jumbogram path, the length law, the no-retain
+probe, the honest ledger — the pump's 3-of-15 share named); 2 new
+TRANSPORT self-tests (the reused-buffer identity + the length-is-the-
+wall; the Core console meter stays 3064); negative battery **3/3** —
+the second negative EXPOSED A PIN GAP first (the scratch's
+realloc-only-on-change guard was not pinned; the battery stayed
+green — the guard pin was added and the negative re-run, now red) —
+(the raise cloned per datagram; the scratch reallocating every
+datagram; the mirror handing the buffer length instead of the
+received) + the silent control; full battery 324/324.
+
+Firmware untouched. Stamp R282.151 / 0.1.151.

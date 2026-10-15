@@ -595,7 +595,17 @@ namespace Enf.OcsFFT.Transport
         /// rejected).</remarks>
         public bool Feed(byte[] dgram)
         {
-            if (dgram == null || dgram.Length < 12) { Garbage++; return false; }
+            return Feed(dgram, dgram == null ? 0 : dgram.Length);
+        }
+
+        /// <summary>R55 (S1-14): the zero-alloc overload — the pump
+        /// hands its REUSED buffer with the received LENGTH; the
+        /// buffer is valid only for this call (this parser reads by
+        /// index and copies its payloads out — it never retains the
+        /// array).</summary>
+        public bool Feed(byte[] dgram, int length)
+        {
+            if (dgram == null || length < 12) { Garbage++; return false; }
             if (dgram[0] != 0x45 || dgram[1] != 0x4E || dgram[2] != 0x46
                 || dgram[3] != 0x53 || dgram[4] != EnfProtocol.ProtoVer)
             {
@@ -610,7 +620,7 @@ namespace Enf.OcsFFT.Transport
             ulong tstamp = 0;
             if ((flags & 0x0001) != 0)
             {
-                if (dgram.Length < 20) { Garbage++; return false; }
+                if (length < 20) { Garbage++; return false; }
                 tstamp = ReadU64(dgram, 12);   // GPT-F01: the first sample's µs (the firmware's own law)
                 off = 20;                       // the u64 timestamp was there
             }
@@ -665,13 +675,13 @@ namespace Enf.OcsFFT.Transport
             Dictionary<byte, List<int>> stSumsByChannel = null;
             int stUnknown = 0, stOverflow = 0;
             int stFirstChunkLen = 0;   // GPT-F01: the first data chunk's DATA BYTE length (the one-grid law)
-            while (off < dgram.Length)
+            while (off < length)
             {
-                if (off + 3 > dgram.Length) { malformed = true; break; }
+                if (off + 3 > length) { malformed = true; break; }
                 byte ch = dgram[off];
                 int len = dgram[off + 1] | (dgram[off + 2] << 8); // DATA BYTE length
                 off += 3;
-                if (off + len > dgram.Length) { malformed = true; break; }
+                if (off + len > length) { malformed = true; break; }
 
                 if (ch == EnfProtocol.ChCtlResponse && len >= 3)
                 {

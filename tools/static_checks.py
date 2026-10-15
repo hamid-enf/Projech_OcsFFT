@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
 # The repository static check suite. Re-established in run round 16 and
@@ -7106,7 +7106,7 @@ def check_r282_transfer_family():
          "public static string TransferModeText(byte mode)",
          "_commandLock",
          "SendCommandLocked",
-         "_bytesReceived += dgram.Length;",
+         "_bytesReceived += length;",   # R55: the length rides the event (the RX meter law unchanged)
          "public long BytesReceived",
          "TransferMode = EnfProtocol.TmRaw;",
          "DecimK = 1;",
@@ -16204,7 +16204,7 @@ def check_gpt_f02_f03_transactional_parser():
         problems.append("the staging pass must precede the commit pass (parse, validate, then commit)")
 
     pins("src/OcsFFT.Transport/EnfDevice.cs",
-        ["if (!_parser.Feed(dgram))",
+        ["if (!_parser.Feed(dgram, length))",   # R55: the zero-alloc overload (the consumed-result law unchanged)
          "public event Action<EnfEndOfSession> EndOfSessionReceived;",
          "public int MalformedDatagrams { get { lock (_gate) { return _parser.MalformedDatagrams; } } }",
          "_malformedAnnounced = false;   // GPT-F02: the naming resets with the session",
@@ -27208,6 +27208,56 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r54_overview_snapshot.py must PASS (the overview snapshot): ' + r54r.stdout.strip()[-200:])
         except Exception as r54ex:
             problems.append('mirror_r54_overview_snapshot.py failed to run: ' + str(r54ex))
+
+    # ---- R55 (the V2 audit's S1-14): THE PUMP ARM IS ALLOCATION-FREE
+    # AT STEADY STATE. UdpClient.Receive spent an exact-size byte[] +
+    # an IPEndPoint snapshot per datagram (~16.5k objects/s at 5.5k
+    # datagrams/s — the young allocations the SciChart autopsy saw
+    # bordering the damage); the before-counts spent another int[] per
+    # datagram. THE LAW: Socket.ReceiveFrom into ONE pre-allocated
+    # 65507-byte buffer (65535-20-8), a REUSED remote EndPoint, the
+    # event carrying the LENGTH ((buffer, length) — exact-size
+    # semantics; the parser reads by index and never retains), the
+    # before-counts on a scratch reallocated only on a channel-count
+    # change. The parse-side objects STAY per-datagram (they escape to
+    # consumers; their pooling changes lifetime semantics — the
+    # death-time A/B verdict is the bench's, the report's own framing:
+    # NOT the proven crash cause). ----
+    dev55 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfDevice.cs')).decode('utf-8-sig')
+    for token in ('private readonly byte[] _rxBuffer = new byte[65535 - 20 - 8];',
+                  'ref _rxRemote',
+                  'handler(_rxBuffer, received)',
+                  '_beforeCounts = new int[sessionChannelBytes.Length];',
+                  '|| _beforeCounts.Length != sessionChannelBytes.Length)',
+                  'private void OnDatagram(byte[] dgram, int length)'):
+        if token not in dev55:
+            problems.append('the R55 pump-allocation law lost a piece (missing %r, S1-14)' % token)
+    if '_client.Receive(ref' in dev55:
+        problems.append('the R55 old UdpClient.Receive allocation (byte[] + IPEndPoint snapshot per datagram) must be GONE (S1-14)')
+    if dev55.count('event Action<byte[], int> DatagramReceived;') != 2:
+        problems.append('the R55 event must carry the length on BOTH the interface and the class (S1-14)')
+    if 'THE PUMP IS\n        // ALLOCATION-FREE AT STEADY STATE' not in dev55:
+        problems.append('the R55 pump law must be named at the buffer (the A/B arm\'s host side, S1-14)')
+    proto55 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfProtocol.cs')).decode('utf-8-sig')
+    if 'public bool Feed(byte[] dgram, int length)' not in proto55:
+        problems.append('the R55 zero-alloc parser overload Feed(byte[], int) must exist (S1-14)')
+    if 'return Feed(dgram, dgram == null ? 0 : dgram.Length);' not in proto55:
+        problems.append('the R55 1-arg Feed must delegate to the length overload (the 31 existing test callers keep their law, S1-14)')
+    stt55 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfProtocolSelfTest.cs')).decode('utf-8-sig')
+    for token in ('R55 the reused-buffer identity',
+                  'R55 the length is the wall'):
+        if token not in stt55:
+            problems.append('the R55 transport corpus lost a test (missing %r, S1-14)' % token)
+    mirror55 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r55_udp_pump.py')
+    if not os.path.exists(mirror55):
+        problems.append('tools/mirrors/mirror_r55_udp_pump.py must exist (mirror-first: the pump allocation law, R55)')
+    else:
+        try:
+            r55r = subprocess.run([sys.executable, mirror55], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r55r.stdout:
+                problems.append('mirror_r55_udp_pump.py must PASS (the pump allocation law): ' + r55r.stdout.strip()[-200:])
+        except Exception as r55ex:
+            problems.append('mirror_r55_udp_pump.py failed to run: ' + str(r55ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
