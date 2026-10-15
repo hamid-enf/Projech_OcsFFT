@@ -9332,3 +9332,59 @@ datagram; the mirror handing the buffer length instead of the
 received) + the silent control; full battery 324/324.
 
 Firmware untouched. Stamp R282.151 / 0.1.151.
+
+## PART R56 — F-15 PHASE 2: THE REMAINING CENSUS TRUTH (xsa= / kmax=)
+
+**The verdict's own words: the round is worth it for the rewrite cadence
+plus three instruments — the UI tick max, the pin timer, the
+series-vs-axis field — and the heartbeat priority.** Phase 1 was
+adjudicated CLOSED on the tree, no edit: the pull-owned rewrite
+generations, the slow-sweep quantum (B7), srs= reading the DRAWN window,
+utk=/tf=, pmax=, xe=, the Normal heartbeat, and the xq run-boundary
+guard — the B-rounds had already delivered every one. The remainder is
+this round:
+
+**xsa= — the DIRECT series-vs-axis field the verdict asked for:** the
+axis's right edge minus the drawn span's right edge, RAW — no clamp, no
+derivation, max per second. The per-sample identity xsa == xq + srs
+holds at every instant (the mirror proves it exact), but xsa is the
+bill read as ITSELF: the F-19 t=20s pathology — xq~0 while the honest
+gap was 1442 ms — now prints 1442 directly. A negative overhang (the
+series ahead of the axis) ships RAW; the srs clamp must not leak into
+the direct field. The census line gates xsa= on its sample count — an
+unsampled second stays silent, never a fake 0.
+
+**kmax= — the knob's real bill (F-15's second NO-INSTRUMENT: "the
+knob's real bill lands in class 2, diluted 10x by the EMA"):** the max
+across BOTH halves of the knob's path — the light handler (a
+try/finally riding the whole body, so every exit path pays the meter)
+and the settle tick's heavy apply (retention, fence, publish). Raw max,
+no EMA.
+
+**The GC pause instrument stays DEFERRED-BENCH, named, not hidden:** a
+runtime-tier GC API surface is unverifiable without a compiler in the
+sandbox — the never-ship-unverifiable-API law. The gen counts (xe=)
+already ride the census.
+
+**The mirror (tools/mirrors/mirror_r56_census_truth.py, PASS):** the
+per-sample identity xsa == xq + srs raw; the t=20s pathology read
+directly (1442 ms); the negative overhang unclamped; the knob storm
+→ one settle apply; the phase-1 + defer ledger.
+
+**The pins ride the R33 law block (battery 324 — no new check class;
+the console meter stays 3064, the R53/R54 headless-WPF precedent):**
+the axisRead hoist + the raw xsa line + the max/sample pair + both knob
+meter sites + both census fields + the flush + the sample-count gate +
+the ban on an xsa clamp + the executed mirror. Negative battery
+**3/3** (the xsa sample site removed — three tokens red at once; the
+settle half of the knob meter removed; the mirror verdict flipped) +
+the silent control; full battery 324/324.
+
+**A round-log confession:** mid-round a `git checkout` on the window
+file — the "restore" after a missed anchor (the wrong indent) ran
+against HEAD, not the working tree — wiped the uncommitted phase-2
+edits. The rebuild was driven by the pin tokens themselves: the law was
+written before the second application, and defined the code. The full
+battery and all three negatives were re-taken on the rebuilt tree.
+
+Firmware untouched. Stamp R282.152 / 0.1.152.

@@ -408,6 +408,20 @@ namespace Enf.OcsFFT.App.Views
         private double _secDonePinPathMaxMs;
         private double _seriesStalenessMaxMs;
         private double _secDoneSeriesStalenessMs;
+        // R56 (F-15 phase 2, the census truth): xsa= — the DIRECT
+        // series-vs-axis gap the verdict asked for: the axis's right edge
+        // minus the drawn span's right edge, RAW (no clamp — a negative
+        // overhang is honest; the srs clamp must not leak), max per
+        // second. kmax= — the knob's real bill: the max across BOTH halves
+        // of its path (the light handler and the settle tick's heavy
+        // apply — F-15's second NO-INSTRUMENT: the bill was diluted 10x
+        // by the EMA; the raw max is the truth the census owes him).
+        private double _axisSeriesGapMaxMs;
+        private long _axisSeriesGapSamples;
+        private double _secDoneAxisSeriesGapMs;
+        private long _secDoneAxisSeriesGapSamples;
+        private double _knobPathMaxMs;
+        private double _secDoneKnobPathMaxMs;
         // R282at-B6 census tf=: the UI tick's own FIRE COUNT per second —
         // the survival number (utk measures the tick's cost, tf its life:
         // the starved benches read utk=0 because the tick never ran, and a
@@ -1095,6 +1109,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 _timebaseSettleTimer.Stop();
                 if (!_running || _triggerMode) return;
+                // R56 (F-15 phase 2, kmax=): half two — the settle tick's
+                // HEAVY apply (retention, fence, publish) that the dwell
+                // law rate-bounds. Raw max, no EMA.
+                long r56settle0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 // the settled application: retention + the fence + the knob's
                 // own log line + the record-window publish — ONE per settle
                 EnsureRollingRetention();
@@ -1124,6 +1142,9 @@ namespace Enf.OcsFFT.App.Views
                     _recordWindowPendingSeconds = _rollingWindowSeconds;   // R5-2: frozen beside the ask
                     _recordWindowPendingValid = true;
                 }
+                double r56settleMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - r56settle0)
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (r56settleMs > _knobPathMaxMs) _knobPathMaxMs = r56settleMs;
             };
             // R282at-B32 (his ruling: «شاید مشکل از Time Division هست ... تغییرات سریعش
             // رو می‌تونیم محدود بکنیم» — and the data agreed): the DWELL LAW.
@@ -1950,6 +1971,13 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private void OnTimebaseKnobChanged()
         {
+            // R56 (F-15 phase 2, kmax=): the knob's real bill, half one —
+            // this LIGHT handler. The try/finally rides the whole body so
+            // every exit path pays the meter; the settle tick's HEAVY
+            // apply is the other half. No EMA — the dilution dies here.
+            long r56knob0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
             if (SdivSlider == null) return;   // during InitializeComponent
             Enf.OcsFFT.Core.UiStallTrail.Mark("knob");   // R282at-B9: the knob's own street — the next mark names its completion
             UpdateTimebaseReadout();   // the readout is ALWAYS live — his hand sees the truth instantly
@@ -2025,6 +2053,13 @@ namespace Enf.OcsFFT.App.Views
                 // laws above; a scope with no record (nothing captured yet)
                 // does nothing, honestly.
                 RedrawFrozenRecord();
+            }
+            }
+            finally
+            {
+                double r56knobMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - r56knob0)
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (r56knobMs > _knobPathMaxMs) _knobPathMaxMs = r56knobMs;
             }
         }
 
@@ -3476,6 +3511,12 @@ namespace Enf.OcsFFT.App.Views
             _secDonePinPathMaxMs = 0;
             _seriesStalenessMaxMs = 0;
             _secDoneSeriesStalenessMs = 0;
+            _axisSeriesGapMaxMs = 0;   // R56: the direct gap + the knob path start the run clean
+            _axisSeriesGapSamples = 0;
+            _secDoneAxisSeriesGapMs = 0;
+            _secDoneAxisSeriesGapSamples = 0;
+            _knobPathMaxMs = 0;
+            _secDoneKnobPathMaxMs = 0;
             _uiSecAnchor = 0;
             // R282at A5: the structural snapshot starts the run clean too
             // (the census must never print the previous run's second) and
@@ -6820,6 +6861,9 @@ namespace Enf.OcsFFT.App.Views
                     _secDoneUiTickFires = _uiTickFires;   // R282at-B6: tf=
                     _secDonePinPathMaxMs = _pinPathMaxMs;   // R282at-B5: pmax=
                     _secDoneSeriesStalenessMs = _seriesStalenessMaxMs;   // R282at-B5: srs=
+                    _secDoneAxisSeriesGapMs = _axisSeriesGapMaxMs;   // R56: xsa= — the direct series-vs-axis gap
+                    _secDoneAxisSeriesGapSamples = _axisSeriesGapSamples;
+                    _secDoneKnobPathMaxMs = _knobPathMaxMs;   // R56: kmax= — the knob's real bill
                     _secReadMax = 0;
                     _secStatMax = 0;
                     _viewAdvMaxMs = 0;
@@ -6827,6 +6871,9 @@ namespace Enf.OcsFFT.App.Views
                     _uiTickFires = 0;   // R282at-B6: tf= rotates with the second
                     _pinPathMaxMs = 0;
                     _seriesStalenessMaxMs = 0;
+                    _axisSeriesGapMaxMs = 0;   // R56: the second's gap + knob path rotate clean
+                    _axisSeriesGapSamples = 0;
+                    _knobPathMaxMs = 0;
                     _uiSecAnchor = uiSecNow;
                 }
             }
@@ -9285,6 +9332,18 @@ namespace Enf.OcsFFT.App.Views
                         - _drawnSpanRightSeconds);
                     if (srsMs < 0) srsMs = 0;
                     if (srsMs > _seriesStalenessMaxMs) _seriesStalenessMaxMs = srsMs;
+                    // R56 (F-15 phase 2): xsa= — the DIRECT bill, no clamp
+                    // and no derivation: the axis's right edge minus the
+                    // drawn span's right edge. The F-19 t=20s pathology
+                    // (xq~0 while the honest gap was 1442 ms) reads as
+                    // ITSELF here; a negative overhang ships RAW.
+                    bool axisRead = ScopeChart.TryGetVisibleXRange(out qA, out qB);
+                    if (axisRead && qB > _drawnSpanRightSeconds)
+                    {
+                        double xsaMs = 1000.0 * (qB - _drawnSpanRightSeconds);
+                        _axisSeriesGapSamples++;
+                        if (xsaMs > _axisSeriesGapMaxMs) _axisSeriesGapMaxMs = xsaMs;
+                    }
                 }
             }
         }
@@ -11092,6 +11151,14 @@ namespace Enf.OcsFFT.App.Views
                         + " tf=" + _secDoneUiTickFires.ToString(CultureInfo.InvariantCulture)
                         + " pmax=" + _secDonePinPathMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " srs=" + _secDoneSeriesStalenessMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                        // R56 (F-15 phase 2): the direct bills. xsa= — the
+                        // axis's right edge minus the drawn span's right
+                        // edge, RAW, gated on its sample count so an
+                        // unsampled second stays silent (never a fake 0).
+                        // kmax= — the knob's real path, the max of the
+                        // handler and the settle apply, no EMA.
+                        + (_secDoneAxisSeriesGapSamples > 0 ? " xsa=" + _secDoneAxisSeriesGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms" : "")
+                        + " kmax=" + _secDoneKnobPathMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         // R282f: the quake's own numbers (his «زلزله مانند»
                         // — the whole chart racing on X): the per-tick
                         // axis-right-edge minus newest-sample lag, min..max

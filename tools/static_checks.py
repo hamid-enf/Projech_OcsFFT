@@ -27258,6 +27258,47 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r55_udp_pump.py must PASS (the pump allocation law): ' + r55r.stdout.strip()[-200:])
         except Exception as r55ex:
             problems.append('mirror_r55_udp_pump.py failed to run: ' + str(r55ex))
+
+    # ---- R56 (the F-report's F-15 phase 2): THE REMAINING CENSUS
+    # TRUTH. Phase 1 was adjudicated CLOSED on the tree (the B-rounds
+    # delivered it: the pull-owned rewrite generations + the quantum,
+    # utk=/tf=, pmax=, xe=/srs= reading the DRAWN window, the Normal
+    # heartbeat, the xq run-boundary guard). The remainder: xsa= — the
+    # DIRECT series-vs-axis field the verdict asked for (axis right
+    # minus the drawn span's right, RAW, no clamp, max per second —
+    # the F-19 t=20s pathology reads 1442 ms directly where xq~0 left
+    # the bill to the reader); kmax= — the knob-path meter (F-15's
+    # second NO-INSTRUMENT: the max of the handler and the settle
+    # tick's heavy apply); the GC pause instrument stays DEFERRED-BENCH
+    # (unverifiable runtime API surface — named, not hidden). ----
+    osc56 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views',
+                                   'OscilloscopeWindow.xaml.cs')).decode('utf-8-sig')
+    for token in ('bool axisRead = ScopeChart.TryGetVisibleXRange(out qA, out qB)',
+                  'double xsaMs = 1000.0 * (qB - _drawnSpanRightSeconds);',
+                  'if (xsaMs > _axisSeriesGapMaxMs) _axisSeriesGapMaxMs = xsaMs;',
+                  'if (r56knobMs > _knobPathMaxMs) _knobPathMaxMs = r56knobMs;',
+                  'if (r56settleMs > _knobPathMaxMs) _knobPathMaxMs = r56settleMs;',
+                  '" xsa=" + _secDoneAxisSeriesGapMs',
+                  '" kmax=" + _secDoneKnobPathMaxMs',
+                  '_secDoneAxisSeriesGapSamples = _axisSeriesGapSamples;'):
+        if token not in osc56:
+            problems.append('the R56 census-truth law lost a piece (missing %r, F-15 phase 2)' % token)
+    # the direct field must be RAW — the srs clamp must not leak into xsa
+    if 'if (xsaMs < 0) xsaMs = 0;' in osc56:
+        problems.append('the R56 xsa must stay RAW (a negative overhang is honest — the srs clamp must not leak, F-15 phase 2)')
+    # the census gates xsa on its sample count (an unsampled second stays silent)
+    if '_secDoneAxisSeriesGapSamples > 0' not in osc56:
+        problems.append('the R56 xsa census field must gate on its sample count (never a fake 0, F-15 phase 2)')
+    mirror56 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r56_census_truth.py')
+    if not os.path.exists(mirror56):
+        problems.append('tools/mirrors/mirror_r56_census_truth.py must exist (mirror-first: the census truth, R56)')
+    else:
+        try:
+            r56r = subprocess.run([sys.executable, mirror56], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r56r.stdout:
+                problems.append('mirror_r56_census_truth.py must PASS (the census truth): ' + r56r.stdout.strip()[-200:])
+        except Exception as r56ex:
+            problems.append('mirror_r56_census_truth.py failed to run: ' + str(r56ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:
