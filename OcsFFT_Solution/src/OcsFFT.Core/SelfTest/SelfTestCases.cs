@@ -29708,6 +29708,36 @@ steps:
                 "oip3=" + ip3.Oip3Db.ToString("F6",
                     CultureInfo.InvariantCulture));
 
+            // ---- R47 (S14-10): the IM products read the +/-2 local max ----
+            {
+                // the non-coherent shape: the true products land ONE BIN
+                // off the exact integer 2f1-f2 / 2f2-f1 (the Rect
+                // scalloping under-read by up to 3.9 dB at the exact bin;
+                // the empty exact bin read nothing at all)
+                var reL = new double[n / 2 + 1];
+                var imL = new double[n / 2 + 1];
+                reL[100] = 1.0;
+                reL[120] = 1.0;
+                reL[81] = 0.01;      // 2*100-120 = 80, the product sits at 81
+                reL[139] = 0.01;     // 2*120-100 = 140, the product sits at 139
+                Ip3Result off = SpectrumPresets.Ip3Analyze(reL, imL, fs);
+                SelfTest.Check(
+                    Math.Abs(off.Im3LowHz - 80 * binw) < 1e-9
+                    && Math.Abs(off.Im3HighHz - 140 * binw) < 1e-9
+                    && Math.Abs(off.Imd3LowDb - 40.0) < 1e-9
+                    && Math.Abs(off.Imd3HighDb - 40.0) < 1e-9,
+                    "R47/S14-10 the IM3 local max: products one bin off the exact 2f1-f2 / 2f2-f1 still read their TRUE power (40 dB delta, the exact-bin read found nothing); the reported frequency stays the nominal product bin",
+                    "imd3=" + off.Imd3LowDb.ToString("F3", CultureInfo.InvariantCulture)
+                    + "/" + off.Imd3HighDb.ToString("F3", CultureInfo.InvariantCulture));
+                // the smeared product: the taller bin of the smear wins
+                reL[81] = 0.008;
+                reL[80] = 0.012;
+                Ip3Result smear = SpectrumPresets.Ip3Analyze(reL, imL, fs);
+                SelfTest.Check(Math.Abs(smear.Imd3LowDb - (0.0 - 20.0 * Math.Log10(0.012))) < 1e-9,
+                    "R47/S14-10 a SMEARED product reads its tallest bin (the local max, never the nominal bin's dip)",
+                    smear.Imd3LowDb.ToString("F3", CultureInfo.InvariantCulture));
+            }
+
             // ---- P2: SNR on the deterministic flat floor ------------
             re = new double[n / 2 + 1];
             im = new double[n / 2 + 1];
@@ -33177,6 +33207,32 @@ steps:
             var peaksRel = FftPeakDetector.Detect(mag, null, N, Fs, cfgRel, 0);
             SelfTest.Check(peaksRel.Count == 3 && peaksRel[0].BinIndex == k1,
                 "the relative-to-max floor (0.1): grass below 10%% of the max drops out, the tones stay");
+
+            // R47 (S14-10): the taller close peak WINS the neighbourhood
+            {
+                var magT = new double[N / 2 + 1];
+                magT[300] = 5.0;
+                magT[302] = 9.0;   // within MinDistanceBins=3 of 300, and TALLER
+                var peaksT = FftPeakDetector.Detect(magT, null, N, Fs, cfg, 0);
+                bool tallerWins = peaksT.Count == 1 && peaksT[0].BinIndex == 302
+                    && peaksT[0].AmplitudePeak == 9.0;
+                // the weaker newcomer still waits
+                var magW = new double[N / 2 + 1];
+                magW[300] = 9.0;
+                magW[303] = 5.0;
+                var peaksW = FftPeakDetector.Detect(magW, null, N, Fs, cfg, 0);
+                bool weakerWaits = peaksW.Count == 1 && peaksW[0].BinIndex == 300;
+                // a cluster collapses to its tallest survivor
+                var magC = new double[N / 2 + 1];
+                magC[300] = 2.0;
+                magC[302] = 4.0;
+                magC[304] = 6.0;
+                var peaksC = FftPeakDetector.Detect(magC, null, N, Fs, cfg, 0);
+                bool cluster = peaksC.Count == 1 && peaksC[0].BinIndex == 304;
+                SelfTest.Check(tallerWins && weakerWaits && cluster,
+                    "R47/S14-10 the tallest close peak wins: a newcomer within MinDistanceBins EVICTS a weaker neighbour (the first-scanned's silent drop is dead), a weaker newcomer waits, and a cluster collapses to its tallest survivor",
+                    tallerWins + "/" + weakerWaits + "/" + cluster);
+            }
 
             var magNear = new double[N / 2 + 1];
             magNear[300] = 1.0; magNear[305] = 0.9;

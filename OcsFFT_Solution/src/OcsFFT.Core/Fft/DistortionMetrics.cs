@@ -288,7 +288,19 @@ namespace Enf.OcsFFT.Core.Fft
             for (int i = 0; i < products.Count; i++)
             {
                 int k = products[i];
-                pIm += re[k] * re[k] + im[k] * im[k];
+                // S14-10 (R47): the product's power is the MAX over its
+                // +/-2 bin neighbourhood (PowerDbLocalMax's law, in power
+                // units) — the exact integer bin sits up to a bin off for
+                // non-coherent tones and under-reported the IM
+                int lo = Math.Max(1, k - 2);
+                int hi = Math.Min(bins - 1, k + 2);
+                double best = 0.0;
+                for (int w = lo; w <= hi; w++)
+                {
+                    double pw = re[w] * re[w] + im[w] * im[w];
+                    if (pw > best) best = pw;
+                }
+                pIm += best;
             }
             double pTones = re[best1] * re[best1] + im[best1] * im[best1]
                 + re[best2] * re[best2] + im[best2] * im[best2];

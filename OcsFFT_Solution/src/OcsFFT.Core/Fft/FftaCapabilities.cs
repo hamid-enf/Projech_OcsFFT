@@ -45,7 +45,15 @@ namespace Enf.OcsFFT.Core.Fft
 
     public static class FftaCapabilities
     {
-        /// <summary>The complete surveyed capability set of the FFTA library.</summary>
+        /// <summary>The complete surveyed capability set of the FFTA
+        /// library. S14-10 (the V2 audit's capabilities item, R47) — THE
+        /// HONEST SCOPE: this is the SPEC the library implements (the
+        /// surveyed enum), NOT a runtime probe. Supports(feature) answers
+        /// membership in the spec; whether the native DLL (and its
+        /// CMSIS-DSP kernels) is actually PRESENT on this machine rides
+        /// FftaNative's own load verdict — the self-test reports the
+        /// native section as SKIPPED when the DLL is absent, never
+        /// faked.</summary>
         public static readonly FftaFeature[] All =
         {
             FftaFeature.FftF32,

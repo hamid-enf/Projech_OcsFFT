@@ -8852,3 +8852,68 @@ whole-list scan back, the lookback bound gutted, the mirror's
 lookback corrupted) + the silent control; full battery 324/324.
 
 Firmware untouched. Stamp R282.142 / 0.1.142.
+
+## PART R47 — S18, part 1: the wrap-up — the small-law sweep of the S14 leftovers
+
+**S14-09 (the exports and the masks) — DONE.** (a) R() rode "R" — the
+shortest round-trip on net10 but NOT guaranteed on net472 (the known
+Framework hole), so the twin builds' exports parsed to DIFFERENT
+doubles. THE LAW: G17 (round-trips on both TFMs). (b) A non-finite
+number in a JSON slot wrote BARE NaN/Infinity — every strict parser
+rejected the whole file. THE LAW: JN — non-finite writes null (the
+honest absent), finite stays round-trippable; the JSON data arrays
+ride the same law. (c) A NaN cutoff/band made the mask comparisons
+false for every bin — the whole mask read zero, silently. THE LAW:
+the finite border on cutoff/transition/low/high (the R42 family).
+(d) The MaskShape doc names its true curves: FlatTop is the
+smootherstep and Kaiser the cubic smoothstep — the FFTA wire names
+kept verbatim for parity (renaming would break the contract).
+
+**S14-10 — items 1, 5, 6, 4 DONE.** (1) The peak detector's
+first-scanned-keeps dropped a TALLER close peak silently — THE LAW:
+the newcomer evicts the tallest close neighbour (a weaker newcomer
+still waits; a cluster collapses to its tallest survivor) — the ONE
+deliberate parity deviation the V2 audit ordered, named in the
+header (the dead TooClose retired with it). (5) The IM3/IMD products
+read the EXACT integer bin 2f1−f2 — up to a bin off for non-coherent
+tones, up to 3.9 dB of Rect scalloping, the IM UNDER-reported. THE
+LAW: the product's power is the max over the ±2-bin neighbourhood
+(PowerDbLocalMax; the windows never reach the tones — the tone gap
+is ≥ 8 bins by construction). (6) The SNR preset's line names its
+law: "tone-to-floor, per bin" (it is NOT FftMetrics' full-band SNR —
+the two differ by ~10·log10(N/2/ENBW)). (4) FftaCapabilities' doc
+states the honest scope: the surveyed SPEC, never a runtime probe —
+the native DLL's presence rides FftaNative's own load verdict.
+
+**S14-08 — DONE (the label half).** The EMC verdict now names its
+RBW: "fs/N — indicative, not CISPR 16-1-1's 9/120 kHz" (the QP
+detector's charge constant rides the frame cadence; the verdict was
+already "pre-compliance (indicative)"). The Pow(10, db/20) per-bin
+cost and the streaming STFT write stay deferred (bench-bound).
+
+**Adjudicated CLOSED on the tree:** S14-10 item 3 (the "Average hold
+(dB trace)" label + the R174 power-vs-dB doc) and the advisory
+verdict label above. **Deferred with named prerequisites:** S14-10
+item 2 (the THD above-Nyquist inconsistency — an aliasing-law design
+decision that moves goldens), S14-10 item 4's runtime probe half,
+S14-08's detector rework, S14-09's streaming STFT export, S9-05 (the
+SetPointMarkers cap), S10-05 (the overview lock scope), S12-05..08
+(the trigger family), S1-14 (the UDP A/B arm — bench-bound), F-15
+phase 2, the R32 P3 batch and §6ج — the next rounds' map.
+
+**Meters:** the R47 pins in check #324 (the three export tokens + the
+"R" ban, the three mask tokens, the three peak tokens + the
+silent-drop ban + the dead TooClose gone, the three preset tokens,
+the IMD local-max token, the two window labels, the capability doc,
+the three test pins, the executed mirror); mirror mirror_r47_wrapup.py
+(the G17 round-trip, json.loads ACCEPTING the file the old law
+rejected, the tallest-wins law, the weaker-newcomer wait, the cluster
+collapse, the ±1-off product found at true power, the smeared
+product's tallest bin, the empty neighbourhood); 3 new C# self-tests
+(the console meter: 3044 = 3041 + 3; the existing IP3/IMD goldens
+survive — the exact-bin fixtures are identity under the local-max
+law); negatives 3/3 (the "R"+bare-NaN back, the silent drop back, the
+mirror's IM window gutted) + the silent control; full battery
+324/324.
+
+Firmware untouched. Stamp R282.143 / 0.1.143.

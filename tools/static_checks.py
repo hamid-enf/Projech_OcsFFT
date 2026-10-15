@@ -26853,6 +26853,84 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r46_event_index.py must PASS (the MaxSpan lookback law): ' + r46r.stdout.strip()[-200:])
         except Exception as r46ex:
             problems.append('mirror_r46_event_index.py failed to run: ' + str(r46ex))
+
+    # ---- R47 (the S18 wrap-up round, part 1 — the small-law sweep of
+    # the S14 leftovers): S14-09 — "R" does not round-trip on net472
+    # (the known Framework hole) while the net10 twin emits the shortest
+    # form, so the two TFMs' exports parsed to DIFFERENT doubles: R()
+    # rides G17 now; and a non-finite number in a JSON slot wrote BARE
+    # NaN/Infinity — every strict parser rejected the whole file: the
+    # JN law writes null (the honest absent), the JSON data arrays
+    # included; the MaskShape doc names its true curves (FlatTop =
+    # smootherstep, Kaiser = the cubic — the FFTA wire names kept for
+    # parity); the mask borders refuse non-finite cutoff/band/transition
+    # (a NaN band zeroed the whole mask silently). S14-10 — the peak
+    # detector's first-scanned-keeps dropped a TALLER close peak
+    # silently: the newcomer now evicts the tallest close neighbour
+    # (the ONE deliberate parity deviation the V2 audit ordered, named
+    # in the header); the IM3/IMD products read the +/-2-bin local max
+    # (the exact integer bin sits up to a bin off for non-coherent
+    # tones — up to 3.9 dB of Rect scalloping under-reported the IM);
+    # the SNR preset's line names its law (tone-to-floor, per bin);
+    # FftaCapabilities' doc states spec-vs-runtime honestly; the EMC
+    # verdict names its RBW (fs/N — indicative, not CISPR 16-1-1's
+    # 9/120 kHz). Adjudicated CLOSED on the tree: S14-10 item 3 (the
+    # "Average hold (dB trace)" label + the R174 doc), S14-08's
+    # advisory verdict label ("pre-compliance (indicative)"). ----
+    se47 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumExport.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('return value.ToString("G17", CultureInfo.InvariantCulture);',
+                  'private static string JN(double value)',
+                  'sb.Append(JN(values[i]));'):
+        if token not in se47:
+            problems.append('SpectrumExport lost an R47 piece (missing %r, S14-09)' % token)
+    if '.ToString("R"' in se47:
+        problems.append('the non-round-tripping "R" format is back in SpectrumExport (R47/S14-09)')
+    sm47 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumMask.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('if (double.IsNaN(cutoffHz) || double.IsInfinity(cutoffHz))',
+                  'if (double.IsNaN(lowHz) || double.IsInfinity(lowHz))',
+                  'FlatTop is the smootherstep 6t^5-15t^4+10t^3 and Kaiser is the'):
+        if token not in sm47:
+            problems.append('SpectrumMask lost an R47 piece (missing %r, S14-09)' % token)
+    pd47 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'FftPeakDetector.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('if (p.AmplitudePeak <= evictAmp) continue;',
+                  'peaks.RemoveAt(evict);',
+                  'the C\'s silent drop of a taller newcomer was the'):
+        if token not in pd47:
+            problems.append('FftPeakDetector lost an R47 piece (missing %r, S14-10)' % token)
+    if 'if (TooClose(peaks, k, minDistance)) continue;' in pd47:
+        problems.append('the first-scanned-keeps silent drop is back in FftPeakDetector (R47/S14-10)')
+    sp47 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumPresets.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('public static double PowerDbLocalMax(double[] re, double[] im, int k)',
+                  'double qLow = PowerDbLocalMax(re, im, kLow);',
+                  'double qHigh = PowerDbLocalMax(re, im, kHigh);'):
+        if token not in sp47:
+            problems.append('SpectrumPresets lost an R47 piece (missing %r, S14-10)' % token)
+    dm47 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'DistortionMetrics.cs')).decode('utf-8-sig', errors='replace')
+    if 'double pw = re[w] * re[w] + im[w] * im[w];' not in dm47:
+        problems.append('ImdAnalyze lost its +/-2-bin local-max product read (R47/S14-10)')
+    fw47 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs')).decode('utf-8-sig', errors='replace')
+    for token in ('"SNR (tone-to-floor, per bin)   signal "',
+                  'kHz (fs/N — indicative, not CISPR 16-1-1\'s 9/120 kHz)"'):
+        if token not in fw47:
+            problems.append('the FFT window lost an R47 label (missing %r)' % token)
+    fc47 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'FftaCapabilities.cs')).decode('utf-8-sig', errors='replace')
+    if 'NOT a runtime probe' not in fc47:
+        problems.append('FftaCapabilities lost its spec-vs-runtime honesty doc (R47/S14-10)')
+    for token in ('R47/S14-10 the IM3 local max',
+                  'R47/S14-10 a SMEARED product reads its tallest bin',
+                  'R47/S14-10 the tallest close peak wins'):
+        if token not in stc:
+            problems.append('the R47 family lost a test pin (missing %r)' % token)
+    mirror47 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r47_wrapup.py')
+    if not os.path.exists(mirror47):
+        problems.append('tools/mirrors/mirror_r47_wrapup.py must exist (mirror-first: the export/peak/IM laws, R47)')
+    else:
+        try:
+            r47r = subprocess.run([sys.executable, mirror47], capture_output=True, text=True, timeout=180)
+            if 'RESULT: PASS' not in r47r.stdout:
+                problems.append('mirror_r47_wrapup.py must PASS (the export/peak/IM laws): ' + r47r.stdout.strip()[-200:])
+        except Exception as r47ex:
+            problems.append('mirror_r47_wrapup.py failed to run: ' + str(r47ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

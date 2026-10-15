@@ -142,8 +142,10 @@ namespace Enf.OcsFFT.Core.Fft
             }
             double binWidth = sampleRateHz / n;
             double p1 = PowerDb(re, im, best1);
-            double qLow = PowerDb(re, im, kLow);
-            double qHigh = PowerDb(re, im, kHigh);
+            // S14-10 (R47): the IM3 products read the +/-2 bin local max
+            // (the exact-bin read under-reported by the scalloping)
+            double qLow = PowerDbLocalMax(re, im, kLow);
+            double qHigh = PowerDbLocalMax(re, im, kHigh);
             var result = new Ip3Result();
             result.Fundamental1Hz = best1 * binWidth;
             result.Fundamental2Hz = best2 * binWidth;
@@ -294,6 +296,26 @@ namespace Enf.OcsFFT.Core.Fft
                 }
                 bins = length;
             }
+        }
+
+        /// <summary>S14-10 (the V2 audit's IM item, R47): the product's
+        /// power as the MAX over the +/-2 bin neighbourhood — the exact
+        /// integer bin 2f1-f2 sits up to a bin off for non-coherent tones
+        /// and the Rect scalloping under-reads by up to 3.9 dB, so the IM
+        /// was UNDER-reported. The window is clamped to [1, bins-1]; an
+        /// empty neighbourhood reads -inf (the honest absent).</summary>
+        public static double PowerDbLocalMax(double[] re, double[] im, int k)
+        {
+            int bins = re.Length;
+            int lo = Math.Max(1, k - 2);
+            int hi = Math.Min(bins - 1, k + 2);
+            double best = 0.0;
+            for (int i = lo; i <= hi; i++)
+            {
+                double p = re[i] * re[i] + im[i] * im[i];
+                if (p > best) best = p;
+            }
+            return best > 0.0 ? 10.0 * Math.Log10(best) : double.NegativeInfinity;
         }
 
         public static double PowerDb(double[] re, double[] im, int k)

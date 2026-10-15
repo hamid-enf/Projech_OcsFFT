@@ -28,6 +28,10 @@
 // the NYQUIST EDGE — the last bin is never a local max (ffta_peak.c's
 // is_local_max returns false at k+1 >= length; the Max method still
 // finds it). No behavior change: changing either would BREAK parity.
+// (R47/S14-10 — the ONE deliberate deviation the V2 audit ordered: the
+// MinDistanceBins neighbourhood keeps its TALLEST peak, not the
+// first-scanned; the C's silent drop of a taller newcomer was the
+// audit's own finding. The rest of the flow stays the parity twin.)
 // =====================================================================
 
 using System;
@@ -98,16 +102,6 @@ namespace Enf.OcsFFT.Core.Fft
             return mag[k] >= mag[k - 1] && mag[k] > mag[k + 1];
         }
 
-        private static bool TooClose(List<FftPeak> peaks, int k, int minDistance)
-        {
-            for (int i = 0; i < peaks.Count; i++)
-            {
-                int d = Math.Abs(peaks[i].BinIndex - k);
-                if (d < minDistance) return true;
-            }
-            return false;
-        }
-
         /// <summary>Detect peaks over a one-sided magnitude array (FFTA's
         /// exact flow). phase may be null (0 rad). Returns the amplitude-
         /// sorted list, at most min(cfg.MaxPeaks, 32) entries.</summary>
@@ -165,9 +159,31 @@ namespace Enf.OcsFFT.Core.Fft
                 {
                     if (!IsLocalMax(magnitude, k)) continue;
                 }
-                if (TooClose(peaks, k, minDistance)) continue;
-
                 FftPeak p = MakePeak(magnitude, phase, k, fftSize, sampleRateHz);
+                // S14-10 (the V2 audit's peak item, R47): a peak too close
+                // to an EXISTING one used to be dropped SILENTLY — the
+                // first-SCANNED (lower frequency) survived even when the
+                // newcomer was TALLER. THE LAW: the taller wins — the
+                // newcomer evicts the tallest close neighbour and takes
+                // its place in the amplitude-sorted list (a weaker
+                // newcomer still waits; a cluster collapses to its
+                // tallest survivor).
+                int evict = -1;
+                double evictAmp = double.NegativeInfinity;
+                for (int i = 0; i < peaks.Count; i++)
+                {
+                    if (Math.Abs(peaks[i].BinIndex - k) < minDistance
+                        && peaks[i].AmplitudePeak > evictAmp)
+                    {
+                        evictAmp = peaks[i].AmplitudePeak;
+                        evict = i;
+                    }
+                }
+                if (evict >= 0)
+                {
+                    if (p.AmplitudePeak <= evictAmp) continue;   // the neighbour is taller
+                    peaks.RemoveAt(evict);
+                }
                 // Amplitude-sorted insertion at the capacity (FFTA's
                 // insert_peak_sorted: the weakest falls off the end).
                 int pos = peaks.Count;

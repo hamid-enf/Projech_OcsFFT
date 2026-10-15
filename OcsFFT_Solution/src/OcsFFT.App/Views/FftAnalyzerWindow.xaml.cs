@@ -2472,7 +2472,11 @@ namespace Enf.OcsFFT.App.Views
                 {
                     SnrResult r = SpectrumPresets.SnrAnalyze(re, im, _analysisFs,
                         _analysisWindow, _analysisWindowParams);   // S14-03: the guard rides the analysis window
-                    PresetText.Text = "SNR   signal " + FormatDb(r.SignalDb)
+                    // S14-10 (R47): the preset's own line names its law —
+                    // the strongest bin against the MEDIAN of the others
+                    // (a per-bin tone-to-floor reading, NOT FftMetrics'
+                    // full-band SNR: the two differ by ~10·log10(N/2/ENBW))
+                    PresetText.Text = "SNR (tone-to-floor, per bin)   signal " + FormatDb(r.SignalDb)
                         + " dB · floor " + FormatDb(r.NoiseFloorDb)
                         + " dB · SNR " + FormatDb(r.SnrDb) + " dB";
                 }
@@ -3704,6 +3708,16 @@ namespace Enf.OcsFFT.App.Views
                 + (corrDb != 0.0
                     ? " (corr " + corrDb.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " dB)"
                     : "");
+            // S14-08 (R47): the detector model NAMES its resolution — the
+            // analysis RBW is fs/N, not the CISPR 16-1-1 resolution
+            // bandwidth (9 kHz below 150 kHz / 120 kHz above); the QP
+            // detector's charge constant rides the frame cadence. The
+            // verdict stays pre-compliance ADVISORY, and now it says why.
+            if (_lastMeasure != null && _lastMeasure.BinWidthHz > 0)
+            {
+                text += " · RBW " + (_lastMeasure.BinWidthHz / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)
+                    + " kHz (fs/N — indicative, not CISPR 16-1-1's 9/120 kHz)";
+            }
             // F3: save-on-event - a NEW fail auto-writes the spectrum CSV
             // (the path is reported right here - the save is never silent).
             if (!v.Pass && _lastEmcPass != false)

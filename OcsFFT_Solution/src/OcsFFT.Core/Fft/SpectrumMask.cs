@@ -17,6 +17,13 @@ namespace Enf.OcsFFT.Core.Fft
     /// (ffta_types.h). smooth01 maps t in [0,1] to a 0..1 rise; the exact
     /// formulas are transcribed from libs/FFT_lib/src/ffta_mask.c so the
     /// host mirror stays bit-comparable with the native path (stage 5.3).
+    /// S14-09 (the V2 audit's naming item, R47) — THE HONEST NAMES: two
+    /// entries carry the FFTA wire enum's NAME but a lightweight monotone
+    /// curve, NOT the spectral window family of the same name —
+    /// FlatTop is the smootherstep 6t^5-15t^4+10t^3 and Kaiser is the
+    /// cubic smoothstep 3t^2-2t^3 (the native library's own embedded-
+    /// friendly approximations, kept verbatim for wire parity; renaming
+    /// would break the FFTA contract).
     /// </summary>
     public enum MaskShape
     {
@@ -82,6 +89,13 @@ namespace Enf.OcsFFT.Core.Fft
         public static double[] LowPass(int fftSize, double sampleRateHz, double cutoffHz,
                                        double transitionHz, MaskShape shape)
         {
+            // S14-09 (R47, the finite-border family): a NaN cutoff made
+            // `f <= cutoffHz` false for EVERY bin — the whole mask read
+            // zero, silently. The border refuses non-finite bounds.
+            if (double.IsNaN(cutoffHz) || double.IsInfinity(cutoffHz))
+                throw new ArgumentOutOfRangeException("cutoffHz");
+            if (double.IsNaN(transitionHz) || double.IsInfinity(transitionHz))
+                throw new ArgumentOutOfRangeException("transitionHz");
             int bins = RequireConfig(fftSize, sampleRateHz);
             double transition = transitionHz > 0 ? transitionHz : 0;
             var mask = new double[bins];
@@ -100,6 +114,11 @@ namespace Enf.OcsFFT.Core.Fft
         public static double[] HighPass(int fftSize, double sampleRateHz, double cutoffHz,
                                         double transitionHz, MaskShape shape)
         {
+            // S14-09 (R47): the same finite border on the high-pass side
+            if (double.IsNaN(cutoffHz) || double.IsInfinity(cutoffHz))
+                throw new ArgumentOutOfRangeException("cutoffHz");
+            if (double.IsNaN(transitionHz) || double.IsInfinity(transitionHz))
+                throw new ArgumentOutOfRangeException("transitionHz");
             int bins = RequireConfig(fftSize, sampleRateHz);
             double transition = transitionHz > 0 ? transitionHz : 0;
             var mask = new double[bins];
@@ -125,6 +144,15 @@ namespace Enf.OcsFFT.Core.Fft
                     lowHz.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " .. " +
                     highHz.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ").");
             }
+            // S14-09 (R47): `highHz < lowHz` is FALSE for NaN — the finite
+            // border refuses a NaN band before the comparison can be
+            // fooled (a NaN band zeroed the whole mask, silently)
+            if (double.IsNaN(lowHz) || double.IsInfinity(lowHz))
+                throw new ArgumentOutOfRangeException("lowHz");
+            if (double.IsNaN(highHz) || double.IsInfinity(highHz))
+                throw new ArgumentOutOfRangeException("highHz");
+            if (double.IsNaN(transitionHz) || double.IsInfinity(transitionHz))
+                throw new ArgumentOutOfRangeException("transitionHz");
             int bins = RequireConfig(fftSize, sampleRateHz);
             double transition = transitionHz > 0 ? transitionHz : 0;
             var mask = new double[bins];

@@ -79,16 +79,16 @@ namespace Enf.OcsFFT.Core.Fft
             sb.Append("  \"exportedUtc\": \"").Append(DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)).Append("\",\r\n");
             sb.Append("  \"source\": {\"kind\": ").Append(JStr(sourceKind)).Append(", \"name\": ").Append(JStr(sourceName)).Append("},\r\n");
             sb.Append("  \"analysis\": {\"fftSize\": ").Append(r.Length)
-              .Append(", \"sampleRateHz\": ").Append(R(r.SampleRateHz))
+              .Append(", \"sampleRateHz\": ").Append(JN(r.SampleRateHz))
               .Append(", \"window\": ").Append(JStr(r.Window.ToString()))
-              .Append(", \"binWidthHz\": ").Append(R(r.BinWidthHz))
+              .Append(", \"binWidthHz\": ").Append(JN(r.BinWidthHz))
               .Append("},\r\n");
-            sb.Append("  \"measurements\": {\"f0Hz\": ").Append(R(r.FundamentalHz))
-              .Append(", \"a1\": ").Append(R(r.FundamentalAmplitude))
-              .Append(", \"thdPercent\": ").Append(R(r.ThdPercent))
-              .Append(", \"noiseFloorDb\": ").Append(R(r.NoiseFloorDb))
-              .Append(", \"dcOffset\": ").Append(R(r.DcOffset))
-              .Append(", \"rms\": ").Append(R(r.TotalRms))
+            sb.Append("  \"measurements\": {\"f0Hz\": ").Append(JN(r.FundamentalHz))
+              .Append(", \"a1\": ").Append(JN(r.FundamentalAmplitude))
+              .Append(", \"thdPercent\": ").Append(JN(r.ThdPercent))
+              .Append(", \"noiseFloorDb\": ").Append(JN(r.NoiseFloorDb))
+              .Append(", \"dcOffset\": ").Append(JN(r.DcOffset))
+              .Append(", \"rms\": ").Append(JN(r.TotalRms))
               .Append("},\r\n");
             sb.Append("  \"harmonics\": [");
             if (r.HarmonicAmplitudes != null)
@@ -97,8 +97,8 @@ namespace Enf.OcsFFT.Core.Fft
                 {
                     if (h > 0) sb.Append(", ");
                     sb.Append("{\"h\": ").Append(h + 2)
-                      .Append(", \"freqHz\": ").Append(R(r.FundamentalHz * (h + 2)))
-                      .Append(", \"amplitude\": ").Append(R(r.HarmonicAmplitudes[h]))
+                      .Append(", \"freqHz\": ").Append(JN(r.FundamentalHz * (h + 2)))
+                      .Append(", \"amplitude\": ").Append(JN(r.HarmonicAmplitudes[h]))
                       .Append('}');
                 }
             }
@@ -172,16 +172,16 @@ namespace Enf.OcsFFT.Core.Fft
             sb.Append("  \"analysis\": {\"fftSize\": ").Append(r.FftSize)
               .Append(", \"hop\": ").Append(r.Hop)
               .Append(", \"window\": ").Append(JStr(r.Window.ToString()))
-              .Append(", \"sampleRateHz\": ").Append(R(r.SampleRateHz))
-              .Append(", \"binWidthHz\": ").Append(R(r.BinWidthHz))
-              .Append(", \"hopSeconds\": ").Append(R(r.HopSeconds))
-              .Append(", \"windowSeconds\": ").Append(R(r.WindowSeconds))
+              .Append(", \"sampleRateHz\": ").Append(JN(r.SampleRateHz))
+              .Append(", \"binWidthHz\": ").Append(JN(r.BinWidthHz))
+              .Append(", \"hopSeconds\": ").Append(JN(r.HopSeconds))
+              .Append(", \"windowSeconds\": ").Append(JN(r.WindowSeconds))
               .Append("},\r\n");
             sb.Append("  \"shape\": {\"frames\": ").Append(r.FrameCount)
               .Append(", \"bins\": ").Append(r.Bins)
-              .Append(", \"durationSeconds\": ").Append(R(r.FrameCount * r.HopSeconds))
+              .Append(", \"durationSeconds\": ").Append(JN(r.FrameCount * r.HopSeconds))
               .Append("},\r\n");
-            sb.Append("  \"measurements\": {\"maxDb\": ").Append(R(r.MaxDb)).Append("},\r\n");
+            sb.Append("  \"measurements\": {\"maxDb\": ").Append(JN(r.MaxDb)).Append("},\r\n");
             sb.Append("  \"notes\": ").Append(JStr(notes ?? "")).Append(",\r\n");
             sb.Append("  \"data\": \"matrix export lives in the companion CSV (rows = frame start times, columns = bin frequencies)\"\r\n}\r\n");
             return sb.ToString();
@@ -190,18 +190,37 @@ namespace Enf.OcsFFT.Core.Fft
         // ------------------------------------------------------------------
         // Helpers
         // ------------------------------------------------------------------
-        /// <summary>Round-trippable invariant number ("R" = shortest form that parses back to the exact double).</summary>
+        /// <summary>Round-trippable invariant number. S14-09 (the V2
+        /// audit's export item, R47): "R" is the shortest round-trip only
+        /// on net10 — on net472 it is NOT guaranteed (the known Framework
+        /// hole), so the twin builds' exports parsed to DIFFERENT doubles.
+        /// G17 round-trips on BOTH TFMs (shortest on net10, padded to 17
+        /// digits where needed on net472).</summary>
         private static string R(double value)
         {
-            return value.ToString("R", CultureInfo.InvariantCulture);
+            return value.ToString("G17", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>S14-09 (R47): a JSON numeric slot — a non-finite
+        /// number writes null (the honest absent). Bare NaN/Infinity made
+        /// the whole file INVALID JSON (every strict parser rejects it);
+        /// null is the valid encoding for "no measurement".</summary>
+        private static string JN(double value)
+        {
+            return double.IsNaN(value) || double.IsInfinity(value)
+                ? "null"
+                : value.ToString("G17", CultureInfo.InvariantCulture);
         }
 
         private static void AppendArray(StringBuilder sb, double[] values)
         {
+            // S14-09 (R47): the JSON data arrays ride the JN law — a
+            // non-finite member writes null (bare NaN/Infinity made the
+            // whole file invalid JSON)
             for (int i = 0; i < values.Length; i++)
             {
                 if (i > 0) sb.Append(", ");
-                sb.Append(R(values[i]));
+                sb.Append(JN(values[i]));
             }
         }
 
