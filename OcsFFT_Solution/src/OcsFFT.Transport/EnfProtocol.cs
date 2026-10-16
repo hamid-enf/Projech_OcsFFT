@@ -981,6 +981,27 @@ namespace Enf.OcsFFT.Transport
         /// TLVs — the R278 TagSampleTime rides last).</summary>
         public byte[] BuildSetPayload()
         {
+            // R61 (S1-07 -- the wire-edge boundary law): the casts below
+            // used to cut SILENTLY -- a ResolutionBits one past 255 or a
+            // SampleTimeX10 past 65535 went onto the wire truncated and
+            // nothing refused (the DAC twin: 70000 Points silently became
+            // 4464, and the firmware received a WRONG waveform length).
+            // The builder is the last line of defence: validate BEFORE the
+            // cast, refuse with the parameter's name. The legal edges (0
+            // and the wire's max) stay legal -- the byte-exact goldens
+            // above and below are the compatibility proof.
+            if (ResolutionBits < 0 || ResolutionBits > 255)
+            {
+                throw new ArgumentOutOfRangeException("ResolutionBits",
+                    "ResolutionBits must be 0..255, got " + ResolutionBits + ".");
+            }
+            if (SampleTimeX10 < 0 || SampleTimeX10 > 65535)
+            {
+                throw new ArgumentOutOfRangeException("SampleTimeX10",
+                    "SampleTimeX10 must be 0..65535 tenths of a cycle, got " + SampleTimeX10 + ".");
+            }
+
+
             List<byte[]> tlvs = new List<byte[]>
             {
                 EnfProtocol.TlvU8(EnfProtocol.TagChannels, ChannelsMask),
@@ -1211,13 +1232,52 @@ namespace Enf.OcsFFT.Transport
 
         public byte[] BuildConfigPayload()
         {
+            // R61 (S1-07 -- the wire-edge boundary law): these five casts
+            // used to cut SILENTLY. The measured table (mirror_r61):
+            // Points 70000 -> 4464, Psc 65536 -> 0, Arr -1 -> 65535,
+            // Channel 300 -> 44, TargetHz -1 MHz -> 0xFFFFFC18. The host
+            // owns the PLAN (Core's DacClock usually keeps them in range)
+            // -- "usually" is not a law. The builder refuses at the wire
+            // edge; the legal edges stay legal (the goldens prove the
+            // in-range bytes never moved).
+            if (Channel < 0 || Channel > 255)
+            {
+                throw new ArgumentOutOfRangeException("Channel",
+                    "Channel must be 0..255, got " + Channel + ".");
+            }
+            if (Points < 0 || Points > 65535)
+            {
+                throw new ArgumentOutOfRangeException("Points",
+                    "Points must be 0..65535, got " + Points + ".");
+            }
+            if (Psc < 0 || Psc > 65535)
+            {
+                throw new ArgumentOutOfRangeException("Psc",
+                    "Psc must be 0..65535, got " + Psc + ".");
+            }
+            if (Arr < 0 || Arr > 65535)
+            {
+                throw new ArgumentOutOfRangeException("Arr",
+                    "Arr must be 0..65535, got " + Arr + ".");
+            }
+            // The R60 lesson, applied: a plain "x < 0 || x > max" is FALSE
+            // for NaN (every comparison is) -- the negated conjunction is
+            // not. TargetHz is the one DOUBLE on this wire.
+            double targetUnits = Math.Round(TargetHz * 1000.0);
+            if (!(targetUnits >= 0.0 && targetUnits <= 4294967295.0))
+            {
+                throw new ArgumentOutOfRangeException("TargetHz",
+                    "TargetHz must map to 0..4294967295 thousandths of a MHz, got " + TargetHz + ".");
+            }
+
+
             return Concat(
                 EnfProtocol.TlvU8(EnfProtocol.TagDacChannel, (byte)Channel),
                 EnfProtocol.TlvU16(EnfProtocol.TagDacPoints, (ushort)Points),
                 EnfProtocol.TlvU16(EnfProtocol.TagDacPsc, (ushort)Psc),
                 EnfProtocol.TlvU16(EnfProtocol.TagDacArr, (ushort)Arr),
                 EnfProtocol.TlvU32(EnfProtocol.TagDacTargetMhz,
-                    (uint)Math.Round(TargetHz * 1000.0)));
+                    (uint)targetUnits));
         }
 
         public byte[] BuildChunkPayload(ushort[] codes, int offset, int count)

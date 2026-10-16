@@ -5722,6 +5722,21 @@ namespace Enf.OcsFFT.Core
                 float[] fIm = session.GetSpectrumIm();
                 float[] fMag = session.GetMagnitude();
 
+                // R61 (S13-07): the PAIRED spectrum — one native call for
+                // both arrays (the singles each paid the full call and
+                // allocated the pair). Bit-identical to the singles.
+                float[] pRe;
+                float[] pIm;
+                session.GetSpectrum(out pRe, out pIm);
+                bool pairAgrees = pRe.Length == fRe.Length && pIm.Length == fIm.Length;
+                for (int kPair = 0; pairAgrees && kPair < fRe.Length; kPair++)
+                {
+                    if (pRe[kPair] != fRe[kPair] || pIm[kPair] != fIm[kPair]) pairAgrees = false;
+                }
+                SelfTest.Check(pairAgrees,
+                    "R61 the paired GetSpectrum(out re, out im): one native call, both arrays, "
+                    + "bit-identical to the singles' answers (the old shape paid the call twice)");
+
                 // Spectrum vs the C# double engine on the same f32 samples.
                 double[] wRe = WindowFunctions.Apply(WindowKind.Hann, f64);
                 var wIm = new double[N];
@@ -5922,8 +5937,10 @@ namespace Enf.OcsFFT.Core
             using (var rect = new FftaSession(Nf, 48000, WindowKind.Rect))
             {
                 rect.Process(fixedIn);
-                float[] fRe = rect.GetSpectrumRe();
-                float[] fIm = rect.GetSpectrumIm();
+                // R61 (S13-07): the paired call — one native invocation.
+                float[] fRe;
+                float[] fIm;
+                rect.GetSpectrum(out fRe, out fIm);
 
                 FftaNative.Q15Spectrum(fixedIn, q15re, q15im);
                 double q15Max = 0; int q15Worst = -1;
@@ -5998,8 +6015,10 @@ namespace Enf.OcsFFT.Core
                 else if (cmsisSwitched)
                 {
                     rect.Process(fixedIn);
-                    float[] cRe = rect.GetSpectrumRe();
-                    float[] cIm = rect.GetSpectrumIm();
+                    // R61 (S13-07): the paired call — one native invocation.
+                    float[] cRe;
+                    float[] cIm;
+                    rect.GetSpectrum(out cRe, out cIm);
                     double cmsisMax = 0; int cmsisWorst = -1;
                     for (int k = 0; k < fRe.Length; k++)
                     {

@@ -9657,3 +9657,66 @@ red 1-of-326 + the silent control; full battery **326/326**. The
 expected bench console meter: **3099 passed, 0 failed** (3092 + 7).
 
 Firmware untouched. Stamp R282.156 / 0.1.156.
+
+## PART R61 — THE WIRE-EDGES ROUND: THE SILENT CUTS, THE PAIRED CALL,
+## AND A DISMISSAL WITH NUMBERS
+
+**S1-07 + S13-07, and S13-04 dismissed at adjudication — the queue's
+first dismissal proven with numbers, not memory. Mirror-first
+(mirror_r61_wire_edges.py, 9 laws — it refused the mirror's own first
+draft: the "exact" window-lobe claim was really a ~5e-8 floor, the
+negative-frequency image's Hann skirt, and the law now says so).**
+
+**S1-07 — the wire that cut silently.** The payload builders cast at
+the wire edge: (ushort)Points, (ushort)Psc, (ushort)Arr,
+(byte)Channel, (uint)TargetHz*1000, (byte)ResolutionBits,
+(ushort)SampleTimeX10. The measured table: 70000 Points became 4464,
+65536 Psc became 0, -1 Arr became 65535, 300 Channel became 44,
+-1 MHz became 0xFFFFFC18 — the firmware received a WRONG waveform
+length and nothing refused (the same silence class as S13-03). THE
+LAW: the builder validates BEFORE the cast (a permanent guard-order
+scan: the validation sits before the first TLV), refuses with the
+parameter's name; TargetHz — the one DOUBLE — rides the R60 negated
+conjunction (NaN-proof); the legal edges (0 and the wire's max) stay
+legal, and the byte-exact goldens prove the in-range bytes never
+moved. The file itself is mixed line-endings (CRLF head, LF middle)
+— the edits rode each region's own ending.
+
+**S13-04 — dismissed, both halves already answered.** The
+"harmonics above Nyquist are dropped" complaint died with the
+R50/S14-10 alias law: a harmonic beyond Nyquist folds and is
+MEASURED at its alias (the 49.2 kHz 7th on a 48 kS/s run IS the
+1200 Hz bin — the mirror proves the fold arithmetic). The "no
+default interpolation" complaint died with R270: the UI default IS
+WindowMatched, and the mirror proves the premise independently — the
+lobe gain from PURE WINDOW MATH (a direct sum, no signal) matches the
+FFT-measured bin amplitude and the quotient recovers the true 1.0 V,
+with the honest ~5e-8 floor named (the negative-frequency image's
+skirt at |W(2k+1-0.5)|, not roundoff). The audit's own scalloping
+numbers confirmed on the way: Hann k+0.5 = -1.4236 dB, rect =
+-3.9036 dB.
+
+**S13-07 — the doubled native call and the storm.** GetSpectrumRe()
+and GetSpectrumIm() each ran the FULL FftaCs_GetSpectrum and returned
+half the answer — every both-parts consumer (all three self-test
+sites) paid the call and the allocation twice. THE FIX: the paired
+GetSpectrum(out re, out im) — one call, both arrays; the singles stay
+as the documented one-array conveniences (one site keeps exercising
+them, with the bit-identity card). And IsAvailable's failure is now
+remembered for two seconds — the retry window: a DLL built moments
+later is still picked up without an app restart (the feature the old
+comment promised, kept), while the per-access DllNotFound
+first-chance storm dies; success caches forever.
+
+Console: +9 guaranteed (eight refusals in EnfProtocolSelfTest —
+bits/sample-time/channel/points/psc/arr/hz/nan — plus the legal-edges
+card) and +1 with Enf.Ffta.dll present (the pair bit-identity card,
+inside the DLL-guarded section). Negative battery 4/4 (the Points
+guard removed; the retry window stretched to 200 s — the pickup
+feature dies exactly as a hard cache would kill it; the paired method
+deleted; the mirror's fold law corrupted), each full-battery red
+1-of-327 + the silent control; full battery **327/327**. The expected
+bench console meter: **3101 passed without the DLL, 3102 with it**
+(3092 + 9 [+1]).
+
+Firmware untouched. Stamp R282.157 / 0.1.157.

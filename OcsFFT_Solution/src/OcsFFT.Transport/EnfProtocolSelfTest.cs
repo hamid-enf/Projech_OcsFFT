@@ -59,6 +59,80 @@ namespace Enf.OcsFFT.Transport
                 "454E460110011600100101110110120440420F0013010014010023025500DE3A",
                 "SET_ACQ_CONFIG frame byte-exact (1 MHz RAW i16 + the R278 8.5 c rung)", Hex(setCfg));
 
+            // ---- 2b. R61/S1-07: THE WIRE-EDGE BOUNDARY LAW -------------
+            // The payload builders used to cast SILENTLY: 70000 Points
+            // became 4464 on the wire, 65536 Psc became 0, -1 Arr became
+            // 65535, 300 Channel became 44, 256 bits became 0 — the
+            // firmware received a WRONG waveform length and nothing
+            // refused (mirror_r61's measured table). The builder is the
+            // last line of defence; the goldens above prove the in-range
+            // bytes never moved.
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var badBits = new EnfAcqConfig();
+                badBits.ResolutionBits = 256;
+                badBits.BuildSetPayload();
+            }, "ResolutionBits past 255 is refused at the payload builder (was: a silent 0)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var badSmp = new EnfAcqConfig();
+                badSmp.SampleTimeX10 = -1;
+                badSmp.BuildSetPayload();
+            }, "a negative SampleTimeX10 is refused (was: a silent 65535)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var badCh = new EnfDacWave();
+                badCh.Channel = 300;
+                badCh.BuildConfigPayload();
+            }, "Channel 300 is refused (was: a silent 44 — the wrong DAC)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var badPts = new EnfDacWave();
+                badPts.Points = 70000;
+                badPts.BuildConfigPayload();
+            }, "Points 70000 is refused (was: a silent 4464 — a WRONG waveform length)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var badPsc = new EnfDacWave();
+                badPsc.Psc = 65536;
+                badPsc.BuildConfigPayload();
+            }, "Psc 65536 is refused (was: a silent 0 — the timer law broken)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var badArr = new EnfDacWave();
+                badArr.Arr = -1;
+                badArr.BuildConfigPayload();
+            }, "a negative Arr is refused (was: a silent 65535)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var badHz = new EnfDacWave();
+                badHz.TargetHz = -1e6;
+                badHz.BuildConfigPayload();
+            }, "a negative TargetHz is refused (was: a silent 0xFFFFFC18)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var badNan = new EnfDacWave();
+                badNan.TargetHz = double.NaN;
+                badNan.BuildConfigPayload();
+            }, "TargetHz = NaN is refused (the R60 law: 'x < 0 || x > max' is false for NaN — the negated conjunction is not)");
+            // the legal edges stay legal: 0 and the wire's max build fine.
+            var edge = new EnfDacWave();
+            edge.Channel = 0;
+            edge.Points = 65535;
+            edge.Psc = 0;
+            edge.Arr = 1;
+            edge.TargetHz = 1.0;
+            byte[] edgePayload = edge.BuildConfigPayload();
+            bool hasMax = false;
+            for (int iEdge = 0; iEdge + 1 < edgePayload.Length; iEdge++)
+            {
+                if (edgePayload[iEdge] == 0xFF && edgePayload[iEdge + 1] == 0xFF) { hasMax = true; break; }
+            }
+            SelfTest.Check(edgePayload.Length > 0 && hasMax,
+                "R61 the legal edges stay legal: Points=65535 builds and the wire carries 0xFFFF "
+                + "(a guard that ate the legal edges would change the wire bytes)");
+
+
             SelfTest.CheckThrows<ArgumentException>(delegate
             {
                 EnfProtocol.BuildFrame(EnfProtocol.CmdPing, 0, new byte[1025]);

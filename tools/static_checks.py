@@ -28202,6 +28202,103 @@ def check_r60_finite_truth_round():
     return problems
 
 
+def check_r61_wire_edges_round():
+    """R61 (the wire-edges round -- S1-07 + S13-07, and the S13-04
+    DISMISSAL). S1-07: the protocol's payload builders cast SILENTLY
+    at the wire edge -- (ushort)Points, (ushort)Psc, (ushort)Arr,
+    (byte)Channel, (uint)TargetHz*1000, (byte)ResolutionBits,
+    (ushort)SampleTimeX10; 70000 Points silently became 4464 and the
+    firmware received a WRONG waveform length with nothing refused.
+    THE LAW: the builder validates BEFORE the cast (the guards sit
+    before the first TLV), refuses with the parameter's name, the
+    TargetHz double rides the R60 negated conjunction (NaN-proof),
+    and the legal edges (0 and the wire's max) stay legal -- the
+    byte-exact goldens are the compatibility proof. S13-04: DISMISSED
+    at adjudication -- the 'harmonics above Nyquist are dropped'
+    complaint died with the R50/S14-10 alias law (a harmonic beyond
+    Nyquist folds and is MEASURED at its alias; the mirror proves the
+    49.2 kHz 7th IS the 1200 Hz bin) and the 'no default
+    interpolation' complaint died with R270 (the UI default IS
+    WindowMatched; the mirror proves the window's own lobe is the
+    exact correction to ~5e-8, the negative-frequency image's skirt).
+    S13-07: FftaSession.GetSpectrumRe/GetSpectrumIm each ran the FULL
+    native call and returned half the answer -- the paired
+    GetSpectrum(out re, out im) is one call; and IsAvailable's
+    failure is now remembered for two seconds (the retry window: a
+    newly built DLL is still picked up without an app restart, the
+    per-access first-chance storm dies; success caches forever)."""
+    problems = []
+    # ---- S1-07: the wire-edge guards ----
+    ep_path = os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfProtocol.cs')
+    ep = read_text(ep_path).decode('utf-8-sig') if os.path.exists(ep_path) else ''
+    for tok in ('throw new ArgumentOutOfRangeException("ResolutionBits"',
+                'throw new ArgumentOutOfRangeException("SampleTimeX10"',
+                'throw new ArgumentOutOfRangeException("Channel"',
+                'throw new ArgumentOutOfRangeException("Points"',
+                'throw new ArgumentOutOfRangeException("Psc"',
+                'throw new ArgumentOutOfRangeException("Arr"',
+                'throw new ArgumentOutOfRangeException("TargetHz"',
+                'if (!(targetUnits >= 0.0 && targetUnits <= 4294967295.0))',
+                '(uint)targetUnits));'):
+        if tok not in ep:
+            problems.append('the R61 wire-edge law lost a piece (missing %r) -- the casts used to cut SILENTLY (70000 Points became 4464 on the wire)' % tok)
+    if ep:
+        # THE LAW: the guards sit BEFORE the first TLV in both builders
+        # (line-ending agnostic; the ACQ builder is the one carrying the
+        # ChannelsMask TLV, the DAC builder the TagDacChannel one).
+        for meth, first_payload in (('public byte[] BuildSetPayload()', 'EnfProtocol.TlvU8(EnfProtocol.TagChannels, ChannelsMask),'),
+                                    ('public byte[] BuildConfigPayload()', 'EnfProtocol.TlvU8(EnfProtocol.TagDacChannel, (byte)Channel)')):
+            mi = ep.find(meth)
+            if mi < 0:
+                problems.append('EnfProtocol.cs lost %r (R61)' % meth)
+                continue
+            ti = ep.find('throw new ArgumentOutOfRangeException', mi)
+            pi = ep.find(first_payload, mi)
+            if ti < 0 or pi < 0 or ti > pi:
+                problems.append('the R61 guard order broke in %s: the validation must sit BEFORE the first TLV (the wire edge is the last line of defence)' % meth.split('(')[0])
+    # ---- S13-07: the paired spectrum + the retry window ----
+    fn_path = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'FftaNative.cs')
+    fn = read_text(fn_path).decode('utf-8-sig') if os.path.exists(fn_path) else ''
+    for tok in ('public void GetSpectrum(out float[] re, out float[] im)',
+                'private static DateTime _lastFailedProbeUtc = DateTime.MinValue;',
+                'TimeSpan.FromSeconds(2)',
+                'DateTime.UtcNow - _lastFailedProbeUtc < _failureRetryWindow'):
+        if tok not in fn:
+            problems.append('the R61 FFTA law lost a piece (missing %r)' % tok)
+    if 'never cache the failure' in fn:
+        problems.append('the old no-window doc is back -- a failure is remembered for two seconds now (the retry window), not re-probed on every access (R61/S13-07)')
+    # ---- the console cards ----
+    cs_path = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    cs = read_text(cs_path).decode('utf-8-sig') if os.path.exists(cs_path) else ''
+    for tok in ('session.GetSpectrum(out pRe, out pIm);',
+                'rect.GetSpectrum(out fRe, out fIm);',
+                'rect.GetSpectrum(out cRe, out cIm);',
+                'bool pairAgrees'):
+        if tok not in cs:
+            problems.append('the R61 FFTA console card lost a piece (missing %r)' % tok)
+    ps_path = os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfProtocolSelfTest.cs')
+    ps = read_text(ps_path).decode('utf-8-sig') if os.path.exists(ps_path) else ''
+    if ps.count('CheckThrows<ArgumentOutOfRangeException>') < 8:
+        problems.append('the R61 wire-edge console card lost its throws (8 refusals: bits/smp/channel/points/psc/arr/hz/nan)')
+    for tok in ('badPts.Points = 70000',
+                'badNan.TargetHz = double.NaN',
+                'Points=65535 builds and the wire carries 0xFFFF'):
+        if tok not in ps:
+            problems.append('the R61 wire-edge console card lost a piece (missing %r)' % tok)
+    # ---- the mirror ----
+    mirror61 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r61_wire_edges.py')
+    if not os.path.exists(mirror61):
+        problems.append('tools/mirrors/mirror_r61_wire_edges.py must exist (mirror-first: the wire-edges round)')
+    else:
+        try:
+            r61r = subprocess.run([sys.executable, mirror61], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r61r.stdout:
+                problems.append('mirror_r61_wire_edges.py must PASS (the wire-edges round): ' + r61r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r61_wire_edges.py could not run: %r' % (ex,))
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -28218,6 +28315,7 @@ CHECKS.extend([
     ("R33 the using-coverage round (the compile-fix: the R20 wait/pulse law landed without using System.Threading and the Core build went dark for 23 rounds until the bench caught CS0103 x3 -- now a permanent sweep: a bare unambiguous BCL type token requires its using, comments and strings stripped, member accesses and fully-qualified uses excluded)", check_r33_using_coverage_round),
     ("R57 the compile-shadow round (the bench caught 10 CS errors the battery could not see -- CS0019 CheckThrows(void) riding && x2, CS7036 EvaluateDbuV missing correctionDb, CS0103/CS1501 the R48 g-prefix rename leaving bare r/m/peak -- the compile-fix: the boolean twin SelfTest.Throws for the two guard chains, the arity restored, the g48 names; and the permanent law: the compile-shadow scans -- CheckThrows-is-a-statement, undeclared-receiver-in-enclosing-scope, call-arity-vs-declared-overloads with honest optional/extension/BCL-collision rules, and the R58 amendment: null never assigned to an every-declaration-primitive member (CS0037), now tree-wide)", check_r57_compile_shadow_round),
     ("R60 the finite-truth round (the audit's S13 spectrum family -- S13-05: the averager kept a NaN/Inf bin FOREVER and accepted alpha = NaN, and the audit's own one-line fix was HALF a fix (the seed's raw Array.Copy would have re-poisoned block 1; a NaN state is ungateable) -- the honest engine gates every state write, counts each bin's own finite history (a NaN block never happened) and rejects NaN alpha at the ctor AND the live setter; S13-06: Parabolic enters ln|X| (rect 0.2040->0.1546, Hann 0.0500->0.0155, Gaussian 0.0744->0.0278 bins on the 21.25-bin tone -- the audit's '<0.01' was the continuous-Gaussian hope); S13-03: the honest NonFiniteSamples counter rides the dc/rms loop and the UI hint says INVALID, not silent -- the -240 floor never again passes broken input off as silence; the mirror mirror_r60_finite_truth.py (20 laws) is the executable spec)", check_r60_finite_truth_round),
+    ("R61 the wire-edges round (S1-07 + S13-07 + the S13-04 dismissal -- the protocol's payload builders cast SILENTLY at the wire edge: 70000 Points became 4464, -1 MHz became 0xFFFFFC18, nothing refused; the law: validate BEFORE the cast, refuse with the parameter's name, the TargetHz double rides the negated conjunction (NaN-proof), the legal edges stay legal (the goldens prove the bytes never moved); S13-04 DISMISSED with numbers: the alias law (R50) already measures the folded harmonics and R270 already defaults the UI to WindowMatched -- the window's own lobe is the exact correction to ~5e-8; S13-07: the paired GetSpectrum(out re, out im) is ONE native call (the singles each paid the full call) and IsAvailable's failure is remembered for two seconds -- the retry window keeps the no-restart pickup and kills the per-access first-chance storm; mirror mirror_r61_wire_edges.py (9 laws) is the executable spec)", check_r61_wire_edges_round),
 ])
 
 

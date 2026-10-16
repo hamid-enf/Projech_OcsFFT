@@ -42,6 +42,13 @@ namespace Enf.OcsFFT.Core.Fft
 
         private static bool? _available;
         private static string _unavailableReason = "";
+        // R61 (S13-07): the failure-retry window. A failed probe used to
+        // re-probe (and throw a first-chance exception) on EVERY access;
+        // the failure is now remembered for two seconds -- the storm dies
+        // and a DLL built moments later is still picked up without an app
+        // restart (the feature the old comment promised, kept).
+        private static DateTime _lastFailedProbeUtc = DateTime.MinValue;
+        private static readonly TimeSpan _failureRetryWindow = TimeSpan.FromSeconds(2);
 
         /// <summary>
         /// WHY the DLL is not available (stage 5.6a diagnostics): the probe
@@ -63,39 +70,55 @@ namespace Enf.OcsFFT.Core.Fft
         }
 
         /// <summary>
-        /// True when Enf.Ffta.dll is loadable and answers the probe. Only
-        /// SUCCESS is cached: a failure re-probes on the next access, so
-        /// building the DLL and reopening the window picks it up without an
-        /// app restart (a failed probe is cheap — one DllNotFoundException).
+        /// True when Enf.Ffta.dll is loadable and answers the probe. SUCCESS
+        /// is cached forever; a FAILURE is remembered for two seconds (R61:
+        /// the retry window) — building the DLL and reopening the window
+        /// still picks it up without an app restart, and a missing DLL no
+        /// longer throws a first-chance exception on every access.
         /// </summary>
         public static bool IsAvailable
         {
             get
             {
-                if (_available != true)
+                if (_available == true)
                 {
-                    try
+                    return true;
+                }
+                // R61: inside the failure window the last answer stands --
+                // no probe, no throw. The window keeps the old promise (a
+                // newly built DLL is picked up on the next access past the
+                // window) while the per-access DllNotFound storm dies.
+                if (_available == false
+                    && _lastFailedProbeUtc != DateTime.MinValue
+                    && DateTime.UtcNow - _lastFailedProbeUtc < _failureRetryWindow)
+                {
+                    return false;
+                }
+                try
+                {
+                    if (FftaCs_Probe() == ProbeMagic)
                     {
-                        if (FftaCs_Probe() == ProbeMagic)
-                        {
-                            _available = true;
-                            _unavailableReason = "";
-                        }
-                        else
-                        {
-                            _unavailableReason = "probe answered wrong magic (stale DLL?)";
-                            return false;
-                        }
+                        _available = true;
+                        _unavailableReason = "";
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        // DllNotFound (not built / different output folder),
-                        // BadImageFormat (wrong bitness), EntryPointNotFound
-                        // (stale DLL) — all mean: not available. Remember WHY
-                        // and retry next time (never cache the failure).
-                        _unavailableReason = ex.GetType().Name + ": " + ex.Message;
+                        _unavailableReason = "probe answered wrong magic (stale DLL?)";
+                        _available = false;
+                        _lastFailedProbeUtc = DateTime.UtcNow;
                         return false;
                     }
+                }
+                catch (Exception ex)
+                {
+                    // DllNotFound (not built / different output folder),
+                    // BadImageFormat (wrong bitness), EntryPointNotFound
+                    // (stale DLL) — all mean: not available. Remember WHY
+                    // and when; the window above decides the next retry.
+                    _unavailableReason = ex.GetType().Name + ": " + ex.Message;
+                    _available = false;
+                    _lastFailedProbeUtc = DateTime.UtcNow;
+                    return false;
                 }
                 return _available.Value;
             }
@@ -386,6 +409,20 @@ namespace Enf.OcsFFT.Core.Fft
             int n = FftaNative.GetSpectrum(_handle, re, im, re.Length);
             if (n < 0) throw new InvalidOperationException("GetSpectrum failed: " + n);
             return im;
+        }
+
+        /// <summary>R61 (S13-07): BOTH spectrum arrays with ONE native
+        /// call. GetSpectrumRe/GetSpectrumIm each ran the full
+        /// FftaCs_GetSpectrum and returned half the answer — every
+        /// both-parts consumer paid the call (and the allocation) twice.
+        /// The pair is the honest shape; the singles stay as the
+        /// documented one-array conveniences.</summary>
+        public void GetSpectrum(out float[] re, out float[] im)
+        {
+            re = new float[Bins];
+            im = new float[Bins];
+            int n = FftaNative.GetSpectrum(_handle, re, im, re.Length);
+            if (n < 0) throw new InvalidOperationException("GetSpectrum failed: " + n);
         }
 
         /// <summary>Single-sided CG-compensated PEAK amplitudes (Bins entries) — the C# engine's convention.</summary>
