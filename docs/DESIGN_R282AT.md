@@ -9720,3 +9720,64 @@ bench console meter: **3101 passed without the DLL, 3102 with it**
 (3092 + 9 [+1]).
 
 Firmware untouched. Stamp R282.157 / 0.1.157.
+
+## PART R62 — THE STRAGGLERS AND THE LAST FREEZE
+
+**S1-17 + S1-16's host half + S5-09 + S4-05, and the S1-08
+determination the audit itself deferred to us. Mirror-first
+(mirror_r62_stragglers.py, 9 laws — the mirror caught four bugs in
+its own first harness before it caught the engine's).**
+
+**S1-17/S1-16 — the mailbox that parked stragglers.** _pending was
+cleared only in Start: a late resend twin (the board answered try 1
+after try 2 already matched) PARKED in the mailbox, and after 256
+commands the byte _seq wraps — a parked twin with the recurring
+(CMD,SEQ) could be served to the NEW command with the wrong payload
+(the board's own cache may re-emit without executing; enf_ctl.c is
+not in the zip, so the HOST side is what we can own). THE THREE LAWS:
+THE DOOR (the pump's append admits only the in-flight command's seq —
+everything else is dropped and counted in StaleResponsesDropped),
+THE SWEEP (a command's finally kills whatever shares its seq), and
+FRESHEST-WINS (the matcher scans backward — a re-emitting board's
+LAST answer is the current one). The FakeEnfBoard gained
+DoubleRespond (a faithful re-emitting board, distinct dseq — the
+ledger would eat a true datagram duplicate whole), and two console
+cards ride it: the door (a stale response for a completed command is
+dropped and counted, close still completes) and the re-emitting board
+(open's whole doubled command sequence survives, every twin counted,
+close's doubled STOP matches its own answer).
+
+**S5-09 — the last UI freeze.** TryBuildSources waited
+_deviceTeardown.Wait(1500) ON THE UI THREAD (both callers are button
+paths; even the healthy case froze for the teardown's whole
+duration). The fix: ZERO wait — the refusal returns immediately and
+both start paths defer off the UI thread on the file's own R282l
+ticket law (DeferStartIfTeardownBusy: 10 s background bound, Dispatcher
+fire, ONE auto-retry per arming — a pathologically slow board falls
+back to the honest one-session refusal, no ping-pong; the FAULTED
+chain never defers). Two superseded pins (the R243 transfer round's
+and R255-b's Wait(1500) needles) were updated to the new law — the
+R62 check now BANS any .Wait( in TryBuildSources.
+
+**S4-05 — the silent rung.** SdivSecondsAtIndex mapped an
+out-of-range index to 200 µs silently. The slider is clamped to the
+19-rung ladder in XAML (0..18) and the session restore assigns
+THROUGH the slider, so a live input is always in range — the fallback
+hid bugs. The boundary refuses loudly now (the R61 law).
+
+**S1-08 — DISMISSED, the determination made.** The audit deferred
+("does the live path use EnfStreamParser?"): it does
+(EnfDevice._parser, the datagram source's thread feeds it) — AND the
+flat-memory law already bounds it: the pump clears the parser's
+sample buffers at the end of EVERY pass (ClearLiveSamples), emitting
+only the fresh frame. The mirror's 100-datagram law proves max held ==
+ONE datagram. The unbounded growth cannot happen on the pump's watch.
+
+Negatives 4/4 (the door removed — caught by the battery AND
+mirror_r282w's own pump model; the sweep removed; the 1.5 s Wait back
+— caught twice; the mirror's wrap law corrupted), each full-battery
+red + the silent control; full battery **328/328**. Console: +2
+cards. The expected bench console meter: **3103 passed without the
+DLL, 3104 with it** (3092 + 7 + 9 + 2 [+1]).
+
+Firmware untouched. Stamp R282.158 / 0.1.158.

@@ -7125,7 +7125,7 @@ def check_r282_transfer_family():
          "boardChannels[k].Id, boardEffGrid,",
          "_activeSampleRate = _decimFactor > 1 ? boardEffGrid / _decimFactor : boardEffGrid;",
          "if (_runDevice == null)\n            {\n                _activeSampleRate = SelectedSampleRate();",
-         "_deviceTeardown.Wait(1500)",
+         "private bool DeferStartIfTeardownBusy(bool single, bool rolling)",
          "still closing the board",
          "_cursorUserPlaced",
          "double limit = userPlaced ? span : 0.9 * basis;",
@@ -7136,7 +7136,7 @@ def check_r282_transfer_family():
          "_censusDgramBase",
          "FormatRate((rxBytes - _censusByteBase) / seconds)"],
         "the scope page: the transfer dial on the real start path + the effective grid "
-        "(tap + meters + trigger) + the bounded teardown + the data-anchored cursor "
+        "(tap + meters + trigger) + the deferred teardown (R62: zero UI wait) + the data-anchored cursor "
         "+ the exact lockstep + the rx= census meter")
 
     # R282b (his bench verdict): the ONE-SLICE ledger gate is the LAW —
@@ -21357,8 +21357,9 @@ def check_r255b_stop_path():
     with up to 5 retries, Close, Dispose, the finals read) ran inline.
     This pins the three laws of the fix: the teardown is a background
     task, the UI never Waits the capture task at Stop, and a rebuild
-    waits (bounded) for the previous teardown before opening the board's
-    ONE session again."""
+    defers the start until the previous teardown completes (R62: zero UI
+    wait — the R282l ticket law) before opening the board's ONE session
+    again."""
     problems = []
     window_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
     code = read_text(window_cs).decode("utf-8-sig", errors="replace")
@@ -21369,13 +21370,18 @@ def check_r255b_stop_path():
     stop_body = code.split("private void Stop(string reason)")[1].split("\n        private")[0]
     if re.search(r"task\.Wait\(", stop_body):
         problems.append("Stop(string) still Waits the capture task on the UI thread (the 1.5 s freeze opener)")
-    # R282 upgraded the law: the wait is bounded at 1.5 s (was 3 s of
-    # frozen UI) and an unfinished teardown REFUSES honestly instead of
-    # racing the still-open serial port (his twice-reported mode-switch hang).
-    if "_deviceTeardown.Wait(1500)" not in code:
-        problems.append("TryBuildSources lost its bounded wait for the previous device teardown (two board sessions could overlap)")
+    # R62 closed the freeze for good: TryBuildSources waits NOTHING — the
+    # start paths defer off the UI thread on the R282l ticket law (one
+    # auto-retry per arming; the faulted chain never defers).
+    tbs62 = code.split("private bool TryBuildSources(")[1].split("\n        private")[0]
+    if re.search(r"\.Wait\(", tbs62):
+        problems.append("TryBuildSources still Waits on the UI thread (the R62 law: zero wait — the start defers off-thread, the board still carries ONE session)")
+    if "private bool DeferStartIfTeardownBusy(bool single, bool rolling)" not in code:
+        problems.append("the R62 defer helper is gone (the start rides the R282l ticket law when the board is still closing)")
+    if "_startDeferArmed" not in code:
+        problems.append("the R62 defer lost its arming bound (ONE auto-retry per Run — a stuck board falls back to the honest refusal)")
     if "still closing the board" not in code:
-        problems.append("the teardown wait lost its honest fast-fail (R282: no serial-port race, a named refusal)")
+        problems.append("the teardown refusal lost its honest message (R282: no serial-port race, a named refusal)")
     if "System.Threading.Interlocked.CompareExchange(ref _displayQueued" not in code:
         problems.append("the triggered display lost its coalescing gate (the freeze storm's drowning half)")
     return problems
@@ -28299,6 +28305,94 @@ def check_r61_wire_edges_round():
     return problems
 
 
+def check_r62_stragglers_round():
+    """R62 (the stragglers and the last freeze -- S1-17 + S1-16's host
+    half, S5-09, S4-05, and the S1-08 dismissal). _pending was cleared
+    only in Start -- a late resend twin PARKED in the mailbox (S1-17),
+    and after 256 commands the byte _seq wraps and a parked twin with
+    the recurring (CMD,SEQ) could be served to the NEW command with the
+    wrong payload (S1-16; the board's own cache may re-emit without
+    executing). THE THREE LAWS: THE DOOR (the pump's append admits only
+    the in-flight command's seq -- everything else dropped and counted
+    in StaleResponsesDropped), THE SWEEP (a command's exit kills
+    whatever shares its seq), FRESHEST-WINS (the matcher scans
+    backward -- a re-emitting board's LAST answer is the current one).
+    S5-09: TryBuildSources' 1.5 s UI-thread Wait is GONE -- both start
+    paths return immediately and defer off-thread on the R282l ticket
+    law, ONE auto-retry per arming (the faulted chain never defers).
+    S4-05: SdivSecondsAtIndex's silent 200 us fallback is GONE -- the
+    slider is clamped to the 19-rung ladder in XAML and the restore
+    assigns through the slider, so an out-of-range index is a bug and
+    the boundary refuses loudly. S1-08: DISMISSED -- the audit's
+    deferred determination resolved LIVE (EnfDevice._parser), and the
+    flat-memory law already bounds it (ClearLiveSamples every pump
+    pass; the mirror's 100-datagram law proves max held == ONE
+    datagram)."""
+    problems = []
+    # ---- the mailbox laws (EnfDevice) ----
+    ed = os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfDevice.cs')
+    code = read_text(ed).decode('utf-8-sig') if os.path.exists(ed) else ''
+    for tok in ('private int _inflightSeq = -1;',
+                'public long StaleResponsesDropped',
+                'lock (_respGate) { _pending.Clear(); _staleResponsesDropped = 0; }',
+                'if (_inflightSeq >= 0 && responses[i].Seq == (byte)_inflightSeq)',
+                'lock (_respGate) { _inflightSeq = seq; }',
+                'for (int i = _pending.Count - 1; i >= 0; i--)',
+                '_inflightSeq = -1;',
+                'if (staleSwept > 0) _staleResponsesDropped += staleSwept;'):
+        if tok not in code:
+            problems.append('the R62 mailbox law lost a piece (missing %r)' % tok)
+    if '_pending.AddRange(responses)' in code:
+        problems.append('the unfiltered mailbox append is back (the R62 DOOR: only the in-flight command\'s seq enters)')
+    if code:
+        m = code.find('private EnfCtlResponse SendCommandLocked(')
+        if m < 0:
+            problems.append('EnfDevice lost SendCommandLocked (R62)')
+        else:
+            body = code[m:code.find('\n        private ', m + 10)]
+            if 'for (int i = _pending.Count - 1; i >= 0; i--)' not in body:
+                problems.append('the matcher lost its BACKWARD scan (R62 freshest-wins: a re-emitting board\'s LAST answer is the current one)')
+            if 'finally' not in body or '_inflightSeq = -1;' not in body:
+                problems.append('the exit sweep is gone (R62: what shares the command\'s seq dies at its exit — never parked until Start)')
+    # ---- the console cards ----
+    st = os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfDeviceSelfTest.cs')
+    stc = read_text(st).decode('utf-8-sig') if os.path.exists(st) else ''
+    for tok in ('public bool DoubleRespond;',
+                'deviceStraggler.StaleResponsesDropped == 1',
+                'fakeRe.DoubleRespond = true;',
+                'deviceRe.StaleResponsesDropped >= 4',
+                'deviceRe.State == DeviceState.Disconnected'):
+        if tok not in stc:
+            problems.append('the R62 straggler console card lost a piece (missing %r)' % tok)
+    # ---- the UI laws ----
+    win = os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs')
+    wcode = read_text(win).decode('utf-8-sig') if os.path.exists(win) else ''
+    for tok in ('private bool DeferStartIfTeardownBusy(bool single, bool rolling)',
+                'private bool _startDeferArmed;',
+                'if (DeferStartIfTeardownBusy(false, true)) return;',
+                'if (DeferStartIfTeardownBusy(single, false)) return;',
+                'the run restarts itself the moment it is free.',
+                'Timebase rung index must be 0..'):
+        if tok not in wcode:
+            problems.append('the R62 UI law lost a piece (missing %r)' % tok)
+    for banned in ('try { _deviceTeardown.Wait(1500); }',
+                   '? SdivLadderValues[index] : 2e-4;'):
+        if banned in wcode:
+            problems.append('the old silent shape is back (%r) -- the R62 law refuses loudly and waits nothing (S5-09/S4-05)' % banned)
+    # ---- the mirror ----
+    mirror62 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r62_stragglers.py')
+    if not os.path.exists(mirror62):
+        problems.append('tools/mirrors/mirror_r62_stragglers.py must exist (mirror-first: the stragglers round)')
+    else:
+        try:
+            r62r = subprocess.run([sys.executable, mirror62], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r62r.stdout:
+                problems.append('mirror_r62_stragglers.py must PASS (the stragglers round): ' + r62r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r62_stragglers.py could not run: %r' % (ex,))
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -28316,6 +28410,7 @@ CHECKS.extend([
     ("R57 the compile-shadow round (the bench caught 10 CS errors the battery could not see -- CS0019 CheckThrows(void) riding && x2, CS7036 EvaluateDbuV missing correctionDb, CS0103/CS1501 the R48 g-prefix rename leaving bare r/m/peak -- the compile-fix: the boolean twin SelfTest.Throws for the two guard chains, the arity restored, the g48 names; and the permanent law: the compile-shadow scans -- CheckThrows-is-a-statement, undeclared-receiver-in-enclosing-scope, call-arity-vs-declared-overloads with honest optional/extension/BCL-collision rules, and the R58 amendment: null never assigned to an every-declaration-primitive member (CS0037), now tree-wide)", check_r57_compile_shadow_round),
     ("R60 the finite-truth round (the audit's S13 spectrum family -- S13-05: the averager kept a NaN/Inf bin FOREVER and accepted alpha = NaN, and the audit's own one-line fix was HALF a fix (the seed's raw Array.Copy would have re-poisoned block 1; a NaN state is ungateable) -- the honest engine gates every state write, counts each bin's own finite history (a NaN block never happened) and rejects NaN alpha at the ctor AND the live setter; S13-06: Parabolic enters ln|X| (rect 0.2040->0.1546, Hann 0.0500->0.0155, Gaussian 0.0744->0.0278 bins on the 21.25-bin tone -- the audit's '<0.01' was the continuous-Gaussian hope); S13-03: the honest NonFiniteSamples counter rides the dc/rms loop and the UI hint says INVALID, not silent -- the -240 floor never again passes broken input off as silence; the mirror mirror_r60_finite_truth.py (20 laws) is the executable spec)", check_r60_finite_truth_round),
     ("R61 the wire-edges round (S1-07 + S13-07 + the S13-04 dismissal -- the protocol's payload builders cast SILENTLY at the wire edge: 70000 Points became 4464, -1 MHz became 0xFFFFFC18, nothing refused; the law: validate BEFORE the cast, refuse with the parameter's name, the TargetHz double rides the negated conjunction (NaN-proof), the legal edges stay legal (the goldens prove the bytes never moved); S13-04 DISMISSED with numbers: the alias law (R50) already measures the folded harmonics and R270 already defaults the UI to WindowMatched -- the window's own lobe is the exact correction to ~5e-8; S13-07: the paired GetSpectrum(out re, out im) is ONE native call (the singles each paid the full call) and IsAvailable's failure is remembered for two seconds -- the retry window keeps the no-restart pickup and kills the per-access first-chance storm; mirror mirror_r61_wire_edges.py (9 laws) is the executable spec)", check_r61_wire_edges_round),
+    ("R62 the stragglers and the last freeze (S1-17 + S1-16's host half + S5-09 + S4-05 + the S1-08 dismissal -- _pending was cleared only in Start: a late resend twin PARKED until the next Start, and after 256 commands the byte _seq wraps and a parked twin with the recurring (CMD,SEQ) could be served to the new command with the wrong payload; THE THREE LAWS: the door (the pump admits only the in-flight seq, StaleResponsesDropped counts the rest), the sweep (the command's exit kills its own seq's leftovers), freshest-wins (the backward scan takes the re-emitting board's LAST answer); S5-09: the 1.5 s UI-thread Wait is GONE — both start paths defer off-thread on the R282l ticket law, ONE auto-retry per arming, the faulted chain never defers; S4-05: the silent 200 us rung fallback is GONE — the XAML clamp keeps live inputs in range, so out-of-range is a bug and the boundary refuses loudly; S1-08 DISMISSED: the live path DOES use EnfStreamParser and the flat-memory law already bounds it (ClearLiveSamples every pass — the mirror proves max held == one datagram); mirror mirror_r62_stragglers.py (9 laws) is the executable spec)", check_r62_stragglers_round),
 ])
 
 

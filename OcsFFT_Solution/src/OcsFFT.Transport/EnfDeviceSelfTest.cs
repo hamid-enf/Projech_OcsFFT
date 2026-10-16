@@ -243,6 +243,57 @@ namespace Enf.OcsFFT.Transport
                 device.Close();
             }
 
+            // ---- R62: the straggler laws (S1-17 + S1-16's host half) ------
+
+            // (a) THE DOOR: a response for an ALREADY-COMPLETED command
+            // (nothing in flight — a late resend twin arriving idle). The
+            // old shape parked it in _pending until the next Start (and
+            // after 256 commands the seq wrap could serve it to a new
+            // command with the wrong payload); the door drops it, counts
+            // it, and the mailbox stays empty.
+            var fakeStraggler = new FakeEnfBoard();
+            using (EnfDevice deviceStraggler = new EnfDevice(fakeStraggler, fakeStraggler.Source, null))
+            {
+                deviceStraggler.Open();
+                byte[] stragglerPayload;
+                byte stragglerSeq;
+                fakeStraggler.LastPayloadOf(EnfProtocol.CmdPing,
+                    out stragglerPayload, out stragglerSeq);
+                byte[] staleDgram = EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(0, 0, 900),
+                    EnfProtocol.CtlResponseChunk(
+                        (byte)(EnfProtocol.CmdPing | 0x80), stragglerSeq,
+                        EnfProtocol.StOk, null));
+                fakeStraggler.PushData(staleDgram);
+                SelfTest.Check(deviceStraggler.StaleResponsesDropped == 1,
+                    "R62 the straggler door: a response for a completed command (nothing in flight) "
+                    + "is dropped and counted — the old shape parked it in the mailbox until the next Start");
+                deviceStraggler.Close();
+                SelfTest.Check(deviceStraggler.State == DeviceState.Disconnected,
+                    "R62 the straggler door: close still completes after the straggler (the mailbox is clean)");
+            }
+
+            // (b) THE RE-EMITTING BOARD: every command answered TWICE (the
+            // cache law, S1-16). The freshest answer matches, the twin
+            // dies at the match or the exit sweep (counted), and the NEXT
+            // command's answer is never stolen by a stale twin — open
+            // runs its whole command sequence under the doubling.
+            var fakeRe = new FakeEnfBoard();
+            fakeRe.DoubleRespond = true;
+            using (EnfDevice deviceRe = new EnfDevice(fakeRe, fakeRe.Source, null))
+            {
+                deviceRe.Open();
+                SelfTest.Check(deviceRe.State == DeviceState.Idle
+                    && deviceRe.StaleResponsesDropped >= 4,
+                    "R62 the re-emitting board: open survives the doubled answers (STOP/SET_NET/PING/GET_INFO) "
+                    + "and every twin is counted (" + deviceRe.StaleResponsesDropped + " dropped)");
+                deviceRe.Close();
+                SelfTest.Check(deviceRe.State == DeviceState.Disconnected
+                    && deviceRe.StaleResponsesDropped >= 5,
+                    "R62 the re-emitting board: close's doubled STOP matches its own answer (a stale twin "
+                    + "never steals it) and the twin dies counted");
+            }
+
             // ---- the unreachable board: Open throws, never hangs -------------
             var silent = new FakeEnfBoard { Silent = true };
             using (EnfDevice device = new EnfDevice(silent, silent.Source,
@@ -1035,6 +1086,7 @@ namespace Enf.OcsFFT.Transport
         private byte[] _rxBuffer = new byte[0];
         private uint _dseq;
         public bool Silent;
+        public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
         public bool ResolveEchoRate;      // R282q: the R243 ladder — echo the RESOLVED rate (enf_config.c's own law)
         public uint RateEchoOverride;     // R282q: a lying/stale rate in the echo (the refusal row)
@@ -1344,9 +1396,17 @@ namespace Enf.OcsFFT.Transport
         private void Respond(byte cmd, byte seq, byte status, byte[] body)
         {
             byte respCmd = (byte)(cmd | 0x80);   // the response mirrors cmd | 0x80
-            byte[] dgram = EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
-                EnfProtocol.CtlResponseChunk(respCmd, seq, status, body));
-            Source.Raise(dgram);
+            Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
+                EnfProtocol.CtlResponseChunk(respCmd, seq, status, body)));
+            // R62 (S1-16's cache law): a board whose response cache re-emits
+            // the stored answer for a repeated (CMD,SEQ). A distinct dseq
+            // rides the twin (the sequence ledger would eat a true
+            // datagram duplicate whole — GPT-F01).
+            if (DoubleRespond)
+            {
+                Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
+                    EnfProtocol.CtlResponseChunk(respCmd, seq, status, body)));
+            }
         }
 
         /// <summary>Test-side: push a data datagram "from the board".</summary>

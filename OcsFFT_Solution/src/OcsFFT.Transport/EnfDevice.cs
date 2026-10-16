@@ -245,6 +245,14 @@ namespace Enf.OcsFFT.Transport
         private readonly object _commandLock = new object();
         private readonly object _respGate = new object();
         private readonly List<EnfCtlResponse> _pending = new List<EnfCtlResponse>();
+        // R62 (S1-17 + S1-16's host half — the straggler laws): the
+        // mailbox is owned by ONE in-flight command. _inflightSeq rides
+        // _respGate; -1 = nothing in flight. Everything that arrives for
+        // anything else is a straggler: dropped at the door (the pump's
+        // append) or swept at the command's exit — never parked until the
+        // next Start, never served to a wrapped (CMD,SEQ) recurrence.
+        private int _inflightSeq = -1;
+        private long _staleResponsesDropped;
         private readonly EnfStreamParser _parser = new EnfStreamParser();
 
         private DeviceCapabilities _caps;
@@ -340,6 +348,12 @@ namespace Enf.OcsFFT.Transport
         // ---- honesty accounting (read after Stop; parser counters) --------
         public int DseqGaps { get { lock (_gate) { return _parser.DseqGaps; } } }
         public int GarbageDatagrams { get { lock (_gate) { return _parser.Garbage; } } }
+        /// <summary>R62 (S1-17): responses that arrived for no in-flight
+        /// command — late resend twins, pre-arrivals, wrapped-seq
+        /// leftovers. Dropped at the door or swept at the exit, counted
+        /// here; the mailbox holds only the living command's answers.
+        /// </summary>
+        public long StaleResponsesDropped { get { lock (_respGate) { return _staleResponsesDropped; } } }
         /// <summary>GPT-F02: the datagrams that carried a VALID header but
         /// were rejected at the CHUNK level (a broken tail, a wrong-length
         /// special chunk). The parser is transactional now — a reject
@@ -996,7 +1010,7 @@ namespace Enf.OcsFFT.Transport
                 _prevDataTValid = false;
                 _prevGridReal = 0;
                 _parser.Reset();
-                lock (_respGate) { _pending.Clear(); }
+                lock (_respGate) { _pending.Clear(); _staleResponsesDropped = 0; }
                 _state = DeviceState.Streaming;
             }
         }
@@ -1413,7 +1427,23 @@ namespace Enf.OcsFFT.Transport
             {
                 lock (_respGate)
                 {
-                    _pending.AddRange(responses);
+                    // R62 (S1-17 — THE DOOR): only the IN-FLIGHT command's
+                    // responses enter the mailbox. Everything else — a late
+                    // resend twin, a pre-arrival, a wrapped-seq leftover —
+                    // is a straggler: dropped and counted, never parked
+                    // until the next Start (the old shape is what made the
+                    // 256-command seq wrap able to serve a stale twin).
+                    for (int i = 0; i < responses.Count; i++)
+                    {
+                        if (_inflightSeq >= 0 && responses[i].Seq == (byte)_inflightSeq)
+                        {
+                            _pending.Add(responses[i]);
+                        }
+                        else
+                        {
+                            _staleResponsesDropped++;
+                        }
+                    }
                     Monitor.PulseAll(_respGate);
                 }
             }
@@ -1687,6 +1717,9 @@ namespace Enf.OcsFFT.Transport
                                                  int tries)
         {
             byte seq = _seq++;
+            // R62: this command owns the mailbox for its whole flight (the
+            // door admits only its seq; the sweep below retires it).
+            lock (_respGate) { _inflightSeq = seq; }
             byte[] frame = EnfProtocol.BuildFrame(cmd, seq, payload);
             // R281: the wire tap's TX half — the command's own line
             Action<string> wireTap = WireLine;
@@ -1697,28 +1730,66 @@ namespace Enf.OcsFFT.Transport
                     + " · " + (payload == null ? 0 : payload.Length).ToString(
                         System.Globalization.CultureInfo.InvariantCulture) + " B");
             }
-            for (int attempt = 0; attempt < tries; attempt++)
+            int staleSwept = 0;
+            try
             {
-                _command.Write(frame, 0, frame.Length);
-                long deadlineTicks = DateTime.UtcNow.Ticks + timeoutMs * TimeSpan.TicksPerMillisecond;
+                for (int attempt = 0; attempt < tries; attempt++)
+                {
+                    _command.Write(frame, 0, frame.Length);
+                    long deadlineTicks = DateTime.UtcNow.Ticks + timeoutMs * TimeSpan.TicksPerMillisecond;
+                    lock (_respGate)
+                    {
+                        while (true)
+                        {
+                            // R62 (FRESHEST-WINS): the scan runs BACKWARD —
+                            // a re-emitting board may answer one (CMD,SEQ)
+                            // twice (its cache law, S1-16), and the LAST
+                            // answer is the current one. The twins die with
+                            // the match.
+                            for (int i = _pending.Count - 1; i >= 0; i--)
+                            {
+                                if (_pending[i].Cmd == (byte)(cmd | 0x80)
+                                    && _pending[i].Seq == seq)
+                                {
+                                    EnfCtlResponse match = _pending[i];
+                                    _pending.RemoveAt(i);
+                                    for (int j = _pending.Count - 1; j >= 0; j--)
+                                    {
+                                        if (_pending[j].Seq == seq)
+                                        {
+                                            _pending.RemoveAt(j);
+                                            staleSwept++;
+                                        }
+                                    }
+                                    return match;
+                                }
+                            }
+                            long remaining = deadlineTicks - DateTime.UtcNow.Ticks;
+                            if (remaining <= 0) break;
+                            Monitor.Wait(_respGate, new TimeSpan(remaining));
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                // R62 (S1-17 — THE SWEEP): whatever shares this command's
+                // seq outlived it (a late twin that slipped in while the
+                // flight was still open). It dies now — counted, never
+                // parked: the mailbox is empty between commands, and the
+                // 256-command seq wrap finds nothing stale to serve.
                 lock (_respGate)
                 {
-                    while (true)
+                    for (int j = _pending.Count - 1; j >= 0; j--)
                     {
-                        for (int i = 0; i < _pending.Count; i++)
+                        if (_pending[j].Seq == seq)
                         {
-                            if (_pending[i].Cmd == (byte)(cmd | 0x80)
-                                && _pending[i].Seq == seq)
-                            {
-                                EnfCtlResponse match = _pending[i];
-                                _pending.RemoveAt(i);
-                                return match;
-                            }
+                            _pending.RemoveAt(j);
+                            staleSwept++;
                         }
-                        long remaining = deadlineTicks - DateTime.UtcNow.Ticks;
-                        if (remaining <= 0) break;
-                        Monitor.Wait(_respGate, new TimeSpan(remaining));
                     }
+                    _inflightSeq = -1;
+                    if (staleSwept > 0) _staleResponsesDropped += staleSwept;
                 }
             }
             int received;

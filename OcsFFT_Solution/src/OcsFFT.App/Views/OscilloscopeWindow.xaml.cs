@@ -120,8 +120,19 @@ namespace Enf.OcsFFT.App.Views
         /// double, which C# forbids on a field).</summary>
         private static double SdivSecondsAtIndex(int index)
         {
-            return (index >= 0 && index < SdivLadderValues.Length)
-                ? SdivLadderValues[index] : 2e-4;
+            // R62 (S4-05): the silent 200 us fallback hid index bugs. The
+            // slider is clamped to the ladder in XAML (Minimum 0, Maximum
+            // 18 = 19 rungs) and the session restore assigns through the
+            // slider, so a live input is ALWAYS in range — an out-of-range
+            // index here is a bug, and bugs surface (the R61 boundary law:
+            // refuse loudly, never silently substitute).
+            if (index < 0 || index >= SdivLadderValues.Length)
+            {
+                throw new ArgumentOutOfRangeException("index",
+                    "Timebase rung index must be 0.." + (SdivLadderValues.Length - 1)
+                    + ", got " + index + ".");
+            }
+            return SdivLadderValues[index];
         }
 
         private readonly PerformanceProfile _profile;
@@ -588,6 +599,7 @@ namespace Enf.OcsFFT.App.Views
         private int _segmentCount = 8;
         private volatile bool _singleShot;   // R282at: volatile — the drain reads it
         private int _restartTicket;   // R282l: a queued teardown-waiting restart dies on any newer start
+        private bool _startDeferArmed;   // R62 (S5-09): ONE auto-retry per Run — a second press gets the honest refusal
         private System.Windows.Threading.DispatcherTimer _singleArmTimer;   // R282m: the single's armed watchdog
         private volatile bool _singleRollingPending;   // R269: the one-window rolling single (R282at: volatile)
         // R282at (agent 3 F-08, the self-join law): the single's auto-stop
@@ -3305,9 +3317,44 @@ namespace Enf.OcsFFT.App.Views
             });
         }
 
+        /// <summary>R62 (S5-09 — the last UI freeze): the start paths used to
+        /// wait the previous session's teardown ON the UI thread
+        /// (TryBuildSources' 1.5 s Wait); now they return immediately and
+        /// the start rides the R282l law — off the UI thread, ticket-
+        /// guarded, ONE auto-retry per arming (a pathologically slow
+        /// board falls back to TryBuildSources' honest one-session
+        /// refusal; the FAULTED chain never defers at all).</summary>
+        private bool DeferStartIfTeardownBusy(bool single, bool rolling)
+        {
+            Task teardown = _deviceTeardown;
+            if (teardown == null || teardown.IsCompleted) return false;
+            Enf.OcsFFT.Core.Streams.TeardownChain faultChain = _teardownChain;
+            if (faultChain != null && faultChain.FaultedStopping) return false;   // the honest error, never a defer
+            if (_startDeferArmed) return false;   // already queued — the honest refusal (the arming bound)
+            _startDeferArmed = true;
+            int ticket = ++_restartTicket;
+            ConfigHint.Text = (rolling ? "Run" : (single ? "Single" : "Re-arm"))
+                + " — the previous session is still closing the board (one session at a time); "
+                + "the new run starts the moment it is free.";
+            Task.Run(delegate
+            {
+                try { teardown.Wait(10000); }
+                catch (Exception) { }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (ticket != _restartTicket) { _startDeferArmed = false; return; }   // a newer start owns the scope
+                    if (_running) { _startDeferArmed = false; return; }                    // someone started without us
+                    _startDeferArmed = false;
+                    if (rolling) StartRolling(); else StartTriggered(single);
+                }));
+            });
+            return true;
+        }
+
         private void StartRolling()
         {
             _restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start
+            if (DeferStartIfTeardownBusy(false, true)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
             string error;
             if (!TryBuildSources(out error, false))
             {
@@ -3757,6 +3804,7 @@ namespace Enf.OcsFFT.App.Views
         {
             _restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start
             System.Threading.Interlocked.Increment(ref _drainGeneration);   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
+            if (DeferStartIfTeardownBusy(single, false)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
             string error;
             if (!TryBuildSources(out error, true))
             {
@@ -5474,33 +5522,24 @@ namespace Enf.OcsFFT.App.Views
             error = null;
             _runAcqCensusToken = "";   // R282am: no run, no law (set below once the gates pass)
             StopRunDevice();   // R115: a rebuild closes the previous run's device
-            // R255-b: the previous teardown runs on a background task now —
-            // the board carries ONE session, so the next open waits for it
-            // (bounded at 3 s; a healthy teardown is a single STOP
-            // roundtrip, and this only waits when a rebuild immediately
-            // follows a stop).
             if (_deviceTeardown != null && !_deviceTeardown.IsCompleted)
             {
-                // R282 (his mode-switch hang, seen twice): the wait used to
-                // be 3 s of FROZEN UI and then RACED the still-open serial
-                // port anyway — the failed open read as a dead scope. One
-                // honest fast-fail beats a 3 s freeze and a port race: the
-                // board carries ONE session; a retry a moment later wins
-                // (the teardown keeps closing in the background).
-                try { _deviceTeardown.Wait(1500); }
-                catch (Exception) { }
-                if (!_deviceTeardown.IsCompleted)
-                {
-                    // GPT-F06: the FAULTED arm — a parked chain (a stuck
-                    // borrower) holds new runs with its OWN reason; the
-                    // honest fast-fail stays for the merely-slow close.
-                    Enf.OcsFFT.Core.Streams.TeardownChain faultChain = _teardownChain;
-                    error = faultChain != null && faultChain.FaultedStopping
-                        ? "The previous session's stop is FAULTED (stuck at '" + faultChain.FaultStage
-                            + "') — new runs are held until its borrower actually exits (named in the log)."
-                        : "The previous session is still closing the board (one session at a time) — Run again in a moment.";
-                    return false;
-                }
+                // R62 (S5-09 — the last UI freeze): the 1.5 s Wait is GONE
+                // (history: R255-b moved the teardown off the UI thread but
+                // kept a bounded wait; R282 cut it 3 s -> 1.5 s with an
+                // honest fast-fail). Both callers are UI-thread button
+                // paths — the honest shape is the file's own R282l law:
+                // refuse NOW, zero wait, and let the caller defer the
+                // start to the teardown's completion off the UI thread
+                // (DeferStartIfTeardownBusy, ticket-guarded). The FAULTED
+                // chain never defers — its borrower must exit first — so
+                // it keeps its own honest reason here.
+                Enf.OcsFFT.Core.Streams.TeardownChain faultChain = _teardownChain;
+                error = faultChain != null && faultChain.FaultedStopping
+                    ? "The previous session's stop is FAULTED (stuck at '" + faultChain.FaultStage
+                        + "') — new runs are held until its borrower actually exits (named in the log)."
+                    : "The previous session is still closing the board (one session at a time) — the run restarts itself the moment it is free.";
+                return false;
             }
             _enabledCount = 0;
             double fs = SelectedSampleRate();
