@@ -64,6 +64,12 @@ namespace Enf.OcsFFT.Core.Fft
         public double NoiseFloorDb;
         /// <summary>Bin resolution fs/N.</summary>
         public double BinWidthHz;
+        /// <summary>R60 (S13-03): non-finite samples (NaN/±Inf) in the
+        /// measured waveform — the raw block for Analyze, the IFFT frame
+        /// for editor re-measures. The Db array still floors at -240
+        /// (display-safe), but broken input is INVALID, not silent: when
+        /// this is non-zero the spectrum is not a measurement.</summary>
+        public int NonFiniteSamples;
 
         /// <summary>R240: the fundamental after SUB-BIN interpolation
         /// (equals FundamentalHz when the method is None).</summary>
@@ -532,6 +538,7 @@ namespace Enf.OcsFFT.Core.Fft
 
             double dc = 0;
             double rms = 0;
+            int nonFinite = 0;
             if (waveform != null)
             {
                 if (waveform.Length != n)
@@ -544,13 +551,23 @@ namespace Enf.OcsFFT.Core.Fft
                 {
                     sum += waveform[i];
                     sumSquares += waveform[i] * waveform[i];
+                    // R60 (S13-03): the honest non-finite count, measured
+                    // on the given waveform (the raw block for Analyze,
+                    // the IFFT frame for editor re-measures) — never
+                    // invented, never preprocessed away. One NaN sample
+                    // poisons EVERY bin of the transform, and the Db
+                    // floor below would pass the whole thing off as
+                    // silence; the counter says INVALID instead.
+                    if (double.IsNaN(waveform[i]) || double.IsInfinity(waveform[i])) nonFinite++;
                 }
                 dc = sum / n;
                 rms = Math.Sqrt(sumSquares / n);
             }
 
-            return MeasureCore(re, im, n, dc, rms, sampleRateHz, window, harmonicCount,
+            var measured = MeasureCore(re, im, n, dc, rms, sampleRateHz, window, harmonicCount,
                 windowParams, interpolation, clampDelta);
+            measured.NonFiniteSamples = nonFinite;
+            return measured;
         }
 
         private static SpectrumResult MeasureCore(double[] re, double[] im, int n,

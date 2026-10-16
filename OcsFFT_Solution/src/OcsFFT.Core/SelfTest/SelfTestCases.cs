@@ -33447,12 +33447,45 @@ steps:
             double dPar = kPeak + PeakInterpolation.EstimateDelta(re, im, mag, kPeak, InterpolationMethod.Parabolic, true);
             double dJac = kPeak + PeakInterpolation.EstimateDelta(re, im, mag, kPeak, InterpolationMethod.Jacobsen, true);
             double dQui = kPeak + PeakInterpolation.EstimateDelta(re, im, mag, kPeak, InterpolationMethod.QuinnSecond, true);
-            SelfTest.Check(dNone == 21.0 && Math.Abs(dPar - 21.25) < 0.35
+            SelfTest.Check(dNone == 21.0 && Math.Abs(dPar - 21.25) < 0.16
                 && Math.Abs(dJac - 21.25) < 0.01 && Math.Abs(dQui - 21.25) < 0.01,
                 "the sub-bin law: the 21.25-bin tone — None 21, Parabolic "
-                + dPar.ToString("0.####") + " (the crude one), Jacobsen "
+                + dPar.ToString("0.####") + " (the R60 log-domain parabola; the linear one read "
+                + "21.0460 — the Dirichlet lobe stays the crude case), Jacobsen "
                 + dJac.ToString("0.####") + ", Quinn-2 " + dQui.ToString("0.####")
                 + " (the complex estimators land on the true bin)");
+
+            // (5b) R60/S13-06 — THE LOG-DOMAIN PARABOLA UNDER HANN: window
+            // main lobes are Gaussian-like; the parabola fits ln|X|, not
+            // |X|. The linear one read 21.2000 (0.05 bin low); the log one
+            // reads 21.2655 — the audit's DIRECTION with the MEASURED size
+            // (its '<0.01 bin' was the continuous-Gaussian hope; the
+            // DFT-sampled Hann lobe delivers 0.0155 — mirror_r60 L12).
+            var rParHann = SpectrumAnalyzer.Analyze(tone, Fs, WindowKind.Hann, 8,
+                null, InterpolationMethod.Parabolic, true, false, false);
+            SelfTest.Check(Math.Abs(rParHann.InterpolatedFundamentalHz - fTrue)
+                < 0.02 * rParHann.BinWidthHz,
+                "R60 the log-domain parabola under Hann: "
+                + rParHann.InterpolatedFundamentalHz.ToString("0.####", CultureInfo.InvariantCulture)
+                + " Hz vs the true " + fTrue.ToString("0.####", CultureInfo.InvariantCulture)
+                + " (21.2655 bins — inside 0.02 bin; the linear one read 21.2000)");
+
+            // (5c) R60/S13-03 — THE HONEST NON-FINITE COUNT: the display
+            // floor must never pass broken input off as silence. Db still
+            // floors at -240 (display-safe) and the peak/THD still zero
+            // out — but the COUNTER carries the truth the floor can't say.
+            var poisoned = new double[N];
+            for (int i = 0; i < N; i++) poisoned[i] = tone[i];
+            poisoned[10] = double.NaN;
+            poisoned[500] = double.PositiveInfinity;
+            var rBad = SpectrumAnalyzer.Analyze(poisoned, Fs, WindowKind.Hann, 8);
+            var rGood = SpectrumAnalyzer.Analyze(tone, Fs, WindowKind.Hann, 8);
+            SelfTest.Check(rBad.NonFiniteSamples == 2 && rGood.NonFiniteSamples == 0
+                && rBad.Db[1] == SpectrumAnalyzer.DbFloor && rBad.ThdPercent == 0.0,
+                "R60 the non-finite count: a NaN and an Inf in the block read as 2 "
+                + "(the clean twin reads 0); Db[1] stays the -240 floor and THD is 0 — "
+                + "the counter says INVALID, not silent (S13-03: 'amp > 0' is false for "
+                + "NaN, so the floor used to pass broken input off as silence)");
 
             // (6) THE PARABOLIC AMPLITUDE CORRECTION.
             double dCorr = 0.5 * (0.8 - 0.9) / (0.8 - 2.0 + 0.9);
@@ -33538,6 +33571,62 @@ steps:
                 "the exponential (alpha=0.25) and peak-hold recurrences: the EMA lands on "
                 + e0.ToString("0.######") + " and " + e1.ToString("0.######")
                 + " and the peak holds (3, 6)");
+
+            // (9b) R60/S13-05 — THE FINITE GATE: a non-finite value never
+            // enters the average, never lingers, never counts. The audit's
+            // own one-line gate covered the updates only — the seed's raw
+            // Array.Copy would have re-poisoned block 1 (a NaN state is
+            // UNGATEABLE: every later finite update computes (x - NaN)/m).
+            // Each bin now averages EXACTLY the finite values it saw, so a
+            // NaN block is a block that never happened (mirror_r60 part 2).
+            var seedBuf = new double[2];
+            var linR60 = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Linear, Count = 0 }, 2);
+            linR60.Process(new double[] { double.NaN, double.NaN }, seedBuf);
+            linR60.Process(new double[] { 3, 2 }, seedBuf);
+            linR60.Process(new double[] { 2, 6 }, seedBuf);
+            SelfTest.Check(Math.Abs(seedBuf[0] - 2.5) < 1e-12 && Math.Abs(seedBuf[1] - 4.0) < 1e-12,
+                "R60 the finite gate (the SEED half — the audit's own fix missed it): a NaN "
+                + "FIRST block poisons nothing — bin 0 averages exactly the finite (3, 2) -> 2.5 "
+                + "and bin 1 the (2, 6) -> 4 (the update-only gate would have stayed NaN forever)");
+
+            var midBuf = new double[2];
+            var rmsR60 = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Rms, Count = 0 }, 2);
+            rmsR60.Process(new double[] { 1, double.NaN }, midBuf);
+            rmsR60.Process(new double[] { 3, 2 }, midBuf);
+            SelfTest.Check(Math.Abs(midBuf[0] - Math.Sqrt(5.0)) < 1e-12 && Math.Abs(midBuf[1] - 2.0) < 1e-12,
+                "R60 the finite gate (Rms, mid-run): bin 0 keeps sqrt((1+9)/2) = sqrt(5) = "
+                + Math.Sqrt(5.0).ToString("0.######", CultureInfo.InvariantCulture)
+                + ", bin 1 saw only the finite 2 — the NaN never entered, never counted");
+
+            var emaBuf = new double[2];
+            var emaR60 = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Exponential, Alpha = 0.25 }, 2);
+            emaR60.Process(new double[] { double.NaN, 4 }, emaBuf);
+            emaR60.Process(new double[] { 3, 2 }, emaBuf);
+            SelfTest.Check(Math.Abs(emaBuf[0] - 3.0) < 1e-12 && Math.Abs(emaBuf[1] - 3.5) < 1e-12,
+                "R60 the finite gate (EMA): bin 0 seeds at its first FINITE value (3 — the NaN "
+                + "block never happened), bin 1 runs 0.25*2 + 0.75*4 = 3.5");
+
+            var infBuf = new double[2];
+            var peakR60 = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.PeakHold }, 2);
+            peakR60.Process(new double[] { 1, 4 }, infBuf);
+            peakR60.Process(new double[] { double.PositiveInfinity, 2 }, infBuf);
+            peakR60.Process(new double[] { 3, 6 }, infBuf);
+            SelfTest.Check(infBuf[0] == 3.0 && infBuf[1] == 6.0,
+                "R60 the finite gate (PeakHold): +Inf never enters either — the peak holds "
+                + "the finite (3, 6), not infinity forever (the old engine married +Inf)");
+
+            bool alphaNaNCtor = false, alphaNaNSet = false, alphaHalfOk = false;
+            try { new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Exponential, Alpha = double.NaN }, 2); }
+            catch (ArgumentOutOfRangeException) { alphaNaNCtor = true; }
+            var alphaR60 = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Exponential, Alpha = 0.25 }, 1);
+            try { alphaR60.Alpha = double.NaN; }
+            catch (ArgumentOutOfRangeException) { alphaNaNSet = true; }
+            try { alphaR60.Alpha = 0.5; alphaHalfOk = true; }
+            catch (ArgumentOutOfRangeException) { }
+            SelfTest.Check(alphaNaNCtor && alphaNaNSet && alphaHalfOk,
+                "R60 the NaN alpha is dead: 'alpha <= 0 || alpha > 1' is FALSE for NaN (every "
+                + "comparison is), so the negated form !(a > 0 && a <= 1) rejects NaN at the ctor "
+                + "AND the live setter — 0.5 still accepted");
 
             // (10) THE STFT DC LAW — the per-frame removeDc.
             var frame = new double[256];

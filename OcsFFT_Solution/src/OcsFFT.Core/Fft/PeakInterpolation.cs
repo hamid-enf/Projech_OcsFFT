@@ -236,9 +236,23 @@ namespace Enf.OcsFFT.Core.Fft
             double delta = 0.0;
             if (method == InterpolationMethod.Parabolic)
             {
-                double alpha = magnitudes[k - 1];
-                double beta = magnitudes[k];
-                double gamma = magnitudes[k + 1];
+                // R60 (S13-06 — the linear-domain bias): the three points
+                // enter as logarithms. Window main lobes are Gaussian-like,
+                // and the parabola fits ln|X| far better than |X| — the
+                // measured errors on the 21.25-bin tone (mirror_r60):
+                // rect 0.2040 -> 0.1546, Hann 0.0500 -> 0.0155, Gaussian
+                // 0.0744 -> 0.0278 bins (the audit's direction; its
+                // '<0.01 bin' was the continuous-Gaussian hope — the
+                // DFT-sampled lobe is Dirichlet*window, never a pure
+                // Gaussian). The 1e-30 floor keeps zeros finite; a NaN
+                // magnitude fails the denom guard exactly as before
+                // (|NaN| > 1e-30 is false) and ClampDelta remains the
+                // last line of defence. ParabolicAmplitude keeps its
+                // linear vertex — the audit scoped the DELTA (the
+                // frequency was the biased one).
+                double alpha = Math.Log(Math.Max(magnitudes[k - 1], 1e-30));
+                double beta = Math.Log(Math.Max(magnitudes[k], 1e-30));
+                double gamma = Math.Log(Math.Max(magnitudes[k + 1], 1e-30));
                 double denom = alpha - 2.0 * beta + gamma;
                 if (Math.Abs(denom) > 1e-30)
                 {

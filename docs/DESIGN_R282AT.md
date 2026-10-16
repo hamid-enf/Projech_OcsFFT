@@ -9594,3 +9594,66 @@ red 1-of-325 + the silent control; full battery **325/325**. The
 expected bench console meter: **3020 passed, 0 failed** (the four).
 
 Firmware untouched. Stamp R282.155 / 0.1.155.
+
+## PART R60 — THE FINITE-TRUTH ROUND: THE SPECTRUM FAMILY'S THREE LIES
+
+**Back to the main queue (the console-debt chain closed green at
+3092/0 — the meter's own arithmetic confirmed the R59 root: 3016 + 4
+fixed + 72 checks the aborted transport case had silenced behind its
+first Open). The audit's S13 family, three roots, mirror-first
+(mirror_r60_finite_truth.py, 20 laws) — and one find OF the round:
+the audit's own prescribed fix for S13-05 was half a fix.**
+
+**S13-05 — the averager that kept poison forever.** Linear/Rms/EMA
+compute (x − NaN)/m = NaN, so one non-finite block owned the bin until
+Reset; PeakHold married +Inf; and the alpha guard 'a <= 0 || a > 1' is
+FALSE for NaN (every comparison is), so a NaN alpha walked through the
+ctor and the live setter. THE ROUND'S FIND: the audit's one-line gate
+(`if (!IsFinite(input[i])) continue;`) covered the updates only — the
+seed's raw Array.Copy would have re-poisoned block 1, and a NaN state
+is then UNGATEABLE (every later finite update computes NaN). THE HONEST
+ENGINE: the finite gate owns every state write (the seed too — a
+permanent law), each bin counts its own finite history (`_binCount` —
+the honest m: a non-finite value never entered, so it never counted; a
+NaN block is a block that never happened), and the negated conjunction
+!(a > 0 && a <= 1) rejects NaN at both gates. For all-finite data the
+recurrences stay FFTA-exact (the existing card (9) untouched — the
+mirror's compatibility law proves it number-for-number). This is the
+same doctrine the acquisition averager has carried since R19/S3-03 —
+one house law ahead, one refinement stronger: the state can never
+BECOME non-finite, so the accumulator-heal path is unreachable by
+construction.
+
+**S13-06 — the parabola in the wrong domain.** The three points
+entered linear while window main lobes are Gaussian-like; the parabola
+belongs in ln|X| (the audit's fix, with the 1e-30 floor). THE MEASURED
+NUMBERS on the 21.25-bin tone (the audit's '<0.01 bin' was the
+continuous-Gaussian hope — the DFT-sampled lobe is Dirichlet*window):
+rect 0.2040 → 0.1546, Hann 0.0500 → 0.0155, Gaussian 0.0744 → 0.0278
+bins — the direction right, the size honest, the sign flips to a small
+overshoot under Hann. ParabolicAmplitude keeps its linear vertex (the
+audit scoped the DELTA — the frequency was the biased one); a NaN
+magnitude fails the denom guard exactly as before (|NaN| > 1e-30 is
+false) and ClampDelta stays the last line of defence.
+
+**S13-03 — the silence that lied.** One NaN sample poisons EVERY bin
+of the transform (each bin sums the whole block), 'amp > 0' is false
+for NaN, so the whole Db array read the −240 dB floor while peak/THD
+zeroed out: broken input passed as SILENCE. THE FIX: the honest
+NonFiniteSamples counter rides the dc/rms loop (measured on the given
+waveform — the raw block for Analyze, the IFFT frame for editor
+re-measures — never invented, never preprocessed away); Db stays
+floored (display-safe) and the UI hint now says "N non-finite samples —
+the spectrum is INVALID, not silent".
+
+Console: seven new checks (the seed half 2.5/4.0 exactly, the Rms
+mid-run sqrt(5), the EMA first-finite seed, the PeakHold +Inf refusal,
+the NaN-alpha deaths, the Hann log-parabola inside 0.02 bin, the
+counter 2-vs-0 with the floor and the THD zero) and the sub-bin law's
+Parabolic bound tightened 0.35 → 0.16. Negative battery 4/4 (the gate
+removed — caught twice; the beta point back to linear; the counter
+assignment deleted; the mirror's seed law corrupted), each full-battery
+red 1-of-326 + the silent control; full battery **326/326**. The
+expected bench console meter: **3099 passed, 0 failed** (3092 + 7).
+
+Firmware untouched. Stamp R282.156 / 0.1.156.

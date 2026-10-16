@@ -1351,6 +1351,17 @@ namespace Enf.OcsFFT.App.Views
                     hint = "Capture shorter than the selected block — analyzed the first "
                         + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
                 }
+                // R60 (S13-03 — the audit's silent silence): a non-finite
+                // block is INVALID, not quiet — the -240 dB floor must
+                // never pass broken input off as silence. The counter is
+                // the truth the floor can't say (one NaN sample poisons
+                // every bin of the transform).
+                if (result.NonFiniteSamples > 0)
+                {
+                    hint += (hint.Length > 0 ? " — " : "")
+                        + result.NonFiniteSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " non-finite samples — the spectrum is INVALID, not silent (check the source).";
+                }
                 // R282i (his detrend verdict — «کاربرد این تیک دترنر لینیر
                 // بیفور آنالایز رو نمیبینم کار خاصی انجام بده»): the
                 // preprocess knobs' effect, SAID WITH NUMBERS. On a

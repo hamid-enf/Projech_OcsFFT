@@ -1,4 +1,4 @@
-﻿# =====================================================================
+# =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
 # The repository static check suite. Re-established in run round 16 and
@@ -28088,6 +28088,120 @@ def check_r57_compile_shadow_round():
     return problems
 
 
+def check_r60_finite_truth_round():
+    """R60 (the finite-truth round -- the audit's S13 spectrum family,
+    three roots). S13-05: SpectrumAverager kept a NaN/Inf bin FOREVER
+    (Linear/Rms/EMA compute (x - NaN)/m = NaN; PeakHold married +Inf)
+    and accepted alpha = NaN ('a <= 0 || a > 1' is false for NaN) --
+    AND the audit's own one-line fix was HALF a fix: the seed's raw
+    Array.Copy would have re-poisoned block 1 (a NaN state is then
+    ungateable). The honest engine: the finite gate owns every state
+    write (the seed too), each bin counts its own finite history (a
+    NaN block is a block that never happened), and the negated
+    conjunction rejects NaN alpha at the ctor AND the live setter.
+    S13-06: Parabolic enters ln|X| (window lobes are Gaussian-like);
+    measured on the 21.25-bin tone: rect 0.2040 -> 0.1546, Hann
+    0.0500 -> 0.0155, Gaussian 0.0744 -> 0.0278 bins (the audit's
+    '<0.01' was the continuous-Gaussian hope). S13-03: Analyze counted
+    nothing -- one NaN sample poisoned every bin and the -240 dB floor
+    passed broken input off as SILENCE; the honest NonFiniteSamples
+    counter rides the dc/rms loop and the UI hint says INVALID, not
+    quiet. The mirror (mirror_r60_finite_truth.py, 20 laws) is the
+    executable spec."""
+    problems = []
+    # ---- S13-05: the averager ----
+    sa_path = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumAverager.cs')
+    sa = read_text(sa_path).decode('utf-8-sig') if os.path.exists(sa_path) else ''
+    for tok in ('private readonly int[] _binCount;',
+                'if (double.IsNaN(x) || double.IsInfinity(x)) continue;',
+                'if (_binCount[i] == 0)',
+                '_binCount[i] = 1;',
+                '&& !(config.Alpha > 0 && config.Alpha <= 1)',
+                'if (!(value > 0 && value <= 1))'):
+        if tok not in sa:
+            problems.append('the R60 averager law lost a piece (missing %r)' % tok)
+    for dead in ('config.Alpha <= 0 || config.Alpha > 1',
+                 'value <= 0 || value > 1'):
+        if dead in sa:
+            problems.append('the NaN-accepting alpha shape is back (%r) -- the old guard is false for NaN, the negated conjunction is not (R60)' % dead)
+    if sa:
+        sas = _strip_comments_strings(sa)
+        p_start = sas.find('public void Process(double[] input, double[] output)')
+        if p_start < 0:
+            problems.append('SpectrumAverager.Process lost its signature (R60)')
+        else:
+            brace = sas.find('{', p_start)
+            depth = 0
+            k60 = brace
+            end60 = len(sas)
+            while k60 < len(sas):
+                if sas[k60] == '{':
+                    depth += 1
+                elif sas[k60] == '}':
+                    depth -= 1
+                    if depth == 0:
+                        end60 = k60
+                        break
+                k60 += 1
+            gate = sas.find('if (double.IsNaN(x) || double.IsInfinity(x)) continue;', p_start, end60)
+            if gate < 0:
+                problems.append('the R60 finite gate is gone from Process (a non-finite value must never enter the state -- the seed too; the audit\'s own fix missed it)')
+            else:
+                for m60 in re.finditer(r'_state\[i\]\s*\+=|_state\[i\]\s*=(?!=)', sas[p_start:end60]):
+                    if p_start + m60.start() < gate:
+                        problems.append('SpectrumAverager.cs:%d _state[i] written BEFORE the finite gate (the R60 law: the gate owns every state write -- the updates AND the seed)'
+                                        % (sas[:p_start + m60.start()].count('\n') + 1))
+                        break
+    # ---- S13-03: the counter ----
+    an_path = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'SpectrumAnalyzer.cs')
+    an = read_text(an_path).decode('utf-8-sig') if os.path.exists(an_path) else ''
+    for tok in ('public int NonFiniteSamples;',
+                'if (double.IsNaN(waveform[i]) || double.IsInfinity(waveform[i])) nonFinite++;',
+                'measured.NonFiniteSamples = nonFinite;'):
+        if tok not in an:
+            problems.append('the R60 non-finite count lost a piece (missing %r) -- the -240 floor must never pass broken input off as silence' % tok)
+    # ---- S13-06: the log parabola ----
+    pi_path = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Fft', 'PeakInterpolation.cs')
+    pi = read_text(pi_path).decode('utf-8-sig') if os.path.exists(pi_path) else ''
+    for tok in ('Math.Log(Math.Max(magnitudes[k - 1], 1e-30))',
+                'Math.Log(Math.Max(magnitudes[k], 1e-30))',
+                'Math.Log(Math.Max(magnitudes[k + 1], 1e-30))'):
+        if tok not in pi:
+            problems.append('the R60 log-domain parabola lost a point (missing %r) -- the linear-domain bias was the audit\'s S13-06' % tok)
+    if 'double alpha = magnitudes[k - 1];' in pi:
+        problems.append('the linear-domain Parabolic is back -- the three points enter as logarithms (R60/S13-06)')
+    # ---- the UI notice ----
+    win_path = os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs')
+    win = read_text(win_path).decode('utf-8-sig') if os.path.exists(win_path) else ''
+    for tok in ('result.NonFiniteSamples > 0',
+                'the spectrum is INVALID, not silent'):
+        if tok not in win:
+            problems.append('the R60 UI notice lost a piece (missing %r) -- the hint must say invalid, not quiet' % tok)
+    # ---- the console card ----
+    cs_path = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    cs = read_text(cs_path).decode('utf-8-sig') if os.path.exists(cs_path) else ''
+    for tok in ('Math.Abs(dPar - 21.25) < 0.16',
+                '< 0.02 * rParHann.BinWidthHz',
+                'rBad.NonFiniteSamples == 2 && rGood.NonFiniteSamples == 0',
+                'Math.Abs(seedBuf[0] - 2.5) < 1e-12',
+                'infBuf[0] == 3.0 && infBuf[1] == 6.0',
+                'alphaNaNCtor && alphaNaNSet && alphaHalfOk'):
+        if tok not in cs:
+            problems.append('the R60 console card lost a piece (missing %r)' % tok)
+    # ---- the mirror ----
+    mirror60 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r60_finite_truth.py')
+    if not os.path.exists(mirror60):
+        problems.append('tools/mirrors/mirror_r60_finite_truth.py must exist (mirror-first: the finite-truth round)')
+    else:
+        try:
+            r60r = subprocess.run([sys.executable, mirror60], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r60r.stdout:
+                problems.append('mirror_r60_finite_truth.py must PASS (the finite-truth round): ' + r60r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r60_finite_truth.py could not run: %r' % (ex,))
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -28103,6 +28217,7 @@ CHECKS.extend([
     ("R32 the staging-gate round (V2 S2-02/S2-03 -- the verdict/protocol split: the staging growth's allocation and copy run with the gate OPEN (the single-writer law), the commit re-verifies and swaps/relieves/falls back; and the stage isolation: one stage's fault disarms THAT stage, the others keep pumping, the B21 catch stays the last resort, and the finally clears the dead thread's own registration — IsRunning can no longer lie)", check_r32_staging_gate_round),
     ("R33 the using-coverage round (the compile-fix: the R20 wait/pulse law landed without using System.Threading and the Core build went dark for 23 rounds until the bench caught CS0103 x3 -- now a permanent sweep: a bare unambiguous BCL type token requires its using, comments and strings stripped, member accesses and fully-qualified uses excluded)", check_r33_using_coverage_round),
     ("R57 the compile-shadow round (the bench caught 10 CS errors the battery could not see -- CS0019 CheckThrows(void) riding && x2, CS7036 EvaluateDbuV missing correctionDb, CS0103/CS1501 the R48 g-prefix rename leaving bare r/m/peak -- the compile-fix: the boolean twin SelfTest.Throws for the two guard chains, the arity restored, the g48 names; and the permanent law: the compile-shadow scans -- CheckThrows-is-a-statement, undeclared-receiver-in-enclosing-scope, call-arity-vs-declared-overloads with honest optional/extension/BCL-collision rules, and the R58 amendment: null never assigned to an every-declaration-primitive member (CS0037), now tree-wide)", check_r57_compile_shadow_round),
+    ("R60 the finite-truth round (the audit's S13 spectrum family -- S13-05: the averager kept a NaN/Inf bin FOREVER and accepted alpha = NaN, and the audit's own one-line fix was HALF a fix (the seed's raw Array.Copy would have re-poisoned block 1; a NaN state is ungateable) -- the honest engine gates every state write, counts each bin's own finite history (a NaN block never happened) and rejects NaN alpha at the ctor AND the live setter; S13-06: Parabolic enters ln|X| (rect 0.2040->0.1546, Hann 0.0500->0.0155, Gaussian 0.0744->0.0278 bins on the 21.25-bin tone -- the audit's '<0.01' was the continuous-Gaussian hope); S13-03: the honest NonFiniteSamples counter rides the dc/rms loop and the UI hint says INVALID, not silent -- the -240 floor never again passes broken input off as silence; the mirror mirror_r60_finite_truth.py (20 laws) is the executable spec)", check_r60_finite_truth_round),
 ])
 
 

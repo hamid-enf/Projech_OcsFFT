@@ -53,18 +53,27 @@ namespace Enf.OcsFFT.Core.Fft
         private readonly double[] _state;
         private AveragingConfig _config;   // R282h: no longer readonly — Alpha turns LIVE
         private int _count;
+        // R60 (S13-05): the per-bin finite count — the honest m. A
+        // non-finite value never entered, so it never counted; 0 means
+        // the bin has not seen its first finite value yet (unseeded).
+        private readonly int[] _binCount;
 
         /// <summary>Create the averager for buffers of the given length.</summary>
         public SpectrumAverager(AveragingConfig config, int length)
         {
             if (length < 1) throw new ArgumentOutOfRangeException("length");
+            // R60 (S13-05): the negated conjunction — the old
+            // 'alpha <= 0 || alpha > 1' is FALSE for NaN (every
+            // comparison with NaN is), so a NaN alpha walked straight
+            // through and the EMA computed NaN forever.
             if (config.Method == AveragingMethod.Exponential
-                && (config.Alpha <= 0 || config.Alpha > 1))
+                && !(config.Alpha > 0 && config.Alpha <= 1))
             {
                 throw new ArgumentOutOfRangeException("config", "Exponential averaging needs alpha in (0, 1].");
             }
             _config = config;
             _state = new double[length];
+            _binCount = new int[length];
             _count = 0;
         }
 
@@ -86,7 +95,7 @@ namespace Enf.OcsFFT.Core.Fft
             set
             {
                 if (_config.Method != AveragingMethod.Exponential) return;
-                if (value <= 0 || value > 1)
+                if (!(value > 0 && value <= 1))
                 {
                     throw new ArgumentOutOfRangeException("value",
                         "Alpha must be in (0, 1].");
@@ -99,11 +108,16 @@ namespace Enf.OcsFFT.Core.Fft
         public void Reset()
         {
             Array.Clear(_state, 0, _state.Length);
+            Array.Clear(_binCount, 0, _binCount.Length);
             _count = 0;
         }
 
         /// <summary>Process one block: output receives the averaged
-        /// spectrum. FFTA's exact recurrences.</summary>
+        /// spectrum. FFTA's exact recurrences for FINITE data (R60/S13-05:
+        /// a non-finite value never enters — not through an update, not
+        /// through the seed; each bin averages exactly the finite values
+        /// it has seen, so a NaN block is a block that never happened).
+        /// </summary>
         public void Process(double[] input, double[] output)
         {
             if (input == null || output == null) throw new ArgumentNullException();
@@ -112,48 +126,67 @@ namespace Enf.OcsFFT.Core.Fft
 
             if (_config.Method == AveragingMethod.None)
             {
+                // No averaging requested: the raw spectrum passes through
+                // untouched (the finite gate is a MEMORY promise — None
+                // has no memory to poison; S13-03's counter speaks at
+                // the analyzer instead).
                 Array.Copy(input, output, _state.Length);
                 return;
             }
 
+            // _count keeps its old meaning — blocks OFFERED (the analyzer
+            // readout reads it); the per-bin _binCount below is the honest
+            // m (a non-finite value never counted).
             if (_count == 0)
             {
-                Array.Copy(input, _state, _state.Length);
                 _count = 1;
             }
-            else if (_config.Method == AveragingMethod.Linear)
+            else if (_config.Method == AveragingMethod.Linear
+                || _config.Method == AveragingMethod.Rms)
             {
                 _count++;
-                int m = _count;
-                if (_config.Count > 0 && m > _config.Count) m = _config.Count;
-                for (int i = 0; i < _state.Length; i++)
+            }
+
+            double a = _config.Alpha;
+            for (int i = 0; i < _state.Length; i++)
+            {
+                double x = input[i];
+                // R60 (S13-05 — the finite gate): NaN and ±Inf never enter
+                // the state. The audit's one-line gate covered the updates
+                // only — the seed's raw Array.Copy would have re-poisoned
+                // the very first block, and a NaN state is then UNGATEABLE
+                // (every later finite update computes (x - NaN)/m = NaN).
+                // The gate owns all four modes.
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                if (_binCount[i] == 0)
                 {
+                    // the per-bin seed: the bin's first FINITE value
+                    // (block 1 for clean data — FFTA-exact).
+                    _state[i] = x;
+                    _binCount[i] = 1;
+                    continue;
+                }
+                if (_config.Method == AveragingMethod.Linear)
+                {
+                    int m = _binCount[i] + 1;
+                    if (_config.Count > 0 && m > _config.Count) m = _config.Count;
                     _state[i] += (input[i] - _state[i]) / m;
+                    _binCount[i] = m;
                 }
-            }
-            else if (_config.Method == AveragingMethod.Rms)
-            {
-                _count++;
-                int m = _count;
-                if (_config.Count > 0 && m > _config.Count) m = _config.Count;
-                for (int i = 0; i < _state.Length; i++)
+                else if (_config.Method == AveragingMethod.Rms)
                 {
+                    int m = _binCount[i] + 1;
+                    if (_config.Count > 0 && m > _config.Count) m = _config.Count;
                     _state[i] = Math.Sqrt(((m - 1.0) * _state[i] * _state[i] + input[i] * input[i]) / m);
+                    _binCount[i] = m;
                 }
-            }
-            else if (_config.Method == AveragingMethod.Exponential)
-            {
-                double a = _config.Alpha;
-                for (int i = 0; i < _state.Length; i++)
+                else if (_config.Method == AveragingMethod.Exponential)
                 {
                     _state[i] = a * input[i] + (1.0 - a) * _state[i];
                 }
-            }
-            else if (_config.Method == AveragingMethod.PeakHold)
-            {
-                for (int i = 0; i < _state.Length; i++)
+                else if (_config.Method == AveragingMethod.PeakHold)
                 {
-                    if (input[i] > _state[i]) _state[i] = input[i];
+                    if (x > _state[i]) _state[i] = x;
                 }
             }
 
