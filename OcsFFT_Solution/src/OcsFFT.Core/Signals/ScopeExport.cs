@@ -21,11 +21,23 @@
 //
 // JSON: `enf-scope-export` version 1 — schema, created_utc, sample_rate,
 // t0_s, source, channels[{name, full_count, samples[]}].
+//
+// R67 (S8-03 — the streaming twin): the string twins used to build the
+// WHOLE document in memory (ToCsv reserved 32*rows*channels bytes of
+// StringBuilder before writing a row — 320 MB at the 2ch x 5M bench —
+// then ToString() doubled it; ToJson materialised a List per channel
+// plus the final string). THE LAW: one implementation, two doors —
+// WriteCsv/WriteJson stream row-by-row into the CALLER'S TextWriter
+// (Core still owns no IO — the caller owns the stream), and the string
+// twins DELEGATE through a StringWriter, so byte-identity is by
+// construction. The optional progress callback fires every 1 Mi rows
+// (the export's hint line, off the UI thread).
 // =====================================================================
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace Enf.OcsFFT.Core.Signals
@@ -36,64 +48,139 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>
         /// CSV table of the channels (END-aligned, min row count).
         /// Header: time_s,&lt;name&gt;_V per channel.
+        /// R67: delegates through a StringWriter to the streaming twin —
+        /// one implementation, byte-identical by construction.
         /// </summary>
         public static string ToCsv(double[][] channels, string[] channelNames,
             double sampleRateHz, double t0Seconds)
         {
+            var sw = new StringWriter(CultureInfo.InvariantCulture);
+            WriteCsv(sw, channels, channelNames, sampleRateHz, t0Seconds);
+            return sw.ToString();
+        }
+
+        /// <summary>
+        /// R67 (S8-03): the streaming CSV twin — writes row-by-row into the
+        /// caller's TextWriter (never materialises the document; the 2ch x
+        /// 5M export holds the caller's buffer, not 320 MB of StringBuilder).
+        /// Byte-identical to ToCsv (the string twin delegates here). The
+        /// optional progress callback fires every 1 Mi rows with the rows
+        /// written so far.
+        /// </summary>
+        public static void WriteCsv(TextWriter writer, double[][] channels, string[] channelNames,
+            double sampleRateHz, double t0Seconds, Action<long> progress = null)
+        {
+            if (writer == null) throw new ArgumentNullException("writer");
             int rows = Validate(channels, channelNames, sampleRateHz);
-            var sb = new StringBuilder(32 * rows * channels.Length + 64);
-            sb.Append("time_s");
+            writer.Write("time_s");
             for (int c = 0; c < channels.Length; c++)
             {
-                sb.Append(',').Append(channelNames[c]).Append("_V");
+                writer.Write(','); writer.Write(channelNames[c]); writer.Write("_V");
             }
-            sb.Append("\r\n");
+            writer.Write("\r\n");
+            long doneR67 = 0;
+            long nextProgressR67 = 1 << 20;
             for (int i = 0; i < rows; i++)
             {
-                sb.Append(R(t0Seconds + i / sampleRateHz));
+                writer.Write(R(t0Seconds + i / sampleRateHz));
                 for (int c = 0; c < channels.Length; c++)
                 {
-                    sb.Append(',').Append(R(channels[c][channels[c].Length - rows + i]));
+                    writer.Write(',');
+                    writer.Write(R(channels[c][channels[c].Length - rows + i]));
                 }
-                sb.Append("\r\n");
+                writer.Write("\r\n");
+                doneR67++;
+                if (progress != null && doneR67 >= nextProgressR67)
+                {
+                    progress(doneR67);
+                    nextProgressR67 += 1 << 20;
+                }
             }
-            return sb.ToString();
         }
 
         /// <summary>
         /// JSON document of the channels (END-aligned, min row count) with
         /// metadata; parseable with the app's own Json.Read.
+        /// R67: delegates through a StringWriter to the streaming twin —
+        /// one implementation, byte-identical by construction.
         /// </summary>
         public static string ToJson(double[][] channels, string[] channelNames,
             double sampleRateHz, double t0Seconds, string sourceDescription)
         {
+            var sw = new StringWriter(CultureInfo.InvariantCulture);
+            WriteJson(sw, channels, channelNames, sampleRateHz, t0Seconds, sourceDescription);
+            return sw.ToString();
+        }
+
+        /// <summary>
+        /// R67 (S8-03): the streaming JSON twin — the document is written
+        /// straight into the caller's TextWriter, sample by sample (the old
+        /// twin materialised a List per channel plus the final string —
+        /// ~2x the payload in RAM before the first byte reached the disk).
+        /// BYTE-IDENTICAL to the old ToJson: the same indented shape the
+        /// house Json.Write emits for the same document (2-space indents,
+        /// ": " after every key, LF between members and samples, the
+        /// trailing newline) — the string twin delegates here, so the
+        /// bytes never moved. The optional progress callback fires every
+        /// 1 Mi samples with the samples written so far.
+        /// </summary>
+        public static void WriteJson(TextWriter writer, double[][] channels, string[] channelNames,
+            double sampleRateHz, double t0Seconds, string sourceDescription, Action<long> progress = null)
+        {
+            if (writer == null) throw new ArgumentNullException("writer");
             int rows = Validate(channels, channelNames, sampleRateHz);
-            var channelObjects = new List<object>(channels.Length);
+            // The document's own head, at Json.Write's exact indentation.
+            writer.Write('{');
+            writer.Write('\n'); IndentR67(writer, 1);
+            writer.Write("\"schema\": \"enf-scope-export\",");
+            writer.Write('\n'); IndentR67(writer, 1);
+            writer.Write("\"version\": 1,");
+            writer.Write('\n'); IndentR67(writer, 1);
+            writer.Write("\"created_utc\": "); writer.Write(JsonString(DateTime.UtcNow.ToString("o")));
+            writer.Write('\n'); IndentR67(writer, 1);
+            writer.Write("\"sample_rate\": "); writer.Write(R(sampleRateHz));
+            writer.Write('\n'); IndentR67(writer, 1);
+            writer.Write("\"t0_s\": "); writer.Write(R(t0Seconds));
+            writer.Write('\n'); IndentR67(writer, 1);
+            writer.Write("\"source\": "); writer.Write(JsonString(sourceDescription ?? ""));
+            writer.Write('\n'); IndentR67(writer, 1);
+            writer.Write("\"channels\": [");
+            long doneR67 = 0;
+            long nextProgressR67 = 1 << 20;
             for (int c = 0; c < channels.Length; c++)
             {
-                var samples = new List<double>(rows);
+                if (c > 0) writer.Write(',');
+                writer.Write('\n'); IndentR67(writer, 2);
+                writer.Write('{');
+                writer.Write('\n'); IndentR67(writer, 3);
+                writer.Write("\"name\": "); writer.Write(JsonString(channelNames[c]));
+                writer.Write('\n'); IndentR67(writer, 3);
+                writer.Write("\"full_count\": ");
+                writer.Write(channels[c].Length.ToString(CultureInfo.InvariantCulture));
+                writer.Write('\n'); IndentR67(writer, 3);
+                writer.Write("\"samples\": [");
                 for (int i = 0; i < rows; i++)
                 {
-                    samples.Add(channels[c][channels[c].Length - rows + i]);
+                    if (i > 0) writer.Write(',');
+                    writer.Write('\n'); IndentR67(writer, 4);
+                    writer.Write(R(channels[c][channels[c].Length - rows + i]));
+                    doneR67++;
+                    if (progress != null && doneR67 >= nextProgressR67)
+                    {
+                        progress(doneR67);
+                        nextProgressR67 += 1 << 20;
+                    }
                 }
-                channelObjects.Add(new Dictionary<string, object>
-                {
-                    { "name", channelNames[c] },
-                    { "full_count", (long)channels[c].Length },
-                    { "samples", samples }
-                });
+                writer.Write('\n'); IndentR67(writer, 3);
+                writer.Write(']');
+                writer.Write('\n'); IndentR67(writer, 2);
+                writer.Write('}');
             }
-            var document = new Dictionary<string, object>
-            {
-                { "schema", "enf-scope-export" },
-                { "version", 1 },
-                { "created_utc", DateTime.UtcNow.ToString("o") },
-                { "sample_rate", sampleRateHz },
-                { "t0_s", t0Seconds },
-                { "source", sourceDescription ?? "" },
-                { "channels", channelObjects }
-            };
-            return Json.Write(document);
+            writer.Write('\n'); IndentR67(writer, 1);
+            writer.Write(']');
+            writer.Write('\n'); IndentR67(writer, 0);
+            writer.Write('}');
+            writer.Write('\n');
         }
 
         /// <summary>The END-aligned row count (minimum channel length).</summary>
@@ -140,6 +227,38 @@ namespace Enf.OcsFFT.Core.Signals
         private static string R(double value)
         {
             return value.ToString("R", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>R67: Json.Write's indent, the TextWriter twin — 2 spaces
+        /// per depth, so the streamed document keeps the house writer's
+        /// exact bytes.</summary>
+        private static void IndentR67(TextWriter writer, int depth)
+        {
+            for (int i = 0; i < depth; i++) writer.Write("  ");
+        }
+
+        /// <summary>R67: the streaming JSON twin's string escaper — the
+        /// standard JSON escapes (backslash, quote, and every control char
+        /// below 0x20 as a short escape or a 4-hex \\uXXXX), so the
+        /// streamed document parses with the app's own Json.Read.</summary>
+        private static string JsonString(string value)
+        {
+            var sb = new StringBuilder(value.Length + 2);
+            sb.Append('"');
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c == '\\' || c == '"') { sb.Append('\\').Append(c); }
+                else if (c == '\b') sb.Append("\\b");
+                else if (c == '\f') sb.Append("\\f");
+                else if (c == '\n') sb.Append("\\n");
+                else if (c == '\r') sb.Append("\\r");
+                else if (c == '\t') sb.Append("\\t");
+                else if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                else sb.Append(c);
+            }
+            sb.Append('"');
+            return sb.ToString();
         }
     }
 }

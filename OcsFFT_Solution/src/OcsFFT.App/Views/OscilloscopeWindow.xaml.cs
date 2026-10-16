@@ -944,6 +944,25 @@ namespace Enf.OcsFFT.App.Views
         private bool _maskValid;
         private string _maskParseError = "define at least one segment.";
         private string _maskOverlaySignature = "";
+        // R67 (S8-04): the mask-fail save queue — the WRITE leaves the UI
+        // thread (DisplayTriggered -> DrawMask -> FeedMaskVerdict used to
+        // write up to 16 MB of .enfcap SYNCHRONOUSLY on every pass->fail
+        // transition, on the UI thread). One background worker, FIFO (the
+        // evidence's own order), bounded at 4 pending jobs: a flood drops
+        // the NEWEST (the earliest failures are the evidence that
+        // matters), every drop counted and named; the window array rides
+        // by reference — the next capture REPLACES _deepWindow[ch], it
+        // never mutates the handed array in place.
+        private sealed class MaskSaveJobR67
+        {
+            public string Path;
+            public CaptureData Data;
+        }
+        private readonly object _maskSaveGateR67 = new object();
+        private Queue<MaskSaveJobR67> _maskSaveQueueR67;
+        private bool _maskSaveWorkerRunningR67;
+        private int _maskSaveDroppedR67;
+        private const int MaskSaveQueueCapR67 = 4;
         private DateTime _lastMaskMarkerRefresh = DateTime.MinValue;
         private const double MaskMarkerRefreshSeconds = 0.25;   // fail markers at most 4x/s
         private const int MaskMaxFailMarkers = 8;
@@ -12287,13 +12306,14 @@ namespace Enf.OcsFFT.App.Views
             // rolling buffer is up to 4 M values — never build the text on
             // the UI thread (generation-guarded, the R53 pattern).
             int generation = ++_exportGeneration;
-            var snapshot = new double[channels.Length][];
-            for (int c = 0; c < channels.Length; c++)
-            {
-                double[] copy = new double[channels[c].Length];
-                Array.Copy(channels[c], copy, channels[c].Length);
-                snapshot[c] = copy;
-            }
+            // R67 (S8-03): NO second copy — every CollectExportChannels
+            // branch hands either a FRESH array (the ring's ToArray) or a
+            // REPLACE-ONLY reference (the loaded capture, the triggered
+            // window — replaced by reference on the next capture/file,
+            // never mutated in place), so the background writer reads a
+            // stable snapshot as it is. The old defensive copy was pure
+            // waste (one full N x 8 bytes per channel — 40 MB each at 5M).
+            double[][] snapshot = channels;
             var namesCopy = (string[])names.Clone();
             string path = dialog.FileName;
             double rate = fs, origin = t0;
@@ -12384,13 +12404,9 @@ namespace Enf.OcsFFT.App.Views
                     }));
                     return;
                 }
-                string text;
                 int rows;
                 try
                 {
-                    text = json
-                        ? ScopeExport.ToJson(snapshot, namesCopy, rate, origin, src)
-                        : ScopeExport.ToCsv(snapshot, namesCopy, rate, origin);
                     rows = ScopeExport.RowCount(snapshot);
                 }
                 catch (Exception ex)
@@ -12404,7 +12420,25 @@ namespace Enf.OcsFFT.App.Views
                 }
                 try
                 {
-                    System.IO.File.WriteAllText(path, text, new System.Text.UTF8Encoding(false));
+                    // R67 (S8-03): the STREAMING twin — the document never
+                    // materialises (the old path built the whole text in
+                    // RAM: a 320 MB StringBuilder preallocation at the 2ch
+                    // x 5M bench, doubled by ToString()); one 1 MiB writer
+                    // buffer, a progress callback every 1 Mi rows.
+                    using (var exportWriterR67 = new System.IO.StreamWriter(
+                        path, false, new System.Text.UTF8Encoding(false), 1 << 20))
+                    {
+                        if (json)
+                        {
+                            ScopeExport.WriteJson(exportWriterR67, snapshot, namesCopy, rate, origin, src,
+                                delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
+                        }
+                        else
+                        {
+                            ScopeExport.WriteCsv(exportWriterR67, snapshot, namesCopy, rate, origin,
+                                delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -13644,7 +13678,14 @@ namespace Enf.OcsFFT.App.Views
                 var parameters = new Dictionary<string, object>();
                 parameters["channel"] = "CH" + (channel + 1).ToString(CultureInfo.InvariantCulture);
                 parameters["maskFails"] = result.FailCount;
-                CaptureFile.Save(path, new CaptureData
+                // R67 (S8-04): the path and the data are built on the
+                // CALLER (cheap — the window rides BY REFERENCE, safe
+                // under replace-by-reference); the WRITE runs on the one
+                // background worker, FIFO, bounded. The deterministic name
+                // means the log entry and the stop reason carry the path
+                // immediately — the file's identity never depended on the
+                // write finishing.
+                var data = new CaptureData
                 {
                     SampleRateHz = _activeSampleRate,
                     Samples = window,
@@ -13653,8 +13694,37 @@ namespace Enf.OcsFFT.App.Views
                     SourceParams = parameters,
                     Provenance = ScopeTapHub.Current.Provenance,   // GPT-F05: the capture carries what its samples ARE (the header's own provenance, echoed into the file)
                     SchemaVersion = CaptureFile.SchemaVersion
-                });
-                ConfigHint.Text = "Mask-fail capture saved: " + path;
+                };
+                bool queuedR67;
+                lock (_maskSaveGateR67)
+                {
+                    if (_maskSaveQueueR67 == null) _maskSaveQueueR67 = new Queue<MaskSaveJobR67>();
+                    if (_maskSaveQueueR67.Count >= MaskSaveQueueCapR67)
+                    {
+                        _maskSaveDroppedR67++;   // the NEWEST is dropped — the earliest failures are the evidence
+                        queuedR67 = false;
+                    }
+                    else
+                    {
+                        _maskSaveQueueR67.Enqueue(new MaskSaveJobR67 { Path = path, Data = data });
+                        queuedR67 = true;
+                        if (!_maskSaveWorkerRunningR67)
+                        {
+                            _maskSaveWorkerRunningR67 = true;
+                            System.Threading.Tasks.Task.Run(new Action(DrainMaskSaveQueueR67));
+                        }
+                    }
+                }
+                if (queuedR67)
+                {
+                    ConfigHint.Text = "Mask-fail capture queued: " + path;
+                }
+                else
+                {
+                    ConfigHint.Text = "Mask-fail save SKIPPED — " + _maskSaveDroppedR67.ToString(CultureInfo.InvariantCulture)
+                        + " write(s) dropped: " + MaskSaveQueueCapR67.ToString(CultureInfo.InvariantCulture)
+                        + " already queued (the disk cannot keep up; the earliest failures are kept)";
+                }
                 return path;
             }
             catch (Exception ex)
@@ -13662,6 +13732,59 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Mask-fail capture save failed: " + ex.Message;
                 return null;
             }
+        }
+
+        /// <summary>R67 (S8-04): the mask-fail save WORKER — drains the
+        /// queue in order on one background thread; the UI thread pays
+        /// microseconds per verdict, never the disk. A failed write
+        /// marshals to the hint line BY NAME (the queue never swallows an
+        /// exception into silence); the other jobs still write.</summary>
+        private void DrainMaskSaveQueueR67()
+        {
+            while (true)
+            {
+                MaskSaveJobR67 job;
+                lock (_maskSaveGateR67)
+                {
+                    if (_maskSaveQueueR67 == null || _maskSaveQueueR67.Count == 0)
+                    {
+                        _maskSaveWorkerRunningR67 = false;
+                        return;
+                    }
+                    job = _maskSaveQueueR67.Dequeue();
+                }
+                try
+                {
+                    CaptureFile.Save(job.Path, job.Data);
+                    string savedPath = job.Path;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ConfigHint.Text = "Mask-fail capture saved: " + savedPath;
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    string why = ex.Message;
+                    string failedPath = job.Path;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ConfigHint.Text = "Mask-fail capture save failed: " + failedPath + " — " + why;
+                    }));
+                }
+            }
+        }
+
+        /// <summary>R67 (S8-03): the export's progress — every 1 Mi rows
+        /// the hint line names the count (generation-guarded, the R53
+        /// pattern; the callback fires on the worker, the hint crosses via
+        /// BeginInvoke).</summary>
+        private void ExportProgressR67(int generation, long doneR67)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (generation != _exportGeneration) return;
+                ConfigHint.Text = "Exporting… " + doneR67.ToString("N0", CultureInfo.InvariantCulture) + " rows";
+            }));
         }
 
         private void UpdateMaskActionFeed()

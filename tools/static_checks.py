@@ -28071,6 +28071,26 @@ def check_r57_compile_shadow_round():
                 pm_r58 = re.match(r'\s*([A-Za-z_]\w*)\s*(?:=|$)', seg_r58)
                 if pm_r58:
                     classify_r58(t_r58, pm_r58.group(1))
+
+    # R67 amendment: PARAMETERS are declarations too. The streaming
+    # twins' optional callback (`Action<long> progress = null`) never
+    # matched the line-head pattern above — a parameter list ends in
+    # ',' or ')', never ';'/'='/'{' — so the name kept a primitive-only
+    # classification from an unrelated LOCAL (a `bool progress` in the
+    # self-test corpus) and the shadow raised a FALSE CS0037: Action<
+    # long> is a reference type, the assignment compiles on the bench.
+    # The law's own charter is conservatism — a name that is EVER
+    # reference-typed is exempt — so a parameter whose type is not a
+    # bare primitive exempts its name, and parameters never ADD
+    # primitives (an `int x = null` default is the compiler's own
+    # error class, not this scan's).
+    param_pat_r58 = re.compile(
+        r'([A-Za-z_][\w.]*(?:<[^;=(){}]*>)?(?:\[[^\]]*\])?)\s+'
+        r'([A-Za-z_]\w*)\s*[,)]')
+    for text_r58 in decl_src.values():
+        for m_r58 in param_pat_r58.finditer(text_r58):
+            if m_r58.group(1) not in prim_types_r58:
+                other_names_r58.add(m_r58.group(2))
     for rel_r58, text_r58 in decl_src.items():
         for m_r58 in re.finditer(r'(?<![=!<>])([A-Za-z_]\w*)\s*=\s*null(?![\w?])', text_r58):
             n_r58 = m_r58.group(1)
@@ -28801,6 +28821,133 @@ def check_r66_input_honesty_round():
 
 CHECKS.extend([
     ("R66 the input-honesty round (S7-07's finite half + S6-05 -- ReadHeader's '<= 0' rate gate waved NaN (every comparison with NaN is false) and +Inf, BOTH parser-reachable (the house deserializer round-trips the legacy NaN/Infinity literals as exact doubles, the R47 JN twin; '1e999' overflows to +Inf), and the lazy open built -pre/rate and count/rate into the chart's own coordinates (Inf collapses the axis to zero width, NaN poisons the VisibleRange); the law: the finite gate -- !(rate > 0) || IsInfinity, refused by name, the same verdict Save's own PositiveFinite rides; and RunDrainTick read the raw _activeSampleRate/_pointsPerTick fields for its budget while the geometry rode the frozen snapshot -- a knob turn between two reads built one tick's budget on the NEW rate and its slices on the OLD points; the law: one snapshot per tick -- PointsPerTick joins ActiveSampleRate in DrainInputs, every budget-side read (the elapsed-aware box, the slice length, the Generate pull, the math rate's HighRes halving) rides the frozen pair, the pre-publish belt falls back to the raw fields; mirror mirror_r66_input_honesty.py (10 laws) is the executable spec)", check_r66_input_honesty_round),
+])
+
+
+def check_r67_honest_io_round():
+    """R67 (S8-03 + S8-04): the honest-IO round.
+
+    The export built its ENTIRE document in RAM before the first byte
+    reached the disk -- ToCsv's StringBuilder preallocated 32 bytes x
+    rows x channels + 64 (a 320,000,064-byte wall at the 2ch x 5M
+    bench), then ToString() doubled it; ToJson did the same with a
+    List<double> of every sample. And the mask-fail capture wrote up
+    to 16 MB of .enfcap SYNCHRONOUSLY ON THE UI THREAD on every
+    pass->fail verdict. The laws: ONE implementation, two doors --
+    WriteCsv/WriteJson stream into a TextWriter the CALLER owns
+    (Core never touches the disk) with a progress callback every
+    1 Mi rows, the string twins delegate through a StringWriter
+    (byte-identity by construction, the byte-exact CSV goldens ride
+    the one row loop); the export window takes the snapshot by
+    REFERENCE (every CollectExportChannels branch hands fresh or
+    replace-only arrays -- the defensive Array.Copy was pure waste);
+    and the mask-fail save is a bounded FIFO queue -- path and data
+    built on the caller, ONE background worker, cap 4, a flood drops
+    the NEWEST and counts it, a failed write marshals to the hint
+    line BY NAME, the log/stop-reason carry the path immediately
+    (the deterministic name never depended on the write finishing).
+    Mirror mirror_r67_honest_io.py (10 laws) is the executable spec.
+    """
+    problems = []
+    root = ROOT
+    scope = os.path.join(root, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'Signals', 'ScopeExport.cs')
+    window = os.path.join(root, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs')
+    selftest = os.path.join(root, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    if not os.path.exists(scope):
+        return ['OcsFFT.Core/Signals/ScopeExport.cs must exist (the honest-IO round)']
+    if not os.path.exists(window):
+        return ['OcsFFT.App/Views/OscilloscopeWindow.xaml.cs must exist (the honest-IO round)']
+    if not os.path.exists(selftest):
+        return ['OcsFFT.Core/SelfTest/SelfTestCases.cs must exist (the honest-IO round)']
+    with open(scope, 'r', encoding='utf-8-sig') as f:
+        scode = f.read()
+    with open(window, 'r', encoding='utf-8-sig') as f:
+        wcode = f.read()
+    with open(selftest, 'r', encoding='utf-8-sig') as f:
+        tcode = f.read()
+
+    # ---- ScopeExport: the streaming twins + the delegating doors ----
+    scope_pins = [
+        'using System.IO;',
+        'public static void WriteCsv(TextWriter writer, double[][] channels, string[] channelNames,',
+        'public static void WriteJson(TextWriter writer, double[][] channels, string[] channelNames,',
+        'WriteCsv(sw, channels, channelNames, sampleRateHz, t0Seconds);',
+        'WriteJson(sw, channels, channelNames, sampleRateHz, t0Seconds, sourceDescription);',
+        'Action<long> progress = null',
+    ]
+    for tok in scope_pins:
+        if tok not in scode:
+            problems.append('ScopeExport.cs lost a piece of the streaming twin (missing %r)' % tok)
+    if scode.count('Action<long> progress = null') != 2:
+        problems.append('ScopeExport.cs must carry the progress parameter on BOTH streaming twins (found %d)' % scode.count('Action<long> progress = null'))
+    if 'new StringBuilder(32 * rows * channels.Length + 64)' in scode:
+        problems.append('ScopeExport.cs still preallocates the whole CSV in RAM (the 32*rows*channels wall is the round\'s own catch)')
+    if 'private static string JsonString(' not in scode:
+        problems.append('ScopeExport.cs lost the streaming JSON twin\'s string escaper (JsonString)')
+
+    # ---- the window: the export streams, the snapshot rides by reference ----
+    window_pins = [
+        'double[][] snapshot = channels;',
+        'new System.IO.StreamWriter(',
+        'ScopeExport.WriteJson(exportWriterR67, snapshot, namesCopy, rate, origin, src,',
+        'ScopeExport.WriteCsv(exportWriterR67, snapshot, namesCopy, rate, origin,',
+        'ExportProgressR67(generation, doneR67);',
+        'private void ExportProgressR67(int generation, long doneR67)',
+    ]
+    for tok in window_pins:
+        if tok not in wcode:
+            problems.append('the export window lost a piece of the streaming write (missing %r)' % tok)
+    if wcode.count('ExportProgressR67(generation, doneR67);') != 2:
+        problems.append('the export must feed the progress callback to BOTH twins (found %d)' % wcode.count('ExportProgressR67(generation, doneR67);'))
+    if 'System.IO.File.WriteAllText(path, text, new System.Text.UTF8Encoding(false));' in wcode:
+        problems.append('the export still materialises the whole document before writing it (WriteAllText is the round\'s own catch)')
+    if 'Array.Copy(channels[c], copy, channels[c].Length);' in wcode:
+        problems.append('the export still copies the snapshot a second time (fresh-or-replace-only made the copy pure waste)')
+
+    # ---- the window: the mask-fail save queue ----
+    queue_pins = [
+        'private const int MaskSaveQueueCapR67 = 4;',
+        '_maskSaveQueueR67.Count >= MaskSaveQueueCapR67',
+        '_maskSaveDroppedR67++;',
+        'private void DrainMaskSaveQueueR67()',
+        'CaptureFile.Save(job.Path, job.Data);',
+        'Mask-fail save SKIPPED',
+    ]
+    for tok in queue_pins:
+        if tok not in wcode:
+            problems.append('the mask-fail save queue lost a piece (missing %r)' % tok)
+    if 'CaptureFile.Save(path, new CaptureData' in wcode:
+        problems.append('the mask-fail capture still writes SYNCHRONOUSLY on the UI thread (the queue is the round\'s own fix)')
+    if 'System.Threading.Tasks.Task.Run(new Action(DrainMaskSaveQueueR67));' not in wcode:
+        problems.append('the mask-fail save worker must be ONE background drain (Task.Run of the drain loop)')
+
+    # ---- the console cards ----
+    card_pins = [
+        'R67 the streaming twin: WriteCsv into a StringWriter is byte-identical to ToCsv',
+        'R67 the streaming JSON twin: WriteJson is BYTE-IDENTICAL to the old ToJson',
+        'R67 the streaming JSON twin: WriteJson round-trips through',
+        'R67 the export\'s progress: the callback fires exactly on the 1 Mi-row boundary',
+    ]
+    for tok in card_pins:
+        if tok not in tcode:
+            problems.append('the honest-IO round\'s console card lost a piece (missing %r)' % tok)
+
+    # ---- the mirror ----
+    mirror67 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r67_honest_io.py')
+    if not os.path.exists(mirror67):
+        problems.append('tools/mirrors/mirror_r67_honest_io.py must exist (mirror-first: the honest-IO round)')
+    else:
+        try:
+            r67r = subprocess.run([sys.executable, mirror67], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r67r.stdout:
+                problems.append('mirror_r67_honest_io.py must PASS (the honest-IO round): ' + r67r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r67_honest_io.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R67 the honest-IO round (S8-03 + S8-04 -- the export built its ENTIRE document in RAM before the first byte reached the disk: ToCsv's StringBuilder preallocated 32*rows*channels+64 (a 320,000,064-byte wall at the 2ch x 5M bench), then ToString() doubled it, and the mask-fail capture wrote up to 16 MB of .enfcap SYNCHRONOUSLY on the UI thread on every pass->fail verdict; the laws: one implementation two doors -- WriteCsv/WriteJson stream into a TextWriter the CALLER owns (Core never touches the disk) with a progress callback every 1 Mi rows, the string twins delegate through a StringWriter (byte-identity by construction, the byte-exact CSV goldens ride the one row loop); the export window takes the snapshot by REFERENCE (every branch hands fresh or replace-only arrays, the defensive Array.Copy was pure waste); and the mask-fail save is a bounded FIFO queue -- path and data built on the caller, ONE background worker, cap 4, a flood drops the NEWEST and counts it, a failed write marshals to the hint line BY NAME, the log/stop-reason carry the path immediately; mirror mirror_r67_honest_io.py (10 laws) is the executable spec)", check_r67_honest_io_round),
 ])
 
 

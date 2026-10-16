@@ -9159,6 +9159,90 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate { ScopeExport.ToCsv(new double[][] { new double[] { 1.0 } }, new[] { "CH1" }, 0.0, 0.0); },
                 "fs <= 0 rejected");
+
+            // --------------------------------------------------------------
+            // R67 (S8-03 — the streaming twin): the string twins DELEGATE
+            // through a StringWriter to the same row loop — byte-identity
+            // by construction, the byte-exact CSV goldens ride the one
+            // implementation; and the progress callback fires exactly on
+            // each 1 Mi-row boundary (the export's hint line).
+            // --------------------------------------------------------------
+            {
+                var swR67 = new System.IO.StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+                ScopeExport.WriteCsv(swR67,
+                    new double[][] { new double[] { 1.0, 2.0, 3.0, 4.0 }, new double[] { 10.0, 20.0 } },
+                    new[] { "CH1", "CH2" }, 1000.0, 0.0);
+                SelfTest.Check(swR67.ToString() == multi,
+                    "R67 the streaming twin: WriteCsv into a StringWriter is byte-identical to ToCsv — one implementation, two doors",
+                    swR67.ToString().Replace("\r", "\\r").Replace("\n", "\\n"));
+
+                var jswR67 = new System.IO.StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+                ScopeExport.WriteJson(jswR67,
+                    new double[][] { new double[] { 1.0, 2.0, 3.0, 4.0 }, new double[] { 10.0, 20.0 } },
+                    new[] { "CH1", "CH2" }, 2500.0, -0.0004, "rolling buffer (since Run)");
+                // The OLD door, built exactly as it always was: the document
+                // tree through the house Json.Write. The streamed twin must
+                // be byte-identical to it — the only difference either side
+                // can carry is the timestamp it stamped for itself.
+                var channelObjectsR67 = new List<object>();
+                var samples1R67 = new List<double>(); samples1R67.Add(3.0); samples1R67.Add(4.0);
+                var samples2R67 = new List<double>(); samples2R67.Add(10.0); samples2R67.Add(20.0);
+                channelObjectsR67.Add(new Dictionary<string, object>
+                {
+                    { "name", "CH1" }, { "full_count", (long)4 }, { "samples", samples1R67 }
+                });
+                channelObjectsR67.Add(new Dictionary<string, object>
+                {
+                    { "name", "CH2" }, { "full_count", (long)2 }, { "samples", samples2R67 }
+                });
+                var documentR67 = new Dictionary<string, object>
+                {
+                    { "schema", "enf-scope-export" },
+                    { "version", 1 },
+                    { "created_utc", DateTime.UtcNow.ToString("o") },
+                    { "sample_rate", 2500.0 },
+                    { "t0_s", -0.0004 },
+                    { "source", "rolling buffer (since Run)" },
+                    { "channels", channelObjectsR67 }
+                };
+                Func<string, string> cutTimestampR67 = delegate (string s)
+                {
+                    int k = s.IndexOf("\"created_utc\"", System.StringComparison.Ordinal);
+                    int open = s.IndexOf('"', s.IndexOf(':', k));
+                    int close = s.IndexOf('"', open + 1);
+                    return s.Substring(0, open + 1) + s.Substring(close);
+                };
+                string streamedR67 = jswR67.ToString();
+                SelfTest.Check(cutTimestampR67(streamedR67) == cutTimestampR67(Json.Write(documentR67)),
+                    "R67 the streaming JSON twin: WriteJson is BYTE-IDENTICAL to the old ToJson (the document tree through the house Json.Write — indents, ': ', LFs, the trailing newline; only the self-stamped timestamp differs)",
+                    streamedR67.Length.ToString(CultureInfo.InvariantCulture) + " chars streamed");
+                object parsedR67 = Json.Read(streamedR67);
+                var docR67 = parsedR67 as IDictionary<string, object>;
+                var chansR67 = docR67 != null ? Dicts.Get(docR67, "channels") as IList<object> : null;
+                var s1R67 = chansR67 != null && chansR67.Count == 2
+                    ? Dicts.Get(chansR67[0] as IDictionary<string, object>, "samples") as IList<object> : null;
+                SelfTest.Check(docR67 != null
+                    && Dicts.AsString(docR67, "schema", "") == "enf-scope-export"
+                    && Dicts.AsInt(docR67, "version", 0) == 1
+                    && Dicts.AsDouble(docR67, "sample_rate", 0) == 2500.0
+                    && s1R67 != null && s1R67.Count == 2
+                    && Convert.ToDouble(s1R67[0]) == 3.0 && Convert.ToDouble(s1R67[1]) == 4.0,
+                    "R67 the streaming JSON twin: WriteJson round-trips through the app's own Json.Read — schema/version/fs + END-aligned samples exact",
+                    jswR67.ToString().Length.ToString(CultureInfo.InvariantCulture) + " chars");
+
+                var bigR67 = new double[(1 << 20) + 10];
+                long firedR67 = -1; int firesR67 = 0;
+                ScopeExport.WriteCsv(new System.IO.StringWriter(System.Globalization.CultureInfo.InvariantCulture),
+                    new double[][] { bigR67 }, new[] { "CH1" }, 1000.0, 0.0,
+                    delegate (long doneR67)
+                    {
+                        firesR67++;
+                        firedR67 = doneR67;
+                    });
+                SelfTest.Check(firesR67 == 1 && firedR67 == (1 << 20),
+                    "R67 the export's progress: the callback fires exactly on the 1 Mi-row boundary",
+                    "fires=" + firesR67.ToString(CultureInfo.InvariantCulture));
+            }
         }
     }
 

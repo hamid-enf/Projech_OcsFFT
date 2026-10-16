@@ -10029,3 +10029,85 @@ passed without the DLL, 3115 with it** (3092 + 7 + 9 + 2 + 5 + 3 +
 2 + 1 [+1]).
 
 Firmware untouched. Stamp R282.162 / 0.1.162.
+
+
+## PART R67 — THE HONEST-IO ROUND
+
+(S8-03 + S8-04 — the export's RAM wall, and the mask-fail write on
+the UI thread. One law for both: the caller owns the stream, the disk
+never owns the thread.)
+
+The catch, S8-03: ToCsv reserved 32*rows*channels+64 bytes of
+StringBuilder BEFORE writing a single row — 320,000,064 bytes at the
+2ch x 5M bench, the old code's own number — and ToString() then
+doubled it (the mirror measures the peak at ~800 MB, ~9.9x the
+payload the file actually needs). ToJson materialised a List per
+channel plus the final string; the R53 export thread built the whole
+document, then handed one giant string to WriteAllText. And the
+window copied the snapshot a SECOND time (an Array.Copy per channel)
+although every CollectExportChannels branch hands either a FRESH
+array (the ring's ToArray) or a REPLACE-ONLY reference (the loaded
+capture, the triggered window — replaced by reference on the next
+capture/file, never mutated in place): the copy was pure waste.
+
+The catch, S8-04: SaveMaskFailCapture wrote up to 16 MB of .enfcap
+SYNCHRONOUSLY ON THE UI THREAD on every pass->fail verdict
+(DisplayTriggered -> DrawMask -> FeedMaskVerdict) — the mask's own
+evidence path froze the very thread that draws the mask.
+
+The law, S8-03 — one implementation, two doors: WriteCsv/WriteJson
+write row-by-row into the CALLER'S TextWriter (Core still owns no IO;
+the string twins ToCsv/ToJson delegate through a StringWriter, so
+byte-identity is by construction and the byte-exact CSV goldens ride
+the one row loop). WriteJson reproduces the house Json.Write's exact
+bytes — 2-space indents, ": " after every key, LFs between members
+and samples, the trailing newline — the console card proves it
+against the old document-tree door with only the self-stamped
+timestamp cut out. The optional Action<long> progress callback fires
+every 1 Mi rows (CSV) / samples (JSON). The window writes through a
+1 MiB-buffered StreamWriter and the generation-guarded hint line
+(the R53 pattern) names the running count; the snapshot rides BY
+REFERENCE — fresh-or-replace-only made the defensive copy pure
+waste. The exported bytes never moved (the format is pinned by the
+identity card), only the RAM did: ~81 MB steady instead of a
+~9.9x wall.
+
+The law, S8-04 — the honest queue: the path and the CaptureData are
+built on the CALLER (cheap — the window array rides by reference,
+safe under replace-by-reference), the WRITE runs on ONE background
+worker (a Task.Run drain loop), FIFO in the evidence's own order,
+bounded at 4 pending jobs: a flood drops the NEWEST (the earliest
+failures are the evidence that matters) and every drop is counted
+and named on the hint line; a failed write marshals to the hint BY
+NAME and the other jobs still write; the deterministic name means
+the log entry and the stop reason carry the path immediately — the
+file's identity never depended on the write finishing.
+
+The mirror (mirror_r67_honest_io.py, 10 laws) ran first: the
+prealloc wall vs the steady stream, the peak, the ratio; the
+StringWriter twin's byte-identity; the JSON round-trip through the
+app's own reader; the 1 Mi progress cadence; the replace-only
+window read (the worker reads 1,2,3 while the live window reads
+9,9,9); the FIFO cap (a flood of 10 writes the earliest 4, drops the
+newest 6, counts every drop); the caller that never waits (1000
+enqueues in ~0.1 ms); the deterministic name; the failure honesty.
+
+Console: +3 cards (the CSV twin's byte-identity against the golden;
+the JSON twin's byte-identity against the OLD tree door — only the
+timestamp cut — plus the round-trip; the progress boundary firing
+exactly at 1 Mi). Negative battery 4/4 (the defensive copy returned
+— red 1-of-333; the synchronous CaptureFile.Save returned — red
+1-of-333; WriteAllText returned — red 1-of-333; the mirror's queue
+cap corrupted — law 7 broke, red 1-of-333) + the R58-shadow sanity:
+the round's own false positive taught the shadow a lesson —
+`Action<long> progress = null` was flagged CS0037 because the R58
+classifier never saw parameter declarations (a parameter list ends
+in ',' or ')', never ';'/'='/'{'), so the name kept a primitive-only
+classification from an unrelated local; the R67 amendment teaches
+the R58 scan that parameters are declarations too (a non-primitive
+parameter exempts its name; parameters never ADD primitives) and a
+planted real `double x = null` is still caught. Full battery
+**333/333**. The expected bench console meter: **3117 passed without
+the DLL, 3118 with it** (3114 + 3 [+1]).
+
+Firmware untouched. Stamp R282.163 / 0.1.163.
