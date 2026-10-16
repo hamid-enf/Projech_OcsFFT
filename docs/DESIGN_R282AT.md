@@ -9532,4 +9532,20 @@ console meter: **>= 3012 passed, 0 failed** — the two UNCAUGHT sections
 now run to completion, so the total rises past the 3012 cases his log
 counted.
 
+**The post-script (his bench, the same round): the build caught the round's
+own hotfix edit — CS0037 at EmcAnalysis.cs:411, `null` assigned to the
+plain `double` WorstFrequencyHz.** Fixed (the non-finite bin's frequency,
+the original semantics). The compile-shadow law grew its fourth scan per
+the standing rule (a law for every error class): a member whose EVERY
+declaration in the tree is a bare primitive never sits on the left of
+`= null` — nullable/array/reference-typed namesakes exempt the name (the
+assignment may target that declaration), the multi-declarator riders
+(`string a = null, op = null;`) classify with their head's type, and the
+terminator decides what the tail's comma segments are (an initializer's
+expression is never a declarator — `bool idle = _mathTickBuf == null`
+must not classify _mathTickBuf as a bool; both tune FPs found and named).
+Negative: the bench error reintroduced is caught at the exact line;
+silent control; full battery 325/325. The scan is tree-wide now — the
+shadow reads names, arities, and (this one class of) types.
+
 Firmware untouched. Stamp R282.154 / 0.1.154.

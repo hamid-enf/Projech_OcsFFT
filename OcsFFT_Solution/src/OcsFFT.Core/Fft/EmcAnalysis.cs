@@ -408,7 +408,7 @@ namespace Enf.OcsFFT.Core.Fft
                     {
                         verdict = new LimitVerdict();
                         verdict.WorstMarginDb = double.NaN;
-                        verdict.WorstFrequencyHz = null;
+                        verdict.WorstFrequencyHz = frequenciesHz[i];   // the non-finite bin (a later finite bin takes the race)
                     }
                     if (verdict.FirstViolationHz == null)
                     {

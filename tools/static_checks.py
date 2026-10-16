@@ -27470,7 +27470,10 @@ def check_r57_compile_shadow_round():
     (3) a call whose name is declared in the solution must match some
     declared overload's arity (optional and extension-this params
     counted honestly; BCL-collision names and non-solution receivers
-    are out of the law's reach, named not hidden)."""
+    are out of the law's reach, named not hidden); (4) the R58
+    amendment — a member whose every declaration is a bare primitive
+    never sits on the left of `= null` (CS0037: the bench caught the
+    round's own hotfix assigning null to a plain double)."""
     problems = []
     SRC = os.path.join(SOLUTION, "src")
     TEST_FILES = [
@@ -27909,6 +27912,86 @@ def check_r57_compile_shadow_round():
     arities, variadic = build_arity_map(decl_src)
     problems += scan_arity(test_texts, arities, variadic, decl_src)
 
+    # ---- the R58 amendment (scan 4, the CS0037 class): a null assigned
+    # to a VALUE-TYPED member never compiles. The bench caught the R58
+    # round's own hotfix edit assigning null to a plain double — the
+    # shadow read names and arities, never TYPES. The law: a member name
+    # whose EVERY declaration in the tree is a bare primitive (double,
+    # int, long, ... — never `double?`, never an array, never a class)
+    # must never sit on the left of `= null`. A name that is ever
+    # nullable/reference-typed is exempt (the assignment may target that
+    # declaration) — the scan is conservative by construction.
+    prim_types_r58 = set('double float int uint long ulong short ushort byte sbyte bool char decimal'.split())
+    decl_head_words = set('return throw new using goto case yield await var else do try in out ref fixed lock switch checked unchecked get set add remove'.split())
+    prim_names_r58 = set()
+    other_names_r58 = set()
+    decl_pat_r58 = re.compile(
+        r'(?m)^[ \t]*(?:(?:public|private|internal|protected)\s+)?'
+        r'(?:const\s+|readonly\s+|static\s+)*'
+        r'([A-Za-z_][\w.]*(?:\s*\?\s*)?(?:\[[^\]]*\])?(?:<[^;={}]*)?)'
+        r'\s+([A-Za-z_]\w*)\s*[;={]')
+    def classify_r58(type_tok, name_tok):
+        if type_tok in prim_types_r58:
+            prim_names_r58.add(name_tok)
+        else:
+            other_names_r58.add(name_tok)
+    for text_r58 in decl_src.values():
+        for m_r58 in decl_pat_r58.finditer(text_r58):
+            t_r58 = m_r58.group(1).strip()
+            n_r58 = m_r58.group(2)
+            if t_r58 in decl_head_words:
+                continue
+            classify_r58(t_r58, n_r58)
+            # the multi-declarator continuations: `string a = null, op = null;`
+            # declares op with the SAME type — the comma riders are
+            # declarators too (the naive head-only read called op a char
+            # because three other files declare `char op` locals).
+            end_r58 = -1
+            semi_r58 = text_r58.find(';', m_r58.end())
+            brace_r58 = text_r58.find('{', m_r58.end())
+            if semi_r58 >= 0 and brace_r58 >= 0:
+                end_r58 = min(semi_r58, brace_r58)
+            else:
+                end_r58 = max(semi_r58, brace_r58)
+            if end_r58 < 0:
+                end_r58 = min(len(text_r58), m_r58.end() + 300)
+            tail_r58 = text_r58[m_r58.end():end_r58]
+            depth_r58 = 0
+            part_r58 = []
+            parts_r58 = []
+            for ch_r58 in tail_r58:
+                if ch_r58 in '([{':
+                    depth_r58 += 1
+                elif ch_r58 in ')]}':
+                    depth_r58 -= 1
+                elif ch_r58 == ',' and depth_r58 == 0:
+                    parts_r58.append(''.join(part_r58))
+                    part_r58 = []
+                    continue
+                part_r58.append(ch_r58)
+            parts_r58.append(''.join(part_r58))
+            # the terminator decides what the segments are: the match ended
+            # at `=` (the first declarator's initializer — segment 0 is an
+            # EXPRESSION, `bool idle = _mathTickBuf == null` must never
+            # classify _mathTickBuf as a bool), at `;` (segment 0 is the
+            # first declarator itself — every segment is a rider), or at
+            # `{` (a property body — no riders at all).
+            term_r58 = text_r58[m_r58.end() - 1] if m_r58.end() > 0 else ''
+            if term_r58 == '=':
+                parts_r58 = parts_r58[1:]
+            elif term_r58 == '{':
+                parts_r58 = []
+            for seg_r58 in parts_r58:
+                pm_r58 = re.match(r'\s*([A-Za-z_]\w*)\s*(?:=|$)', seg_r58)
+                if pm_r58:
+                    classify_r58(t_r58, pm_r58.group(1))
+    for rel_r58, text_r58 in decl_src.items():
+        for m_r58 in re.finditer(r'(?<![=!<>])([A-Za-z_]\w*)\s*=\s*null(?![\w?])', text_r58):
+            n_r58 = m_r58.group(1)
+            if n_r58 in prim_names_r58 and n_r58 not in other_names_r58:
+                line_r58 = text_r58[:m_r58.start()].count('\n') + 1
+                problems.append('%s:%d %r is a value-typed member — null cannot convert to it (CS0037, the R58 amendment to the compile-shadow law)' % (rel_r58, line_r58, n_r58))
+
     # ---- the fix pins: the ten bench errors, each named ----
     harness_text = read_text(harness).decode("utf-8-sig") if os.path.exists(harness) else ""
     cases_text = read_text(os.path.join(SRC, *TEST_FILES[0].split("/"))).decode("utf-8-sig") if os.path.exists(os.path.join(SRC, *TEST_FILES[0].split("/"))) else ""
@@ -27939,7 +28022,7 @@ CHECKS.extend([
     ("R31 the honest-exit round (V2 S1-04/S1-05/S1-11/S1-12/S1-13/S1-20 -- every path out of the transport leaves a state the next call can name: a Stop the board never confirmed still ends the host session honestly; Faulted is not a grave (Close recovers, the error latch re-arms); an Open whose Start throws leaks nothing; a serial re-open closes the old port first; the rate ladder solves in closed form (bit-identical, zero iterations -- the 480,000,000-iteration degenerate-cap freeze dies); a poisoned hardware-FFT measurement dies at the parse border)", check_r31_honest_exit_round),
     ("R32 the staging-gate round (V2 S2-02/S2-03 -- the verdict/protocol split: the staging growth's allocation and copy run with the gate OPEN (the single-writer law), the commit re-verifies and swaps/relieves/falls back; and the stage isolation: one stage's fault disarms THAT stage, the others keep pumping, the B21 catch stays the last resort, and the finally clears the dead thread's own registration — IsRunning can no longer lie)", check_r32_staging_gate_round),
     ("R33 the using-coverage round (the compile-fix: the R20 wait/pulse law landed without using System.Threading and the Core build went dark for 23 rounds until the bench caught CS0103 x3 -- now a permanent sweep: a bare unambiguous BCL type token requires its using, comments and strings stripped, member accesses and fully-qualified uses excluded)", check_r33_using_coverage_round),
-    ("R57 the compile-shadow round (the bench caught 10 CS errors the battery could not see -- CS0019 CheckThrows(void) riding && x2, CS7036 EvaluateDbuV missing correctionDb, CS0103/CS1501 the R48 g-prefix rename leaving bare r/m/peak -- the compile-fix: the boolean twin SelfTest.Throws for the two guard chains, the arity restored, the g48 names; and the permanent law: three compile-shadow scans over the self-test corpus -- CheckThrows-is-a-statement, undeclared-receiver-in-enclosing-scope, call-arity-vs-declared-overloads with honest optional/extension/BCL-collision rules)", check_r57_compile_shadow_round),
+    ("R57 the compile-shadow round (the bench caught 10 CS errors the battery could not see -- CS0019 CheckThrows(void) riding && x2, CS7036 EvaluateDbuV missing correctionDb, CS0103/CS1501 the R48 g-prefix rename leaving bare r/m/peak -- the compile-fix: the boolean twin SelfTest.Throws for the two guard chains, the arity restored, the g48 names; and the permanent law: the compile-shadow scans -- CheckThrows-is-a-statement, undeclared-receiver-in-enclosing-scope, call-arity-vs-declared-overloads with honest optional/extension/BCL-collision rules, and the R58 amendment: null never assigned to an every-declaration-primitive member (CS0037), now tree-wide)", check_r57_compile_shadow_round),
 ])
 
 
