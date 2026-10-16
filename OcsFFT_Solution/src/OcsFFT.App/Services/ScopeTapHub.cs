@@ -123,6 +123,11 @@ namespace Enf.OcsFFT.App.Services
                 _readNewHold.Reset();
                 _snapshotHold.Reset();
                 _lagSamplesTotal = 0;
+                // R63 (S3-08): the window dies with its run too — the old
+                // Clear left _lastChunkLength at the previous run's value,
+                // and the FFT analyzer sized its one-window analysis on the
+                // OLD run until the new run's first feed.
+                _lastChunkLength = 0;
             }
         }
 

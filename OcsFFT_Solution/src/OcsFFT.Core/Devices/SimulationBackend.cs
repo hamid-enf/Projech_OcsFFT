@@ -192,6 +192,16 @@ namespace Enf.OcsFFT.Core.Devices
                         FirstSampleIndex = index,
                         SampleRateHz = request.SampleRateHz
                     };
+                    // R63 (S2-09): the lockstep law (EnfDevice's own) — the
+                    // frame's length is the SHORTEST actual channel.
+                    // ArbitrarySignal (finite, non-looping) returns SHORT
+                    // chunks when its table runs out; the old index advanced
+                    // by the REQUESTED length and the axis ran past the data
+                    // (a 10-sample table at 4/frame claimed indexes
+                    // 0,4,8,12 — a synthetic hole at 10..12, and the empty
+                    // frames kept racing one frame per spin). The axis never
+                    // advances past the data.
+                    int frameLen = int.MaxValue;
                     foreach (ChannelRequest channelRequest in request.Channels)
                     {
                         DeviceChannel channel = _caps.FindChannel(channelRequest.ChannelId);
@@ -216,9 +226,11 @@ namespace Enf.OcsFFT.Core.Devices
                         {
                             data.Analog = raw;
                         }
+                        if (data.Analog.Length < frameLen) frameLen = data.Analog.Length;
                         frame.Channels.Add(data);
                     }
-                    index += _samplesPerFrame;
+                    if (frameLen == int.MaxValue) frameLen = 0;   // no channel contributed — no axis progress
+                    index += frameLen;
                     EventHandler<DeviceDataEventArgs> handler = DataAvailable;
                     if (handler != null) handler(this, new DeviceDataEventArgs(frame));
                     if (sleepMs > 0) Thread.Sleep(sleepMs);

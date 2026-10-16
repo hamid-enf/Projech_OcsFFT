@@ -28393,6 +28393,90 @@ def check_r62_stragglers_round():
     return problems
 
 
+def check_r63_acq_honesty_round():
+    """R63 (the acquisition-honesty round -- S3-06 + S3-08 + S3-09 +
+    S2-09). S3-06: PeakDetect's pair sort parked NaN in the MAX slot
+    ('a <= b' is false for NaN -> the else-swap) and Envelope kept a
+    poisoned max for up to N acquisitions -- THE LAW is the file's own
+    R19 doctrine: a non-finite sample never enters a min or a max (one
+    finite in a pair = the honest (x,x); none = the honest gap
+    (NaN,NaN)); a non-finite state re-seeds from the next finite pair.
+    S3-08: ScopeTapHub.Clear() reset everything EXCEPT
+    _lastChunkLength -- the previous run's triggered WINDOW size
+    lingered until the new run's first feed. S3-09: PointsPerTick
+    cast BEFORE capping -- a perTick past int.MaxValue went negative
+    and the FLOOR clamp answered 1000 where the ceiling meant MAX
+    (both the plain and the Debt twin cap BEFORE the cast now).
+    S2-09: SimulationBackend advanced its frame index by the REQUESTED
+    length while ArbitrarySignal (finite, non-looping) returns SHORT
+    chunks -- the axis ran past the data (the lockstep law, EnfDevice's
+    own: the frame's length is the SHORTEST actual channel)."""
+    problems = []
+    # ---- S3-06: the pair law (ScopeAcquisition) ----
+    sa = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'ScopeAcquisition.cs')
+    code = read_text(sa).decode('utf-8-sig') if os.path.exists(sa) else ''
+    for tok in ('private static void PairMinMax(double a, double b, out double min, out double max)',
+                'PairMinMax(a, b, out pairMin, out pairMax);',
+                'PairMinMax(chunk[2 * k], chunk[2 * k + 1], out _min[k], out _max[k]);',
+                'if (double.IsNaN(pairMin)) continue;',
+                'if (double.IsNaN(_min[k]) || double.IsNaN(_max[k]))'):
+        if tok not in code:
+            problems.append('the R63 pair law lost a piece (missing %r) -- the old sort parked NaN in the MAX slot (S3-06)' % tok)
+    for banned in ('if (a <= b) { result[2 * p] = a; result[2 * p + 1] = b; }',
+                   '_min[k] = a < b ? a : b;'):
+        if banned in code:
+            problems.append('the NaN-parking pair shape is back (%r) -- non-finite never enters a min or a max (R63/S3-06)' % banned)
+    # ---- S3-09: the cap-before-cast (StreamDrain) ----
+    sd = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'StreamDrain.cs')
+    drain = read_text(sd).decode('utf-8-sig') if os.path.exists(sd) else ''
+    if drain.count('perTick >= MaxPointsPerTick') != 2:
+        problems.append('the R63 cap-before-cast must ride BOTH PointsPerTick and DebtPointsPerTick (found %d of 2)' % drain.count('perTick >= MaxPointsPerTick'))
+    if 'int budget = (int)Math.Ceiling(perTick);' in drain:
+        problems.append('the bare pre-cast is back -- a perTick past int.MaxValue goes negative and the FLOOR answers (R63/S3-09)')
+    # ---- S2-09: the lockstep index (SimulationBackend) ----
+    sb = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Devices', 'SimulationBackend.cs')
+    sim = read_text(sb).decode('utf-8-sig') if os.path.exists(sb) else ''
+    for tok in ('int frameLen = int.MaxValue;',
+                'if (frameLen == int.MaxValue) frameLen = 0;',
+                'index += frameLen;'):
+        if tok not in sim:
+            problems.append('the R63 lockstep index lost a piece (missing %r) -- the axis never advances past the data (S2-09)' % tok)
+    if 'index += _samplesPerFrame;' in sim:
+        problems.append('the requested-length index advance is back -- a finite source\'s short chunk opened a synthetic hole (R63/S2-09)')
+    # ---- S3-08: the window dies with its run (ScopeTapHub) ----
+    hub = os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Services', 'ScopeTapHub.cs')
+    hubc = read_text(hub).decode('utf-8-sig') if os.path.exists(hub) else ''
+    if 'internal void Clear()' not in hubc:
+        problems.append('ScopeTapHub lost its Clear (R63)')
+    else:
+        clear_body = hubc.split('internal void Clear()')[1].split('\n        }')[0]
+        if '_lastChunkLength = 0;' not in clear_body:
+            problems.append('the R63 window reset is gone from Clear -- the previous run\'s triggered WINDOW size lingered until the new run\'s first feed (S3-08)')
+    # ---- the console cards ----
+    cs = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    csc = read_text(cs).decode('utf-8-sig') if os.path.exists(cs) else ''
+    for tok in ('acqNan[0] == 5.0 && acqNan[1] == 5.0',
+                'envB[0] == 4.0 && envB[1] == 4.0',
+                'envSeedB[0] == 3.0 && envSeedB[1] == 7.0',
+                'StreamDrain.PointsPerTick(1e12, 33.0) == StreamDrain.MaxPointsPerTick',
+                'StreamDrain.DebtPointsPerTick(1e12, 33.0) == StreamDrain.MaxPointsPerTick',
+                'lockFrames[3].Key == 10 && lockFrames[3].Value == 0'):
+        if tok not in csc:
+            problems.append('the R63 console card lost a piece (missing %r)' % tok)
+    # ---- the mirror ----
+    mirror63 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r63_acq_honesty.py')
+    if not os.path.exists(mirror63):
+        problems.append('tools/mirrors/mirror_r63_acq_honesty.py must exist (mirror-first: the acquisition-honesty round)')
+    else:
+        try:
+            r63r = subprocess.run([sys.executable, mirror63], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r63r.stdout:
+                problems.append('mirror_r63_acq_honesty.py must PASS (the acquisition-honesty round): ' + r63r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r63_acq_honesty.py could not run: %r' % (ex,))
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -28411,6 +28495,7 @@ CHECKS.extend([
     ("R60 the finite-truth round (the audit's S13 spectrum family -- S13-05: the averager kept a NaN/Inf bin FOREVER and accepted alpha = NaN, and the audit's own one-line fix was HALF a fix (the seed's raw Array.Copy would have re-poisoned block 1; a NaN state is ungateable) -- the honest engine gates every state write, counts each bin's own finite history (a NaN block never happened) and rejects NaN alpha at the ctor AND the live setter; S13-06: Parabolic enters ln|X| (rect 0.2040->0.1546, Hann 0.0500->0.0155, Gaussian 0.0744->0.0278 bins on the 21.25-bin tone -- the audit's '<0.01' was the continuous-Gaussian hope); S13-03: the honest NonFiniteSamples counter rides the dc/rms loop and the UI hint says INVALID, not silent -- the -240 floor never again passes broken input off as silence; the mirror mirror_r60_finite_truth.py (20 laws) is the executable spec)", check_r60_finite_truth_round),
     ("R61 the wire-edges round (S1-07 + S13-07 + the S13-04 dismissal -- the protocol's payload builders cast SILENTLY at the wire edge: 70000 Points became 4464, -1 MHz became 0xFFFFFC18, nothing refused; the law: validate BEFORE the cast, refuse with the parameter's name, the TargetHz double rides the negated conjunction (NaN-proof), the legal edges stay legal (the goldens prove the bytes never moved); S13-04 DISMISSED with numbers: the alias law (R50) already measures the folded harmonics and R270 already defaults the UI to WindowMatched -- the window's own lobe is the exact correction to ~5e-8; S13-07: the paired GetSpectrum(out re, out im) is ONE native call (the singles each paid the full call) and IsAvailable's failure is remembered for two seconds -- the retry window keeps the no-restart pickup and kills the per-access first-chance storm; mirror mirror_r61_wire_edges.py (9 laws) is the executable spec)", check_r61_wire_edges_round),
     ("R62 the stragglers and the last freeze (S1-17 + S1-16's host half + S5-09 + S4-05 + the S1-08 dismissal -- _pending was cleared only in Start: a late resend twin PARKED until the next Start, and after 256 commands the byte _seq wraps and a parked twin with the recurring (CMD,SEQ) could be served to the new command with the wrong payload; THE THREE LAWS: the door (the pump admits only the in-flight seq, StaleResponsesDropped counts the rest), the sweep (the command's exit kills its own seq's leftovers), freshest-wins (the backward scan takes the re-emitting board's LAST answer); S5-09: the 1.5 s UI-thread Wait is GONE — both start paths defer off-thread on the R282l ticket law, ONE auto-retry per arming, the faulted chain never defers; S4-05: the silent 200 us rung fallback is GONE — the XAML clamp keeps live inputs in range, so out-of-range is a bug and the boundary refuses loudly; S1-08 DISMISSED: the live path DOES use EnfStreamParser and the flat-memory law already bounds it (ClearLiveSamples every pass — the mirror proves max held == one datagram); mirror mirror_r62_stragglers.py (9 laws) is the executable spec)", check_r62_stragglers_round),
+    ("R63 the acquisition-honesty round (S3-06 + S3-08 + S3-09 + S2-09 -- PeakDetect's pair sort parked NaN in the MAX slot and Envelope kept a poisoned max for up to N acquisitions; the law is the file's own R19 doctrine: non-finite never enters a min or max, one finite in a pair is the honest (x,x), none is the honest gap, a poisoned state re-seeds from the next finite pair; ScopeTapHub.Clear left _lastChunkLength at the previous run's value -- the FFT analyzer sized its one-window analysis on the OLD run; PointsPerTick cast before capping -- a perTick past int.MaxValue went negative and the FLOOR answered 1000 where the ceiling meant MAX (both twins cap BEFORE the cast now); SimulationBackend advanced its index by the REQUESTED length while a finite ArbitrarySignal returns SHORT chunks -- the lockstep law: the frame's length is the SHORTEST actual channel, the axis never advances past the data; mirror mirror_r63_acq_honesty.py (10 laws) is the executable spec)", check_r63_acq_honesty_round),
 ])
 
 

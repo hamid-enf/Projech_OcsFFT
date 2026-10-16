@@ -51,6 +51,26 @@ namespace Enf.OcsFFT.Core.Signals
         /// FULL rate; only HighRes halves) is preserved and a 1-sample
         /// glitch between grid points can never hide again. An odd
         /// trailing sample is dropped (pairs only).</summary>
+        /// <summary>R63 (S3-06): the pair min/max under the file's own
+        /// R19 doctrine — a non-finite sample never enters a min or a
+        /// max. One finite sample in the pair: the honest envelope of
+        /// what was observed (x, x). None: the honest no-observation
+        /// (NaN, NaN) — a gap, never a fabricated value. The OLD pair
+        /// sort ('a <= b' with its else-swap) parked NaN in the MAX
+        /// slot: every comparison with NaN is false.</summary>
+        private static void PairMinMax(double a, double b, out double min, out double max)
+        {
+            bool aFinite = !double.IsNaN(a) && !double.IsInfinity(a);
+            bool bFinite = !double.IsNaN(b) && !double.IsInfinity(b);
+            if (aFinite && bFinite)
+            {
+                if (a < b) { min = a; max = b; } else { min = b; max = a; }
+            }
+            else if (aFinite) { min = a; max = a; }
+            else if (bFinite) { min = b; max = b; }
+            else { min = double.NaN; max = double.NaN; }
+        }
+
         public static double[] PeakDetect(double[] chunk)
         {
             if (chunk == null) throw new ArgumentNullException("chunk");
@@ -63,8 +83,12 @@ namespace Enf.OcsFFT.Core.Signals
             for (int p = 0; p < pairs; p++)
             {
                 double a = chunk[2 * p], b = chunk[2 * p + 1];
-                if (a <= b) { result[2 * p] = a; result[2 * p + 1] = b; }
-                else { result[2 * p] = b; result[2 * p + 1] = a; }
+                // R63 (S3-06): the pair law — non-finite never enters a
+                // min or a max (the old sort parked NaN in the MAX slot).
+                double pairMin, pairMax;
+                PairMinMax(a, b, out pairMin, out pairMax);
+                result[2 * p] = pairMin;
+                result[2 * p + 1] = pairMax;
             }
             return result;
         }
@@ -130,9 +154,9 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     for (int k = 0; k < pairs; k++)
                     {
-                        double a = chunk[2 * k], b = chunk[2 * k + 1];
-                        _min[k] = a < b ? a : b;
-                        _max[k] = a < b ? b : a;
+                        // R63 (S3-06): the seed rides the pair law — a
+                        // non-finite sample never enters the state.
+                        PairMinMax(chunk[2 * k], chunk[2 * k + 1], out _min[k], out _max[k]);
                     }
                     _count = 1;
                 }
@@ -140,11 +164,25 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     for (int k = 0; k < pairs; k++)
                     {
-                        double a = chunk[2 * k], b = chunk[2 * k + 1];
-                        if (a < _min[k]) _min[k] = a;
-                        if (b < _min[k]) _min[k] = b;
-                        if (a > _max[k]) _max[k] = a;
-                        if (b > _max[k]) _max[k] = b;
+                        // R63 (S3-06): the R19 doctrine, verbatim — a
+                        // non-finite INPUT is skipped (the state keeps its
+                        // last finite value; the old comparison update
+                        // kept a poisoned max for up to N acquisitions);
+                        // a non-finite STATE (an all-NaN seeded pair) is
+                        // re-seeded from the next finite pair.
+                        double pairMin, pairMax;
+                        PairMinMax(chunk[2 * k], chunk[2 * k + 1], out pairMin, out pairMax);
+                        if (double.IsNaN(pairMin)) continue;   // nothing observed — never happened
+                        if (double.IsNaN(_min[k]) || double.IsNaN(_max[k]))
+                        {
+                            _min[k] = pairMin;
+                            _max[k] = pairMax;
+                        }
+                        else
+                        {
+                            if (pairMin < _min[k]) _min[k] = pairMin;
+                            if (pairMax > _max[k]) _max[k] = pairMax;
+                        }
                     }
                     _count++;
                 }

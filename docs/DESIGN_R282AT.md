@@ -9781,3 +9781,57 @@ cards. The expected bench console meter: **3103 passed without the
 DLL, 3104 with it** (3092 + 7 + 9 + 2 [+1]).
 
 Firmware untouched. Stamp R282.158 / 0.1.158.
+
+## PART R63 — THE ACQUISITION-HONESTY ROUND
+
+**S3-06 + S3-08 + S3-09 + S2-09 (the sandbox reset was recovered with
+the standing procedure: fetch + ff-only + numpy). Mirror-first
+(mirror_r63_acq_honesty.py, 10 laws).**
+
+**S3-06 — the pair sort that parked NaN in the max slot.** PeakDetect's
+'a <= b' (with its else-swap) put NaN in MAX for a NaN-bearing pair,
+and Envelope's comparison update kept a poisoned max for up to N
+acquisitions — every comparison with NaN is false. THE LAW is the
+file's own R19 doctrine, now shared by the Averager and the pair
+family: a non-finite sample never enters a min or a max. One finite
+sample in a pair is the honest envelope of what was observed (x, x);
+none is the honest no-observation (NaN, NaN) — a gap, never a
+fabricated value; and a non-finite state re-seeds from the next finite
+pair (the Averager's own law, three classes up). Finite data is
+bit-identical (the R232 goldens untouched — the mirror's compatibility
+laws).
+
+**S3-08 — the window that outlived its run.** ScopeTapHub.Clear() reset
+the ring, the written count, the gaps, the lock meters and the lag —
+everything EXCEPT _lastChunkLength: the previous run's triggered
+WINDOW size lingered until the new run's first feed, and the FFT
+analyzer sized its one-window analysis on the OLD run. Clear resets it
+to 0 now: a new run starts with NO window.
+
+**S3-09 — the drain that starved on its own overflow.**
+PointsPerTick cast BEFORE capping: a perTick past int.MaxValue cast to
+a negative int and the FLOOR clamp answered 1000 points where the
+ceiling meant MAX (rate 1e12 Hz @ 33 ms -> perTick 9.9e13 -> the old
+answer 1000, the new 200000). Both the plain and the Debt twin cap
+BEFORE the cast; the legal range is untouched.
+
+**S2-09 — the axis that ran past the data.** SimulationBackend advanced
+its frame index by the REQUESTED length while ArbitrarySignal (finite,
+non-looping) returns SHORT chunks when its table runs out: a 10-sample
+table at 4/frame claimed indexes 0,4,8,12 — a synthetic hole at
+10..12, and the empty frames kept racing one frame per spin. THE
+LOCKSTEP LAW (EnfDevice's own): the frame's length is the SHORTEST
+actual channel; the axis never advances past the data (0,4,8 with
+lengths 4,4,2, parked at exactly the delivered 10).
+
+Console: +5 cards (the pair law, the envelope's finite gate + re-seed,
+the overflow, the lockstep index). Negative battery 4/4 (the
+NaN-parking swap back; the bare pre-cast back; the requested-length
+index back; the mirror's lockstep law corrupted — one anchor retry on
+the way), each full-battery red 1-of-329 + the silent control; full
+battery **329/329** (the battery itself caught the round's own missing
+brace before any bench did — the balance law earned its keep). The
+expected bench console meter: **3108 passed without the DLL, 3109 with
+it** (3092 + 7 + 9 + 2 + 5 [+1]).
+
+Firmware untouched. Stamp R282.159 / 0.1.159.

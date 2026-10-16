@@ -79,9 +79,14 @@ namespace Enf.OcsFFT.Core.Signals
                     "Tick interval must be > 0.");
             }
             double perTick = sampleRateHz * (tickIntervalMs / 1000.0) * CatchUpTicks;
-            int budget = (int)Math.Ceiling(perTick);
+            // R63 (S3-09): cap BEFORE the cast — a perTick past int.MaxValue
+            // cast to a negative int and the FLOOR clamp answered
+            // MinPointsPerTick where the ceiling meant MAX (the drain
+            // starved on its own overflow). The legal range is untouched.
+            int budget = perTick >= MaxPointsPerTick
+                ? MaxPointsPerTick
+                : (int)Math.Ceiling(perTick);
             if (budget < MinPointsPerTick) budget = MinPointsPerTick;
-            if (budget > MaxPointsPerTick) budget = MaxPointsPerTick;
             return budget;
         }
 
@@ -116,9 +121,12 @@ namespace Enf.OcsFFT.Core.Signals
                     "Tick interval must be > 0.");
             }
             double perTick = sampleRateHz * (tickIntervalMs / 1000.0) * DebtCatchUpTicks;
-            int budget = (int)Math.Ceiling(perTick);
+            // R63 (S3-09): cap BEFORE the cast (the Debt twin — see
+            // PointsPerTick above).
+            int budget = perTick >= MaxPointsPerTick
+                ? MaxPointsPerTick
+                : (int)Math.Ceiling(perTick);
             if (budget < MinPointsPerTick) budget = MinPointsPerTick;
-            if (budget > MaxPointsPerTick) budget = MaxPointsPerTick;
             return budget;
         }
 

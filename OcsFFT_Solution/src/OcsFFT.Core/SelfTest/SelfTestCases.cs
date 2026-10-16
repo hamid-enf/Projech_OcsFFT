@@ -1508,6 +1508,22 @@ namespace Enf.OcsFFT.Core
             }
             SelfTest.Check(Math.Abs(acqPkMin + 1.0) <= 1e-12 && Math.Abs(acqPkMax - 1.0) <= 1e-12,
                 "acquisition modes: peak detect keeps a clean sine's extremes exactly (min -1, max 1)");
+
+            // R63 (S3-06): THE PAIR LAW — a non-finite sample never enters a
+            // min or a max. The old sort ('a <= b' with its else-swap)
+            // parked NaN in the MAX slot; the R19 doctrine (this file's
+            // own Averager law) says: one finite sample in the pair is the
+            // honest envelope of what was observed (x, x); none is the
+            // honest no-observation (NaN, NaN) — a gap, never a fabricated
+            // value.
+            double[] acqNan = ScopeAcquisition.PeakDetect(new double[]
+                { double.NaN, 5.0, 1.0, double.NaN, double.NaN, double.NaN });
+            SelfTest.Check(acqNan[0] == 5.0 && acqNan[1] == 5.0
+                && acqNan[2] == 1.0 && acqNan[3] == 1.0
+                && double.IsNaN(acqNan[4]) && double.IsNaN(acqNan[5]),
+                "R63 the pair law: (NaN,5) -> (5,5) and (1,NaN) -> (1,1) — one observed "
+                + "sample IS the envelope; (NaN,NaN) -> the honest gap (the old sort "
+                + "parked NaN in the MAX slot: 'a <= b' is false for NaN)");
             double[] acqHr = ScopeAcquisition.HighRes(new double[] { 2.5, 2.5, 2.5, 2.5, 1.0 });
             SelfTest.Check(ScopeAcquisition.HighRes(new double[800]).Length == 400
                 && acqHr[0] == 2.5 && acqHr[1] == 2.5,
@@ -1571,6 +1587,28 @@ namespace Enf.OcsFFT.Core
                 && acqSeedNext[0] == 0.5 && acqSeedNext[1] == 0.5
                 && Math.Abs(acqSeedNext[2] - (1 + 0.4 * (0.5 - 1))) <= 1e-12,
                 "acquisition modes: a poisoned SEED re-seeds from the next finite sample (NaN and Inf seeds adopt 0.5; a finite seed keeps its EMA)");
+
+            // R63 (S3-06): THE ENVELOPE rides the same doctrine. The old
+            // comparison update kept a NaN-seeded max for up to N
+            // acquisitions (every comparison with NaN is false); now a
+            // non-finite input is SKIPPED and a non-finite state is
+            // RE-SEEDED from the next finite pair (the Averager's own law,
+            // three classes up).
+            var envR63 = new ScopeAcquisition.Envelope(512);
+            double[] envA = envR63.Process(new double[] { double.NaN, 4.0, 2.0, 6.0 });
+            double[] envB = envR63.Process(new double[] { double.NaN, double.NaN, 5.0, 5.0 });
+            SelfTest.Check(envA[0] == 4.0 && envA[1] == 4.0 && envA[2] == 2.0 && envA[3] == 6.0
+                && envB[0] == 4.0 && envB[1] == 4.0 && envB[2] == 2.0 && envB[3] == 6.0,
+                "R63 the envelope's finite gate: (NaN,4) seeds (4,4) — one observed sample "
+                + "IS the envelope; an all-NaN pair is skipped (never happened), the state "
+                + "keeps (4,4)/(2,6) — the old engine kept a NaN max for up to 512 acquisitions");
+            var envSeedR63 = new ScopeAcquisition.Envelope(512);
+            double[] envSeedA = envSeedR63.Process(new double[] { double.NaN, double.NaN });
+            double[] envSeedB = envSeedR63.Process(new double[] { 3.0, 7.0 });
+            SelfTest.Check(double.IsNaN(envSeedA[0]) && double.IsNaN(envSeedA[1])
+                && envSeedB[0] == 3.0 && envSeedB[1] == 7.0,
+                "R63 the envelope's re-seed: an all-NaN pair seeds the honest gap and the "
+                + "next finite pair re-seeds (3,7) — the R19 law, verbatim");
 
             // --- R26 (the V2 audit, S6-02): the STREAMING acquisition
             //     modes. The aligned Averager/Envelope average sample i
@@ -1815,6 +1853,16 @@ namespace Enf.OcsFFT.Core
                 && StreamDrain.PointsPerTick(2500000.0, 33.0) == 200000
                 && StreamDrain.DrainCapacityHz(200000, 33.0) >= 2.0 * 2500000.0,
                 "the drain law: the 2.0 MS/s ceiling keeps 3x headroom, and even the clamped 2.5 MS/s case keeps >= 2x (a stall is repaid in bounded pulls)");
+
+            // R63 (S3-09): THE OVERFLOW — cap BEFORE the cast. A perTick past
+            // int.MaxValue used to cast to a negative int and the FLOOR
+            // clamp answered 1000 points where the ceiling meant MAX (the
+            // drain starved on its own overflow).
+            SelfTest.Check(StreamDrain.PointsPerTick(1e12, 33.0) == StreamDrain.MaxPointsPerTick
+                && StreamDrain.DebtPointsPerTick(1e12, 33.0) == StreamDrain.MaxPointsPerTick,
+                "R63 the drain's overflow: rate 1e12 Hz @ 33 ms (perTick 9.9e13) answers MAX "
+                + "200000, not the 1000 floor — the cap rides BEFORE the (int) cast (both "
+                + "the plain and the Debt twin)");
             int drainFast = StreamDrain.PointsPerTick(2000000.0, 8.0);
             SelfTest.Check(drainFast == 48000
                 && StreamDrain.DrainCapacityHz(drainFast, 8.0) >= 3.0 * 2000000.0,
@@ -15092,6 +15140,61 @@ namespace Enf.OcsFFT.Core
                 badCaps.Channels.Add(new DeviceChannel { Id = "CH9" });
                 new SimulationBackend(badCaps, new Dictionary<string, ISampleSource>(), 16, 0);
             }, "simulation: an analog channel without a source is refused");
+
+            // ---- R63 (S2-09): THE LOCKSTEP INDEX --------------------------
+            // ArbitrarySignal (finite, non-looping) returns SHORT chunks
+            // when its table runs out; the old index advanced by the
+            // REQUESTED length and the axis ran past the data (a 10-sample
+            // table at 4/frame claimed 0,4,8,12 — a synthetic hole at
+            // 10..12, and the empty frames kept racing one frame per
+            // spin). The frame's length is the SHORTEST actual channel now
+            // (EnfDevice's own lockstep law): the axis never advances past
+            // the data.
+            {
+                var lockCaps = new DeviceCapabilities { DeviceId = "sim:lockstep", Model = "lockstep test" };
+                lockCaps.Channels.Add(new DeviceChannel { Id = "CH1", Name = "CH1", MinRateHz = 1, MaxRateHz = 100000 });
+                var lockTable = new double[10];
+                for (int li = 0; li < 10; li++) lockTable[li] = li;
+                var lockSources = new Dictionary<string, ISampleSource>();
+                lockSources["CH1"] = new ArbitrarySignal(lockTable, 1000.0, false);
+                var lockSim = new SimulationBackend(lockCaps, lockSources, 4, 0);
+                var lockFrames = new List<KeyValuePair<long, int>>();
+                var lockSeen = new ManualResetEvent(false);
+                lockSim.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
+                {
+                    lock (lockFrames)
+                    {
+                        if (lockFrames.Count < 4)
+                        {
+                            lockFrames.Add(new KeyValuePair<long, int>(
+                                e.Frame.FirstSampleIndex, e.Frame.Channels[0].Analog.Length));
+                        }
+                        lockSeen.Set();
+                    }
+                };
+                lockSim.Open();
+                lockSim.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 1000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH1" } }
+                });
+                lockSim.Start();
+                lockSeen.WaitOne(5000);
+                lockSim.Stop();
+                bool lockOk = false;
+                lock (lockFrames)
+                {
+                    lockOk = lockFrames.Count >= 4
+                        && lockFrames[0].Key == 0 && lockFrames[0].Value == 4
+                        && lockFrames[1].Key == 4 && lockFrames[1].Value == 4
+                        && lockFrames[2].Key == 8 && lockFrames[2].Value == 2
+                        && lockFrames[3].Key == 10 && lockFrames[3].Value == 0;
+                }
+                SelfTest.Check(lockOk,
+                    "R63 the lockstep index: a 10-sample table at 4/frame reads indexes 0,4,8 "
+                    + "with lengths 4,4,2 and PARKS at 10 (the old axis claimed 12 — a synthetic "
+                    + "hole at 10..12 — and the empty frames kept racing)");
+            }
 
             // ---- FileBackend: the golden corpus as a device ----------------
             string corpus = ResolveCorpusDir();
