@@ -9549,3 +9549,48 @@ silent control; full battery 325/325. The scan is tree-wide now — the
 shadow reads names, arities, and (this one class of) types.
 
 Firmware untouched. Stamp R282.154 / 0.1.154.
+
+## PART R59 — THE CONSOLE-DEBT ROUND, PART 2: THE FOUR, THE NRE, THE LAW
+
+**His bench: 3016 passed, 4 failed. Three never-run expectations and one
+REAL engine bug — the round's own find, proven root-to-number in
+mirror_r59_debt2.py (7 laws, PASS) before any code landed.**
+
+**THE TRANSPORT ROOT (the real bug):** R55's allocation-free pump edit put
+the before-counts SIZING outside OnDatagram's liveness guard — during
+Open there is no session, sessionChannelBytes is null, and the bare
+`sessionChannelBytes.Length` read threw a NullReferenceException on EVERY
+datagram: after the received counter, before the matcher. The pump's (and
+the mock's) catch swallowed it, so the CTL responses never reached
+_pending and every command timed out — his bench's exact numbers ("4
+received, 0 garbage, 0 matched"), unchanged by R58's synchronous mock
+(the async mock had swallowed the same NRE in its drainer; the sync mock
+was right for determinism but treated a symptom). THE FIX: the sizing
+rides the `if (live)` guard. THE LAW (a permanent scan): every
+sessionChannelBytes use inside OnDatagram — beyond the snapshot read and
+the guard's own null test — must sit inside a liveness-guarded block
+(scoped to the pump path; the configure path's same-named LOCAL list is
+not the snapshot). Negative: the R55 shape back is caught twice (the pin
+and the law).
+
+**The three never-run expectations:**
+- **The 30% born-high square** reads NINE complete cycles (the band law's
+  born-high marker owns sample 0 — ten rises), duty exactly 0.3 on every
+  one; the old 8 was the pre-R37 cold-arm count.
+- **The 400-sample sine's first cycle** carries the honest NULL rise:
+  the band law starts it at sample ~2 and its 10% bracket PREDATES the
+  block (prevFalling = 0; the samples down there sit at ~0, never <=
+  low10). Cycles 1-2 read 0.2953 ms (the 0.2954*T sine law), duty 0.50,
+  1000 Hz.
+- **The NaN-as-FIRST-bin verdict** names the FINITE worst — exactly
+  6.0 dB at 1 MHz (the QP line's flat 56 segment minus 50) — never the
+  frozen bug's NaN the old test had enshrined as a golden (the old race
+  froze at the first non-finite bin; R58's law and the mid-trace test's
+  own doctrine say the finite worst wins).
+
+Negative battery 3/3 (the R55 sizing shape back — caught twice; the
+duty3 count back to 8; the mirror's law corrupted), each full-battery
+red 1-of-325 + the silent control; full battery **325/325**. The
+expected bench console meter: **3020 passed, 0 failed** (the four).
+
+Firmware untouched. Stamp R282.155 / 0.1.155.

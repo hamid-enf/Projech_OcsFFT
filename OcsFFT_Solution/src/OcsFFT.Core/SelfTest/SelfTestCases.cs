@@ -7930,17 +7930,20 @@ namespace Enf.OcsFFT.Core
                 "rise=" + t.Cycles[0].RiseSeconds.Value.ToString("R"));
 
             // --------------------------------------------------------------
-            // 30% duty square: duty exactly 0.3 on all 8 complete cycles.
+            // 30% duty square: duty exactly 0.3 on every complete cycle.
+            // R59: the fixture is born-high — the band law's born-high
+            // marker owns sample 0, so TEN rises -> NINE complete cycles
+            // (the old 8 was the pre-R37 cold-arm count; mirror_r59).
             // --------------------------------------------------------------
             var duty3 = new double[100];
             for (int i = 0; i < 100; i++) duty3[i] = (i % 10) < 3 ? 1.0 : 0.0;
             DeepMeasureResult d = DeepMeasure.Analyze(duty3, 1000.0);
-            bool allDuty3 = d.CycleCount == 8;
+            bool allDuty3 = d.CycleCount == 9;
             for (int i = 0; i < d.Cycles.Count; i++)
             {
                 if (Math.Abs(d.Cycles[i].Duty.Value - 0.3) > 1e-12) allDuty3 = false;
             }
-            SelfTest.Check(allDuty3, "30%-duty square: 8 complete cycles, duty exactly 0.3 on every one",
+            SelfTest.Check(allDuty3, "30%-duty square: 9 complete cycles (the born-high marker owns sample 0), duty exactly 0.3 on every one",
                 "count=" + d.CycleCount);
 
             // --------------------------------------------------------------
@@ -7992,11 +7995,20 @@ namespace Enf.OcsFFT.Core
             {
                 if (sn.Cycles[i].FrequencyHz < 990.0 || sn.Cycles[i].FrequencyHz > 1010.0) freqOk = false;
                 if (Math.Abs(sn.Cycles[i].Duty.Value - 0.5) > 0.02) dutyOk = false;
-                if (!sn.Cycles[i].RiseSeconds.HasValue
+                // R59: the band law's first cycle starts at sample ~2 — its
+                // 10% bracket PREDATES the block (prevFalling = 0 and the
+                // samples down there sit at ~0, never <= low10): the honest
+                // NULL. Every cycle that owns its bracket carries the
+                // 0.2954*T rise (mirror_r59: cycles 1-2 read 0.2953 ms).
+                if (i == 0)
+                {
+                    if (sn.Cycles[i].RiseSeconds.HasValue) riseOk = false;
+                }
+                else if (!sn.Cycles[i].RiseSeconds.HasValue
                     || sn.Cycles[i].RiseSeconds.Value < 0.00028 || sn.Cycles[i].RiseSeconds.Value > 0.00031) riseOk = false;
             }
             SelfTest.Check(freqOk && dutyOk && riseOk,
-                "sine 1 kHz @ 100 kS/s: cycles >= 2, every cycle 1000 Hz +/- 1%, duty 0.5 +/- 0.02, rise ~0.2954*T (0.29-0.31 ms)",
+                "sine 1 kHz @ 100 kS/s: cycles >= 2, every cycle 1000 Hz +/- 1%, duty 0.5 +/- 0.02, rise ~0.2954*T (0.29-0.31 ms) on every cycle that OWNS its 10% bracket — the first cycle's rise is the honest NULL (its bracket predates the block)",
                 "cycles=" + sn.CycleCount);
 
             // --------------------------------------------------------------
@@ -21542,8 +21554,9 @@ VAL_ 300 Bbb 0 ""x"" ;
             LimitVerdict vFirst = qp.Evaluate(passF, nanFirstDb);
             SelfTest.Check(vFirst != null && !vFirst.Pass
                 && vFirst.FirstViolationHz == 160000
-                && double.IsNaN(vFirst.WorstMarginDb),
-                "R40/S14-02 a NaN as the FIRST in-span bin: no finite margin exists, the worst reads NaN and the verdict is FAIL — never a pass");
+                && Math.Abs(vFirst.WorstMarginDb - 6.0) < tol
+                && vFirst.WorstFrequencyHz == 1000000,
+                "R40/S14-02 a NaN as the FIRST in-span bin: the violation is named at 160 kHz and the worst margin is the FINITE worst (exactly 6 dB at 1 MHz — the NaN never poisons the race; the old NaN expectation was the frozen bug's own golden, mirror_r59)");
 
             SelfTest.CheckThrows<FormatException>(delegate { LimitLine.Parse(""); },
                 "limits: an empty line refused");

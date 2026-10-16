@@ -27375,6 +27375,86 @@ def check_r33_using_coverage_round():
                 problems.append('mirror_r58_console_debt.py must PASS (the console-debt round): ' + r58r.stdout.strip()[-200:])
         except Exception as r58ex:
             problems.append('mirror_r58_console_debt.py failed to run: ' + str(r58ex))
+
+    # ---- R59 (the console-debt round, part 2 — the bench's remaining
+    # 4): the born-high 30% square reads NINE cycles (the marker owns
+    # sample 0); the sine's first cycle carries the honest NULL rise
+    # (its 10% bracket predates the block); the NaN-first verdict names
+    # the FINITE worst (6 dB at 1 MHz — never the frozen bug's NaN);
+    # and THE TRANSPORT ROOT: R55's pump edit put the before-counts
+    # SIZING outside the liveness guard — during Open
+    # sessionChannelBytes is null and the bare read threw an NRE on
+    # every datagram (after the counter, before the matcher; the pump
+    # swallowed it — every command timed out with "4 received"). ----
+    ed59 = os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfDevice.cs')
+    ed59text = read_text(ed59).decode('utf-8-sig') if os.path.exists(ed59) else ''
+    if 'int[] before = null;' not in ed59text:
+        problems.append('the R59 live-guard law is gone (the before-counts sizing must sit inside the liveness guard — the R55 shape NREd on every Open datagram)')
+    # THE LAW: every sessionChannelBytes use (beyond the snapshot and the
+    # guard itself) must live inside a live-guarded block.
+    if ed59text:
+        ed59s = _strip_comments_strings(ed59text)
+        # the law's scope: OnDatagram's own body (the pump path — the
+        # configure path builds a LOCAL List<byte> of the same name and
+        # is not the pump's null snapshot)
+        od_start_59 = ed59s.find('private void OnDatagram(')
+        od_end_59 = len(ed59s)
+        if od_start_59 >= 0:
+            brace_59 = ed59s.find('{', od_start_59)
+            depth_59 = 0
+            k_59 = brace_59
+            while k_59 < len(ed59s):
+                if ed59s[k_59] == '{':
+                    depth_59 += 1
+                elif ed59s[k_59] == '}':
+                    depth_59 -= 1
+                    if depth_59 == 0:
+                        break
+                k_59 += 1
+            od_end_59 = k_59
+        live_spans_59 = []
+        for m59 in re.finditer(r'(?:else\s+)?if\s*\(\s*live[\s)&|]', ed59s):
+            brace59 = ed59s.find('{', m59.end() - 1)
+            if brace59 < 0:
+                continue
+            depth59 = 0
+            k59 = brace59
+            while k59 < len(ed59s):
+                if ed59s[k59] == '{':
+                    depth59 += 1
+                elif ed59s[k59] == '}':
+                    depth59 -= 1
+                    if depth59 == 0:
+                        break
+                k59 += 1
+            live_spans_59.append((brace59, k59))
+        for m59 in re.finditer(r'sessionChannelBytes', ed59s):
+            if not (od_start_59 <= m59.start() <= od_end_59):
+                continue   # outside the pump path (a same-named local)
+            line59 = ed59s[:m59.start()].count('\n') + 1
+            line_text59 = ed59s[ed59s.rfind('\n', 0, m59.start()) + 1:ed59s.find('\n', m59.end())]
+            if '_sessionChannelBytes;' in line_text59 or '!= null' in line_text59:
+                continue   # the snapshot read and the guard's own null test
+            if not any(a59 <= m59.start() <= b59 for a59, b59 in live_spans_59):
+                problems.append('EnfDevice.cs:%d sessionChannelBytes used OUTSIDE a liveness guard (the R59 law: the session snapshot is null until a session lives — a bare read is the Open NRE)' % line59)
+    cases59 = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    c59 = read_text(cases59).decode('utf-8-sig') if os.path.exists(cases59) else ''
+    for token in ('allDuty3 = d.CycleCount == 9',
+                  'if (sn.Cycles[i].RiseSeconds.HasValue) riseOk = false;',
+                  'Math.Abs(vFirst.WorstMarginDb - 6.0) < tol',
+                  'vFirst.WorstFrequencyHz == 1000000'):
+        if token not in c59:
+            problems.append('the R59 console-debt-2 law lost a piece (missing %r)' % token)
+    mirror59 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r59_debt2.py')
+    if not os.path.exists(mirror59):
+        problems.append('tools/mirrors/mirror_r59_debt2.py must exist (mirror-first: the console-debt round, part 2)')
+    else:
+        try:
+            r59r = subprocess.run([sys.executable, mirror59], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r59r.stdout:
+                problems.append('mirror_r59_debt2.py must PASS (the console-debt round, part 2): ' + r59r.stdout.strip()[-200:])
+        except Exception as r59ex:
+            problems.append('mirror_r59_debt2.py failed to run: ' + str(r59ex))
     # the seed witness: Process returns the LIVE accumulator — the
     # snapshot must be taken BEFORE the second chunk rewrites it
     if 'double acqSeedFirst = acqSeedOut[0];' not in stc:

@@ -1210,15 +1210,23 @@ namespace Enf.OcsFFT.Transport
                 // R55 (S1-14): the before-counts ride a REUSABLE scratch
                 // (pump-thread state; reallocated ONLY when the
                 // session's channel count changes — was a fresh int[]
-                // per datagram, ~5.5k/s).
-                if (_beforeCounts == null
-                    || _beforeCounts.Length != sessionChannelBytes.Length)
-                {
-                    _beforeCounts = new int[sessionChannelBytes.Length];
-                }
-                int[] before = _beforeCounts;
+                // per datagram, ~5.5k/s). R59 (the console-debt round,
+                // part 2): the sizing rides the LIVENESS guard — during
+                // Open there is no session and sessionChannelBytes is
+                // null; the bare sizing read threw an NRE on EVERY
+                // datagram (after the received counter, before the
+                // matcher — the pump's catch swallowed it, the responses
+                // never reached _pending, and every command timed out:
+                // his bench's "4 received, 0 matched" Open hang).
+                int[] before = null;
                 if (live)
                 {
+                    if (_beforeCounts == null
+                        || _beforeCounts.Length != sessionChannelBytes.Length)
+                    {
+                        _beforeCounts = new int[sessionChannelBytes.Length];
+                    }
+                    before = _beforeCounts;
                     for (int i = 0; i < sessionChannelBytes.Length; i++)
                     {
                         // R282g: in SUM mode the frame's unit is a WINDOW —
