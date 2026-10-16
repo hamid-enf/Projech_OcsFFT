@@ -8194,6 +8194,74 @@ namespace Enf.OcsFFT.Core
                     "R282i the CH2 class: ~20k cycles analyze in ONE pass — every cycle 5 kHz +/- 1%, duty 0.5 +/- 0.02",
                     "cycles=" + mn.CycleCount.ToString(CultureInfo.InvariantCulture));
             }
+
+            // --------------------------------------------------------------
+            // R65 (S7-04 — the seam's children): DeepMeasure takes the SEAM
+            // LEDGER. The ring sewed wire holes shut and the engine minted
+            // cycles ACROSS the seam — a fabricated period, a borrowed
+            // rise-time level sample. The breaks consume the stubs; each
+            // epoch arms like a block start; the searches stay inside
+            // their epoch. (mirror_r65_seam_children.py L1-L5.)
+            // --------------------------------------------------------------
+            {
+                // CARD 1 — the fabricated cycle: a 0/1 square, 8 samples
+                // per cycle, 4 cycles; the wire drops samples 12..15
+                // (cycle 1's LOW half) — the stitched block is 28 long,
+                // the seam sits before stitched index 12.
+                var sq65 = new double[32];
+                for (int i = 0; i < 32; i++) sq65[i] = (i % 8) < 4 ? 1.0 : 0.0;
+                var sewn65 = new double[28];
+                Array.Copy(sq65, 0, sewn65, 0, 12);
+                Array.Copy(sq65, 16, sewn65, 12, 16);
+                DeepMeasureResult old65 = DeepMeasure.Analyze(sewn65, 1000.0);
+                DeepMeasureResult seam65 = DeepMeasure.Analyze(sewn65, 1000.0, new[] { 12 });
+                bool oldLie = old65.CycleCount == 2
+                    && Math.Abs(old65.Cycles[1].PeriodSeconds - 0.012) < 1e-12   // the fabricated 12-sample period spans the seam
+                    && old65.SeamCount == 0;
+                bool newTruth = seam65.CycleCount == 2
+                    && Math.Abs(seam65.Cycles[0].PeriodSeconds - 0.008) < 1e-12
+                    && Math.Abs(seam65.Cycles[1].PeriodSeconds - 0.008) < 1e-12   // both survivors are the REAL 8
+                    && seam65.SeamCount == 1
+                    && Math.Abs(seam65.Cycles[1].Duty.Value - 0.5) < 1e-12;   // the born-high epoch's own marker measured it
+                SelfTest.Check(oldLie && newTruth,
+                    "R65 the seam's stub: the sewn block minted a 12-sample period across the gap; the ledger consumes it — both surviving cycles are the real 8, the seam named",
+                    "old periods " + (old65.CycleCount > 0
+                        ? (old65.Cycles[0].PeriodSeconds * 1000).ToString("F1", CultureInfo.InvariantCulture)
+                          + "/" + (old65.Cycles[old65.CycleCount - 1].PeriodSeconds * 1000).ToString("F1", CultureInfo.InvariantCulture)
+                        : "-") + " ms, seams=" + seam65.SeamCount.ToString(CultureInfo.InvariantCulture));
+
+                // CARD 2 — the bounded rise: epoch 0 dips to true 0; epoch
+                // 1 (past the seam) rides 0.4..1.0 and never reaches the
+                // global 10%. The old engine scanned back ACROSS the seam,
+                // borrowed epoch 0's 0.05 V sample and interpolated
+                // 16/19 ms of rise between samples the gap tore apart;
+                // the epoch-bounded search answers NULL (honest).
+                var ep65 = new double[20];
+                double[] e0sq = { 1, 1, 0, 0.05, 1, 1, 0, 0.05 };
+                double[] e1sq = { 1, 1, 0.4, 0.4, 1, 1, 0.4, 0.4, 1, 1, 0.4, 0.4 };
+                Array.Copy(e0sq, 0, ep65, 0, 8);
+                Array.Copy(e1sq, 0, ep65, 8, 12);
+                DeepMeasureResult oldR65 = DeepMeasure.Analyze(ep65, 1000.0);
+                DeepMeasureResult newR65 = DeepMeasure.Analyze(ep65, 1000.0, new[] { 8 });
+                DeepCycle oldC65 = null, newC65 = null;
+                for (int i = 0; i < oldR65.Cycles.Count; i++)
+                {
+                    if (oldR65.Cycles[i].StartIndex == 8) oldC65 = oldR65.Cycles[i];
+                }
+                for (int i = 0; i < newR65.Cycles.Count; i++)
+                {
+                    if (newR65.Cycles[i].StartIndex == 8) newC65 = newR65.Cycles[i];
+                }
+                SelfTest.Check(oldR65.CycleCount == 4 && newR65.CycleCount == 3   // the [4,8) stub consumed too
+                    && oldC65 != null && oldC65.RiseSeconds.HasValue
+                    && Math.Abs(oldC65.RiseSeconds.Value - 16.0 / 19.0 / 1000.0) < 1e-12   // the fabricated borrow
+                    && newC65 != null && !newC65.RiseSeconds.HasValue,   // honest: this epoch never dips to the global 10%
+                    "R65 the bounded rise: the 10% level sample is never borrowed from the far side of a seam — the old law fabricated 16/19 ms between samples the gap tore apart, the epoch-bounded search answers NULL",
+                    "old rise " + (oldC65 != null && oldC65.RiseSeconds.HasValue
+                        ? (oldC65.RiseSeconds.Value * 1000).ToString("F4", CultureInfo.InvariantCulture) + " ms" : "-")
+                    + ", cycles " + oldR65.CycleCount.ToString(CultureInfo.InvariantCulture)
+                    + " -> " + newR65.CycleCount.ToString(CultureInfo.InvariantCulture));
+            }
         }
     }
 

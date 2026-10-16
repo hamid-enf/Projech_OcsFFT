@@ -22,6 +22,16 @@
 //     reaches the global 10%/90% (e.g. a small cycle in a large-Vpp block)
 //     reports NULL — honest, never a borrowed crossing from far away.
 //   * Per-cycle Vmin/Vmax/Vpp/Mean/RMS are over [r_k, r_{k+1}).
+//   * R65 (S7-04 — the seam's children): the optional epochBreaks name
+//     the indices where a SEAM sits before the sample (a wire hole, a
+//     grid rebase — the pair (i-1, i) is not time-adjacent). Each epoch
+//     arms exactly like a block start (a born-high epoch marks its own
+//     rising anchor, so the epoch's first cycle is measured, never
+//     lost); a CYCLE never spans a break (the seam's stub period is
+//     fabricated — consumed, never measured); the rise/fall searches
+//     never borrow a level sample from the far side of one. A seam-free
+//     block (null/empty breaks) is BIT-IDENTICAL to the two-argument
+//     law — the goldens ride it.
 // =====================================================================
 
 using System;
@@ -87,6 +97,12 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Global RMS.</summary>
         public double Rms;
 
+        /// <summary>R65 (S7-04): the seams the analysis REFUSED to cross —
+        /// the caller's ledger, validated and named (0 for a seam-free
+        /// block; the summary line carries it so a seamed answer never
+        /// masquerades as a contiguous one).</summary>
+        public int SeamCount;
+
         /// <summary>Per-cycle statistics (in time order).</summary>
         public List<DeepCycle> Cycles;
     }
@@ -97,14 +113,53 @@ namespace Enf.OcsFFT.Core.Signals
     /// </summary>
     public static class DeepMeasure
     {
-        /// <summary>Analyze a block of samples (volts) captured at sampleRateHz.</summary>
+        /// <summary>Analyze a block of samples (volts) captured at
+        /// sampleRateHz — the seam-free law (bit-identical to every
+        /// golden; delegates with no breaks).</summary>
         public static DeepMeasureResult Analyze(double[] samples, double sampleRateHz)
+        {
+            return Analyze(samples, sampleRateHz, null);
+        }
+
+        /// <summary>R65 (S7-04): analyze with the SEAM LEDGER —
+        /// epochBreaks names the indices where a new epoch begins (a
+        /// wire hole or a grid rebase sits before that sample; the pair
+        /// (i-1, i) is not time-adjacent). THE LAW: a crossing is never
+        /// minted across a break (each epoch arms like a block start —
+        /// a born-high epoch marks its own rising anchor), a CYCLE
+        /// never spans one (the seam's stub period is fabricated —
+        /// consumed, never measured), and the rise/fall searches never
+        /// borrow a level sample from the far side of one. A seam-free
+        /// block (null/empty breaks) is BIT-IDENTICAL to the
+        /// two-argument law.</summary>
+        public static DeepMeasureResult Analyze(double[] samples, double sampleRateHz, int[] epochBreaks)
         {
             if (samples == null) throw new ArgumentNullException("samples");
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
 
             var result = new DeepMeasureResult { Cycles = new List<DeepCycle>() };
             int n = samples.Length;
+            // R65: the breaks are the caller's ledger — validate BEFORE
+            // touching the block. A break outside (0, n), unsorted or
+            // duplicated is a bug in the LEDGER, never a measurement.
+            if (epochBreaks != null && epochBreaks.Length > 0)
+            {
+                if (n == 0)
+                {
+                    throw new ArgumentException(
+                        "Epoch breaks need a non-empty block.");
+                }
+                for (int bi = 0; bi < epochBreaks.Length; bi++)
+                {
+                    if (epochBreaks[bi] <= 0 || epochBreaks[bi] >= n
+                        || (bi > 0 && epochBreaks[bi] <= epochBreaks[bi - 1]))
+                    {
+                        throw new ArgumentException(
+                            "The epoch breaks must be strictly increasing and sit inside the block (0 < break < sample count).");
+                    }
+                }
+            }
+            result.SeamCount = epochBreaks == null ? 0 : epochBreaks.Length;
             if (n == 0) return result;
 
             // ---- global stats + mid/10%/90% levels --------------------------
@@ -155,8 +210,29 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 upArmed = true;  // armed at rest
             }
+            int brkR65 = 0;   // R65: the monotone cursor over the (sorted) breaks
             for (int i = 1; i < n; i++)
             {
+                // R65 (S7-04): a seam sits before this sample — the pair
+                // (i-1, i) is NOT time-adjacent, so no crossing is minted
+                // across it. The epoch arms exactly like a block start:
+                // born-high marks its own rising anchor (the epoch's first
+                // cycle is measurable, never lost), the rest arm at rest.
+                if (epochBreaks != null && brkR65 < epochBreaks.Length && epochBreaks[brkR65] == i)
+                {
+                    brkR65++;
+                    if (samples[i] >= mid + band05)
+                    {
+                        rising.Add(i);   // the epoch's own born-high marker
+                        upArmed = false;
+                    }
+                    else
+                    {
+                        upArmed = true;  // armed at rest
+                    }
+                    downArmed = false;
+                    continue;
+                }
                 double s = samples[i];
                 if (!upArmed)
                 {
@@ -191,10 +267,27 @@ namespace Enf.OcsFFT.Core.Signals
             // walks them in a single pass. The whole analysis is O(n + C).
             int fallCursor = 0;
             int prevFalling = 0;
+            int brkCursorR65 = 0;   // R65: the cycle loop's own monotone cursor over the breaks
             for (int k = 0; k + 1 < rising.Count; k++)
             {
                 int r = rising[k];
                 int rnext = rising[k + 1];
+
+                // R65 (S7-04): a cycle may not span a seam — r and rnext
+                // must live in the SAME epoch. A break at rnext is the
+                // epoch's first sample: the "period" up to it is fabricated
+                // (the next true crossing sits somewhere past the seam).
+                while (epochBreaks != null && brkCursorR65 < epochBreaks.Length
+                       && epochBreaks[brkCursorR65] <= r)
+                {
+                    brkCursorR65++;
+                }
+                if (epochBreaks != null && brkCursorR65 < epochBreaks.Length
+                    && epochBreaks[brkCursorR65] <= rnext)
+                {
+                    continue;   // the seam's stub — consumed, never measured
+                }
+                int epochStartR65 = brkCursorR65 > 0 ? epochBreaks[brkCursorR65 - 1] : 0;
 
                 // advance the cursor past every falling <= r (equality is
                 // impossible: an index is a rising OR a falling crossing,
@@ -238,9 +331,14 @@ namespace Enf.OcsFFT.Core.Signals
                 // ---- rise time: last <= low10 in [prevFalling, r], first
                 //      >= high90 in [r, f] (or [r, rnext) when no falling) —
                 //      linear interpolation on both brackets. (prevFalling
-                // rides the R282i cursor above — no per-cycle rescan.)
+                //      rides the R282i cursor above — no per-cycle rescan.)
+                //      R65 (S7-04): the backward search never crosses the
+                //      epoch's own start — a level sample on the far side
+                //      of a seam belongs to another epoch's waveform (the
+                //      old law interpolated between two samples the gap
+                //      tore apart and fabricated a rise time).
                 int iLow = -1;
-                for (int i = r; i >= prevFalling; i--)
+                for (int i = r; i >= Math.Max(prevFalling, epochStartR65); i--)
                 {
                     if (samples[i] <= low10) { iLow = i; break; }
                 }

@@ -5850,7 +5850,7 @@ def check_r232_scope_perf_and_acquisition():
                   "Environment.TickCount - _readoutTickMs >= _readoutDueMs",
                   "int due = (int)Math.Ceiling(3.0 * readMs);",
                   "new ScopeAcquisition.DeepRing(DeepBufferCap)", "CopyTail(_statsTail)",
-                  "MathTickAdd(ch, chunk);"):
+                  "MathTickAdd(ch, chunk, haveWireStart ? wireStart : -1, seamR65);"):   # R65: the math feed rides the wire clock (the fed-count anchor died with S8-07):
         if token not in cs:
             problems.append("the scope hot path must carry '" + token + "'")
     if peak_branch not in cs or hires_branch not in cs:
@@ -8100,7 +8100,7 @@ def check_r282c_bench_census():
     # the census instruments: the math lag decomposition + the render spread
     if "private long MathFedMax()" not in win:
         problems.append("the math lag's raw-counter decomposition helper is gone")
-    if '"ms(e=" + _mathLastEndIndex' not in win or '",f=" + MathFedMax()' not in win:
+    if '"ms(e=" + _mathLastEndIndex' not in win or '",f=" + MathLeadIndexR65()' not in win:   # R65: the lead rides the wire grid (fed fallback) — one unit with e=
         problems.append("the census math= line no longer prints its e=/f= counters")
     if "private double DrawnWindowSpreadMs(out int windows)" not in win:
         problems.append("the render-side spread instrument (xdrift=) is gone")
@@ -19557,7 +19557,7 @@ def check_r255a_continuity():
         ["R255-a (the math continuity law, BUG-012)",
          "MathTickEnsure();",
          "MathTickReset();",
-         "MathTickAdd(ch, chunk);",
+         "MathTickAdd(ch, chunk, haveWireStart ? wireStart : -1, seamR65);",   # R65: the wire clock rides the same slices
          "MathEngine.EvaluateCommonPrefix(",
          "_mathFailStreak >= 240",
          "R255-a (the channel continuity law, BUG-013)",
@@ -28622,6 +28622,104 @@ CHECKS.extend([
     ("R62 the stragglers and the last freeze (S1-17 + S1-16's host half + S5-09 + S4-05 + the S1-08 dismissal -- _pending was cleared only in Start: a late resend twin PARKED until the next Start, and after 256 commands the byte _seq wraps and a parked twin with the recurring (CMD,SEQ) could be served to the new command with the wrong payload; THE THREE LAWS: the door (the pump admits only the in-flight seq, StaleResponsesDropped counts the rest), the sweep (the command's exit kills its own seq's leftovers), freshest-wins (the backward scan takes the re-emitting board's LAST answer); S5-09: the 1.5 s UI-thread Wait is GONE — both start paths defer off-thread on the R282l ticket law, ONE auto-retry per arming, the faulted chain never defers; S4-05: the silent 200 us rung fallback is GONE — the XAML clamp keeps live inputs in range, so out-of-range is a bug and the boundary refuses loudly; S1-08 DISMISSED: the live path DOES use EnfStreamParser and the flat-memory law already bounds it (ClearLiveSamples every pass — the mirror proves max held == one datagram); mirror mirror_r62_stragglers.py (9 laws) is the executable spec)", check_r62_stragglers_round),
     ("R63 the acquisition-honesty round (S3-06 + S3-08 + S3-09 + S2-09 -- PeakDetect's pair sort parked NaN in the MAX slot and Envelope kept a poisoned max for up to N acquisitions; the law is the file's own R19 doctrine: non-finite never enters a min or max, one finite in a pair is the honest (x,x), none is the honest gap, a poisoned state re-seeds from the next finite pair; ScopeTapHub.Clear left _lastChunkLength at the previous run's value -- the FFT analyzer sized its one-window analysis on the OLD run; PointsPerTick cast before capping -- a perTick past int.MaxValue went negative and the FLOOR answered 1000 where the ceiling meant MAX (both twins cap BEFORE the cast now); SimulationBackend advanced its index by the REQUESTED length while a finite ArbitrarySignal returns SHORT chunks -- the lockstep law: the frame's length is the SHORTEST actual channel, the axis never advances past the data; mirror mirror_r63_acq_honesty.py (10 laws) is the executable spec)", check_r63_acq_honesty_round),
     ("R64 the under-the-lock round (S3-04 + S2-11 + S1-19 + S2-05 -- DeviceStreamSource wrote and read its ring one sample at a time under the gate; the law: two Array.Copy segments per operation, byte-identical (the mirror proves wrap, drop and the absurd tail); DeepRing.ToArray rides CopyHead's own law (the indexer half resolved EMPTY — no loop consumer exists); Configure's six echo fields were written outside _gate — the GROUP tore (the new rate beside the old K); one gate hold now, locked getters; and the sample-time rate ceiling is Configure's own law — a direct 1 MS/s at 810.5 cycles is refused by name (36e6/819 = 43,956 Hz), the UI check is no longer the only guard; mirror mirror_r64_lock_family.py (10 laws) is the executable spec)", check_r64_lock_family_round),
+])
+
+
+def check_r65_seam_children_round():
+    """R65 (the seam's children round -- S7-04 + S8-07). S7-04: the
+    deep ring SEWED wire holes shut (AddRange put the post-gap samples
+    behind the pre-gap tail) and DeepMeasure minted cycles ACROSS the
+    seam -- a fabricated period, a borrowed rise-time level sample.
+    THE LAW: the seam ledger (fed-count positions, pruned to the
+    ring's window at every feed, hard-capped) + the epoch-aware engine
+    (each epoch arms like a block start -- a born-high epoch marks its
+    own rising anchor; a cycle never spans a break; the rise/fall
+    searches never borrow across one; seam-free blocks bit-identical
+    -- the goldens ride the two-argument delegate). S8-07: the math
+    pipeline rode per-channel FED counts -- ONE hole on ONE channel
+    desynced them forever (every pair past the seam married samples
+    gap apart in time; the mirror anchor trailed the channels by the
+    gap). THE LAW: the wire clock -- the pending queues ride the
+    chunk's own wire anchor, a named seam consumes the unpaired tail,
+    the alignment's common-start skip resyncs on the wire, and a
+    no-ledger source keeps the fed clock (never a fabricated hole).
+    The lag instrument rides the same grid (the wire lead with the
+    fed fallback -- one unit, always)."""
+    problems = []
+    # ---- S7-04: the epoch-aware engine (DeepMeasure) ----
+    dm = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'DeepMeasure.cs')
+    dmcode = read_text(dm).decode('utf-8-sig') if os.path.exists(dm) else ''
+    for tok in ('public static DeepMeasureResult Analyze(double[] samples, double sampleRateHz, int[] epochBreaks)',
+                'return Analyze(samples, sampleRateHz, null);',
+                'public int SeamCount;',
+                'epochBreaks[brkR65] == i',
+                "rising.Add(i);   // the epoch's own born-high marker",
+                'epochBreaks[brkCursorR65] <= rnext',
+                "continue;   // the seam's stub — consumed, never measured",
+                'Math.Max(prevFalling, epochStartR65)',
+                'strictly increasing and sit inside the block (0 < break < sample count)'):
+        if tok not in dmcode:
+            problems.append('the R65 seam-ledger engine lost a piece (missing %r) -- a cycle is never minted across a seam (S7-04)' % tok)
+    # ---- S7-04: the app-side ledger ----
+    win = os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs')
+    wcode = read_text(win).decode('utf-8-sig') if os.path.exists(win) else ''
+    for tok in ('private long[] _deepFedTotalR65;',
+                'private Queue<long>[] _deepSeamsR65;',
+                '_deepSeamsR65[ch] = new Queue<long>();',
+                'seamsQ.Enqueue(_deepFedTotalR65[ch]);',
+                'while (seamsQ.Count > 4096) seamsQ.Dequeue();',
+                'while (pruneQ.Count > 0 && pruneQ.Peek() <= windowFloorR65) pruneQ.Dequeue();',
+                'long offsetR65 = _deepFedTotalR65[ch] - data.Length;',
+                'DeepMeasure.Analyze(snapshot, rate, epochBreaksR65)',
+                'seam(s) never crossed',
+                'seam(s) — no cycle spans one'):
+        if tok not in wcode:
+            problems.append('the R65 deep seam ledger lost a piece (missing %r) -- DeepMeasure must refuse to measure across a seam (S7-04)' % tok)
+    if 'for (int i = 0; i < _deepFedTotalR65.Length; i++) _deepFedTotalR65[i] = 0;' not in wcode:
+        problems.append("the seam ledger does not ride the ring's own reset (ResetDisplayBuffers) -- a fresh buffer must start with NO seams (R65)")
+    # ---- S8-07: the wire clock (the math pipeline) ----
+    for tok in ('private void MathTickAdd(int ch, double[] chunk, long wireStartR65, bool seamR65)',
+                'MathTickAdd(ch, chunk, haveWireStart ? wireStart : -1, seamR65);',
+                '_mathPendStart[ch] = wireStartR65 >= 0 ? wireStartR65 : _mathFedTotal[ch];',
+                "len = 0;   // the seam's tail — consumed, never paired across",
+                'wireStartR65 != _mathPendStart[ch] + len',
+                'bool seamR65 = false;',
+                'tapEndBeforeR65 = _tapWireEnd[ch];',
+                'seamR65 = tapEndBeforeR65 >= 0;',
+                "seamR65 = true;   // R65: the hole is the seam's own name",
+                'haveWireStart && tapEndBeforeR65 >= 0 && wireStart != tapEndBeforeR65',
+                'private long MathLeadIndexR65()',
+                'private long MathWireMaxR65()',
+                '",f=" + MathLeadIndexR65()'):
+        if tok not in wcode:
+            problems.append('the R65 wire clock lost a piece (missing %r) -- the math pairs must ride the wire, epochs at the seams (S8-07)' % tok)
+    if 'private void MathTickAdd(int ch, double[] chunk)' in wcode:
+        problems.append('the two-argument MathTickAdd (the fed-count anchor) is back -- the fed counts desync forever after one hole (R65/S8-07)')
+    if '_mathFedTotal[ch] += chunk.Length;' not in wcode:
+        problems.append('the fed clock itself must keep advancing (the lag fallback + mspread ride it) (R65)')
+    # ---- the console cards ----
+    cases = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    ccode = read_text(cases).decode('utf-8-sig') if os.path.exists(cases) else ''
+    for tok in ("R65 the seam's stub: the sewn block minted a 12-sample period across the gap",
+                'R65 the bounded rise: the 10% level sample is never borrowed from the far side of a seam'):
+        if tok not in ccode:
+            problems.append('the R65 console card lost a piece (missing %r)' % tok)
+    # ---- the mirror ----
+    mirror65 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r65_seam_children.py')
+    if not os.path.exists(mirror65):
+        problems.append("tools/mirrors/mirror_r65_seam_children.py must exist (mirror-first: the seam's children round)")
+    else:
+        try:
+            r65r = subprocess.run([sys.executable, mirror65], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r65r.stdout:
+                problems.append("mirror_r65_seam_children.py must PASS (the seam's children round): " + r65r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r65_seam_children.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R65 the seam's children round (S7-04 + S8-07 -- the deep ring SEWED wire holes shut and DeepMeasure minted cycles ACROSS the seam: a fabricated period, a borrowed rise-time level; the law: the seam ledger (fed-count positions, pruned to the ring's window, hard-capped) + the epoch-aware engine (born-high epochs mark their own anchor, a cycle never spans a break, the searches never borrow across one, seam-free blocks bit-identical); and the math pipeline rode per-channel FED counts -- one hole on one channel mismarried every later pair (samples gap apart in time) and the mirror anchor trailed the channels forever; the law: the wire clock (the pending queues ride the chunk's wire anchor, a seam consumes the unpaired tail, the alignment resyncs on the wire, no-ledger sources keep the fed clock), the lag instrument rides the same grid; mirror mirror_r65_seam_children.py (10 laws) is the executable spec)", check_r65_seam_children_round),
 ])
 
 

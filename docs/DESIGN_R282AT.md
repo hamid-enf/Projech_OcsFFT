@@ -9900,3 +9900,77 @@ full-battery red 1-of-330 + the silent control; full battery
 the DLL, 3112 with it** (3092 + 7 + 9 + 2 + 5 + 3 [+1]).
 
 Firmware untouched. Stamp R282.160 / 0.1.160.
+
+## PART R65 — THE SEAM'S CHILDREN ROUND
+
+**S7-04 + S8-07 (both children of the wire-hole family S1-09/R282ac:
+the hole itself was named long ago — the analyses that quietly crossed
+it were not). Mirror-first (mirror_r65_seam_children.py, 10 laws).**
+
+**S7-04 — DeepMeasure measured across the seam.** The deep ring sewed
+wire holes shut (AddRange put the post-gap samples contiguously behind
+the pre-gap tail), and DeepMeasure minted cycles ACROSS the seam: a
+fabricated period (the next true crossing sits somewhere past the
+gap), a rise-time level sample borrowed from the far side, a phase the
+waveform never had. THE LAW (two halves): the app keeps a SEAM LEDGER
+— a fed-count position per seam (a wire hole, a grid rebase, ANY
+discontinuity the anchor names), pruned to the ring's own window at
+every feed (a seam that fell out with the samples it tore is GONE,
+not remembered) and hard-capped at 4096 (the safety valve); the
+rolling DeepMeasure branch maps the ledger into the snapshot's own
+coordinates and hands the breaks to the engine. The engine arms each
+epoch exactly like a block start (a born-high epoch marks its OWN
+rising anchor — the epoch's first cycle is measured, never lost),
+never mints a cycle across a break (the seam's stub is consumed, not
+measured), and bounds the rise/fall searches by the epoch (a level
+sample on the far side belongs to another epoch's waveform). The
+ledger's guard is strict: a break outside (0, n), unsorted or
+duplicated is a bug in the LEDGER, refused by name. A seam-free block
+is BIT-IDENTICAL to the old law — the two-argument Analyze delegates
+with null and every golden rides untouched. The panel names the seams
+("N seam(s) — no cycle spans one") so a seamed answer never
+masquerades as a contiguous one. The AUTO sweep path advances the fed
+total but names NO seam (it carries no wire anchor — the S7-03 class,
+never a fabricated hole); the file branch's own gap ledger is named
+and deferred.
+
+**S8-07 — the math pipeline married two different instants.** The
+pending queues rode per-channel FED counts as their pairing anchor.
+On a continuous stream fed == wire — but ONE hole on ONE channel
+desynced them FOREVER: CH1's fed sample #f was wire f+gap while CH2's
+fed #f was wire f, so every pair past the seam married samples gap
+apart in time (CH1−CH2 subtracted two different instants; every
+windowed filter — movavg, envmax, the one-pole — filtered a stitched
+signal), and the math line's mirror anchor (fed) trailed the channels
+(wire) by the gap: the trace walked off its channels and never came
+back. THE LAW: the wire clock. The pending queues ride the chunk's
+own wire anchor; a named seam CONSUMES the channel's unpaired tail
+(those samples can never pair honestly across it — the other
+channel's same-time samples arrive before the post-seam chunk and are
+consumed as stale by the alignment law's common-start skip, which
+resyncs the pair ON the wire); a defensive disagreement check (the
+anchor vs the queue's own arithmetic) catches a chunk lost between
+the anchor and the feed. The seam verdict itself is ONE law at the
+feed site: the chunk's anchor vs the channel's running end — the hole
+the anchor named, the grid rebase (a real mid-stream rate change; the
+very first anchor is not a seam), and any other disagreement, all one
+verdict, read by both children. No-ledger sources keep the fed clock
+(a source without an index cannot name a hole — and never fabricates
+one). The lag instrument rides the SAME grid now (the lead is the
+operands' wire edge with a fed fallback — one unit, always; the old
+fed-vs-fed comparison would have read a phantom after every hole, the
+R282c impossible class reborn).
+
+Console: +2 cards (the seam's stub — the sewn block minted a
+12-sample period across the gap, the ledger consumes it and both
+survivors are the real 8; the bounded rise — the 10% level sample is
+never borrowed from the far side of a seam, the old law fabricated
+16/19 ms between samples the gap tore apart, the epoch-bounded search
+answers NULL). Negative battery 4/4 (the cycle-span filter disabled;
+the seam never lands in the ledger; the pending anchor back on the
+fed clock; the mirror's wire-resync claim corrupted), each
+full-battery red 1-of-331 + the silent control; full battery
+**331/331**. The expected bench console meter: **3113 passed without
+the DLL, 3114 with it** (3092 + 7 + 9 + 2 + 5 + 3 + 2 [+1]).
+
+Firmware untouched. Stamp R282.161 / 0.1.161.

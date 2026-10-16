@@ -702,6 +702,17 @@ namespace Enf.OcsFFT.App.Views
         // moved up to 8 MB per tick once full; the ring never moves more
         // than the chunk itself (mirror_r232: ~200x less copying).
         private readonly ScopeAcquisition.DeepRing[] _deepBuffer;
+        // R65 (S7-04): the deep ring's SEAM LEDGER — _deepFedTotalR65
+        // counts every sample ever fed to the ring (both feed sites: the
+        // rolling drain and the AUTO sweep), _deepSeamsR65 queues the
+        // fed-count positions where a seam landed (a wire hole, a grid
+        // rebase — ANY discontinuity the anchor named). DeepMeasure maps
+        // them into the snapshot's own coordinates and refuses to
+        // measure across one; the queue is pruned to the ring's window
+        // at every feed (a seam that fell out with the samples it tore
+        // is GONE, not remembered) and hard-capped as the safety valve.
+        private long[] _deepFedTotalR65;
+        private Queue<long>[] _deepSeamsR65;
 
         // R282at-B46 (the stage-C verdict instrument): OCSFFT_CHART_SINK=off
         // severs the SciChart data path (the stream render pass + the heals)
@@ -1403,6 +1414,8 @@ namespace Enf.OcsFFT.App.Views
 
             // R232: the acquisition engine's per-channel state
             _deepBuffer = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
+            _deepFedTotalR65 = new long[ChannelCatalog.AnalogInputCount];   // R65: the seam ledger's coordinate system
+            _deepSeamsR65 = new Queue<long>[ChannelCatalog.AnalogInputCount];
             _avgers = new ScopeAcquisition.StreamAverager[ChannelCatalog.AnalogInputCount];
             _decimators = new AveragingDecimator[ChannelCatalog.AnalogInputCount];
             _chanCfg = new ScopeChannel[ChannelCatalog.AnalogInputCount];
@@ -1419,6 +1432,7 @@ namespace Enf.OcsFFT.App.Views
             for (int ch = 0; ch < _deepBuffer.Length; ch++)
             {
                 _deepBuffer[ch] = new ScopeAcquisition.DeepRing(DeepBufferCap);
+                _deepSeamsR65[ch] = new Queue<long>();   // R65: the seam ledger is born empty with its ring
                 _avgers[ch] = new ScopeAcquisition.StreamAverager(_avgCount);
                 _decimators[ch] = new AveragingDecimator();   // R282as: the low-rate carry, per channel
                 _chanCfg[ch] = new ScopeChannel();       // R235: the front end (DC, 1X, no limit — the canon defaults)
@@ -3207,6 +3221,16 @@ namespace Enf.OcsFFT.App.Views
                 _measurements[ch].ResetRecord();
                 _measurements[ch].Add(chunk);
                 _deepBuffer[ch].AddRange(chunk);
+                // R65: the AUTO sweep feeds the ring too — the fed total
+                // advances (the ledger's coordinate system counts every
+                // feed, whatever path made it); NO seam is named here:
+                // this path carries no wire anchor, and a source without
+                // an index cannot name a hole (the S7-03 class — never a
+                // fabricated one).
+                if (_deepFedTotalR65 != null && ch < _deepFedTotalR65.Length)
+                {
+                    _deepFedTotalR65[ch] += chunk.Length;
+                }
                 double[] view = Transform(ch, chunk);
                 if (display == 0)
                 {
@@ -7630,7 +7654,7 @@ namespace Enf.OcsFFT.App.Views
                     double[] mathRaw = EvaluateMathAligned(mathRate, out mathAnchor);
                     if (mathRaw.Length > 0)
                     {
-                        _mathLastEndIndex = mathAnchor + mathRaw.Length;   // R272b: the lag instrument's own counter
+                        _mathLastEndIndex = mathAnchor + mathRaw.Length;   // R272b: the lag instrument's own counter — R65: the WIRE clock (mathAnchor rides the wire anchor now; the lead beside it does too)
                         // R261: the math trace's OWN scale + position (was
                         // CH1's V/div, no position).
                         // R282at part B (law 2): the math line's scale rides
@@ -8346,8 +8370,39 @@ namespace Enf.OcsFFT.App.Views
 
         private double MathPairLagMs()
         {
-            if (_mathFedTotal == null || _activeSampleRate <= 0) return 0.0;
-            return 1000.0 * (MathFedMax() - _mathLastEndIndex) / _activeSampleRate;
+            if (_activeSampleRate <= 0) return 0.0;
+            // R65 (S8-07): the wire clock — the trace's end and the lead it
+            // is judged against ride the SAME grid now. The fed counts
+            // ignored holes: after one, the fed lead under-counted by the
+            // gap and the lag read a phantom (the R282c impossible class,
+            // reborn). The lead is the operands' wire edge; a source with
+            // no ledger falls back to the fed pair — one unit, always.
+            return 1000.0 * (MathLeadIndexR65() - _mathLastEndIndex) / _activeSampleRate;
+        }
+
+        /// <summary>R65 (S8-07): the lead the math lag is judged against —
+        /// the operands' wire edge when any channel ever anchored (the
+        /// tap's own running ends), the fed maximum otherwise (a no-ledger
+        /// source's only clock; the trace's end is fed-based there too —
+        /// one unit, always).</summary>
+        private long MathLeadIndexR65()
+        {
+            long wire = MathWireMaxR65();
+            return wire > 0 ? wire : MathFedMax();
+        }
+
+        /// <summary>R65: the operands' leading edge on the WIRE grid —
+        /// max of the tap's per-channel running ends (0 while no channel
+        /// ever anchored).</summary>
+        private long MathWireMaxR65()
+        {
+            if (_tapWireEnd == null) return 0;
+            long max = 0;
+            for (int ch = 0; ch < _tapWireEnd.Length; ch++)
+            {
+                if (_tapWireEnd[ch] > max) max = _tapWireEnd[ch];
+            }
+            return max;
         }
 
         /// <summary>R282c (his bench census: math=-330..-378ms with
@@ -8567,6 +8622,13 @@ namespace Enf.OcsFFT.App.Views
             // phase jump the mirror itself would never draw.
             long wireStart = 0;   // R177b: initialized at the declaration (the hint below re-assigns inside a bare if)
             long recGap = 0;   // R27/V2 S6-01: the REAL hole this chunk rides behind (output grid), for the recorder's ledger
+            // R65 (the seam's children): the chunk's OWN continuity
+            // verdict — ANY discontinuity (a hole the anchor named, a
+            // grid rebase, a chunk lost downstream) is a seam. Both
+            // children read it: the math pipeline opens an epoch on it
+            // (S8-07) and the deep ring's ledger records it (S7-04).
+            bool seamR65 = false;
+            long tapEndBeforeR65 = -1;   // the channel's wire end BEFORE this chunk (the verdict compares against it)
             bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
             if (wireStartHint >= 0)
             {
@@ -8619,12 +8681,18 @@ namespace Enf.OcsFFT.App.Views
                 if (geo.AcquireMode == AcquireMode.HighRes) rawPerOutput *= 2;
                 if (_tapWireEnd != null && ch < _tapWireEnd.Length)
                 {
+                    tapEndBeforeR65 = _tapWireEnd[ch];   // R65: captured BEFORE the block rewrites wireStart
                     if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0)
                     {
                         // a new grid (or the very first anchor) rebases:
                         // the floor point of THIS grid — the old end is
                         // another grid's truth and never a gap
                         wireStart = rawStart / rawPerOutput;
+                        // R65: a REAL grid change mid-stream (the rate
+                        // knob, a mode switch) is a seam — the samples on
+                        // either side ride different grids. The very FIRST
+                        // anchor is not (nothing precedes it).
+                        seamR65 = tapEndBeforeR65 >= 0;
                     }
                     else if (rawStart > _tapRawWireEnd[ch])
                     {
@@ -8635,6 +8703,7 @@ namespace Enf.OcsFFT.App.Views
                         long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;
                         ScopeTapHub.NoteGap(ch, gapOut);
                         recGap = gapOut;   // R27/V2 S6-01: the recorder's own ledger sees the same verdict (one law, one arithmetic)
+                        seamR65 = true;   // R65: the hole is the seam's own name
                         wireStart = _tapWireEnd[ch] + gapOut;
                     }
                     else
@@ -8651,6 +8720,14 @@ namespace Enf.OcsFFT.App.Views
                 {
                     wireStart = rawStart / rawPerOutput;   // no continuity state: the honest floor
                 }
+            }
+            // R65 (defense in depth): any OTHER disagreement between the
+            // chunk's anchor and the channel's running end is a seam too —
+            // the named classes above (the hole, the rebase) are the known
+            // ones, never the only ones. Equality means continuity.
+            if (haveWireStart && tapEndBeforeR65 >= 0 && wireStart != tapEndBeforeR65)
+            {
+                seamR65 = true;
             }
 
             // S10-01: the ONE early return — BELOW the anchor. An empty
@@ -8928,8 +9005,29 @@ namespace Enf.OcsFFT.App.Views
                 AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
             }
             _measurements[ch].Add(chunk);
-            if (_mathTickBuf != null) MathTickAdd(ch, chunk);   // R255-a: the math channel rides the same slices
+            if (_mathTickBuf != null) MathTickAdd(ch, chunk, haveWireStart ? wireStart : -1, seamR65);   // R255-a: the math channel rides the same slices — R65: on the WIRE clock, epochs at the seams
             _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input (the R232 ring — O(1))
+            // R65 (S7-04): the seam ledger — the seam sits BEFORE this
+            // chunk (its fed-count position is the ledger's coordinate);
+            // the queue is pruned to the ring's own window right here (a
+            // seam at or below fed - Count fell out with the samples it
+            // tore) and hard-capped (the safety valve).
+            if (_deepFedTotalR65 != null && ch < _deepFedTotalR65.Length)
+            {
+                if (seamR65 && _deepSeamsR65 != null && ch < _deepSeamsR65.Length)
+                {
+                    Queue<long> seamsQ = _deepSeamsR65[ch];
+                    seamsQ.Enqueue(_deepFedTotalR65[ch]);
+                    while (seamsQ.Count > 4096) seamsQ.Dequeue();
+                }
+                _deepFedTotalR65[ch] += chunk.Length;
+                if (_deepSeamsR65 != null && ch < _deepSeamsR65.Length)
+                {
+                    long windowFloorR65 = _deepFedTotalR65[ch] - _deepBuffer[ch].Count;
+                    Queue<long> pruneQ = _deepSeamsR65[ch];
+                    while (pruneQ.Count > 0 && pruneQ.Peek() <= windowFloorR65) pruneQ.Dequeue();
+                }
+            }
             // R236: the per-tick measurement accumulator — Reset once per
             // channel per tick (the slice law), every slice adds, the Vpp
             // is read after the channel's last slice.
@@ -11162,7 +11260,7 @@ namespace Enf.OcsFFT.App.Views
                         + (_mathFormula != null
                             ? " math=" + MathPairLagMs().ToString("F0", CultureInfo.InvariantCulture)
                               + "ms(e=" + _mathLastEndIndex.ToString(CultureInfo.InvariantCulture)
-                              + ",f=" + MathFedMax().ToString(CultureInfo.InvariantCulture) + ")"
+                              + ",f=" + MathLeadIndexR65().ToString(CultureInfo.InvariantCulture) + ")"   // R65: the lead rides the wire grid (fed fallback) — one unit with e=
                               + " mspread=" + MathFedSpreadMs().ToString("F0", CultureInfo.InvariantCulture) + "ms"
                             : "")
                         // R282c: the render-side verdict number — see
@@ -11666,6 +11764,17 @@ namespace Enf.OcsFFT.App.Views
                 for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();
             }
             for (int i = 0; i < _deepBuffer.Length; i++) _deepBuffer[i].Clear();
+            // R65 (S7-04): the seam ledger rides the ring's own reset — a
+            // fresh buffer starts with NO seams and NO fed history (the
+            // ledger's coordinates count THIS ring's feeds only).
+            if (_deepFedTotalR65 != null)
+            {
+                for (int i = 0; i < _deepFedTotalR65.Length; i++) _deepFedTotalR65[i] = 0;
+            }
+            if (_deepSeamsR65 != null)
+            {
+                for (int i = 0; i < _deepSeamsR65.Length; i++) _deepSeamsR65[i].Clear();
+            }
             for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
             for (int i = 0; i < _frozenRecord.Length; i++) _frozenRecord[i] = null;   // R278
             _deepWindowFullRate = false;   // R173
@@ -11928,6 +12037,7 @@ namespace Enf.OcsFFT.App.Views
             double[] data;
             double fs = _activeSampleRate;
             string source;
+            int[] epochBreaksR65 = null;   // R65: the seam ledger mapped into the snapshot's coordinates (the rolling branch owns it)
             if (_loadedCapture != null && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 0)
             {
                 data = _loadedCapture.Samples;
@@ -11949,6 +12059,31 @@ namespace Enf.OcsFFT.App.Views
                 // file branch carries the file's header rate; the
                 // triggered-window branch keeps the wire rate (raw grid).
                 fs = MeasurementRateHz();
+                // R65 (S7-04): the seam ledger mapped into the snapshot's
+                // own coordinates — the ring holds the LAST Count fed
+                // samples (offset = fed - count), a seam older than the
+                // window is gone with the samples it tore (the feed pruned
+                // it), and the exact edges are no-ops (a break at 0 or at
+                // count names nothing inside the block). The file and
+                // triggered-window branches carry NO ledger: the file's
+                // own gap ledger is not wired here (named, deferred) and a
+                // triggered window is ONE acquisition.
+                if (_deepFedTotalR65 != null && ch < _deepFedTotalR65.Length
+                    && _deepSeamsR65 != null && ch < _deepSeamsR65.Length)
+                {
+                    long offsetR65 = _deepFedTotalR65[ch] - data.Length;
+                    Queue<long> seamsQ = _deepSeamsR65[ch];
+                    if (seamsQ.Count > 0)
+                    {
+                        var mappedR65 = new List<int>(seamsQ.Count);
+                        foreach (long s in seamsQ)
+                        {
+                            long rel = s - offsetR65;
+                            if (rel > 0 && rel < data.Length) mappedR65.Add((int)rel);
+                        }
+                        if (mappedR65.Count > 0) epochBreaksR65 = mappedR65.ToArray();
+                    }
+                }
             }
             else
             {
@@ -11978,7 +12113,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     DeepMeasureResult result = null;
                     Exception failure = null;
-                    try { result = DeepMeasure.Analyze(snapshot, rate); }
+                    try { result = DeepMeasure.Analyze(snapshot, rate, epochBreaksR65); }
                     catch (Exception ex) { failure = ex; }
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
@@ -12000,7 +12135,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
                     + " · " + sampleCount.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples — no complete cycles (needs a repetitive waveform)";
+                    + " samples — no complete cycles (needs a repetitive waveform)"
+                    + (result != null && result.SeamCount > 0   // R65: a seamed answer never masquerades as a contiguous one
+                        ? " · " + result.SeamCount.ToString(CultureInfo.InvariantCulture) + " seam(s) never crossed" : "");
                 DeepMeasureList.ItemsSource = null;
                 return;
             }
@@ -12028,7 +12165,9 @@ namespace Enf.OcsFFT.App.Views
                 + " · duty " + (dutyCount > 0 ? (100.0 * dutySum / dutyCount).ToString("F1", CultureInfo.InvariantCulture) + "%" : "—")
                 + " · rise " + (riseCount > 0 ? FormatCursorSeconds(riseSum / riseCount) : "—")
                 + " · fall " + (fallCount > 0 ? FormatCursorSeconds(fallSum / fallCount) : "—")
-                + " · Vpp " + (vppSum / nCycles).ToString("F3", CultureInfo.InvariantCulture) + " V";
+                + " · Vpp " + (vppSum / nCycles).ToString("F3", CultureInfo.InvariantCulture) + " V"
+                + (result.SeamCount > 0   // R65 (S7-04): the seams the analysis refused to cross, named on the panel
+                    ? " · " + result.SeamCount.ToString(CultureInfo.InvariantCulture) + " seam(s) — no cycle spans one" : "");
 
             // Never materialise unbounded rows (a huge capture can hold
             // millions of cycles — the R52 hands-on hang). The SUMMARY
@@ -14210,14 +14349,50 @@ namespace Enf.OcsFFT.App.Views
             _mathLastEndIndex = 0;   // R272b: the lag instrument resets with the queues
         }
 
-        private void MathTickAdd(int ch, double[] chunk)
+        private void MathTickAdd(int ch, double[] chunk, long wireStartR65, bool seamR65)
         {
             if (chunk == null || chunk.Length == 0) return;
             // R255-b: feeds the PENDING queue (absolute-anchored), not the
             // per-tick scratch — an unpaired tail survives the tick boundary
             // and pairs with its partner's next slice.
+            // R65 (S8-07 — the wire clock): the pending queues used to ride
+            // per-channel FED counts. On a continuous stream those ARE the
+            // wire indices — but ONE hole on ONE channel desynced them
+            // forever: CH1's fed sample #f was wire f+gap while CH2's fed
+            // #f was wire f, and every pair past the seam married samples
+            // gap apart in time (the difference wed two different
+            // instants, the filters filtered a stitched signal, and the
+            // math line's mirror anchor trailed the channels by the gap —
+            // the trace walked off its channels and never came back). The
+            // queues now ride the chunk's own wire anchor; a named seam
+            // CONSUMES the channel's unpaired tail (those samples can
+            // never pair honestly across it — the other channel's
+            // same-time samples arrive before the post-seam chunk and are
+            // consumed as stale by the alignment law); the alignment's
+            // common-start skip then resyncs the pair ON the wire. A
+            // no-ledger source (wireStartR65 < 0) keeps the fed clock — a
+            // source without an index cannot name a hole, and never
+            // fabricates one.
             int len = _mathPendLen[ch];
-            if (len == 0) _mathPendStart[ch] = _mathFedTotal[ch];
+            if (seamR65 && len > 0)
+            {
+                len = 0;   // the seam's tail — consumed, never paired across
+                _mathPendLen[ch] = 0;
+            }
+            if (len == 0)
+            {
+                _mathPendStart[ch] = wireStartR65 >= 0 ? wireStartR65 : _mathFedTotal[ch];
+            }
+            else if (wireStartR65 >= 0 && wireStartR65 != _mathPendStart[ch] + len)
+            {
+                // R65 (defense in depth): the anchor disagrees with the
+                // queue's own arithmetic — a chunk was lost between the
+                // anchor and the feed. The tail cannot pair honestly; the
+                // queue restarts at the wire truth.
+                len = 0;
+                _mathPendLen[ch] = 0;
+                _mathPendStart[ch] = wireStartR65;
+            }
             int need = len + chunk.Length;
             double[] buf = _mathPendBuf[ch];
             if (buf == null || buf.Length < need)
