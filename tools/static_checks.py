@@ -28951,6 +28951,100 @@ CHECKS.extend([
 ])
 
 
+def check_r68_pulse_polarity_round():
+    """R68 (S8-05's golden + S12-06's adjudication): the pulse-width
+    polarity round. The V2 census suspected PulseWidthRule of an
+    INVERTED edge->polarity map (Rising -> Negative, Falling ->
+    Positive). The S12-06 half adjudicated the semantics: "Edge" in
+    the pulse-width panel is the TERMINATING edge -- the width is the
+    half-pulse that ENDS on the selected edge (a rising edge closes a
+    LOW pulse, a falling edge a HIGH pulse); the R49 tooltip already
+    names it. What never landed is the GOLDEN the census asked for:
+    the pinned proof that the classic spec engine (PulseWidthTrigger)
+    and the live UI door (PulseWidthRule's mapping into the unified
+    WaveformRuleStream) name the SAME pulses and fire at the SAME
+    indices. THE LAW: the two-door agreement -- on at-level-free
+    streams (the mirror's L8 names the exactly-on-the-level boundary
+    as the doors' own convention difference), Hysteresis = 0, the
+    level-stamp IS the raw crossing index, and the mapped rule fires
+    exactly where the classic does, every edge x every condition.
+    S7-06 rides as the certificate: the lazy open's header comes only
+    through ReadHeader, which has carried R66's finite gate since the
+    input-honesty round -- the transitive closure, no new code.
+    Mirror mirror_r68_pulse_polarity.py (10 laws) is the executable
+    spec."""
+    problems = []
+    window_cs = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs')
+    window_xaml = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml')
+    selftest = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    capture = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'Capture', 'CaptureFile.cs')
+    for p in (window_cs, window_xaml, selftest, capture):
+        if not os.path.exists(p):
+            return ['the pulse-polarity round lost a file: ' + os.path.basename(p)]
+    with open(window_cs, 'r', encoding='utf-8-sig') as f:
+        wcode = f.read()
+    with open(window_xaml, 'r', encoding='utf-8-sig') as f:
+        xaml = f.read()
+    with open(selftest, 'r', encoding='utf-8-sig') as f:
+        tcode = f.read()
+    with open(capture, 'r', encoding='utf-8-sig') as f:
+        ccode = f.read()
+
+    # ---- the window's own mapping (the closing-edge names) ----
+    if 'edge == TriggerEdge.Rising ? WaveformPolarity.Negative' not in wcode:
+        problems.append("the window's PulseWidthRule lost the closing-edge mapping (Rising -> Negative)")
+    if 'TriggerEdge.Falling ? WaveformPolarity.Positive' not in wcode:
+        problems.append("the window's PulseWidthRule lost the falling twin (Falling -> Positive)")
+    if 'WaveformPolarity.Either;' not in wcode:
+        problems.append("the window's PulseWidthRule lost the Both twin (Either)")
+
+    # ---- the tooltip names the convention (S12-06, landed in R49) ----
+    if 'The width is the pulse that ENDS on the selected edge' not in xaml:
+        problems.append('the pulse-width tooltip lost the terminating-edge sentence (S12-06, R49)')
+
+    # ---- the console cards + the test's own mapping twin ----
+    card_pins = [
+        'R68 the census golden (S8-05)',
+        'R68 the two-door agreement',
+        'R68 Both is the union of the directed fire sets',
+        'private static WaveformRule PulseRuleR68(',
+        'private static List<long> RunClassicR68(',
+        'private static double[] TrainR68(',
+    ]
+    for tok in card_pins:
+        if tok not in tcode:
+            problems.append('the pulse-polarity round lost a console-card piece (missing %r)' % tok)
+    # the test's mapping must BE the window's mapping (the same table, two files)
+    if 'TriggerEdge.Rising ? WaveformPolarity.Negative' not in tcode:
+        problems.append("the test's PulseRuleR68 must carry the window's own mapping (Rising -> Negative)")
+
+    # ---- S7-06's certificate: the lazy open rides R66's gate ----
+    if 'CaptureFile.ReadHeader(dialog.FileName);' not in wcode:
+        problems.append("OnOpenCapture's header source (ReadHeader) must stay -- S7-06's closure is transitive through it")
+    if 'SampleRateHz = header.SampleRateHz,' not in wcode:
+        problems.append('the lazy branch must keep reading the rate from the ReadHeader-validated header')
+    if 'if (!(sampleRate > 0) || double.IsInfinity(sampleRate))' not in ccode:
+        problems.append("CaptureFile's finite gate (R66) must stay -- the lazy open's rate honesty rides it")
+
+    # ---- the mirror ----
+    mirror68 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r68_pulse_polarity.py')
+    if not os.path.exists(mirror68):
+        problems.append('tools/mirrors/mirror_r68_pulse_polarity.py must exist (mirror-first: the pulse-polarity round)')
+    else:
+        try:
+            r68r = subprocess.run([sys.executable, mirror68], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r68r.stdout:
+                problems.append('mirror_r68_pulse_polarity.py must PASS (the pulse-polarity round): ' + r68r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r68_pulse_polarity.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R68 the pulse-width polarity round (S8-05's golden + S12-06's adjudication -- the census suspected PulseWidthRule of an INVERTED edge->polarity map (Rising -> Negative, Falling -> Positive); the adjudication: 'Edge' in the panel is the TERMINATING edge, the width is the half-pulse that ENDS on the selected edge (a rising edge closes a LOW pulse, a falling edge a HIGH pulse), the R49 tooltip already names it, and the missing piece was the GOLDEN: the pinned proof that the classic spec engine (PulseWidthTrigger) and the live UI door (PulseWidthRule's mapping into the unified WaveformRuleStream, Hysteresis=0) fire at IDENTICAL indices -- the level-stamp IS the raw crossing index, the doors agree on every edge x every condition on at-level-free streams (the exactly-on-the-level boundary is the doors' own named convention difference: the Schmitt machine closes at <= level, the classic's pair rule needs strictly below); the honest head: a pulse whose opening edge was never observed never fires, on either door, the seed owns index 0; the condition table is strict/inclusive exactly (LessThan strict, InRange inclusive, the UI's Inside/Outside reproduces it); S7-06 closed transitively -- the lazy open's header comes only through ReadHeader, which has carried R66's finite gate since the input-honesty round; mirror mirror_r68_pulse_polarity.py (10 laws) is the executable spec)", check_r68_pulse_polarity_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

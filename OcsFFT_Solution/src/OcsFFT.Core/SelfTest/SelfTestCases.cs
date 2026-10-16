@@ -18624,6 +18624,116 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { new WaveformRuleStream(edge, 0.0, 0.0); },
                 "rs refusal: the sample rate must be > 0");
+
+            // --------------------------------------------------------------
+            // R68 (S8-05's golden + S12-06's adjudication): the pulse-width
+            // polarity. "Edge" in the panel is the TERMINATING edge — the
+            // width is the half-pulse that ENDS on the selected edge, so
+            // a rising edge closes a LOW pulse (the UI rule's Negative)
+            // and a falling edge a HIGH pulse (Positive). The census
+            // suspected an inversion; the proof it is NOT one is that the
+            // classic spec engine and the live UI door (PulseWidthRule's
+            // mapping into this unified engine) fire at IDENTICAL indices.
+            // Scope: at-level-free streams (the mirror's L8 names the
+            // exactly-on-the-level boundary as the doors' own convention
+            // difference — the Schmitt machine closes at <= level, the
+            // classic's pair rule needs strictly below).
+            // --------------------------------------------------------------
+            {
+                double fsR68 = 1000000.0;   // the census golden's own rate: 1 sample = 1 us
+                double[] censusR68 = TrainR68(50, 50, 10);     // 50 us positive pulses, 50 us gaps
+                double[] low120R68 = TrainR68(50, 120, 6);     // the LOW side is 120 us
+                double[] high120R68 = TrainR68(120, 50, 6);    // the HIGH side is 120 us
+
+                // ---- card 1: the census's own golden, answered ----
+                var cfR68 = RunClassicR68(censusR68, fsR68, TriggerEdge.Rising,
+                    PulseCondition.LessThan, 0.0001, 0, 0);
+                bool risingOnlyR68 = cfR68.Count == 9 && cfR68[0] == 150 && cfR68[8] == 950;
+                for (int k = 0; risingOnlyR68 && k < cfR68.Count; k++)
+                {
+                    int i = (int)cfR68[k];
+                    if (!(censusR68[i - 1] < 0 && censusR68[i] >= 0)) risingOnlyR68 = false;
+                }
+                var lowFiresR68 = RunClassicR68(low120R68, fsR68, TriggerEdge.Rising,
+                    PulseCondition.LessThan, 0.0001, 0, 0);
+                SelfTest.Check(risingOnlyR68 && lowFiresR68.Count == 0,
+                    "R68 the census golden (S8-05): the 50 us positive train, Rising, <100 us fires at the RISING edges 150..950 (9 fires, never a falling edge) and the 120 us-LOW twin stays silent — the measured pulse is the NEGATIVE one, the pulse that ENDS on the selected edge",
+                    cfR68.Count + " fires at " + (cfR68.Count > 0 ? cfR68[0].ToString(CultureInfo.InvariantCulture) : "-")
+                        + ".." + (cfR68.Count > 0 ? cfR68[cfR68.Count - 1].ToString(CultureInfo.InvariantCulture) : "-")
+                        + "; the 120us-LOW twin: " + lowFiresR68.Count + " fires");
+
+                // ---- card 2: the two-door agreement ----
+                double[][] trainsR68 = { censusR68, low120R68, high120R68 };
+                TriggerEdge[] edgesR68 = { TriggerEdge.Rising, TriggerEdge.Falling, TriggerEdge.Both };
+                PulseCondition[] condsR68 = { PulseCondition.LessThan, PulseCondition.GreaterThan,
+                    PulseCondition.InRange, PulseCondition.OutOfRange };
+                int disagreeR68 = 0, configsR68 = 0;
+                for (int t = 0; t < trainsR68.Length; t++)
+                {
+                    for (int e = 0; e < edgesR68.Length; e++)
+                    {
+                        for (int c = 0; c < condsR68.Length; c++)
+                        {
+                            configsR68++;
+                            var classicR68 = RunClassicR68(trainsR68[t], fsR68, edgesR68[e],
+                                condsR68[c], 0.0001, 0.00004, 0.00015);
+                            var ruleR68 = RunStream(trainsR68[t], fsR68,
+                                PulseRuleR68(edgesR68[e], condsR68[c], 0.0001, 0.00004, 0.00015));
+                            bool sameR68 = classicR68.Count == ruleR68.Count;
+                            for (int k = 0; sameR68 && k < classicR68.Count; k++)
+                            {
+                                if (classicR68[k] != ruleR68[k]) sameR68 = false;
+                            }
+                            if (!sameR68) disagreeR68++;
+                        }
+                    }
+                }
+                SelfTest.Check(disagreeR68 == 0,
+                    "R68 the two-door agreement: the classic spec engine (PulseWidthTrigger) and the live UI door (PulseWidthRule's mapping — Rising->Negative, Falling->Positive — into the unified rule engine, Hysteresis=0) fire at IDENTICAL indices on every config — the census's suspected inversion is the closing-edge convention, both doors name the same pulses",
+                    configsR68 + " configs (3 trains x 3 edges x 4 conditions), " + disagreeR68 + " disagreements");
+
+                // ---- card 3: Both is the union; the bounds are honest ----
+                double[] unionR68 = TrainR68(50, 90, 5);
+                var uRisingR68 = RunClassicR68(unionR68, fsR68, TriggerEdge.Rising,
+                    PulseCondition.LessThan, 0.0001, 0, 0);
+                var uFallingR68 = RunClassicR68(unionR68, fsR68, TriggerEdge.Falling,
+                    PulseCondition.LessThan, 0.0001, 0, 0);
+                var uBothR68 = RunClassicR68(unionR68, fsR68, TriggerEdge.Both,
+                    PulseCondition.LessThan, 0.0001, 0, 0);
+                var uEitherR68 = RunStream(unionR68, fsR68,
+                    PulseRuleR68(TriggerEdge.Both, PulseCondition.LessThan, 0.0001, 0, 0));
+                bool unionOkR68 = uBothR68.Count == uRisingR68.Count + uFallingR68.Count
+                    && uEitherR68.Count == uBothR68.Count;
+                for (int k = 0; unionOkR68 && k < uRisingR68.Count; k++)
+                {
+                    if (!uBothR68.Contains(uRisingR68[k])) unionOkR68 = false;
+                }
+                for (int k = 0; unionOkR68 && k < uFallingR68.Count; k++)
+                {
+                    if (!uBothR68.Contains(uFallingR68[k])) unionOkR68 = false;
+                }
+                for (int k = 0; unionOkR68 && k < uBothR68.Count; k++)
+                {
+                    if (uEitherR68[k] != uBothR68[k]) unionOkR68 = false;
+                }
+                // the exactly-100 us pulse: InRange [100,150] us fires (inclusive),
+                // LessThan 100 us refuses (strict)
+                var exactR68 = new List<double>();
+                for (int i = 0; i < 20; i++) exactR68.Add(-1.0);
+                for (int i = 0; i < 100; i++) exactR68.Add(1.0);
+                for (int i = 0; i < 20; i++) exactR68.Add(-1.0);
+                for (int i = 0; i < 20; i++) exactR68.Add(1.0);
+                for (int i = 0; i < 20; i++) exactR68.Add(-1.0);
+                var exactInR68 = RunClassicR68(exactR68.ToArray(), fsR68, TriggerEdge.Falling,
+                    PulseCondition.InRange, 0, 0.0001, 0.00015);
+                var exactLtR68 = RunClassicR68(exactR68.ToArray(), fsR68, TriggerEdge.Falling,
+                    PulseCondition.LessThan, 0.0001, 0, 0);
+                SelfTest.Check(unionOkR68 && exactInR68.Contains(120) && !exactLtR68.Contains(120),
+                    "R68 Both is the union of the directed fire sets (Either agrees), InRange fires on the exactly-100us pulse (inclusive) where LessThan refuses it (strict) — the condition table is honest at its own bounds",
+                    "both=" + uBothR68.Count + " (rising " + uRisingR68.Count + " + falling " + uFallingR68.Count
+                        + "); the 100us pulse: InRange fires at 120, LessThan "
+                        + (exactLtR68.Contains(120) ? "FIRES (BUG)" : "refuses"));
+            }
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { new WaveformRuleStream(edge, fs, -0.001); },
                 "rs refusal: a negative holdoff");
@@ -18691,6 +18801,65 @@ VAL_ 300 Bbb 0 ""x"" ;
                 }
             }
             return fires;
+        }
+
+        /// <summary>R68 (S8-05): a rectangular train at 1 sample/us —
+        /// LOW first, then HIGH — at-level-free (-1/+1 codes at level
+        /// 0), the census golden's own shape.</summary>
+        private static double[] TrainR68(int highUs, int lowUs, int periods)
+        {
+            var x = new List<double>();
+            for (int p = 0; p < periods; p++)
+            {
+                for (int i = 0; i < lowUs; i++) x.Add(-1.0);
+                for (int i = 0; i < highUs; i++) x.Add(1.0);
+            }
+            return x.ToArray();
+        }
+
+        /// <summary>R68: run the CLASSIC spec engine (PulseWidthTrigger,
+        /// the tested reference door) over a vector — the fire list.</summary>
+        private static List<long> RunClassicR68(double[] x, double fs, TriggerEdge edge,
+            PulseCondition cond, double threshold, double minS, double maxS)
+        {
+            var trig = new PulseWidthTrigger(0.0, edge, cond, threshold, minS, maxS, fs);
+            var fires = new List<long>();
+            for (long i = 0; i < x.Length; i++)
+            {
+                long fire = trig.Feed(i, x[(int)i]);
+                if (fire >= 0) fires.Add(fire);
+            }
+            return fires;
+        }
+
+        /// <summary>R68 (S8-05): the window's own PulseWidthRule mapping,
+        /// rebuilt here for the two-door agreement (the UI door itself is
+        /// private to the window; the static check pins the window's lines
+        /// to this exact table) — Rising closes a LOW pulse (Negative),
+        /// Falling a HIGH pulse (Positive), Both Either; LessThan rides
+        /// Outside [t, MaxValue], GreaterThan Outside [0, t], InRange
+        /// Inside, OutOfRange Outside.</summary>
+        private static WaveformRule PulseRuleR68(TriggerEdge edge, PulseCondition cond,
+            double threshold, double minS, double maxS)
+        {
+            WaveformPolarity pol = edge == TriggerEdge.Rising ? WaveformPolarity.Negative
+                : edge == TriggerEdge.Falling ? WaveformPolarity.Positive
+                : WaveformPolarity.Either;
+            WaveformWidthMode mode;
+            double min, max;
+            if (cond == PulseCondition.LessThan) { mode = WaveformWidthMode.Outside; min = threshold; max = double.MaxValue; }
+            else if (cond == PulseCondition.GreaterThan) { mode = WaveformWidthMode.Outside; min = 0; max = threshold; }
+            else if (cond == PulseCondition.OutOfRange) { mode = WaveformWidthMode.Outside; min = minS; max = maxS; }
+            else { mode = WaveformWidthMode.Inside; min = minS; max = maxS; }
+            return new WaveformRule
+            {
+                Kind = WaveformRuleKind.Width,
+                Level = 0.0,
+                Polarity = pol,
+                Mode = mode,
+                MinSeconds = min,
+                MaxSeconds = max
+            };
         }
 
         private static List<long> RunSequence(double[] x, WaveformRule arm,

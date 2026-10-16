@@ -10111,3 +10111,67 @@ planted real `double x = null` is still caught. Full battery
 the DLL, 3118 with it** (3114 + 3 [+1]).
 
 Firmware untouched. Stamp R282.163 / 0.1.163.
+
+
+## PART R68 — THE PULSE-WIDTH POLARITY ROUND
+
+(S8-05's golden + S12-06's adjudication — the census's own suspicion,
+answered with a proof instead of a shrug; S7-06 closed transitively,
+certificate below.)
+
+The suspicion (S8-05): PulseWidthRule maps the panel's Rising edge to
+WaveformPolarity.Negative and Falling to Positive — it LOOKS inverted.
+The adjudication (S12-06, whose tooltip landed in R49): "Edge" in the
+pulse-width panel is the TERMINATING edge — the width is the half-pulse
+that ENDS on the selected edge, so a rising edge closes a LOW pulse
+(Negative) and a falling edge closes a HIGH pulse (Positive). What the
+census asked for and never got is the GOLDEN: a pinned proof that the
+mapping is not an inversion — that the classic spec engine
+(PulseWidthTrigger, the tested reference door) and the live UI door
+(PulseWidthRule's mapping into the unified WaveformRuleStream) name the
+SAME pulses and fire at the SAME indices.
+
+THE LAW — the two-door agreement: on at-level-free streams, with
+Hysteresis = 0 and per-sample feeding, the R49 level-stamp (the ceiling
+of the interpolated crossing) IS the raw crossing index, and the mapped
+rule fires exactly where the classic does — every edge (rising, falling,
+both) x every condition (LessThan, GreaterThan, InRange, OutOfRange),
+36 configs in the console card, zero disagreements. The honest head
+rides both doors: a pulse whose OPENING edge was never observed never
+fires (the classic has no last edge; the rule engine's seed owns index
+0 and the first crossing only opens). The named boundary: a sample
+sitting EXACTLY on the level diverges by convention (the Schmitt
+machine closes at <= level, the classic's pair rule needs strictly
+below) — the mirror's L8 pins the divergence itself, both doors
+deterministic; the agreement class is at-level-free streams, which is
+every practical bench signal. The condition table is honest at its own
+bounds: LessThan strict, GreaterThan strict, InRange inclusive,
+OutOfRange the strict complement — the UI's Inside/Outside mapping
+reproduces the classic table exactly, and the exactly-100-us pulse
+fires InRange where LessThan refuses it.
+
+The census's own golden, answered: the 50-us positive train at 1 MS/s,
+Rising, < 100 us fires at the RISING edges 150..950 (9 fires, never a
+falling edge) and the 120-us-LOW twin stays silent — the measured pulse
+is the NEGATIVE one, exactly the ends-on-the-selected-edge convention.
+
+S7-06 (the lazy open's unvalidated header rate) — closed TRANSITIVELY,
+no new code: OnOpenCapture's header comes only through
+CaptureFile.ReadHeader, which has carried R66's finite gate
+(!(rate > 0) || IsInfinity, refused by name) since the input-honesty
+round; the lazy branch's `SampleRateHz = header.SampleRateHz` reads a
+rate that already passed the gate, and a bad header dies in the
+ReadHeader call with the catch's own "Could not open capture" verdict.
+The R68 check pins the certificate's three lines (the header source,
+the lazy read, the gate).
+
+Console: +3 cards (the census golden; the two-door agreement over 36
+configs; Both-is-the-union + the strict/inclusive bounds). Negative
+battery 4/4 (the window's mapping inverted — the round's own
+suspicion, red 1-of-334; the tooltip sentence gutted; the agreement
+card renamed away; the mirror's polarity model inverted — five mirror
+laws broke at once) + silent control; full battery **334/334**. The
+expected bench console meter: **3120 passed without the DLL, 3121 with
+it** (3117 + 3 [+1]).
+
+Firmware untouched. Stamp R282.164 / 0.1.164.
