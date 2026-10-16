@@ -247,10 +247,18 @@ namespace Enf.OcsFFT.Core.Devices
                     _emitWire = first + start;
                     _wireCursorLocal = _drained;
                 }
-                for (int i = 0; i < n; i++)
+                // R64 (S2-11): two segment copies — the gate holds for two
+                // memcpys, never a per-sample modulo+index loop (the old
+                // shape charged the gate ~40 ms of every second at
+                // 3.8 MS/s while the pump thread waited on it).
+                int putPos = (int)(_appended % capacity);
+                int putFirst = Math.Min(n, capacity - putPos);
+                Array.Copy(data.Analog, start, _ring, putPos, putFirst);
+                if (putFirst < n)
                 {
-                    _ring[(int)(_appended++ % capacity)] = data.Analog[start + i];
+                    Array.Copy(data.Analog, start + putFirst, _ring, 0, n - putFirst);
                 }
+                _appended += n;
                 _nextIndex = first + total;
                 _sawIndex = true;
                 // R20 (V2 S5-01): the append notifies any live waiter under
@@ -290,10 +298,16 @@ namespace Enf.OcsFFT.Core.Devices
                 if (n <= 0) return new double[0];
                 double[] result = new double[n];
                 int capacity = _ring.Length;
-                for (int i = 0; i < n; i++)
+                // R64 (S2-11): the drain twin — two segment copies under
+                // the gate (the reader's side of the same law).
+                int getPos = (int)(_drained % capacity);
+                int getFirst = Math.Min(n, capacity - getPos);
+                Array.Copy(_ring, getPos, result, 0, getFirst);
+                if (getFirst < n)
                 {
-                    result[i] = _ring[(int)(_drained++ % capacity)];
+                    Array.Copy(_ring, 0, result, getFirst, n - getFirst);
                 }
+                _drained += n;
                 _emitted += n;
                 AdvanceWire(_drained);   // R282ac: the sewn path crosses holes silently — the ledger stays exact
                 return result;
@@ -319,10 +333,16 @@ namespace Enf.OcsFFT.Core.Devices
                 int n = (int)Math.Min((long)maxCount, buffered);
                 if (n <= 0) return 0;
                 int capacity = _ring.Length;
-                for (int i = 0; i < n; i++)
+                // R64 (S2-11): the drain twin's two-segment law (see
+                // Generate) — the gate holds for two memcpys.
+                int getPos = (int)(_drained % capacity);
+                int getFirst = Math.Min(n, capacity - getPos);
+                Array.Copy(_ring, getPos, buffer, 0, getFirst);
+                if (getFirst < n)
                 {
-                    buffer[i] = _ring[(int)(_drained++ % capacity)];
+                    Array.Copy(_ring, 0, buffer, getFirst, n - getFirst);
                 }
+                _drained += n;
                 _emitted += n;
                 AdvanceWire(_drained);   // R282ac: same law as Generate
                 return n;
@@ -375,10 +395,16 @@ namespace Enf.OcsFFT.Core.Devices
                 if (n <= 0) return 0;
                 wireStartIndex = _emitWire;
                 int capacity = _ring.Length;
-                for (int i = 0; i < n; i++)
+                // R64 (S2-11): the drain twin's two-segment law (see
+                // Generate) — the gate holds for two memcpys.
+                int getPos = (int)(_drained % capacity);
+                int getFirst = Math.Min(n, capacity - getPos);
+                Array.Copy(_ring, getPos, buffer, 0, getFirst);
+                if (getFirst < n)
                 {
-                    buffer[i] = _ring[(int)(_drained++ % capacity)];
+                    Array.Copy(_ring, 0, buffer, getFirst, n - getFirst);
                 }
+                _drained += n;
                 _emitted += n;
                 AdvanceWire(_drained);
                 return n;

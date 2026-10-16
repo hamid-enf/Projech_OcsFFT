@@ -266,14 +266,22 @@ namespace Enf.OcsFFT.Transport
         /// law) and the board samples at its hardcoded 8.5 cycles. The UI
         /// reads this to say so honestly instead of pretending the rung
         /// applied; a fresh flash echoes the tag and this stays false.</summary>
-        public bool SampleTimeNotEchoed { get; private set; }
+        private bool _sampleTimeNotEchoed;
+
+        /// <summary>R64 (S1-19): the getter takes the gate — the group
+        /// (mode, K, rates, summary, this flag) is written under ONE lock
+        /// hold, so every read is a state that actually was.</summary>
+        public bool SampleTimeNotEchoed { get { lock (_gate) { return _sampleTimeNotEchoed; } } }
 
         /// <summary>R281 (his doubt: «آیا تنظیمات ADC واقعا اعمال می‌شوند؟»):
         /// the board's OWN word for what it applied — the SET_ACQ_CONFIG
         /// echo (checksum AND values), not our request echoed back
         /// blindly. The parity panel prints this beside its config so the
         /// applied rate/bits/sample-time/channels are VISIBLE, live.</summary>
-        public string EchoedAcqSummary { get; private set; }
+        private string _echoedAcqSummary;
+
+        /// <summary>R64 (S1-19): same law as the group above.</summary>
+        public string EchoedAcqSummary { get { lock (_gate) { return _echoedAcqSummary; } } }
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
         private int _datagramsReceived;       // EVERY arrival, any content (diagnostics)
@@ -638,6 +646,26 @@ namespace Enf.OcsFFT.Transport
                     + (smpX10 / 10.0).ToString("0.0",
                         System.Globalization.CultureInfo.InvariantCulture) + " cycles.");
             }
+            // R64 (S2-05 — the defense in depth): the sample-time rate
+            // ceiling lived only in the UI — a direct Configure (SCPI,
+            // script) could ask 1 MS/s at 810.5 cycles, where the silicon
+            // ceiling is 36e6 / (810.5 + 8.5 SAR) = 43,956 Hz: the pacing
+            // timer would demand conversions faster than the SAR can run
+            // them. The builder is the last line of defence (the audit's
+            // own prescription), by name, with the number.
+            double sampleTimeCeilingHz = AdcSampleTimeTable.MaxRateHz(smpX10, bits);
+            if (request.SampleRateHz > sampleTimeCeilingHz)
+            {
+                throw new ArgumentException(
+                    "The ADC cannot run " + request.SampleRateHz.ToString("0",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " Hz at " + (smpX10 / 10.0).ToString("0.0",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " cycles sampling time — the silicon ceiling is "
+                    + sampleTimeCeilingHz.ToString("0",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    + " Hz (a shorter sampling rung or a lower rate).");
+            }
             var config = new EnfAcqConfig
             {
                 ChannelsMask = mask,
@@ -695,9 +723,10 @@ namespace Enf.OcsFFT.Transport
             // never fatal: a working board must keep working); a new
             // flash echoes the rung and a REAL mismatch is fatal (the
             // same stale-answer trap the other values close).
+            bool sampleTimeNotEchoedR64;
             if (echoed.SampleTimeEchoed)
             {
-                SampleTimeNotEchoed = false;
+                sampleTimeNotEchoedR64 = false;
                 if (echoed.SampleTimeX10 != config.SampleTimeX10)
                 {
                     throw new InvalidOperationException(
@@ -712,23 +741,27 @@ namespace Enf.OcsFFT.Transport
             }
             else
             {
-                SampleTimeNotEchoed = config.SampleTimeX10 != 85;
+                sampleTimeNotEchoedR64 = config.SampleTimeX10 != 85;
             }
             // R282: the transfer state from the board's OWN echo + the
             // effective rate the app receives
-            TransferMode = echoed.Transfer;
-            DecimK = (ushort)(echoed.Transfer == EnfProtocol.TmRaw ? 1 : echoed.K);
-            _boardRateHz = echoed.RateHz;   // GPT-F01: the tstamp grid — the firmware's own cfg->rate (enf_stream.c)
+            // R64 (S1-19 — the tearable group): these fields were written
+            // OUTSIDE _gate while other threads read them — x64 writes
+            // each atomically, but the GROUP tore (a reader could see the
+            // new rate beside the old K). The whole group now rides the
+            // same gate as the session state (below), and the getters
+            // take the gate.
+            byte transferModeR64 = echoed.Transfer;
+            ushort decimKR64 = (ushort)(echoed.Transfer == EnfProtocol.TmRaw ? 1 : echoed.K);
             // R282q: the board's OWN word is the grid — the meters, the
             // FFT axis and every frequency read from the ECHOED rate (an
             // off-ladder run at 109 991 Hz must never be measured on a
             // 110 000 Hz assumption: a 90 ppm lie on every tone).
-            RequestedRateHz = config.RateHz;
-            EffectiveSampleRateHz = EnfStreamLimits.EffectiveSampleRateHz(
-                echoed.RateHz, echoed.Transfer, DecimK);
+            double effectiveRateR64 = EnfStreamLimits.EffectiveSampleRateHz(
+                echoed.RateHz, echoed.Transfer, decimKR64);
             // R281: the board's own echoed config — the applied-settings
             // proof (rate/bits/SMP/channels), surfaced on the panel
-            EchoedAcqSummary =
+            string echoedSummaryR64 =
                 (echoed.RateHz / 1000.0).ToString("0.###",
                     System.Globalization.CultureInfo.InvariantCulture) + " kS/s"
                 + (echoed.RateHz != config.RateHz
@@ -756,6 +789,15 @@ namespace Enf.OcsFFT.Transport
                 _sessionChannels = sessionChannels.ToArray();
                 _sessionChannelBytes = sessionChannelBytes.ToArray();
                 _state = DeviceState.Armed;
+                // R64 (S1-19): one gate hold — every view of this group is
+                // a state that actually was.
+                _sampleTimeNotEchoed = sampleTimeNotEchoedR64;
+                _transferMode = transferModeR64;
+                _decimK = decimKR64;
+                _effectiveSampleRateHz = effectiveRateR64;
+                _requestedRateHz = config.RateHz;
+                _echoedAcqSummary = echoedSummaryR64;
+                _boardRateHz = echoed.RateHz;   // GPT-F01: the tstamp grid — the firmware's own cfg->rate (enf_stream.c)
             }
         }
 
@@ -958,23 +1000,32 @@ namespace Enf.OcsFFT.Transport
             return echo;
         }
 
-        /// <summary>R282: the session's wire transfer mode (the board's
-        /// own echo, not our request).</summary>
-        public byte TransferMode { get; private set; }
+        private byte _transferMode;
+        private ushort _decimK;
+        private double _effectiveSampleRateHz;
+        private uint _requestedRateHz;
 
-        /// <summary>R282: the session's decimation ratio (the echo's).</summary>
-        public ushort DecimK { get; private set; }
+        /// <summary>R282: the session's wire transfer mode (the board's
+        /// own echo, not our request). R64 (S1-19): the getter takes the
+        /// gate — the whole echo group is one consistent view.</summary>
+        public byte TransferMode { get { lock (_gate) { return _transferMode; } } }
+
+        /// <summary>R282: the session's decimation ratio (the echo's).
+        /// R64 (S1-19): same law as the group.</summary>
+        public ushort DecimK { get { lock (_gate) { return _decimK; } } }
 
         /// <summary>R282: the sample grid the app actually receives after
         /// the board's aggregation — EnfStreamLimits.EffectiveSampleRateHz
         /// (one law; the scope's meters, the display and the analyzers'
-        /// time axis all ride it).</summary>
-        public double EffectiveSampleRateHz { get; private set; }
+        /// time axis all ride it). R64 (S1-19): same law as the
+        /// group.</summary>
+        public double EffectiveSampleRateHz { get { lock (_gate) { return _effectiveSampleRateHz; } } }
 
         /// <summary>R282q: the REQUESTED rate (the ladder's twin in
         /// EchoedAcqSummary names the delta when the resolved echo
-        /// differs — 110 kHz asks, 109.991 kHz runs).</summary>
-        public uint RequestedRateHz { get; private set; }
+        /// differs — 110 kHz asks, 109.991 kHz runs). R64 (S1-19): same
+        /// law as the group.</summary>
+        public uint RequestedRateHz { get { lock (_gate) { return _requestedRateHz; } } }
 
         public void Start()
         {
@@ -1087,10 +1138,10 @@ namespace Enf.OcsFFT.Transport
                 _errorFired = false;
                 // R282: the transfer state dies with the session — a
                 // reused instance must not speak a closed session's grid
-                TransferMode = EnfProtocol.TmRaw;
-                DecimK = 1;
-                EffectiveSampleRateHz = 0;
-                RequestedRateHz = 0;
+                _transferMode = EnfProtocol.TmRaw;
+                _decimK = 1;
+                _effectiveSampleRateHz = 0;
+                _requestedRateHz = 0;
             }
             try { _command.Close(); } catch (Exception) { }
         }

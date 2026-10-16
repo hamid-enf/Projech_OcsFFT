@@ -600,10 +600,20 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 lock (_gate)
                 {
+                    // R64 (S3-04): CopyHead's own law — two Array.Copy
+                    // segments, never a per-sample modulo loop (the old
+                    // shape held the gate for a full indexed pass; the
+                    // deep buffer's snapshot is a million samples).
                     var result = new double[_count];
-                    for (int i = 0; i < _count; i++)
+                    if (_count > 0)
                     {
-                        result[i] = _buffer[(_head - _count + i + _capacity) % _capacity];
+                        int start = (_head - _count + _capacity) % _capacity;
+                        int first = Math.Min(_count, _capacity - start);
+                        Array.Copy(_buffer, start, result, 0, first);
+                        if (first < _count)
+                        {
+                            Array.Copy(_buffer, 0, result, first, _count - first);
+                        }
                     }
                     return result;
                 }

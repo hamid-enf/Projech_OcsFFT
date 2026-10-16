@@ -9835,3 +9835,68 @@ expected bench console meter: **3108 passed without the DLL, 3109 with
 it** (3092 + 7 + 9 + 2 + 5 [+1]).
 
 Firmware untouched. Stamp R282.159 / 0.1.159.
+
+## PART R64 — THE UNDER-THE-LOCK ROUND
+
+**S3-04 + S2-11 + S1-19 + S2-05 (all four R63 suspensions cleared in
+one round). Mirror-first (mirror_r64_lock_family.py, 10 laws).**
+
+**S2-11 — the ring that paid a modulo per sample.** DeviceStreamSource
+appended and drained its ring ONE SAMPLE AT A TIME under _gate (a
+modulo + an indexed store per sample, on the UDP thread and again on
+the pump thread) — at 3.8 MS/s that is ~40 ms/s of gate-hold charged
+while the pump waits. THE LAW: two Array.Copy segments per operation
+(putPos/putFirst + the wrapped tail for the append; getPos/getFirst +
+the wrapped head for the drain), byte-identical by construction — the
+mirror proves it over the seam, the overwrite drop and the absurd
+frame tail (a frame longer than the ring itself). All four loops ride
+the law (Push's append, Generate, and both GenerateInto/
+GenerateIntoSegments twins writing the destination buffer with the
+same two segments); _appended/_drained advance once per operation,
+never per sample.
+
+**S3-04 — ToArray's modulo pass.** DeepRing.ToArray walked the ring
+with the same per-sample modulo loop; it now rides CopyHead's own
+two-segment law (start = (_head - _count + _capacity) % _capacity
+computed once, then two Array.Copy calls). The indexer half resolved
+EMPTY: no loop consumer of this[] exists in the tree — the readers
+ride CopyHead/CopyTail/ToArray — recorded in the ledger as the honest
+empty, not a silent skip.
+
+**S1-19 — the tearable six-field group.** Configure wrote the six echo
+fields (transfer mode, decimation K, effective rate, requested rate,
+the applied-settings summary, the SMP-not-echoed flag) OUTSIDE _gate
+while other threads read them — x64 writes each field atomically but
+the GROUP tore (a reader could see the new rate beside the old K).
+The whole group plus _boardRateHz now rides the session state's ONE
+gate hold; the six getters take the gate; Close resets the backing
+fields inside its own lock — every read is a state that actually was.
+The static check brace-scans the hold itself: existence pins cannot
+see a HOIST (an assignment moved out of the block still exists, the
+getters still lock) — the round's own negative proved the hole before
+the pin closed it.
+
+**S2-05 — the ceiling that lived only in the panel.** The sample-time
+rate ceiling (36 MHz / (smp + N/2 + 0.5), the AN5354 silicon law:
+1.5 c -> 3.6 MS/s, 810.5 c -> 43,956 Hz at 16-bit, 44,172 Hz at
+8-bit) was enforced only in the SMP combo UI — a direct Configure
+(SCPI, a script) could ask 1 MS/s at 810.5 cycles. Configure itself
+now refuses above AdcSampleTimeTable.MaxRateHz(smpX10, bits) with an
+ArgumentException that names the number — the builder is the last
+line of defence, not the panel. The legal band is untouched (40 kS/s
+at 810.5 cycles still arms) and the board's own 2 MS/s cap composes
+separately.
+
+Console: +3 checks (the seam card — the append and the drain across
+the ring's seam byte-identical; the ceiling card — 1 MS/s at 810.5
+refused with "43956" in the message, then 40 kS/s at 810.5 arms).
+Negative battery 4/4 (a drain twin's per-sample loop back; the
+ceiling check cut; the echo group hoisted out of the hold — the first
+attempt failed to apply and its green was an unmodified file, the
+second proved existence pins alone stay green, and the brace-scan pin
+now owns the class; the mirror's ceiling-table row corrupted), each
+full-battery red 1-of-330 + the silent control; full battery
+**330/330**. The expected bench console meter: **3111 passed without
+the DLL, 3112 with it** (3092 + 7 + 9 + 2 + 5 + 3 [+1]).
+
+Firmware untouched. Stamp R282.160 / 0.1.160.

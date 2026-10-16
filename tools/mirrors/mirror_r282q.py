@@ -102,9 +102,9 @@ def law_b_sources():
           and "(echoed.RateHz != config.RateHz && echoed.RateHz != resolvedRate)" in dev)
     check("B3: the app's grid reads the ECHO (the meters, the FFT axis, "
           "every frequency), and the request is kept for the delta",
-          "RequestedRateHz = config.RateHz;" in dev
+          "_requestedRateHz = config.RateHz;" in dev   # R64: the group rides the gate (backed fields)
           and "EnfStreamLimits.EffectiveSampleRateHz(" in dev
-          and "echoed.RateHz, echoed.Transfer, DecimK" in dev)
+          and "echoed.RateHz, echoed.Transfer, decimKR64" in dev)   # R64: the local twin of the same echo law
     check("B4: the applied-settings summary names requested -> actual",
           '" (req " + (config.RateHz / 1000.0)' in dev
           and '"+ " Hz)"' in dev.replace(" ", "") or '" Hz)"' in dev)

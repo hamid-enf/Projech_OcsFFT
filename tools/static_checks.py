@@ -7100,17 +7100,17 @@ def check_r282_transfer_family():
          "needs K >= 2",
          "decimation ratio is meaningless",
          "echoed.K != config.K",
-         "public byte TransferMode { get; private set; }",
-         "public ushort DecimK { get; private set; }",
-         "public double EffectiveSampleRateHz { get; private set; }",
+         "public byte TransferMode { get { lock (_gate) { return _transferMode; } } }",
+         "public ushort DecimK { get { lock (_gate) { return _decimK; } } }",
+         "public double EffectiveSampleRateHz { get { lock (_gate) { return _effectiveSampleRateHz; } } }",
          "public static string TransferModeText(byte mode)",
          "_commandLock",
          "SendCommandLocked",
          "_bytesReceived += length;",   # R55: the length rides the event (the RX meter law unchanged)
          "public long BytesReceived",
-         "TransferMode = EnfProtocol.TmRaw;",
-         "DecimK = 1;",
-         "EffectiveSampleRateHz = 0;"],
+         "_transferMode = EnfProtocol.TmRaw;",
+         "_decimK = 1;",
+         "_effectiveSampleRateHz = 0;"],
         "the device: the 3-arg Configure + the client-side mode laws + the K-verify "
         "+ the transfer session state (reset in Close) + the serialized command plane "
         "+ the RX byte meter")
@@ -9270,8 +9270,8 @@ def check_r282q_acq_honesty():
              "the acceptance resolves the rung"),
             ("(echoed.RateHz != config.RateHz && echoed.RateHz != resolvedRate)",
              "the ladder-or-request acceptance"),
-            ("RequestedRateHz = config.RateHz;", "the request kept for the delta"),
-            ("echoed.RateHz, echoed.Transfer, DecimK", "the grid reads the ECHO"),
+            ("_requestedRateHz = config.RateHz;", "the request kept for the delta"),
+            ("echoed.RateHz, echoed.Transfer, decimKR64", "the grid reads the ECHO"),
             ('" (req "', "the summary names the request"),
             ("the 240 MHz ladder names ", "the refusal names BOTH numbers")):
         if needle not in dev:
@@ -21083,7 +21083,7 @@ def check_r278_round():
     dev = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Transport",
                                  "EnfDevice.cs")).decode("utf-8-sig", errors="replace")
     for token in (
-        "public bool SampleTimeNotEchoed { get; private set; }",
+        "public bool SampleTimeNotEchoed { get { lock (_gate) { return _sampleTimeNotEchoed; } } }",
         "The ENF board's ADC sampling time runs the H7 ladder",
         "SampleTimeX10 = smpX10",
     ):
@@ -28477,6 +28477,131 @@ def check_r63_acq_honesty_round():
     return problems
 
 
+def check_r64_lock_family_round():
+    """R64 (the under-the-lock round -- S3-04 + S2-11 + S1-19 + S2-05).
+    S2-11: DeviceStreamSource wrote and read its ring ONE SAMPLE AT A
+    TIME under _gate (a modulo + an indexed store per sample on the
+    UDP thread, the same on the pump thread) -- THE LAW: two
+    Array.Copy segments per operation, byte-identical by construction
+    (the mirror proves it over wrap, drop and the absurd-frame tail).
+    S3-04: DeepRing.ToArray rode the same per-sample loop; it now
+    carries CopyHead's own two-segment law (the indexer half resolved
+    EMPTY: no loop consumer of this[] exists in the tree -- the
+    readers ride CopyHead/CopyTail/ToArray). S1-19: Configure wrote
+    the six echo fields (mode, K, effective rate, requested rate,
+    summary, sample-time flag) OUTSIDE _gate while other threads read
+    them -- x64 writes each atomically but the GROUP tore (the new
+    rate beside the old K); the whole group rides the session state's
+    own gate now and the getters take the gate. S2-05: the sample-time
+    rate ceiling lived only in the UI -- a direct Configure (SCPI,
+    script) could ask 1 MS/s at 810.5 cycles where the silicon
+    ceiling is 36e6/819 = 43,956 Hz; Configure itself refuses above
+    AdcSampleTimeTable.MaxRateHz(smpX10, bits), by name, with the
+    number."""
+    problems = []
+    # ---- S2-11: the two-segment law (DeviceStreamSource) ----
+    dss = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Devices', 'DeviceStreamSource.cs')
+    dsscode = read_text(dss).decode('utf-8-sig') if os.path.exists(dss) else ''
+    for tok in ('int putPos = (int)(_appended % capacity);',
+                'int getPos = (int)(_drained % capacity);',
+                'Array.Copy(data.Analog, start + putFirst, _ring, 0, n - putFirst);',
+                'Array.Copy(_ring, 0, result, getFirst, n - getFirst);'):
+        if tok not in dsscode:
+            problems.append('the R64 two-segment law lost a piece (missing %r) -- the gate holds for two memcpys, never a per-sample loop (S2-11)' % tok)
+    for banned in ('_ring[(int)(_appended++ % capacity)]',
+                   '_ring[(int)(_drained++ % capacity)]'):
+        if banned in dsscode:
+            problems.append('the per-sample ring loop is back (%r) -- a modulo+index op per sample under the gate (R64/S2-11)' % banned)
+    # ---- S3-04: ToArray rides CopyHead's law ----
+    sa = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'ScopeAcquisition.cs')
+    sacode = read_text(sa).decode('utf-8-sig') if os.path.exists(sa) else ''
+    if 'public double[] ToArray()' not in sacode:
+        problems.append('DeepRing lost ToArray (R64)')
+    else:
+        ta = sacode.split('public double[] ToArray()')[1].split('\n            public')[0]
+        if 'Array.Copy(_buffer, 0, result, first, _count - first);' not in ta:
+            problems.append('ToArray lost its two-segment law (the seam copy) -- the old per-sample modulo loop held the gate for a full indexed pass (R64/S3-04)')
+        if '(_head - _count + i + _capacity) % _capacity' in ta:
+            problems.append('the per-sample ToArray loop is back (R64/S3-04)')
+    # ---- S1-19: the tearable group ----
+    ed = os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfDevice.cs')
+    edcode = read_text(ed).decode('utf-8-sig') if os.path.exists(ed) else ''
+    for tok in ('private byte _transferMode;',
+                'private string _echoedAcqSummary;',
+                'get { lock (_gate) { return _transferMode; } }',
+                'get { lock (_gate) { return _echoedAcqSummary; } }',
+                'get { lock (_gate) { return _sampleTimeNotEchoed; } }',
+                '_sampleTimeNotEchoed = sampleTimeNotEchoedR64;',
+                '_echoedAcqSummary = echoedSummaryR64;'):
+        if tok not in edcode:
+            problems.append('the R64 echo-group law lost a piece (missing %r) -- the group (mode, K, rates, summary, flag) rides ONE gate hold (S1-19)' % tok)
+    for banned in ('public byte TransferMode { get; private set; }',
+                   'public string EchoedAcqSummary { get; private set; }',
+                   'public bool SampleTimeNotEchoed { get; private set; }'):
+        if banned in edcode:
+            problems.append('the unlocked auto-property is back (%r) -- the getters take the gate (R64/S1-19)' % banned)
+    # existence pins cannot see a HOIST: an assignment moved out of the
+    # block still exists, the getters still lock -- only its POSITION
+    # tore. Brace-scan the one gate hold and require every member of
+    # the group to sit inside it.
+    anchor = '_sampleTimeNotEchoed = sampleTimeNotEchoedR64;'
+    ai = edcode.find(anchor)
+    gate = edcode.rfind('lock (_gate)', 0, ai) if ai >= 0 else -1
+    hold = ''
+    if gate < 0:
+        problems.append('the echo-group anchor %r no longer sits inside a lock (_gate) hold (R64/S1-19)' % anchor)
+    else:
+        ob = edcode.find('{', gate)
+        depth = 0
+        for k in range(ob, len(edcode)):
+            if edcode[k] == '{':
+                depth += 1
+            elif edcode[k] == '}':
+                depth -= 1
+                if depth == 0:
+                    hold = edcode[ob:k]
+                    break
+        for tok in ('_sampleTimeNotEchoed = sampleTimeNotEchoedR64;',
+                    '_transferMode = transferModeR64;',
+                    '_decimK = decimKR64;',
+                    '_effectiveSampleRateHz = effectiveRateR64;',
+                    '_requestedRateHz = config.RateHz;',
+                    '_echoedAcqSummary = echoedSummaryR64;',
+                    '_boardRateHz = echoed.RateHz;'):
+            if tok not in hold:
+                problems.append('the echo-group write %r left the gate hold -- the group tears (the new rate beside the old K) (R64/S1-19)' % tok)
+    # ---- S2-05: the ceiling ----
+    for tok in ('double sampleTimeCeilingHz = AdcSampleTimeTable.MaxRateHz(smpX10, bits);',
+                'if (request.SampleRateHz > sampleTimeCeilingHz)'):
+        if tok not in edcode:
+            problems.append('the R64 sample-time ceiling lost a piece (missing %r) -- the builder is the last line of defence, not the panel (S2-05)' % tok)
+    # ---- the console cards ----
+    st = os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfDeviceSelfTest.cs')
+    stc = read_text(st).decode('utf-8-sig') if os.path.exists(st) else ''
+    for tok in ('ceilingWhy != null && ceilingWhy.Contains("43956")',
+                'requestCeilOk.Channels.Add(new ChannelRequest { ChannelId = "CH1" });'):
+        if tok not in stc:
+            problems.append('the R64 ceiling console card lost a piece (missing %r)' % tok)
+    cs = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    csc = read_text(cs).decode('utf-8-sig') if os.path.exists(cs) else ''
+    for tok in ('seamDevice.Push(Frame(5, 6, 7, 8, 9, 10, 11));',
+                'Near(seamAll[0], 3) && Near(seamAll[3], 6) && Near(seamAll[7], 10)'):
+        if tok not in csc:
+            problems.append('the R64 seam console card lost a piece (missing %r)' % tok)
+    # ---- the mirror ----
+    mirror64 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r64_lock_family.py')
+    if not os.path.exists(mirror64):
+        problems.append('tools/mirrors/mirror_r64_lock_family.py must exist (mirror-first: the under-the-lock round)')
+    else:
+        try:
+            r64r = subprocess.run([sys.executable, mirror64], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r64r.stdout:
+                problems.append('mirror_r64_lock_family.py must PASS (the under-the-lock round): ' + r64r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r64_lock_family.py could not run: %r' % (ex,))
+    return problems
+
+
 CHECKS.extend([
     ("R21 the deep-recorder round (V2 S3-01 + S3-02 -- the 64 KiB block law: ONE Write per 8192 samples, byte-identical FNV, no per-sample Write; FlushCheckpoint every 2 s / 64 MiB with flush-block-BEFORE-header order; the reader takes the header as the count's truth: trailing post-checkpoint tail tolerated + flagged Interrupted, torn-shorter rejected, the checksum still guards the claimed span; FileShare.Read; the honest interrupted readout in the UI)", check_r21_recorder_round),
     ("R22 the lazy-scan round (V2 S7-02 -- the big-file trigger scan is a BACKGROUND job: the Core LazyTriggerScan engine, chunked at 1 M samples, cancel-checked between chunks, chunk-granular progress, the R182 REPORTED-position law; Task.Run + generation + CTS, a 200 ms-throttled one-line hint, Dispatcher delivery only if the job owns the screen; the hit CACHED per file+count+fingerprint so re-renders never re-read the disk; Esc cancels and is remembered; every screen-owning path retires the walk)", check_r22_lazy_scan_round),
@@ -28496,6 +28621,7 @@ CHECKS.extend([
     ("R61 the wire-edges round (S1-07 + S13-07 + the S13-04 dismissal -- the protocol's payload builders cast SILENTLY at the wire edge: 70000 Points became 4464, -1 MHz became 0xFFFFFC18, nothing refused; the law: validate BEFORE the cast, refuse with the parameter's name, the TargetHz double rides the negated conjunction (NaN-proof), the legal edges stay legal (the goldens prove the bytes never moved); S13-04 DISMISSED with numbers: the alias law (R50) already measures the folded harmonics and R270 already defaults the UI to WindowMatched -- the window's own lobe is the exact correction to ~5e-8; S13-07: the paired GetSpectrum(out re, out im) is ONE native call (the singles each paid the full call) and IsAvailable's failure is remembered for two seconds -- the retry window keeps the no-restart pickup and kills the per-access first-chance storm; mirror mirror_r61_wire_edges.py (9 laws) is the executable spec)", check_r61_wire_edges_round),
     ("R62 the stragglers and the last freeze (S1-17 + S1-16's host half + S5-09 + S4-05 + the S1-08 dismissal -- _pending was cleared only in Start: a late resend twin PARKED until the next Start, and after 256 commands the byte _seq wraps and a parked twin with the recurring (CMD,SEQ) could be served to the new command with the wrong payload; THE THREE LAWS: the door (the pump admits only the in-flight seq, StaleResponsesDropped counts the rest), the sweep (the command's exit kills its own seq's leftovers), freshest-wins (the backward scan takes the re-emitting board's LAST answer); S5-09: the 1.5 s UI-thread Wait is GONE — both start paths defer off-thread on the R282l ticket law, ONE auto-retry per arming, the faulted chain never defers; S4-05: the silent 200 us rung fallback is GONE — the XAML clamp keeps live inputs in range, so out-of-range is a bug and the boundary refuses loudly; S1-08 DISMISSED: the live path DOES use EnfStreamParser and the flat-memory law already bounds it (ClearLiveSamples every pass — the mirror proves max held == one datagram); mirror mirror_r62_stragglers.py (9 laws) is the executable spec)", check_r62_stragglers_round),
     ("R63 the acquisition-honesty round (S3-06 + S3-08 + S3-09 + S2-09 -- PeakDetect's pair sort parked NaN in the MAX slot and Envelope kept a poisoned max for up to N acquisitions; the law is the file's own R19 doctrine: non-finite never enters a min or max, one finite in a pair is the honest (x,x), none is the honest gap, a poisoned state re-seeds from the next finite pair; ScopeTapHub.Clear left _lastChunkLength at the previous run's value -- the FFT analyzer sized its one-window analysis on the OLD run; PointsPerTick cast before capping -- a perTick past int.MaxValue went negative and the FLOOR answered 1000 where the ceiling meant MAX (both twins cap BEFORE the cast now); SimulationBackend advanced its index by the REQUESTED length while a finite ArbitrarySignal returns SHORT chunks -- the lockstep law: the frame's length is the SHORTEST actual channel, the axis never advances past the data; mirror mirror_r63_acq_honesty.py (10 laws) is the executable spec)", check_r63_acq_honesty_round),
+    ("R64 the under-the-lock round (S3-04 + S2-11 + S1-19 + S2-05 -- DeviceStreamSource wrote and read its ring one sample at a time under the gate; the law: two Array.Copy segments per operation, byte-identical (the mirror proves wrap, drop and the absurd tail); DeepRing.ToArray rides CopyHead's own law (the indexer half resolved EMPTY — no loop consumer exists); Configure's six echo fields were written outside _gate — the GROUP tore (the new rate beside the old K); one gate hold now, locked getters; and the sample-time rate ceiling is Configure's own law — a direct 1 MS/s at 810.5 cycles is refused by name (36e6/819 = 43,956 Hz), the UI check is no longer the only guard; mirror mirror_r64_lock_family.py (10 laws) is the executable spec)", check_r64_lock_family_round),
 ])
 
 

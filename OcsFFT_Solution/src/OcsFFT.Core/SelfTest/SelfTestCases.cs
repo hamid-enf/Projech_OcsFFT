@@ -15522,6 +15522,23 @@ namespace Enf.OcsFFT.Core
                 "dropped " + small.OverflowDroppedSamples + " first " + (kept.Length > 0 ? kept[0].ToString(CultureInfo.InvariantCulture) : "-"));
             small.Dispose();
 
+            // ---- R64 (S2-11): THE SEAM — the two-segment copies (the
+            // gate holds for two memcpys, never a per-sample modulo loop)
+            // land the wrapped ring byte-identical to the old law.
+            FakeDevice seamDevice = new FakeDevice();
+            DeviceStreamSource seamTap = new DeviceStreamSource(seamDevice, "CH1", 1000, 8);
+            seamDevice.Push(Frame(0, 1, 2, 3, 4, 5));
+            double[] seamFirst = seamTap.Generate(3);
+            seamDevice.Push(Frame(5, 6, 7, 8, 9, 10, 11));   // buffered 2 + 6 = 8: the write wraps the seam
+            double[] seamAll = seamTap.Generate(8);
+            SelfTest.Check(seamFirst.Length == 3 && seamAll.Length == 8
+                && Near(seamFirst[0], 1) && Near(seamFirst[2], 3)
+                && Near(seamAll[0], 3) && Near(seamAll[3], 6) && Near(seamAll[7], 10),
+                "R64 the two-segment law: the append and the drain across the ring's seam are "
+                + "byte-identical (two Array.Copy segments per operation — the old per-sample "
+                + "loop charged the gate ~40 ms/s at 3.8 MS/s while the pump waited)");
+            seamTap.Dispose();
+
             // ---- gaps: the jump is counted AND visible in the data --------
             FakeDevice gapDevice = new FakeDevice();
             DeviceStreamSource gapTap = new DeviceStreamSource(gapDevice, "CH1", 1000, 64);
