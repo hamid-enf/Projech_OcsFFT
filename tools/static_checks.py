@@ -9954,7 +9954,7 @@ def check_r282af_round():
     for token in ("double elapsedMs = _lastTickStart == 0 ? TickIntervalMs",
                   "if (elapsedMs < TickIntervalMs) elapsedMs = TickIntervalMs;",
                   "if (elapsedMs > 3.0 * TickIntervalMs) elapsedMs = 3.0 * TickIntervalMs;",
-                  "StreamDrain.PointsPerTick(_activeSampleRate, elapsedMs)",
+                  "StreamDrain.PointsPerTick(tickRateR66, elapsedMs)",   # R66 (S6-05): the frozen pair
                   "_drainRoundBudget[ch] = _drainTickBudget;",
                   "double boxMs = _lastTimeBoxFraction * _tickElapsedMs;",
                   "_lastTickStart = 0;"):
@@ -18159,10 +18159,10 @@ def check_r282ak_round():
         problems.append("DebtPointsPerTick must exist exactly once (a duplicated patch is a compile error)")
     # the wiring: ONE frozen condition, TWO deepenings, the healthy path bit-identical
     for token in ("long backlogNow = LiveBacklog();",
-                  "_lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, _pointsPerTick);",
+                  "_lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, tickPointsR66);",   # R66 (S6-05): the budget rides the frozen pair
                   "? (_lastTimeBoxFraction > StreamDrain.BaseTimeBoxFraction",
-                  "? StreamDrain.DebtPointsPerTick(_activeSampleRate, elapsedMs)",
-                  ": StreamDrain.PointsPerTick(_activeSampleRate, elapsedMs))"):
+                  "? StreamDrain.DebtPointsPerTick(tickRateR66, elapsedMs)",
+                  ": StreamDrain.PointsPerTick(tickRateR66, elapsedMs))"):
         if token not in scope:
             problems.append("the debt wiring lost a pin (missing %r)" % token)
     if "StreamDrain.TimeBoxFraction(LiveBacklog(), _pointsPerTick)" in scope:
@@ -19245,7 +19245,7 @@ def check_r251p_fairshare():
         # frozen pre-pull condition now deepens BOTH the box and the
         # catch-up (one condition, one home)
         ["long backlogNow = LiveBacklog();",
-         "_lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, _pointsPerTick);",
+         "_lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, tickPointsR66);",   # R66 (S6-05): the frozen pair
          "PASS 1 — the fair share",
          "PASS 2 — the continuation",
          "_drainRoundHadData",
@@ -20993,8 +20993,8 @@ def check_r278_round():
         # (2) the slice law
         "int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull,",
         "Math.Max(64,",
-        "(int)Math.Ceiling(_activeSampleRate * TickIntervalMs / 1000.0)",
-        "if (sliceLen > _pointsPerTick) sliceLen = _pointsPerTick;",
+        "(int)Math.Ceiling(tickRateR66 * TickIntervalMs / 1000.0)",   # R66 (S6-05): the slice target rides the frozen pair
+        "if (sliceLen > tickPointsR66) sliceLen = tickPointsR66;",
         # (3) the frozen record
         "private void RedrawFrozenRecord()",
         "_frozenRecord[ch] = window;",
@@ -23532,7 +23532,7 @@ def check_r282as_round():
                   "return _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;",
                   "_drainAcqRateHz = rate;",
                   "double live = _drainStatsPublished.AcqRateHz;",
-                  "double mathRate = _acquireMode == AcquireMode.HighRes"):
+                  "double mathRate = (tickInR66 != null ? tickInR66.AcquireMode : _acquireMode) == AcquireMode.HighRes"):   # R66 (S6-05): the halving rides the snapshot's own mode + rate
         if token not in scope:
             problems.append("the acquire-mode rate law must carry '" + token + "'")
 
@@ -28720,6 +28720,87 @@ def check_r65_seam_children_round():
 
 CHECKS.extend([
     ("R65 the seam's children round (S7-04 + S8-07 -- the deep ring SEWED wire holes shut and DeepMeasure minted cycles ACROSS the seam: a fabricated period, a borrowed rise-time level; the law: the seam ledger (fed-count positions, pruned to the ring's window, hard-capped) + the epoch-aware engine (born-high epochs mark their own anchor, a cycle never spans a break, the searches never borrow across one, seam-free blocks bit-identical); and the math pipeline rode per-channel FED counts -- one hole on one channel mismarried every later pair (samples gap apart in time) and the mirror anchor trailed the channels forever; the law: the wire clock (the pending queues ride the chunk's wire anchor, a seam consumes the unpaired tail, the alignment resyncs on the wire, no-ledger sources keep the fed clock), the lag instrument rides the same grid; mirror mirror_r65_seam_children.py (10 laws) is the executable spec)", check_r65_seam_children_round),
+])
+
+
+def check_r66_input_honesty_round():
+    """R66 (the input-honesty round -- S7-07's finite half + S6-05).
+    S7-04's sibling S7-07: ReadHeader's 'sampleRate <= 0' gate waved NaN
+    and +Inf through, both parser-reachable (the house deserializer
+    round-trips the legacy NaN/Infinity literals as exact doubles --
+    the R47 JN twin -- and '1e999' overflows to +Inf); the lazy open
+    then built -pre/rate and count/rate into the chart's coordinates
+    (Inf: a zero-width dead chart; NaN: a poisoned VisibleRange).
+    THE LAW: the finite gate, refused by name, the same verdict Save's
+    PositiveFinite rides. S6-05: RunDrainTick read the raw rate/
+    pointsPerTick fields for its BUDGET (the elapsed-aware box, the
+    slice length, the Generate pull) while the geometry rode the
+    frozen _drainIn snapshot -- a knob turn between two reads split
+    one tick's budget from its own geometry. THE LAW: one snapshot
+    per tick (PointsPerTick joins ActiveSampleRate in DrainInputs;
+    the math rate's HighRes halving rides the snapshot's own mode +
+    rate; the pre-publish belt falls back to the raw fields)."""
+    problems = []
+    # ---- S7-07: the finite gate (CaptureFile) ----
+    cf = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Capture', 'CaptureFile.cs')
+    cfcode = read_text(cf).decode('utf-8-sig') if os.path.exists(cf) else ''
+    # BOTH doors (ReadHeader AND Load) carry the gate -- exactly two
+    # sites, and the old condition is banned IN ANY LAYOUT (the R63
+    # lesson: a one-line ban missed a multi-line revert).
+    if cfcode.count('if (!(sampleRate > 0) || double.IsInfinity(sampleRate))') != 2:
+        problems.append("the R66 finite gate must ride BOTH doors of the file's rate (ReadHeader AND Load -- exactly two sites, found %d) -- NaN and +Inf are parser-reachable and the old '<= 0' waved both (S7-07)" % cfcode.count('if (!(sampleRate > 0) || double.IsInfinity(sampleRate))'))
+    if 'sampleRate <= 0' in cfcode:
+        problems.append("the old '<= 0' rate condition is back (any layout) -- NaN slips it (every comparison with NaN is false) and the open paths built NaN into the chart's coordinates (R66/S7-07)")
+    if 'throw Corrupt("missing or invalid sample_rate");' not in cfcode:
+        problems.append('the R66 finite gate lost its refusal message (missing %r)' % 'missing or invalid sample_rate')
+    # ---- S6-05: one snapshot per tick (the window) ----
+    win = os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs')
+    wcode = read_text(win).decode('utf-8-sig') if os.path.exists(win) else ''
+    for tok in ('public int PointsPerTick;         // R66 (S6-05)',
+                'PointsPerTick = _pointsPerTick,   // R66 (S6-05)',
+                'DrainInputs tickInR66 = _drainIn;',
+                'int tickPointsR66 = tickInR66 != null ? tickInR66.PointsPerTick : _pointsPerTick;',
+                'double tickRateR66 = tickInR66 != null ? tickInR66.ActiveSampleRate : _activeSampleRate;',
+                '_lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, tickPointsR66);',
+                '_drainTickBudget = Math.Max(tickPointsR66,',
+                '? StreamDrain.DebtPointsPerTick(tickRateR66, elapsedMs)',
+                ': StreamDrain.PointsPerTick(tickRateR66, elapsedMs))',
+                '(int)Math.Ceiling(tickRateR66 * TickIntervalMs / 1000.0)',
+                'if (sliceLen > tickPointsR66) sliceLen = tickPointsR66;',
+                'source.Generate(tickPointsR66);',
+                'double mathRate = (tickInR66 != null ? tickInR66.AcquireMode : _acquireMode) == AcquireMode.HighRes'):
+        if tok not in wcode:
+            problems.append('the R66 one-snapshot budget lost a piece (missing %r) -- one snapshot, one grid, per tick (S6-05)' % tok)
+    # the raw-field budget shapes are BANNED inside the drain tick
+    for banned in ('_drainTickBudget = Math.Max(_pointsPerTick,',
+                   '? StreamDrain.DebtPointsPerTick(_activeSampleRate, elapsedMs)',
+                   'if (sliceLen > _pointsPerTick) sliceLen = _pointsPerTick;',
+                   'double[] chunk = source.Generate(_pointsPerTick);'):
+        if banned in wcode:
+            problems.append('the raw-field budget shape is back (%r) -- a knob turn between two reads splits a tick from its own grid (R66/S6-05)' % banned)
+    # ---- the console card ----
+    cases = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    ccode = read_text(cases).decode('utf-8-sig') if os.path.exists(cases) else ''
+    for tok in ('\\"schema_version\\":1,\\"sample_count\\":2,\\"sample_rate\\":NaN}',
+                'R66 the finite gate: a hand-edited NaN sample_rate is refused by name'):
+        if tok not in ccode:
+            problems.append('the R66 finite-gate console card lost a piece (missing %r)' % tok)
+    # ---- the mirror ----
+    mirror66 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r66_input_honesty.py')
+    if not os.path.exists(mirror66):
+        problems.append('tools/mirrors/mirror_r66_input_honesty.py must exist (mirror-first: the input-honesty round)')
+    else:
+        try:
+            r66r = subprocess.run([sys.executable, mirror66], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r66r.stdout:
+                problems.append('mirror_r66_input_honesty.py must PASS (the input-honesty round): ' + r66r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r66_input_honesty.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R66 the input-honesty round (S7-07's finite half + S6-05 -- ReadHeader's '<= 0' rate gate waved NaN (every comparison with NaN is false) and +Inf, BOTH parser-reachable (the house deserializer round-trips the legacy NaN/Infinity literals as exact doubles, the R47 JN twin; '1e999' overflows to +Inf), and the lazy open built -pre/rate and count/rate into the chart's own coordinates (Inf collapses the axis to zero width, NaN poisons the VisibleRange); the law: the finite gate -- !(rate > 0) || IsInfinity, refused by name, the same verdict Save's own PositiveFinite rides; and RunDrainTick read the raw _activeSampleRate/_pointsPerTick fields for its budget while the geometry rode the frozen snapshot -- a knob turn between two reads built one tick's budget on the NEW rate and its slices on the OLD points; the law: one snapshot per tick -- PointsPerTick joins ActiveSampleRate in DrainInputs, every budget-side read (the elapsed-aware box, the slice length, the Generate pull, the math rate's HighRes halving) rides the frozen pair, the pre-publish belt falls back to the raw fields; mirror mirror_r66_input_honesty.py (10 laws) is the executable spec)", check_r66_input_honesty_round),
 ])
 
 

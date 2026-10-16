@@ -9974,3 +9974,58 @@ full-battery red 1-of-331 + the silent control; full battery
 the DLL, 3114 with it** (3092 + 7 + 9 + 2 + 5 + 3 + 2 [+1]).
 
 Firmware untouched. Stamp R282.161 / 0.1.161.
+
+## PART R66 — THE INPUT-HONESTY ROUND
+
+**S7-07's finite half + S6-05 (the half of the audit's capture-header
+item the earlier rounds had left open, and the drain budget's own
+snapshot law). Mirror-first (mirror_r66_input_honesty.py, 10 laws).**
+
+**S7-07 — the gate that waved NaN and Infinity.** ReadHeader's rate
+gate was 'sampleRate <= 0': NaN slips (every comparison with NaN is
+false) and +Inf slips — and BOTH are parser-reachable, not
+theoretical: the house deserializer round-trips the legacy NaN /
+Infinity literals as exact doubles on both TFMs (the R47 JN twin —
+the writer never emits them, the reader still accepts them; the B44
+sentinel path on net10, JavaScriptSerializer on net472) and '1e999'
+overflows to +Inf. A hand-edited (or foreign-written) .enfcap then
+built -pre/rate and count/rate into the lazy chart's own
+coordinates: Inf collapses the axis to zero width (a dead chart),
+NaN poisons the VisibleRange itself. THE LAW: the finite gate —
+!(rate > 0) || IsInfinity(rate), refused BY NAME, riding BOTH doors
+of the file's rate (ReadHeader AND Load — the round's own check
+caught the second door still open), the same verdict Save's own
+NumericGuard.PositiveFinite rides: both directions of the file's
+rate, one law. Console card: a hand-built header with
+"sample_rate": NaN is refused with the name in the message.
+
+**S6-05 — the budget that read a second clock.** RunDrainTick read
+the raw _activeSampleRate/_pointsPerTick fields for its BUDGET (the
+elapsed-aware box, the slice length, the Generate pull) while the
+geometry rode the frozen _drainIn snapshot — a knob turn between two
+reads built one tick's budget on the NEW rate and its slices on the
+OLD points (a budget no single grid explains), and the math rate's
+HighRes halving read a THIRD pair (a mid-tick mode switch put the
+math line on a different grid than the channels for that tick — the
+2x class, budget-side). THE LAW: one snapshot per tick —
+PointsPerTick joins ActiveSampleRate in DrainInputs; the budget
+block, the slice target, the Generate pull and the math rate's
+halving all ride ONE frozen pair taken at the tick head; the
+pre-publish belt falls back to the raw fields (the TransformDrain
+convention, budget-side); the census's cap= divides the budget the
+pull actually pays. The healthy tick is bit-identical (the mirror
+proves it) and the fault-log's diagnostic rate read stays raw (a
+fault report wants the live number, not the grid).
+
+Console: +1 card (the finite gate). Negative battery 4/4 (the
+ReadHeader door reverted — the first attempt ESCAPED: the ban was
+one-line-shaped and the revert multi-line, the R63 lesson again; the
+ban now takes the bare condition in ANY layout and the gate must
+count exactly two; the Load door reverted; the budget back on the
+raw fields — caught by three checks at once; the mirror's gate model
+corrupted), each full-battery red 1-of-332 + the silent control;
+full battery **332/332**. The expected bench console meter: **3114
+passed without the DLL, 3115 with it** (3092 + 7 + 9 + 2 + 5 + 3 +
+2 + 1 [+1]).
+
+Firmware untouched. Stamp R282.162 / 0.1.162.

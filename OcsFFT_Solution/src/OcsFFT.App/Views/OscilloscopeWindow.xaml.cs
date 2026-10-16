@@ -387,6 +387,7 @@ namespace Enf.OcsFFT.App.Views
             public AcquireMode AcquireMode;   // the acquisition mode (the reshaping law)
             public int SincFactor;            // the display sinc factor (DISPLAY-ONLY law; frozen with the rest)
             public int AvgCount;              // GPT-F05: the Average/Envelope depth N (rides the provenance's signature — frozen with the rest)
+            public int PointsPerTick;         // R66 (S6-05): the tick's BUDGET rides the frozen snapshot too — the old shape read the raw _pointsPerTick/_activeSampleRate fields for the elapsed-aware box, the slice length and the Generate pull, so a knob turn between two reads built one tick's budget on the NEW rate and its slices on the OLD points (the E-3 geometry law completed for the budget half)
         }
         // the completed-second registers (the writer's own rotation) + the
         // second's anchor
@@ -1761,6 +1762,7 @@ namespace Enf.OcsFFT.App.Views
                 AcquireMode = _acquireMode,
                 SincFactor = _sincFactor,
                 AvgCount = _avgCount,   // GPT-F05: the depth rides the frozen snapshot (a mid-run change retires the analyzers' block via the signature)
+                PointsPerTick = _pointsPerTick,   // R66 (S6-05): the budget half rides the same freeze (one snapshot, one grid, per tick)
             };
             for (int ch = 0; ch < n; ch++)
             {
@@ -6955,6 +6957,15 @@ namespace Enf.OcsFFT.App.Views
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _drainIn = _drainInputs;   // R282at part B (law 2): ONE reference read per tick — the frozen snapshot owns every control the body below reads
+            // R66 (S6-05): the tick's BUDGET rides the frozen snapshot too —
+            // the budget block, the slice length, the Generate pull and the
+            // math rate all read ONE frozen pair (rate + points), never the
+            // raw fields that a knob turn can move between two reads (one
+            // snapshot, one grid, per tick — the E-3 law's budget half; the
+            // belt is the pre-publish convention, TransformDrain's own).
+            DrainInputs tickInR66 = _drainIn;
+            int tickPointsR66 = tickInR66 != null ? tickInR66.PointsPerTick : _pointsPerTick;
+            double tickRateR66 = tickInR66 != null ? tickInR66.ActiveSampleRate : _activeSampleRate;
             // GPT-F05 (the provenance announce — the announce-precedes-
             // the-feed law): a mid-run acquire-mode / decim / depth change
             // lands in the SNAPSHOT here, at the tick head, BEFORE this
@@ -7056,13 +7067,13 @@ namespace Enf.OcsFFT.App.Views
             // frozen backlog read, taken BEFORE any pull), TWO deepenings:
             // the box AND the catch-up. The healthy law is bit-identical.
             long backlogNow = LiveBacklog();
-            _lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, _pointsPerTick);
-            _drainTickBudget = Math.Max(_pointsPerTick,
-                _activeSampleRate > 0
+            _lastTimeBoxFraction = StreamDrain.TimeBoxFraction(backlogNow, tickPointsR66);
+            _drainTickBudget = Math.Max(tickPointsR66,
+                tickRateR66 > 0
                     ? (_lastTimeBoxFraction > StreamDrain.BaseTimeBoxFraction
-                        ? StreamDrain.DebtPointsPerTick(_activeSampleRate, elapsedMs)
-                        : StreamDrain.PointsPerTick(_activeSampleRate, elapsedMs))
-                    : _pointsPerTick);
+                        ? StreamDrain.DebtPointsPerTick(tickRateR66, elapsedMs)
+                        : StreamDrain.PointsPerTick(tickRateR66, elapsedMs))
+                    : tickPointsR66);   // R66 (S6-05): the elapsed-aware box rides the frozen pair — one snapshot, one grid (the knob can never split a tick's budget from its geometry)
             // R282ak: the census's cap= — the ceiling THIS second's ticks
             // grant, slice-quantized the way the drain pays it. pull= names
             // the actual; cap= names the wall: cap < arrival is arithmetic,
@@ -7193,8 +7204,8 @@ namespace Enf.OcsFFT.App.Views
                         // tick).
                         int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull,
                             Math.Max(64,
-                                (int)Math.Ceiling(_activeSampleRate * TickIntervalMs / 1000.0)));
-                        if (sliceLen > _pointsPerTick) sliceLen = _pointsPerTick;
+                                (int)Math.Ceiling(tickRateR66 * TickIntervalMs / 1000.0)));
+                        if (sliceLen > tickPointsR66) sliceLen = tickPointsR66;   // R66 (S6-05): the slice target rides the SAME frozen pair as the budget
                         if (_drainSlice == null || _drainSlice.Length != _sources.Length)
                         {
                             _drainSlice = new double[_sources.Length][];
@@ -7252,7 +7263,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     else
                     {
-                        double[] chunk = source.Generate(_pointsPerTick);
+                        double[] chunk = source.Generate(tickPointsR66);   // R66 (S6-05): the pull rides the frozen pair
                         if (chunk.Length == 0) continue;
                         _tickMeas[ch].Reset();
                         _chanPulledTotal[ch] += chunk.Length;   // R251p: the per-channel census meter
@@ -7641,8 +7652,12 @@ namespace Enf.OcsFFT.App.Views
                     // R282as (agent B F-03's twin): only HighRes halves
                     // the stream (one point per pair); PeakDetect and
                     // Envelope emit two points per pair and keep the rate.
-                    double mathRate = _acquireMode == AcquireMode.HighRes
-                        ? _activeSampleRate * 0.5 : _activeSampleRate;
+                    // R66 (S6-05): the halving rides the SNAPSHOT's own
+                    // mode + rate — the old raw-field read was a THIRD
+                    // pair (a mid-tick mode switch put the math line on a
+                    // different grid than the channels for that tick).
+                    double mathRate = (tickInR66 != null ? tickInR66.AcquireMode : _acquireMode) == AcquireMode.HighRes
+                        ? tickRateR66 * 0.5 : tickRateR66;
                     // R255-b (BUG-016): the aligned-overlap evaluation returns
                     // the ABSOLUTE sample index the result starts at — the
                     // append lands on the CHANNELS' time grid (their sample

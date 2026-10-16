@@ -355,7 +355,12 @@ namespace Enf.OcsFFT.Core.Capture
             long trailingBytes = payloadLength - claimedBytes;
 
             double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
-            if (sampleRate <= 0) throw Corrupt("missing or invalid sample_rate");
+            // R66 (S7-07 — the finite gate): the same law as ReadHeader —
+            // NaN and +Inf are parser-reachable (the legacy-literal
+            // round-trip) and the old '<= 0' waved both; one law, both
+            // doors of the file's rate.
+            if (!(sampleRate > 0) || double.IsInfinity(sampleRate))
+                throw Corrupt("missing or invalid sample_rate");
 
             string checksumFn = Dicts.AsString(header, "checksum_fn", "");
             if (checksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + checksumFn);
@@ -488,7 +493,20 @@ namespace Enf.OcsFFT.Core.Capture
                     throw Corrupt("payload shorter than the header's claim — torn write");
 
                 double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
-                if (sampleRate <= 0) throw Corrupt("missing or invalid sample_rate");
+                // R66 (S7-07 — the finite gate): the old '<= 0' waved NaN
+                // (every comparison with NaN is false) and +Inf through —
+                // and BOTH are parser-reachable: the house deserializer
+                // round-trips the legacy NaN/Infinity literals as exact
+                // doubles (the R47 JN twin — the writer never emits them,
+                // the reader still accepts them) and '1e999' overflows to
+                // +Inf. The lazy open then built -pre/rate and count/rate
+                // into the chart's own coordinates (Inf collapses the axis
+                // to zero width; NaN poisons the VisibleRange itself). The
+                // gate is finite now — the same law Save's own
+                // NumericGuard.PositiveFinite rides (both directions of
+                // the file's rate, one verdict).
+                if (!(sampleRate > 0) || double.IsInfinity(sampleRate))
+                    throw Corrupt("missing or invalid sample_rate");
 
                 // R27/V2 S6-01: the hole ledger rides the header-only open
                 // too (the big-file path sees the seams without reading

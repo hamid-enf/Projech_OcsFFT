@@ -8877,6 +8877,37 @@ namespace Enf.OcsFFT.Core
                 SelfTest.CheckThrows<InvalidDataException>(
                     delegate { CaptureFile.ReadHeader(junk); },
                     "ReadHeader rejects a non-enfcap file");
+
+                // ----------------------------------------------------------
+                // R66 (S7-07 — the finite gate): a hand-edited header carries
+                // "sample_rate": NaN — the house deserializer round-trips the
+                // legacy literal as an EXACT double (the B44 sentinel path;
+                // JavaScriptSerializer on net472), and the old '<= 0' gate
+                // waved it (every comparison with NaN is false): the lazy
+                // open built -pre/NaN and count/NaN into the chart's own
+                // coordinates. The gate is finite now — refused by name.
+                // ----------------------------------------------------------
+                {
+                    string nanRatePath = Path.Combine(dir, "nan-rate.enfcap");
+                    string nanHeaderJson = "{\"schema_version\":1,\"sample_count\":2,\"sample_rate\":NaN}";
+                    byte[] nanJson = new System.Text.UTF8Encoding(false).GetBytes(nanHeaderJson);
+                    byte[] nanPayload = new byte[16];   // 2 samples x 8 bytes — the count law holds
+                    using (var nanFs = new FileStream(nanRatePath, FileMode.Create, FileAccess.Write))
+                    {
+                        byte[] nanMagic = new System.Text.UTF8Encoding(false).GetBytes(CaptureFile.Magic);
+                        nanFs.Write(nanMagic, 0, nanMagic.Length);
+                        byte[] nanLen = BitConverter.GetBytes(nanJson.Length);
+                        nanFs.Write(nanLen, 0, 4);
+                        nanFs.Write(nanJson, 0, nanJson.Length);
+                        nanFs.Write(nanPayload, 0, nanPayload.Length);
+                    }
+                    InvalidDataException nanEx = null;
+                    try { CaptureFile.ReadHeader(nanRatePath); }
+                    catch (InvalidDataException ex) { nanEx = ex; }
+                    SelfTest.Check(nanEx != null && nanEx.Message.Contains("sample_rate"),
+                        "R66 the finite gate: a hand-edited NaN sample_rate is refused by name (the old '<= 0' waved NaN and +Inf through — the lazy open built NaN into the chart's coordinates)",
+                        nanEx == null ? "no exception — the gate waved it" : nanEx.Message);
+                }
             }
             finally
             {
