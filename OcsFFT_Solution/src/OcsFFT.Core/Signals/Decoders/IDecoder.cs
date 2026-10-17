@@ -97,12 +97,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// <summary>Row kind, e.g. "activity", "byte", "start".</summary>
         public readonly string Kind;
         public readonly string Text;
+        /// <summary>R81 (S17a4-01, his V2 audit): the row's OWN lane.
+        /// In full-duplex SPI (and any two-line protocol) MOSI and MISO
+        /// bytes decode at the SAME StartSeconds, and the adapter's old
+        /// time-keyed map collapsed every MISO row onto the FIRST lane.
+        /// -1 = unassigned (the adapter then falls back to the annotation
+        /// map — the single-lane protocols, unchanged).</summary>
+        public readonly int Lane;
         public DecoderRow(double startSeconds, double endSeconds, string kind, string text)
+            : this(startSeconds, endSeconds, kind, text, -1)
+        {
+        }
+        public DecoderRow(double startSeconds, double endSeconds, string kind, string text,
+            int lane)
         {
             StartSeconds = startSeconds;
             EndSeconds = endSeconds;
             Kind = kind ?? "";
             Text = text ?? "";
+            Lane = lane;
         }
     }
 

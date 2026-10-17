@@ -30004,6 +30004,107 @@ CHECKS.extend([
 ])
 
 
+
+def check_r81_row_lane_and_validate_first_round():
+    """R81 (S17a4-01 + S17a4-02 from his V2 line-by-line report).
+    ROOT 1 (S17a4-01): FromDecoderResult built its laneByStart map
+    keyed by the EXACT StartSeconds double, first-wins on collision,
+    and every row's lane came from that map -- in full-duplex SPI
+    (and any two-line protocol) MOSI and MISO bytes decode at the
+    SAME StartSeconds, so every MISO row collapsed onto the FIRST
+    lane: the lane axis lied, lane-scoped queries returned both
+    streams under one lane, and the matcher's verdict named the wrong
+    lane for the MISO stream. THE LAW (his own design): the row
+    carries its OWN lane (DecoderRow.Lane, -1 = unassigned; an
+    unassigned row falls back to the annotation map -- the
+    single-lane protocols unchanged); SpiDecoder tags its rows.
+    ROOT 2 (S17a4-02): LoadUnified Extracted the whole payload (a
+    copy), then per-channel blocks with `8 * count` an INT multiply
+    (overflowing past 268M samples: 600M declared -> ~505 MB
+    allocated and only then the bounds death) and allocated the
+    sample arrays BEFORE the length check -- a corrupt or malicious
+    header walked straight into OutOfMemoryException, and the load
+    had no ceiling at all. THE LAW: VALIDATE BEFORE ALLOCATE -- pass
+    1 accumulates the declared length in LONG arithmetic (8L/4L) and
+    refuses (the 1 GiB ceiling, then the mismatch) BEFORE one sample
+    byte; the checksum runs over the file bytes IN PLACE (the payload
+    copy dies, ~4x -> ~2x peak); only then pass 2 extracts. Mirror
+    mirror_r81_row_lane_and_validate_first.py (10 laws) is the
+    executable spec; console +4 cards (the row's own lane, the
+    matcher's lane -- his test, and the two validate-before-allocate
+    refusals)."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    # ---- S17a4-01: the row's own lane ----
+    with open(os.path.join(core, 'Signals', 'Decoders', 'IDecoder.cs'), 'r', encoding='utf-8-sig') as f:
+        idec = f.read()
+    if idec.count('public DecoderRow(double startSeconds, double endSeconds, string kind, string text,\n            int lane)') != 1 \
+            or idec.count('Kind = kind ?? "";\n            Text = text ?? "";\n            Lane = lane;') != 1:
+        problems.append('DecoderRow must own its Lane field (the 5-arg constructor and its assignment -- the annotation ctor carries the same Lane = lane line)')
+    if idec.count(': this(startSeconds, endSeconds, kind, text, -1)') != 1:
+        problems.append('the 4-arg DecoderRow constructor must chain with lane = -1 (the 46 existing sites unchanged)')
+    with open(os.path.join(core, 'Signals', 'Decoders', 'SpiDecoder.cs'), 'r', encoding='utf-8-sig') as f:
+        spi = f.read()
+    if spi.count('new DecoderRow(start / fs, i / fs, kind, text, lane)') != 1:
+        problems.append('SpiDecoder must tag its rows with the lane (the deciding line)')
+    with open(os.path.join(core, 'Capture', 'DecodeEvents.cs'), 'r', encoding='utf-8-sig') as f:
+        de = f.read()
+    if de.count('if (row.Lane >= 0)') != 1 or de.count('entry.Lane = row.Lane;') != 1:
+        problems.append("the adapter's deciding block must let the row's OWN lane win (the map stays the fallback)")
+
+    # ---- S17a4-02: validate before allocate ----
+    with open(os.path.join(core, 'Capture', 'CaptureFile.Unified.cs'), 'r', encoding='utf-8-sig') as f:
+        cu = f.read()
+    if cu.count('expectedLength += 8L * count;') != 1 or cu.count('expectedLength += 4L * count;') != 1:
+        problems.append('pass 1 must accumulate the declared length in LONG arithmetic (8L/4L per count)')
+    if cu.count('if (expectedLength > MaxUnifiedPayloadBytes)') != 1:
+        problems.append('the DECLARED length must face the 1 GiB load ceiling (the tiny-file-with-a-huge-header case)')
+    if cu.count('throw Corrupt("payload exceeds the load ceiling: " + payloadLength') != 1:
+        problems.append('the ACTUAL payload length must face the 1 GiB load ceiling too (the load-side refusal, before the checksum walk)')
+    if 'Extract(all, headerOffset + headerLength, (int)payloadLength)' in cu:
+        problems.append('the whole-payload Extract copy must be GONE (the checksum reads the file bytes in place)')
+    if cu.count('Fnv1a64Hex(all, headerOffset + headerLength, (int)payloadLength)') != 1:
+        problems.append('the checksum must run over the file bytes IN PLACE (the range overload)')
+    if 'Extract(payload,' in cu:
+        problems.append('the whole-payload extraction must be GONE (pass 2 extracts from the file bytes)')
+    if cu.count('byte[] block = Extract(all, payloadBase + offset, 8 * count);') != 1:
+        problems.append('pass 2 must extract the analog blocks straight from the file bytes (payloadBase + offset)')
+    # the R63 ordering lesson: the refusal must PRECEDE the extraction
+    ix_mismatch = cu.find('if (expectedLength != payloadLength)')
+    ix_extract = cu.find('foreach (IDictionary<string, object> entry in analogEntries)')
+    ix_blockcopy = cu.find('byte[] block = Extract(all, payloadBase + offset, 8 * count);')
+    if not (0 <= ix_mismatch < ix_extract < ix_blockcopy):
+        problems.append('the order is the law: mismatch refusal BEFORE the pass-2 walk BEFORE the first extraction (validate before allocate)')
+
+    # ---- the console cards ----
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for needle in ("R81 the row's own lane:", "R81 the matcher's lane (his test):",
+                   'R81 validate before allocate (his acceptance):',
+                   'R81 validate before allocate:'):
+        if st.count(needle) != 1:
+            problems.append('the console card "%s" must exist exactly once' % needle)
+
+    # ---- the mirror ----
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r81_row_lane_and_validate_first.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r81_row_lane_and_validate_first.py must exist (mirror-first: the row lane + validate-first round)')
+    else:
+        try:
+            r81r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r81r.stdout:
+                problems.append('mirror_r81_row_lane_and_validate_first.py must PASS: ' + r81r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r81_row_lane_and_validate_first.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R81 the decoded row's own lane + the unified loader's validate-before-allocate (S17a4-01 + S17a4-02 from his V2 line-by-line report). S17a4-01: FromDecoderResult built its laneByStart map keyed by the EXACT StartSeconds double, first-wins on collision, and every row's lane came from that map -- in full-duplex SPI (and any two-line protocol) MOSI and MISO bytes decode at the SAME StartSeconds, so every MISO row collapsed onto the FIRST lane (the lane axis lied, lane-scoped queries returned both streams under one lane, and the matcher's verdict named the wrong lane for the MISO stream); the law (his own design): the row carries its OWN lane (DecoderRow.Lane, -1 = unassigned; an unassigned row falls back to the annotation map -- the single-lane protocols unchanged), and SpiDecoder tags its rows; the honest interleave: with the pattern source left empty the walker's run key breaks at every MOSI/MISO alternation under BOTH laws (a source switch is a stream switch, the documented semantics) -- the fix's matcher value is the verdict's lane and the lane-scoped queries. S17a4-02: LoadUnified Extracted the whole payload (a copy), then per-channel blocks with 8 * count an INT multiply (overflowing past 268M samples: 600M declared -> ~505 MB allocated and only then the bounds death) and allocated the sample arrays BEFORE the length check -- a corrupt or malicious header walked straight into OutOfMemoryException, and the load had no ceiling; the law: VALIDATE BEFORE ALLOCATE -- pass 1 accumulates the declared length in LONG arithmetic and refuses (the 1 GiB ceiling, then the mismatch) BEFORE one sample byte, the checksum runs over the file bytes IN PLACE (the payload copy dies, ~4x -> ~2x peak), only then pass 2 extracts. Mirror mirror_r81_row_lane_and_validate_first.py (10 laws -- it trued its author three times: the well-formed allocation arithmetic, the mismatch fixture, and the copy-count accounting) is the executable spec; console +4 cards", check_r81_row_lane_and_validate_first_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

@@ -68,7 +68,18 @@ namespace Enf.OcsFFT.Core.Capture
                     entry.EndSeconds = row.EndSeconds;
                 }
                 int lane;
-                if (laneByStart.TryGetValue(row.StartSeconds, out lane))
+                if (row.Lane >= 0)
+                {
+                    // R81 (S17a4-01, his V2 audit): the row carries its OWN
+                    // lane. The map below is keyed by the EXACT StartSeconds
+                    // double, first-wins — in full-duplex SPI the MOSI and
+                    // MISO bytes share one StartSeconds and every MISO row
+                    // collapsed onto the FIRST lane (the lane axis lied,
+                    // lane-scoped queries returned both streams, and the
+                    // matcher's verdict named the wrong lane for MISO).
+                    entry.Lane = row.Lane;
+                }
+                else if (laneByStart.TryGetValue(row.StartSeconds, out lane))
                 {
                     entry.Lane = lane;
                 }

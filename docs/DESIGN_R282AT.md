@@ -10805,3 +10805,54 @@ Expected bench: **3149 passed / 0 failed without the DLL, 3150 with
 it**.
 
 Firmware untouched. Stamp R282.176 / 0.1.176.
+
+
+## PART R81 — THE ROW'S OWN LANE + VALIDATE BEFORE ALLOCATE
+
+(The V2-audit gap inventory — S17a4-01 + S17a4-02, the report's own
+benefit/cost pick after File.Replace and the YAML scalar.)
+
+ROOT 1 (S17a4-01): FromDecoderResult built its laneByStart map keyed
+by the EXACT StartSeconds double — first-wins on collision — and
+every row's lane came from that map. In full-duplex SPI (and any
+two-line protocol) MOSI and MISO bytes decode at the SAME
+StartSeconds, so every MISO row collapsed onto the FIRST lane: the
+lane axis lied, lane-scoped queries returned both streams under one
+lane, and the matcher's verdict named the wrong lane for the MISO
+stream. THE LAW (his own design): the row carries its OWN lane —
+DecoderRow.Lane (-1 = unassigned; an unassigned row falls back to the
+annotation map, the single-lane protocols unchanged) — and SpiDecoder
+tags its rows. The honest interleave, trued in the mirror: with the
+pattern source left empty the walker's run key breaks at every
+MOSI/MISO alternation under BOTH laws (a source switch is a stream
+switch, the documented semantics) — the fix's matcher value is the
+verdict's own lane and the lane-scoped queries.
+
+ROOT 2 (S17a4-02): LoadUnified Extracted the whole payload (a copy),
+then per-channel blocks with `8 * count` an INT multiply (overflowing
+past 268M samples: 600M declared ⇒ ~505 MB allocated and only then
+the bounds death; 300M ⇒ a negative size) and allocated the sample
+arrays BEFORE the length check at the end — a corrupt or malicious
+header walked straight into OutOfMemoryException, and the load had no
+ceiling at all. THE LAW: VALIDATE BEFORE ALLOCATE — pass 1 walks the
+descriptors, accumulates the declared length in LONG arithmetic
+(8L/4L) and refuses — the 1 GiB ceiling first, then the mismatch —
+BEFORE one sample byte is touched; the actual payload length faces
+the same ceiling before the checksum walk; the checksum runs over the
+file bytes IN PLACE (the range FNV — the payload copy dies, ~4× ⇒
+~2× peak); only then pass 2 extracts from the file bytes.
+
+Mirror-first (mirror_r81_row_lane_and_validate_first.py, 10 laws —
+it trued its author three times: the well-formed allocation
+arithmetic, the mismatch fixture, the copy-count accounting). The
+negative battery taught the pin lesson again in a new dress: the
+first NEG C was accidentally a NO-OP (the block moved to where it
+already was) and the pin correctly stayed green — trued the PLANT,
+and the real break went red. Console +4 cards (the row's own lane on
+a full-duplex 41 42/00 00 fixture, the matcher's lane — his test —
+and the two validate-before-allocate refusals: 600M samples → the
+ceiling, 3-vs-16 → the mismatch). Negatives 4/4; battery **347/347**.
+Expected bench: **3153 passed / 0 failed without the DLL, 3154 with
+it**.
+
+Firmware untouched. Stamp R282.177 / 0.1.177.

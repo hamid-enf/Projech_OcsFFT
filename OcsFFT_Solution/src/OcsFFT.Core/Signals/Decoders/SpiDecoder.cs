@@ -220,7 +220,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     {
                         text += " '" + (char)value + "'";
                     }
-                    result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text));
+                    // R81 (S17a4-01): the row carries its OWN lane — MOSI and
+                    // MISO bytes are simultaneous (same StartSeconds) and the
+                    // adapter's time-keyed map collapsed both onto MOSI.
+                    result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text, lane));
                     result.Annotations.Add(new DecoderAnnotation(start / fs, i / fs, lane, hex));
                     bitCount = 0;
                     value = 0;

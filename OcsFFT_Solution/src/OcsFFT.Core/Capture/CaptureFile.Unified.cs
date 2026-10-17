@@ -198,9 +198,20 @@ namespace Enf.OcsFFT.Core.Capture
 
             string checksumFn = Dicts.AsString(header, "checksum_fn", "");
             if (checksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + checksumFn);
+            // R81 (S17a4-02, his V2 audit): the load-side ceiling — the
+            // save side always had it; a file past it refuses BEFORE the
+            // checksum walk, never in the allocator.
+            if (payloadLength > MaxUnifiedPayloadBytes)
+            {
+                throw Corrupt("payload exceeds the load ceiling: " + payloadLength
+                    + " bytes (max " + MaxUnifiedPayloadBytes + ").");
+            }
             string storedChecksum = Dicts.AsString(header, "payload_checksum", "");
-            byte[] payload = Extract(all, headerOffset + headerLength, (int)payloadLength);
-            if (Fnv1a64Hex(payload) != storedChecksum.ToUpperInvariant())
+            // R81 (S17a4-02): the checksum runs over the FILE BYTES IN
+            // PLACE — the whole-payload Extract copy is gone (~4x peak
+            // -> ~2x + a transient per-channel block).
+            if (Fnv1a64Hex(all, headerOffset + headerLength, (int)payloadLength)
+                != storedChecksum.ToUpperInvariant())
             {
                 throw Corrupt("payload checksum mismatch — file is damaged");
             }
@@ -220,8 +231,19 @@ namespace Enf.OcsFFT.Core.Capture
             }
             capture.CreatedUtc = createdUtc;
 
+            // R81 (S17a4-02, his V2 audit): VALIDATE BEFORE ALLOCATE.
+            // Pass 1 walks the descriptors, accumulates the declared
+            // length in LONG arithmetic and refuses — the ceiling first,
+            // then the mismatch — BEFORE one sample byte is touched. The
+            // old law interleaved the walk with the extraction: the
+            // per-channel Extract ran `8 * count` as an INT multiply
+            // (overflowing past 268M samples: 600M declared -> a ~505 MB
+            // allocation and only THEN the bounds death; 300M -> a
+            // negative size) and `new double[count]` came BEFORE the
+            // length check at the end — a corrupt or malicious header
+            // walked straight into OutOfMemoryException.
             long expectedLength = 0;
-            int offset = 0;
+            var analogEntries = new List<IDictionary<string, object>>();
             IEnumerable analogRaw = Dicts.Get(header, "analog") as IEnumerable;
             if (analogRaw != null)
             {
@@ -232,19 +254,10 @@ namespace Enf.OcsFFT.Core.Capture
                     int count = Dicts.AsInt(entry, "sample_count", -1);
                     if (count < 0) throw Corrupt("analog channel declares a negative sample count");
                     expectedLength += 8L * count;
-                    var channel = new AnalogChannel
-                    {
-                        Name = Dicts.AsString(entry, "name", ""),
-                        SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0),
-                        ProbeScale = Dicts.AsDouble(entry, "probe_scale", 1.0),
-                        Unit = Dicts.AsString(entry, "unit", "V")
-                    };
-                    byte[] block = Extract(payload, offset, 8 * count);
-                    channel.Samples = FromLittleEndianBytes(block, count);
-                    capture.Analog.Add(channel);
-                    offset += 8 * count;
+                    analogEntries.Add(entry);
                 }
             }
+            var digitalEntries = new List<IDictionary<string, object>>();
             IEnumerable digitalRaw = Dicts.Get(header, "digital") as IEnumerable;
             if (digitalRaw != null)
             {
@@ -255,22 +268,52 @@ namespace Enf.OcsFFT.Core.Capture
                     int count = Dicts.AsInt(entry, "sample_count", -1);
                     if (count < 0) throw Corrupt("digital group declares a negative sample count");
                     expectedLength += 4L * count;
-                    var group = new DigitalGroup
-                    {
-                        Name = Dicts.AsString(entry, "name", ""),
-                        LaneCount = Dicts.AsInt(entry, "lane_count", 0),
-                        SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0)
-                    };
-                    byte[] block = Extract(payload, offset, 4 * count);
-                    group.Words = WordsFromLittleEndianBytes(block, count);
-                    capture.Digital.Add(group);
-                    offset += 4 * count;
+                    digitalEntries.Add(entry);
                 }
+            }
+            if (expectedLength > MaxUnifiedPayloadBytes)
+            {
+                throw Corrupt("declared payload exceeds the load ceiling: descriptors declare "
+                    + expectedLength + " bytes (max " + MaxUnifiedPayloadBytes + ").");
             }
             if (expectedLength != payloadLength)
             {
                 throw Corrupt("payload length mismatch: descriptors declare " + expectedLength
                     + " bytes, file holds " + payloadLength);
+            }
+
+            // Pass 2: the extraction — the counts are validated against
+            // the ceiling now, so the int block lengths cannot overflow.
+            int payloadBase = headerOffset + headerLength;
+            int offset = 0;
+            foreach (IDictionary<string, object> entry in analogEntries)
+            {
+                int count = Dicts.AsInt(entry, "sample_count", -1);
+                var channel = new AnalogChannel
+                {
+                    Name = Dicts.AsString(entry, "name", ""),
+                    SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0),
+                    ProbeScale = Dicts.AsDouble(entry, "probe_scale", 1.0),
+                    Unit = Dicts.AsString(entry, "unit", "V")
+                };
+                byte[] block = Extract(all, payloadBase + offset, 8 * count);
+                channel.Samples = FromLittleEndianBytes(block, count);
+                capture.Analog.Add(channel);
+                offset += 8 * count;
+            }
+            foreach (IDictionary<string, object> entry in digitalEntries)
+            {
+                int count = Dicts.AsInt(entry, "sample_count", -1);
+                var group = new DigitalGroup
+                {
+                    Name = Dicts.AsString(entry, "name", ""),
+                    LaneCount = Dicts.AsInt(entry, "lane_count", 0),
+                    SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0)
+                };
+                byte[] block = Extract(all, payloadBase + offset, 4 * count);
+                group.Words = WordsFromLittleEndianBytes(block, count);
+                capture.Digital.Add(group);
+                offset += 4 * count;
             }
 
             capture.Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations"));
@@ -307,6 +350,20 @@ namespace Enf.OcsFFT.Core.Capture
                 }
             }
             return bytes;
+        }
+
+        /// <summary>R81 (S17a4-02): the checksum over the file bytes IN
+        /// PLACE — offset + count, never a payload copy. The verdict is
+        /// byte-identical to the single-argument form.</summary>
+        private static string Fnv1a64Hex(byte[] data, int offset, int count)
+        {
+            ulong hash = 0xcbf29ce484222325UL;
+            for (int i = 0; i < count; i++)
+            {
+                hash ^= data[offset + i];
+                hash *= 0x100000001b3UL;
+            }
+            return hash.ToString("X16", CultureInfo.InvariantCulture);
         }
 
         private static uint[] WordsFromLittleEndianBytes(byte[] bytes, int count)

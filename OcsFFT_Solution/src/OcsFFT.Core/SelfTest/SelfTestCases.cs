@@ -10364,6 +10364,46 @@ namespace Enf.OcsFFT.Core
                 "annotations: one per byte on the data lanes, hex labels",
                 r.Error ?? ("count " + r.Annotations.Count));
 
+            // ---- R81 (S17a4-01, his V2 audit): the row's OWN lane --------
+            // Full-duplex SPI decodes MOSI and MISO at the SAME
+            // StartSeconds; the adapter's old time-keyed map (first-wins)
+            // collapsed every MISO row onto the FIRST lane — the lane axis
+            // lied, lane-scoped queries returned both streams under one
+            // lane, and the matcher's verdict named the wrong lane for
+            // the MISO stream.
+            uint[] duplex81 = BuildSpiStream(new[] { 0x41, 0x42 }, new[] { 0x00, 0x00 }, 0, 0);
+            var duplexCapture81 = new LogicCapture(duplex81, Fs, 10);
+            var duplexConfig81 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            duplexConfig81.MapPin("sclk", 0);
+            duplexConfig81.MapPin("mosi", 1);
+            duplexConfig81.MapPin("miso", 2);
+            duplexConfig81.MapPin("cs", 3);
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult duplex81Result =
+                spi.Decode(duplexCapture81, duplexConfig81);
+            List<CaptureEvent> duplex81Events =
+                DecodeEvents.FromDecoderResult("spi", duplex81Result);
+            SelfTest.Check(duplex81Result.Error == null && duplex81Events.Count == 4
+                && duplex81Events[0].Source == "spi-mosi" && duplex81Events[0].Lane == 1
+                && duplex81Events[1].Source == "spi-mosi" && duplex81Events[1].Lane == 1
+                && duplex81Events[2].Source == "spi-miso" && duplex81Events[2].Lane == 2
+                && duplex81Events[3].Source == "spi-miso" && duplex81Events[3].Lane == 2,
+                "R81 the row's own lane: full-duplex SPI (MOSI = 41 42, MISO = 00 00, simultaneous — one StartSeconds per byte pair) keeps MOSI on lane 1 and MISO on lane 2 — the old time-keyed map collapsed all four events onto the FIRST lane",
+                duplex81Result.Error ?? (duplex81Events.Count + " events"));
+
+            UnifiedCapture duplex81Fed = UnifiedCapture.FromLogic(duplexCapture81, "LA");
+            DecodeEvents.AddTo(duplex81Fed, "spi", duplex81Result);
+            var duplex81Db = new EventDatabase(duplex81Fed);
+            var mosiPattern81 = ProtocolPattern.Parse("41 42");
+            mosiPattern81.Source = "spi-mosi";
+            var misoPattern81 = ProtocolPattern.Parse("00 00");
+            misoPattern81.Source = "spi-miso";
+            List<ProtocolMatch> mosiMatch81 = ProtocolMatcher.Find(duplex81Db, mosiPattern81);
+            List<ProtocolMatch> misoMatch81 = ProtocolMatcher.Find(duplex81Db, misoPattern81);
+            SelfTest.Check(mosiMatch81.Count == 1 && mosiMatch81[0].Lane == 1
+                && misoMatch81.Count == 1 && misoMatch81[0].Lane == 2,
+                "R81 the matcher's lane (his test): searching 41 42 on the MOSI stream -> one match, Lane = 1; searching 00 00 on the MISO stream -> one match, Lane = 2 — the old verdict named the FIRST lane for the MISO match (the bytes rode the other line)",
+                "mosi " + mosiMatch81.Count + "/miso " + misoMatch81.Count);
+
             // ---- the other three modes --------------------------------------
             uint[] w1 = BuildSpiStream(new[] { 0x45, 0x4E }, null, 0, 1);
             var mode1 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
@@ -13479,6 +13519,63 @@ namespace Enf.OcsFFT.Core
                 {
                     CaptureFile.LoadUnified(truncatedPath);
                 }, "integrity: a truncated file is rejected by the exact length check");
+
+                // ---- R81 (S17a4-02, his V2 audit): VALIDATE BEFORE ALLOCATE
+                //      The old law Extracted per-channel blocks with `8 *
+                //      count` an INT multiply and allocated the sample
+                //      arrays BEFORE the length check — a header declaring
+                //      sample_count = 600M walked into `new byte[505 MB]`
+                //      (8 * 600M overflows the int to 505,032,704) and only
+                //      then died. Pass 1 now accumulates the declared
+                //      length in LONG arithmetic and refuses — the 1 GiB
+                //      ceiling first — before one sample byte is touched.
+                byte[] payload81 = new byte[16];
+                for (int i = 0; i < payload81.Length; i++) payload81[i] = (byte)(i * 17 + 3);
+                ulong fnv81 = 0xcbf29ce484222325UL;
+                for (int i = 0; i < payload81.Length; i++)
+                {
+                    fnv81 ^= payload81[i];
+                    fnv81 *= 0x100000001b3UL;
+                }
+                Action<int, string, string> writeR81 = delegate(int sampleCount, string name, string expect)
+                {
+                    var header81 = new Dictionary<string, object>
+                    {
+                        { "schema_version", 2 },
+                        { "checksum_fn", "fnv1a64" },
+                        { "payload_checksum", fnv81.ToString("X16", CultureInfo.InvariantCulture) },
+                        { "analog", new List<object> { new Dictionary<string, object>
+                            {
+                                { "name", "ch1" }, { "sample_rate", 1000.0 },
+                                { "probe_scale", 1.0 }, { "unit", "V" },
+                                { "sample_count", sampleCount }
+                            } } }
+                    };
+                    string r81Path = Path.Combine(dir, name);
+                    using (var stream = new FileStream(r81Path, FileMode.Create, FileAccess.Write))
+                    {
+                        byte[] magicBytes = Encoding.ASCII.GetBytes(CaptureFile.Magic);
+                        stream.Write(magicBytes, 0, magicBytes.Length);
+                        byte[] headerBytes81 = new UTF8Encoding(false).GetBytes(Json.Write(header81));
+                        byte[] lenBytes81 = BitConverter.GetBytes(headerBytes81.Length);
+                        stream.Write(lenBytes81, 0, 4);
+                        stream.Write(headerBytes81, 0, headerBytes81.Length);
+                        stream.Write(payload81, 0, payload81.Length);
+                    }
+                    try
+                    {
+                        CaptureFile.LoadUnified(r81Path);
+                        SelfTest.Check(false, expect);
+                    }
+                    catch (InvalidDataException ex)
+                    {
+                        SelfTest.Check(true, expect, ex.Message);
+                    }
+                };
+                writeR81(600000000, "r81-ceiling.enfcap",
+                    "R81 validate before allocate (his acceptance): a header declaring sample_count = 600,000,000 (8L*600M = 4.8 GB, past the 1 GiB load ceiling) is refused BEFORE one sample byte is touched — the old law\'s INT multiply 8*600M overflowed to 505,032,704, allocated ~505 MB and only then died");
+                writeR81(3, "r81-mismatch.enfcap",
+                    "R81 validate before allocate: a header declaring 3 samples (24 bytes) against a 16-byte payload is refused by the pass-1 length check — no extraction, no allocation, the plain-language mismatch");
 
                 var futureHeader = new Dictionary<string, object> { { "schema_version", 3 } };
                 byte[] futureBytes = new UTF8Encoding(false).GetBytes(Json.Write(futureHeader));
