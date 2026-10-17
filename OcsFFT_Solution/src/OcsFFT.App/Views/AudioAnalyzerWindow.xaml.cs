@@ -586,7 +586,10 @@ namespace Enf.OcsFFT.App.Views
                     ys.Add(_sweepPoints[i].ThdPercent);
                 }
                 SweepChart.SetAxisStyle("Level (V)", "THD (%)",
-                    AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    // R73 (C27): the volt-bearing level axis joins the Si
+                    // law (the unit parses from the title); THD % stays
+                    // Plain — the enum's own doc for unitless readings.
+                    AxisTickStyle.Si, AxisTickStyle.Plain);
                 SweepChart.SetParametricData(0, xs.ToArray(), ys.ToArray());
                 SweepChart.ZoomExtents();
                 SweepStatusText.Text = "10 steps @ 1 kHz · 0.1 V → "

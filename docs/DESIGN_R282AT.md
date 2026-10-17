@@ -10382,3 +10382,50 @@ bench console meter: **3123 passed without the DLL, 3124 with it**
 (3122 + 1 [+1]).
 
 Firmware untouched. Stamp R282.168 / 0.1.168.
+
+
+## PART R73 — THE VOLT-TICK ROUND
+
+(The R271 inventory's C27, the law's live remainder — "the same law,
+the other axis." The census re-run first: A07 was already closed by
+R273 — the IEEE power-ratio SNR with the explicit no-ENBW-factor
+analysis — and the scope's X-Y mode already turns its Y Si with the
+mode, R269. What remained were TWO stragglers.)
+
+The catch: five windows already ride (Si, Si) on volt axes
+(ArbWaveEditor, MeasurementSuite, MixedSignal, PowerProfiler,
+SignalLab) — but the modulation constellation kept "I (V)"/"Q (V)" on
+(Plain, Plain), BOTH volt axes bare (a 16-QAM point at (0.5, -0.25)
+read ticks "0.5"/"-0.25", the volt only in the title), and the audio
+sweep kept its "Level (V)" axis on Plain while the THD % axis beside
+it was honestly Plain.
+
+THE LAW, generalised: a volt-bearing title means a unit-bearing tick
+style — every SetAxisStyle axis whose title contains "(V)" must ride
+Si; the provider parses the unit from the title's parentheses ("I
+(V)" -> "V", the tick reads "500 mV"), riding the console-pinned
+EngineeringFormat (no new number formatting: "1" -> "1V", "0" -> "0
+V", "500 m" -> "500 mV"). Plain stays HONEST for dB/deg/%/samples/
+unitless titles — the enum's own doc — and the R72 dB axes ride the
+title, never the ticks. The static check enforces the law over EVERY
+call site in the tree, shape-free: the negative battery planted a NEW
+volt-bearing Plain axis in an untouched window and the sweep caught
+it.
+
+The mirror (mirror_r73_volt_ticks.py, 10 laws) ran first: the pinned
+engine, the provider's law, the title parse, the two stragglers, the
+fix, the majority precedent, the honest Plain, the untouched dB axes,
+the constellation before/after, the generalised detector. (Two of the
+mirror's own laws were trued to the ENGINE's real shape on the first
+run — "1V" glued, not "1 V": the model must follow the code, never
+the aesthetic.)
+
+UI-side law, the R53/R54/R70-R72 precedent: no headless console card.
+Negative battery 4/4 (the constellation reverted; the sweep's level
+axis reverted; the mirror's unit-append dropped — three laws broke;
+a NEW volt-Plain axis planted in the dashboard — the generalised
+sweep caught it, the law is not pin-shaped) + silent control; full
+battery **339/339**. The expected bench console meter is UNCHANGED:
+**3123 passed without the DLL, 3124 with it** (no console card).
+
+Firmware untouched. Stamp R282.169 / 0.1.169.

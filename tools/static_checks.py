@@ -29316,6 +29316,90 @@ CHECKS.extend([
 ])
 
 
+def check_r73_volt_ticks_round():
+    """R73 (the R271 inventory's C27, the law's live remainder -- "the
+    same law, the other axis"): R269/R270 put SI units on the X ticks
+    and five windows already ride (Si, Si) on volt axes, but TWO
+    stragglers kept VOLT-BEARING axes on the Plain style -- bare
+    gridlines, the unit only in the title: the modulation
+    constellation ("I (V)"/"Q (V)", Plain/Plain) and the audio sweep's
+    level axis ("Level (V)", Plain). THE LAW, generalised: a
+    volt-bearing title means a unit-bearing tick style -- any
+    SetAxisStyle axis whose title contains "(V)" must ride Si (the
+    provider parses the unit from the title's parentheses; Plain stays
+    HONEST for dB/deg/%/samples/unitless titles, the enum's own doc).
+    The static check enforces the law over EVERY call site in the
+    tree; mirror mirror_r73_volt_ticks.py (10 laws) is the executable
+    spec (the provider rides the console-pinned EngineeringFormat --
+    no new number formatting)."""
+    problems = []
+    views_dir = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views')
+    if not os.path.isdir(views_dir):
+        return ['the views directory must exist (the volt-tick round)']
+    import re as _re
+    call_pat = _re.compile(
+        r'SetAxisStyle\(\s*'
+        r'(?:"([^"]*)"|([^,]+?))\s*,\s*'
+        r'(?:"([^"]*)"|([^,]+?))\s*,\s*'
+        r'([^,]+?)\s*,\s*'
+        r'([^;]+?)\);',
+        _re.S)
+    checked = 0
+    for fn in sorted(os.listdir(views_dir)):
+        if not fn.endswith('.xaml.cs'):
+            continue
+        path = os.path.join(views_dir, fn)
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            code = f.read()
+        # strip line comments so the round's own comments never confuse the parse
+        code_nc = _re.sub(r'//[^\n]*', '', code)
+        for m in call_pat.finditer(code_nc):
+            checked += 1
+            x_title = m.group(1) if m.group(1) is not None else m.group(2)
+            y_title = m.group(3) if m.group(3) is not None else m.group(4)
+            x_style = m.group(5)
+            y_style = m.group(6)
+            for title, style, axis in ((x_title, x_style, 'X'), (y_title, y_style, 'Y')):
+                if title and '(V)' in title and 'Si' not in style:
+                    problems.append('%s: the %s axis %r carries volts but rides a bare tick style (%s) -- the volt-tick law (C27/R73)' % (fn, axis, title.strip(), style.strip()))
+    if checked < 20:
+        problems.append('the volt-tick sweep must cover the views\' SetAxisStyle call sites (found only %d -- the parser broke)' % checked)
+
+    # ---- the two fixed lines stay ----
+    mod_path = os.path.join(views_dir, 'ModulationAnalyzerWindow.xaml.cs')
+    aud_path = os.path.join(views_dir, 'AudioAnalyzerWindow.xaml.cs')
+    with open(mod_path, 'r', encoding='utf-8-sig') as f:
+        mod = f.read()
+    with open(aud_path, 'r', encoding='utf-8-sig') as f:
+        aud = f.read()
+    if 'ConstellationChart.SetAxisStyle("I (V)", "Q (V)",' not in mod:
+        problems.append("the constellation's I/Q title pair must stay")
+    if mod.count('AxisTickStyle.Si, AxisTickStyle.Si);') < 1:
+        problems.append("the constellation's I/Q axes must ride (Si, Si) -- the round's own fix")
+    if 'SweepChart.SetAxisStyle("Level (V)", "THD (%)",' not in aud:
+        problems.append("the sweep's title pair must stay")
+    if 'AxisTickStyle.Si, AxisTickStyle.Plain);' not in aud:
+        problems.append("the sweep's level axis must ride Si (the THD % axis stays Plain)")
+
+    # ---- the mirror ----
+    mirror73 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r73_volt_ticks.py')
+    if not os.path.exists(mirror73):
+        problems.append('tools/mirrors/mirror_r73_volt_ticks.py must exist (mirror-first: the volt-tick round)')
+    else:
+        try:
+            r73r = subprocess.run([sys.executable, mirror73], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r73r.stdout:
+                problems.append('mirror_r73_volt_ticks.py must PASS (the volt-tick round): ' + r73r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r73_volt_ticks.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R73 the volt-tick round (the R271 inventory's C27, the law's live remainder -- 'the same law, the other axis': R269/R270 put SI units on the X ticks, five windows already ride (Si, Si) on volt axes and the scope's X-Y mode turns its Y Si with the mode, but TWO stragglers kept VOLT-BEARING axes on the Plain style -- bare gridlines, the unit only in the title: the modulation constellation ('I (V)'/'Q (V)', Plain/Plain -- a 16-QAM point at (0.5, -0.25) read ticks '0.5'/'-0.25') and the audio sweep's level axis ('Level (V)', Plain); THE LAW, generalised: a volt-bearing title means a unit-bearing tick style -- every SetAxisStyle axis whose title contains '(V)' must ride Si, the provider parses the unit from the title's parentheses ('I (V)' -> 'V', the tick reads '500 mV'), and the static check enforces exactly this over EVERY call site in the tree; Plain stays HONEST for dB/deg/%/samples/unitless titles (the enum's own doc -- the R72 dB axes ride the title, never the ticks); the provider rides the console-pinned EngineeringFormat (no new number formatting: '1' -> '1V', '0' -> '0 V', '500 m' -> '500 mV'); UI-side law, the R53/R54/R70-R72 precedent: mirror mirror_r73_volt_ticks.py (10 laws) is the executable spec, no headless console card)", check_r73_volt_ticks_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

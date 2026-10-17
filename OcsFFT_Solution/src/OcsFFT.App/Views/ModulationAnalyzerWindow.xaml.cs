@@ -48,7 +48,10 @@ namespace Enf.OcsFFT.App.Views
             // R198 wiring: titled axes, SI/plain ticks, sticky zoom + the
             // scope's toolbar on every chart of the view
             ConstellationChart.SetAxisStyle("I (V)", "Q (V)",
-                AxisTickStyle.Plain, AxisTickStyle.Plain);
+                // R73 (C27, the law's live remainder): a volt-bearing axis
+                // carries its unit on the ticks — the Si style parses "V"
+                // from the title, every gridline reads "500 mV"
+                AxisTickStyle.Si, AxisTickStyle.Si);
             ConstellationChart.AutoStickyZoom = true;
             ConstellationZoomBar.Target = ConstellationChart;
             ConstellationChart.SetScatterMode(0, true);   // received (orange)
