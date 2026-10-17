@@ -29168,6 +29168,80 @@ CHECKS.extend([
 ])
 
 
+def check_r71_bin_sentence_round():
+    """R71 (the R271 inventory's C34, P2, CONFIRMED): the scope's
+    low-rate hint hard-coded the FFT's block -- 'bin = rate/N (... at a
+    4096 block)' with 4096 burned in -- while the analyzer's block is
+    user-selectable over {4096, 16384, 65536, 262144} and its DEFAULT
+    IS 65536 (_blockIndex = 2): the sentence lied 16x AT THE DEFAULT
+    (0.2258 Hz printed against 0.0141 Hz true on the 925 S/s bench)
+    and up to 64x at the top rung. THE LAW: the sentence divides by
+    the analyzer's CURRENT block, carried over the tap hub (the only
+    channel -- no window-to-window coupling), published at the
+    analyzer's construction AND at every selection; the hub's initial
+    value IS the analyzer's own default (65536), so the sentence is
+    right even before the window opens; the N in the text always
+    equals the N in the division; the rate side (the effective
+    decimated rate) and the low-rate gate ride unchanged. Mirror
+    mirror_r71_bin_sentence.py (10 laws) is the executable spec."""
+    problems = []
+    hub = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Services', 'ScopeTapHub.cs')
+    fft = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs')
+    scope = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs')
+    for p in (hub, fft, scope):
+        if not os.path.exists(p):
+            return ['the bin-sentence round lost a file: ' + os.path.basename(p)]
+    with open(hub, 'r', encoding='utf-8-sig') as f:
+        hcode = f.read()
+    with open(fft, 'r', encoding='utf-8-sig') as f:
+        fcode = f.read()
+    with open(scope, 'r', encoding='utf-8-sig') as f:
+        scode = f.read()
+
+    # ---- the hub channel ----
+    if 'public static int LiveFftBlockSamples' not in hcode:
+        problems.append('the hub lost the LiveFftBlockSamples channel (R71\'s own carrier)')
+    if 'private static int _liveFftBlockSamples = 65536;' not in hcode:
+        problems.append("the hub's initial value must be the analyzer's own default (65536 -- right before the window opens)")
+
+    # ---- the analyzer publishes (ctor AND selection -- count exactly 2) ----
+    pubs = fcode.count('ScopeTapHub.LiveFftBlockSamples = BlockSizes[_blockIndex];')
+    if pubs != 2:
+        problems.append('the analyzer must publish at construction AND at every selection (found %d)' % pubs)
+    if 'private int _blockIndex = 2;' not in fcode:
+        problems.append("the analyzer's own default (index 2 = 65536) must stay -- the hub initial and it are ONE number")
+
+    # ---- the scope's sentence ----
+    if 'int fftBlockR71 = ScopeTapHub.LiveFftBlockSamples;' not in scode:
+        problems.append("the scope's bin sentence must read the hub's current block")
+    if '_activeSampleRate / fftBlockR71' not in scode:
+        problems.append("the bin division must ride the current block (rate / fftBlockR71)")
+    if 'at the analyzer\'s current' not in scode:
+        problems.append('the sentence must NAME the block it divided by (one sentence, one number)')
+    if '_activeSampleRate / 4096.0' in scode:
+        problems.append("the burned-in 4096 division must be gone (C34's own catch)")
+    if 'at a 4096 block' in scode:
+        problems.append('the burned-in 4096 sentence must be gone (C34\'s own catch)')
+
+    # ---- the mirror ----
+    mirror71 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r71_bin_sentence.py')
+    if not os.path.exists(mirror71):
+        problems.append('tools/mirrors/mirror_r71_bin_sentence.py must exist (mirror-first: the bin-sentence round)')
+    else:
+        try:
+            r71r = subprocess.run([sys.executable, mirror71], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r71r.stdout:
+                problems.append('mirror_r71_bin_sentence.py must PASS (the bin-sentence round): ' + r71r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r71_bin_sentence.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R71 the low-rate bin sentence round (the R271 inventory's C34, P2, CONFIRMED -- the scope's low-rate hint burned 4096 into the FFT's bin sentence while the analyzer's block ladder is {4096, 16384, 65536, 262144} and its DEFAULT IS 65536: the sentence lied 16x AT THE DEFAULT (0.2258 Hz printed against 0.0141 Hz true on the 925 S/s bench) and up to 64x at the top rung -- only one rung of four ever told the truth; THE LAW: the sentence divides by the analyzer's CURRENT block, carried over the tap hub (the only channel, no window-to-window coupling), published at the analyzer's construction AND at every selection; the hub's initial value IS the analyzer's own default (65536 -- one number, two places, pinned together), so the sentence is right even before the window opens; the N in the text always equals the N in the division (one sentence, one number); the rate side (the effective decimated rate, _activeSampleRate) and the low-rate gate (decim > 1) ride unchanged -- the fix touches N only; UI-side law, the R53/R54/R70 precedent: mirror mirror_r71_bin_sentence.py (10 laws) is the executable spec, the static check pins the three files' lines, no headless console card)", check_r71_bin_sentence_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

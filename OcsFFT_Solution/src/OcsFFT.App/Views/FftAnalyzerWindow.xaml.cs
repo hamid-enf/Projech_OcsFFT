@@ -284,6 +284,12 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
+            // R71 (C34): publish the block the moment the window exists —
+            // the scope's low-rate bin sentence divides by THIS number (the
+            // old sentence burned 4096 in while the default here is 65536:
+            // a 16x lie at the default, 64x at the top rung).
+            ScopeTapHub.LiveFftBlockSamples = BlockSizes[_blockIndex];
+
             // R199 (chart epoch wave 2): titled axes + SI ticks. The spectrum
             // keeps its own range management (the window pins X/Y per
             // analysis). The WAVEFORM's wiring sits after its creation below
@@ -4419,6 +4425,9 @@ namespace Enf.OcsFFT.App.Views
         {
             if (index < 0 || index >= BlockSizes.Length) return;
             _blockIndex = index;
+            // R71 (C34): every selection publishes — the hub never holds a
+            // stale rung; the scope's bin sentence reads the CURRENT block.
+            ScopeTapHub.LiveFftBlockSamples = BlockSizes[_blockIndex];
             HighlightSelectorChips();
             if (!_analyzing) RunAnalysis();
         }

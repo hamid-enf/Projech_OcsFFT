@@ -2886,11 +2886,19 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_decimFactor > 1)
             {
+                // R71 (C34): the bin sentence divides by the analyzer's
+                // CURRENT block, carried over the tap hub — the old text
+                // burned 4096 in while the analyzer's default is 65536 (a
+                // 16x lie at the default, 64x at the top rung of the
+                // ladder). The N in the text is the N in the division.
+                int fftBlockR71 = ScopeTapHub.LiveFftBlockSamples;
                 return "Low-rate mode: the board runs at 3.7 kS/s and the scope decimates \u00d7"
                     + _decimFactor.ToString(CultureInfo.InvariantCulture)
                     + " (averaged) to " + FormatRate(_activeSampleRate) + "S/s effective — real samples, the Hi-Res law. "
                     + "The FFT's resolution: bin = rate/N ("
-                    + KnobFormat.Engineering(_activeSampleRate / 4096.0, "Hz") + " at a 4096 block).";
+                    + KnobFormat.Engineering(_activeSampleRate / fftBlockR71, "Hz")
+                    + " at the analyzer's current "
+                    + fftBlockR71.ToString("N0", CultureInfo.InvariantCulture) + "-point block).";
             }
             return "";
         }

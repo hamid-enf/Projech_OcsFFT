@@ -10286,3 +10286,47 @@ console meter is UNCHANGED: **3122 passed without the DLL, 3123 with
 it** (no console card this round).
 
 Firmware untouched. Stamp R282.166 / 0.1.166.
+
+
+## PART R71 — THE LOW-RATE BIN SENTENCE ROUND
+
+(The R271 inventory's C34, P2, CONFIRMED — the burned-in block.)
+
+The catch: the scope's low-rate hint burned 4096 into the FFT's bin
+sentence — "The FFT's resolution: bin = rate/N (... at a 4096 block)" —
+while the analyzer's block is user-selectable over the ladder
+{4096, 16384, 65536, 262144} and its DEFAULT IS 65536 (_blockIndex =
+2). The sentence lied 16x AT THE DEFAULT — on his 925 S/s low-rate
+bench it printed a 0.2258 Hz bin while the analyzer actually resolves
+0.0141 Hz — and up to 64x at the top rung: only one rung of four ever
+told the truth.
+
+THE LAW: the sentence divides by the analyzer's CURRENT block, carried
+over the tap hub — LiveFftBlockSamples, one volatile int, the only
+channel (no window-to-window coupling); the analyzer publishes at
+construction AND at every selection (the hub never holds a stale
+rung); the hub's initial value IS the analyzer's own default (65536 —
+one number, two places, pinned together), so the sentence is right
+even before the window opens; the N in the text always equals the N in
+the division (one sentence, one number); the rate side (the effective
+decimated rate, _activeSampleRate — the low-rate branch's own honesty)
+and the low-rate gate (decim > 1) ride unchanged — the fix touches N
+only.
+
+The mirror (mirror_r71_bin_sentence.py, 10 laws) ran first: the
+ladder and its default, the lie quantified at every rung, his bench's
+numbers, the identity at every rung, the publish law (ctor + every
+selection), the no-analyzer default, one-sentence-one-number, the
+unchanged rate side, the unchanged gate, the channel and the sequence
+(a block change followed by a hint rebuild reads the NEW N).
+
+UI-side law, the R53/R54/R70 precedent: no headless console card —
+the mirror is the executable spec, the static check pins the three
+files' lines. Negative battery 4/4 (the burned-in 4096 returned; the
+hub initial back to 4096 — wrong before the window opens; the
+selection publish dropped — a stale rung; the mirror's identity
+corrupted — two laws broke) + silent control; full battery **337/337**.
+The expected bench console meter is UNCHANGED: **3122 passed without
+the DLL, 3123 with it** (no console card this round).
+
+Firmware untouched. Stamp R282.167 / 0.1.167.

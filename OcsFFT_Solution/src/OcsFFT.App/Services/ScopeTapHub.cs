@@ -536,6 +536,21 @@ namespace Enf.OcsFFT.App.Services
             Volatile.Write(ref _liveTickMaxMs, 0);
         }
 
+        private static int _liveFftBlockSamples = 65536;
+
+        /// <summary>R71 (C34): the FFT analyzer's CURRENT block size, the
+        /// number the scope's low-rate bin sentence divides by. The
+        /// analyzer publishes at construction and at every selection; the
+        /// initial value is the analyzer's OWN default (65536, its
+        /// _blockIndex = 2) so the sentence is right even before the
+        /// window opens — one number, two places, pinned together. The
+        /// hub is the only channel: no window-to-window coupling.</summary>
+        public static int LiveFftBlockSamples
+        {
+            get { return Volatile.Read(ref _liveFftBlockSamples); }
+            set { Volatile.Write(ref _liveFftBlockSamples, value); }
+        }
+
         /// <summary>A subscription handle. Dispose releases it — the scope
         /// stops copying the moment the last handle dies.</summary>
         public sealed class Tap : IDisposable
