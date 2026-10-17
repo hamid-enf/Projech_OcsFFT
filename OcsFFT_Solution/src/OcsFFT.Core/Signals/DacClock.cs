@@ -347,7 +347,26 @@ namespace Enf.OcsFFT.Core.Signals
             var codes = new ushort[voltsTable.Length];
             for (int i = 0; i < voltsTable.Length; i++)
             {
-                double code = Math.Round(voltsTable[i] / vref * levels);
+                // R78 (S17c-02, his V2 audit): a non-finite sample is
+                // CLIPPED and COUNTED, never a silent cast — Math.Round(NaN)
+                // is NaN, NaN fails both clamps below, and the unchecked
+                // (int)NaN silently played code 0 while the clip counter
+                // said nothing (the ±Inf samples were always clamped and
+                // counted; only NaN was silent).
+                double v = voltsTable[i];
+                if (double.IsNaN(v))
+                {
+                    codes[i] = 0;
+                    clippedCount++;
+                    continue;
+                }
+                if (double.IsInfinity(v))
+                {
+                    codes[i] = (ushort)(((v < 0 ? 0 : levels - 1)) << shift);
+                    clippedCount++;
+                    continue;
+                }
+                double code = Math.Round(v / vref * levels);
                 if (code < 0) { code = 0; clippedCount++; }
                 else if (code > levels - 1) { code = levels - 1; clippedCount++; }
                 codes[i] = (ushort)(((int)code) << shift);

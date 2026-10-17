@@ -10659,3 +10659,55 @@ battery **343/343**. Expected bench: **3135 passed / 0 failed without
 the DLL, 3136 with it**.
 
 Firmware untouched. Stamp R282.173 / 0.1.173.
+
+
+## PART R78 — THE CAMPAIGN VERDICT FEED + THE NAN-TRANSPARENCY FAMILY
+
+(The V2-audit gap inventory's third catch — S15-01 + the family
+S15-03/S16-05/S17a2-03/S17c-02; S17b3-01 adjudicated CLOSED on the
+tree: LogicCapture already rides NumericGuard.PositiveFinite.)
+
+ROOT 1 (S15-01): the mask campaign read _lastMaskResult
+SYNCHRONOUSLY right after the fire-and-forget RunAnalysis — but the
+verdict lands in the analysis's UI-thread continuation, which cannot
+run until the campaign loop YIELDS. The read always saw null and the
+campaign broke at iteration 1: it could NEVER record a verdict. THE
+LAW: the campaign awaits the verdict it started — a poll-YIELD
+(await Task.Delay, never a blocking spin: a blocking wait on the UI
+thread would deadlock the very continuation it waits for), bounded
+at 10 s, the operator stop honored inside the poll, the timeout
+named in the panel ("the analysis never returned a verdict").
+
+ROOT 2 (the family): NumberStyles.Float ACCEPTS "NaN" and "Infinity"
+and every numeric guard behind the parsers was NaN-transparent — a
+typed NaN rode straight into SetXRange/SetYRange (the STFT crash
+class), an Infinity rode into the YAML's rate and assert limit, a
+NaN tolerance made every comparison False (the assert silently
+"passed" — the S17a2-06 class fed at the source), and EncodeCodes'
+unchecked (int)NaN silently played code 0 while the clip counter
+said nothing (the ±Inf samples were always clamped and counted; only
+NaN was silent). THE LAW: a number from the user (or a file) is
+FINITE or refused by name — the analyzer's span/Y (TryParseFiniteBox,
+the hint names the class), the spectrogram's floor (BOTH parse paths)
+and ceiling (non-finite falls back to AUTO, its own unparsable
+semantics), the YAML's rate/limit/tolerance (the NaN limit keeps its
+absent-sentinel semantics), and EncodeCodes counting every
+non-finite sample as CLIPPED. The mirror's L4 measured the luck: the
+-Infinity span case was caught only by the clamp ORDER of its guard
+while the Y guard passed it straight through — the crash class was
+one reorder away on every face.
+
+The mirror (mirror_r78_nan_transparency.py, 10 laws) ran first and
+trued its author twice (the C# cast semantics: Math.Round(NaN) is
+NaN and only NaN was the silent one; the guard-luck map). The
+negative battery taught the pin lesson a THIRD time: the gutted
+TryParseFiniteBox ESCAPED the existence pins — the pin now owns the
+helper's deciding line whole.
+
+Console +5 cards (the yaml rate ×2 / limit / tolerance refusals and
+the never-silent NaN — 0.5 V → 621, NaN → code 0 COUNTED, both rails
+named). Negatives 4/4 + silent control; battery **344/344**.
+Expected bench: **3140 passed / 0 failed without the DLL, 3141 with
+it**.
+
+Firmware untouched. Stamp R282.174 / 0.1.174.

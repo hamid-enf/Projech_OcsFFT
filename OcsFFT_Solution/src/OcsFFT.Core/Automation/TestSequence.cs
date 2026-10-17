@@ -267,9 +267,12 @@ namespace Enf.OcsFFT.Core.Automation
                             + "' (allowed: name, rate, samples, stop-on-fail, steps).");
                 }
             }
-            if (sequence.RateHz <= 0)
+            // R78 (S17a2-03, his V2 audit): rate must be FINITE and > 0 —
+            // the old (rate <= 0) passed NaN (NaN <= 0 is False) and
+            // +Infinity: a sequence armed at an infinite sample rate.
+            if (!(sequence.RateHz > 0) || double.IsInfinity(sequence.RateHz))
             {
-                throw new ArgumentException("rate must be > 0.");
+                throw new ArgumentException("rate must be finite and > 0.");
             }
             if (sequence.Samples < 1)
             {
@@ -699,9 +702,16 @@ namespace Enf.OcsFFT.Core.Automation
                 throw new ArgumentException("assert step " + (index + 1) + ": unknown op '" + op
                     + "' (allowed: < <= > >= == != ~=).");
             }
-            if (tolerance < 0)
+            // R78 (S17a2-03): tolerance must be FINITE and >= 0 — the old
+            // (tolerance < 0) passed NaN (every later comparison False: the
+            // assert silently "passed") and +Infinity.
+            if (!(tolerance >= 0) || double.IsInfinity(tolerance))
             {
-                throw new ArgumentException("assert step " + (index + 1) + ": tolerance must be >= 0.");
+                throw new ArgumentException("assert step " + (index + 1) + ": tolerance must be finite and >= 0.");
+            }
+            if (double.IsInfinity(limit))
+            {
+                throw new ArgumentException("assert step " + (index + 1) + ": limit must be a finite number (NaN means absent).");
             }
             sequence.Asserts.Add(new AssertStep { ValueRef = valueRef, Op = op, Limit = limit, Tolerance = tolerance });
         }

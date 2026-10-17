@@ -262,6 +262,15 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Floor must be a number (dB), e.g. -110.";
                 return;
             }
+            // R78 (S16-05, his V2 audit): a parsed floor is FINITE or
+            // refused by name — NumberStyles.Float accepts "NaN" and
+            // "Infinity" and the value rode straight into the slice
+            // chart's SetYRange and threw.
+            if (double.IsNaN(floor) || double.IsInfinity(floor))
+            {
+                HintText.Text = "Floor must be a finite number (dB) — NaN/Infinity are refused.";
+                return;
+            }
 
             int n = SelectedSize();
             int hop = SelectedHop(n);
@@ -368,6 +377,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 return false;
             }
+            // R78 (S16-05): non-finite falls back to AUTO (this parser's
+            // own unparsable semantics) — never into SetYRange.
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+                return false;
+            }
             ceiling = value;
             return true;
         }
@@ -425,6 +440,15 @@ namespace Enf.OcsFFT.App.Views
                 && !double.TryParse(FloorBox.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out floor))
             {
                 HintText.Text = "Floor must be a number (dB), e.g. -110.";
+                return;
+            }
+            // R78 (S16-05, his V2 audit): a parsed floor is FINITE or
+            // refused by name — NumberStyles.Float accepts "NaN" and
+            // "Infinity" and the value rode straight into the slice
+            // chart's SetYRange and threw.
+            if (double.IsNaN(floor) || double.IsInfinity(floor))
+            {
+                HintText.Text = "Floor must be a finite number (dB) — NaN/Infinity are refused.";
                 return;
             }
 

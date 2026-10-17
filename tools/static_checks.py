@@ -29728,6 +29728,110 @@ CHECKS.extend([
 ])
 
 
+
+def check_r78_nan_transparency_round():
+    """R78 (S15-01 + the NaN-transparency family S15-03/S16-05/
+    S17a2-03/S17c-02, his V2 line-by-line report; S17b3-01 adjudicated
+    CLOSED on the tree -- LogicCapture already rides
+    NumericGuard.PositiveFinite). ROOT 1 (S15-01): the mask campaign
+    read _lastMaskResult synchronously right after the fire-and-forget
+    RunAnalysis -- the verdict lands in a UI-thread continuation that
+    cannot run until the loop YIELDS, so the read always saw null and
+    the campaign broke at iteration 1 (it could NEVER record a
+    verdict). THE LAW: the campaign AWAITS the verdict it started --
+    a poll-YIELD (never a blocking spin: a blocking wait on the UI
+    thread would deadlock the very continuation it waits for), bounded
+    at 10 s, the stop flag honored inside the poll, the timeout named.
+    ROOT 2 (the family): NumberStyles.Float ACCEPTS "NaN" and
+    "Infinity" and every numeric guard behind the parsers was
+    NaN-transparent -- a typed NaN rode into SetXRange/SetYRange (the
+    STFT crash class), an Infinity rode into the YAML's rate and
+    assert limit, a NaN tolerance made every comparison False (the
+    assert silently passed), and EncodeCodes' unchecked (int)NaN
+    silently played code 0 uncounted. THE LAW: a number from the user
+    (or a file) is FINITE or refused by name -- the analyzer's span/Y
+    (TryParseFiniteBox), the spectrogram's floor (both paths) and
+    ceiling (non-finite falls back to AUTO, its unparsable semantics),
+    the YAML's rate/limit/tolerance, and EncodeCodes counting every
+    non-finite sample as CLIPPED. Mirror mirror_r78_nan_transparency.py
+    (10 laws) is the executable spec; console +5 cards (the yaml
+    rate/limit/tolerance refusals + the never-silent NaN)."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+    app = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views')
+
+    # ---- S15-01: the campaign feed ----
+    with open(os.path.join(app, 'FftAnalyzerWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        fw = f.read()
+    if 'while (_lastMaskResult == null' not in fw or 'await Task.Delay(15);   // yield: the continuation lands' not in fw:
+        problems.append('the campaign must AWAIT the verdict it started (the poll-yield loop after RunAnalysis)')
+    if 'the analysis never returned a verdict' not in fw:
+        problems.append('the campaign timeout must be NAMED in the panel text')
+    # ---- S15-03: the span/Y finite parser ----
+    if 'private static bool TryParseFiniteBox(' not in fw:
+        problems.append('TryParseFiniteBox must exist (the finite-or-refused parser)')
+    if fw.count('|| double.IsNaN(v) || double.IsInfinity(v))') != 1:
+        problems.append('TryParseFiniteBox must own its DECIDING line whole (the NaN/Infinity refusal inside the parser) -- an existence pin cannot see a gutted helper')
+    if fw.count('TryParseFiniteBox(SpanFromBox, out from)') != 1 or fw.count('TryParseFiniteBox(SpanToBox, out to)') != 1:
+        problems.append('the span handler must ride TryParseFiniteBox on both boxes')
+    if fw.count('TryParseFiniteBox(YMinBox, out yMin)') != 1 or fw.count('TryParseFiniteBox(YMaxBox, out yMax)') != 1:
+        problems.append('the Y-range handler must ride TryParseFiniteBox on both boxes')
+    if 'NaN/Infinity are refused' not in fw:
+        problems.append('the refusal hints must NAME the class (NaN/Infinity are refused)')
+
+    # ---- S16-05: the spectrogram floor/ceiling ----
+    with open(os.path.join(app, 'SpectrogramWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        sg = f.read()
+    if sg.count('Floor must be a finite number (dB)') < 1:
+        problems.append('the floor parser must refuse non-finite by name (both floor paths)')
+    if sg.count('double.IsNaN(value) || double.IsInfinity(value)') != 1:
+        problems.append('the ceiling parser must refuse non-finite (fall back to AUTO)')
+
+    # ---- S17a2-03: the YAML numbers ----
+    with open(os.path.join(core, 'Automation', 'TestSequence.cs'), 'r', encoding='utf-8-sig') as f:
+        ts = f.read()
+    if 'rate must be finite and > 0.' not in ts:
+        problems.append('the YAML rate guard must demand finite and > 0')
+    if 'limit must be a finite number' not in ts:
+        problems.append('the YAML assert limit must refuse Infinity by name')
+    if 'tolerance must be finite and >= 0.' not in ts:
+        problems.append('the YAML tolerance must demand finite and >= 0')
+
+    # ---- S17c-02: EncodeCodes ----
+    with open(os.path.join(core, 'Signals', 'DacClock.cs'), 'r', encoding='utf-8-sig') as f:
+        dc = f.read()
+    if 'R78 (S17c-02' not in dc or dc.count('clippedCount++;') < 4:
+        problems.append('EncodeCodes must count the non-finite samples as clipped (NaN and the Infinity rail)')
+
+    # ---- the console cards ----
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    if st.count('R78 yaml rate: NaN is refused by name') != 1 or st.count('R78 yaml rate: Infinity is refused by name') != 1:
+        problems.append('the two yaml-rate console cards must exist exactly once each')
+    if st.count('R78 yaml limit: Infinity is refused by name') != 1 or st.count('R78 yaml tolerance: NaN is refused by name') != 1:
+        problems.append('the yaml limit/tolerance console cards must exist exactly once each')
+    if st.count('R78 the never-silent NaN') != 1:
+        problems.append('the EncodeCodes never-silent-NaN console card must exist exactly once')
+
+    # ---- the mirror ----
+    mirror78 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r78_nan_transparency.py')
+    if not os.path.exists(mirror78):
+        problems.append('tools/mirrors/mirror_r78_nan_transparency.py must exist (mirror-first: the campaign feed + NaN transparency round)')
+    else:
+        try:
+            r78r = subprocess.run([sys.executable, mirror78], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r78r.stdout:
+                problems.append('mirror_r78_nan_transparency.py must PASS: ' + r78r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r78_nan_transparency.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R78 the campaign verdict feed + the NaN-transparency family (S15-01 + S15-03 + S16-05 + S17a2-03 + S17c-02 from his V2 line-by-line report; S17b3-01 adjudicated CLOSED -- LogicCapture already rides NumericGuard.PositiveFinite). S15-01: the mask campaign read _lastMaskResult synchronously right after the fire-and-forget RunAnalysis -- the verdict lands in a UI-thread continuation that cannot run until the loop YIELDS, so the read always saw null and the campaign broke at iteration 1 (it could NEVER record a verdict); the campaign now AWAITS the verdict it started: a poll-YIELD (never a blocking spin -- a blocking wait on the UI thread would deadlock the very continuation it waits for), bounded at 10 s, the stop flag honored inside the poll, the timeout named. THE FAMILY: NumberStyles.Float ACCEPTS NaN and Infinity and every numeric guard behind the parsers was NaN-transparent -- a typed NaN rode into SetXRange/SetYRange (the STFT crash class), an Infinity rode into the YAML rate and assert limit, a NaN tolerance made every comparison False (the assert silently passed), and EncodeCodes' unchecked (int)NaN silently played code 0 uncounted; THE LAW: a number from the user (or a file) is FINITE or refused by name -- the analyzer's span/Y (TryParseFiniteBox), the spectrogram's floor (both paths) and ceiling (non-finite falls back to AUTO), the YAML's rate/limit/tolerance, and EncodeCodes counting every non-finite sample as CLIPPED; the -Inf/+Inf span cases were caught only by the clamp ORDER of their guards -- one reorder away from the crash class on every face; mirror mirror_r78_nan_transparency.py (10 laws) is the executable spec; console +5 cards", check_r78_nan_transparency_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

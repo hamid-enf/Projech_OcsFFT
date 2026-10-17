@@ -2366,12 +2366,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double from, to;
-            if (!double.TryParse((SpanFromBox.Text ?? "").Trim(), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out from)
-                || !double.TryParse((SpanToBox.Text ?? "").Trim(), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out to))
+            if (!TryParseFiniteBox(SpanFromBox, out from)
+                || !TryParseFiniteBox(SpanToBox, out to))
             {
-                HintText.Text = "Span needs two numbers (Hz): From and To, e.g. 0 and 5000.";
+                HintText.Text = "Span needs two finite numbers (Hz): From and To, e.g. 0 and 5000 — NaN/Infinity are refused.";
                 return;
             }
             if (from < 0) from = 0;
@@ -2399,12 +2397,10 @@ namespace Enf.OcsFFT.App.Views
         {
             if (SpectrumChart == null || YMinBox == null || YMaxBox == null) return;
             double yMin, yMax;
-            if (!double.TryParse((YMinBox.Text ?? "").Trim(), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out yMin)
-                || !double.TryParse((YMaxBox.Text ?? "").Trim(), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out yMax))
+            if (!TryParseFiniteBox(YMinBox, out yMin)
+                || !TryParseFiniteBox(YMaxBox, out yMax))
             {
-                HintText.Text = "Y range needs two numbers (dB), e.g. -120 and 0.";
+                HintText.Text = "Y range needs two finite numbers (dB), e.g. -120 and 0 — NaN/Infinity are refused.";
                 return;
             }
             if (yMax <= yMin)
@@ -2631,6 +2627,27 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R78 (S15-03, his V2 audit): a parsed axis number is
+        /// FINITE or refused by name. NumberStyles.Float accepts "NaN"
+        /// and "Infinity", and every numeric guard behind the parsers
+        /// (from &lt; 0, to &lt;= from, Top &gt; Bottom) is NaN-transparent — a
+        /// typed NaN rode straight into SetXRange/SetYRange.</summary>
+        private static bool TryParseFiniteBox(System.Windows.Controls.TextBox box,
+            out double value)
+        {
+            value = 0.0;
+            if (box == null) return false;
+            double v;
+            if (!double.TryParse((box.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out v)
+                || double.IsNaN(v) || double.IsInfinity(v))
+            {
+                return false;
+            }
+            value = v;
+            return true;
+        }
+
         private static bool TryParseMaskValue(string text,
             out double value)
         {
@@ -2787,9 +2804,27 @@ namespace Enf.OcsFFT.App.Views
                     runIndex++;
                     _lastMaskResult = null;
                     RunAnalysis();   // one acquisition + verdict + stats
+                    // R78 (S15-01, his V2 audit): RunAnalysis is
+                    // fire-and-forget — the verdict lands in its UI-thread
+                    // continuation, which cannot run until this loop
+                    // YIELDS. The old synchronous read always saw null and
+                    // the campaign broke at iteration 1 (it could NEVER
+                    // record a verdict). The wait is a poll-YIELD (never a
+                    // blocking spin — a blocking wait on the UI thread
+                    // would deadlock the very continuation it waits for),
+                    // bounded at 10 s, the stop flag honored inside the poll.
+                    DateTime verdictDeadline78 = DateTime.UtcNow.AddSeconds(10);
+                    while (_lastMaskResult == null
+                        && !_maskCampaignStopRequested
+                        && DateTime.UtcNow < verdictDeadline78)
+                    {
+                        await Task.Delay(15);   // yield: the continuation lands
+                    }
                     if (_lastMaskResult == null)
                     {
-                        break;   // the mask went off/invalid mid-campaign
+                        MaskCampaignText.Text = campaign.StatusLine()
+                            + " — the analysis never returned a verdict — campaign stopped.";
+                        break;
                     }
                     bool stopped = campaign.Record(_lastMaskResult.Passed,
                         _lastMaskResult.FirstFailHz,

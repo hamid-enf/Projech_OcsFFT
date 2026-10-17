@@ -1447,6 +1447,18 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(awgCodes[0] == 0 && awgCodes[1] == 2048 && awgCodes[2] == 4095
                 && awgCodes[3] == 0 && awgCodes[4] == 4095 && awgClipped == 3,
                 "AWG codes: round(v/Vref×4096) with the clamps COUNTED — mid-scale 1.65 V → 2048, full-scale 3.3 V → 4095 (clamped from 4096), −0.1 V → 0, +3.4 V → 4095: 3 clips, never silent");
+            // R78 (S17c-02, his V2 audit): the silent NaN — Math.Round(NaN)
+            // is NaN, NaN fails BOTH clamps, and the unchecked (int)NaN
+            // played code 0 while the clip counter said nothing. A
+            // non-finite sample is CLIPPED and COUNTED, never a silent cast.
+            int awgClippedNan;
+            ushort[] awgCodesNan = DacClock.EncodeCodes(
+                new double[] { 0.5, double.NaN, double.PositiveInfinity, double.NegativeInfinity,
+                               1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65, 1.65 },
+                3.3, out awgClippedNan);
+            SelfTest.Check(awgCodesNan[0] == 621 && awgCodesNan[1] == 0
+                && awgCodesNan[2] == 4095 && awgCodesNan[3] == 0 && awgClippedNan == 3,
+                "R78 the never-silent NaN: 0.5 V → 621, NaN → code 0 COUNTED (the old law cast it silently), +Inf → the top rail, −Inf → the bottom rail — 3 clips named, never silent");
             int awgClipped8;
             ushort[] awgCodes8 = DacClock.EncodeCodes(
                 new double[] { 0.0, 1.65, 3.3, -0.1, 3.4, 1.65, 1.65, 1.65,
@@ -17289,6 +17301,25 @@ steps:
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { TestSequence.Load("foo: 1\nsteps:\n  - acquire: {channels: [ch1]}"); },
                 "load: an unknown top-level key is refused");
+            // R78 (S17a2-03, his V2 audit): the non-finite family — the old
+            // rate guard (rate <= 0) passed NaN and +Infinity, an Infinity
+            // limit passed freely (an assert nothing could ever fail) and a
+            // NaN tolerance made every comparison False (the assert silently
+            // "passed"). A number from a file is FINITE or refused by name.
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load("rate: NaN\nsteps:\n  - acquire: {channels: [ch1]}"); },
+                "R78 yaml rate: NaN is refused by name (rate must be finite and > 0)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load("rate: Infinity\nsteps:\n  - acquire: {channels: [ch1]}"); },
+                "R78 yaml rate: Infinity is refused by name — the old guard armed an infinite sample rate");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load(
+                    "steps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: vpp, as: v1}\n  - assert: {value: v1, op: '>', limit: Infinity}"); },
+                "R78 yaml limit: Infinity is refused by name (a threshold nothing could ever cross)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load(
+                    "steps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: vpp, as: v1}\n  - assert: {value: v1, op: '>', limit: 1.0, tolerance: NaN}"); },
+                "R78 yaml tolerance: NaN is refused by name (every comparison against NaN is False — the assert silently passed)");
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { TestSequence.Load("steps:\n  - print: {x: 1}"); },
                 "load: an unknown step kind is refused");
