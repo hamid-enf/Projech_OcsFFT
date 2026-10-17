@@ -14674,6 +14674,92 @@ namespace Enf.OcsFFT.Core
             {
                 new SegmentedCollector(null, 10, 20, 0, 0, 0);
             }, "validation: a null trigger is rejected");
+            // ---- R80 (S17a3-02, his V2 audit): the head ring ---------------
+            // The old law shifted pre-1 elements PER SAMPLE when the ring was
+            // full (O(pre): pre=10k ≈ 80 GB/s of memory traffic at 1 MS/s —
+            // beyond bandwidth; the collector lagged, the source overflowed).
+            // The head ring pays O(1) per sample; on fire a two-part copy.
+            // Exactness: the values ARE the indices — a rotated read would be
+            // garbage.
+            var deepRing = new SegmentedCollector(
+                new EdgeStreamTrigger(900.5, TriggerEdge.Rising), 50, 5, 1, 0, 0);
+            for (long i = 0; i <= 1000; i++)
+            {
+                deepRing.Feed(i, i);
+            }
+            List<AcquisitionSegment> deepSegs = deepRing.Segments();
+            SelfTest.Check(deepSegs.Count == 1
+                && deepSegs[0].StartIndex == 851 && deepSegs[0].TriggerIndex == 901
+                && deepSegs[0].Samples.Length == 56 && deepSegs[0].Complete
+                && deepSegs[0].Samples[0] == 851.0 && deepSegs[0].Samples[49] == 900.0
+                && deepSegs[0].Samples[50] == 901.0 && deepSegs[0].Samples[55] == 906.0,
+                "R80 head ring: pre=50 on a value==index stream, fire at 901 — the window reads [851..900] then the trigger and 5 post samples (851..906, Complete): the two-part copy is CHRONOLOGICAL, never a rotated read");
+
+            // ---- R80 (S17a3-02): the batch gate — one lock for a whole
+            //      block, the SAME state machine ------------------------------
+            var singleR80 = Build(10, 20, 3, 0, 0);
+            int singleDone = FeedSquare(singleR80, 0, 999);
+            var batchR80 = Build(10, 20, 3, 0, 0);
+            int[] blockSizes = { 1, 7, 100, 3, 250, 1, 1, 400, 237 };
+            int batchDone = 0;
+            long pos = 0;
+            for (int b = 0; b < blockSizes.Length && pos <= 999 && !batchR80.Finished; b++)
+            {
+                long end = Math.Min(pos + blockSizes[b], 1000);
+                var block = new double[end - pos];
+                for (long i = pos; i < end; i++) block[i - pos] = Sq(i);
+                batchDone += batchR80.Feed(pos, block, block.Length);
+                pos = end;
+            }
+            if (pos <= 999 && !batchR80.Finished)
+            {
+                var rest = new double[1000 - pos];
+                for (long i = pos; i < 1000; i++) rest[i - pos] = Sq(i);
+                batchDone += batchR80.Feed(pos, rest, rest.Length);
+            }
+            List<AcquisitionSegment> singleSegs = singleR80.Segments();
+            List<AcquisitionSegment> batchSegs = batchR80.Segments();
+            bool batchOk = singleDone == batchDone
+                && singleR80.Examined == batchR80.Examined
+                && singleSegs.Count == batchSegs.Count;
+            for (int sg = 0; batchOk && sg < singleSegs.Count; sg++)
+            {
+                batchOk = batchOk && singleSegs[sg].StartIndex == batchSegs[sg].StartIndex
+                    && singleSegs[sg].TriggerIndex == batchSegs[sg].TriggerIndex
+                    && singleSegs[sg].Complete == batchSegs[sg].Complete
+                    && singleSegs[sg].Samples.Length == batchSegs[sg].Samples.Length;
+                if (batchOk)
+                {
+                    for (int i = 0; i < singleSegs[sg].Samples.Length; i++)
+                    {
+                        batchOk = batchOk && singleSegs[sg].Samples[i] == batchSegs[sg].Samples[i];
+                    }
+                }
+            }
+            SelfTest.Check(batchOk,
+                "R80 batch feed: irregular blocks [1, 7, 100, 3, 250, 1, 1, 400, 237, rest] vs sample-by-sample — identical segments (starts 90/190/290), identical completions and examined: the gate is taken once per block and the state machine is the same",
+                "single " + singleDone + " vs batch " + batchDone + " completions");
+
+            // ---- R80 (S17a3-02): the volume card — pre=10k, 1M samples.
+            //      The old law moved ~10^11 elements (~80 GB, tens of
+            //      seconds); the head ring's cost is 10^7 stores. -----------
+            var volume = new SegmentedCollector(
+                new EdgeStreamTrigger(-0.5, TriggerEdge.Rising), 10000, 10, 0, 0, 1000000);
+            var volumeBlock = new double[65536];
+            long volumeFed = 0;
+            Stopwatch volumeWatch = Stopwatch.StartNew();
+            while (!volume.Finished)
+            {
+                for (int i = 0; i < volumeBlock.Length; i++) volumeBlock[i] = volumeFed + i;
+                volume.Feed(volumeFed, volumeBlock, volumeBlock.Length);
+                volumeFed += volumeBlock.Length;
+            }
+            volumeWatch.Stop();
+            SelfTest.Check(volume.Examined == 1000000 && volume.Finished
+                && volume.StopReason == "budget" && volume.SegmentCount == 0,
+                "R80 volume: pre=10k, 1M samples batch-fed, no crossing — the budget stops it honestly (examined 1M, 0 segments); the elapsed time lands in the detail (the old law's 80 GB of shifts made this physically impossible)",
+                volumeWatch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
+
             SelfTest.CheckThrows<ArgumentException>(delegate
             {
                 new SegmentedCollector(new EdgeStreamTrigger(0.5, TriggerEdge.Rising), 10, 0, 0, 0, 0);
@@ -14870,6 +14956,19 @@ namespace Enf.OcsFFT.Core
                     && Convert.ToInt64(r28Loaded.Config["xfer.k"], CultureInfo.InvariantCulture)
                         == Convert.ToInt64(r28Again.Config["xfer.k"], CultureInfo.InvariantCulture),
                     "R28 the re-save is stable: save(load(save)) — the second generation is bit-identical (the audit's own acceptance, at the file layer)");
+                // R80 (S17a3-01, his V2 audit): the save is ATOMIC or the old
+                // file stays. The old MoveAtomically ran File.Delete then
+                // File.Move — any interruption between the two (power cut,
+                // antivirus, a lock, a Move error) left the OLD session
+                // deleted and the NEW one stranded as .tmp: the user lost
+                // BOTH. The law is CaptureFile's: File.Replace — one swap on
+                // the same volume, no delete window.
+                r28Loaded.Name = "renamed by R80";
+                SessionFile.Save(r28Path, r28Loaded);
+                SessionDocument r80Loaded = SessionFile.Load(r28Path);
+                SelfTest.Check(r80Loaded.Name == "renamed by R80"
+                    && Directory.GetFiles(dir, "*.tmp").Length == 0,
+                    "R80 atomic re-save: the overwrite rides File.Replace (the CaptureFile law — one swap, no delete window: a crash leaves the old session or the new one, never neither) and leaves no .tmp behind");
                 SelfTest.Check(loaded.Results.Count == 2
                     && loaded.Results[0].Name == "Vpp" && loaded.Results[0].Pass == true
                     && loaded.Results[0].Value == 7.75 && loaded.Results[0].Unit == "V"
@@ -26035,6 +26134,16 @@ VAL_ 300 Bbb 0 ""x"" ;
                     && baud is string && (string)baud == "115200",
                     "la session round trip: the opaque config survives (Core carries, the App interprets - the JSON layer returns integral scalars as int; the readers Convert, never type-check)",
                     "decoder came back as " + (decoder == null ? "missing" : decoder.GetType().Name));
+
+                // R80 (S17a3-01, his V2 audit — the S17a4-04 face): the LA
+                // container had the same Delete+Move window. The re-save
+                // rides File.Replace now: one swap, no delete window.
+                loaded.Name = "renamed by R80";
+                LaSessionFile.Save(path, loaded);
+                LaSessionDocument r80La = LaSessionFile.Load(path);
+                SelfTest.Check(r80La.Name == "renamed by R80" && r80La.Words.Length == words.Length
+                    && Directory.GetFiles(dir, "*.tmp").Length == 0,
+                    "R80 la atomic re-save: the overwrite rides File.Replace (one swap — a crash leaves the old or the new, never neither) and leaves no .tmp behind");
 
                 // ---- the layout (the container bytes) ---------------------
                 byte[] all = File.ReadAllBytes(path);

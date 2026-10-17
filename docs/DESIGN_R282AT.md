@@ -10757,3 +10757,51 @@ Expected bench: **3144 passed / 0 failed without the DLL, 3145 with
 it**.
 
 Firmware untouched. Stamp R282.175 / 0.1.175.
+
+
+## PART R80 — THE ATOMIC SESSION SAVE + THE PRE-RING'S COST
+
+(The V2-audit gap inventory — S17a3-01 + S17a3-02, with the S17a4-04
+face of the same atomicity law: LaSessionFile's MoveAtomically was
+the identical Delete+Move.)
+
+ROOT 1 (S17a3-01): SessionFile.MoveAtomically ran File.Delete(to)
+then File.Move(from, to) — ANY interruption between the two (power
+loss, antivirus, a file lock, a Move error) left the OLD session
+deleted and the NEW one stranded as *.tmp: the user lost BOTH.
+CaptureFile already had the right law. THE LAW: the save is ATOMIC or
+the old file stays — File.Replace (one swap on the same volume; the
+.tmp rides the same directory), a plain Move when the destination
+does not exist (nothing to lose, no window to close). Applied to
+BOTH stragglers: SessionFile and LaSessionFile.
+
+ROOT 2 (S17a3-02): when the pre-ring was full, SegmentedCollector
+moved pre-1 elements with Array.Copy for EVERY sample — O(pre)
+memory traffic per sample (pre=10k ⇒ ~80 GB/s at 1 MS/s, beyond
+memory bandwidth: the collector lagged the live stream and the
+source overflowed), and the gate was taken per sample. THE LAW: the
+ring pays O(1) per sample — a head index, never a shift; on fire a
+TWO-PART chronological copy from the head (the oldest sample sits at
+_head when full; the warm-up ring stays chronological from 0, the
+stream-start clamp); and a batch Feed(first, block, count) takes the
+gate ONCE for the whole block while the single-sample Feed keeps its
+exact contract (True when THIS call completed). The refactor is a
+NO-OP on semantics — the mirror ran both rings over six parameter
+sets (the goldens' shapes, zero-pre, pre=1, budget truncation,
+unlimited segments): identical segments, examined, stop reasons.
+
+Mirror-first (mirror_r80_atomic_save_and_prering.py, 10 laws — it
+trued its author twice: the crash model's op order and the move-count
+arithmetic; and the first draft double-registered its laws). The pin
+lesson applied BEFORE the escape this time: the batch-gate pin (the
+lock wrapped around the loop) was planted with the check, and the
+gutted per-sample-lock negative could not get past it. Console +5
+cards (the head-ring exactness on a value==index stream — fire at
+901, the window [851..900] exactly; the batch equivalence over
+irregular blocks; the pre=10k/1M-sample volume card with the elapsed
+ms in the detail; and the two atomic re-saves — no .tmp left).
+Negatives 5/5; battery **346/346**.
+Expected bench: **3149 passed / 0 failed without the DLL, 3150 with
+it**.
+
+Firmware untouched. Stamp R282.176 / 0.1.176.

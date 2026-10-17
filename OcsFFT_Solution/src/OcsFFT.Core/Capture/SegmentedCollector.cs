@@ -71,6 +71,7 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly List<AcquisitionSegment> _segments = new List<AcquisitionSegment>();
         private readonly double[] _preRing;
         private int _preCount;
+        private int _preHead;              // R80: next write = the oldest when full
         private int _state = StateArmed;
         private int _remaining;
         private int _dead;
@@ -134,8 +135,36 @@ namespace Enf.OcsFFT.Core.Capture
         /// THIS call completed a segment.</summary>
         public bool Feed(long index, double sample)
         {
+            lock (_gate) { return FeedLocked(index, sample); }
+        }
+
+        /// <summary>R80 (S17a3-02, his V2 audit): the batch feed — the gate
+        /// is taken ONCE for a whole block (the per-sample lock was half
+        /// the finding: a live pump feeding block-wise paid a lock per
+        /// sample). The SAME state machine as the single-sample Feed;
+        /// returns how many segments this call completed.</summary>
+        public int Feed(long firstIndex, double[] block, int count)
+        {
+            if (block == null) throw new ArgumentNullException("block");
+            if (count < 0 || count > block.Length)
+            {
+                throw new ArgumentOutOfRangeException("count",
+                    "The block count must be 0.." + block.Length + ".");
+            }
+            int completed = 0;
             lock (_gate)
             {
+                for (int i = 0; i < count; i++)
+                {
+                    if (_finished) break;
+                    if (FeedLocked(firstIndex + i, block[i])) completed++;
+                }
+            }
+            return completed;
+        }
+
+        private bool FeedLocked(long index, double sample)
+        {
                 if (_finished) return false;
                 _examined++;
                 bool completed = false;
@@ -148,9 +177,22 @@ namespace Enf.OcsFFT.Core.Capture
                         {
                             int pre = _preCount < _preSamples ? _preCount : _preSamples;
                             var window = new double[pre + 1 + (_postSamples - 1)];
-                            // The valid ring data is [0.._preCount-1]; take the
-                            // LAST `pre` of it (the mirror's stream-start clamp).
-                            Array.Copy(_preRing, _preCount - pre, window, 0, pre);
+                            // R80 (S17a3-02): the head ring reads in TWO PARTS —
+                            // the oldest sample sits at _preHead when the ring
+                            // is full (chronological: head..end, then 0..head);
+                            // the warm-up ring is still chronological from 0
+                            // (the mirror's stream-start clamp: fewer fed than
+                            // pre => take what exists).
+                            if (pre == _preSamples && _preSamples > 0)
+                            {
+                                int tail = _preSamples - _preHead;
+                                Array.Copy(_preRing, _preHead, window, 0, tail);
+                                Array.Copy(_preRing, 0, window, tail, _preHead);
+                            }
+                            else
+                            {
+                                Array.Copy(_preRing, 0, window, 0, pre);
+                            }
                             window[pre] = sample;
                             _current = window;
                             _currentStart = index - pre;
@@ -193,8 +235,14 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     if (_preCount == _preSamples)
                     {
-                        Array.Copy(_preRing, 1, _preRing, 0, _preSamples - 1);
-                        _preRing[_preSamples - 1] = sample;
+                        // R80 (S17a3-02, his V2 audit): O(1) — overwrite the
+                        // oldest, advance the head. The old law shifted pre-1
+                        // elements PER SAMPLE (O(pre): pre=10k ≈ 80 KB per
+                        // sample ≈ 80 GB/s of traffic at 1 MS/s — beyond
+                        // memory bandwidth; the collector lagged the live
+                        // stream and the source overflowed).
+                        _preRing[_preHead] = sample;
+                        _preHead = (_preHead + 1) % _preSamples;
                     }
                     else
                     {
@@ -206,7 +254,6 @@ namespace Enf.OcsFFT.Core.Capture
                     FinishLocked("budget");
                 }
                 return completed;
-            }
         }
 
         /// <summary>Stop collecting. A partially filled segment is closed and

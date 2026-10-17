@@ -29920,6 +29920,90 @@ CHECKS.extend([
 ])
 
 
+
+def check_r80_atomic_save_and_prering_round():
+    """R80 (S17a3-01 + S17a3-02 from his V2 line-by-line report, with
+    the S17a4-04 face of the same atomicity law). ROOT 1 (S17a3-01):
+    SessionFile.MoveAtomically ran File.Delete(to) then File.Move --
+    ANY interruption between the two (power loss, antivirus, a lock,
+    a Move error) left the OLD session deleted and the NEW one
+    stranded as *.tmp: the user lost BOTH. CaptureFile already had
+    the right law. THE LAW: the save is ATOMIC or the old file stays
+    (File.Replace -- one swap on the same volume; plain Move when the
+    destination does not exist), applied to BOTH stragglers:
+    SessionFile and LaSessionFile. ROOT 2 (S17a3-02): when the
+    pre-ring was full, SegmentedCollector moved pre-1 elements with
+    Array.Copy for EVERY sample -- O(pre) memory traffic per sample
+    (pre=10k => ~80 GB/s at 1 MS/s, beyond memory bandwidth: the
+    collector lagged, the source overflowed), and the gate was taken
+    per sample. THE LAW: the ring pays O(1) per sample (a head index,
+    never a shift; on fire a two-part chronological copy), and a
+    batch Feed takes the gate ONCE for a whole block; the
+    single-sample Feed keeps its exact contract (True when THIS call
+    completed). Mirror mirror_r80_atomic_save_and_prering.py (10
+    laws) is the executable spec; console +5 cards (the head-ring
+    exactness, the batch equivalence, the volume card, and the two
+    atomic re-saves)."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+    cap = os.path.join(core, 'Capture')
+
+    # ---- S17a3-01 (+ the S17a4-04 face): the atomic law ----
+    for fname in ('SessionFile.cs', 'LaSessionFile.cs'):
+        with open(os.path.join(cap, fname), 'r', encoding='utf-8-sig') as f:
+            code = f.read()
+        if code.count('File.Replace(from, to, null);') != 1:
+            problems.append('%s: MoveAtomically must own the File.Replace deciding line (one swap, no delete window)' % fname)
+        if 'File.Delete(to)' in code:
+            problems.append('%s: the Delete+Move window must be GONE (a crash between the two lost BOTH files)' % fname)
+        if 'File.Move(from, to);' not in code:
+            problems.append('%s: the first save keeps its plain Move (nothing to lose when the destination is absent)' % fname)
+
+    # ---- S17a3-02: the head ring + the batch gate ----
+    with open(os.path.join(cap, 'SegmentedCollector.cs'), 'r', encoding='utf-8-sig') as f:
+        sc = f.read()
+    if sc.count('_preRing[_preHead] = sample;') != 1 or sc.count('_preHead = (_preHead + 1) % _preSamples;') != 1:
+        problems.append('the full ring must roll by the HEAD (overwrite the oldest, advance) -- the deciding lines')
+    if 'Array.Copy(_preRing, 1, _preRing, 0, _preSamples - 1)' in sc:
+        problems.append('the O(pre) per-sample shift must be GONE (pre=10k was ~80 GB/s at 1 MS/s -- beyond memory bandwidth)')
+    if sc.count('Array.Copy(_preRing, _preHead, window, 0, tail);') != 1:
+        problems.append('the fire path must read the ring in TWO PARTS from the head (chronological, never rotated)')
+    if 'public int Feed(long firstIndex, double[] block, int count)' not in sc:
+        problems.append('the batch Feed must exist (one gate for a whole block)')
+    if sc.count('lock (_gate)\n            {\n                for (int i = 0; i < count; i++)') != 1:
+        problems.append('the batch gate must wrap the WHOLE loop (the lock outside the for -- a lock per sample inside the loop is the finding itself)')
+    if sc.count('lock (_gate) { return FeedLocked(index, sample); }') != 1:
+        problems.append('the single-sample Feed keeps its exact contract through FeedLocked (the deciding line)')
+    if 'private bool FeedLocked(long index, double sample)' not in sc:
+        problems.append('FeedLocked must exist (the shared state machine)')
+
+    # ---- the console cards ----
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for needle in ('R80 head ring:', 'R80 batch feed:', 'R80 volume:',
+                   'R80 atomic re-save:', 'R80 la atomic re-save:'):
+        if st.count(needle) != 1:
+            problems.append('the console card "%s" must exist exactly once' % needle)
+
+    # ---- the mirror ----
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r80_atomic_save_and_prering.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r80_atomic_save_and_prering.py must exist (mirror-first: the atomic save + pre-ring round)')
+    else:
+        try:
+            r80r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r80r.stdout:
+                problems.append('mirror_r80_atomic_save_and_prering.py must PASS: ' + r80r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r80_atomic_save_and_prering.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R80 the session save's atomicity + the pre-ring's cost (S17a3-01 + S17a3-02 from his V2 line-by-line report, with the S17a4-04 face of the same atomicity law). S17a3-01: SessionFile.MoveAtomically ran File.Delete(to) then File.Move -- ANY interruption between the two (power loss, antivirus, a lock, a Move error) left the OLD session deleted and the NEW one stranded as *.tmp: the user lost BOTH; the law (CaptureFile's own): the save is ATOMIC or the old file stays -- File.Replace, one swap on the same volume, plain Move when the destination is absent; applied to BOTH stragglers: SessionFile and LaSessionFile. S17a3-02: when the pre-ring was full, SegmentedCollector moved pre-1 elements with Array.Copy for EVERY sample -- O(pre) memory traffic per sample (pre=10k => ~80 GB/s at 1 MS/s, beyond memory bandwidth: the collector lagged the live stream and the source overflowed), and the gate was taken per sample; the law: the ring pays O(1) per sample (a head index, never a shift; on fire a two-part chronological copy), and a batch Feed takes the gate ONCE for a whole block while the single-sample Feed keeps its exact contract; the refactor is a NO-OP on semantics (the mirror ran both rings over six parameter sets -- identical segments, examined, stop reasons). Mirror mirror_r80_atomic_save_and_prering.py (10 laws) is the executable spec; console +5 cards (the head-ring exactness on a value==index stream, the batch equivalence over irregular blocks, the pre=10k/1M-sample volume card, and the two atomic re-saves with no .tmp left)", check_r80_atomic_save_and_prering_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

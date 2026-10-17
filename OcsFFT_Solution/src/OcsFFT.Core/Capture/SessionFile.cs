@@ -488,8 +488,20 @@ namespace Enf.OcsFFT.Core.Capture
 
         private static void MoveAtomically(string from, string to)
         {
-            if (File.Exists(to)) File.Delete(to);
-            File.Move(from, to);
+            // R80 (S17a3-01, his V2 audit): the save is ATOMIC or the old file
+            // stays. The old Delete+Move had a window between the two
+            // where a crash/antivirus/lock lost BOTH files (the old
+            // session deleted, the new one stranded as .tmp). The law is
+            // CaptureFile's: File.Replace — one swap on the same volume
+            // (the .tmp rides the same directory), no delete window.
+            if (File.Exists(to))
+            {
+                File.Replace(from, to, null);
+            }
+            else
+            {
+                File.Move(from, to);
+            }
         }
 
         private static Exception Corrupt(string message)
