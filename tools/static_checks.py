@@ -29562,6 +29562,88 @@ CHECKS.extend([
 ])
 
 
+
+def check_r76_can_stuffing_round():
+    """R76 (S17b-01 + S17b4-01 + S17b2-01, his V2 line-by-line report --
+    one law, six faces): after consuming/inserting a stuff bit the code
+    set run = 0 and NEVER took the stuff bit's level -- but the stuff
+    bit is a WIRE bit, it joins the run. When the data continues at
+    the stuff bit's level (a clean five-run met by >= 4 opposite
+    bits), the counter sat one behind the wire: the ENCODERS stuffed
+    one bit late (a six-run on the wire -- an error frame on a real
+    bus), the DECODERS ate the next DATA bit as a stuff bit (every
+    field past the point shifted one bit). The disease is POSITIONAL,
+    never numerical (the stuff counts stay equal -- a count-only audit
+    sees nothing), and it survived because all six faces colluded: the
+    poison frame round-tripped while the wire was illegal. THE LAW:
+    last = stuffLevel, run = 1 -- the run count is a property of the
+    WIRE, never of the destuffed stream; the stuff check (the stuff
+    must complement the five-run) is untouched. Six sites: the classic
+    decoder's Destuffer.Take, the FD decoder's Take, the two LA demo
+    encoders, the two console fixture encoders. The CANalyzer anchor
+    (98 bits / 12 stuffs at 27..93) is poison-free and stands on both
+    sides of the law; five of six existing fixtures are byte-identical;
+    the 64-byte DLC catalogue frame honestly moves (its payload 0..63
+    carries a boundary; its card rides self-derived expectations and
+    its fields never move). Mirror mirror_r76_can_stuffing.py (10
+    laws) is the executable spec; console +1 card (the poison
+    boundary)."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    # ---- site 1: the classic decoder ----
+    with open(os.path.join(core, 'Signals', 'Decoders', 'CanWireDecoder.cs'), 'r', encoding='utf-8-sig') as f:
+        c1 = f.read()
+    if c1.count('Last = stuffBit;') != 1 or c1.count('Run = 1;') < 1:
+        problems.append('CanWireDecoder.Destuffer.Take: the stuff bit must join the run (Last = stuffBit; Run = 1;)')
+
+    # ---- site 2: the FD decoder ----
+    with open(os.path.join(core, 'Signals', 'Decoders', 'CanFdWireDecoder.cs'), 'r', encoding='utf-8-sig') as f:
+        c2 = f.read()
+    if c2.count('last = stuffBit;') != 1 or c2.count('run = 1;') < 1:
+        problems.append('CanFdWireDecoder.Take: the stuff bit must join the run (last = stuffBit; run = 1;)')
+
+    # ---- sites 3+4: the two LA demo encoders ----
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'LogicAnalyzerWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        c3 = f.read()
+    if c3.count('last = 1 - last;') != 2:
+        problems.append('both LA demo encoders (classic + FD) must take the stuff bit into the run (last = 1 - last; run = 1;) -- found %d of 2' % c3.count('last = 1 - last;'))
+
+    # ---- sites 5+6: the two console fixture encoders ----
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        c4 = f.read()
+    if c4.count('last = 1 - last;') != 2:
+        problems.append('both console fixture encoders (StuffBits + FdStuff) must take the stuff bit into the run -- found %d of 2' % c4.count('last = 1 - last;'))
+
+    # ---- the collusion must be gone: no bare run = 0 after a stuff insert ----
+    if 'stuffed.Add(1 - last);\n                    run = 0;' in c3 or 'stuffed.Add(1 - last);\n                    run = 0;' in c4:
+        problems.append('the old colluding law (run = 0 after the stuff insert) must be gone from every encoder')
+
+    # ---- the console card ----
+    if c4.count('R76 the poison boundary') != 1:
+        problems.append('the R76 poison-boundary console card must exist exactly once')
+    if 'Data = new[] { 0x1F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };' not in c4:
+        problems.append('the poison card rides the 0x1F fixture (a clean five-run met by the zero flood)')
+
+    # ---- the mirror ----
+    mirror76 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r76_can_stuffing.py')
+    if not os.path.exists(mirror76):
+        problems.append('tools/mirrors/mirror_r76_can_stuffing.py must exist (mirror-first: the CAN stuffing truth round)')
+    else:
+        try:
+            r76r = subprocess.run([sys.executable, mirror76], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r76r.stdout:
+                problems.append('mirror_r76_can_stuffing.py must PASS (the CAN stuffing truth round): ' + r76r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r76_can_stuffing.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R76 the CAN stuffing truth round (S17b-01 + S17b4-01 + S17b2-01 from his V2 line-by-line report -- one law, six faces on the tree: after consuming/inserting a stuff bit the code set run = 0 and never took the stuff bit's level, but the stuff bit is a WIRE bit, it joins the run; when the data continues at the stuff bit's level (a clean five-run met by >= 4 opposite bits) the counter sat one behind the wire -- the ENCODERS stuffed one bit late (a six-run on the wire, an error frame on a real bus), the DECODERS ate the next DATA bit as a stuff bit (every field past the point shifted one bit); the disease is POSITIONAL, never numerical (stuff counts stay equal -- a count-only audit sees nothing) and it survived because all six faces colluded: the poison frame round-tripped while the wire was illegal; THE LAW: last = stuffLevel, run = 1 -- the run count is a property of the WIRE, never of the destuffed stream, and the stuff check (the complement) is untouched; six sites: the classic decoder's Destuffer.Take, the FD decoder's Take, the two LA demo encoders, the two console fixture encoders; the CANalyzer anchor (98/12/27..93) is poison-free and stands on both sides of the law; five of six existing fixtures byte-identical, the 64-byte DLC catalogue frame honestly moves (a boundary in its payload 0..63; its card rides self-derived expectations, its fields never move); mirror mirror_r76_can_stuffing.py (10 laws) is the executable spec; console +1 card -- the poison boundary, 0x1F's five ones met by the zero flood at the stuff level)", check_r76_can_stuffing_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

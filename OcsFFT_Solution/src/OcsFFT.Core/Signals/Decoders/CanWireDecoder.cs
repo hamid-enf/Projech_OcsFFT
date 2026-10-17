@@ -161,7 +161,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                             throw new StuffException((int)(Index - _frameStart));
                         }
                         Index++;
-                        Run = 0;
+                        // R76 (S17b-01, his V2 audit): the stuff bit is a
+                        // WIRE bit — it joins the run. The old law set
+                        // Run = 0 and left Last at the five-run's level:
+                        // when the data continued at the stuff bit's level
+                        // (a clean five-run met by >= 4 opposite bits) the
+                        // counter sat one behind the wire and the next
+                        // five-run's stuff check ate a DATA bit — every
+                        // field past the point shifted one bit.
+                        Last = stuffBit;
+                        Run = 1;
                     }
                     if (Index >= _bits.Count) throw new IncompleteException(field);
                     int level = _bits[Index].Level;

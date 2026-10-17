@@ -10550,3 +10550,54 @@ R75 pin) + silent control; battery **341/341**. Expected bench:
 his bench just measured, now with the six debts paid.
 
 Firmware untouched. Stamp R282.171 / 0.1.171.
+
+
+## PART R76 — THE CAN STUFFING TRUTH ROUND
+
+(The V2-audit gap inventory's first catch — S17b-01 + S17b4-01 +
+S17b2-01, one law, SIX faces on the tree: the classic decoder's
+Destuffer.Take, the FD decoder's Take, two demo encoders in the LA
+window, and the two console fixture encoders.)
+
+THE BUG (every face, one shape): after consuming or inserting a stuff
+bit the code set run = 0 and NEVER took the stuff bit's level. The
+stuff bit is a WIRE bit — it joins the run. When the data continues
+at the stuff bit's level (a clean five-run met immediately by ≥ 4
+opposite bits), the counter sits one behind the wire: the ENCODERS
+stuffed one bit late (a six-run on the wire — an error frame on a
+real bus), the DECODERS ate the next DATA bit as a stuff bit (every
+field past the point shifted one bit).
+
+THE DISEASE IS POSITIONAL, NEVER NUMERICAL: the stuff counts stay
+EQUAL (the poison fixture: 13 vs 13) — a count-only audit sees
+nothing. And it survived because all six faces colluded: the poison
+frame round-tripped seamlessly while the wire was illegal. The
+mirror's L9 names it: every mixed pairing fails loudly (the fixed
+decoder rejects the old wire's six-run; the old decoder silently
+shifts on the true wire) — the old pair was the only "self-consistent"
+one, and it was consistent about the wrong wire.
+
+THE LAW: last = stuffLevel, run = 1 — the run count is a property of
+the WIRE, never of the destuffed stream. The stuff check (the stuff
+must complement the five-run) is untouched; a flipped stuff bit still
+throws. The mirror (mirror_r76_can_stuffing.py, 10 laws) models a
+REAL transmitter, never the decoder's mirror image — and it caught
+its author twice: the first "poison" payloads (F8, F0) were wrong
+(F8's five ones join the DLC's one into a six-run — both laws agree
+there; F0's four ones are separated from the DLC's one by the DLC's
+own zeros); the true discriminator is 0x1F — its own clean five ones
+met by the zero flood. The CANalyzer anchor (98 bits / 12 stuffs at
+27..93) is poison-free and stands on BOTH sides of the law; five of
+the six existing fixtures are byte-identical; the 64-byte DLC
+catalogue frame HONESTLY MOVES (its payload 0..63 carries a boundary)
+— its card rides self-derived expectations and its fields never move,
+so it stays green while its wire becomes legal.
+
+Console +1 card: the poison boundary — std 0x123, payload 1F 00 00 00
+00 00 00 00, one OK row. Negatives 4/4 (the classic decoder reverted;
+the FD decoder reverted; one fixture encoder reverted — the site-count
+pin; the mirror's law corrupted); battery **342/342**. Expected bench:
+**3133 passed / 0 failed without the DLL, 3134 with it** (the
+Ffta.dll section rides the machine).
+
+Firmware untouched. Stamp R282.172 / 0.1.172.

@@ -2307,7 +2307,13 @@ namespace Enf.OcsFFT.App.Views
                 if (run == 5)
                 {
                     stuffed.Add(1 - last);
-                    run = 0;
+                    // R76 (S17b4-01): the stuff bit is a WIRE bit — it
+                    // joins the run (the old run = 0 put the demo's wire
+                    // one behind the law; the decoder colluded, so the
+                    // pair looked self-consistent while the wire carried
+                    // a six-run — an error frame on a real bus).
+                    last = 1 - last;
+                    run = 1;
                 }
                 stuffed.Add(bit);
                 if (bit == last) run++;
@@ -2591,7 +2597,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     stuffed.Add(1 - last);
                     stuffCount++;
-                    run = 0;
+                    // R76 (S17b4-01, the FD face): the stuff bit is a
+                    // WIRE bit — it joins the run.
+                    last = 1 - last;
+                    run = 1;
                 }
                 if (i == 16) idxBrs = stuffed.Count;   // SOF+id+RRS+IDE+FDF+res+BRS
                 stuffed.Add(bit);

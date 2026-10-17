@@ -20125,6 +20125,32 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && goldenResult.Rows[0].EndSeconds == 0.001074,
                 "can golden: the span runs from the SOF (100 us in) to the last EOF bit (0.001074 s)");
 
+            // ---- R76 (S17b-01 + S17b4-01, his V2 audit): the poison
+            // boundary. A clean five-run (0x1F's own five 1s) met by
+            // the zero flood AT THE STUFF BIT'S LEVEL. The old law set
+            // run = 0 and never took the stuff bit's level: the old
+            // ENCODER's late stuff made a six-run (an error frame on a
+            // real bus), the old DECODER ate a data bit on a true wire
+            // — and the two faces colluded, so every earlier card
+            // passed on an illegal wire. The law: the stuff bit is a
+            // WIRE bit (last = stuff, run = 1) — six faces on the tree
+            // (two decoders, two demo encoders, two fixture encoders).
+            var poison76 = new CanFixture { Id = 0x123, Dlc = 8,
+                Data = new[] { 0x1F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+            DecoderResult poison76Result = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { poison76 }), fs, lanes),
+                CanConfig(bitrate));
+            SelfTest.Check(poison76Result.Error == null
+                && poison76Result.Rows.Count == 1
+                && poison76Result.Rows[0].Text == "CAN 0x123 std \u00b7 8 data bytes (1F 00 00 00 00 00 00 00) \u00b7 CRC OK \u00b7 ACK",
+                "R76 the poison boundary: 0x1F's five ones met by the zero flood at "
+                + "the stuff level - the stuff bit is a WIRE bit (last = stuff, run = 1); "
+                + "the old law sat one behind the wire on BOTH sides (the encoder's late "
+                + "stuff made a six-run, the decoder ate a data bit) and the colluding "
+                + "pair passed every card",
+                poison76Result.Error ?? (poison76Result.Rows.Count > 0
+                    ? poison76Result.Rows[0].Text : "no rows"));
+
             // ---- extended + remote ----------------------------------------------
             var ext = new CanFixture { Id = 0x1ABCDE, Ext = true, Dlc = 2, Data = new[] { 0xFF, 0x00 } };
             DecoderResult extResult = can.Decode(
@@ -20318,7 +20344,12 @@ VAL_ 300 Bbb 0 ""x"" ;
                 {
                     stuffed.Add(1 - last);
                     stuffPositions.Add(stuffed.Count - 1);
-                    run = 0;
+                    // R76 (S17b-01/S17b4-01): the stuff bit is a WIRE
+                    // bit — it joins the run. The old run = 0 colluded
+                    // with the decoder's own face of the bug (the poison
+                    // boundary round-tripped while the wire was illegal).
+                    last = 1 - last;
+                    run = 1;
                 }
                 stuffed.Add(bit);
                 if (bit == last) run++;
@@ -29626,7 +29657,10 @@ steps:
                 {
                     stuffed.Add(1 - last);
                     positions.Add(stuffed.Count - 1);
-                    run = 0;
+                    // R76 (S17b2-01, the FD face): the stuff bit is a
+                    // WIRE bit — it joins the run.
+                    last = 1 - last;
+                    run = 1;
                 }
                 fieldAt.Add(stuffed.Count);
                 stuffed.Add(bit);

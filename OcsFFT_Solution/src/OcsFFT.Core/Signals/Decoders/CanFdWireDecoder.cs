@@ -642,7 +642,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     {
                         throw new StuffException();
                     }
-                    run = 0;
+                    // R76 (S17b2-01, the FD face of S17b-01): the stuff
+                    // bit is a WIRE bit — it joins the run (last = stuff,
+                    // run = 1); the old run = 0 sat one behind the wire
+                    // at every boundary and the next five-run's check ate
+                    // a DATA bit.
+                    last = stuffBit;
+                    run = 1;
                     stuffCount++;
                 }
                 int bit = feed.Pull(field);
