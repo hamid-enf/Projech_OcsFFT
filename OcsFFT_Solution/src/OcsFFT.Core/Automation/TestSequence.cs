@@ -1214,15 +1214,24 @@ namespace Enf.OcsFFT.Core.Automation
 
         private static string AsString(object value, string key)
         {
+            // R79 (S17a2-02): a scalar's TEXT is its SOURCE — the
+            // number view never re-renders it ("007" is "007", never
+            // "7"; "3.30" is "3.30", never "3.3").
+            YamlScalar scalar = value as YamlScalar;
+            if (scalar != null) return scalar.Text;
             if (value is string) return (string)value;
-            if (value is double) return ((double)value).ToString("R", CultureInfo.InvariantCulture);
             if (value is bool) return (bool)value ? "true" : "false";
             throw new ArgumentException("'" + key + "' must be a plain value.");
         }
 
         private static double AsNumber(object value, string key)
         {
-            if (value is double) return (double)value;
+            // R79 (S17a2-02, his own design): the number view, and
+            // ONLY the number view — the gate never parses the text
+            // (the parse happened once, in the lexer) and a non-numeric
+            // scalar is refused exactly as before.
+            YamlScalar scalar = value as YamlScalar;
+            if (scalar != null && scalar.Number.HasValue) return scalar.Number.Value;
             throw new ArgumentException("'" + key + "' must be a number.");
         }
 
@@ -1234,12 +1243,16 @@ namespace Enf.OcsFFT.Core.Automation
 
         private static double RequireNumber(Dictionary<string, object> fields, string key, int index)
         {
+            // R79 (S17a2-02): rides the scalar node's number view.
             object value;
-            if (!fields.TryGetValue(key, out value) || !(value is double))
+            YamlScalar scalar;
+            if (!fields.TryGetValue(key, out value)
+                || (scalar = value as YamlScalar) == null
+                || !scalar.Number.HasValue)
             {
                 throw new ArgumentException("mask step " + (index + 1) + ": segment needs a numeric '" + key + "'.");
             }
-            return (double)value;
+            return scalar.Number.Value;
         }
 
         private static int ParseChannel(string text)

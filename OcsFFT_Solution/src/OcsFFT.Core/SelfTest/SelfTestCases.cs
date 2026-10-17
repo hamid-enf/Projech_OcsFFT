@@ -17090,27 +17090,57 @@ namespace Enf.OcsFFT.Core
 
             // ---- the YAML subset parser ---------------------------------
             var scalars = (Dictionary<string, object>)YamlSubset.Parse("a: 1\nb: x\nflag: true");
-            SelfTest.Check(scalars.Count == 3 && scalars["a"] is double && (double)scalars["a"] == 1.0
+            var aScalar = scalars["a"] as YamlScalar;
+            SelfTest.Check(scalars.Count == 3 && aScalar != null && aScalar.Text == "1" && aScalar.Number == 1.0
                 && Equals(scalars["b"], "x") && scalars["flag"] is bool && (bool)scalars["flag"],
-                "yaml: scalars — numbers, strings, booleans");
+                "yaml: scalars — numbers, strings, booleans (R79: a number is a node that keeps BOTH its source text and its value)");
             var nested = (Dictionary<string, object>)YamlSubset.Parse(
                 "outer:\n  inner: 2.5\n  list:\n    - 1\n    - two");
             var outer = (Dictionary<string, object>)nested["outer"];
             var innerList = (List<object>)outer["list"];
-            SelfTest.Check((double)outer["inner"] == 2.5 && innerList.Count == 2
-                && innerList[0] is double && Equals(innerList[1], "two"),
-                "yaml: nested block mapping + block list");
+            var innerScalar = outer["inner"] as YamlScalar;
+            var listScalar = innerList[0] as YamlScalar;
+            SelfTest.Check(innerScalar != null && innerScalar.Number == 2.5 && innerScalar.Text == "2.5"
+                && innerList.Count == 2
+                && listScalar != null && listScalar.Number == 1.0 && Equals(innerList[1], "two"),
+                "yaml: nested block mapping + block list (the numbers ride the R79 node: text 2.5, value 2.5)");
             var flow = (Dictionary<string, object>)YamlSubset.Parse(
                 "l: [1, a, true]\nm: {x: -4.0, y: b}");
             var flowList = (List<object>)flow["l"];
             var flowMap = (Dictionary<string, object>)flow["m"];
+            var xScalar = flowMap["x"] as YamlScalar;
             SelfTest.Check(flowList.Count == 3 && (bool)flowList[2]
-                && (double)flowMap["x"] == -4.0 && Equals(flowMap["y"], "b"),
-                "yaml: flow list and flow map (negative numbers survive)");
+                && xScalar != null && xScalar.Number == -4.0 && xScalar.Text == "-4.0"
+                && Equals(flowMap["y"], "b"),
+                "yaml: flow list and flow map (negative numbers survive — as the node's number view)");
             var commented = (Dictionary<string, object>)YamlSubset.Parse(
                 "# head\n\na: 1 # tail\n");
-            SelfTest.Check(commented.Count == 1 && (double)commented["a"] == 1.0,
+            var commentedScalar = commented["a"] as YamlScalar;
+            SelfTest.Check(commented.Count == 1 && commentedScalar != null && commentedScalar.Number == 1.0,
                 "yaml: comments and blank lines are ignored");
+            // R79 (S17a2-01, his V2 audit): '#' starts a comment only
+            // when preceded by whitespace (or at the line's start) —
+            // the old cut at the FIRST '#' anywhere amputated the
+            // value: send: text: LED#1 on sent "LED" (an incomplete
+            // command on the wire) and contains: ID#42 became the
+            // LOOSER pattern "ID" (a false PASS), all silent.
+            var hashed = (Dictionary<string, object>)YamlSubset.Parse(
+                "a: LED#1 on\nb: LED #1\nc: AT#SGACT=1,1 # the carrier command");
+            SelfTest.Check(Equals(hashed["a"], "LED#1 on") && Equals(hashed["b"], "LED")
+                && Equals(hashed["c"], "AT#SGACT=1,1"),
+                "R79 yaml comments: a GLUED # is content (LED#1 on and AT#SGACT=1,1 survive whole — the old law sent LED and AT), a SPACED # starts the comment, a tail comment after a glued-# value still dies");
+            // R79 (S17a2-02, his V2 audit): a numeric token keeps BOTH
+            // truths — his own test: send: text: 007 must put the
+            // bytes 30 30 37 on the wire; the old bare double sent "7".
+            var numericScalars = (Dictionary<string, object>)YamlSubset.Parse(
+                "addr: 007\nvolt: 3.30\nexp: 1e3");
+            var addrNode = numericScalars["addr"] as YamlScalar;
+            var voltNode = numericScalars["volt"] as YamlScalar;
+            var expNode = numericScalars["exp"] as YamlScalar;
+            SelfTest.Check(addrNode != null && addrNode.Text == "007" && addrNode.Number == 7.0
+                && voltNode != null && voltNode.Text == "3.30" && voltNode.Number == 3.3
+                && expNode != null && expNode.Text == "1e3" && expNode.Number == 1000.0,
+                "R79 yaml scalar: a numeric token keeps BOTH truths — the source text for text consumers (007, 3.30, 1e3 — the old law replaced them with 7, 3.3, 1000) and the number view for numeric ones (7, 3.3, 1000)");
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { YamlSubset.Parse("\ta: 1"); },
                 "yaml: a tab in the indentation is refused (spaces only)");
@@ -23901,6 +23931,20 @@ VAL_ 300 Bbb 0 ""x"" ;
             plain.Run(plainWire);
             SelfTest.Check(plainWire.Sent.Count == 1 && plainWire.Sent[0] == "MEAS:VOLT:DC? CH1",
                 "send payload: no checksum, terminator none -> the text EXACTLY (nothing appended)");
+
+            // ---- R79 (S17a2-02, his V2 audit): the wire and the verdict
+            //      ride the author's text, never the re-rendered number ----
+            var padded = TestSequence.Load("name: w\nsteps:\n  - send: {text: 007, terminator: none}\n");
+            var paddedWire = new CaptureWire();
+            padded.Run(paddedWire);
+            SelfTest.Check(paddedWire.Sent.Count == 1 && paddedWire.Sent[0] == "007",
+                "R79 send bytes: text: 007 goes on the wire as 007 (bytes 30 30 37) — the old law typed the scalar as double 7 and amputated the address to one byte");
+            var expect79 = TestSequence.Load("name: w\nsteps:\n  - expect: {contains: 3.30, timeout_ms: 200}\n");
+            var falsePass79 = expect79.Run(new CaptureWire("V=3.35")).Steps[0].Status;
+            var truePass79 = expect79.Run(new CaptureWire("FW=3.30")).Steps[0].Status;
+            SelfTest.Check(expect79.Expects[0].Contains == "3.30"
+                && falsePass79 == SequenceStatus.Fail && truePass79 == SequenceStatus.Pass,
+                "R79 expect pattern: contains: 3.30 hunts 3.30 — V=3.35 FAILS (the old law re-rendered the pattern to 3.3 and PASSED on it: a false PASS), FW=3.30 PASSES — the verdict rides the author's text");
 
             // ---- the runner semantics ----
             var pass = TestSequence.Load("name: w\nsteps:\n  - send: {text: *IDN?}\n  - expect: {contains: ENF}\n");

@@ -23,7 +23,10 @@
 // scalars beyond one level.
 //
 // The result tree: Dictionary<string,object> / List<object> / string /
-// double / bool. Every error carries the line number.
+// bool / YamlScalar (R79: a numeric token keeps BOTH its source text
+// and its number — "007" is Text "007", Number 7; the text consumers
+// read Text, the numeric ones read Number). Every error carries the
+// line number.
 // =====================================================================
 
 using System;
@@ -86,7 +89,23 @@ namespace Enf.OcsFFT.Core.Automation
                         + ": tabs are not allowed for indentation (spaces only).");
                 }
                 string content = source.Substring(indent);
-                int comment = content.IndexOf('#');
+                // R79 (S17a2-01, his V2 audit): '#' starts a comment
+                // only when preceded by whitespace (or at the line's
+                // start) — the YAML rule. The old cut at the FIRST '#'
+                // anywhere amputated the value: "LED#1 on" became "LED"
+                // (an incomplete command on the wire), "AT#SGACT=1,1"
+                // became "AT", "contains: ID#42" became the LOOSER
+                // pattern "ID" (a false PASS) — all silent.
+                int comment = -1;
+                for (int i = 0; i < content.Length; i++)
+                {
+                    if (content[i] == '#'
+                        && (i == 0 || content[i - 1] == ' '))
+                    {
+                        comment = i;
+                        break;
+                    }
+                }
                 if (comment >= 0) content = content.Substring(0, comment);
                 content = content.Trim();
                 if (content.Length == 0) continue;
@@ -344,7 +363,14 @@ namespace Enf.OcsFFT.Core.Automation
             if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
                 && !text.EndsWith(".", StringComparison.Ordinal))
             {
-                return number;
+                // R79 (S17a2-02, his V2 audit): the node keeps BOTH
+                // truths — the SOURCE TEXT for the text consumers
+                // (send/expect/assert-text: "007" is "007, never "7";
+                // "3.30" is "3.30", never "3.3") and the NUMBER for
+                // the numeric ones (rate, segments, limits). The old
+                // bare double replaced the author's text and the wire
+                // carried the re-rendered number.
+                return new YamlScalar(text, number);
             }
             if (text == "true") return true;
             if (text == "false") return false;
@@ -352,4 +378,5 @@ namespace Enf.OcsFFT.Core.Automation
             return text;
         }
     }
+
 }

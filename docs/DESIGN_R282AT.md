@@ -10711,3 +10711,49 @@ Expected bench: **3140 passed / 0 failed without the DLL, 3141 with
 it**.
 
 Firmware untouched. Stamp R282.174 / 0.1.174.
+
+
+## PART R79 — THE YAML SCALAR'S HONESTY
+
+(The V2-audit gap inventory — the two P2s that change a real command
+or a real verdict: S17a2-01 + S17a2-02.)
+
+ROOT 1 (S17a2-01): Scan cut the line at the FIRST '#' ANYWHERE — not
+only a '#' preceded by whitespace (the YAML rule). "LED#1 on" became
+"LED": an INCOMPLETE COMMAND sent to the hardware; "AT#SGACT=1,1"
+became "AT"; "contains: ID#42" became the LOOSER pattern "ID" (a
+false PASS) — all silent. THE LAW: '#' starts a comment only when
+preceded by whitespace (or at the line's start); a glued '#' is
+content.
+
+ROOT 2 (S17a2-02): ParseScalar typed every numeric token as a bare
+double and AsString re-rendered it ("R") — the SOURCE TEXT was lost.
+send: text: 007 put "7" on the wire (an amputated address); expect:
+contains: 3.30 hunted "3.3" — honestly modeled, a SHORTENED contains
+pattern is LOOSER, so "V=3.35" passed it (a false PASS), while the
+text-assert equals could never match (a false FAIL); FW 3.10 read as
+3.1. THE LAW (his own design): the scalar node keeps BOTH —
+{Text, double? Number}; AsString always gives the Text, AsNumber
+reads only the Number view (the gate never parses the text — the
+parse happened once, in the lexer), RequireNumber rides the same
+node. One node, two views, neither lies. The node lives in its own
+file (YamlScalar.cs): the readonly-assignment check is name-based
+per file and YamlSubset's SourceLine carries the same mutable
+Text/Number names.
+
+The R78 family rides the node unchanged: rate: NaN parses to
+Number=NaN (the finite-and-positive guard refuses it), limit:
+Infinity refused by name, tolerance: NaN refused, the absent limit's
+NaN sentinel intact. The coercion gates did not loosen: AsNumber
+refuses a word exactly as before.
+
+Mirror-first (mirror_r79_yaml_scalar_honesty.py, 10 laws — it trued
+its author once before landing: the C# "R" render of 7.0 is "7", and
+the first draft double-registered a law). Console +4 cards (the
+comments rule, the node's two truths, the send bytes 30 30 37 — his
+own test, the expect verdict pair) and the 4 golden yaml cards
+re-based on the node. Negatives 4/4; battery **345/345**.
+Expected bench: **3144 passed / 0 failed without the DLL, 3145 with
+it**.
+
+Firmware untouched. Stamp R282.175 / 0.1.175.

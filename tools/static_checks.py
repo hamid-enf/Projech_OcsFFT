@@ -29832,6 +29832,94 @@ CHECKS.extend([
 ])
 
 
+
+def check_r79_yaml_scalar_honesty_round():
+    """R79 (S17a2-01 + S17a2-02, his V2 line-by-line report -- the two
+    P2s that change a real command or a real verdict). ROOT 1
+    (S17a2-01): Scan cut the line at the FIRST '#' ANYWHERE -- not
+    only a '#' preceded by whitespace (the YAML rule) -- so "LED#1 on"
+    became "LED" (an INCOMPLETE COMMAND on the wire), "AT#SGACT=1,1"
+    became "AT", "contains: ID#42" became the LOOSER pattern "ID" (a
+    false PASS), all silent. THE LAW: '#' starts a comment only when
+    preceded by whitespace (or at the line's start); a glued '#' is
+    content. ROOT 2 (S17a2-02): ParseScalar typed every numeric token
+    as a bare double and AsString re-rendered it ("R") -- the SOURCE
+    TEXT was lost: send: text: 007 put "7" on the wire, expect:
+    contains: 3.30 hunted "3.3" (a false PASS against "V=3.35"),
+    FW 3.10 read as 3.1. THE LAW (his own design): the scalar node
+    keeps BOTH -- {Text, double? Number}; AsString always gives the
+    Text, AsNumber reads only the Number view (never parsing the
+    text); RequireNumber rides the same node. The mirror
+    mirror_r79_yaml_scalar_honesty.py (10 laws) is the executable
+    spec; console +4 cards (comments, the node, the send bytes 30 30
+    37, the expect verdict pair) and 4 golden yaml cards re-based on
+    the node."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(core, 'Automation', 'YamlSubset.cs'), 'r', encoding='utf-8-sig') as f:
+        ys = f.read()
+    # S17a2-01: the deciding loop owns the rule (and the old cut is gone)
+    if ys.count("if (content[i] == '#'") != 1 or ys.count("(i == 0 || content[i - 1] == ' ')") != 1:
+        problems.append("Scan must own the comment rule's deciding lines whole (# only after whitespace or at the line's start)")
+    if "content.IndexOf('#')" in ys:
+        problems.append("the old cut at the FIRST # anywhere must be GONE (it amputated LED#1 on to LED and sent an incomplete command)")
+    # S17a2-02: the node (its own file — the readonly-assignment check
+    # is name-based per file and YamlSubset.cs's SourceLine carries the
+    # same mutable Text/Number names)
+    with open(os.path.join(core, 'Automation', 'YamlScalar.cs'), 'r', encoding='utf-8-sig') as f:
+        node = f.read()
+    if 'public sealed class YamlScalar' not in node or 'public readonly string Text;' not in node or 'public readonly double? Number;' not in node:
+        problems.append('YamlScalar must exist with its two views (Text, double? Number)')
+    if 'namespace Enf.OcsFFT.Core.Automation' not in node:
+        problems.append('YamlScalar.cs must declare the Automation namespace (same namespace as its parser)')
+    if ys.count('return new YamlScalar(text, number);') != 1:
+        problems.append('ParseScalar must return the node for numeric tokens (the deciding line)')
+    if 'YamlScalar (R79' not in ys:
+        problems.append('the header contract must name the node (the documented tree gains exactly one type)')
+
+    with open(os.path.join(core, 'Automation', 'TestSequence.cs'), 'r', encoding='utf-8-sig') as f:
+        ts = f.read()
+    if ts.count('if (scalar != null) return scalar.Text;') != 1:
+        problems.append("AsString's deciding line must return the SOURCE TEXT (never a re-rendered number)")
+    if ts.count('if (scalar != null && scalar.Number.HasValue) return scalar.Number.Value;') != 1:
+        problems.append("AsNumber must read ONLY the node's number view (and refuse the rest)")
+    if ts.count('return scalar.Number.Value;') != 2:
+        problems.append('RequireNumber must ride the node too (the mask segments)')
+    if 'is double' in ts:
+        problems.append('no bare-double branch may remain on the YAML tree (the node replaced it)')
+
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for needle, what in [
+        ('R79 yaml comments: a GLUED # is content', 'the comments card'),
+        ('R79 yaml scalar: a numeric token keeps BOTH truths', 'the node card'),
+        ('R79 send bytes: text: 007 goes on the wire as 007', 'the send-bytes card'),
+        ('R79 expect pattern: contains: 3.30 hunts 3.30', 'the expect-verdict card'),
+    ]:
+        if st.count(needle) != 1:
+            problems.append('the console card "%s" must exist exactly once' % what)
+    if st.count('(double)scalars["a"]') != 0 or st.count('(double)flowMap["x"]') != 0:
+        problems.append('the golden yaml cards must ride the node (no bare double casts on the tree)')
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r79_yaml_scalar_honesty.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r79_yaml_scalar_honesty.py must exist (mirror-first: the YAML scalar honesty round)')
+    else:
+        try:
+            r79r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r79r.stdout:
+                problems.append('mirror_r79_yaml_scalar_honesty.py must PASS: ' + r79r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r79_yaml_scalar_honesty.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R79 the YAML scalar's honesty (S17a2-01 + S17a2-02 from his V2 line-by-line report -- the two P2s that change a real command or a real verdict). S17a2-01: Scan cut the line at the FIRST # ANYWHERE -- not only a # preceded by whitespace (the YAML rule) -- so LED#1 on became LED (an INCOMPLETE COMMAND on the wire), AT#SGACT=1,1 became AT, and contains: ID#42 became the LOOSER pattern ID (a false PASS), all silent; the law: # starts a comment only when preceded by whitespace (or at the line's start), a glued # is content. S17a2-02: ParseScalar typed every numeric token as a bare double and AsString re-rendered it (R) -- the SOURCE TEXT was lost: send: text: 007 put 7 on the wire, expect: contains: 3.30 hunted 3.3 (a false PASS against V=3.35), FW 3.10 read as 3.1; the law (his own design): the scalar node keeps BOTH -- {Text, double? Number}; AsString always gives the Text, AsNumber reads only the Number view (never parsing the text), RequireNumber rides the same node; one node, two views, neither lies. Mirror mirror_r79_yaml_scalar_honesty.py (10 laws) is the executable spec; console +4 cards (comments, the node, the send bytes 30 30 37 -- his own test, the expect verdict pair) and 4 golden yaml cards re-based on the node", check_r79_yaml_scalar_honesty_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
