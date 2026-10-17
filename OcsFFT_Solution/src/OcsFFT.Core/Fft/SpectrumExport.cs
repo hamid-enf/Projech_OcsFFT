@@ -94,7 +94,7 @@ namespace Enf.OcsFFT.Core.Fft
               .Append(", \"sampleRateHz\": ").Append(JN(r.SampleRateHz))
               .Append(", \"window\": ").Append(JStr(r.Window.ToString()))
               .Append(", \"binWidthHz\": ").Append(JN(r.BinWidthHz))
-              .Append("},\r\n");
+              .Append(", \"dbReference\": \"1V\"},\r\n");   // R72 (A11/D10): the export carries its measurement law — the db column is 20log10 of the volts amplitude column, re 1 V (additive: version-1 readers skip the field)
             sb.Append("  \"measurements\": {\"f0Hz\": ").Append(JN(r.FundamentalHz))
               .Append(", \"a1\": ").Append(JN(r.FundamentalAmplitude))
               .Append(", \"thdPercent\": ").Append(JN(r.ThdPercent))

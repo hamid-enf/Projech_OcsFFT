@@ -29242,6 +29242,80 @@ CHECKS.extend([
 ])
 
 
+def check_r72_db_reference_round():
+    """R72 (the R271 inventory's A11, P1, CONFIRMED, and the D02 P0
+    law -- "one dB reference, stated"): his CH1 read «فلورمون منفی
+    هشتاد و هشت» while the chip said 1.5 dB -- the panel never said
+    dBFS/dBV/dB-relative-to-WHAT, and the Y axis said only "Level
+    (dB)". THE FACTS: the spectrum's dB is 20*log10(A) with A the FFT
+    amplitude in VOLTS (the samples are volts) -- the reference, by
+    the formula's own constant, is 1 VOLT. THE LAW: one stated
+    reference on each surface's ANCHOR -- the axis title, the panel's
+    first line, the export's analysis block -- and the label states
+    what the number IS ("dB re 1 V"), never a convention it is not:
+    not dBFS (no full-scale exists in the volt domain), not dBV (the
+    convention is RMS; the wrong label would lie by 3.01 dB on every
+    sine). The numbers never move (labeling, not scaling); the ratio
+    lines (SNR, THD %) are reference-free by algebra; the CSV needs
+    nothing (its amplitude column IS the disclosure -- and its
+    byte-exact goldens stay untouchable); the EMC/limit tables keep
+    their own µV basis (A29's audit, out of scope). Mirror
+    mirror_r72_db_reference.py (10 laws) is the executable spec."""
+    problems = []
+    fft = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs')
+    export = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'Fft', 'SpectrumExport.cs')
+    selftest = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    for p in (fft, export, selftest):
+        if not os.path.exists(p):
+            return ['the dB-reference round lost a file: ' + os.path.basename(p)]
+    with open(fft, 'r', encoding='utf-8-sig') as f:
+        wcode = f.read()
+    with open(export, 'r', encoding='utf-8-sig') as f:
+        ecode = f.read()
+    with open(selftest, 'r', encoding='utf-8-sig') as f:
+        tcode = f.read()
+
+    # ---- the three anchors ----
+    if wcode.count('"Level (dB re 1 V)"') != 2:
+        problems.append('BOTH spectrum axis titles must carry the stated reference "Level (dB re 1 V)" (the main chart + the lower view, found %d)' % wcode.count('"Level (dB re 1 V)"'))
+    if 'sb.AppendLine("dB re 1 V — samples are volts");' not in wcode:
+        problems.append("the measurement panel's FIRST line must state the reference (the panel surface's anchor)")
+    if 'dbReference\\": \\"1V\\"' not in ecode:
+        problems.append("the export's analysis block must carry dbReference 1V (the file surface's anchor, D10's family)")
+
+    # ---- the label honesty: no invented convention ----
+    if '"Level (dB)"' in wcode:
+        problems.append('a bare "Level (dB)" title survived somewhere (A11\'s own catch)')
+    if 'dBFS' in wcode:
+        problems.append('the FFT panel must not claim dBFS (no full-scale exists in the volt domain)')
+
+    # ---- the numbers never moved: the dB law itself is untouched ----
+    if '20.0 * Math.Log10(amplitude)).ToString("F1"' not in wcode:
+        problems.append('ToDb\'s own law (20log10, F1) must stay — the round labels, it never scales')
+
+    # ---- the console card ----
+    if 'R72 the export states its dB reference' not in tcode:
+        problems.append("the dB-reference round's console card lost its title")
+
+    # ---- the mirror ----
+    mirror72 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r72_db_reference.py')
+    if not os.path.exists(mirror72):
+        problems.append('tools/mirrors/mirror_r72_db_reference.py must exist (mirror-first: the dB-reference round)')
+    else:
+        try:
+            r72r = subprocess.run([sys.executable, mirror72], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r72r.stdout:
+                problems.append('mirror_r72_db_reference.py must PASS (the dB-reference round): ' + r72r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r72_db_reference.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R72 the dB-reference round (the R271 inventory's A11, P1, CONFIRMED, and the D02 P0 law -- one dB reference, STATED: his CH1 read «فلورمون منفی هشتاد و هشت» while the chip said 1.5 dB, and the panel never said dBFS/dBV/dB-relative-to-WHAT while the Y axis said only 'Level (dB)'; THE FACTS: the spectrum's dB is 20*log10(A) with A the FFT amplitude in VOLTS -- the reference, by the formula's own constant, is 1 VOLT; THE LAW: one stated reference on each surface's ANCHOR -- the axis title ('Level (dB re 1 V)', both spectrum views), the panel's first line ('dB re 1 V — samples are volts'), the export's analysis block (dbReference 1V, additive, version-1 readers skip it) -- and the label states what the number IS, never a convention it is not: not dBFS (no full-scale exists in the volt domain -- the inventory's own guess honestly refused), not dBV (the convention is RMS; a 1 V peak sine reads 0.00 dB here but -3.01 dBV -- the wrong label would lie by 3.01 dB on every sine); the numbers NEVER move (labeling, not scaling -- ToDb's own law untouched); the ratio lines (SNR, THD %) are reference-free by algebra (the 1 V cancels in every difference of dBs); the CSV needs nothing (its amplitude column IS the disclosure, and its byte-exact goldens stay untouchable); the EMC/limit tables keep their own uV basis (A29's audit, out of scope); console +1 card (the export's dbReference + the db column exactly 20log10 of the amplitude column); mirror mirror_r72_db_reference.py (10 laws) is the executable spec)", check_r72_db_reference_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

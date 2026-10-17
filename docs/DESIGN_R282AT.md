@@ -10330,3 +10330,55 @@ The expected bench console meter is UNCHANGED: **3122 passed without
 the DLL, 3123 with it** (no console card this round).
 
 Firmware untouched. Stamp R282.167 / 0.1.167.
+
+
+## PART R72 — THE dB-REFERENCE ROUND
+
+(The R271 inventory's A11, P1, CONFIRMED, and the D02 P0 law — "one
+dB reference, stated." The census re-run first: C13/C14 and several
+A-items were already closed on the tree — A11 was not: three surfaces,
+zero references.)
+
+The catch: his CH1 read «فلورمون منفی هشتاد و هشت» while the chip said
+1.5 dB — the panel never said dBFS/dBV/dB-relative-to-WHAT, and the Y
+axis said only "Level (dB)". The dB number had no anchor.
+
+THE FACTS: the spectrum's dB is 20*log10(A) with A the FFT amplitude
+in VOLTS (the samples are volts, the normalize law is 2/N x the
+window gain) — the reference, by the formula's own constant, is
+1 VOLT: 1 V reads 0.00 dB, 0.1 V reads -20.00 dB, 10 mV reads
+-40.00 dB.
+
+THE LAW: one stated reference on each surface's ANCHOR — the axis
+title ("Level (dB re 1 V)", both spectrum views: the main chart and
+the lower view), the measurement panel's first line ("dB re 1 V —
+samples are volts"), the export's analysis block (dbReference "1V",
+additive, version-1 readers skip it). The label states what the
+number IS, never a convention it is not: not a full-scale claim (no
+full-scale exists in the volt domain — the inventory's own "default
+is dBFS" guess honestly refused: the label must state the number's
+actual basis), not dBV (the convention is RMS; a 1 V peak sine reads
+0.00 dB here but -3.01 dBV — the wrong label would lie by 3.01 dB on
+every sine). The numbers NEVER move — the round labels, it does not
+scale (ToDb's own law untouched); the ratio lines (SNR, THD %) are
+reference-free by algebra (the 1 V cancels in every difference of
+dBs) and need no label; the CSV needs nothing — its amplitude column
+IS the disclosure (db is a monotone function of the volts column) and
+its byte-exact goldens stay untouchable; the EMC/limit tables keep
+their own µV basis (A29's audit, out of scope).
+
+The mirror (mirror_r72_db_reference.py, 10 laws) ran first: the
+catch, the formula's own constant, the refused conventions, the label
+on every anchor, the never-moved numbers, the reference-free ratios,
+the export's carriage, one-surface-one-anchor, the scope honesty.
+
+Console: +1 card (the export's dbReference + the db column exactly
+20log10 of the amplitude column, on the coherent 1 V sine bench —
+A=1.0000 V, dB=0.00). Negative battery 4/4 (an axis title reverted
+to the bare dB — two problems at once; the panel line dropped; the
+export field dropped; the mirror's label corrupted to the refused
+convention) + silent control; full battery **338/338**. The expected
+bench console meter: **3123 passed without the DLL, 3124 with it**
+(3122 + 1 [+1]).
+
+Firmware untouched. Stamp R282.168 / 0.1.168.

@@ -6485,6 +6485,7 @@ namespace Enf.OcsFFT.Core
                 && (string)analysis["window"] == "Rect"
                 && Convert.ToDouble(analysis["sampleRateHz"]) == Fs,
                 "JSON analysis metadata round-trips");
+            string r72dbRef = (string)analysis["dbReference"];
             var measurements = (Dictionary<string, object>)root["measurements"];
             SelfTest.Check(Convert.ToDouble(measurements["a1"]) == r.FundamentalAmplitude
                 && Convert.ToDouble(measurements["thdPercent"]) == r.ThdPercent,
@@ -6498,6 +6499,18 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(freqs.Length == N / 2 + 1 && amps.Length == N / 2 + 1 && dbs.Length == N / 2 + 1
                 && Convert.ToInt32(root["bins"]) == N / 2 + 1,
                 "JSON data arrays have N/2+1 entries");
+            // R72 (A11, the D02 law): the export carries its measurement
+            // law — the db column is 20log10 of the volts amplitude
+            // column, re 1 V; a re-analysis of the file knows what the
+            // dB means without guessing (his «فلورمون منفی هشتاد و هشت»).
+            SelfTest.Check(r72dbRef == "1V"
+                && Convert.ToDouble(amps[100]) > 0
+                && Math.Abs(20.0 * Math.Log10(Convert.ToDouble(amps[100]))
+                    - Convert.ToDouble(dbs[100])) < 1e-9,
+                "R72 the export states its dB reference: dbReference 1V in the analysis block, and the db column is exactly 20log10 of the amplitude column — the volts ARE the disclosure, the label is the anchor",
+                "dbReference=" + r72dbRef + "; bin 100: A="
+                + Convert.ToDouble(amps[100]).ToString("F4", CultureInfo.InvariantCulture)
+                + " V, dB=" + Convert.ToDouble(dbs[100]).ToString("F2", CultureInfo.InvariantCulture));
             SelfTest.Check(Convert.ToDouble(freqs[100]) == 100.0 * Fs / N
                 && Math.Abs(Convert.ToDouble(amps[100]) - 1.0) < 1e-9,
                 "JSON bin 100 round-trips exactly");

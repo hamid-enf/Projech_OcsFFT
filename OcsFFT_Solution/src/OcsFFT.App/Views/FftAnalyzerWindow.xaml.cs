@@ -295,7 +295,13 @@ namespace Enf.OcsFFT.App.Views
             // analysis). The WAVEFORM's wiring sits after its creation below
             // (R79: the chart is a ctor-made field, not a XAML one - the
             // namescope law; styling it here was the R199a null-reference).
-            SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB)",
+            // R72 (A11, the D02 law): the dB reference, STATED — the axis
+            // is the chart surface's anchor (his «فلورمون منفی هشتاد و
+            // هشت» had no anchor: the dB is 20log10 of a VOLT amplitude,
+            // the reference is 1 V — neither a full-scale claim (none
+            // exists in the volt domain) nor the RMS dB-V convention (it
+            // would lie by 3.01 dB on every sine)).
+            SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 V)",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
             // R267 (his «روی Chart بالایی فقط یک سیگنال هست» verdict): line
             // 4 is the BEFORE overlay for the bar and comb display modes —
@@ -2133,7 +2139,7 @@ namespace Enf.OcsFFT.App.Views
                 // pinned END-TO-END 0..fs/2 (the spectrum's whole honest
                 // span — Nyquist is the edge, never beyond it), the Y axis
                 // reuses this render's both-traces dB fit.
-                WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB)",
+                WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 V)",   // R72: the same stated reference on the lower spectrum view's own anchor
                     AxisTickStyle.Si, AxisTickStyle.Plain);
                 WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, new double[] { 4.0, 3.0 });   // R269: the before dashes (the top chart's pair language)
                 WaveformChart.SetAxisAutoRange(false, false);
@@ -2990,6 +2996,12 @@ namespace Enf.OcsFFT.App.Views
         private string FormatMeasurements(SpectrumResult r)
         {
             var sb = new StringBuilder();
+            // R72 (A11, the D02 law — "one dB reference, stated"): the
+            // panel's own anchor, its FIRST line — every dB line below
+            // inherits it (the axis carries the chart's, the export's
+            // analysis block carries the file's). The label states what
+            // the number IS: 20log10 of a volt amplitude, re 1 V.
+            sb.AppendLine("dB re 1 V — samples are volts");
             // R259a (the CS0029 hotfix): this local is a CultureInfo, NOT a
             // string — the R259 edit typed it wrong and the sandbox (no
             // compiler) never saw the cascade. A format provider local is
