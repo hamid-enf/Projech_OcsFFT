@@ -10601,3 +10601,61 @@ pin; the mirror's law corrupted); battery **342/342**. Expected bench:
 Ffta.dll section rides the machine).
 
 Firmware untouched. Stamp R282.172 / 0.1.172.
+
+
+## PART R77 — THE POWER-HARMONICS ESTIMATOR ROUND
+
+(The V2-audit gap inventory's second catch — S17c2-01 + S17c2-05.)
+
+THE BUG (S17c2-01): the power harmonics rode the RAW law — every
+order at the raw integer multiple of the raw peak bin, amplitude
+2|X(k)|/N. Under an off-bin fundamental every row carried TWO
+diseases: the h-fold position error (the position rounds h·peakBin
+while the tone sits at h·(peakBin+δ)) and the Rect scalloping (a
+mid-bin read keeps sinc(0.5) = 0.637 of the truth). The mirror's
+13.45-bin fixture: THD_V 8.4% on a 30% truth (3.6-fold low), the H3
+watts 25-fold low — his report's own words, "several-fold low".
+
+THE LAW: the rows ride the R270 estimator — the VOLTAGE's
+window-matched fitted basis (Rect IS the degenerate cosine window,
+the fit is exact; catch #32 preserved: the current's own peak-picked
+fundamental is never the reference), every order read at the
+INTERPOLATED position with the window's own lobe gain undoing the
+scalloping — the same law the THD engine has ridden since R274/R7-1.
+The phase keeps the difference law: both channels at one bin of one
+frequency carry the same sub-bin bias, the DIFFERENCE cancels it —
+only the amplitudes and the frequency basis move. The metrology
+on-bin guard (peak neighbours below 1e-9 of the peak = on-bin; a
+genuine off-bin tone leaks ≥ 0.21 of itself into the immediate
+neighbours) keeps the exact-cycle goldens bit-identical,
+DETERMINISTICALLY — never roundoff luck; a failed fit falls back to
+the raw law whole (the honest exit). The energetics never touch the
+spectrum (time domain, the file's own doctrine). The contamination
+floor is stated honestly: the fundamental's skirt and the
+negative-frequency image rotate the rows a few percent at the
+half-bin class — the ENGINE's own floor, shared with the analyzer's
+THD; the mirror's sweep bounds it (worst 4 points on 41 positions).
+
+THE GUARD FAMILY (S17c2-05): "finite everywhere" rejected NaN only —
+Infinity walked past the message it never made truth of. Three faces,
+one law: PowerAnalysis, PolyPhaseAnalysis, PowerProfiler all reject
+NaN AND Infinity now.
+
+The mirror (mirror_r77_power_harmonics.py, 10 laws) ran first and
+caught its author three times: the first poison fixture (F8) joined
+the DLC's one into a six-run both laws agree on; the first
+tolerances ignored the contamination floor (the fit is exact for a
+tone in isolation, never in a harmonic family); and the exact-cycle
+identity needed the metrology relative floor — without it the
+identity was roundoff luck. The negative battery taught the round's
+own pin lesson a second time: the basis helper's DECIDING line must
+be pinned whole (the first plant — the raw basis returned — ESCAPED
+the existence pins; the on-bin ternary is one line, the pin owns it).
+
+Console +2 cards: the off-bin twin of C (10.45 cycles/block, 30%
+third harmonic — the fitted basis 52.25 Hz against the raw bin's
+50.0) and the Infinity refusal. Negatives 4/4 + silent control;
+battery **343/343**. Expected bench: **3135 passed / 0 failed without
+the DLL, 3136 with it**.
+
+Firmware untouched. Stamp R282.173 / 0.1.173.

@@ -99,9 +99,13 @@ namespace Enf.OcsFFT.Core.Power
             if (maxOrder < 1) maxOrder = 1;
             for (int i = 0; i < volts.Length; i++)
             {
-                if (double.IsNaN(volts[i]) || double.IsNaN(amps[i]))
+                // R77 (S17c2-05, his V2 audit): the guard tells the truth it
+                // always claimed — "finite everywhere" rejected NaN only and
+                // Infinity walked past it into silently poisoned metrics.
+                if (double.IsNaN(volts[i]) || double.IsInfinity(volts[i])
+                    || double.IsNaN(amps[i]) || double.IsInfinity(amps[i]))
                 {
-                    throw new ArgumentException("The captures hold a NaN sample at " +
+                    throw new ArgumentException("The captures hold a non-finite sample at " +
                         "index " + i + " — power metrics must be finite everywhere.");
                 }
             }
@@ -120,18 +124,32 @@ namespace Enf.OcsFFT.Core.Power
             p /= n;
             double s = vrms * irms;
 
-            // ---- spectra: the harmonic story (rect — exact on cycles) -----
+            // ---- spectra: the harmonic story rides the R270 estimator ----
+            // R77 (S17c2-01, his V2 audit): the old reads sat at the RAW
+            // integer multiple of the RAW peak bin — under an off-bin
+            // fundamental every harmonic carried the h-fold position error
+            // AND the Rect scalloping (his report: "several-fold low"; the
+            // mirror's 13.45-bin fixture: THD_V 8.4% on a 30% truth). The
+            // full entry with the window-matched fit (Rect IS the degenerate
+            // cosine window — the fit is exact) supplies the interpolated
+            // basis; the rows below read at THAT position with the window's
+            // own lobe gain undoing the scalloping — the same law the THD
+            // engine has ridden since R274/R7-1. Rect stays (exact on
+            // cycles, the sharpest lobe); the energetics never touch the
+            // spectrum (time domain, the file's own doctrine).
             SpectrumResult vs = SpectrumAnalyzer.Analyze(volts, sampleRateHz,
-                WindowKind.Rect, maxOrder);
+                WindowKind.Rect, maxOrder, null,
+                InterpolationMethod.WindowMatched, true, false, false);
             SpectrumResult @is = SpectrumAnalyzer.Analyze(amps, sampleRateHz,
-                WindowKind.Rect, maxOrder);
+                WindowKind.Rect, maxOrder, null,
+                InterpolationMethod.WindowMatched, true, false, false);
 
             var metrics = new PowerMetrics
             {
                 SampleCount = n,
                 SampleRateHz = sampleRateHz,
-                FundamentalHz = vs.FundamentalAmplitude > 0
-                    ? vs.FundamentalHz : @is.FundamentalHz,
+                FundamentalHz = PowerHarmonicBasis(vs,
+                    @is)
                 Vrms = vrms,
                 Irms = irms,
                 ApparentVa = s,
@@ -148,19 +166,32 @@ namespace Enf.OcsFFT.Core.Power
             // harmonic — catch #32).
             double v1Rms = 0.0, i1Rms = 0.0, vHarmSq = 0.0, iHarmSq = 0.0;
             double phiRad = 0.0;
+            // R77: the lobe kernel rides WHENEVER the fit succeeded and the
+            // tone is genuinely off-bin (the relative floor in the helpers
+            // below); a failed fit or an on-bin tone leaves the raw law
+            // standing — the exact-cycle goldens are bit-identical.
+            double[] lobeKernel = PowerHarmonicKernel(vs);
             for (int order = 1; order <= maxOrder; order++)
             {
                 double voltPeak = 0.0, ampPeak = 0.0, rowPhaseRad = 0.0;
                 if (metrics.FundamentalHz > 0)
                 {
-                    int kh = (int)Math.Round(order * metrics.FundamentalHz
-                        / vs.BinWidthHz);
+                    // R77: the INTERPOLATED position — the h-fold error of
+                    // the raw integer multiple dies here; the rounded bin
+                    // keeps the phase-difference law (both channels at one
+                    // bin of one frequency carry the same sub-bin bias —
+                    // the DIFFERENCE cancels it; only the amplitudes move).
+                    double pos = order * metrics.FundamentalHz / vs.BinWidthHz;
+                    int kh = (int)Math.Round(pos);
                     if (kh >= 1 && kh < vs.Re.Length && kh < @is.Re.Length)
                     {
+                        double lobeGain = lobeKernel != null
+                            ? PeakInterpolation.WindowLobeGain(lobeKernel, pos - kh)
+                            : 1.0;
                         voltPeak = 2.0 * Math.Sqrt(vs.Re[kh] * vs.Re[kh]
-                            + vs.Im[kh] * vs.Im[kh]) / n;
+                            + vs.Im[kh] * vs.Im[kh]) / n / lobeGain;
                         ampPeak = 2.0 * Math.Sqrt(@is.Re[kh] * @is.Re[kh]
-                            + @is.Im[kh] * @is.Im[kh]) / n;
+                            + @is.Im[kh] * @is.Im[kh]) / n / lobeGain;
                         if (voltPeak > 0 && ampPeak > 0)
                         {
                             double phV = Math.Atan2(vs.Im[kh], vs.Re[kh]);
@@ -209,6 +240,51 @@ namespace Enf.OcsFFT.Core.Power
             double qMagnitude = Math.Sqrt(Math.Max(0.0, s * s - p * p));
             metrics.NonActiveVar = Math.Sin(-phiRad) < -1e-12 ? -qMagnitude : qMagnitude;
             return metrics;
+        }
+
+        /// <summary>R77 (S17c2-01): the harmonic basis — the VOLTAGE's
+        /// fitted fundamental (catch #32: the current's own peak-picked
+        /// fundamental is never the reference), with the metrology on-bin
+        /// guard: a tone whose peak neighbours sit below 1e-9 of the peak
+        /// is ON-BIN (a genuine off-bin tone leaks >= 0.21 of itself into
+        /// the immediate neighbours) — the raw bin IS the truth, delta 0,
+        /// deterministically (never roundoff luck). The current's fitted
+        /// f0 is only the no-fundamental fallback.</summary>
+        private static double PowerHarmonicBasis(SpectrumResult vs, SpectrumResult @is)
+        {
+            if (vs.FundamentalAmplitude <= 0)
+            {
+                return @is.InterpolatedFundamentalHz;
+            }
+            int peakBin = (int)Math.Round(vs.FundamentalHz / vs.BinWidthHz);
+            bool neighboursReachable = peakBin >= 1 && peakBin + 1 < vs.Amplitudes.Length;
+            bool onBin = !neighboursReachable
+                || (vs.Amplitudes[peakBin - 1] < 1e-9 * vs.FundamentalAmplitude
+                    && vs.Amplitudes[peakBin + 1] < 1e-9 * vs.FundamentalAmplitude);
+            return onBin ? vs.FundamentalHz : vs.InterpolatedFundamentalHz;
+        }
+
+        /// <summary>R77: the Rect lobe kernel, handed to the row reads only
+        /// when the voltage's fit succeeded AND the tone is genuinely
+        /// off-bin (the same relative floor) — otherwise null: the raw law
+        /// stands, the honest exit (never a corrected-by-garbage
+        /// number).</summary>
+        private static double[] PowerHarmonicKernel(SpectrumResult vs)
+        {
+            if (vs.FundamentalAmplitude <= 0 || vs.LobeFitAmplitude <= 0)
+            {
+                return null;
+            }
+            int peakBin = (int)Math.Round(vs.FundamentalHz / vs.BinWidthHz);
+            bool neighboursReachable = peakBin >= 1 && peakBin + 1 < vs.Amplitudes.Length;
+            if (!neighboursReachable
+                || (vs.Amplitudes[peakBin - 1] < 1e-9 * vs.FundamentalAmplitude
+                    && vs.Amplitudes[peakBin + 1] < 1e-9 * vs.FundamentalAmplitude))
+            {
+                return null;   // on-bin: the identity law
+            }
+            return PeakInterpolation.CenteredLobeKernel(
+                WindowFunctions.Coefficients(WindowKind.Rect));
         }
     }
 }

@@ -99,10 +99,16 @@ namespace Enf.OcsFFT.Core.Power
             }
             for (int i = 0; i < n; i++)
             {
-                if (double.IsNaN(va[i]) || double.IsNaN(vb[i]) || double.IsNaN(vc[i])
-                    || double.IsNaN(ia[i]) || double.IsNaN(ib[i]) || double.IsNaN(ic[i]))
+                // R77 (S17c2-05's family): "finite everywhere" rejects
+                // Infinity too — it used to walk past a NaN-only check.
+                if (double.IsNaN(va[i]) || double.IsInfinity(va[i])
+                    || double.IsNaN(vb[i]) || double.IsInfinity(vb[i])
+                    || double.IsNaN(vc[i]) || double.IsInfinity(vc[i])
+                    || double.IsNaN(ia[i]) || double.IsInfinity(ia[i])
+                    || double.IsNaN(ib[i]) || double.IsInfinity(ib[i])
+                    || double.IsNaN(ic[i]) || double.IsInfinity(ic[i]))
                 {
-                    throw new ArgumentException("The captures hold a NaN sample at index "
+                    throw new ArgumentException("The captures hold a non-finite sample at index "
                         + i + " — poly-phase metrics must be finite everywhere.");
                 }
             }

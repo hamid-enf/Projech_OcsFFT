@@ -28033,6 +28033,39 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(Near(sumWatts, c.ActiveW),
                 "power C: the per-order rows sum back to P (nothing hidden)");
 
+            // ---- R77 (S17c2-01, his V2 audit): the OFF-BIN twin of C. The
+            // same 30 % third-harmonic story at 10.45 cycles per block —
+            // the raw peak bin says 50.0 Hz (half a bin of lie) and the old
+            // raw-integer-multiple reads sat on the scalloped skirt (the
+            // mirror's class: THD_V 8.4 % on a 30 % truth, several-fold
+            // low). The rows ride the R270 estimator now: the voltage's
+            // window-matched basis (Rect IS the degenerate cosine window —
+            // the fit is exact) and the window's own lobe gain at every
+            // order's sub-bin offset.
+            var theta77 = new double[n];
+            for (int i = 0; i < n; i++) theta77[i] = 2.0 * Math.PI * 10.45 * i / n;
+            var volts77 = new double[n];
+            var amps77 = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                volts77[i] = Math.Sin(theta77[i]) + 0.3 * Math.Sin(3.0 * theta77[i]);
+                amps77[i] = Math.Sin(theta77[i] - Math.PI / 3.0)
+                    + 0.3 * Math.Sin(3.0 * theta77[i]);
+            }
+            PowerMetrics p77 = PowerAnalysis.Analyze(volts77, amps77, fs, 40);
+            SelfTest.Check(Math.Abs(p77.FundamentalHz - 52.25) < 0.25
+                && Math.Abs(p77.VoltageThdPercent - 30.0) < 3.5
+                && Math.Abs(p77.CurrentThdPercent - 30.0) < 3.5
+                && Math.Abs(p77.PhaseDeg + 60.0) < 1.0,
+                "R77 the off-bin power round: 10.45 cycles/block, 30 % third harmonic — "
+                + "the harmonics ride the R270 estimator (the fitted basis 52.25 Hz, the "
+                + "lobe gain at every order); the old raw law read the class several-fold "
+                + "low (the mirror: 8.4 % on a 30 % truth) and its basis said 50.0 Hz",
+                "f0=" + p77.FundamentalHz.ToString("0.000", CultureInfo.InvariantCulture)
+                + " THDv=" + p77.VoltageThdPercent.ToString("0.00", CultureInfo.InvariantCulture)
+                + " THDi=" + p77.CurrentThdPercent.ToString("0.00", CultureInfo.InvariantCulture)
+                + " phi=" + p77.PhaseDeg.ToString("0.0", CultureInfo.InvariantCulture));
+
             // ---- plain-language refusals --------------------------------------
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { PowerAnalysis.Analyze(volts, new double[n - 1], fs, 40); },
@@ -28045,6 +28078,14 @@ VAL_ 300 Bbb 0 ""x"" ;
                     PowerAnalysis.Analyze(volts, bad, fs, 40);
                 },
                 "power: a NaN sample is refused (metrics must be finite)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var bad = (double[])ampsA.Clone();
+                    bad[7] = double.PositiveInfinity;   // R77 (S17c2-05): Infinity
+                    PowerAnalysis.Analyze(volts, bad, fs, 40);   // used to walk past the NaN-only guard
+                },
+                "R77 the finite guard: an Infinity sample is refused too — \"finite everywhere\" finally tells the truth");
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate { PowerAnalysis.Analyze(volts, ampsA, 0.0, 40); },
                 "power: a non-positive sample rate is refused");

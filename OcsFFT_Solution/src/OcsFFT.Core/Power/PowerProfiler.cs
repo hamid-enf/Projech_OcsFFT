@@ -103,9 +103,11 @@ namespace Enf.OcsFFT.Core.Power
             ValidateBands(bands);
             foreach (double value in amps)
             {
-                if (double.IsNaN(value))
+                // R77 (S17c2-05's family): "finite everywhere" rejects
+                // Infinity too — it used to walk past a NaN-only check.
+                if (double.IsNaN(value) || double.IsInfinity(value))
                 {
-                    throw new ArgumentException("The capture holds a NaN sample — " +
+                    throw new ArgumentException("The capture holds a non-finite sample — " +
                         "a current profile must be finite everywhere.");
                 }
             }

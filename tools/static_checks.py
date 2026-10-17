@@ -29644,6 +29644,90 @@ CHECKS.extend([
 ])
 
 
+
+def check_r77_power_harmonics_round():
+    """R77 (S17c2-01 + S17c2-05, his V2 line-by-line report): the power
+    harmonics rode the RAW law — every order at the raw integer
+    multiple of the raw peak bin, amplitude 2|X(k)|/N — so an off-bin
+    fundamental carried the h-fold position error AND the Rect
+    scalloping into every row (his report: "several-fold low"; the
+    mirror's 13.45-bin fixture: THD_V 8.4% on a 30% truth, the H3
+    watts 25-fold low). THE LAW: the rows ride the R270 estimator —
+    the VOLTAGE's window-matched fitted basis (Rect IS the degenerate
+    cosine window, the fit is exact; catch #32 preserved: the
+    current's own peak is never the reference), every order read at
+    the INTERPOLATED position with the window's own lobe gain undoing
+    the scalloping (the same law the THD engine has ridden since
+    R274/R7-1); the phase keeps the difference law (both channels at
+    one bin of one frequency carry the same sub-bin bias — the
+    DIFFERENCE cancels); the metrology on-bin guard (peak neighbours
+    below 1e-9 of the peak = on-bin, a genuine off-bin tone leaks
+    >= 0.21 into them) keeps the exact-cycle goldens bit-identical,
+    deterministically; a failed fit falls back to the raw law whole
+    (the honest exit). The energetics never touch the spectrum. And
+    the guard family (S17c2-05): "finite everywhere" rejects Infinity
+    too — PowerAnalysis, PolyPhaseAnalysis and PowerProfiler all
+    carried the NaN-only face. Mirror mirror_r77_power_harmonics.py
+    (10 laws) is the executable spec; console +2 cards (the off-bin
+    twin of C; the Infinity refusal)."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+    with open(os.path.join(core, 'Power', 'PowerAnalysis.cs'), 'r', encoding='utf-8-sig') as f:
+        pa = f.read()
+
+    # ---- the estimator entry: the full overload, WindowMatched, both channels
+    if pa.count('InterpolationMethod.WindowMatched, true, false, false);') != 2:
+        problems.append('both channel analyses must ride the full entry with WindowMatched (the R270 estimator)')
+    # ---- the interpolated position + the lobe gain
+    if 'double pos = order * metrics.FundamentalHz / vs.BinWidthHz;' not in pa:
+        problems.append('the rows must read at the INTERPOLATED position (pos = order * f0 / binWidth)')
+    if 'PeakInterpolation.WindowLobeGain(lobeKernel, pos - kh)' not in pa:
+        problems.append('the row amplitudes must divide by the window\'s own lobe gain at the sub-bin offset')
+    if 'int kh = (int)Math.Round(order * metrics.FundamentalHz\n                        / vs.BinWidthHz);' in pa:
+        problems.append('the old raw-integer-multiple position law must be gone')
+    # ---- the on-bin guard + the helpers
+    if pa.count('1e-9 * vs.FundamentalAmplitude') < 2:
+        problems.append('the metrology on-bin relative floor must ride BOTH helpers (the basis and the kernel)')
+    if 'return onBin ? vs.FundamentalHz : vs.InterpolatedFundamentalHz;' not in pa:
+        problems.append('the basis helper\'s DECIDING line must stand whole (onBin ? raw : fitted) — the exact-cycle identity and the off-bin basis are one line')
+    if 'private static double PowerHarmonicBasis(' not in pa or 'private static double[] PowerHarmonicKernel(' not in pa:
+        problems.append('the R77 helpers (PowerHarmonicBasis + PowerHarmonicKernel) must exist')
+    if pa.count('@is.InterpolatedFundamentalHz') < 1:
+        problems.append('the no-fundamental fallback must ride the current\'s fitted f0')
+    # ---- the guard family
+    if 'double.IsInfinity(volts[i])' not in pa or 'non-finite sample' not in pa:
+        problems.append('the PowerAnalysis guard must reject Infinity (the "finite everywhere" truth)')
+    for sib in ['Power/PolyPhaseAnalysis.cs', 'Power/PowerProfiler.cs']:
+        with open(os.path.join(core, sib), 'r', encoding='utf-8-sig') as f:
+            sx = f.read()
+        if 'IsInfinity' not in sx:
+            problems.append('%s carries the same NaN-only guard face (the S17c2-05 family)' % sib.split('/')[-1])
+    # ---- the console cards
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    if st.count('R77 the off-bin power round') != 1:
+        problems.append('the R77 off-bin console card must exist exactly once')
+    if st.count('R77 the finite guard') != 1:
+        problems.append('the R77 Infinity-refusal console card must exist exactly once')
+    # ---- the mirror
+    mirror77 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r77_power_harmonics.py')
+    if not os.path.exists(mirror77):
+        problems.append('tools/mirrors/mirror_r77_power_harmonics.py must exist (mirror-first: the power-harmonics estimator round)')
+    else:
+        try:
+            r77r = subprocess.run([sys.executable, mirror77], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r77r.stdout:
+                problems.append('mirror_r77_power_harmonics.py must PASS (the power-harmonics estimator round): ' + r77r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r77_power_harmonics.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R77 the power-harmonics estimator round (S17c2-01 + S17c2-05, his V2 line-by-line report -- the power harmonics rode the RAW law: every order at the raw integer multiple of the raw peak bin, amplitude 2|X(k)|/N, so an off-bin fundamental carried the h-fold position error AND the Rect scalloping into every row; his report: \"several-fold low\"; the mirror's 13.45-bin fixture: THD_V 8.4% on a 30% truth, the H3 watts 25-fold low; THE LAW: the rows ride the R270 estimator -- the VOLTAGE's window-matched fitted basis (Rect IS the degenerate cosine window, the fit is exact; catch #32 preserved: the current's own peak is never the reference), every order read at the INTERPOLATED position with the window's own lobe gain undoing the scalloping (the same law the THD engine has ridden since R274/R7-1), the phase keeping the difference law (both channels at one bin of one frequency carry the same sub-bin bias -- the DIFFERENCE cancels), the metrology on-bin guard (peak neighbours below 1e-9 of the peak = on-bin; a genuine off-bin tone leaks >= 0.21 into them) keeping the exact-cycle goldens bit-identical deterministically, and a failed fit falling back to the raw law whole (the honest exit); the energetics never touch the spectrum; the contamination floor stated honestly (the fundamental's skirt + the negative-frequency image -- the ENGINE's own floor, shared with the analyzer's THD); and the guard family S17c2-05: \"finite everywhere\" rejects Infinity too -- PowerAnalysis, PolyPhaseAnalysis and PowerProfiler all carried the NaN-only face; mirror mirror_r77_power_harmonics.py (10 laws) is the executable spec; console +2 cards -- the off-bin twin of C and the Infinity refusal)", check_r77_power_harmonics_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
