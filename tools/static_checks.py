@@ -29400,6 +29400,74 @@ CHECKS.extend([
 ])
 
 
+def check_r74_mathpos_schema_round():
+    """R74 (the R271 inventory's C19): config["math.pos"] carried
+    VOLTS while the knob speaks DIVISIONS — the unit lived in the
+    writer's code version, and the restore divided by the slider's
+    CURRENT V/div: a pre-R261 file (no math.vdiv key) divided by
+    today's V/div and could pin the slider to its rail (the writer's
+    +3 div at 2 V/div saved 6.0 volts; restoring at 0.5 V/div gave 12
+    divisions, clamped to +5). THE LAW: version the schema — the save
+    writes BOTH keys (math.pos.div = the slider's own divisions,
+    unit-free; math.pos = the legacy volts, byte-unchanged for old
+    readers); the restore PREFERS .div (a direct clamp, never a
+    conversion — immune to the denominator by construction), the
+    legacy volts path runs only when .div is absent, and a
+    disagreement resolves to .div (the newer key is the writer's
+    intent). Mirror mirror_r74_mathpos_schema.py (10 laws) is the
+    executable spec."""
+    problems = []
+    scope = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs')
+    if not os.path.exists(scope):
+        return ['OscilloscopeWindow.xaml.cs must exist (the math.pos schema round)']
+    with open(scope, 'r', encoding='utf-8-sig') as f:
+        wcode = f.read()
+
+    # ---- the save: both keys, one block ----
+    if 'config["math.pos.div"] = MathPosition.Value;' not in wcode:
+        problems.append("the save must write the schema's own key (math.pos.div = the slider's divisions)")
+    if 'config["math.pos"] = MathPositionOf();' not in wcode:
+        problems.append('the save must keep the legacy volts key (byte-unchanged compat for old readers)')
+
+    # ---- the restore: .div first, direct clamp ----
+    if 'if (config.ContainsKey("math.pos.div")) MathPosition.Value' not in wcode:
+        problems.append('the restore must prefer the .div key (the versioned schema)')
+    if 'if (config.ContainsKey("math.pos.div")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos.div", 0)));' not in wcode:
+        problems.append('the .div restore must be the DIRECT clamp line, whole (a conversion appended after the read is the same disease in a balanced coat)')
+    if 'else if (config.ContainsKey("math.pos"))' not in wcode:
+        problems.append('the legacy volts path must stay, SECOND in preference (pre-R74 files)')
+    if '/ MathVdivOf()));' not in wcode:
+        problems.append('the legacy path\'s volts->div conversion must stay (its V/div dependence documented)')
+
+    # ---- the order law: .div BEFORE the legacy key ----
+    div_ix = wcode.find('if (config.ContainsKey("math.pos.div"))')
+    leg_ix = wcode.find('else if (config.ContainsKey("math.pos"))')
+    if div_ix < 0 or leg_ix < 0 or leg_ix < div_ix:
+        problems.append('the .div branch must come BEFORE the legacy branch (preference is order)')
+
+    # ---- the clamp survives on both paths ----
+    if wcode.count('Math.Max(-5, Math.Min(5,') < 2:
+        problems.append('both restore paths must clamp to the slider\'s own bounds [-5, 5]')
+
+    # ---- the mirror ----
+    mirror74 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r74_mathpos_schema.py')
+    if not os.path.exists(mirror74):
+        problems.append('tools/mirrors/mirror_r74_mathpos_schema.py must exist (mirror-first: the math.pos schema round)')
+    else:
+        try:
+            r74r = subprocess.run([sys.executable, mirror74], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r74r.stdout:
+                problems.append('mirror_r74_mathpos_schema.py must PASS (the math.pos schema round): ' + r74r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r74_mathpos_schema.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R74 the math.pos schema round (the R271 inventory's C19 -- config[\"math.pos\"] carried VOLTS while the knob speaks DIVISIONS: the unit lived in the writer's code version, and the restore divided by the slider's CURRENT V/div, so a pre-R261 file (no math.vdiv key) divided by today's V/div and could pin the slider to its rail -- the writer's +3 div at 2 V/div saved 6.0 volts, restoring at 0.5 V/div gave 12 divisions, clamped to +5; THE LAW: version the schema -- the save writes BOTH keys (math.pos.div = the slider's own divisions, unit-free across app versions; math.pos = the legacy volts, byte-unchanged for old readers, the two written by one block, never mixed versions); the restore PREFERS .div (a direct clamp, never a conversion -- immune to the denominator by construction), the legacy volts path runs only when .div is absent (a pre-R74 file) with its V/div dependence documented, and a hand-edited disagreement resolves to .div (the newer key is the writer's intent, the winner named); the round-trip holds at every writer/reader Vdiv pair (the position is a property of the user's knob, not of either session's scale); UI-side law, the R53/R54/R70-R73 precedent: mirror mirror_r74_mathpos_schema.py (10 laws) is the executable spec, no headless console card)", check_r74_mathpos_schema_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

@@ -5183,7 +5183,8 @@ namespace Enf.OcsFFT.App.Views
             config["ch2.ypos"] = Ch2Position.Value;   // R268: the pair's Y half (divisions)
             config["chart.overview"] = OverviewCheck != null && OverviewCheck.IsChecked == true;   // R262: the overview strip's toggle persists
             config["math.vdiv"] = (int)Math.Round(MathVdiv.Value);   // R261: the math trace's own scale persists
-            config["math.pos"] = MathPositionOf();   // R268: still VOLTS (compat) — the slider speaks div now
+            config["math.pos.div"] = MathPosition.Value;   // R74 (C19): the schema's own version — the slider's DIVISIONS, unit-free across app versions (the restore prefers this key; a direct clamp, never a conversion)
+            config["math.pos"] = MathPositionOf();   // R268: still VOLTS (compat, byte-unchanged for old readers) — R74: legacy now, SECOND in the restore's preference
             config["math.xpos"] = MathXPos == null ? 0 : MathXPos.Value;   // R268: the math pair's X half
             config["math.active"] = _mathFormula != null;
             // R190 (the R187 debt ledger): the filter composer and the WHOLE
@@ -5413,7 +5414,14 @@ namespace Enf.OcsFFT.App.Views
                 }
                 ScopeChart.IsOverviewVisible = OverviewCheck.IsChecked == true;
                 if (config.ContainsKey("math.vdiv")) MathVdiv.Value = CfgDouble(config, "math.vdiv", 8);
-                if (config.ContainsKey("math.pos")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos", 0) / MathVdivOf()));   // R268: volts -> div at the restored V/div
+                // R74 (C19): the versioned schema — .div first (the slider's
+                // own divisions, a direct clamp, immune to the conversion's
+                // denominator); the legacy volts path only when .div is
+                // absent (a pre-R74 file), its V/div dependence documented —
+                // a bare math.pos without math.vdiv divided by TODAY'S
+                // V/div and could pin the slider to its rail.
+                if (config.ContainsKey("math.pos.div")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos.div", 0)));
+                else if (config.ContainsKey("math.pos")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos", 0) / MathVdivOf()));   // R268: volts -> div at the restored V/div (the legacy path)
                 if (config.ContainsKey("math.xpos") && MathXPos != null) MathXPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.xpos", 0)));
             }
             if (config.ContainsKey("math.active") && CfgBool(config, "math.active", false))

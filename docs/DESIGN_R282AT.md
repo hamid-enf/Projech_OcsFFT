@@ -10429,3 +10429,54 @@ battery **339/339**. The expected bench console meter is UNCHANGED:
 **3123 passed without the DLL, 3124 with it** (no console card).
 
 Firmware untouched. Stamp R282.169 / 0.1.169.
+
+
+## PART R74 — THE MATH.POS SCHEMA ROUND
+
+(The R271 inventory's C19 — the unit-ambiguous persistence. The
+census re-run first: A29 was already closed — EmcAnalysis carries the
+explicit dBµV bridge, dBV + 120 − 20log10(√2), with the "could never
+fail" trap fixed.)
+
+The wart (self-admitted in the code's own comment): config
+["math.pos"] carried VOLTS while the knob speaks DIVISIONS — the
+restore divided by the math V/div, so the value's unit lived in the
+WRITER'S code version, not in the file. And under the wart hid a real
+failure mode: the restore divided by the slider's CURRENT V/div — a
+pre-R261 file (no math.vdiv key) divided by TODAY'S V/div: the
+writer's +3 divisions at 2 V/div saved 6.0 volts, restoring at 0.5
+V/div gave 12 divisions, clamped to the +5 RAIL. The file's own
+number was fine; the conversion's denominator was a guess.
+
+THE LAW: version the schema — the save writes BOTH keys, one block,
+never mixed versions: math.pos.div = the slider's own DIVISIONS
+(unit-free across app versions, the knob's native language) and
+math.pos = the legacy VOLTS (byte-unchanged — an old app reading a
+new file finds exactly what it always looked for). The restore
+PREFERS .div — a direct clamp, never a conversion, immune to the
+denominator by construction; the legacy volts path runs only when
+.div is absent (a pre-R74 file), its V/div dependence documented; a
+hand-edited disagreement resolves to .div (the newer key is the
+writer's intent, the winner named). The round-trip holds at every
+writer/reader V/div pair — the position is a property of the user's
+knob, not of either session's scale.
+
+The mirror (mirror_r74_mathpos_schema.py, 10 laws) ran first: the
+wart, the rail-pinning failure mode, the both-keys save, the direct
+restore, the surviving legacy path, the old reader, the named
+disagreement winner, the round-trip sweep, the clamp, the generalised
+schema law (a persisted position is unambiguous when the key names
+its unit or the denominator rides beside the volts — the bare-volts
+shape is retired forever).
+
+UI-side law, the R53/R54/R70-R73 precedent: no headless console card.
+Negative battery 4/4 — with the round's own pin lesson: the balanced
+conversion on the .div path ESCAPED the substring pin (the conversion
+appends after the read; the pin must own the WHOLE direct-clamp line
+— the R63 lesson in a new coat; the first, malformed plant was caught
+by the balance law, but a compiling revert is the class the round's
+own pin must own). Full battery **340/340**. The expected bench
+console meter is UNCHANGED: **3123 passed without the DLL, 3124 with
+it** (no console card).
+
+Firmware untouched. Stamp R282.170 / 0.1.170.
