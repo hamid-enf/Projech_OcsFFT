@@ -30201,6 +30201,107 @@ CHECKS.extend([
 ])
 
 
+
+def check_r83_ascii_lane_and_coherence_round():
+    """R83 (S17b2-04 + S17c2-02 from his V2 line-by-line report).
+    ROOT 1 (S17b2-04): when a Modbus ASCII frame never closed (a new
+    ':' arrived, or the stream ended before CRLF), the decoder wrote
+    its error row to the END OF THE WHOLE CAPTURE and RETURNED --
+    every frame after the first broken one on that lane was silently
+    dropped (one corrupted byte, one missing CRLF, was enough). THE
+    LAW: the error row spans ITS OWN frame (to the last byte before
+    the break) and the loop CONTINUES from the new ':' -- the RTU
+    lane already had this law (the R282a stray-byte card); the ASCII
+    lane joins it. ROOT 2 (S17c2-02): |Sum Sxy|^2 / (Sum Sxx * Sum
+    Syy) with K = 1 frame is EXACTLY 1 for ANY two signals (the
+    identity |X*conj(Y)|^2 = |X|^2*|Y|^2) and the positive bias
+    decays only as ~1/K (K = 2 ~ 0.5); the loop enforced no minimum
+    K and CoherenceResult never said how many averages it had: a
+    capture shorter than ~1.5 frames sold "full coherence" as a
+    measurement. THE LAW: at least 4 averaged frames or a plain
+    refusal; the Averages field states the count; the per-sample
+    window is built ONCE before the frame loop (the dead
+    Coefficients call dies with it). Mirror
+    mirror_r83_ascii_lane_and_coherence.py (10 laws) is the
+    executable spec; console +3 cards (the surviving lane -- his
+    test, the averages field + the honest 1/16 average -- his test,
+    and the K=1 refusal)."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    # ---- S17b2-04: the surviving lane ----
+    # (comment-stripped CODE pins + raw TEXT pins: a commented-out deciding
+    # line must not satisfy a pin, and a string literal must not be eaten)
+    with open(os.path.join(core, 'Signals', 'Decoders', 'ModbusDecoder.cs'), 'r', encoding='utf-8-sig') as f:
+        mb_raw = f.read()
+    mb = ''.join(c for _kind, c in scan_csharp(mb_raw))
+    if mb.count('long errorEnd = items[j - 1].EndSample;') != 1:
+        problems.append('the error row must end at the LAST BYTE BEFORE THE BREAK (its own frame, not the capture end)')
+    if mb.count('\n                    i = j;') != 1:
+        problems.append('the loop must CONTINUE from the new colon (the deciding line, comment-free)')
+    if 'items[items.Count - 1].EndSample / fs, "error"' in mb_raw:
+        problems.append('the capture-end error span must be GONE (it painted the error over the neighbors\' territory)')
+
+    # ---- S17c2-02: the honest average ----
+    with open(os.path.join(core, 'Signals', 'CorrelationMath.cs'), 'r', encoding='utf-8-sig') as f:
+        cm_raw = f.read()
+    cm = ''.join(c for _kind, c in scan_csharp(cm_raw))
+    if cm.count('public int Averages;') != 1:
+        problems.append('CoherenceResult must carry the Averages field (the count the verdict rests on)')
+    if cm.count('result.Averages = averages;') != 1 or cm.count('averages++;') != 1:
+        problems.append('the frame loop must count its averages and report them')
+    if cm.count('if (availableFrames < 4)') != 1:
+        problems.append('the minimum-frames refusal must exist (fewer than 4 averages is a biased verdict)')
+    if cm_raw.count('"The signals are too short for an "') != 1 or cm_raw.count('"honest coherence: "') != 1:
+        problems.append('the refusal must say WHY (a single frame reads exactly 1 for ANY two signals)')
+    if 'WindowFunctions.Coefficients(window)' in cm:
+        problems.append('the dead Coefficients call must be GONE (replaced by the per-sample window)')
+    if cm.count('var win = new double[frameLength];') != 1:
+        problems.append('the per-sample window must be built ONCE before the frame loop')
+    if 'double w = WindowFunctions.Value(window, k,' in cm:
+        problems.append('the per-sample per-frame Value call must be GONE (the window is precomputed)')
+    # the ordering: the minimum BEFORE the window build BEFORE the loop
+    ix_min = cm.find('if (availableFrames < 4)')
+    ix_win = cm.find('var win = new double[frameLength];')
+    ix_loop = cm.find('while (start + frameLength <= x.Length)')
+    if -1 in (ix_min, ix_win, ix_loop):
+        problems.append('the coherence deciding lines must all exist (minimum, window, loop)')
+    elif not (0 <= ix_min < ix_win < ix_loop):
+        problems.append('the order is the law: the minimum refusal BEFORE the window build BEFORE the frame loop')
+
+    # ---- the UI count ----
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'CorrelationWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        cw = f.read()
+    if cw.count('+ " averages (bias floor ~1/"') != 1:
+        problems.append('the stats line must state the averages and its bias floor')
+
+    # ---- the console cards ----
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for needle in ('R83 the surviving lane (his test):', 'R83 the averages field:',
+                   'R83 the honest average (his test):', 'R83 the minimum:'):
+        if st.count(needle) != 1:
+            problems.append('the console card "%s" must exist exactly once' % needle)
+
+    # ---- the mirror ----
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r83_ascii_lane_and_coherence.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r83_ascii_lane_and_coherence.py must exist (mirror-first: the ASCII lane + coherence round)')
+    else:
+        try:
+            r83r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r83r.stdout:
+                problems.append('mirror_r83_ascii_lane_and_coherence.py must PASS: ' + r83r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r83_ascii_lane_and_coherence.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R83 the ASCII lane's honest error + the coherence's honest average (S17b2-04 + S17c2-02 from his V2 line-by-line report). S17b2-04: when a Modbus ASCII frame never closed (a new ':' arrived, or the stream ended before CRLF), the decoder wrote its error row to the END OF THE WHOLE CAPTURE and RETURNED -- every frame after the first broken one on that lane was silently dropped (one corrupted byte, one missing CRLF, was enough); the law: the error row spans ITS OWN frame (to the last byte before the break) and the loop CONTINUES from the new ':' -- the RTU lane already had this law (the R282a stray-byte card: the frames after it still decode); the ASCII lane joins it: one law, both Modbus modes. S17c2-02: |Sum Sxy|^2 / (Sum Sxx * Sum Syy) with K = 1 frame is EXACTLY 1 for ANY two signals (the identity |X*conj(Y)|^2 = |X|^2*|Y|^2) and the positive bias decays only as ~1/K (K = 2 ~ 0.5); the loop enforced no minimum K and CoherenceResult never said how many averages it had: a capture shorter than ~1.5 frames sold full coherence as a measurement; the law: at least 4 averaged frames or a plain refusal (the message says why), the Averages field states the count (the UI stats line carries it: the bias floor ~1/K), and the per-sample window is built ONCE before the frame loop (the dead Coefficients call dies with it); the estimator's math is unchanged -- only its honesty moved. Mirror mirror_r83_ascii_lane_and_coherence.py (10 laws) is the executable spec; console +3 cards", check_r83_ascii_lane_and_coherence_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

@@ -417,13 +417,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (!closed)
                 {
+                    // R83 (S17b2-04, his V2 audit): the error row spans ITS
+                    // OWN frame — to the last byte before the break (the new
+                    // ':' or the stream end) — and the loop CONTINUES from
+                    // that ':'. The old law stretched the error to the END
+                    // OF THE CAPTURE and returned: every frame after the
+                    // first broken one was silently dropped (one missing
+                    // CRLF killed the lane). The RTU lane already owned the
+                    // law (the R282a stray-byte card) — the ASCII lane
+                    // joins it.
+                    long errorEnd = items[j - 1].EndSample;
                     result.Rows.Add(new DecoderRow(items[startIdx].StartSample / fs,
-                        items[items.Count - 1].EndSample / fs, "error",
+                        errorEnd / fs, "error",
                         "ASCII frame: missing CRLF (unterminated)"));
                     result.Annotations.Add(new DecoderAnnotation(
                         items[startIdx].StartSample / fs,
-                        items[items.Count - 1].EndSample / fs, lane, "ERR"));
-                    return;
+                        errorEnd / fs, lane, "ERR"));
+                    i = j;               // continue from the new ':' (or the end)
+                    continue;
                 }
                 var digits = new List<int>(j - i - 1);
                 for (int k = i + 1; k < j; k++)

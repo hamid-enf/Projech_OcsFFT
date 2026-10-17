@@ -53,6 +53,14 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public double[] FrequenciesHz;
         public double[] Values;
+
+        /// <summary>R83 (S17c2-02, his V2 audit): how many 50%-overlap
+        /// frames the coherence actually averaged — the count the verdict
+        /// rests on. The positive bias of |ΣSxy|²/(ΣSxx·ΣSyy) decays as
+        /// ~1/Averages: two independent noises read ~0.5 at 2 averages and
+        /// ~1/16 at 16 — the count is part of the reading, never
+        /// omitted.</summary>
+        public int Averages;
     }
 
     /// <summary>The correlation / coherence / cepstrum engine.</summary>
@@ -135,14 +143,37 @@ namespace Enf.OcsFFT.Core.Signals
                     + "power of two of at least 16 that fits the "
                     + "signals.");
             }
-            double[] win = WindowFunctions.Coefficients(window);
+            // R83 (S17c2-02, his V2 audit): THE MINIMUM. A single-frame
+            // coherence is EXACTLY 1 for ANY two signals (the identity
+            // |X·conj(Y)|² = |X|²·|Y|²) — two independent noises read
+            // "perfectly coherent" — and the positive bias decays only as
+            // ~1/K (K = 2 ≈ 0.5). Fewer than 4 averaged frames is a plain
+            // refusal, never a biased verdict sold as a measurement.
+            int hopCount = frameLength / 2;
+            int availableFrames = 1 + (x.Length - frameLength) / hopCount;
+            if (availableFrames < 4)
+            {
+                throw new ArgumentException("The signals are too short for an "
+                    + "honest coherence: " + availableFrames + " averaged frame"
+                    + (availableFrames == 1 ? "" : "s") + " (at least 4 are required"
+                    + " — a single frame reads exactly 1 for ANY two signals).");
+            }
+            // R83 (S17c2-02): the per-sample window is built ONCE (the old
+            // Coefficients call was dead code, and WindowFunctions.Value
+            // re-evaluated the cosine for every sample of every frame).
+            var win = new double[frameLength];
+            for (int k = 0; k < frameLength; k++)
+            {
+                win[k] = WindowFunctions.Value(window, k, frameLength);
+            }
             int bins = frameLength / 2 + 1;
             var sxx = new double[bins];
             var syy = new double[bins];
             var sxyRe = new double[bins];
             var sxyIm = new double[bins];
-            int hop = frameLength / 2;
+            int hop = hopCount;
             int start = 0;
+            int averages = 0;
             while (start + frameLength <= x.Length)
             {
                 var xr = new double[frameLength];
@@ -151,11 +182,10 @@ namespace Enf.OcsFFT.Core.Signals
                 var yi = new double[frameLength];
                 for (int k = 0; k < frameLength; k++)
                 {
-                    double w = WindowFunctions.Value(window, k,
-                        frameLength);
-                    xr[k] = x[start + k] * w;
-                    yr[k] = y[start + k] * w;
+                    xr[k] = x[start + k] * win[k];
+                    yr[k] = y[start + k] * win[k];
                 }
+                averages++;
                 FftEngine.Forward(xr, xi);
                 FftEngine.Forward(yr, yi);
                 for (int k = 0; k < bins; k++)
@@ -171,6 +201,7 @@ namespace Enf.OcsFFT.Core.Signals
             var result = new CoherenceResult();
             result.FrequenciesHz = new double[bins];
             result.Values = new double[bins];
+            result.Averages = averages;
             for (int k = 0; k < bins; k++)
             {
                 result.FrequenciesHz[k] = k * sampleRateHz / frameLength;

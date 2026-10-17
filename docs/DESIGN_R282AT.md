@@ -10907,3 +10907,49 @@ strict engagement + the torn-tail floor). Negatives 4/4; battery
 DLL, 3156 with it**.
 
 Firmware untouched. Stamp R282.178 / 0.1.178.
+
+
+## PART R83 — THE ASCII LANE'S HONEST ERROR + THE COHERENCE'S HONEST AVERAGE
+
+(The V2-audit gap inventory — S17b2-04 + S17c2-02.)
+
+ROOT 1 (S17b2-04): when a Modbus ASCII frame never closed (a new ':'
+arrived, or the stream ended before CRLF), the decoder wrote its
+error row to the END OF THE WHOLE CAPTURE and RETURNED — every frame
+after the first broken one on that lane was silently dropped (one
+corrupted byte, one missing CRLF, was enough). THE LAW: the error row
+spans ITS OWN frame (to the last byte before the break — the mirror's
+L2 measured the old span painting the error over the neighbor's
+territory) and the loop CONTINUES from the new ':'. The RTU lane
+already owned this law (the R282a stray-byte card: "the frames after
+it still decode"); the ASCII lane joins it — one law, both Modbus
+modes. The existing stream-end golden needed no re-base: when j lands
+on the count, the last byte before the break IS the capture's last
+byte.
+
+ROOT 2 (S17c2-02): |ΣSxy|²/(ΣSxx·ΣSyy) with K = 1 frame is EXACTLY 1
+for ANY two signals (the identity |X·conj(Y)|² = |X|²·|Y|² — the
+mirror verified it numerically on two independent noises: every bin
+1.0 to 1e-12) and the positive bias decays only as ~1/K (K = 2 ≈ 0.5,
+reproduced). The loop enforced no minimum K and CoherenceResult never
+said how many averages it had: a capture shorter than ~1.5 frames
+sold "full coherence" as a measurement. THE LAW: at least 4 averaged
+frames or a plain refusal (the message says WHY); the Averages field
+states the count (the UI stats line carries it: the bias floor ~1/K);
+the per-sample window is built ONCE before the frame loop (the dead
+Coefficients call dies with it). The estimator's math is UNCHANGED —
+only its honesty moved; the existing goldens (self = 1.0 at every
+bin, 15 frames) needed no re-base.
+
+Mirror-first (mirror_r83_ascii_lane_and_coherence.py, 10 laws — it
+trued its author once: the lane-span arithmetic). The negative
+battery taught the SHADOW lesson: a COMMENTED-OUT deciding line
+satisfied the substring pin — check #349 now pins code on
+comment-stripped text (and message literals on raw text; the stripper
+replaces comments with spaces, not nothing — the pin trued to that
+too). Console +3 cards (the surviving lane — his test, the averages
+field + the honest 1/16 average on 16 frames, and the K=1 refusal).
+Negatives 4/4; battery **349/349**. Expected bench: **3158 passed /
+0 failed without the DLL, 3159 with it**.
+
+Firmware untouched. Stamp R282.179 / 0.1.179.

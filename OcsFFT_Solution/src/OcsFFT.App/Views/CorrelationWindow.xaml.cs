@@ -97,7 +97,12 @@ namespace Enf.OcsFFT.App.Views
                         + mean.ToString("0.###", CultureInfo.InvariantCulture)
                         + " over " + c.Values.Length.ToString(
                             CultureInfo.InvariantCulture)
-                        + " bins (1.0 at every bin for a signal with "
+                        + " bins · " + c.Averages.ToString(
+                            CultureInfo.InvariantCulture)
+                        + " averages (bias floor ~1/"
+                        + c.Averages.ToString(
+                            CultureInfo.InvariantCulture)
+                        + "; 1.0 at every bin for a signal with "
                         + "itself)";
                 }
                 else

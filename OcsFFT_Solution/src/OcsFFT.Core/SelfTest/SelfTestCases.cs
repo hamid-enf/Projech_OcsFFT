@@ -19829,6 +19829,29 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(unterminated.Error == null && unterminated.Rows.Count == 1
                 && unterminated.Rows[0].Text == "ASCII frame: missing CRLF (unterminated)",
                 "ascii unterminated: no CRLF at the stream end -> an honest unterminated row (never invented)");
+            // R83 (S17b2-04, his V2 audit): one broken frame never kills
+            // the lane. The old law stretched the error row to the END OF
+            // THE CAPTURE and returned — every frame after the first
+            // broken one was silently dropped (one missing CRLF was
+            // enough). His test: three frames, the SECOND without CRLF.
+            var laneR83 = new List<int>();
+            foreach (char ch in frameText + "\r\n") laneR83.Add(ch);   // frame 1 (closed)
+            foreach (char ch in frameText) laneR83.Add(ch);              // frame 2 (CRLF lost)
+            foreach (char ch in frameText + "\r\n") laneR83.Add(ch);   // frame 3 (closed)
+            DecoderResult laneR83Rows = asciiDecoder.Decode(
+                new LogicCapture(SerialWords(laneR83.ToArray()), fs, lanes), SerialConfig(0, baud));
+            SelfTest.Check(laneR83Rows.Error == null && laneR83Rows.Rows.Count == 3
+                && laneR83Rows.Rows[0].Kind == "ascii"
+                && laneR83Rows.Rows[0].Text == "ASCII addr 1 · read holding registers (0x03) · 7 bytes · LRC OK"
+                && laneR83Rows.Rows[1].Kind == "error"
+                && laneR83Rows.Rows[1].Text == "ASCII frame: missing CRLF (unterminated)"
+                && laneR83Rows.Rows[2].Kind == "ascii"
+                && laneR83Rows.Rows[2].Text == "ASCII addr 1 · read holding registers (0x03) · 7 bytes · LRC OK"
+                && laneR83Rows.Rows[1].StartSeconds == laneR83Rows.Rows[0].EndSeconds
+                && laneR83Rows.Rows[2].StartSeconds == laneR83Rows.Rows[1].EndSeconds
+                && laneR83Rows.Rows[1].EndSeconds < laneR83Rows.Rows[2].EndSeconds,
+                "R83 the surviving lane (his test): three ASCII frames, the SECOND without its CRLF — two LRC-OK rows around ONE honest error; the error spans its OWN frame (the 15 bytes before the next ':') and the lane CONTINUES — the old law stretched the error to the capture end and returned, so frame 3 never decoded",
+                laneR83Rows.Error ?? ("rows " + laneR83Rows.Rows.Count));
 
             // ---- the parallel bus -------------------------------------------------
             var bus = new ParallelBusDecoder();
@@ -30767,6 +30790,36 @@ steps:
                     CultureInfo.InvariantCulture) + " tone="
                 + withNoise.Values[20].ToString("F6",
                     CultureInfo.InvariantCulture));
+            // R83 (S17c2-02, his V2 audit): the honest average. A
+            // single-frame coherence is EXACTLY 1 for ANY two signals
+            // (|X·conj(Y)|² = |X|²·|Y|²) and the positive bias decays
+            // only as ~1/K (K = 2 ≈ 0.5) — the count the verdict rests
+            // on is part of the reading, and fewer than 4 averaged
+            // frames is a plain refusal.
+            SelfTest.Check(self.Averages == 15 && indep.Averages == 15
+                && withNoise.Averages == 15,
+                "R83 the averages field: the existing fixtures state their count (15 frames at 2048/4096 samples, 50% overlap) — the bias floor is ~1/15 and the reading says so",
+                "averages " + indep.Averages.ToString(CultureInfo.InvariantCulture));
+            var longA = Lcg(9001, 4352);
+            var longB = Lcg(9002, 4352);
+            CoherenceResult honest = CorrelationMath.Coherence(longA, longB,
+                48000.0, 512, WindowKind.Hann);
+            double honestMean = 0;
+            for (int k = 0; k < honest.Values.Length; k++)
+            {
+                honestMean += honest.Values[k];
+            }
+            honestMean /= honest.Values.Length;
+            SelfTest.Check(honest.Averages == 16
+                && Math.Abs(honestMean - 1.0 / 16.0) < 0.02,
+                "R83 the honest average (his test): two independent noises, 16 averaged frames -> the bin-mean coherence lands at 1/16 ± 0.02 — the ~1/K bias floor made VISIBLE instead of masquerading as a result",
+                "mean=" + honestMean.ToString("F4", CultureInfo.InvariantCulture)
+                    + " averages=" + honest.Averages.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(
+                Refuses(delegate { CorrelationMath.Coherence(x, x,
+                    48000.0, 2048, WindowKind.Hann); },
+                    "The signals are too short for an honest coherence: 1 averaged frame (at least 4 are required — a single frame reads exactly 1 for ANY two signals)."),
+                "R83 the minimum: a 2048-sample signal at frame 2048 averages ONE frame — the identity would sell exact 1.0 on ANY two signals as coherence, so the engine refuses (never a biased verdict)");
 
             // ---- C4: the cepstrum ------------------------------------------
             var impulse = new double[256];
