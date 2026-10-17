@@ -262,8 +262,8 @@ cap_src = rd(CAPTURE)
 old_slot = 1024
 m5 = ("int lengthOffset = Magic.Length;" in cap_src
       and "int headerOffset = Magic.Length + 4;" in cap_src
-      and "long payloadLength = (long)all.Length - headerOffset - headerLength;" in cap_src
-      and "int headerLength = BitConverter.ToInt32(all, lengthOffset);" in cap_src
+      and "long payloadLength = stream.Length - headerOffset - headerLength;" in cap_src
+      and "int headerLength = BitConverter.ToInt32(lead, lengthOffset);" in cap_src
       and "long payloadOffset = Magic.Length + 4 + headerLength;" in cap_src
       and "stream.Seek(info.PayloadOffset + start * 8, SeekOrigin.Begin);" in cap_src
       and "stream.Seek(info.PayloadOffset + i * stride * 8, SeekOrigin.Begin);" in cap_src)

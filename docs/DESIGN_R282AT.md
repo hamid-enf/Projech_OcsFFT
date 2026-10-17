@@ -10856,3 +10856,54 @@ Expected bench: **3153 passed / 0 failed without the DLL, 3154 with
 it**.
 
 Firmware untouched. Stamp R282.177 / 0.1.177.
+
+
+## PART R82 — THE CRASHED RECORDING'S RECOVERY + THE STREAMED LOAD
+
+(The V2-audit gap inventory — S17a-02 + S17a-03.)
+
+ADJUDICATION FIRST (the census rule): S17a-02 was HALF-SETTLED on the
+tree — the R21 checkpoints (every 2 s / 64 MiB) already narrow a
+crash to the tail since the last checkpoint, and Load reads such a
+file as the checkpointed samples, checksum-verified and flagged
+Interrupted. THE MISSING HALF: a crash BEFORE the first checkpoint
+leaves the PLACEHOLDER header (sample_count 0, the TRUE hash of an
+empty payload) — Load read that as an honest ZERO-sample capture
+while the payload sat on the disk, invisible. THE LAW: Load(path,
+recover: true) engages ONLY on that exact placeholder shape (count 0
+AND the empty-payload FNV — a doctored header never rides the door),
+takes the count from the FILE (whole samples only, a torn tail
+floors), refuses past MaxSamples, and marks the capture Recovered:
+the file's own bytes, UNVERIFIED (the placeholder hash covers zero
+bytes) — stated, never silently faked. The plain Load keeps its exact
+old contract (no behavior change without the opt-in).
+
+S17a-03: Load ran ReadAllBytes (the WHOLE file before any validation
+— a mis-selected multi-GB file paid its whole length before
+refusing), then Extract (a payload copy), then the doubles: ~3x the
+payload at peak. THE LAW: HEADER FIRST (bounded — magic + 4 + the
+header slot, never past the 1 MiB header law), then the payload
+streams in 64 KiB chunks (the R21 block size — the recorder's own
+whole-block rhythm) STRAIGHT into the doubles, hashing on the fly:
+peak = the samples + one chunk (his acceptance: 50M samples =
+400 MB ⇒ ≤ 450 MB). The R33c share law rides the new path
+(FileShare.Read | FileShare.Write — a live recorder coexists); a
+short read is the honest torn-write refusal; the S3-01 tail law and
+the checksum-over-claimedBytes law are unchanged; the recovered path
+skips the hash HONESTLY (the flag says unverified).
+
+Mirror-first (mirror_r82_recover_and_streamed_load.py, 10 laws — it
+trued its author once: the checksum compare's case). Two older laws
+needed truing to the new tokens, not new truth: the R33c check's
+stream count (3 → 4 — Load joined the law) and mirror_r27's M5 (the
+offset law's tokens: all → stream/lead — the LAW unchanged). The
+negative battery earned its keep twice: NEG B first CRASHED the
+ordering pin (an .index on an absent line) — the pin now reports
+absence instead of throwing. Console +2 cards (the recovery door on a
+real pre-checkpoint DeepRecorder kill riding the share law — 8 192
+flushed samples recovered, the 7 still-staged honestly lost; and the
+strict engagement + the torn-tail floor). Negatives 4/4; battery
+**348/348**. Expected bench: **3155 passed / 0 failed without the
+DLL, 3156 with it**.
+
+Firmware untouched. Stamp R282.178 / 0.1.178.

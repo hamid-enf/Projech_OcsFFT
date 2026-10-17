@@ -80,6 +80,17 @@ namespace Enf.OcsFFT.Core.Capture
         /// contract and on every properly closed recording.</summary>
         public bool Interrupted;
 
+        /// <summary>R82 (S17a-02, his V2 audit — the missing half of the
+        /// killed-recording law): true ONLY when Load(recover: true) took
+        /// the sample count from the FILE because the header was still the
+        /// pre-checkpoint placeholder (count 0, the true empty hash). The
+        /// samples are the file's own bytes, UNVERIFIED — the placeholder
+        /// checksum covers zero bytes and verifies nothing; the flag says
+        /// so, never silently faked. False on every finalized capture and
+        /// every checkpointed recovery (those are checksum-verified truth,
+        /// flagged Interrupted only).</summary>
+        public bool Recovered;
+
         /// <summary>
         /// GPT-F05: what the samples actually ARE (the wire family, the
         /// acquire mode, the composite representation). Null on captures
@@ -112,6 +123,13 @@ namespace Enf.OcsFFT.Core.Capture
         public const string Magic = "ENFCAP1";   // public: DeepRecorder writes the same magic
         public const int SchemaVersion = 1;
         public const long MaxSamples = 50 * 1000 * 1000; // 400 MB payload ceiling
+
+        /// <summary>R82 (S17a-02): the FNV-1a 64 of ZERO bytes (the offset
+        /// basis) — the exact placeholder checksum DeepRecorder writes
+        /// before its first checkpoint. The recovery door engages ONLY on
+        /// this precise shape: sample_count 0 AND this checksum (a doctored
+        /// header never rides the door).</summary>
+        public const string EmptyPayloadChecksumHex = "CBF29CE484222325";
 
         // ------------------------------------------------------------------
         // Save
@@ -303,113 +321,212 @@ namespace Enf.OcsFFT.Core.Capture
 
         public static CaptureData Load(string path)
         {
+            return Load(path, false);
+        }
+
+        /// <summary>R82 (S17a-02, his V2 audit — the missing half of the
+        /// killed-recording law): the recovery door. A crash BEFORE the
+        /// recorder's first checkpoint leaves the PLACEHOLDER header —
+        /// sample_count 0 with the TRUE hash of an empty payload — and the
+        /// plain Load reads that as an honest zero-sample capture while the
+        /// payload sits on the disk, invisible. With recover: true the load
+        /// engages ONLY on that exact placeholder shape, takes the count
+        /// from the FILE (whole samples only — a torn tail floors), refuses
+        /// past MaxSamples, and marks the capture Recovered (the samples
+        /// are UNVERIFIED — the placeholder hash covers zero bytes).</summary>
+        public static CaptureData Load(string path, bool recover)
+        {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            byte[] all = ReadAllBytesShared(path);
-
-            // Layout: [7-byte magic][4-byte header length][JSON][payload].
-            // The magic "ENFCAP1" is SEVEN bytes -- every offset below is
-            // derived from Magic.Length so it can never drift from the
-            // actual magic size again (round-17 bug: Load hardcoded 8/12
-            // and read the length one byte late, corrupting every load).
-            int lengthOffset = Magic.Length;
-            int headerOffset = Magic.Length + 4;
-
-            if (all.Length < headerOffset) throw Corrupt("file too small for header");
-            if (!StartsWithMagic(all)) throw Corrupt("bad magic");
-
-            int headerLength = BitConverter.ToInt32(all, lengthOffset);
-            if (headerLength <= 0 || headerLength > 1024 * 1024)
-                throw Corrupt("implausible header length: " + headerLength);
-
-            long payloadLength = (long)all.Length - headerOffset - headerLength;
-            if (payloadLength < 0)
-                throw Corrupt("file too small for its header");
-
-            string headerJson = new UTF8Encoding(false).GetString(all, headerOffset, headerLength);
-            object parsed = Json.Read(headerJson);
-            var header = parsed as IDictionary<string, object>;
-            if (header == null) throw Corrupt("header is not a JSON object");
-
-            int version = Dicts.AsInt(header, "schema_version", 0);
-            if (version != SchemaVersion)
-                throw new InvalidDataException("Unsupported .enfcap schema version: " + version +
-                                               " (this build reads v" + SchemaVersion + "; a future migration will handle this).");
-
-            // R21/V2 S3-01 (the killed-recording law): the HEADER is the
-            // truth for the sample count, never the file length. A file
-            // LONGER than the header's claim carries the post-checkpoint
-            // tail of a killed recording (whole blocks, possibly one torn
-            // block) — the claimed span is checksum-verified and the
-            // trailing bytes are ignored, never silently read. A file
-            // SHORTER than the claim is a torn write — corrupt, exactly
-            // as before. Files whose length matches the claim (every
-            // finalized capture ever written) behave byte-for-byte as
-            // they always did.
-            long storedCount = Dicts.AsLong(header, "sample_count", -1);
-            if (storedCount < 0 || storedCount > MaxSamples)
-                throw Corrupt("sample count outside the format's range: " + storedCount);
-            long claimedBytes = storedCount * 8;
-            if (payloadLength < claimedBytes)
-                throw Corrupt("payload shorter than the header's claim — torn write (header says "
-                              + storedCount + " samples, file holds " + (payloadLength / 8) + ")");
-            long trailingBytes = payloadLength - claimedBytes;
-
-            double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
-            // R66 (S7-07 — the finite gate): the same law as ReadHeader —
-            // NaN and +Inf are parser-reachable (the legacy-literal
-            // round-trip) and the old '<= 0' waved both; one law, both
-            // doors of the file's rate.
-            if (!(sampleRate > 0) || double.IsInfinity(sampleRate))
-                throw Corrupt("missing or invalid sample_rate");
-
-            string checksumFn = Dicts.AsString(header, "checksum_fn", "");
-            if (checksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + checksumFn);
-
-            string storedChecksum = Dicts.AsString(header, "payload_checksum", "");
-            byte[] payload = Extract(all, headerOffset + headerLength, (int)claimedBytes);
-            if (Fnv1a64Hex(payload) != storedChecksum.ToUpperInvariant())
-                throw Corrupt("payload checksum mismatch — file is damaged");
-
-            string created = Dicts.AsString(header, "created_utc", "");
-            DateTime createdUtc;
-            if (!DateTime.TryParse(created, CultureInfo.InvariantCulture,
-                                   DateTimeStyles.RoundtripKind, out createdUtc))
+            // R82 (S17a-03, his V2 audit): HEADER FIRST, then the streamed
+            // payload. The old law read the WHOLE file before validating
+            // anything (a mis-selected multi-GB file paid its whole length
+            // before refusing — the >2GB guard itself only fired after the
+            // read was attempted), then paid Extract (a payload copy) plus
+            // the doubles on top: ~3x the payload at peak. The new law: the
+            // header is read and validated first (bounded — magic + 4 + the
+            // header slot, never past the 1 MiB header law), then the
+            // payload streams in 64 KiB chunks (the R21 block size — the
+            // recorder's own whole-block rhythm) STRAIGHT into the doubles,
+            // hashing on the fly: peak = the samples + one chunk. R33c
+            // keeps its law: FileShare.Read | FileShare.Write — a live
+            // recorder coexists with the reader; a short read is the honest
+            // torn-write refusal, never a silent partial capture.
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Write, 1 << 16))
             {
-                createdUtc = default(DateTime); // honest: unknown, never invented
+                // Layout: [7-byte magic][4-byte header length][JSON][payload].
+                // The magic "ENFCAP1" is SEVEN bytes -- every offset below is
+                // derived from Magic.Length so it can never drift from the
+                // actual magic size again (round-17 bug: Load hardcoded 8/12
+                // and read the length one byte late, corrupting every load).
+                int lengthOffset = Magic.Length;
+                int headerOffset = Magic.Length + 4;
+
+                if (stream.Length < headerOffset) throw Corrupt("file too small for header");
+                byte[] lead = new byte[headerOffset];
+                if (ReadFill(stream, lead, 0, headerOffset) != headerOffset)
+                {
+                    throw Corrupt("file too small for header");
+                }
+                bool magicOk = true;
+                for (int i = 0; i < Magic.Length; i++)
+                {
+                    if (lead[i] != (byte)Magic[i]) { magicOk = false; break; }
+                }
+                if (!magicOk) throw Corrupt("bad magic");
+
+                int headerLength = BitConverter.ToInt32(lead, lengthOffset);
+                if (headerLength <= 0 || headerLength > 1024 * 1024)
+                    throw Corrupt("implausible header length: " + headerLength);
+
+                long payloadLength = stream.Length - headerOffset - headerLength;
+                if (payloadLength < 0)
+                    throw Corrupt("file too small for its header");
+
+                byte[] headerBytes = new byte[headerLength];
+                if (ReadFill(stream, headerBytes, 0, headerLength) != headerLength)
+                {
+                    throw Corrupt("file changed size while reading: the header slot truncated");
+                }
+                string headerJson = new UTF8Encoding(false).GetString(headerBytes, 0, headerLength);
+                object parsed = Json.Read(headerJson);
+                var header = parsed as IDictionary<string, object>;
+                if (header == null) throw Corrupt("header is not a JSON object");
+
+                int version = Dicts.AsInt(header, "schema_version", 0);
+                if (version != SchemaVersion)
+                    throw new InvalidDataException("Unsupported .enfcap schema version: " + version +
+                                                   " (this build reads v" + SchemaVersion + "; a future migration will handle this).");
+
+                // R21/V2 S3-01 (the killed-recording law): the HEADER is the
+                // truth for the sample count, never the file length. A file
+                // LONGER than the header's claim carries the post-checkpoint
+                // tail of a killed recording (whole blocks, possibly one torn
+                // block) — the claimed span is checksum-verified and the
+                // trailing bytes are ignored, never silently read. A file
+                // SHORTER than the claim is a torn write — corrupt, exactly
+                // as before. Files whose length matches the claim (every
+                // finalized capture ever written) behave byte-for-byte as
+                // they always did.
+                long storedCount = Dicts.AsLong(header, "sample_count", -1);
+                if (storedCount < 0 || storedCount > MaxSamples)
+                    throw Corrupt("sample count outside the format's range: " + storedCount);
+                long claimedBytes = storedCount * 8;
+                if (payloadLength < claimedBytes)
+                    throw Corrupt("payload shorter than the header's claim — torn write (header says "
+                                  + storedCount + " samples, file holds " + (payloadLength / 8) + ")");
+                long trailingBytes = payloadLength - claimedBytes;
+
+                double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
+                // R66 (S7-07 — the finite gate): the same law as ReadHeader —
+                // NaN and +Inf are parser-reachable (the legacy-literal
+                // round-trip) and the old '<= 0' waved both; one law, both
+                // doors of the file's rate.
+                if (!(sampleRate > 0) || double.IsInfinity(sampleRate))
+                    throw Corrupt("missing or invalid sample_rate");
+
+                string checksumFn = Dicts.AsString(header, "checksum_fn", "");
+                if (checksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + checksumFn);
+                string storedChecksum = Dicts.AsString(header, "payload_checksum", "");
+
+                bool recovered = false;
+                long countToRead = storedCount;
+                if (recover && storedCount == 0 && payloadLength >= 8
+                    && storedChecksum.ToUpperInvariant() == EmptyPayloadChecksumHex)
+                {
+                    // R82 (S17a-02): the placeholder shape — engage. The count
+                    // comes from the FILE: whole samples only (a torn tail
+                    // floors), the format's ceiling refuses the absurd, and
+                    // the Recovered flag says the samples are UNVERIFIED.
+                    countToRead = payloadLength / 8;
+                    if (countToRead > MaxSamples)
+                    {
+                        throw Corrupt("recovered payload exceeds the format's sample ceiling: "
+                            + countToRead + " samples (max " + MaxSamples + ").");
+                    }
+                    recovered = true;
+                }
+
+                // R82 (S17a-03): the streamed payload — 64 KiB chunks
+                // straight into the doubles, hashing on the fly. The
+                // recovered path skips the hash HONESTLY: the placeholder
+                // checksum covers zero bytes and verifies nothing (the
+                // Recovered flag says so).
+                double[] samples = new double[countToRead];
+                long bytesToRead = countToRead * 8;
+                ulong hash = 0xcbf29ce484222325UL;
+                byte[] chunk = new byte[1 << 16];
+                long done = 0;
+                while (done < bytesToRead)
+                {
+                    int take = (int)Math.Min(chunk.Length, bytesToRead - done);
+                    if (ReadFill(stream, chunk, 0, take) != take)
+                    {
+                        throw Corrupt("payload shorter than the header's claim — torn write (header says "
+                            + storedCount + " samples, the stream ended early)");
+                    }
+                    if (!recovered)
+                    {
+                        for (int i = 0; i < take; i++)
+                        {
+                            hash ^= chunk[i];
+                            hash *= 0x100000001b3UL;
+                        }
+                    }
+                    if (!BitConverter.IsLittleEndian) ReverseDoubles(chunk, take);
+                    Buffer.BlockCopy(chunk, 0, samples, (int)done, take);
+                    done += take;
+                }
+                if (!recovered
+                    && hash.ToString("X16", CultureInfo.InvariantCulture) != storedChecksum.ToUpperInvariant())
+                {
+                    throw Corrupt("payload checksum mismatch — file is damaged");
+                }
+
+                string created = Dicts.AsString(header, "created_utc", "");
+                DateTime createdUtc;
+                if (!DateTime.TryParse(created, CultureInfo.InvariantCulture,
+                                       DateTimeStyles.RoundtripKind, out createdUtc))
+                {
+                    createdUtc = default(DateTime); // honest: unknown, never invented
+                }
+
+                var loaded = new CaptureData
+                {
+                    SampleRateHz = sampleRate,
+                    Samples = samples,
+                    CreatedUtc = createdUtc,
+                    SourceType = Dicts.AsString(header, "source_type", ""),
+                    SourceParams = Dicts.Get(header, "source_params") as Dictionary<string, object>
+                                   ?? new Dictionary<string, object>(),
+                    // GPT-F05: the provenance carry read back (null on
+                    // pre-contract files — those analyze as assumed raw). A
+                    // MALFORMED entry (a representation that disagrees with
+                    // the recorded facts) is rejected by FromDict itself —
+                    // a file that misnames its own samples never loads as
+                    // truth.
+                    Provenance = Enf.OcsFFT.Core.Signals.AcquisitionProvenance.FromDict(
+                        Dicts.Get(header, "provenance") as Dictionary<string, object>),
+                    Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations")),
+                    SchemaVersion = version,
+                    Recovered = recovered,
+                    // R21/V2 S3-01: a trailing tail is PROOF of interruption even
+                    // when the header field was missed; the field alone covers the
+                    // kill-right-after-a-checkpoint case (exact length). R82: a
+                    // recovered placeholder is interrupted by definition.
+                    Interrupted = trailingBytes > 0
+                                  || Dicts.AsString(header, "interrupted", "false") == "true"
+                                  || recovered
+                };
+                // R27/V2 S6-01: the hole ledger, parsed and validated against
+                // the file's own count (the same law ReadHeader rides).
+                long gapTotal;
+                bool gapTrunc;
+                loaded.Gaps = ParseGaps(loaded.SourceParams, storedCount, out gapTotal, out gapTrunc);
+                loaded.GapsTotalMissing = gapTotal;
+                loaded.GapsTruncated = gapTrunc;
+                return loaded;
             }
-
-            var loaded = new CaptureData
-            {
-                SampleRateHz = sampleRate,
-                Samples = FromLittleEndianBytes(payload, (int)storedCount),
-                CreatedUtc = createdUtc,
-                SourceType = Dicts.AsString(header, "source_type", ""),
-                SourceParams = Dicts.Get(header, "source_params") as Dictionary<string, object>
-                               ?? new Dictionary<string, object>(),
-                // GPT-F05: the provenance carry read back (null on
-                // pre-contract files — those analyze as assumed raw). A
-                // MALFORMED entry (a representation that disagrees with
-                // the recorded facts) is rejected by FromDict itself —
-                // a file that misnames its own samples never loads as
-                // truth.
-                Provenance = Enf.OcsFFT.Core.Signals.AcquisitionProvenance.FromDict(
-                    Dicts.Get(header, "provenance") as Dictionary<string, object>),
-                Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations")),
-                SchemaVersion = version,
-                // R21/V2 S3-01: a trailing tail is PROOF of interruption even
-                // when the header field was missed; the field alone covers the
-                // kill-right-after-a-checkpoint case (exact length).
-                Interrupted = trailingBytes > 0
-                              || Dicts.AsString(header, "interrupted", "false") == "true"
-            };
-            // R27/V2 S6-01: the hole ledger, parsed and validated against
-            // the file's own count (the same law ReadHeader rides).
-            long gapTotal;
-            bool gapTrunc;
-            loaded.Gaps = ParseGaps(loaded.SourceParams, storedCount, out gapTotal, out gapTrunc);
-            loaded.GapsTotalMissing = gapTotal;
-            loaded.GapsTruncated = gapTrunc;
-            return loaded;
         }
 
         // ------------------------------------------------------------------
@@ -639,21 +756,21 @@ namespace Enf.OcsFFT.Core.Capture
         {
             byte[] bytes = new byte[samples.Length * 8];
             Buffer.BlockCopy(samples, 0, bytes, 0, bytes.Length);
-            if (!BitConverter.IsLittleEndian) ReverseDoubles(bytes);
+            if (!BitConverter.IsLittleEndian) ReverseDoubles(bytes, bytes.Length);
             return bytes;
         }
 
         private static double[] FromLittleEndianBytes(byte[] bytes, int sampleCount)
         {
-            if (!BitConverter.IsLittleEndian) ReverseDoubles(bytes);
+            if (!BitConverter.IsLittleEndian) ReverseDoubles(bytes, bytes.Length);
             double[] samples = new double[sampleCount];
             Buffer.BlockCopy(bytes, 0, samples, 0, bytes.Length);
             return samples;
         }
 
-        private static void ReverseDoubles(byte[] bytes)
+        private static void ReverseDoubles(byte[] bytes, int length)
         {
-            for (int i = 0; i < bytes.Length; i += 8)
+            for (int i = 0; i + 8 <= length; i += 8)
             {
                 for (int j = 0; j < 4; j++)
                 {

@@ -8580,6 +8580,57 @@ namespace Enf.OcsFFT.Core
                     "R21 ReadHeader/LoadRange: the header is the truth (count 5 000, flagged) and ranges clamp to the claimed span");
 
                 // ----------------------------------------------------------
+                // R82 (S17a-02, his V2 audit — the missing half of the
+                // killed-recording law): a crash BEFORE the first
+                // checkpoint leaves the PLACEHOLDER header (count 0, the
+                // TRUE hash of an empty payload) — the plain Load read
+                // that as an honest zero-sample capture while the payload
+                // sat on the disk, invisible. The recovery door engages
+                // ONLY on that exact shape; the streamed load (S17a-03)
+                // rides the same R33c share law — the recorder still holds
+                // the file open in this very card.
+                // ----------------------------------------------------------
+                string r82kill = Path.Combine(dir, "r82kill.enfcap");
+                var r82rec = new DeepRecorder(r82kill, 1000.0, "scope-record");
+                double[] r82staged = new double[DeepRecorder.BlockSamples + 7];   // 8 199 staged, 8 192 flushed
+                for (int i = 0; i < r82staged.Length; i++) r82staged[i] = i * 0.25;
+                r82rec.Append(r82staged);
+                // NO FlushCheckpoint, NO Close — the pre-first-checkpoint kill shape
+                CaptureData r82plain = CaptureFile.Load(r82kill);
+                CaptureData r82recovered = CaptureFile.Load(r82kill, true);
+                SelfTest.Check(r82plain.Samples.Length == 0 && !r82plain.Recovered && r82plain.Interrupted
+                    && r82recovered.Samples.Length == DeepRecorder.BlockSamples
+                    && r82recovered.Recovered && r82recovered.Interrupted
+                    && r82recovered.SampleRateHz == 1000.0
+                    && r82recovered.Samples[0] == 0.0
+                    && r82recovered.Samples[DeepRecorder.BlockSamples - 1] == (DeepRecorder.BlockSamples - 1) * 0.25,
+                    "R82 the recovery door: the plain Load keeps the honest zero-sample read (the payload invisible — his finding) while Load(recover: true) takes the count from the FILE: the 8 192 flushed samples with their own values, the 7 still-staged ones honestly lost, flagged Recovered+Interrupted (UNVERIFIED — the placeholder hash covers zero bytes); the load rode the R33c share law, the recorder still holding the file",
+                    "plain " + r82plain.Samples.Length + " vs recovered " + r82recovered.Samples.Length);
+
+                // the strict engagement + the torn tail: a doctored header never
+                // rides the door, and stray trailing bytes floor to whole samples
+                byte[] r82raw = CaptureFile.ReadAllBytesShared(r82kill);
+                long r82headerEnd = CaptureFile.Magic.Length + 4 + DeepRecorder.ReservedHeaderBytes;
+                byte[] r82doctored = (byte[])r82raw.Clone();
+                string r82slot = System.Text.Encoding.UTF8.GetString(r82doctored,
+                    CaptureFile.Magic.Length + 4, DeepRecorder.ReservedHeaderBytes);
+                string r82faked = r82slot.Replace(CaptureFile.EmptyPayloadChecksumHex, "DEADBEEFDEADBEEF");
+                byte[] r82fakedBytes = System.Text.Encoding.UTF8.GetBytes(r82faked);
+                Array.Copy(r82fakedBytes, 0, r82doctored, CaptureFile.Magic.Length + 4,
+                    DeepRecorder.ReservedHeaderBytes);
+                File.WriteAllBytes(Path.Combine(dir, "r82fake.enfcap"), r82doctored);
+                SelfTest.CheckThrows<InvalidDataException>(
+                    delegate { CaptureFile.Load(Path.Combine(dir, "r82fake.enfcap"), true); },
+                    "R82 the strict engagement: a doctored placeholder (count 0 but a checksum that is NOT the empty hash) never rides the recovery door — the load refuses honestly");
+                byte[] r82torn = new byte[r82raw.Length + 5];
+                Array.Copy(r82raw, r82torn, r82raw.Length);
+                File.WriteAllBytes(Path.Combine(dir, "r82torn.enfcap"), r82torn);
+                CaptureData r82tornLoad = CaptureFile.Load(Path.Combine(dir, "r82torn.enfcap"), true);
+                SelfTest.Check(r82tornLoad.Samples.Length == DeepRecorder.BlockSamples && r82tornLoad.Recovered,
+                    "R82 the torn tail: 5 stray trailing bytes floor to whole samples — the same 8 192 recovered, the torn remnant ignored (never a fabricated partial double)",
+                    "recovered " + r82tornLoad.Samples.Length);
+
+                // ----------------------------------------------------------
                 // R27/V2 S6-01: the recording's honest ledger. The old
                 // recorder SEWED every hole shut (Append only) and said
                 // nothing about what the samples were: a 1000-sample hole

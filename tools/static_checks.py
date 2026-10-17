@@ -26234,8 +26234,8 @@ def check_r33_using_coverage_round():
     if 'internal static byte[] ReadAllBytesShared(string path)' not in cap:
         problems.append('CaptureFile lost the shared reader helper (R33c; internal since R33e — the kill-shape test rides it)')
     # the CODE tokens only (the helper's own doc comment names the law in prose — a prose count is blind)
-    if cap.count('FileShare.Read | FileShare.Write, 1 << 16)') != 3:
-        problems.append('CaptureFile must share WRITE on all three probe/range stream opens (found %d)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16)'))
+    if cap.count('FileShare.Read | FileShare.Write, 1 << 16)') != 4:
+        problems.append('CaptureFile must share WRITE on all four stream opens (Load joined the R33c law in R82; found %d)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16)'))
     if 'FileAccess.Read, FileShare.Read | FileShare.Write))' not in cap:
         problems.append('the shared reader helper lost its own share-write open (R33c)')
     if 'File.ReadAllBytes(' in cap:
@@ -27530,9 +27530,10 @@ def check_r33_using_coverage_round():
                 problems.append('%s fails the balance law (parens%+d brackets%+d braces%+d state=%s) -- a comment may have swallowed a paren (the R33c disease)' % (fname, paren, bracket, brace, state))
     if balance_files < 250:
         problems.append('the balance law scanned only %d files -- the source tree shrunk?' % balance_files)
-    # the round's own fix: all three shared-open using lines close BOTH parens
-    if cap.count('FileShare.Read | FileShare.Write, 1 << 16))') != 3:
-        problems.append('the three shared-open using lines must close BOTH parens (found %d of 3)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16))'))
+    # the round's own fix: every shared-open using line closes BOTH parens
+    # (R82: Load joined the law -- four now)
+    if cap.count('FileShare.Read | FileShare.Write, 1 << 16))') != 4:
+        problems.append('the shared-open using lines must close BOTH parens (found %d of 4)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16))'))
     return problems
 
 
@@ -30102,6 +30103,101 @@ def check_r81_row_lane_and_validate_first_round():
 
 CHECKS.extend([
     ("R81 the decoded row's own lane + the unified loader's validate-before-allocate (S17a4-01 + S17a4-02 from his V2 line-by-line report). S17a4-01: FromDecoderResult built its laneByStart map keyed by the EXACT StartSeconds double, first-wins on collision, and every row's lane came from that map -- in full-duplex SPI (and any two-line protocol) MOSI and MISO bytes decode at the SAME StartSeconds, so every MISO row collapsed onto the FIRST lane (the lane axis lied, lane-scoped queries returned both streams under one lane, and the matcher's verdict named the wrong lane for the MISO stream); the law (his own design): the row carries its OWN lane (DecoderRow.Lane, -1 = unassigned; an unassigned row falls back to the annotation map -- the single-lane protocols unchanged), and SpiDecoder tags its rows; the honest interleave: with the pattern source left empty the walker's run key breaks at every MOSI/MISO alternation under BOTH laws (a source switch is a stream switch, the documented semantics) -- the fix's matcher value is the verdict's lane and the lane-scoped queries. S17a4-02: LoadUnified Extracted the whole payload (a copy), then per-channel blocks with 8 * count an INT multiply (overflowing past 268M samples: 600M declared -> ~505 MB allocated and only then the bounds death) and allocated the sample arrays BEFORE the length check -- a corrupt or malicious header walked straight into OutOfMemoryException, and the load had no ceiling; the law: VALIDATE BEFORE ALLOCATE -- pass 1 accumulates the declared length in LONG arithmetic and refuses (the 1 GiB ceiling, then the mismatch) BEFORE one sample byte, the checksum runs over the file bytes IN PLACE (the payload copy dies, ~4x -> ~2x peak), only then pass 2 extracts. Mirror mirror_r81_row_lane_and_validate_first.py (10 laws -- it trued its author three times: the well-formed allocation arithmetic, the mismatch fixture, and the copy-count accounting) is the executable spec; console +4 cards", check_r81_row_lane_and_validate_first_round),
+])
+
+
+
+def check_r82_recover_and_streamed_load_round():
+    """R82 (S17a-02 + S17a-03 from his V2 line-by-line report).
+    ADJUDICATION FIRST: S17a-02 is HALF-SETTLED on the tree -- the R21
+    checkpoints (every 2 s / 64 MiB) already narrow a crash to the tail
+    since the last checkpoint, and Load reads such a file as the
+    checkpointed samples, checksum-verified and flagged Interrupted.
+    THE MISSING HALF: a crash BEFORE the first checkpoint leaves the
+    PLACEHOLDER header (sample_count 0, the TRUE hash of an empty
+    payload) -- Load read that as an honest ZERO-sample capture while
+    the payload sat on the disk, invisible. THE LAW: Load(path,
+    recover: true) engages ONLY on that exact placeholder shape
+    (count 0 AND the empty-payload FNV -- a doctored header never
+    rides the door), takes the count from the FILE (whole samples
+    only, a torn tail floors), refuses past MaxSamples, and marks the
+    capture Recovered: the samples are the file's own bytes,
+    UNVERIFIED (the placeholder hash covers zero bytes) -- stated,
+    never silently faked. S17a-03: Load ran ReadAllBytes (the WHOLE
+    file before any validation), then Extract (a payload copy), then
+    the doubles: ~3x the payload at peak. THE LAW: HEADER FIRST
+    (bounded -- magic + 4 + the header slot, never past the 1 MiB
+    header law), then the payload streams in 64 KiB chunks (the R21
+    block size) STRAIGHT into the doubles, hashing on the fly: peak =
+    the samples + one chunk (his acceptance: 50M samples = 400 MB ->
+    <= 450 MB). The R33c share law rides (FileShare.Read |
+    FileShare.Write -- a live recorder coexists). Mirror
+    mirror_r82_recover_and_streamed_load.py (10 laws) is the
+    executable spec; console +2 cards (the recovery door on a real
+    pre-checkpoint DeepRecorder kill, and the strict engagement +
+    torn tail)."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+    cap = os.path.join(core, 'Capture')
+
+    with open(os.path.join(cap, 'CaptureFile.cs'), 'r', encoding='utf-8-sig') as f:
+        cf = f.read()
+    # the recovery door
+    if cf.count('public static CaptureData Load(string path, bool recover)') != 1:
+        problems.append('the two-argument Load (the recovery door) must exist')
+    if cf.count('return Load(path, false);') != 1:
+        problems.append('the single-argument Load must delegate with recover = false (no behavior change without the opt-in)')
+    if cf.count('storedChecksum.ToUpperInvariant() == EmptyPayloadChecksumHex') != 1:
+        problems.append('the recovery must engage ONLY on the exact placeholder checksum (the deciding line)')
+    if cf.count('public const string EmptyPayloadChecksumHex = "CBF29CE484222325";') != 1:
+        problems.append('the empty-payload checksum constant must exist (the FNV offset basis)')
+    if cf.count('Recovered = recovered,') != 1 or cf.count('public bool Recovered;') != 1:
+        problems.append('the Recovered flag must exist and be wired (unverified samples, stated)')
+    if 'recovered payload exceeds the format' not in cf:
+        problems.append('the recovered count must face MaxSamples BEFORE the allocation')
+    # the streamed law
+    if 'ReadAllBytesShared(path);' in cf:
+        problems.append('Load must NOT read the whole file anymore (header first, then the streamed payload)')
+    if 'byte[] payload = Extract(all,' in cf:
+        problems.append('the payload Extract copy must be GONE from Load (the chunks stream straight into the doubles)')
+    if cf.count('byte[] chunk = new byte[1 << 16];') != 1 or cf.count('Buffer.BlockCopy(chunk, 0, samples, (int)done, take);') != 1:
+        problems.append('the 64 KiB streamed chunk loop must own the payload read (the deciding lines)')
+    if 'FileShare.Read | FileShare.Write, 1 << 16' not in cf.split('public static CaptureData Load(string path, bool recover)')[1][:2000]:
+        problems.append('the streamed Load must open with the R33c share law (a live recorder coexists)')
+    if 'ReverseDoubles(chunk, take)' not in cf:
+        problems.append('the chunk path must keep the endian law (ReverseDoubles on the chunk)')
+    # the R63 ordering lesson: header validation BEFORE the samples allocation
+    body = cf[cf.index('public static CaptureData Load(string path, bool recover)'):]
+    body = body[:body.index('public static CaptureHeaderInfo')]
+    ix_stored = body.find('long storedCount = Dicts.AsLong')
+    ix_alloc = body.find('double[] samples = new double[countToRead];')
+    ix_stream = body.find('byte[] chunk = new byte[1 << 16];')
+    if -1 in (ix_stored, ix_alloc, ix_stream):
+        problems.append('the streamed load\'s three deciding lines must all exist (stored count, samples allocation, the 64 KiB chunk)')
+    elif not (0 <= ix_stored < ix_alloc < ix_stream):
+        problems.append('the order is the law: header validation BEFORE the samples allocation BEFORE the streamed loop')
+
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for needle in ('R82 the recovery door:', 'R82 the strict engagement:', 'R82 the torn tail:'):
+        if st.count(needle) != 1:
+            problems.append('the console card "%s" must exist exactly once' % needle)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r82_recover_and_streamed_load.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r82_recover_and_streamed_load.py must exist (mirror-first: the recovery + streamed load round)')
+    else:
+        try:
+            r82r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r82r.stdout:
+                problems.append('mirror_r82_recover_and_streamed_load.py must PASS: ' + r82r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r82_recover_and_streamed_load.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R82 the crashed recording's recovery + the streamed load (S17a-02 + S17a-03 from his V2 line-by-line report; S17a-02 adjudicated HALF-SETTLED -- the R21 checkpoints already narrow a crash to the tail, the missing half was the pre-first-checkpoint placeholder). S17a-02: a crash BEFORE the first checkpoint leaves the PLACEHOLDER header (sample_count 0, the TRUE hash of an empty payload) and Load read that as an honest ZERO-sample capture while the payload sat on the disk, invisible; the law: Load(path, recover: true) engages ONLY on that exact placeholder shape (count 0 AND the empty-payload FNV -- a doctored header never rides the door), takes the count from the FILE (whole samples only, a torn tail floors), refuses past MaxSamples, and marks the capture Recovered: the file's own bytes, UNVERIFIED (the placeholder hash covers zero bytes) -- stated, never silently faked. S17a-03: Load ran ReadAllBytes (the WHOLE file before any validation -- a mis-selected multi-GB file paid its whole length before refusing), then Extract (a payload copy), then the doubles: ~3x the payload at peak; the law: HEADER FIRST (bounded -- magic + 4 + the header slot, never past the 1 MiB header law), then the payload streams in 64 KiB chunks (the R21 block size, the recorder's own whole-block rhythm) STRAIGHT into the doubles, hashing on the fly: peak = the samples + one chunk (his acceptance: 50M samples = 400 MB -> <= 450 MB); the R33c share law rides (FileShare.Read | FileShare.Write), a short read is the honest torn-write refusal, the S3-01 tail law and the checksum-over-claimedBytes law are unchanged, and the recovered path skips the hash HONESTLY. Mirror mirror_r82_recover_and_streamed_load.py (10 laws -- it trued its author once: the checksum compare's case) is the executable spec; console +2 cards (the recovery door on a real pre-checkpoint DeepRecorder kill riding the share law, and the strict engagement + the torn-tail floor)", check_r82_recover_and_streamed_load_round),
 ])
 
 
