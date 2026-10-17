@@ -21720,7 +21720,7 @@ def check_r258_fft_live_render():
          "SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins)",   # the decluttered marker fallback
          "_originalFrame = null;",                   # the lazy editor arrays
          "_editedFrame = null;",
-         "minSepBins = Math.Max(2, (int)Math.Ceiling(spanRight / 25.0 / binHz))"],
+         "minSepBins = Math.Max(2, (int)Math.Ceiling(_analysisFs / 2 / 25.0 / binHz))"],   # R70 (A38): the separation rides the ANALYSIS band, never the view (the R258 declutter keeps its Max(2,) floor; the Full-mode answer never moved)
         "the R258 render law: the worker owns the measure, the span modes own the axis, the edit holds the live refresh")
 
     # the edit-hold guard must sit in the TICK (before the snapshot pull),
@@ -29108,6 +29108,63 @@ def check_r69_limit_bars_round():
 
 CHECKS.extend([
     ("R69 the limit-bars one-f0 round (the R271 inventory's A04, P1, CONFIRMED -- RenderHarmonicLimits drew the harmonic limit bars at m.FundamentalHz * order, the RAW peak bin, while the measurement itself reads every harmonic at round((peakBin+delta)*h), the HARMONICS table prints the interpolated f0*h (R270) and the chips ride it (R272): under an off-bin tone the bars sat a GROWING multiple of the f0 error off their own measured harmonics -- H3 a full bin off on the 20.45-bin bench -- and the render's own half-width (max of 2% and 2 bins) masked the sit-off inside the drawn bar, so the inventory caught it by reading the numbers, not the pixels; the D04 trust class: two numbers disagreeing on one screen; THE LAW: the one-f0 ternary -- the bars ride the interpolated f0 with the raw fallback (the None-method honesty keeps every surface on the peak bin, no fabricated precision), the half-bin ceiling holds for every sub-bin offset and every order where the raw basis breaches it (the error is the order TIMES the f0 error, unbounded in h), the verdict text is amplitude-only so the fix moves X positions and never a number, and the fold corner stays the gate's own (an order beyond Nyquist is NotMeasured under both bases); mirror mirror_r69_limit_bars.py (10 laws) is the executable spec)", check_r69_limit_bars_round),
+])
+
+
+def check_r70_peak_separation_round():
+    """R70 (the R271 inventory's A38, P2, CONFIRMED): the auto-peak
+    chips' minimum separation derived from the VIEW's own span --
+    spanRight / 25 / binHz, with spanRight the axis span (fs/2 in
+    Full, the content-following fit span in Fit). The SAME spectrum
+    chipped DIFFERENT peaks in different span modes (a 41-bin gate
+    in Full vs a 2-bin gate in Fit on the 4096-point bench), and in
+    Fit the sep drifted with the loudest tone's position. THE LAW
+    (the inventory's own verdict): the separation derives from the
+    ANALYSIS band -- Max(2, ceil((fs/2)/25/binHz)), a constant of
+    the analysis grid; the peak set is invariant under span-mode
+    switches, fit drift and the user's own zoom; the DISPLAY
+    geometry (the axis, the bars' band) keeps its own view-side law
+    (R259a). UI-side law, the R53/R54 precedent: the mirror is the
+    executable spec, the static check pins the window's lines, no
+    headless console card. Mirror mirror_r70_peak_separation.py
+    (10 laws)."""
+    problems = []
+    window = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs')
+    if not os.path.exists(window):
+        return ['FftAnalyzerWindow.xaml.cs must exist (the peak-separation round)']
+    with open(window, 'r', encoding='utf-8-sig') as f:
+        wcode = f.read()
+
+    # ---- the fixed separation: the analysis band ----
+    if 'int minSepBins = Math.Max(2, (int)Math.Ceiling(_analysisFs / 2 / 25.0 / binHz));' not in wcode:
+        problems.append("the auto-peak separation must ride the ANALYSIS band (R70's own law: fs/2, the view never enters)")
+    if 'spanRight / 25.0' in wcode:
+        problems.append("the separation still rides the VIEW's span (A38's own catch -- spanRight / 25)")
+
+    # ---- the display side keeps its own law ----
+    if 'double spanRight = _spectrumSpanFit ? SpectrumSpanFitHz(m) : _analysisFs / 2;' not in wcode:
+        problems.append('the AXIS span law (Full/Fit) must stay -- the display geometry is view-side, untouched by the round')
+    if 'if (_spectrumSpanManual && SpectrumChart.TryGetVisibleXRange(out barLo, out barHi))' not in wcode:
+        problems.append("the bars' manual band must keep reading the user's own zoom (the R259a display law — the full condition, any layout change is a revert)")
+    if 'SpectrumSpanFitHz(m)' not in wcode:
+        problems.append('the fit-span law itself must stay (the axis rides it; only the separation left its domain)')
+
+    # ---- the mirror ----
+    mirror70 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r70_peak_separation.py')
+    if not os.path.exists(mirror70):
+        problems.append('tools/mirrors/mirror_r70_peak_separation.py must exist (mirror-first: the peak-separation round)')
+    else:
+        try:
+            r70r = subprocess.run([sys.executable, mirror70], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r70r.stdout:
+                problems.append('mirror_r70_peak_separation.py must PASS (the peak-separation round): ' + r70r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r70_peak_separation.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R70 the auto-peak separation round (the R271 inventory's A38, P2, CONFIRMED -- the auto-peak chips' minimum separation derived from the VIEW's own span: spanRight / 25 / binHz with spanRight the axis span, so the SAME spectrum chipped DIFFERENT peaks in different span modes (a 41-bin gate in Full vs a 2-bin gate in Fit on the 4096-point bench -- two views, two answers) and in Fit the sep drifted with the loudest tone's position (the peak rule was a function of the signal's loudest tone, not of the tones); THE LAW: the separation derives from the ANALYSIS band -- Max(2, ceil((fs/2)/25/binHz)), a constant of the analysis grid, the peak set invariant under span-mode switches, fit drift and the user's own zoom; the Full view NEVER moved (its sep was already fs/2-based -- the R258 declutter verdict rides unchanged, only the Fit and Manual views join the Full view's own law); the shoulder bins (A21's family) stay out where the fit sep let them compete for the cap; the DISPLAY geometry (the axis, the bars' band) keeps its own view-side law (R259a) -- two jobs, two laws; UI-side law, the R53/R54 precedent: mirror mirror_r70_peak_separation.py (10 laws) is the executable spec, the static check pins the window's lines, no headless console card)", check_r70_peak_separation_round),
 ])
 
 

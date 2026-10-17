@@ -10232,3 +10232,57 @@ the R274 pocket pin and this round's; the mirror's bar model corrupted
 the DLL, 3123 with it** (3120 + 1 [+1]).
 
 Firmware untouched. Stamp R282.165 / 0.1.165.
+
+
+## PART R70 — THE AUTO-PEAK SEPARATION ROUND
+
+(The R271 inventory's A38, P2, CONFIRMED — the auto-peak chips' own
+rule was a function of the view.)
+
+The catch: RenderSpectrumPointMarkers computed the auto-peak chips'
+minimum separation from the VIEW's own span — spanRight / 25 / binHz,
+with spanRight the axis span: fs/2 in Full mode, the content-following
+fit span (1.25 x the strongest bin, the R260 latch) in Fit mode. The
+SAME spectrum chipped DIFFERENT peaks in different span modes: on the
+4096-point bench a 41-bin gate in Full against a 2-bin gate in Fit —
+the -3 dB tone at bin 40 sat 20 bins from the fundamental, suppressed
+by the Full gate and chipped by the Fit gate, two views, two answers.
+And in Fit the sep drifted with the loudest tone's position (the same
+tone set moved to bin 200 changed the gate from 2 to 10 bins): the
+peak rule was a function of the signal's loudest tone, not of the
+tones.
+
+THE LAW (the inventory's own verdict): the separation derives from the
+ANALYSIS band — Max(2, ceil((fs/2) / 25 / binHz)), a constant of the
+analysis grid (fs, the block length); the peak set is invariant under
+span-mode switches, fit drift and the user's own zoom, by construction
+— the view never enters the sep's inputs. The Full view NEVER moved
+(its sep was already fs/2-based — the R258 declutter verdict rides
+unchanged; only the Fit and Manual views join the Full view's own
+law). The shoulder bins (A21's family) stay out where the fit sep let
+them compete for the cap. The DISPLAY geometry keeps its own view-side
+law: the axis still rides the span modes and the bars' band still
+reads the user's own zoom in Manual (the R259a law) — two jobs, two
+laws, display geometry is view-side, the measured set is analysis-side.
+
+The mirror (mirror_r70_peak_separation.py, 10 laws) ran first and
+models Core's DominantPeaks exactly (the strict-edge local maxima,
+strongest-first greedy, the weaker neighbour always loses, the top-5
+cap) plus the two span laws: the view-joined old sep, the drift, the
+new analysis-band constant, the Full-view bit-identity, the
+every-view-one-set property, the shoulder gate, the greedy oracle, the
+two-laws split, the Max(2,) floor on every grid size.
+
+UI-side law, the R53/R54 precedent: no headless console card — the
+mirror is the executable spec, the static check pins the window's
+lines. The R258 render-law pin was updated to the new separation (the
+stale-pin convention). Negative battery 4/4 (the sep reverted to the
+view's span — red 2-of-336 at once; the axis law gutted; the bars'
+manual band gutted — the FIRST plant ESCAPED: the pin matched the bare
+substring, the hardened pin now takes the full condition in any
+layout, the R63 lesson again; the mirror's basis corrupted — four laws
+broke) + silent control; full battery **336/336**. The expected bench
+console meter is UNCHANGED: **3122 passed without the DLL, 3123 with
+it** (no console card this round).
+
+Firmware untouched. Stamp R282.166 / 0.1.166.

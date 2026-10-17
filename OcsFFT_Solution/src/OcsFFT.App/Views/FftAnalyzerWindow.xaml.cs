@@ -3497,8 +3497,15 @@ namespace Enf.OcsFFT.App.Views
             // span — close peaks' label chips used to stack on the same
             // x, unreadable. Core's DominantPeaks owns the rule (tested).
             double binHz = _analysisFs / m.Length;
-            double spanRight = _spectrumSpanFit ? SpectrumSpanFitHz(m) : _analysisFs / 2;
-            int minSepBins = Math.Max(2, (int)Math.Ceiling(spanRight / 25.0 / binHz));
+            // R70 (A38, the R271 inventory's confirmed view-dependence):
+            // the separation rides the ANALYSIS band, never the view — the
+            // old spanRight-joined sep was a 41-bin gate in Full and a
+            // 2-bin gate in Fit on the SAME spectrum (two views, two
+            // answers), and in Fit it drifted with the loudest tone's
+            // position. The peak set is now invariant under the span modes
+            // and the user's own zoom; the DISPLAY geometry (the axis, the
+            // bars' band) keeps its own view-side law (R259a).
+            int minSepBins = Math.Max(2, (int)Math.Ceiling(_analysisFs / 2 / 25.0 / binHz));
             int[] peaks = SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins);
             // R272 (his «48.8 روی چارت، 50 در Measurement — این اختلاف رو
             // باید حل کنه»): the fundamental's chip rides the SAME numbers
