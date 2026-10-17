@@ -29045,6 +29045,72 @@ CHECKS.extend([
 ])
 
 
+def check_r69_limit_bars_round():
+    """R69 (the R271 inventory's A04, P1, CONFIRMED): the harmonic
+    limit bars rode the RAW peak bin -- m.FundamentalHz * order --
+    while the measurement reads every harmonic at round((peakBin+
+    delta)*h), the HARMONICS table prints the interpolated f0*h
+    (the R270 law), the chips ride it (R272) and the panel's f0
+    line shows it. Under an off-bin tone the bars sat a GROWING
+    multiple of the f0 error off their own measured harmonics (H3 a
+    full bin off on the 20.45-bin bench) -- two numbers disagreeing
+    on one screen, the D04 trust class. THE LAW: the one-f0
+    ternary -- the bars ride the interpolated f0 with the raw
+    fallback (the None-method honesty), the same ternary every
+    other surface computes; the verdict text is amplitude-only (the
+    fix moves X positions, never a number). Mirror
+    mirror_r69_limit_bars.py (10 laws) is the executable spec."""
+    problems = []
+    window = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs')
+    selftest = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
+    for p in (window, selftest):
+        if not os.path.exists(p):
+            return ['the limit-bars round lost a file: ' + os.path.basename(p)]
+    with open(window, 'r', encoding='utf-8-sig') as f:
+        wcode = f.read()
+    with open(selftest, 'r', encoding='utf-8-sig') as f:
+        tcode = f.read()
+
+    # ---- the fixed render: the one-f0 ternary ----
+    if 'double f0BarsR69 = m.InterpolatedFundamentalHz > 0' not in wcode:
+        problems.append("the limit bars lost the one-f0 ternary (R69's own fix)")
+    if 'double frequencyHz = f0BarsR69 * verdict.Order;' not in wcode:
+        problems.append("the limit bars' centre must ride the corrected f0 (f0BarsR69 * order)")
+    if 'm.FundamentalHz * verdict.Order' in wcode:
+        problems.append("the limit bars still ride the RAW bin (A04's own catch -- the D04 law)")
+    # the fallback half of the ternary must be the raw bin
+    if '? m.InterpolatedFundamentalHz : m.FundamentalHz;' not in wcode:
+        problems.append('the one-f0 ternary lost its raw fallback (the None-method honesty)')
+
+    # ---- the other surfaces keep the same law (R270 table, panel f0) ----
+    if 'double f0Hz = r.InterpolatedFundamentalHz > 0' not in wcode:
+        problems.append('the HARMONICS table lost the R270 interpolated-f0 law (the one-f0 family)')
+    if 'double f0Shown = r.InterpolatedFundamentalHz > 0' not in wcode:
+        problems.append("the panel's f0 line lost the interpolated law (the one-f0 family)")
+
+    # ---- the console card ----
+    if 'R69 the one-f0 law (A04)' not in tcode:
+        problems.append("the limit-bars round's console card lost its title")
+
+    # ---- the mirror ----
+    mirror69 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r69_limit_bars.py')
+    if not os.path.exists(mirror69):
+        problems.append('tools/mirrors/mirror_r69_limit_bars.py must exist (mirror-first: the limit-bars round)')
+    else:
+        try:
+            r69r = subprocess.run([sys.executable, mirror69], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r69r.stdout:
+                problems.append('mirror_r69_limit_bars.py must PASS (the limit-bars round): ' + r69r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r69_limit_bars.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R69 the limit-bars one-f0 round (the R271 inventory's A04, P1, CONFIRMED -- RenderHarmonicLimits drew the harmonic limit bars at m.FundamentalHz * order, the RAW peak bin, while the measurement itself reads every harmonic at round((peakBin+delta)*h), the HARMONICS table prints the interpolated f0*h (R270) and the chips ride it (R272): under an off-bin tone the bars sat a GROWING multiple of the f0 error off their own measured harmonics -- H3 a full bin off on the 20.45-bin bench -- and the render's own half-width (max of 2% and 2 bins) masked the sit-off inside the drawn bar, so the inventory caught it by reading the numbers, not the pixels; the D04 trust class: two numbers disagreeing on one screen; THE LAW: the one-f0 ternary -- the bars ride the interpolated f0 with the raw fallback (the None-method honesty keeps every surface on the peak bin, no fabricated precision), the half-bin ceiling holds for every sub-bin offset and every order where the raw basis breaches it (the error is the order TIMES the f0 error, unbounded in h), the verdict text is amplitude-only so the fix moves X positions and never a number, and the fold corner stays the gate's own (an order beyond Nyquist is NotMeasured under both bases); mirror mirror_r69_limit_bars.py (10 laws) is the executable spec)", check_r69_limit_bars_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

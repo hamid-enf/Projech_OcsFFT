@@ -10175,3 +10175,60 @@ expected bench console meter: **3120 passed without the DLL, 3121 with
 it** (3117 + 3 [+1]).
 
 Firmware untouched. Stamp R282.164 / 0.1.164.
+
+
+## PART R69 — THE LIMIT-BARS ONE-F0 ROUND
+
+(The R271 inventory's A04, P1, CONFIRMED — the D04 law's last raw
+rider on the FFT panel. The V2 census exhausted, the hunt moved to the
+R271 inventory; A04 is its first still-live item on the tree.)
+
+The catch: RenderHarmonicLimits drew the harmonic limit bars at
+m.FundamentalHz * order — the RAW peak bin — while the measurement
+itself reads every harmonic at round((peakBin + delta) * h) (the
+INTERPOLATED fundamental's own grid), the HARMONICS table prints the
+interpolated f0 * h (the R270 law), the chips ride it (R272) and the
+panel's f0 line shows it. Under an off-bin tone the bars sat a GROWING
+multiple of the f0 error off their own measured harmonics — on the
+20.45-bin bench H2 and H3 each a full bin off the bins the engine
+actually read. And the render's own half-width (max of 2% and 2 bins)
+masked the sit-off INSIDE the drawn bar: the bar still overlapped its
+harmonic, visible as a centre sit-off, never as a miss — the inventory
+caught it by reading the numbers, not the pixels. The D04 trust class:
+two numbers disagreeing on one screen.
+
+THE LAW — the one-f0 ternary: the bars ride the interpolated f0 with
+the raw fallback (interpolated > 0 ? interpolated : FundamentalHz) —
+the same ternary every other surface computes. The half-bin ceiling
+holds for every sub-bin offset and every order (the interpolated
+basis's distance to the measured grid is the rounding's own bound),
+where the raw basis breaches it freely (the raw error is the order
+TIMES the f0 error, unbounded in h — the mirror's sweep counts 125
+breaches over delta 0..1 x orders 2..8, worst 8 bins). The None-method
+honesty keeps the fallback: with Interpolation = None every surface
+sits on the peak bin, no fabricated precision, agreement preserved.
+The verdict text is amplitude-only (measured vs limit) — the fix moves
+X positions and never a number; the gate's measured dictionary rides
+HarmonicAmplitudes untouched. The fold corner stays the gate's own: an
+order beyond Nyquist is measured at its alias (the R50 law) and marked
+NotMeasured under both bases.
+
+The mirror (mirror_r69_limit_bars.py, 10 laws) ran first: the
+measurement grid, the old bars' growing offset, the honest mask, the
+new bars' half-bin bound, the four-surface agreement, the raw
+fallback, the property sweep, the amplitude-only gate, the fold
+corner, the self-consistent bar (the half-width's max rides the
+corrected centre — identical under the 2-bin floor, exactly 2% of the
+centre shift where the 2% component dominates).
+
+Console: +1 card (the R7-1 fixture's own bench: the interpolated basis
+lands every measured order within half a bin of the bin the engine
+actually read — worst 0.35 bins — where the raw bin sits a full bin off
+H3). Negative battery 4/4 (the bars reverted to the raw bin — three
+problems at once; the R270 table law gutted — two checks caught it,
+the R274 pocket pin and this round's; the mirror's bar model corrupted
+— three laws broke; the card renamed) + silent control; full battery
+**335/335**. The expected bench console meter: **3122 passed without
+the DLL, 3123 with it** (3120 + 1 [+1]).
+
+Firmware untouched. Stamp R282.165 / 0.1.165.

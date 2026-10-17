@@ -2876,7 +2876,17 @@ namespace Enf.OcsFFT.App.Views
                 .Append(gate.Passed ? "PASS" : "FAIL").AppendLine();
             foreach (HarmonicVerdict verdict in gate.Verdicts)
             {
-                double frequencyHz = m.FundamentalHz * verdict.Order;
+                // R69 (A04, the D04 law's last raw rider): the bars join
+                // the one-f0 law — the measurement reads every harmonic at
+                // round((peakBin+delta)*h), the HARMONICS table prints the
+                // interpolated f0*h (R270) and the chips ride it (R272);
+                // the raw bin carried up to half a bin of window bias into
+                // every bar, and the bias GROWS with the order (H3 sat a
+                // full bin off its own measured harmonic on the 20.45-bin
+                // bench). The raw fallback keeps the None-method honesty.
+                double f0BarsR69 = m.InterpolatedFundamentalHz > 0
+                    ? m.InterpolatedFundamentalHz : m.FundamentalHz;
+                double frequencyHz = f0BarsR69 * verdict.Order;
                 double limitDb = 20.0 * Math.Log10(verdict.Limit);
                 double binWidth = m.Frequencies.Length > 1
                     ? m.Frequencies[1] - m.Frequencies[0]

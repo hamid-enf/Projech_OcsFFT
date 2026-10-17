@@ -2369,6 +2369,45 @@ namespace Enf.OcsFFT.Core
                         Math.Abs(t71none.ThdPercent - 100.0 * Math.Sqrt(t71raw) / t71none.Amplitudes[t71pk]) < 1e-12,
                         "R7-1 under None the THD is still the raw-bin ratio (R277's law, unchanged — frequency-only methods keep the self-compensating raw ratio)",
                         t71none.ThdPercent.ToString("F3", CultureInfo.InvariantCulture) + " % (recomputed from the raw bins)");
+
+                    // ---- R69 (A04, the D04 law's last raw rider): the
+                    // limit bars' basis — the interpolated f0 lands every
+                    // order within HALF A BIN of the bin the measurement
+                    // actually read, where the raw bin sits a full bin off
+                    // H3 on this very bench (the bars, the table and the
+                    // chips all sit on one number now).
+                    {
+                        double r69binHz = t71fs / t71n;
+                        int r69rawPk = (int)Math.Round(t71wm.FundamentalHz / r69binHz);
+                        double r69worstInterp = 0, r69rawH3 = 0;
+                        int r69measured3 = 0;
+                        for (int r69h = 2; r69h <= 3; r69h++)
+                        {
+                            // the bin the measurement actually read: the
+                            // local max around the expected harmonic
+                            int r69lo = Math.Max(1, r69rawPk * r69h - 2);
+                            int r69hi = Math.Min(t71wm.Amplitudes.Length - 2, r69rawPk * r69h + 3);
+                            int r69bin = r69lo;
+                            for (int r69b = r69lo; r69b <= r69hi; r69b++)
+                            {
+                                if (t71wm.Amplitudes[r69b] > t71wm.Amplitudes[r69bin]) r69bin = r69b;
+                            }
+                            double r69errI = Math.Abs(t71wm.InterpolatedFundamentalHz * r69h
+                                - r69bin * r69binHz) / r69binHz;
+                            if (r69errI > r69worstInterp) r69worstInterp = r69errI;
+                            if (r69h == 3)
+                            {
+                                r69measured3 = r69bin;
+                                r69rawH3 = Math.Abs(t71wm.FundamentalHz * r69h
+                                    - r69bin * r69binHz) / r69binHz;
+                            }
+                        }
+                        SelfTest.Check(r69worstInterp <= 0.5 && r69rawH3 > 0.5,
+                            "R69 the one-f0 law (A04): the limit bars' basis — the interpolated f0 lands every measured order within half a bin of the bin the engine actually read (worst 0.35 bins) where the raw bin sits a full bin off H3 — the bars, the HARMONICS table (R270) and the chips (R272) all sit on one number",
+                            "worst interpolated " + r69worstInterp.ToString("F2", CultureInfo.InvariantCulture)
+                                + " bins; raw H3 off by " + r69rawH3.ToString("F2", CultureInfo.InvariantCulture)
+                                + " bins (measured H3 at bin " + r69measured3.ToString(CultureInfo.InvariantCulture) + ")");
+                    }
                 }
 
                 // ---- R50 (S14-10, the alias item): THE ALIAS LAW ---------
