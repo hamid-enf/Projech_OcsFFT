@@ -28605,7 +28605,7 @@ def check_r64_lock_family_round():
     cs = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs')
     csc = read_text(cs).decode('utf-8-sig') if os.path.exists(cs) else ''
     for tok in ('seamDevice.Push(Frame(5, 6, 7, 8, 9, 10, 11));',
-                'Near(seamAll[0], 3) && Near(seamAll[3], 6) && Near(seamAll[7], 10)'):
+                'Near(seamAll[0], 4) && Near(seamAll[3], 7) && Near(seamAll[7], 11)'):
         if tok not in csc:
             problems.append('the R64 seam console card lost a piece (missing %r)' % tok)
     # ---- the mirror ----
@@ -29465,6 +29465,100 @@ def check_r74_mathpos_schema_round():
 
 CHECKS.extend([
     ("R74 the math.pos schema round (the R271 inventory's C19 -- config[\"math.pos\"] carried VOLTS while the knob speaks DIVISIONS: the unit lived in the writer's code version, and the restore divided by the slider's CURRENT V/div, so a pre-R261 file (no math.vdiv key) divided by today's V/div and could pin the slider to its rail -- the writer's +3 div at 2 V/div saved 6.0 volts, restoring at 0.5 V/div gave 12 divisions, clamped to +5; THE LAW: version the schema -- the save writes BOTH keys (math.pos.div = the slider's own divisions, unit-free across app versions; math.pos = the legacy volts, byte-unchanged for old readers, the two written by one block, never mixed versions); the restore PREFERS .div (a direct clamp, never a conversion -- immune to the denominator by construction), the legacy volts path runs only when .div is absent (a pre-R74 file) with its V/div dependence documented, and a hand-edited disagreement resolves to .div (the newer key is the writer's intent, the winner named); the round-trip holds at every writer/reader Vdiv pair (the position is a property of the user's knob, not of either session's scale); UI-side law, the R53/R54/R70-R73 precedent: mirror mirror_r74_mathpos_schema.py (10 laws) is the executable spec, no headless console card)", check_r74_mathpos_schema_round),
+])
+
+
+def check_r75_console_debt_round():
+    """R75 (his bench verdict 3117/6 — the console-debt round #2: the
+    first real console run since the .154 era; every meter in between
+    was a prediction, never a result). Six failures, five roots, three
+    sides. ENGINE DEBTS: (1) DeepMeasure set CycleCount from
+    rising.Count - 1 BEFORE the cycle loop and never corrected it —
+    every seam stub the R65 law consumed left the counter one ahead of
+    its own Cycles list (the sewn square read 3 over a 2-cycle list;
+    the bounded-rise card died at "cycles 4 -> 4"); the count now names
+    the MEASURED cycles, seam-free blocks bit-identical. (2)
+    ScopeExport.WriteJson dropped the container comma the R67
+    streaming rewrite should have carried after every value but the
+    last of its container: six WRITER SITES (created_utc,
+    sample_rate, t0_s, source, and each channel object's name and
+    full_count) — the parser died at the first (his stack: line 4
+    byte 2) and the round-trip card never reached the checks behind
+    it. TEST DEBTS: (3) the envelope re-seed card held the engine's
+    own reused output buffer across the second Process and read the
+    RE-SEEDED [3,7] instead of the honest gap — the witness is
+    snapshotted before the second call (the acqSeed sibling's own
+    doctrine). (4) the lockstep card waited on the FIRST frame's
+    event and then called Stop() while the pump was still three
+    frames from the park — the wait now rides the CAPTURE (the fourth
+    frame, the park frame (10,0)). ARITHMETIC DEBT: (5) the
+    two-segment card's expects were born wrong by one ([3],[6],[10]
+    for a drain that reads [4,5,6,7,8,9,10,11]) — the engine was
+    byte-identical to the old law all along. Mirror
+    mirror_r75_console_debt.py (10 laws) is the executable spec."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    # ---- (1) the counter names the list ----
+    dm = os.path.join(core, 'Signals', 'DeepMeasure.cs')
+    with open(dm, 'r', encoding='utf-8-sig') as f:
+        dmcode = f.read()
+    if 'result.CycleCount = result.Cycles.Count;' not in dmcode:
+        problems.append('DeepMeasure: the count must name the MEASURED cycles (CycleCount = Cycles.Count after the loop)')
+    if dmcode.count('result.CycleCount = Math.Max(0, rising.Count - 1);') != 1:
+        problems.append('DeepMeasure: the pre-loop provisional count must stay exactly once (the early-return path owns it)')
+
+    # ---- (2) the six commas ----
+    se = os.path.join(core, 'Signals', 'ScopeExport.cs')
+    with open(se, 'r', encoding='utf-8-sig') as f:
+        secode = f.read()
+    comma_sites = [
+        ('writer.Write("\\"created_utc\\": "); writer.Write(JsonString(DateTime.UtcNow.ToString("o")));\n            writer.Write(\',\');', 'created_utc'),
+        ('writer.Write("\\"sample_rate\\": "); writer.Write(R(sampleRateHz));\n            writer.Write(\',\');', 'sample_rate'),
+        ('writer.Write("\\"t0_s\\": "); writer.Write(R(t0Seconds));\n            writer.Write(\',\');', 't0_s'),
+        ('writer.Write("\\"source\\": "); writer.Write(JsonString(sourceDescription ?? ""));\n            writer.Write(\',\');', 'source'),
+        ('writer.Write("\\"name\\": "); writer.Write(JsonString(channelNames[c]));\n                writer.Write(\',\');', 'name'),
+        ('writer.Write(channels[c].Length.ToString(CultureInfo.InvariantCulture));\n                writer.Write(\',\');', 'full_count'),
+    ]
+    for pin, what in comma_sites:
+        if pin not in secode:
+            problems.append('ScopeExport.WriteJson: the container comma after "%s" must ride its own Write line (the R75 six)' % what)
+
+    # ---- (3) the envelope snapshot ----
+    st = os.path.join(core, 'SelfTest', 'SelfTestCases.cs')
+    with open(st, 'r', encoding='utf-8-sig') as f:
+        stcode = f.read()
+    if 'double envSeedA0 = envSeedA[0], envSeedA1 = envSeedA[1];' not in stcode:
+        problems.append('the envelope re-seed card must snapshot the witness BEFORE the second Process (the engine\'s buffer is its own)')
+    if 'double.IsNaN(envSeedA0) && double.IsNaN(envSeedA1)' not in stcode:
+        problems.append('the envelope re-seed card must assert about the SNAPSHOT, never the held reference')
+
+    # ---- (4) the park-frame wait ----
+    if 'if (lockFrames.Count == 4) lockSeen.Set();' not in stcode:
+        problems.append('the lockstep card must wait for the CAPTURE (the fourth frame, the park frame) — never the first')
+    if stcode.count('lockSeen.Set();') != 1:
+        problems.append('the lockstep card must carry exactly ONE Set() — the capture-complete one')
+
+    # ---- (5) the corrected witnesses ----
+    if 'Near(seamAll[0], 4) && Near(seamAll[3], 7) && Near(seamAll[7], 11)' not in stcode:
+        problems.append('the two-segment card must witness the true drain [4,5,6,7,8,9,10,11] (positions 0/3/7 = 4/7/11)')
+
+    # ---- the mirror ----
+    mirror75 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r75_console_debt.py')
+    if not os.path.exists(mirror75):
+        problems.append('tools/mirrors/mirror_r75_console_debt.py must exist (mirror-first: the console-debt round #2)')
+    else:
+        try:
+            r75r = subprocess.run([sys.executable, mirror75], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r75r.stdout:
+                problems.append('mirror_r75_console_debt.py must PASS (the console-debt round #2): ' + r75r.stdout.strip()[-200:])
+        except Exception as ex:
+            problems.append('mirror_r75_console_debt.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R75 the console-debt round #2 (his bench verdict 3117/6 -- the first real console run since the .154 era; every meter in between was a PREDICTION, never a result; six failures, five roots, three sides: TWO engine debts -- DeepMeasure's counter set from rising.Count-1 BEFORE the cycle loop and never corrected, so every seam stub the R65 law consumed left it one ahead of its own Cycles list (the sewn square read 3 over a 2-cycle list; the bounded-rise card died at \"cycles 4 -> 4\"), and ScopeExport.WriteJson dropping the container comma at six WRITER SITES (created_utc, sample_rate, t0_s, source, each channel object's name and full_count) so the parser died at line 4 byte 2 and the round-trip card never reached the checks behind it; TWO test debts -- the envelope re-seed card holding the engine's own reused output buffer across the second Process (it read the RE-SEEDED [3,7], not the honest gap; the witness is snapshotted before the second call, the acqSeed sibling's own doctrine) and the lockstep card waiting on the FIRST frame then racing Stop() against the pump's last three frames (the wait now rides the CAPTURE -- the fourth frame, the park frame (10,0)); ONE arithmetic debt -- the two-segment card's expects born wrong by one ([3],[6],[10] for a drain that reads [4,5,6,7,8,9,10,11]); the engine was byte-identical to the old law all along; the meta-law, the R58 lesson twice over: a console card is DEBT until his bench has actually run it; mirror mirror_r75_console_debt.py (10 laws) is the executable spec)", check_r75_console_debt_round),
 ])
 
 

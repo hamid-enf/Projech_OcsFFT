@@ -10480,3 +10480,73 @@ console meter is UNCHANGED: **3123 passed without the DLL, 3124 with
 it** (no console card).
 
 Firmware untouched. Stamp R282.170 / 0.1.170.
+
+
+## PART R75 — THE CONSOLE-DEBT ROUND #2 (his bench: 3117/6)
+
+His verdict: 3117 passed, 6 failed — the first real console run
+since the .154 era. Every meter in between was a PREDICTION, never a
+result; the console cards were DEBT until his bench ran them (the R58
+lesson, twice over). Six failures, five roots, three sides.
+
+ENGINE DEBTS (two):
+- **DeepMeasure's counter** — CycleCount was set from rising.Count − 1
+  BEFORE the cycle loop and never corrected: every seam stub the R65
+  law consumed left the counter one ahead of its own Cycles list (the
+  sewn square read CycleCount 3 over a 2-cycle list; the bounded-rise
+  card died at "cycles 4 -> 4", the [4,8) stub invisible to the
+  count). The count now names the MEASURED cycles — Cycles.Count
+  after the loop; seam-free blocks are bit-identical (no stub is ever
+  consumed there, the list IS the whole rising.Count − 1).
+- **ScopeExport.WriteJson's commas** — the R67 streaming rewrite kept
+  the comma only inside the two hardcoded head literals (schema,
+  version) and dropped the container comma after every other value:
+  six WRITER SITES (created_utc, sample_rate, t0_s, source, and each
+  channel object's name and full_count — eight missing commas on the
+  two-channel bench document). The parser died at the FIRST one (his
+  stack: line 4 byte 2, the "sample_rate" quote where a comma
+  belonged) and the round-trip card never reached the checks behind
+  it. The commas restored, the streamed writer is byte-identical to
+  the old document-tree door — the R67 claim, finally true on a real
+  parse.
+
+TEST DEBTS (two):
+- **The envelope re-seed card** held the engine's own reused output
+  buffer across the second Process and read the RE-SEEDED [3,7], not
+  the honest gap it was asserting about (IsNaN(3.0) is false — the
+  card failed on its own alias, never on the engine). The witness is
+  snapshotted before the second call — the acqSeed sibling's own
+  doctrine, stated in its own comment three checks up.
+- **The lockstep card** waited on the FIRST frame's event and then
+  called Stop() while the pump was still three frames from the park —
+  a race his bench lost. The wait now rides the CAPTURE: the fourth
+  frame IS the park frame (10, 0); once it lands, no schedule can
+  stop the pump before the list the card asserts about is complete.
+
+ARITHMETIC DEBT (one): the two-segment card's expects were born wrong
+by one — [3],[6],[10] for a drain that reads [4,5,6,7,8,9,10,11] (the
+ring held [4,5] at positions 3,4; the append wrote 6,7,8 at 5,6,7 and
+wrapped 9,10,11 to 0,1,2; the 8-drain walks 3..7 then 0..2). The
+ENGINE was byte-identical to the old per-sample law all along — the
+R75 mirror runs both laws on the card's very fixture and they agree
+on every byte.
+
+The mirror (mirror_r75_console_debt.py, 10 laws) ran first — the
+envelope engine, the crossing/stub engine, the epoch-bounded rise,
+the race schedules, both ring laws on the fixture, the broken and
+fixed writers against the house Json.Write, the round-trip. Two of
+the mirror's own laws were trued on the first run (the inter-object
+comma the model forgot — the C# has it; the site count vs the
+document count — six sites, eight commas on the bench document): the
+model follows the code, never the aesthetic.
+
+No new console cards — the six failing cards ARE the round's cards,
+now fixed where their debt lived. Negatives 5/5 (the counter
+correction dropped; one comma of the six dropped; the snapshot
+dropped; the racy wait returned — each red at its own pin; the
+wrong-by-one expects returned — red at BOTH the R64-trued pin and the
+R75 pin) + silent control; battery **341/341**. Expected bench:
+**3123 passed / 0 failed without the DLL, 3124 with it** — the meter
+his bench just measured, now with the six debts paid.
+
+Firmware untouched. Stamp R282.171 / 0.1.171.

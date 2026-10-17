@@ -1604,8 +1604,15 @@ namespace Enf.OcsFFT.Core
                 + "keeps (4,4)/(2,6) — the old engine kept a NaN max for up to 512 acquisitions");
             var envSeedR63 = new ScopeAcquisition.Envelope(512);
             double[] envSeedA = envSeedR63.Process(new double[] { double.NaN, double.NaN });
+            // R75 (his bench — the console debt): the witness is snapshotted
+            // BEFORE the second Process — the engine's output buffer is its
+            // own (one allocation per pair-count, the acquisition hot path),
+            // and the held reference read the RE-SEEDED [3,7], not the honest
+            // gap it was asserting about (the acqSeed sibling's own doctrine,
+            // verbatim, three checks up).
+            double envSeedA0 = envSeedA[0], envSeedA1 = envSeedA[1];
             double[] envSeedB = envSeedR63.Process(new double[] { 3.0, 7.0 });
-            SelfTest.Check(double.IsNaN(envSeedA[0]) && double.IsNaN(envSeedA[1])
+            SelfTest.Check(double.IsNaN(envSeedA0) && double.IsNaN(envSeedA1)
                 && envSeedB[0] == 3.0 && envSeedB[1] == 7.0,
                 "R63 the envelope's re-seed: an all-NaN pair seeds the honest gap and the "
                 + "next finite pair re-seeds (3,7) — the R19 law, verbatim");
@@ -15403,8 +15410,16 @@ namespace Enf.OcsFFT.Core
                         {
                             lockFrames.Add(new KeyValuePair<long, int>(
                                 e.Frame.FirstSampleIndex, e.Frame.Channels[0].Analog.Length));
+                            // R75 (his bench — the console debt): the wait rides the
+                            // CAPTURE, never the first frame. The old Set() fired on
+                            // frame 1 and released the main thread while the pump was
+                            // still three frames from the park — Stop() could land
+                            // before the witnesses existed (his bench lost that race).
+                            // The fourth capture IS the park frame, (10, 0): once it
+                            // lands, no schedule can stop the pump before the list
+                            // this card asserts about is complete.
+                            if (lockFrames.Count == 4) lockSeen.Set();
                         }
-                        lockSeen.Set();
                     }
                 };
                 lockSim.Open();
@@ -15766,9 +15781,16 @@ namespace Enf.OcsFFT.Core
             double[] seamFirst = seamTap.Generate(3);
             seamDevice.Push(Frame(5, 6, 7, 8, 9, 10, 11));   // buffered 2 + 6 = 8: the write wraps the seam
             double[] seamAll = seamTap.Generate(8);
+            // R75 (his bench — the console debt): the expects were born wrong
+            // by one — the drain reads [4,5,6,7,8,9,10,11]: the ring held [4,5]
+            // at positions 3,4 after the first drain, the append wrote 6,7,8 at
+            // 5,6,7 and wrapped 9,10,11 to 0,1,2, and the 8-drain walks
+            // positions 3..7 then 0..2. The ENGINE was byte-identical to the
+            // old per-sample law all along (the R75 mirror L6 runs both laws on
+            // this very fixture — they agree on every byte).
             SelfTest.Check(seamFirst.Length == 3 && seamAll.Length == 8
                 && Near(seamFirst[0], 1) && Near(seamFirst[2], 3)
-                && Near(seamAll[0], 3) && Near(seamAll[3], 6) && Near(seamAll[7], 10),
+                && Near(seamAll[0], 4) && Near(seamAll[3], 7) && Near(seamAll[7], 11),
                 "R64 the two-segment law: the append and the drain across the ring's seam are "
                 + "byte-identical (two Array.Copy segments per operation — the old per-sample "
                 + "loop charged the gate ~40 ms/s at 3.8 MS/s while the pump waited)");

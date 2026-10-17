@@ -383,6 +383,16 @@ namespace Enf.OcsFFT.Core.Signals
                 result.Cycles.Add(cycle);
             }
 
+            // R75 (his bench — the console debt, round two): the count
+            // must name the MEASURED cycles. It was set from
+            // rising.Count - 1 BEFORE the loop and never corrected —
+            // every seam stub the R65 law consumed left the counter one
+            // ahead of its own list (the sewn square read CycleCount 3
+            // over a 2-cycle list; his bench card died at "cycles 4 -> 4",
+            // the [4,8) stub invisible to the count). Seam-free blocks
+            // are bit-identical: no stub is ever consumed there, the
+            // list IS the whole rising.Count - 1.
+            result.CycleCount = result.Cycles.Count;
             return result;
         }
     }

@@ -136,13 +136,21 @@ namespace Enf.OcsFFT.Core.Signals
             writer.Write('\n'); IndentR67(writer, 1);
             writer.Write("\"version\": 1,");
             writer.Write('\n'); IndentR67(writer, 1);
+            // R75 (his bench — the console debt): the container comma the R67
+            // streaming rewrite dropped; six sites, the parser died at the
+            // first (his stack: line 4 byte 2, the "sample_rate" quote where
+            // a comma belonged).
             writer.Write("\"created_utc\": "); writer.Write(JsonString(DateTime.UtcNow.ToString("o")));
+            writer.Write(',');
             writer.Write('\n'); IndentR67(writer, 1);
             writer.Write("\"sample_rate\": "); writer.Write(R(sampleRateHz));
+            writer.Write(',');
             writer.Write('\n'); IndentR67(writer, 1);
             writer.Write("\"t0_s\": "); writer.Write(R(t0Seconds));
+            writer.Write(',');
             writer.Write('\n'); IndentR67(writer, 1);
             writer.Write("\"source\": "); writer.Write(JsonString(sourceDescription ?? ""));
+            writer.Write(',');
             writer.Write('\n'); IndentR67(writer, 1);
             writer.Write("\"channels\": [");
             long doneR67 = 0;
@@ -154,9 +162,11 @@ namespace Enf.OcsFFT.Core.Signals
                 writer.Write('{');
                 writer.Write('\n'); IndentR67(writer, 3);
                 writer.Write("\"name\": "); writer.Write(JsonString(channelNames[c]));
+                writer.Write(',');
                 writer.Write('\n'); IndentR67(writer, 3);
                 writer.Write("\"full_count\": ");
                 writer.Write(channels[c].Length.ToString(CultureInfo.InvariantCulture));
+                writer.Write(',');
                 writer.Write('\n'); IndentR67(writer, 3);
                 writer.Write("\"samples\": [");
                 for (int i = 0; i < rows; i++)
