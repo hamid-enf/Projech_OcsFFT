@@ -31710,6 +31710,97 @@ CHECKS.extend([
 ])
 
 
+def check_r97_la_session_and_capture_ring_round():
+    """R97 (S17a4-04's two open faces + S17a4-07, his V2 line-by-line
+    report; the atomic face settled at R80). CREATED_UTC: Save wrote
+    created_utc but Load hard-set CreatedUtc = DateTime.UtcNow — the
+    session's birth time was REWRITTEN on every load and a load->save
+    cycle DRIFTED the file. LAW: the stored "o" instant parses back
+    (RoundtripKind, invariant), the document keeps its OWN birth time,
+    and a pre-law file without the key (or an unparseable one) falls
+    back to now — compat, honest. THE BATCH COPY: Save built the
+    payload one word at a time (BitConverter.GetBytes per word — 50M
+    short-lived arrays per save). LAW (his fix): Buffer.BlockCopy, one
+    call, byte-identical (the words ARE little-endian 4-byte groups).
+    THE RING CONSTANT: CaptureBuffer's Append and Snapshot ran
+    single-sample loops with % under the lock — a 50M-sample Snapshot
+    held the lock 0.2-0.4 s and shut Append out. LAW (his fix): two
+    Array.Copy segments per phase, the semantics BIT-IDENTICAL (the
+    mirror runs both rings over randomized sequences — samples,
+    counters, head, both policies, chunks longer than the ring: the
+    tail's head overwrote itself, so the survivors land at the TRUE
+    start slot (head + rest - n) and the head advances by the FULL
+    rest); the old StopWhenFull early-return's un-counted _appended
+    was the old code's own inconsistency (DropOldest counts dropped
+    samples as appended) — trued to count every handed-in sample. THE
+    RECORDER ADJUDICATION: an empty tail chunk reads as 'source
+    exhausted' — CORRECT for every finite source (ISampleSource has no
+    liveness signal; every user today is finite or a simulator, his
+    own note); the S5-01 class is NAMED in the code, its own round if
+    ever. With this round S17a4 CLOSES (01/02 R81, 03 R94, 05/06 R96,
+    04/07 R97). Mirror mirror_r97_la_session_and_capture_ring.py (10
+    laws) is the executable spec."""
+    problems = []
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Capture', 'LaSessionFile.cs'), 'r', encoding='utf-8-sig') as f:
+        la = f.read()
+    for tok in ('Buffer.BlockCopy(document.Words, 0, payload, 0, payload.Length);',
+                'DateTime createdUtc = DateTime.UtcNow;',
+                'System.Globalization.DateTimeStyles.RoundtripKind, out parsedCreatedUtc)',
+                'createdUtc = parsedCreatedUtc.ToUniversalTime();',
+                'CreatedUtc = createdUtc,'):
+        if tok not in la:
+            problems.append('the LA session lost: %r' % tok)
+    if 'CreatedUtc = DateTime.UtcNow,' in la:
+        problems.append('the birth-time rewrite is back (Load must read the stored instant)')
+    if 'BitConverter.GetBytes(document.Words[i])' in la:
+        problems.append('the per-word copy is back (one BlockCopy, never a word loop)')
+
+    with open(os.path.join(CORE, 'Capture', 'CaptureBuffer.cs'), 'r', encoding='utf-8-sig') as f:
+        cb = f.read()
+    for tok in ('private void CopyIn(double[] samples, int offset, int count)',
+                'private void CopyOverwriteOldest(double[] samples, int offset, int rest)',
+                '_head = (int)((_head + (long)rest - n) % _ring.Length);',
+                'Array.Copy(samples, src, _ring, _head, first);',
+                'Array.Copy(_ring, start, result, 0, first);'):
+        if tok not in cb:
+            problems.append('the capture ring lost: %r' % tok)
+    if '_ring[_head] = samples[i];' in cb or 'result[i] = _ring[(start + i) % _ring.Length];' in cb:
+        problems.append('the per-sample modulo loop is back (two Array.Copy segments, never a sample loop)')
+    if cb.count('Array.Copy(') < 5:
+        problems.append('the two-segment copies must live in Append fill, Append overflow and Snapshot (>= 5 Array.Copy sites)')
+
+    with open(os.path.join(CORE, 'Capture', 'CaptureRecorder.cs'), 'r', encoding='utf-8-sig') as f:
+        cr = f.read()
+    if 'S5-01' not in cr:
+        problems.append('the recorder must NAME the S5-01 class (the live-source adjudication)')
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R97 the birth time (S17a4-04 catch)',
+                "R97 the ring's two-segment constant (S17a4-07 catch)"):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r97_la_session_and_capture_ring.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r97_la_session_and_capture_ring.py must exist (mirror-first: the LA session + ring round)')
+    else:
+        try:
+            r97r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r97r.stdout:
+                problems.append('mirror_r97_la_session_and_capture_ring.py must PASS: ' + r97r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r97_la_session_and_capture_ring.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R97 the LA session's birth time + the capture ring's constant (S17a4-04's two open faces + S17a4-07 from his V2 line-by-line report; the atomic face settled at R80). CREATED_UTC: Load minted now() and the load->save cycle DRIFTED the file — LAW: the stored 'o' instant parses back (RoundtripKind), a pre-law file falls back to now. THE BATCH COPY: per-word GetBytes (50M short-lived arrays) — LAW: one Buffer.BlockCopy, byte-identical. THE RING CONSTANT: single-sample modulo loops under the lock (a 50M Snapshot held it 0.2-0.4 s) — LAW: two Array.Copy segments per phase, semantics BIT-IDENTICAL (the mirror runs both rings randomized; the oversized tail lands at the TRUE start slot (head+rest-n), the head advances by the FULL rest); the StopWhenFull early-return's un-counted _appended trued (DropOldest's own law). THE RECORDER: the empty-tail break is correct for finite sources (no liveness signal on ISampleSource — the S5-01 class named in the code, its own round if ever). S17a4 CLOSES (01/02 R81, 03 R94, 05/06 R96, 04/07 R97). Mirror mirror_r97_la_session_and_capture_ring.py (10 laws) is the executable spec", check_r97_la_session_and_capture_ring_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

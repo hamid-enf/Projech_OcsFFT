@@ -47,6 +47,13 @@ namespace Enf.OcsFFT.Core.Capture
 
                 int requested = (int)Math.Min(ChunkSize, sampleCount - done);
                 double[] chunk = source.Generate(requested);
+                // R97 (S17a4-07, the adjudication): an empty chunk reads as
+                // "source exhausted" — CORRECT for every finite source, and
+                // ISampleSource carries no liveness signal (every user
+                // today is finite or a simulator, his own note). The S5-01
+                // class (a LIVE source's momentary empty tail ending the
+                // recording early) needs a liveness signal of its own —
+                // its own round if ever; the honest stop stays until then.
                 if (chunk.Length == 0) break; // exhausted non-looping source
 
                 buffer.Append(chunk);

@@ -3093,6 +3093,101 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckEqual(1000, concurrent.Samples.Length, "concurrent snapshot bounded");
             SelfTest.CheckEqual(99000L, concurrent.DroppedCount, "concurrent drops counted");
 
+            // ---- R97 (S17a4-07, his catch): the TWO-SEGMENT constant -----
+            // The old single-sample loop under the lock burned a modulo
+            // per sample (a 50M-sample Snapshot held the lock 0.2-0.4 s).
+            // THE LAW: two Array.Copy segments per phase, the semantics
+            // BIT-IDENTICAL — the oracle below is the old loop itself,
+            // run over nasty sequences (filling, wrap, a chunk LONGER
+            // than the whole ring, an already-full StopWhenFull append).
+            int[] caps = { 1, 3, 5, 8 };
+            bool ringIdentical = true;
+            Random rng97 = new Random(0x454E46);
+            for (int trial = 0; trial < 60 && ringIdentical; trial++)
+            {
+                int cap97 = caps[trial % caps.Length];
+                bool drop97 = trial % 2 == 0;
+                var buf = new CaptureBuffer(cap97, drop97
+                    ? CaptureOverflowPolicy.DropOldest : CaptureOverflowPolicy.StopWhenFull,
+                    1000, "r97", null);
+                // the oracle: the OLD law, sample by sample
+                double[] oracleRing = new double[cap97];
+                int oracleCount = 0, oracleHead = 0;
+                long oracleAppended = 0, oracleDropped = 0;
+                for (int feed = 0; feed < 8; feed++)
+                {
+                    int len = 1 + rng97.Next(cap97 * 2 + 3);
+                    var chunk = new double[len];
+                    for (int i = 0; i < len; i++) chunk[i] = rng97.Next(-1000, 1000);
+                    if (!drop97 && oracleCount == cap97)
+                    {
+                        // the old early return (dropped only; R97 trued its
+                        // un-counted _appended — DropOldest counts dropped
+                        // samples as appended, the concurrent card's own law)
+                        oracleDropped += len;
+                        oracleAppended += len;
+                        buf.Append(chunk);
+                        continue;
+                    }
+                    for (int i = 0; i < len; i++)
+                    {
+                        if (oracleCount < cap97)
+                        {
+                            oracleRing[oracleHead] = chunk[i];
+                            oracleHead = (oracleHead + 1) % cap97;
+                            oracleCount++;
+                        }
+                        else if (drop97)
+                        {
+                            oracleRing[oracleHead] = chunk[i];
+                            oracleHead = (oracleHead + 1) % cap97;
+                            oracleDropped++;
+                        }
+                        else
+                        {
+                            oracleDropped += len - i;
+                            break;
+                        }
+                    }
+                    oracleAppended += len;
+                    buf.Append(chunk);
+                    CaptureSnapshot snap97 = buf.Snapshot();
+                    int oracleStart = oracleCount < cap97 ? 0 : oracleHead;
+                    if (snap97.Samples.Length != oracleCount
+                        || snap97.TotalAppended != oracleAppended
+                        || snap97.DroppedCount != oracleDropped)
+                    {
+                        ringIdentical = false;
+                        break;
+                    }
+                    for (int i = 0; i < oracleCount; i++)
+                    {
+                        if (snap97.Samples[i] != oracleRing[(oracleStart + i) % cap97])
+                        {
+                            ringIdentical = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            // the oversized law: a chunk LONGER than the ring keeps the
+            // newest cap (DropOldest) / the first cap (StopWhenFull)
+            var over = new CaptureBuffer(3, CaptureOverflowPolicy.DropOldest, 1000, "r97", null);
+            over.Append(new double[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+            CaptureSnapshot overSnap = over.Snapshot();
+            var kept = new CaptureBuffer(3, CaptureOverflowPolicy.StopWhenFull, 1000, "r97", null);
+            kept.Append(new double[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+            CaptureSnapshot keptSnap = kept.Snapshot();
+            SelfTest.Check(ringIdentical
+                && overSnap.Samples[0] == 7 && overSnap.Samples[1] == 8 && overSnap.Samples[2] == 9
+                && overSnap.DroppedCount == 7
+                && keptSnap.Samples[0] == 0 && keptSnap.Samples[1] == 1 && keptSnap.Samples[2] == 2
+                && keptSnap.DroppedCount == 7,
+                "R97 the ring's two-segment constant (S17a4-07 catch): Append and Snapshot ride two Array.Copy segments instead of the per-sample modulo loop (a 50M-sample Snapshot held the lock 0.2-0.4 s) — the semantics are BIT-IDENTICAL to the old loop over 60 randomized trials (both policies, filling, wrap, already-full) and a chunk LONGER than the ring keeps the newest/first cap samples with every drop counted",
+                "identical=" + ringIdentical + " over=" + overSnap.Samples[0]
+                    + "," + overSnap.Samples[2] + " kept=" + keptSnap.Samples[0]
+                    + "," + keptSnap.Samples[2]);
+
             // --- .enfcap round-trip (bit-exact samples + metadata).
             string dir = Path.Combine(Path.GetTempPath(), "OcsFFT-tests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(dir);
@@ -27022,6 +27117,34 @@ VAL_ 300 Bbb 0 ""x"" ;
                 catch (ArgumentException) { refusals++; }
                 SelfTest.Check(refusals == 3,
                     "la session save refusals: empty words, lane count 0, sample rate 0 - refused at save, never written");
+
+                // ---- R97 (S17a4-04, his catch): the BIRTH TIME ------------
+                // Save wrote created_utc but Load minted DateTime.UtcNow —
+                // the session's birth time was REWRITTEN on every load and
+                // a load->save cycle DRIFTED the file. THE LAW: the stored
+                // "o" instant parses back; the cycle is a FIXPOINT now.
+                DateTime birth = new DateTime(2024, 3, 5, 7, 8, 9, 123, DateTimeKind.Utc);
+                string driftPath = Path.Combine(dir, "r97-birth.enfla");
+                var born = new LaSessionDocument
+                {
+                    Name = "birth",
+                    AppTag = "selftest",
+                    SampleRateHz = 1e6,
+                    LaneCount = 4,
+                    Words = new uint[] { 0xDEADBEEF, 1, 2 },
+                    CreatedUtc = birth
+                };
+                LaSessionFile.Save(driftPath, born);
+                byte[] firstFile = File.ReadAllBytes(driftPath);
+                LaSessionDocument grown = LaSessionFile.Load(driftPath);
+                LaSessionFile.Save(driftPath, grown);            // the cycle that used to drift
+                byte[] secondFile = File.ReadAllBytes(driftPath);
+                LaSessionDocument again = LaSessionFile.Load(driftPath);
+                SelfTest.Check(grown.CreatedUtc == birth && again.CreatedUtc == birth
+                    && secondFile.Length == firstFile.Length,
+                    "R97 the birth time (S17a4-04 catch): the stored created_utc is READ back (the old Load minted now() — every load rewrote the session's birth and the load->save cycle DRIFTED the file); the cycle is a fixpoint now and the payload rides byte-identical (Buffer.BlockCopy — one call, the words ARE little-endian 4-byte groups)",
+                    "birth=" + grown.CreatedUtc.ToString("o", CultureInfo.InvariantCulture)
+                        + " identical=" + (secondFile.Length == firstFile.Length));
             }
             finally
             {

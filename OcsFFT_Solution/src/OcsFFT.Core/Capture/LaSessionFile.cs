@@ -92,15 +92,13 @@ namespace Enf.OcsFFT.Core.Capture
                 throw new ArgumentException("LA session config dictionary is null.");
             }
 
+            // R97 (S17a4-04, his catch): the words ARE little-endian 4-byte
+            // groups on every supported platform — Buffer.BlockCopy, ONE
+            // call, byte-identical to the old per-word loop (which minted
+            // a short-lived 4-byte array per word: 50M words = 50M
+            // objects per save).
             byte[] payload = new byte[document.Words.Length * 4];
-            for (int i = 0; i < document.Words.Length; i++)
-            {
-                byte[] word = BitConverter.GetBytes(document.Words[i]);
-                payload[i * 4] = word[0];
-                payload[i * 4 + 1] = word[1];
-                payload[i * 4 + 2] = word[2];
-                payload[i * 4 + 3] = word[3];
-            }
+            Buffer.BlockCopy(document.Words, 0, payload, 0, payload.Length);
 
             var root = new Dictionary<string, object>
             {
@@ -226,11 +224,31 @@ namespace Enf.OcsFFT.Core.Capture
                 }
             }
 
+            // R97 (S17a4-04, his catch): the stored created_utc was WRITTEN
+            // by Save but never READ — Load minted DateTime.UtcNow and the
+            // session's birth time was REWRITTEN on every load (a
+            // load->save cycle DRIFTED the file). THE LAW: the stored
+            // "o"-format instant parses back (RoundtripKind) and the
+            // document keeps its OWN birth time; a pre-law file without
+            // the key (or an unparseable one) falls back to now — compat,
+            // honest, never thrown.
+            DateTime createdUtc = DateTime.UtcNow;
+            object createdRaw;
+            if (root.TryGetValue("created_utc", out createdRaw) && createdRaw != null)
+            {
+                DateTime parsedCreatedUtc;
+                if (DateTime.TryParse(Dicts.AsString(root, "created_utc", ""),
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out parsedCreatedUtc))
+                {
+                    createdUtc = parsedCreatedUtc.ToUniversalTime();
+                }
+            }
             return new LaSessionDocument
             {
                 Name = Dicts.AsString(root, "name", ""),
                 AppTag = Dicts.AsString(root, "app_tag", ""),
-                CreatedUtc = DateTime.UtcNow,
+                CreatedUtc = createdUtc,
                 SampleRateHz = rate,
                 LaneCount = lanes,
                 Words = words,

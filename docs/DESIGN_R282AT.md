@@ -11761,3 +11761,60 @@ catch-law dies). Battery **362/362**. Expected bench: **3191 passed
 / 0 failed without the DLL, 3192 with it** (+2 console cards).
 
 Firmware untouched. Stamp R282.192 / 0.1.192.
+
+## PART R97 — THE LA SESSION'S BIRTH TIME + THE CAPTURE RING'S CONSTANT (S17a4-04's two open faces + S17a4-07)
+
+The atomic face settled at R80; this round closes S17a4 whole:
+
+1. THE BIRTH TIME (S17a4-04). Save wrote created_utc but Load hard-set
+   CreatedUtc = DateTime.UtcNow — the session's birth time was
+   REWRITTEN on every load, and a load->save cycle DRIFTED the file.
+   THE LAW: the stored "o"-format instant parses back (RoundtripKind,
+   invariant) and the document keeps its OWN birth time; a pre-law
+   file without the key (or an unparseable one) falls back to now —
+   compat, honest, never thrown. The cycle is a fixpoint now.
+2. THE BATCH COPY (S17a4-04). Save built the payload one word at a
+   time (BitConverter.GetBytes per word — 50M words = 50M short-lived
+   4-byte arrays per save). THE LAW (his fix): Buffer.BlockCopy, one
+   call, byte-identical (the words ARE little-endian 4-byte groups on
+   every supported platform).
+3. THE RING CONSTANT (S17a4-07). CaptureBuffer's Append and Snapshot
+   ran SINGLE-SAMPLE loops with % under the lock — a 50M-sample
+   Snapshot held the lock for 0.2-0.4 s and shut Append out. THE LAW
+   (his fix): two Array.Copy segments per phase, the semantics
+   BIT-IDENTICAL — the mirror runs both rings over randomized
+   sequences (both policies, filling, wrap, chunks longer than the
+   ring): the tail's head overwrote itself in the old loop, so the
+   survivors land at the TRUE start slot (head + rest − n) and the
+   head advances by the FULL rest (the mirror's own truing caught
+   both laws — a naive two-segment patch would have shipped them as
+   bugs). The old StopWhenFull early-return's un-counted _appended
+   was the old code's own inconsistency (DropOldest counts dropped
+   samples as appended — the concurrent card's 100000/99000/1000):
+   trued to count every handed-in sample.
+4. THE RECORDER ADJUDICATION (S17a4-07). An empty tail chunk reads as
+   "source exhausted" — CORRECT for every finite source, and
+   ISampleSource carries no liveness signal (every user today is
+   finite or a simulator, his own note). The S5-01 class (a live
+   source's momentary empty tail ending the recording early) is
+   NAMED in the code; a live source needs its own signal — its own
+   round if ever.
+
+With this round S17a4 CLOSES: 01/02 (R81), 03 (R94), 05/06 (R96),
+04/07 (R97). Mirror-first (mirror_r97_la_session_and_capture_ring.py,
+10 laws: the catch; the round-trip fixpoint; the fallback; the
+byte-identity; the DropOldest identity over 40 randomized trials; the
+StopWhenFull identity; the oversized chunk; the two-segment snapshot;
+the recorder contract; the family closure) — the mirror TRUED its
+author twice (the true-start-slot law; the skip-count law). Console
++2 cards (the birth-time fixpoint with the byte-identical re-save;
+the 60-trial ring identity with the oversized both-policies golden
+and the old loop as the inline oracle). Check #363 pins the parse
+chain, the BlockCopy, the two helpers and their deciding lines, the
+per-sample-loop ban, the S5-01 citation, the two card markers, and
+runs the mirror. Negatives 4/4 (the parse dead; the true-start-slot
+dead; the snapshot loop back; the mirror's oversized golden dies).
+Battery **363/363**. Expected bench: **3193 passed / 0 failed without
+the DLL, 3194 with it** (+2 console cards).
+
+Firmware untouched. Stamp R282.193 / 0.1.193.
