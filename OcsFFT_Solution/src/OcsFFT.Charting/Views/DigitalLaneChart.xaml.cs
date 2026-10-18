@@ -662,7 +662,11 @@ namespace Enf.OcsFFT.Charting.Views
         {
             var current = _laneSeries[lane];
             if (current != null && current.FifoCapacity >= needed) return;
-            int cap = Math.Max(needed, Math.Max(1024, current != null ? current.FifoCapacity : 0));
+            // R98d (the compile shadow): SciChart's FifoCapacity is
+            // NULLABLE (int?) — the grow arithmetic coalesces it (the
+            // repo's own idiom, ScopeDemoWindow's `?? 0`); the lifted
+            // comparison above stays honest (null -> grow).
+            int cap = Math.Max(needed, Math.Max(1024, current != null ? (current.FifoCapacity ?? 0) : 0));
             var fresh = new XyDataSeries<double, double>
             {
                 FifoCapacity = cap

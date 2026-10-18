@@ -370,6 +370,10 @@ namespace Enf.OcsFFT.Transport
             public bool Dtr { get; set; }
             public bool Rts { get; set; }
             public void PurgeBuffers() { }
+            // R98d (the compile shadow): ITransport is IDisposable — the
+            // R88 double missed the member (the Transport project had
+            // not compiled since). The family law: Dispose closes.
+            public void Dispose() { Close(); }
         }
 
         private static bool Near(double actual, double expected)

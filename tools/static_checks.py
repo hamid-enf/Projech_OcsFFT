@@ -32000,11 +32000,53 @@ def check_r98b_compile_shadow_round():
         if m.group(1).count(',') != 2:
             problems.append('CS7036 shape — a ParseFlowOrScalar call without the flowDepth argument: %r'
                             % m.group(0).strip())
+
+    # ---- law 5 (R98d): the CS0535 class — every ITransport implementer
+    # owns a Dispose (per CLASS, not per file: a sibling may carry its own
+    # IDisposable double for another interface), and the CS1503 class —
+    # SciChart's FifoCapacity is NULLABLE (int?): arithmetic on it
+    # coalesces (`?? 0`, the repo's own ScopeDemoWindow idiom) ----
+    class_start = _re.compile(r'^[ \t]*(?:(?:public|internal|private|protected|sealed|abstract|static|partial)\s+)*class\s+\w+([^\{]*)\{', _re.MULTILINE)
+    transport_dir = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Transport')
+    for fname in sorted(os.listdir(transport_dir)):
+        if not fname.endswith('.cs'):
+            continue
+        path = os.path.join(transport_dir, fname)
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            raw = f.read()
+        # comments and string literals are stripped, then each class block
+        # is cut by REAL brace matching (a nested class no longer ends its
+        # parent's block — the flat split false-REDded LoopbackTransport)
+        code = ''.join(c for _k, c in scan_csharp(raw))
+        for m in class_start.finditer(code):
+            open_brace = m.end() - 1
+            depth = 0
+            j = open_brace
+            while j < len(code):
+                if code[j] == '{':
+                    depth += 1
+                elif code[j] == '}':
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            block = code[m.start():j + 1]
+            if _re.search(r'\bITransport\b', m.group(1)):
+                if 'public void Dispose()' not in block:
+                    problems.append('%s: CS0535 shape — the ITransport class in this block owns no Dispose (ITransport is IDisposable; bases %r)'
+                                    % (fname, m.group(1).strip()[:60]))
+
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Charting', 'Views', 'DigitalLaneChart.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        dlc = f.read()
+    if 'Math.Max(1024, current != null ? (current.FifoCapacity ?? 0) : 0)' not in dlc:
+        problems.append('the lane-capacity grow must coalesce the NULLABLE FifoCapacity (CS1503 — SciChart ships it as int?)')
+    if _re.search(r'Math\.Max\([^;]*\?\s*current\.FifoCapacity\s*:', dlc):
+        problems.append('the bare FifoCapacity ternary is back (a nullable inside Math.Max has no overload — CS1503)')
     return problems
 
 
 CHECKS.extend([
-    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted). R98c law 4: the CS7036 class — every ParseFlowOrScalar call site carries the flow depth (the R95 signature change missed the two list-item sites; his build caught them; the fresh-start law: depth 0)", check_r98b_compile_shadow_round),
+    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted). R98c law 4: the CS7036 class — every ParseFlowOrScalar call site carries the flow depth (the R95 signature change missed the two list-item sites; his build caught them; the fresh-start law: depth 0). R98d law 5: the CS0535 class — every ITransport implementer owns a Dispose, PER CLASS (comment/string-stripped, real brace matching — a nested class never ends its parent's block), and the CS1503 class — SciChart's FifoCapacity is NULLABLE (int?): arithmetic coalesces (`?? 0`, the ScopeDemoWindow idiom)", check_r98b_compile_shadow_round),
 ])
 
 

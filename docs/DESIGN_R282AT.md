@@ -11945,3 +11945,39 @@ THE HONEST METER: unchanged — no test count moved (R98's 3199/3200
 expectation stands; the Core build is one peel closer to green).
 
 Firmware untouched. Stamp R282.196 / 0.1.196.
+
+## PART R98d — THE COMPILE-SHADOW ROUND IV (Core green; Transport + Charting peel)
+
+Core now builds on BOTH TFMs (the first green Core since R83). The
+next layers peel:
+
+1. CS0535 (WireSelfTest.cs:361). R88 made `ITransport : IDisposable`
+   and updated the test doubles it knew (EnfDeviceSelfTest's
+   FakeEnfBoard, LoopbackTransport) but missed `DeadLinkTransport` in
+   WireSelfTest — the Transport project had not compiled since. THE
+   LAW: the double owns `public void Dispose() { Close(); }` (the
+   family law: Dispose closes).
+2. CS1503 (DigitalLaneChart.xaml.cs:665). SciChart ships
+   `FifoCapacity` as NULLABLE (`int?`) — `Math.Max(1024, current !=
+   null ? current.FifoCapacity : 0)` fed a nullable into Math.Max:
+   no overload, dead. THE LAW: the grow arithmetic coalesces
+   (`current.FifoCapacity ?? 0`) — the repo's own ScopeDemoWindow
+   idiom; the lifted comparison above stays honest (null -> grow).
+
+Law 5 joined the compile-shadow check (#365): every ITransport
+implementer owns a Dispose — PER CLASS, on comment/string-stripped
+text with REAL brace matching (the first flat-block cut false-REDded
+LoopbackTransport: a nested class ended its parent's block); and the
+nullable FifoCapacity must coalesce inside arithmetic. Negatives 4/4
+(each transport double independently — FakeEnfBoard's Dispose gone
+while its sibling keeps one — plus the Charting ternary).
+Battery **365/365**.
+
+SESSION NOTE: the workspace sandbox was rebuilt mid-session (the tree
+returned to the initial upload); the full round chain was recovered
+from the pushed branch (`git fetch` + reset to `92e40cc`) — the
+push-every-round discipline is what saved the session.
+
+THE HONEST METER: unchanged (R98's 3199/3200; no test count moved).
+
+Firmware untouched. Stamp R282.197 / 0.1.197.
