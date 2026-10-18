@@ -174,6 +174,7 @@ namespace Enf.OcsFFT.Core.Fft
         // above stops the window classes at the boundary, so a positive
         // count names the DATA itself as non-finite).
         private long _invalidAmplitudeCells;
+        private long _nonFiniteFrames;   // R91 (S16-06): frames whose windowed values are non-finite
 
         /// <summary>GPT-F11: how many cells produced a non-finite amplitude
         /// (NaN/+Inf samples in the stream — the window classes are
@@ -183,6 +184,19 @@ namespace Enf.OcsFFT.Core.Fft
         public long InvalidAmplitudeCells
         {
             get { return _invalidAmplitudeCells; }
+        }
+
+        /// <summary>R91 (S16-06, his V2 report): how many FRAMES carried a
+        /// non-finite sample (or a NaN mean under removeDc — one bad
+        /// sample poisons the whole frame's windowed values). Such a
+        /// frame is a BROKEN frame, not silence: its row is the HOLE row
+        /// (all NaN, the Gap rendering) and the FFT is skipped. The
+        /// cell-level class (finite samples, a non-finite AMPLITUDE from
+        /// an overflow in mag^2) keeps its own counter — the two classes
+        /// never merge.</summary>
+        public long NonFiniteFrames
+        {
+            get { return _nonFiniteFrames; }
         }
 
         /// <summary>The window coefficients and their coherent gain —
@@ -333,9 +347,51 @@ namespace Enf.OcsFFT.Core.Fft
                 // the F-10 sink law's zero-allocation steady state
                 // survives. The old complex Forward with im=0 burned half
                 // its butterflies on zeros (the audit's P2-11 item).
+                bool nonFiniteFrame = false;   // R91 (S16-06): the fused detection — zero extra passes
                 for (int i = 0; i < _n; i++)
                 {
-                    _frame[i] = (_buf[i] - frameMean) * windowSet.Coefficients[i];
+                    double v = (_buf[i] - frameMean) * windowSet.Coefficients[i];
+                    _frame[i] = v;
+                    if (double.IsNaN(v) || double.IsInfinity(v)) nonFiniteFrame = true;
+                }
+                if (nonFiniteFrame)
+                {
+                    // R91 (S16-06): a frame whose windowed values are
+                    // non-finite is BROKEN, not silent — the old shape's
+                    // dB loop floored every cell (amp > 0 is false for
+                    // NaN) and corrupt data read as a real quiet signal.
+                    // THE LAW: the row is the HOLE row (all NaN — the
+                    // same rendering as Gap's blanks), the frame-level
+                    // counter names the class, the FFT is SKIPPED
+                    // (nothing worth transforming), and the hop
+                    // bookkeeping is EXACTLY a clean frame's (the next
+                    // frame is clean, the axis never shifts).
+                    int binsNf = Bins;
+                    double[] rowNf;
+                    if (rows != null)
+                    {
+                        rowNf = new double[binsNf];
+                        RowsAllocated++;
+                    }
+                    else
+                    {
+                        rowNf = rowBuffer;
+                    }
+                    for (int k = 0; k < binsNf; k++) rowNf[k] = double.NaN;
+                    if (rows != null)
+                    {
+                        rows.Add(rowNf);
+                    }
+                    else if (frameSink != null)
+                    {
+                        frameSink(rowNf, FramesEmitted);
+                    }
+                    _nonFiniteFrames++;
+                    FramesEmitted++;
+                    int keepNf = _bufCount - _hop;
+                    if (keepNf > 0) Array.Copy(_buf, _hop, _buf, 0, keepNf);
+                    _bufCount = keepNf;
+                    continue;
                 }
                 FftEngine.RealForward(_frame, _re, _im, _zr, _zi);
 
@@ -472,6 +528,7 @@ namespace Enf.OcsFFT.Core.Fft
             _gridSkipUntil = 0;   // GPT-F07: the grid front resets with the stream
             FramesEmitted = 0;
             SamplesConsumed = 0;
+            _nonFiniteFrames = 0;   // R91 (S16-06): per-run accounting (the parser Reset law)
         }
     }
 }

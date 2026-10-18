@@ -11406,3 +11406,62 @@ bench: **3178 passed / 0 failed without the DLL, 3179 with it** (+2
 console cards).
 
 Firmware untouched. Stamp R282.186 / 0.1.186.
+
+## PART R91 — THE ONE TIME-AXIS ORIGIN + THE HOLE ROW (S16-03 + S16-06)
+
+The S16 wave's two honesty items, one round (S16-04 — the live
+worker's frame budget — is adjudicated to its own round: the grid
+arithmetic deserves one):
+
+1. THE ONE ORIGIN (S16-03). The heatmap's first drawn cell starts at
+   CellStartOffsetSeconds = (N-hop)/(2fs) — the window's half-overhang
+   — but the STATIC axis pinned [0, F*hop]: the last (N-hop)/(2fs) of
+   the data sat off-screen (4096/512 @ 1 MS/s: 1.792 ms of every
+   512 ms row). Worse, THREE contracts coexisted: the initial go-live
+   and the live scroll pinned from the offset, while RebuildLiveSession,
+   OnSpanFit (both branches) and OnDepthChange pinned from zero — one
+   axis, three origins. THE LAW (his own fix): every time-axis pin
+   rides the cell law — PinAxes(offset, offset + span). The static
+   pooled result pins [r.CellOffsetSeconds, r.CellOffsetSeconds +
+   F*hop]; the rebuild, the span fit and the depth change add the
+   same CellStartOffsetSeconds to their live pins. N == hop is the
+   bit-identical degenerate (offset 0). No site pins from zero
+   anymore.
+2. THE HOLE ROW (S16-06). A NaN sample read as SILENCE: the dB loop's
+   `amp > 0` is false for NaN (every cell floored at -240 dB) and
+   removeDc's NaN mean poisoned the whole frame into the same silent
+   floor — corrupt data masquerading as a real quiet signal (the
+   S13-03 class). THE LAW: a frame whose WINDOWED values are
+   non-finite is BROKEN, not silence. The row is ALL NaN (the Gap
+   hole rendering); the frame-level counter NonFiniteFrames names the
+   class — on the streamer (reset with the run), on StftResult and on
+   PooledStft (carried across the streamer boundary); the FFT is
+   SKIPPED (the detection is fused into the windowing pass — zero
+   extra passes); the hop bookkeeping is exactly a clean frame's (the
+   next frame is clean — the axis never shifts); and the cell-level
+   overflow class (finite samples, non-finite mag2) keeps its own
+   GPT-F11 counter — the two classes never merge. The static status
+   line names the counter ("N non-finite frame(s) — hole row(s),
+   never silence").
+
+Mirror-first (mirror_r91_axis_origin_and_hole_row.py, 10 laws: the
+static cut with his own 4096/512 numbers; the axis-pair law as a
+table; the N==hop bit-identity; the hole row's shape; the removeDc
+whole-frame poison; the cell-level class kept separate; the hop
+bookkeeping survival — 3 feeds of 25 @ hop 64 = 9 frames, poisoned or
+clean; the batch-hole arithmetic; the pooled carry; the offset
+recovery). Console: the GPT-F11 card TRUED to the hole-row law (the
+floor shape WAS the bug) + 2 new cards (the removeDc whole-frame
+poison with the surviving stream; the batch hole row + the pooled
+carry). Static check #357 pins the analyzer's five structural tokens
+(the counter, the carry, the fused detection, the hole row, the
+increment), the streamer's seven, ALL FIVE window pin sites by their
+decision lines (the R85 lesson), the no-zero-pin negative space, the
+status-line text, the three card markers, the death of the floor
+shape, and runs the mirror. Negatives 4/4 (the static pin back to
+zero; the span-fit static branch back to zero; the batch hole row
+dropped; the streamer counter dropped). Battery **357/357**. Expected
+bench: **3180 passed / 0 failed without the DLL, 3181 with it** (+2
+console cards, the trued card keeps its place).
+
+Firmware untouched. Stamp R282.187 / 0.1.187.

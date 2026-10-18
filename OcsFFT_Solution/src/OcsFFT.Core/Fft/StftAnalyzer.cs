@@ -55,6 +55,10 @@ namespace Enf.OcsFFT.Core.Fft
         /// the boundary). The cells display the floor, the counter names
         /// them: an error never masquerades as a very weak signal.</summary>
         public long InvalidAmplitudeCells;
+        /// <summary>R91 (S16-06): how many FRAMES carried a non-finite
+        /// sample (or a NaN mean under removeDc) — the HOLE rows, never
+        /// silent floor cells.</summary>
+        public long NonFiniteFrames;
         /// <summary>P2-9 (the audit's frame-label item): the start time of
         /// each frame's DRAWN CELL — (k·hop + (N−hop)/2)/fs. The cell
         /// [t, t + hop/fs) is centered on its window's center (the
@@ -122,6 +126,11 @@ namespace Enf.OcsFFT.Core.Fft
         /// cells produced a non-finite amplitude — counted, never
         /// silently floored.</summary>
         public long InvalidAmplitudeCells;
+        /// <summary>R91 (S16-06): frames whose windowed values were
+        /// non-finite — counted across the streamer boundary (the hole
+        /// rows; a poisoned frame never lifts a pooled cell, so the
+        /// counter is the honest name for a blank band).</summary>
+        public long NonFiniteFrames;
         /// <summary>P2-9: the first drawn cell's left edge —
         /// (N − hop)/(2·fs). The renderer AND the marker readout read
         /// this ONE number (the readout always inverts the cell the
@@ -263,6 +272,7 @@ namespace Enf.OcsFFT.Core.Fft
             for (int f = 0; f < frames; f++)
             {
                 int start = f * hop;
+                bool nonFiniteFrame = false;   // R91 (S16-06): the fused detection — zero extra passes
                 if (removeDcPerFrame)
                 {
                     // FFTA cfg.removeDc: the frame's mean is subtracted
@@ -273,15 +283,42 @@ namespace Enf.OcsFFT.Core.Fft
                     frameMean /= n;
                     for (int i = 0; i < n; i++)
                     {
-                        frame[i] = (samples[start + i] - frameMean) * w[i];
+                        double v = (samples[start + i] - frameMean) * w[i];
+                        frame[i] = v;
+                        if (double.IsNaN(v) || double.IsInfinity(v)) nonFiniteFrame = true;
                     }
                 }
                 else
                 {
                     for (int i = 0; i < n; i++)
                     {
-                        frame[i] = samples[start + i] * w[i];
+                        double v = samples[start + i] * w[i];
+                        frame[i] = v;
+                        if (double.IsNaN(v) || double.IsInfinity(v)) nonFiniteFrame = true;
                     }
+                }
+                if (nonFiniteFrame)
+                {
+                    // R91 (S16-06, his V2 report): the HOLE ROW — a frame
+                    // with a non-finite sample (or a NaN mean under
+                    // removeDc, which poisons the whole window) is BROKEN,
+                    // not silent: the old dB loop floored every cell and
+                    // corrupt data read as a real quiet signal. The row is
+                    // all NaN (the Gap rendering), the counter names the
+                    // class, the FFT is skipped, and the cell's label keeps
+                    // its P2-9 position (the hole owns its cell).
+                    var holeRow = new double[bins];
+                    for (int k = 0; k < bins; k++) holeRow[k] = double.NaN;
+                    result.Db[f] = holeRow;
+                    if (computePhase)
+                    {
+                        var holePhase = new double[bins];
+                        for (int k = 0; k < bins; k++) holePhase[k] = double.NaN;
+                        result.Phase[f] = holePhase;
+                    }
+                    result.FrameStartSeconds[f] = (start + (n - hop) / 2.0) / sampleRateHz;
+                    result.NonFiniteFrames++;
+                    continue;
                 }
                 FftEngine.RealForward(frame, re, im, zr, zi);
 
@@ -554,6 +591,7 @@ namespace Enf.OcsFFT.Core.Fft
                 Z = z,
                 MaxDb = maxDb,
                 InvalidAmplitudeCells = streamer.InvalidAmplitudeCells,
+                NonFiniteFrames = streamer.NonFiniteFrames,   // R91 (S16-06): the frame-level class crosses the boundary
                 CellOffsetSeconds = CellStartOffsetSeconds(n, hop, sampleRateHz),
                 ColumnSeconds = (columns == frames) ? hopSeconds : frames * hopSeconds / columns
             };

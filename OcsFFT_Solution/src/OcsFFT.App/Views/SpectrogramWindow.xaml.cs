@@ -484,7 +484,14 @@ namespace Enf.OcsFFT.App.Views
             _viewManual = false;
             double bandHi = _freqManual ? Math.Min(_freqMaxHz, fs / 2) : fs / 2;
             double bandLo = _freqManual ? Math.Min(_freqMinHz, bandHi - 1e-6) : 0.0;
-            PinAxes(0.0, r.FrameCount * r.HopSeconds, bandLo, bandHi);
+            // R91 (S16-03, his V2 report): the ONE time-axis origin —
+            // the heatmap's first drawn cell starts AT
+            // r.CellOffsetSeconds, so the axis pins
+            // [offset, offset + F*hop]; the old [0, F*hop] cut the last
+            // (N-hop)/(2fs) of the data off-screen (a full window's
+            // half-overlap at small hops).
+            PinAxes(r.CellOffsetSeconds, r.CellOffsetSeconds + r.FrameCount * r.HopSeconds,
+                bandLo, bandHi);
 
             var sb = new StringBuilder();
             sb.Append("frames ").Append(r.FrameCount.ToString("N0", CultureInfo.InvariantCulture));
@@ -501,6 +508,13 @@ namespace Enf.OcsFFT.App.Views
             sb.Append(" = ").Append((100.0 * (r.FftSize - r.Hop) / r.FftSize).ToString("F0", CultureInfo.InvariantCulture)).Append(" % overlap");
             sb.Append("  |  bin ").Append(r.BinWidthHz.ToString("F2", CultureInfo.InvariantCulture)).Append(" Hz");
             sb.Append("  |  duration ").Append((r.FrameCount * r.HopSeconds).ToString("F3", CultureInfo.InvariantCulture)).Append(" s");
+            if (r.NonFiniteFrames > 0)
+            {
+                // R91 (S16-06): a blank band is BROKEN data, never
+                // measured quiet — the counter says so.
+                sb.Append("  |  ").Append(r.NonFiniteFrames.ToString("N0", CultureInfo.InvariantCulture))
+                  .Append(" non-finite frame(s) — hole row(s), never silence");
+            }
             sb.Append("  |  colors ").Append(floor.ToString("F0", CultureInfo.InvariantCulture)).Append(" .. ")
               .Append(Math.Max(Math.Ceiling(r.MaxDb), floor + 20.0).ToString("F0", CultureInfo.InvariantCulture)).Append(" dB");
             sb.Append("  |  strongest ").Append(r.MaxDb.ToString("F1", CultureInfo.InvariantCulture)).Append(" dB");
@@ -998,7 +1012,11 @@ namespace Enf.OcsFFT.App.Views
                 _freqMaxHz = Math.Min(_freqMaxHz, _liveFs / 2);
                 if (_freqMaxHz <= _freqMinHz) _freqManual = false;
             }
-            PinAxes(0.0, _liveCapacity * hop / _liveFs,
+            // R91 (S16-03): the rebuild joins the ONE origin law (the
+            // initial go-live and the live scroll already had it).
+            double rebuildOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                _liveStreamer.FftSize, hop, _liveFs);
+            PinAxes(rebuildOff, rebuildOff + _liveCapacity * hop / _liveFs,
                 _freqManual ? _freqMinHz : 0.0, _freqManual ? _freqMaxHz : _liveFs / 2);
             HintText.Text = "Live waterfall — new run (CH"
                 + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
@@ -1439,15 +1457,21 @@ namespace Enf.OcsFFT.App.Views
             _viewManual = false;
             if (_liveRunning && _liveStreamer != null)
             {
-                double firstTime = _liveFirstFrame * _liveStreamer.Hop / _liveFs;
-                double lastTime = (_liveFirstFrame + Math.Max(1, _liveRows.Count))
+                // R91 (S16-03): the span fit rides the ONE origin law.
+                double fitOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                    _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs);
+                double firstTime = fitOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs;
+                double lastTime = fitOff + (_liveFirstFrame + Math.Max(1, _liveRows.Count))
                     * _liveStreamer.Hop / _liveFs;
                 PinAxes(firstTime, lastTime, 0.0, _liveFs / 2);
             }
             else if (_lastPooled != null)
             {
                 double fs = _lastPooled.BinWidthHz * _lastPooled.FftSize;
-                PinAxes(0.0, _lastPooled.FrameCount * _lastPooled.HopSeconds, 0.0, fs / 2);
+                // R91 (S16-03): the static branch joins the law.
+                PinAxes(_lastPooled.CellOffsetSeconds,
+                    _lastPooled.CellOffsetSeconds + _lastPooled.FrameCount * _lastPooled.HopSeconds,
+                    0.0, fs / 2);
             }
             HintText.Text = "Waterfall axes: AUTO — the time axis scrolls with the data, the frequency axis spans 0..fs/2.";
         }
@@ -1468,13 +1492,19 @@ namespace Enf.OcsFFT.App.Views
             int n = _liveStreamer.FftSize;
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
                 _liveStreamer.Hop / _liveFs, _liveFs / n);
+            // R91 (S16-03): the depth change rides the ONE origin law —
+            // BOTH the re-push origin and the axis pins (the anchor is
+            // the cell law, never zero: a push at zero under an offset
+            // axis would time-shift the whole retained history).
+            double depthOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs);
             if (_liveRows.Count > 0)
             {
                 SpectrogramChart.PushStreamFrames(_liveRows,
-                    _liveFirstFrame * _liveStreamer.Hop / _liveFs);
+                    depthOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs);
             }
-            PinLiveAxes(_liveFirstFrame * _liveStreamer.Hop / _liveFs,
-                (_liveFirstFrame + Math.Max(1, _liveRows.Count)) * _liveStreamer.Hop / _liveFs);
+            PinLiveAxes(depthOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs,
+                depthOff + (_liveFirstFrame + Math.Max(1, _liveRows.Count)) * _liveStreamer.Hop / _liveFs);
             HintText.Text = "Waterfall depth: " + _liveCapacity.ToString("N0", CultureInfo.InvariantCulture)
                 + " frames (" + (_liveCapacity * _liveStreamer.Hop / _liveFs).ToString("F1",
                     CultureInfo.InvariantCulture) + " s of history at the current hop).";

@@ -17166,8 +17166,9 @@ def check_gpt_f11_custom_window_validation():
     semantics; a non-positive mean inverts or nulls every amplitude)
     BEFORE any window state is built; a refused construction leaves the
     previous valid window running; a non-finite amplitude that still
-    occurs (non-finite DATA) is COUNTED (InvalidAmplitudeCells), never
-    silently floored."""
+    occurs (finite samples whose magnitude overflows — R91 moved the
+    non-finite-DATA class to the frame's hole row: NonFiniteFrames) is
+    COUNTED (InvalidAmplitudeCells), never silently floored."""
     problems = []
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_f11.py")
@@ -17243,7 +17244,7 @@ def check_gpt_f11_custom_window_validation():
                 "the mean-zero high-pass kernel, sub-floor gains and non-positive means",
                 "the API boundary — the streamer's ctor and the batch analyzer both refuse",
                 "the survivor law — a refused window never lands",
-                "the never-silent counter — NaN samples produce floor cells that are COUNTED",
+                "the never-silent law, TRUED — NaN samples produce the HOLE row (all NaN, the Gap rendering — never floor cells that read as a real weak signal)",
                 "the calibration regression — a coherent sine through a custom Hann reads its true amplitude"):
         if tok not in cases:
             problems.append("SelfTestCases lost the window-validation test token %r (GPT-F11)" % tok)
@@ -31146,6 +31147,117 @@ def check_r90_real_step_rms_bridge_off_ui_round():
 
 CHECKS.extend([
     ("R90 the S15 wave's three live items (S15-05 + S15-06 + S15-07 from his V2 line-by-line report). S15-05: the QP/Average detectors' one-pole steps rode the BLOCK duration while live analyses arrive on a 250..1000 ms timer discontinuous -- the discharge between feeds was 4..15x undermodeled (a burst then four quiet frames 500 ms apart still read -14 dB after two seconds of silence). LAW: the REAL-step overloads (the wall clock since the previous feed), the single-arg shapes BIT-IDENTICAL, a dead dt refuses by name, RealDetectorStepSeconds at both live sites, a newborn detector has no previous feed. S15-06: the harmonic gate compared PEAK amplitudes against the IEC RMS table -- 3.01 dB harsher, a false FAIL on compliant devices. LAW: EmcUnits.RmsFromPeakAmplitude bridges at the fill, the verdict says INDICATIVE and names the non-emulated 61000-4-7 apparatus, the bridge never launders a real violation. S15-07: the export and the EMC autosave built and wrote ON the UI thread. LAW: both leave it -- the UI pays only the SnapshotForExport memcpy, the worker builds from the SNAPSHOT (never torn), the verdict says 'saving <path>' (never SAVED before it is). Console +2 cards; mirror mirror_r90_real_step_rms_bridge_off_ui.py (10 laws) is the executable spec", check_r90_real_step_rms_bridge_off_ui_round),
+])
+
+
+def check_r91_axis_origin_and_hole_row_round():
+    """R91 (the S16 wave's honesty items, his V2 line-by-line report):
+    the ONE time-axis origin (S16-03) + the non-finite frame's hole row
+    (S16-06). S16-03: the heatmap's data starts at CellStartOffsetSeconds
+    ((N-hop)/(2fs)) but the static axis pinned [0, F*hop] -- the last
+    (N-hop)/(2fs) of the data sat off-screen; the initial go-live and
+    the live scroll had the offset, but RebuildLiveSession, OnSpanFit
+    (both branches) and OnDepthChange pinned from zero -- three
+    contracts for one axis. THE LAW (his own fix): every time-axis pin
+    rides the cell law -- PinAxes(offset, offset + span) -- the static
+    pooled result (r.CellOffsetSeconds), the rebuild, the span fit and
+    the depth change all join the two lawful anchors. S16-06: a NaN
+    sample read as SILENCE -- the dB loop's 'amp > 0' is false for NaN
+    (every cell floored at -240) and removeDc's NaN mean poisoned the
+    whole frame into the same silent floor: corrupt data masquerading
+    as a real quiet signal (the S13-03 class). THE LAW: a frame whose
+    windowed values are non-finite is BROKEN, not silence -- the row is
+    ALL NaN (the Gap hole rendering), the frame-level counter
+    NonFiniteFrames names the class (StftResult, PooledStft -- carried
+    across the streamer boundary -- and the streamer itself, reset with
+    the run), the FFT is SKIPPED (the detection is fused into the
+    windowing pass, zero extra passes), the hop bookkeeping is exactly
+    a clean frame's (the next frame is clean), and the cell-level
+    overflow class (finite samples, non-finite amplitude) keeps its own
+    GPT-F11 counter -- the two classes never merge. The static status
+    line names the counter (a blank band is broken data, never measured
+    quiet). Console: the GPT-F11 card TRUED to the hole row + 2 new
+    cards (the removeDc whole-frame poison with the surviving stream;
+    the batch hole row + the pooled carry). S16-04 (the live worker's
+    per-tick frame budget) is adjudicated to its own round -- the grid
+    arithmetic deserves one. Mirror
+    mirror_r91_axis_origin_and_hole_row.py (10 laws) is the executable
+    spec."""
+    problems = []
+    APP = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App')
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Fft', 'StftAnalyzer.cs'), 'r', encoding='utf-8-sig') as f:
+        ana_raw = f.read()
+    for tok in ('public long NonFiniteFrames;',
+                'NonFiniteFrames = streamer.NonFiniteFrames,',
+                'bool nonFiniteFrame = false;   // R91 (S16-06): the fused detection',
+                'result.Db[f] = holeRow;',
+                'result.NonFiniteFrames++;'):
+        if tok not in ana_raw:
+            problems.append('the analyzer lost: %r' % tok)
+    if ana_raw.count('bool nonFiniteFrame = false;') != 1:
+        problems.append('the batch path must detect non-finite frames exactly once')
+
+    with open(os.path.join(CORE, 'Fft', 'StftStreamer.cs'), 'r', encoding='utf-8-sig') as f:
+        strm_raw = f.read()
+    for tok in ('public long NonFiniteFrames',
+                'private long _nonFiniteFrames;',
+                'bool nonFiniteFrame = false;   // R91 (S16-06): the fused detection — zero extra passes',
+                'if (double.IsNaN(v) || double.IsInfinity(v)) nonFiniteFrame = true;',
+                'rowNf[k] = double.NaN;',
+                '_nonFiniteFrames++;',
+                '_nonFiniteFrames = 0;'):
+        if tok not in strm_raw:
+            problems.append('the streamer lost: %r' % tok)
+
+    with open(os.path.join(APP, 'Views', 'SpectrogramWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        win_raw = f.read()
+    if win_raw.count('PinAxes(r.CellOffsetSeconds, r.CellOffsetSeconds + r.FrameCount * r.HopSeconds,') != 1:
+        problems.append('S16-03: the static pooled pin must ride the offset (the whole grid visible)')
+    if win_raw.count('PinAxes(rebuildOff, rebuildOff + _liveCapacity * hop / _liveFs,') != 1:
+        problems.append('S16-03: RebuildLiveSession must join the ONE origin law')
+    if win_raw.count('PinAxes(_lastPooled.CellOffsetSeconds,') != 1:
+        problems.append('S16-03: the span fit static branch must join the law')
+    if win_raw.count('double firstTime = fitOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs;') != 1:
+        problems.append('S16-03: the span fit live branch must ride the offset')
+    if win_raw.count('PinLiveAxes(depthOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs,') != 1:
+        problems.append('S16-03: the depth change must ride the offset')
+    if win_raw.count('depthOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs') != 2:
+        problems.append('S16-03: the depth RE-PUSH origin must ride the offset too (a push at zero under an offset axis time-shifts the retained history)')
+    if '_liveFirstFrame * hop / _liveFs + liveOff' not in win_raw:
+        problems.append('S16-03: the live scroll anchor (the pre-existing lawful site) must stay')
+    if win_raw.count('PinAxes(0.0, r.FrameCount * r.HopSeconds') != 0 \
+            or win_raw.count('PinAxes(0.0, _liveCapacity * hop / _liveFs') != 0:
+        problems.append('S16-03: no time-axis pin may start at zero anymore (the offset is the one origin)')
+    if 'non-finite frame(s) — hole row(s), never silence' not in win_raw:
+        problems.append('S16-06: the status line must name the non-finite frames')
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R91 the hole row (S16-06, his catch)',
+                'R91 the carry (S16-06)',
+                'the never-silent law, TRUED'):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+    if 'bool allFloored = poisonRows.Count == 1;' in st:
+        problems.append('the GPT-F11 card must be TRUED to the hole-row law (the floor shape is the bug)')
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r91_axis_origin_and_hole_row.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r91_axis_origin_and_hole_row.py must exist (mirror-first: the S16 honesty round)')
+    else:
+        try:
+            r91r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r91r.stdout:
+                problems.append('mirror_r91_axis_origin_and_hole_row.py must PASS: ' + r91r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r91_axis_origin_and_hole_row.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R91 the ONE time-axis origin (S16-03) + the non-finite frame's hole row (S16-06), from his V2 line-by-line report. S16-03: the heatmap starts at CellStartOffsetSeconds but the static axis pinned [0, F*hop] -- the last (N-hop)/(2fs) of data off-screen; RebuildLiveSession, OnSpanFit and OnDepthChange pinned from zero while the initial go-live and the scroll had it. LAW: PinAxes(offset, offset + span) everywhere (the static r.CellOffsetSeconds, the rebuild, the span fit both branches, the depth change). S16-06: a NaN sample read as silence (amp > 0 false -> floor; removeDc's NaN mean poisoned the whole frame). LAW: the row is ALL NaN (the Gap hole rendering), NonFiniteFrames names the class on StftResult/PooledStft/the streamer (reset with the run, carried across the boundary), the FFT is skipped (fused detection, zero extra passes), the hop bookkeeping is a clean frame's own, the cell-level overflow class keeps GPT-F11's counter, and the status line names it. Console: the GPT-F11 card TRUED + 2 new cards. S16-04 adjudicated to its own round. Mirror mirror_r91_axis_origin_and_hole_row.py (10 laws) is the executable spec", check_r91_axis_origin_and_hole_row_round),
 ])
 
 

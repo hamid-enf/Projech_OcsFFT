@@ -37374,14 +37374,69 @@ steps:
             double[] poison = new double[N];
             for (int i = 0; i < N; i++) poison[i] = double.NaN;
             System.Collections.Generic.List<double[]> poisonRows = counter.Feed(poison, 0, poison.Length);
-            bool allFloored = poisonRows.Count == 1;
-            for (int k = 0; allFloored && k < poisonRows[0].Length; k++)
+            bool allHole = poisonRows.Count == 1;
+            for (int k = 0; allHole && k < poisonRows[0].Length; k++)
             {
-                allFloored = poisonRows[0][k] <= Fft.SpectrumAnalyzer.DbFloor;
+                allHole = double.IsNaN(poisonRows[0][k]);
             }
-            SelfTest.Check(allFloored && counter.InvalidAmplitudeCells > 0,
-                "GPT-F11: the never-silent counter — NaN samples produce floor cells that are COUNTED (InvalidAmplitudeCells names them; the display never pretends they are a real weak signal)",
-                "floored=" + allFloored + " counted=" + counter.InvalidAmplitudeCells);
+            SelfTest.Check(allHole && counter.NonFiniteFrames == 1 && counter.InvalidAmplitudeCells == 0,
+                "GPT-F11/R91: the never-silent law, TRUED — NaN samples produce the HOLE row (all NaN, the Gap rendering — never floor cells that read as a real weak signal); the FRAME counter names the class and the FFT is skipped (the cell counter owns the finite-but-overflow class only)",
+                "hole=" + allHole + " frames=" + counter.NonFiniteFrames
+                    + " cells=" + counter.InvalidAmplitudeCells);
+
+            // ---- R91 (S16-06, his V2 report): THE HOLE ROW ---------------
+            // (1) ONE NaN sample under removeDc: the NaN mean poisons the
+            // whole frame's windowed values -> ONE hole row; the next
+            // clean frame is CLEAN (the hop bookkeeping is exactly a
+            // clean frame's own — the axis never shifts).
+            {
+                Fft.StftStreamer hole = new Fft.StftStreamer(N, 64, Fft.WindowKind.Hann, 1000.0, null, true);
+                double[] mixed = new double[N];
+                for (int i = 0; i < N; i++) mixed[i] = 1.0;
+                mixed[100] = double.NaN;
+                System.Collections.Generic.List<double[]> mixedRows = hole.Feed(mixed, 0, mixed.Length);
+                bool rowIsHole = mixedRows.Count == 1;
+                for (int k = 0; rowIsHole && k < mixedRows[0].Length; k++)
+                {
+                    rowIsHole = double.IsNaN(mixedRows[0][k]);
+                }
+                double[] cleanTail = new double[N];
+                for (int i = 0; i < N; i++) cleanTail[i] = Math.Sin(2.0 * Math.PI * 4 * i / N);
+                System.Collections.Generic.List<double[]> tailRows = hole.Feed(cleanTail, 0, cleanTail.Length);
+                bool tailClean = tailRows.Count == 4;   // (192 staged + 256) / 64 — the streaming arithmetic
+                for (int f = 0; tailClean && f < tailRows.Count; f++)
+                {
+                    for (int k = 0; k < tailRows[f].Length; k++)
+                    {
+                        if (double.IsNaN(tailRows[f][k])) { tailClean = false; break; }
+                    }
+                }
+                SelfTest.Check(rowIsHole && hole.NonFiniteFrames == 1 && tailClean,
+                    "R91 the hole row (S16-06, his catch): ONE NaN sample under removeDc poisons the WHOLE frame (the NaN mean) — the row is ALL NaN (the Gap rendering, never a silent floor) and the streamer SURVIVES: the next clean feed lands 4 clean frames on the unchanged grid",
+                    "hole=" + rowIsHole + " frames=" + hole.NonFiniteFrames
+                        + " tail=" + tailRows.Count + " clean=" + tailClean);
+
+                // (2) the batch path + the pooled carry: a 64-sample NaN
+                // burst at the tail poisons exactly frame 3 (the last
+                // window that reaches it); the batch row is the hole row
+                // with its label kept, and PooledStft.NonFiniteFrames
+                // crosses the boundary while the peaks stay.
+                int r91len = N + 3 * 64;
+                double[] r91sig = new double[r91len];
+                for (int i = 0; i < r91len; i++) r91sig[i] = Math.Sin(2.0 * Math.PI * 4 * i / N);
+                for (int i = r91len - 64; i < r91len; i++) r91sig[i] = double.NaN;
+                StftResult r91batch = StftAnalyzer.Analyze(r91sig, 1000.0, WindowKind.Hann, N, 64);
+                bool r91batchHole = r91batch.FrameCount == 4 && r91batch.NonFiniteFrames == 1
+                    && double.IsNaN(r91batch.Db[3][0]) && !double.IsNaN(r91batch.Db[0][0]);
+                PooledStft r91pooled = StftAnalyzer.AnalyzePooled(r91sig, 1000.0, WindowKind.Hann, N, 64,
+                    null, false, System.Threading.CancellationToken.None, null);
+                bool r91pooledCarry = r91pooled.NonFiniteFrames == 1
+                    && !double.IsNaN(r91pooled.MaxDb) && r91pooled.MaxDb > SpectrumAnalyzer.DbFloor;
+                SelfTest.Check(r91batchHole && r91pooledCarry,
+                    "R91 the carry (S16-06): the batch path holes the poisoned frame (Db[3] all NaN, its label keeps the P2-9 cell) and PooledStft.NonFiniteFrames crosses the streamer boundary — a poisoned frame never lifts a pooled cell and MaxDb stays finite",
+                    "batch=" + r91batchHole + " pooled=" + r91pooledCarry
+                        + " maxDb=" + r91pooled.MaxDb.ToString("F1", CultureInfo.InvariantCulture));
+            }
 
             // (5) THE CALIBRATION REGRESSION — a coherent sine through a
             // CUSTOM Hann window still reads its true amplitude at every
