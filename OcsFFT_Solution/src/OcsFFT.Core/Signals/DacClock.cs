@@ -35,6 +35,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -128,6 +129,19 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             int d0 = (int)Math.Round(dIdeal);
+            var singleUseCache = new Dictionary<int, int[]>(8);
+            return SolveCore(timclkHz, targetHz, loopLength, cycles,
+                singleUseCache);
+        }
+
+        /// <summary>R107 (S17c-01): the d-scan body with the FACTOR CACHE —
+        /// Solve's public shape (a fresh cache per call) and SelectPoints'
+        /// sweep (one cache for every N) share this core.</summary>
+        private static DacClockPlan SolveCore(double timclkHz, double targetHz,
+            int loopLength, int cycles, Dictionary<int, int[]> factorCache)
+        {
+            double dIdeal = cycles * timclkHz / (loopLength * targetHz);
+            int d0 = (int)Math.Round(dIdeal);
             double bestErr = double.PositiveInfinity;
             int bestD = -1, bestA = 0, bestB = 0;
             double bestFs = 0, bestF = 0;
@@ -136,7 +150,7 @@ namespace Enf.OcsFFT.Core.Signals
                 int d = d0 + off;
                 if (d < 1) continue;
                 int a, b;
-                if (!TryFactor16(d, out a, out b)) continue;
+                if (!TryFactor16Cached(d, factorCache, out a, out b)) continue;
                 double fs = timclkHz / d;
                 double f = cycles * fs / loopLength;
                 double err = Math.Abs(f - targetHz);
@@ -166,6 +180,28 @@ namespace Enf.OcsFFT.Core.Signals
             plan.RateAboveSpec = bestFs > SpecMaxFs;
             plan.DmaBytes = loopLength * 2;
             return plan;
+        }
+
+        /// <summary>R107 (S17c-01): TryFactor16 behind the pure-function
+        /// memo (null in the cache = no factorization; the array carries
+        /// a and b).</summary>
+        private static bool TryFactor16Cached(int d, Dictionary<int, int[]> cache,
+            out int a, out int b)
+        {
+            int[] hit;
+            if (cache.TryGetValue(d, out hit))
+            {
+                if (hit == null) { a = 0; b = 0; return false; }
+                a = hit[0];
+                b = hit[1];
+                return true;
+            }
+            int fa, fb;
+            bool ok = TryFactor16(d, out fa, out fb);
+            cache[d] = ok ? new[] { fa, fb } : null;
+            a = fa;
+            b = fb;
+            return ok;
         }
 
         /// <summary>The balanced 16-bit factorization a·b = d (PSC+1 = a,
@@ -208,7 +244,14 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double span = vmax - vmin;
             if (span <= 0) return new int[table.Length];
-            lsbVolts = span / 4096.0;
+            // R107 (S17c-03, his V2 audit): ONE convention — the reported
+            // LSB is the ACTUAL code step. The codes are built with the
+            // 4095 full-span convention (code k maps back to vmin +
+            // k*span/4095 — the standard AWG practice, the table's own
+            // [min..max] on 0..4095), so the step between consecutive
+            // codes is span/4095; the old span/4096 report was a 0.024%
+            // lie beside its own back-map.
+            lsbVolts = span / 4095.0;
             var codes = new int[table.Length];
             double worst = 0;
             for (int i = 0; i < table.Length; i++)
@@ -442,26 +485,43 @@ namespace Enf.OcsFFT.Core.Signals
                 int from = pass == 0 ? lo : hi;
                 int to = pass == 0 ? hi : lo;
                 int step = pass == 0 ? 1 : -1;
+                // R107 (S17c-01, his V2 audit): THE FACTOR CACHE — one
+                // dictionary spans the whole N-sweep (TryFactor16 is pure,
+                // and successive Ns revisit the same d values: d(N) = C/N
+                // falls by less than 1 per step once N > sqrt(C), so the
+                // large-N tail — the billion-op region — is where the
+                // repeats cluster).
+                var factorCache = new Dictionary<int, int[]>(16);
                 for (int n = from; pass == 0 ? n <= to : n >= to; n += step)
                 {
                     // the spec wall: fs = n·f must stay inside 1 Msps when
                     // any within-spec candidate exists — skip the overspec
                     // Ns entirely in the search (they are only a fallback)
                     if (n * targetHz > SpecMaxFs) continue;
-                    DacClockPlan plan = Solve(timclkHz, targetHz, n, 1);
+                    DacClockPlan plan = SolveCore(timclkHz, targetHz, n, 1, factorCache);
                     if (plan.Path == "refused") continue;
-                    if (best == null) { best = plan; bestN = n; continue; }
-                    // the §6 priority: (1) least frequency error — an
-                    // EXACT plan beats any approx; among approx, the
-                    // smaller |error| wins; (2) on a tie the SMALLER N wins
-                    // (memory, DMA, retune latency) — the ascending scan
-                    // already holds the smaller N, so only a strictly
-                    // better plan replaces it.
-                    bool better = false;
-                    if (plan.Path == "exact" && best.Path != "exact") better = true;
-                    else if (plan.Path == "approx" && best.Path == "approx"
-                        && Math.Abs(plan.ErrorHz) < Math.Abs(best.ErrorHz) - 1e-12) better = true;
-                    if (better) { best = plan; bestN = n; }
+                    if (best == null) { best = plan; bestN = n; }
+                    else
+                    {
+                        // the §6 priority: (1) least frequency error — an
+                        // EXACT plan beats any approx; among approx, the
+                        // smaller |error| wins; (2) on a tie the SMALLER N
+                        // wins (memory, DMA, retune latency) — the ascending
+                        // scan already holds the smaller N, so only a
+                        // strictly better plan replaces it.
+                        bool better = false;
+                        if (plan.Path == "exact" && best.Path != "exact") better = true;
+                        else if (plan.Path == "approx" && best.Path == "approx"
+                            && Math.Abs(plan.ErrorHz) < Math.Abs(best.ErrorHz) - 1e-12) better = true;
+                        if (better) { best = plan; bestN = n; }
+                    }
+                    // R107 (S17c-01): THE EARLY EXACT — the scan's own
+                    // priority makes the FIRST exact plan final (a second
+                    // exact is never 'better', and no approx beats one), so
+                    // the sweep returns the moment it holds one: pass 0
+                    // ascending = the smallest-N exact, pass 1 descending =
+                    // the largest-N exact — both the scan's own tie laws.
+                    if (plan.Path == "exact") break;
                 }
                 if (best != null)
                 {

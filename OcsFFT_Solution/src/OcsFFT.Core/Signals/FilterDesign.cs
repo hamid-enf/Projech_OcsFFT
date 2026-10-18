@@ -86,7 +86,13 @@ namespace Enf.OcsFFT.Core.Signals
                     v = Math.Sin(2.0 * Math.PI * cutoffHz * p
                         / sampleRateHz) / (Math.PI * p);
                 }
-                v *= WindowFunctions.Value(window, k, taps);
+                // R107 (S17c2-04, his V2 audit): the SYMMETRIC window — the
+                // periodic form (2*pi*k/N) left h[k] != h[N-1-k] and the
+                // group delay drifted (5.24 instead of 5.00 at 11 taps): a
+                // linear-phase filter needs the 2*pi*k/(N-1) form. Odd-tap
+                // designs come out exactly symmetric now and the delay is
+                // exactly (taps-1)/2.
+                v *= WindowFunctions.SymmetricValue(window, k, taps);
                 h[k] = v;
                 sum += v;
             }

@@ -355,11 +355,23 @@ namespace Enf.OcsFFT.Core.Signals
         {
             private readonly string _name;
             private readonly Node[] _args;
-            public CallNode(string name, Node[] args) { _name = name; _args = args; }
+            // R107 (S17c-04, his V2 audit): ONE reusable buffer per call
+            // NODE — the old shape allocated new double[args] per call per
+            // SAMPLE (three calls in a formula at 1 MS/s = ~3M allocations
+            // per second). The walk is single-threaded and nested calls
+            // own their own buffers, so a per-instance buffer is the whole
+            // law: zero allocation in the steady state.
+            private readonly double[] _values;
+            public CallNode(string name, Node[] args)
+            {
+                _name = name;
+                _args = args;
+                _values = new double[args.Length];
+            }
             public override double Evaluate(double t, double n, double fs, double[] channels)
             {
                 // Arity was validated at parse time; evaluate once per arg.
-                var values = new double[_args.Length];
+                double[] values = _values;
                 for (int i = 0; i < _args.Length; i++)
                 {
                     values[i] = _args[i].Evaluate(t, n, fs, channels);
@@ -374,7 +386,13 @@ namespace Enf.OcsFFT.Core.Signals
                     case "atan": return Math.Atan(values[0]);
                     case "atan2": return Math.Atan2(values[0], values[1]);
                     case "abs": return Math.Abs(values[0]);
-                    case "sign": return Math.Sign(values[0]);
+                    // R107 (S17c-04, his V2 audit): Math.Sign(NaN) throws
+                    // ArithmeticException — TryEvaluate only catches
+                    // FormatException, so sign(sqrt(-1)) killed the whole
+                    // math channel. NaN propagates like every other IEEE
+                    // op here; the channel-level finite-hold law does the
+                    // rest.
+                    case "sign": return double.IsNaN(values[0]) ? values[0] : Math.Sign(values[0]);
                     case "sqrt": return Math.Sqrt(values[0]);
                     case "exp": return Math.Exp(values[0]);
                     case "ln": return Math.Log(values[0]);
@@ -428,6 +446,14 @@ namespace Enf.OcsFFT.Core.Signals
             private readonly List<Token> _tokens;
             private int _pos;
             private readonly string[] _channels;   // R100: null = no channel variables
+            // R107 (S17c-04, his V2 audit): THE DEPTH CAP — ParseUnary/
+            // ParseAtom recursion was unbounded and a formula with
+            // thousands of '(' or '-' broke the stack (an uncatchable
+            // StackOverflow, the S17a2-07 family). Every atom entered is
+            // one frame; past 64 the parse is a plain FormatException
+            // (TryEvaluate catches it) — honest formulas sit far under 64.
+            private int _depth;
+            private const int MaxDepth = 64;
 
             public Parser(List<Token> tokens) { _tokens = tokens; _channels = null; }
 
@@ -481,18 +507,34 @@ namespace Enf.OcsFFT.Core.Signals
 
             private Node ParseUnary()
             {
-                if (Current.Kind == Token.Op && Current.Text == "-")
+                // R107 (S17c-04): the unary chain is a frame too — a
+                // formula of thousands of '-' recurses through ParseUnary
+                // without ever reaching ParseAtom; the cap must see it.
+                _depth++;
+                try
                 {
-                    _pos++;
-                    return new NegNode(ParseUnary());
+                    if (_depth > MaxDepth)
+                    {
+                        throw new FormatException("Expression nests deeper than "
+                            + MaxDepth + " levels at position " + (Current.Pos + 1) + ".");
+                    }
+                    if (Current.Kind == Token.Op && Current.Text == "-")
+                    {
+                        _pos++;
+                        return new NegNode(ParseUnary());
+                    }
+                    // A leading '+' is accepted and ignored (documented tolerance).
+                    if (Current.Kind == Token.Op && Current.Text == "+")
+                    {
+                        _pos++;
+                        return ParseUnary();
+                    }
+                    return ParsePower();
                 }
-                // A leading '+' is accepted and ignored (documented tolerance).
-                if (Current.Kind == Token.Op && Current.Text == "+")
+                finally
                 {
-                    _pos++;
-                    return ParseUnary();
+                    _depth--;
                 }
-                return ParsePower();
             }
 
             private Node ParsePower()
@@ -508,6 +550,24 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             private Node ParseAtom()
+            {
+                _depth++;
+                try
+                {
+                    if (_depth > MaxDepth)
+                    {
+                        throw new FormatException("Expression nests deeper than "
+                            + MaxDepth + " levels at position " + (Current.Pos + 1) + ".");
+                    }
+                    return ParseAtomBody();
+                }
+                finally
+                {
+                    _depth--;
+                }
+            }
+
+            private Node ParseAtomBody()
             {
                 if (Current.Kind == Token.Number)
                 {

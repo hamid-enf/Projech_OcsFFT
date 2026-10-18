@@ -33121,6 +33121,130 @@ CHECKS.extend([
 ])
 
 
+def check_r107_math_dsp():
+    """R107 — the math/DSP cluster (wave 5 of the open-36: S17c-01 +
+    S17c-03 + S17c-04 + S17c2-03 + S17c2-04, all adjudicated live).
+
+    S17c-01 THE BILLION-OP PLANNER: SelectPoints called Solve per N
+    (cap up to 65535) and each Solve scanned d0+-2 with TryFactor16
+    (~46k iterations) — a low target was ~1e9 operations. LAW (the
+    pair): the EARLY EXACT (the scan's own priority makes the first
+    exact plan final — pass 0 ascending = smallest-N exact, pass 1
+    descending = largest-N exact) + the FACTOR CACHE (TryFactor16 is
+    pure; one dictionary spans the whole N-sweep; d(N) = C/N falls
+    by < 1 per step once N > sqrt(C) — the repeats cluster in the
+    large-N tail, the worst region).
+
+    S17c-03 THE TWO LSBs: Quantize12 reported span/4096 while the
+    codes and the back-map run on span/4095 — a 0.024% lie. LAW: the
+    reported LSB is the ACTUAL code step, span/4095.
+
+    S17c-04 THE EVALUATOR TRIO: (1) unbounded ParseUnary/ParseAtom
+    recursion — a thousands-deep '(' OR '-' bomb broke the stack;
+    LAW: the depth cap (64) in BOTH frames, a plain FormatException.
+    (2) CallNode.Evaluate allocated new double[args] per call per
+    sample (~3M/s); LAW: one reusable buffer per call node.
+    (3) Math.Sign(NaN) threw ArithmeticException straight through
+    TryEvaluate's FormatException-only catch; LAW: NaN propagates.
+
+    S17c2-03 THE DC GLUE: CrossCorrelation normalised by the TOTAL
+    energies — a DC offset glued the peak to lag 0 (two unrelated
+    offset signals read as a near-perfect match). LAW: subtract each
+    mean before BOTH the correlation and the energies (the Pearson
+    shape per lag). (The FFT rewrite is the perf half — held.)
+
+    S17c2-04 THE PERIODIC WINDOW: FirDesign multiplied the sinc
+    kernel by the PERIODIC window (2*pi*k/N, the spectral-analysis
+    form) — h[k] != h[N-1-k], the group delay drifted (5.24 not
+    5.00 at 11 taps). LAW: WindowFunctions.SymmetricValue (the same
+    cos series at 2*pi*k/(N-1)) rides the kernel: odd-tap designs
+    exactly symmetric, the delay exactly (taps-1)/2.
+
+    Mirror-first: mirror_r107_math_dsp.py, 12 laws."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    dac = os.path.join(core, "Signals", "DacClock.cs")
+    ev = os.path.join(core, "Signals", "ExpressionEvaluator.cs")
+    corr = os.path.join(core, "Signals", "CorrelationMath.cs")
+    wf = os.path.join(core, "Fft", "WindowFunctions.cs")
+    fd = os.path.join(core, "Signals", "FilterDesign.cs")
+    cases = os.path.join(core, "SelfTest", "SelfTestCases.cs")
+    for path in (dac, ev, corr, wf, fd, cases):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    dac_c, ev_c, corr_c, wf_c, fd_c, cases_c = (rd(x) for x in (dac, ev, corr, wf, fd, cases))
+
+    # (1) the planner pair
+    for pin in ('if (plan.Path == "exact") break;',
+                "private static bool TryFactor16Cached(int d, Dictionary<int, int[]> cache,",
+                "private static DacClockPlan SolveCore(",
+                "var factorCache = new Dictionary<int, int[]>(16);"):
+        if pin not in dac_c:
+            problems.append("the R107 planner pair lost a piece (missing %r)" % pin)
+
+    # (2) the LSB
+    if "lsbVolts = span / 4095.0;" not in dac_c:
+        problems.append("the R107 LSB law is gone (the reported LSB must be the actual code step, span/4095)")
+    if "lsbVolts = span / 4096.0;" in dac_c:
+        problems.append("the old span/4096 LSB report is back")
+
+    # (3) the evaluator trio
+    for pin in ("private int _depth;",
+                "private const int MaxDepth = 64;",
+                "private readonly double[] _values;",
+                "case \"sign\": return double.IsNaN(values[0]) ? values[0] : Math.Sign(values[0]);"):
+        if pin not in ev_c:
+            problems.append("the R107 evaluator trio lost a piece (missing %r)" % pin)
+    if ev_c.count("_depth++;") != 2:
+        problems.append("the depth cap must sit in BOTH frames (ParseAtom and ParseUnary) — found %d" % ev_c.count("_depth++;"))
+    if "var values = new double[_args.Length];" in ev_c:
+        problems.append("the old per-call allocation is back (R107: the per-node buffer)")
+
+    # (4) the mean removal
+    for pin in ("double ma = 0, mb = 0;",
+                "acc += (a[n] - ma) * (b[n + lag] - mb);",
+                "double v = a[n] - ma;"):
+        if pin not in corr_c:
+            problems.append("the R107 mean removal lost a piece (missing %r)" % pin)
+
+    # (5) the symmetric window
+    for pin in ("public static double SymmetricValue(WindowKind kind, int index, int blockLength)",
+                "double x = 2.0 * Math.PI * index / (blockLength - 1);"):
+        if pin not in wf_c:
+            problems.append("the R107 symmetric window lost a piece (missing %r)" % pin)
+    if "v *= WindowFunctions.SymmetricValue(window, k, taps);" not in fd_c:
+        problems.append("FirDesign no longer rides the symmetric window")
+    if "v *= WindowFunctions.Value(window, k, taps);" in fd_c:
+        problems.append("the periodic window is back in FirDesign (R107: the symmetric form)")
+
+    # (6) the console cards
+    for pin in ("R107/the DC glue", "R107/the symmetric window", "R107/the depth cap",
+                "R107/the NaN sign", "LSB = span/4095"):
+        if pin not in cases_c:
+            problems.append("the R107 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r107_math_dsp.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r107_math_dsp.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r107_math_dsp.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R107 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R107 the math/DSP cluster (wave 5 of the open-36). S17c-01 THE BILLION-OP PLANNER: Solve per N with TryFactor16 each (~1e9 ops at a low target) — LAW: the early exact (the scan's own priority; first exact is final) + the pure-function factor cache across the whole sweep. S17c-03 THE TWO LSBs: span/4096 reported beside span/4095 codes — LAW: the reported LSB is the actual code step. S17c-04 THE EVALUATOR TRIO: unbounded recursion ('(' and '-' bombs) — LAW: the depth cap 64 in BOTH frames; per-call-per-sample allocations — LAW: the per-node buffer; Math.Sign(NaN) through the FormatException-only catch — LAW: NaN propagates. S17c2-03 THE DC GLUE: total-energy normalisation glued the peak to lag 0 — LAW: the mean removal before both the correlation and the energies (Pearson per lag; the FFT half held). S17c2-04 THE PERIODIC WINDOW: the spectral-analysis window in a linear-phase design (delay 5.24 not 5.00) — LAW: SymmetricValue (2*pi*k/(N-1)) rides the kernel; odd taps exactly symmetric. Mirror-first: mirror_r107_math_dsp.py, 12 laws", check_r107_math_dsp),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

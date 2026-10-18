@@ -371,6 +371,25 @@ namespace Enf.OcsFFT.Core.Fft
             return w;
         }
 
+        /// <summary>R107 (S17c2-04, his V2 audit): the SYMMETRIC window —
+        /// the same cos series at 2*pi*index/(blockLength-1), the
+        /// linear-phase/FIR-design convention (the periodic Value above,
+        /// 2*pi*index/blockLength, is the spectral-ANALYSIS convention).
+        /// Symmetric by construction: w[0] = w[N-1] = the sum of the
+        /// coefficients; a length of 1 is the constant 1.</summary>
+        public static double SymmetricValue(WindowKind kind, int index, int blockLength)
+        {
+            if (blockLength <= 1) return 1.0;
+            double[] c = Coefficients(kind);
+            double x = 2.0 * Math.PI * index / (blockLength - 1);
+            double w = c[0];
+            for (int k = 1; k < c.Length; k++)
+            {
+                w += c[k] * Math.Cos(k * x);
+            }
+            return w;
+        }
+
         /// <summary>
         /// Apply the window to a copy of the samples (the input array is
         /// never modified). Length must be a power of two (the analysis

@@ -12566,3 +12566,82 @@ source back, the half session back) + the honest control GREEN.
 Battery 372/372.
 
 Firmware untouched. Stamp R282.207 / 0.1.207.
+
+## PART R107 — the math/DSP cluster (wave 5 of the open-36)
+
+Five findings adjudicated live, all five REAL (the report's numbers
+verified against the tree; one sub-finding held as a perf epoch):
+
+* S17c-01 THE BILLION-OP PLANNER: SelectPoints called Solve once
+  per N (the sweep walks the whole table, up to 65535) and every
+  Solve rescanned d0+-2 with TryFactor16 — each scan ~46k
+  iterations, so a low target sat behind ~1e9 operations before the
+  first line drew. THE LAW (the pair, both halves required): (1)
+  THE EARLY EXACT — the scan's own priority already makes the
+  first exact plan final (pass 0 ascending finds the smallest-N
+  exact, pass 1 descending the largest-N), so the plan loop breaks
+  at the first exact hit — the 10 Hz fixture returns N=64,
+  PSC=599, ARR=624, d=375000 exactly as before, just without the
+  remaining sweep; (2) THE FACTOR CACHE — TryFactor16 is pure, so
+  one Dictionary<int, int[]> spans the whole N-sweep (SolveCore
+  takes the cache; the public Solve shape is bit-identical). The
+  mirror's d(N) = C/N model shows the repeats cluster in the
+  large-N tail (the worst region: 60733 repeats out of 61439
+  sweep steps at one fixture) — the cache kills exactly the tail.
+* S17c-03 THE TWO LSBs: Quantize12 reported lsb = span/4096 while
+  the codes and the back-map run on the real step span/4095 — a
+  0.024% lie told beside its own code table. THE LAW: the reported
+  LSB is the ACTUAL code step, span/4095; codes, back-map and the
+  worst-error bound untouched (the console card's golden trued
+  with it).
+* S17c-04 THE EVALUATOR TRIO, all three live: (1) the recursion
+  had no depth cap — a thousands-deep '(' (or '-'!) nesting bomb
+  overflowed the stack straight through TryEvaluate. THE LAW: the
+  cap is 64 frames counted in BOTH parser frames (ParseAtom AND
+  ParseUnary — the minus chain never reaches ParseAtom), a plain
+  FormatException with "deeper than 64" in the text; an honest
+  40-deep formula parses. (2) CallNode.Evaluate allocated a fresh
+  double[args] per call — at math-channel rates ~3M allocations/s.
+  THE LAW: one reusable _values buffer per call node (single-
+  threaded evaluator, documented). (3) Math.Sign(NaN) throws
+  ArithmeticException — straight through TryEvaluate's
+  FormatException-only catch, killing the math channel. THE LAW:
+  sign(NaN) propagates NaN, no throw; sign(-3)+sign(2)+sign(0)
+  still 0; TryEvaluate returns true (the channel-level
+  finite-hold law handles NaN its own way).
+* S17c2-03 THE DC GLUE: CrossCorrelation normalised by the TOTAL
+  energies — a DC offset glued the peak to lag 0 (two UNRELATED
+  +10-offset signals read as a ~0.997 'match'). THE LAW: subtract
+  each mean before BOTH the correlation sum and BOTH energies —
+  the Pearson shape per lag; the delayed-copy card's value now
+  equals the fixture's own Pearson formula (the lag was always the
+  invariant); autocorrelation unchanged in kind (r[0] = 1 exact,
+  even symmetry). The FFT-rewrite half of the finding is a perf
+  item — held for the perf epoch.
+* S17c2-04 THE PERIODIC WINDOW: FirDesign multiplied the sinc
+  kernel by the PERIODIC window form (2*pi*k/N — the spectral-
+  analysis convention), so h[k] != h[N-1-k] and the group delay
+  drifted (5.24 samples at 11 taps, not 5.00). THE LAW:
+  WindowFunctions.SymmetricValue — the same cos series at
+  2*pi*k/(N-1), the textbook linear-phase form — rides the kernel;
+  odd-tap designs come out exactly symmetric (11/21/101 taps: max
+  asymmetry < 1e-12) and the delay is exactly (taps-1)/2 = 5.000.
+  The console card's old asymmetry numbers (4.1e-2 / 1.2e-2 /
+  5.4e-4) are the periodic form's own — the card now trues them.
+
+Mirror-first: mirror_r107_math_dsp.py, 12 laws (the early-exact
+pair — both halves, the sweep-order laws, the large-N tail census;
+the LSB vs the codes/back-map; the depth cap in both bomb shapes;
+the per-node buffer; the NaN sign trio; the DC-glue contrast with
+independent noises + the aligned delayed pair + the autocorrelation
+identity; the Pearson value of the delayed copy; the FIR symmetry
+at three tap counts + the exact group delay; the periodic-window
+numbers as the honest before-witness; the textbook SymmetricValue
+series). Console cards: the LSB card trued (span/4095), the C1
+delayed-copy card trued to the Pearson expectation, +4 new (the DC
+glue, the symmetric window 11/21/101, the depth cap '(' bomb, the
+NaN sign). Negatives 5/5 RED (the LSB back, the sign throw back,
+the periodic window back, the raw cross-term back, the cap back to
+ParseAtom-only) + the honest control GREEN. Battery 373/373.
+
+Firmware untouched. Stamp R282.208 / 0.1.208.

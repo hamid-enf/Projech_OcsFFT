@@ -84,14 +84,29 @@ namespace Enf.OcsFFT.Core.Signals
                     + "between 0 and the shorter signal's length minus "
                     + "one.");
             }
+            // R107 (S17c2-03, his V2 audit): THE MEAN REMOVAL — the old
+            // shape normalised by the TOTAL energies: a DC offset on both
+            // signals glued the main peak to lag 0 (two UNRELATED offset
+            // signals read as a near-perfect match — the DC cross-term was
+            // the 'correlation'). The Pearson shape per lag: subtract each
+            // mean before BOTH the correlation and the energies. r[0] of an
+            // autocorrelation stays exactly 1; even symmetry survives; a
+            // delayed copy keeps its lag.
+            double ma = 0, mb = 0;
+            for (int n = 0; n < a.Length; n++) ma += a[n];
+            ma /= a.Length;
+            for (int n = 0; n < b.Length; n++) mb += b[n];
+            mb /= b.Length;
             double na = 0, nb = 0;
             for (int n = 0; n < a.Length; n++)
             {
-                na += a[n] * a[n];
+                double v = a[n] - ma;
+                na += v * v;
             }
             for (int n = 0; n < b.Length; n++)
             {
-                nb += b[n] * b[n];
+                double v = b[n] - mb;
+                nb += v * v;
             }
             if (na == 0 || nb == 0)
             {
@@ -110,7 +125,7 @@ namespace Enf.OcsFFT.Core.Signals
                 int hi = Math.Min(a.Length - 1, b.Length - 1 - lag);
                 for (int n = lo; n <= hi; n++)
                 {
-                    acc += a[n] * b[n + lag];
+                    acc += (a[n] - ma) * (b[n + lag] - mb);
                 }
                 result.Lags[idx] = lag;
                 result.Values[idx] = acc / norm;

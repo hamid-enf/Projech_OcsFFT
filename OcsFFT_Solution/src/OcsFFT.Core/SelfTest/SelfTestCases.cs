@@ -1369,9 +1369,9 @@ namespace Enf.OcsFFT.Core
                 if (dcCodes[ci] < dcMin) dcMin = dcCodes[ci];
                 if (dcCodes[ci] > dcMax) dcMax = dcCodes[ci];
             }
-            SelfTest.Check(dcMin == 0 && dcMax == 4095 && Math.Abs(dcLsb - 2.0 / 4096.0) <= 1e-12
+            SelfTest.Check(dcMin == 0 && dcMax == 4095 && Math.Abs(dcLsb - 2.0 / 4095.0) <= 1e-12
                 && dcWorst <= 2.0 / 8190.0 + 1e-12 && dcWorst > 0.0002,
-                "H7 clock truth: the 12-bit pin table — the codes span the full DAC range (0..4095, LSB = span/4096) and the worst quantization error stays under half a code (244 µV at 1 Vpp)");
+                "H7 clock truth: the 12-bit pin table — the codes span the full DAC range (0..4095, LSB = span/4095 — R107/S17c-03: the ACTUAL code step; the old span/4096 report was a 0.024% lie beside its own back-map) and the worst quantization error stays under half a code (244 µV at 1 Vpp)");
             SelfTest.Check(Math.Abs(DacClock.ZohGain(1000.0, 48000.0) - 0.99928605) <= 1e-6
                 && Math.Abs(DacClock.ZohGain(48000.0, 48000.0)) <= 1e-12,
                 "H7 clock truth: the pin is a zero-order-hold staircase — the 1 kHz fundamental at fs = 48 kHz comes out ×0.999286 (−6.2 mdB) and nulls exactly at fs (the images live at n·fs ± f)");
@@ -7007,6 +7007,46 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Expression evaluator — semantics.
             // --------------------------------------------------------------
+            // ---- R107 (S17c-04): the evaluator trio ------------------
+            // (1) THE DEPTH CAP: a 1000-deep nesting bomb is a plain
+            // FormatException (TryEvaluate catches it — never an
+            // uncatchable StackOverflow); an honest 40-deep formula parses.
+            var bomb = new System.Text.StringBuilder();
+            bomb.Append('(', 1000);
+            bomb.Append("1");
+            bomb.Append(')', 1000);
+            double bombValue;
+            string bombError;
+            bool bombOk = ExpressionEvaluator.TryEvaluate(bomb.ToString(), 0, 0, 1,
+                out bombValue, out bombError);
+            var honest40 = new System.Text.StringBuilder();
+            honest40.Append('(', 40);
+            honest40.Append("1+2");
+            honest40.Append(')', 40);
+            double honestValue;
+            string honestError;
+            bool honestOk = ExpressionEvaluator.TryEvaluate(honest40.ToString(), 0, 0, 1,
+                out honestValue, out honestError);
+            SelfTest.Check(!bombOk && bombError != null && bombError.Contains("deeper than 64")
+                && honestOk && honestValue == 3.0,
+                "R107/the depth cap: a 1000-deep '(' bomb is a FormatException caught by TryEvaluate (never a StackOverflow) and an honest 40-deep formula still parses",
+                bombError ?? "no error");
+            // (3) THE NaN SIGN: sign(NaN) propagates NaN — TryEvaluate
+            // returns TRUE (no throw; the old Math.Sign(NaN) raised
+            // ArithmeticException straight through the FormatException-only
+            // catch, killing the math channel on sign(sqrt(-1))).
+            double nanValue;
+            string nanError;
+            bool nanOk = ExpressionEvaluator.TryEvaluate("sign(0/0)", 0, 0, 1,
+                out nanValue, out nanError);
+            double negValue;
+            string negError;
+            bool negOk = ExpressionEvaluator.TryEvaluate("sign(-3)+sign(2)+sign(0)", 0, 0, 1,
+                out negValue, out negError);
+            SelfTest.Check(nanOk && double.IsNaN(nanValue)
+                && negOk && negValue == 0.0,
+                "R107/the NaN sign: sign(0/0) = NaN with NO throw (TryEvaluate true — the channel-level finite-hold law does the rest) and sign(-3)+sign(2)+sign(0) = 0",
+                (nanError ?? "ok") + " / " + (negError ?? "ok"));
             SelfTest.Check(
                 ExpressionEvaluator.Evaluate("2+3*4^2", 0, 0, 1) == 50.0
                 && ExpressionEvaluator.Evaluate("10-4-3", 0, 0, 1) == 3.0
@@ -32348,15 +32388,97 @@ steps:
             {
                 if (r.Values[k] > r.Values[peak]) peak = k;
             }
+            // R107 (S17c2-03): the mean removal shifts the peak VALUE by
+            // a computable epsilon (the fixture's y carries d leading
+            // zeros, so its mean is not exactly x's) — the LAG is the
+            // invariant, the value the Pearson formula itself.
+            double c1mx = 0, c1my = 0;
+            for (int k = 0; k < x.Length; k++) c1mx += x[k];
+            c1mx /= x.Length;
+            for (int k = 0; k < y.Length; k++) c1my += y[k];
+            c1my /= y.Length;
+            double c1ex = 0, c1ey = 0, c1num = 0;
+            for (int k = 0; k < x.Length; k++)
+            {
+                c1ex += (x[k] - c1mx) * (x[k] - c1mx);
+                c1num += (x[k] - c1mx) * (y[k + d] - c1my);
+            }
+            for (int k = 0; k < y.Length; k++) c1ey += (y[k] - c1my) * (y[k] - c1my);
+            double c1expected = c1num / Math.Sqrt(c1ex * c1ey);
             SelfTest.Check(r.Lags[peak] == 17
-                && Math.Abs(r.Values[peak] - 1.0) < 1e-12,
+                && Math.Abs(r.Values[peak] - c1expected) < 1e-12,
                 "corr the delayed copy (leading silence): the "
                 + "cross-correlation peaks at lag +17 (POSITIVE = b lags "
-                + "a, the MeasurementMath convention) with the unit peak "
-                + "exactly",
+                + "a, the MeasurementMath convention) with the exact "
+                + "Pearson value of the fixture (R107: the mean-removed shape)",
                 "lag=" + r.Lags[peak] + " value="
                 + r.Values[peak].ToString("F15",
                     CultureInfo.InvariantCulture));
+
+            // ---- R107 (S17c2-03): the DC glue --------------------------------
+            // Two INDEPENDENT noises both carrying a +10 offset — the old
+            // total-energy shape read them as a near-perfect match at lag
+            // 0 (the DC cross-term WAS the 'correlation'); the mean-removed
+            // shape says the truth. And the aligned delayed pair holds a
+            // real contrast instead of the DC-flattened landscape.
+            double[] glueA = new double[512];
+            double[] glueB = new double[512];
+            var glueRandom = new Random(20261018);
+            for (int k = 0; k < 512; k++)
+            {
+                glueA[k] = glueRandom.NextDouble() * 2.0 - 1.0 + 10.0;
+                glueB[k] = glueRandom.NextDouble() * 2.0 - 1.0 + 10.0;
+            }
+            CorrelationResult glue = CorrelationMath.CrossCorrelation(glueA, glueB, 16);
+            double glueBest = double.NegativeInfinity;
+            foreach (double v in glue.Values) { if (v > glueBest) glueBest = v; }
+            double[] alA = new double[512];
+            double[] alB = new double[512];
+            var alRandom = new Random(4242);
+            for (int k = 0; k < 512; k++) alA[k] = alRandom.NextDouble() * 2.0 - 1.0 + 10.0;
+            for (int k = 5; k < 512; k++) alB[k] = alA[k - 5];
+            CorrelationResult aligned = CorrelationMath.CrossCorrelation(alA, alB, 16);
+            int alPeak = 0;
+            for (int k = 1; k < aligned.Values.Length; k++)
+            {
+                if (aligned.Values[k] > aligned.Values[alPeak]) alPeak = k;
+            }
+            double alRunner = double.NegativeInfinity;
+            for (int k = 0; k < aligned.Values.Length; k++)
+            {
+                if (k != alPeak && aligned.Values[k] > alRunner) alRunner = aligned.Values[k];
+            }
+            SelfTest.Check(glueBest < 0.15
+                && aligned.Lags[alPeak] == 5 && aligned.Values[alPeak] - alRunner > 0.2,
+                "R107/the DC glue: two UNRELATED +10-offset signals correlate under 0.15 (the old total-energy shape read ~1.0 at lag 0 — the DC cross-term was the 'match'), and the aligned delayed pair peaks at lag 5 with real contrast",
+                "glue best " + glueBest.ToString("F3", CultureInfo.InvariantCulture));
+
+            // ---- R107 (S17c2-04): the symmetric FIR window ------------------
+            double worst11 = 0, worst21 = 0, worst101 = 0, delay11 = 0;
+            {
+                int[] tapsSet = { 11, 21, 101 };
+                double[] worstSet = { 0, 0, 0 };
+                for (int t = 0; t < tapsSet.Length; t++)
+                {
+                    double[] h = FirDesign.LowPass(tapsSet[t], 1000.0, 10000.0,
+                        WindowKind.Hamming);
+                    for (int k = 0; k < h.Length; k++)
+                    {
+                        double asym = Math.Abs(h[k] - h[h.Length - 1 - k]);
+                        if (asym > worstSet[t]) worstSet[t] = asym;
+                    }
+                }
+                worst11 = worstSet[0]; worst21 = worstSet[1]; worst101 = worstSet[2];
+                double[] h11 = FirDesign.LowPass(11, 1000.0, 10000.0, WindowKind.Hamming);
+                double sumH = 0, sumKH = 0;
+                for (int k = 0; k < h11.Length; k++) { sumH += h11[k]; sumKH += k * h11[k]; }
+                delay11 = sumKH / sumH;
+            }
+            SelfTest.Check(worst11 < 1e-12 && worst21 < 1e-12 && worst101 < 1e-12
+                && Math.Abs(delay11 - 5.0) < 1e-9,
+                "R107/the symmetric window: odd-tap Hamming designs come out EXACTLY symmetric (11/21/101 taps: max|h[k]-h[N-1-k]| < 1e-12; the old periodic window broke 11 taps at 4.1e-2 and drifted the group delay to 5.24) and the delay is exactly (taps-1)/2 = 5.000",
+                "worst11=" + worst11.ToString("E2", CultureInfo.InvariantCulture)
+                + " delay=" + delay11.ToString("F6", CultureInfo.InvariantCulture));
 
             // ---- C2: the autocorrelation -------------------------------
             int n = 4096;
