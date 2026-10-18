@@ -206,6 +206,15 @@ namespace Enf.OcsFFT.Core.Automation
         private const int ErrorQueueCapacity = 256;
         /// <summary>The SCPI NR3 encoding of "not measurable" (NaN).</summary>
         public const string NotMeasurable = "9.91E+307";
+        /// <summary>R93 (S17a-06, his V2 report): the IEEE 488.2 EVENT
+        /// STATUS REGISTER bits the engine tracks — *OPC sets bit 0,
+        /// command errors (-1xx) set bit 5, execution errors (-2xx) bit
+        /// 4, device/queue errors (-3xx) bit 3. *ESR? reads-and-clears;
+        /// *STB? summarises (EAV + ESB); *CLS and *RST clear it.</summary>
+        public const int EsrOpc = 1;
+        public const int EsrDde = 8;
+        public const int EsrExe = 16;
+        public const int EsrCme = 32;
 
         private sealed class Registration
         {
@@ -229,6 +238,7 @@ namespace Enf.OcsFFT.Core.Automation
         private readonly IScpiInstrument _instrument;
         private readonly List<Registration> _registrations = new List<Registration>();
         private readonly List<ScpiErrorEntry> _errors = new List<ScpiErrorEntry>();
+        private int _esr;   // R93 (S17a-06): the event status register (EsrOpc/EsrDde/EsrExe/EsrCme bits)
 
         public ScpiEngine(IScpiInstrument instrument)
         {
@@ -319,6 +329,7 @@ namespace Enf.OcsFFT.Core.Automation
             Register("*CLS", delegate
             {
                 _errors.Clear();
+                _esr = 0;   // R93 (S17a-06): *CLS clears the event register with the queue (IEEE 488.2)
                 _instrument.Clear();
                 return null;
             });
@@ -326,6 +337,43 @@ namespace Enf.OcsFFT.Core.Automation
             {
                 RequireNoParams(c.Params);
                 return "1";
+            });
+            // R93 (S17a-06, his catch): the IEEE 488.2 base was incomplete —
+            // a standard VISA bench (NI-MAX after *CLS) asked *ESR?/*STB?
+            // and ate -113s on the STATUS queries themselves. The family:
+            Register("*OPC", delegate(ScpiCommand c)
+            {
+                RequireNoParams(c.Params);
+                _esr |= EsrOpc;   // the standard's pair: the COMMAND sets the bit, the QUERY answers 1
+                return null;
+            });
+            Register("*ESR?", delegate(ScpiCommand c)
+            {
+                RequireNoParams(c.Params);
+                int value = _esr;   // read-and-clear (IEEE 488.2)
+                _esr = 0;
+                return value.ToString(CultureInfo.InvariantCulture);
+            });
+            Register("*STB?", delegate(ScpiCommand c)
+            {
+                RequireNoParams(c.Params);
+                // a LIVE summary (clears nothing): EAV (bit 2 -> 4) while
+                // the queue holds errors, ESB (bit 5 -> 16) while any event
+                // bit stands.
+                int stb = 0;
+                if (_errors.Count > 0) stb |= 4;
+                if (_esr != 0) stb |= 16;
+                return stb.ToString(CultureInfo.InvariantCulture);
+            });
+            Register("*RST", delegate(ScpiCommand c)
+            {
+                RequireNoParams(c.Params);
+                // the device reset: the queue and the event register die,
+                // the instrument's advisory Clear rides (the v1 surface).
+                _errors.Clear();
+                _esr = 0;
+                _instrument.Clear();
+                return null;
             });
         }
 
@@ -343,6 +391,32 @@ namespace Enf.OcsFFT.Core.Automation
                 ScpiErrorEntry entry = _errors[0];
                 _errors.RemoveAt(0);
                 return entry.Code.ToString(CultureInfo.InvariantCulture) + ",\"" + entry.Message + "\"";
+            });
+            Register("SYSTem:ERRor:COUNt?", delegate(ScpiCommand c)
+            {
+                RequireNoParams(c.Params);
+                // R93 (S17a-06): the VISA-bench status query — how many
+                // errors the queue holds, without draining one by one.
+                return _errors.Count.ToString(CultureInfo.InvariantCulture);
+            });
+            Register("SYSTem:ERRor:ALL?", delegate(ScpiCommand c)
+            {
+                RequireNoParams(c.Params);
+                // R93 (S17a-06): the whole queue in one answer — every
+                // entry in FIFO order, ;-joined, drained by the read (the
+                // ALL semantic); the empty queue answers the standard's
+                // "0,No error". The per-entry messages are already clamped
+                // at the queue (the log-bound law), so the joined answer
+                // stays bounded.
+                if (_errors.Count == 0) return "0,\"No error\"";
+                string[] parts = new string[_errors.Count];
+                for (int i = 0; i < _errors.Count; i++)
+                {
+                    parts[i] = _errors[i].Code.ToString(CultureInfo.InvariantCulture)
+                        + ",\"" + _errors[i].Message + "\"";
+                }
+                _errors.Clear();
+                return string.Join(";", parts);
             });
         }
 
@@ -404,7 +478,13 @@ namespace Enf.OcsFFT.Core.Automation
             {
                 ScpiMeasurement m = _instrument.Measure(RequireChannelParam(c, _instrument.ChannelCount));
                 double variance = m.Rms * m.Rms - m.Mean * m.Mean;
-                return FormatNumber(variance > 0 ? Math.Sqrt(variance) : double.NaN);
+                // R93 (S17a-06, his catch): a PURE DC input has variance
+                // EXACTLY 0 (its RMS IS its mean) — the old shape answered
+                // 9.91E+307 ("not measurable") for an honest 0 V, and a
+                // hair-negative rounding artifact read the same. The TRUE AC
+                // content of a constant is ZERO; only a positive variance
+                // keeps the sqrt.
+                return FormatNumber(variance <= 0 ? 0.0 : Math.Sqrt(variance));
             });
             Register("MEASure:VOLTage:MAXimum?", delegate(ScpiCommand c)
             {
@@ -603,14 +683,28 @@ namespace Enf.OcsFFT.Core.Automation
         // ------------------------------------------------------------------
         private void QueueError(int code, string message)
         {
+            // R93 (S17a-05): the log-bound law rides the queue too — the
+            // queue is a log-like surface (SYST:ERR?/ALL? echo it), so an
+            // echoed 64 KiB junk header never explodes the response.
+            if (message != null && message.Length > 256)
+            {
+                message = message.Substring(0, 253) + "...";
+            }
             if (_errors.Count >= ErrorQueueCapacity)
             {
                 // IEEE 488.2: when full, the newest entry is lost and
                 // replaced by the queue-overflow marker.
                 _errors[_errors.Count - 1] = new ScpiErrorEntry(-350, "Queue overflow");
+                _esr |= EsrDde;   // R93: -3xx is the device/queue-error class
                 return;
             }
             _errors.Add(new ScpiErrorEntry(code, message));
+            // R93 (S17a-06): the event register's own law — command errors
+            // (-1xx) set CME, device/queue errors (-3xx) set DDE, the rest
+            // (-2xx and unknown families) set EXE.
+            if (code <= -100 && code > -200) _esr |= EsrCme;
+            else if (code <= -300 && code > -400) _esr |= EsrDde;
+            else _esr |= EsrExe;
         }
     }
 }

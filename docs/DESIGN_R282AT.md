@@ -11536,3 +11536,70 @@ fast-forward call dropped; the mirror's catch-law dies). Battery
 DLL, 3183 with it** (+2 console cards).
 
 Firmware untouched. Stamp R282.188 / 0.1.188.
+
+## PART R93 — THE SCPI SERVER'S HONEST BOUNDARY (S17a-05 + S17a-06)
+
+Two items, one subsystem (the wire-facing SCPI plane):
+
+1. THE DC LAW (S17a-06). MEAS:VOLT:AC? answered 9.91E+307 (the NR3
+   NaN) for a pure DC input: `variance > 0 ? sqrt : NaN` with variance
+   EXACTLY 0 (the RMS of a constant IS its mean) or a hair negative
+   from rounding — an honest 0 V read as "not measurable". THE LAW:
+   variance <= 0 answers 0.0 (the TRUE AC content of a constant is
+   zero); a real AC signal keeps the exact old law untouched.
+2. THE 488.2 FAMILY (S17a-06). *RST, *OPC, *ESR?, *STB?,
+   SYST:ERR:COUN?, SYST:ERR:ALL? were unregistered — a standard VISA
+   bench (NI-MAX after *CLS) ate -113s on the STATUS queries
+   themselves. THE LAW: the family registers WITH the event model —
+   *OPC sets the OPC bit (bit 0) and answers nothing; *ESR?
+   reads-and-clears (command errors -1xx set CME=32, execution -2xx
+   EXE=16, device/queue -3xx DDE=8); *STB? is the live summary (EAV=4
+   while the queue holds errors, ESB=16 while any event bit stands —
+   clears nothing); *CLS and *RST clear the register with the queue
+   (*RST also reaches the instrument's advisory Clear);
+   SYST:ERR:COUN? answers the count; SYST:ERR:ALL? drains the whole
+   queue FIFO in one ;-joined answer ("0,No error" when empty).
+3. THE FOUR WALLS (S17a-05). The loopback server had no
+   cross-protocol wall: any web page can fetch http://127.0.0.1:5025
+   (port 5025 is not in the browsers' blocked list) — the request line
+   ate a -113 but the BODY LINES EXECUTED (his test: curl -d
+   'ACQ:RUN'). ReadLine was unbounded (a 2 GB line = 2 GB of memory),
+   a thread per connection had no cap, and the full raw line went
+   into the log (log forging). THE LAW: (1) the CROSS-PROTOCOL GATE —
+   the first non-blank line shaped like HTTP (a method token + space,
+   or Host:/Origin:) closes the connection BEFORE any execution; (2)
+   the LINE CAP — 64 KiB, on a BOUNDED char-at-a-time read (the
+   command never executes, the memory never grows); (3) the CLIENT
+   CAP — 8 concurrent clients, the 9th refused and the 8 stay alive;
+   (4) the LOG BOUND — every logged line clamps at 256 chars (253 +
+   "..."), and the queued error MESSAGE clamps too (the queue is a
+   log-like surface: SYST:ERR:ALL? stays bounded under a 64 KiB junk
+   header echo).
+4. THE BOUNDARY ADJUDICATION: loopback-only bind + default-off (the
+   scpi.server marker + the menu Toggle, S17d2-01's adjudication) +
+   the four walls ARE the boundary; the optional SYST:AUTH token (his
+   own word: optional) is deferred with the citation — a
+   loopback-only, default-off server behind the four walls needs no
+   per-connection auth state to stay honest.
+
+Mirror-first (mirror_r93_scpi_honest_boundary.py, 10 laws: the DC law
+with the rounding clamp; the ESR bit map; the read-and-clear + STB
+summary semantics; the *OPC pair; the VISA bench shape with the FIFO
+drain; *RST/*CLS coverage; the cross-protocol gate table with the curl
+acceptance; the two caps; the log bound on both surfaces; the boundary
+adjudication) — green on the first run. Console +2 cards (the DC law
+with two new fake channels — pure DC and the rounding artifact; the
+VISA bench + the event model, ESR 48-then-0, STB 4, ALL? draining
+FIFO whole, *RST reaching the instrument). The SERVER itself keeps the
+standing law: the transport plane has no headless harness — no console
+card, the mirror owns its walls. Static check #359 pins the engine's
+sixteen tokens (the constants, the DC law, the family registrations,
+the bit law, the *CLS/*RST clears, the queue clamp), the server's ten
+(the caps, the bounded read, the gate decision line, the sniff, the
+log-bound call sites, the ReadLine ban), the three card markers, and
+runs the mirror. Negatives 4/4 (the NaN shape back; the HTTP gate
+dead; the bounded read swapped for ReadLine; the mirror's DC golden
+dies). Battery **359/359**. Expected bench: **3184 passed / 0 failed
+without the DLL, 3185 with it** (+2 console cards).
+
+Firmware untouched. Stamp R282.189 / 0.1.189.

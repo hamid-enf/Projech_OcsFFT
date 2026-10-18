@@ -27,7 +27,17 @@
 //   * every client thread is a BACKGROUND thread — the server can never
 //     keep the process alive;
 //   * Stop() is idempotent and deterministic: listener closed, clients
-//     closed, threads joined with a timeout.
+//     closed, threads joined with a timeout;
+//   * R93 (S17a-05, his V2 report): THE FOUR WALLS — the cross-protocol
+//     gate (an HTTP-shaped first line closes the connection BEFORE any
+//     execution: port 5025 is not in the browsers' blocked list and a
+//     page's fetch would run its body lines), the 64 KiB LINE CAP (the
+//     bounded read — ReadLine would allocate whatever the sender ships),
+//     the 8-CLIENT CAP (a thread-per-connection with no cap is a trivial
+//     DoS), and the 256-char LOG BOUND (log forging bounded). The
+//     optional SYST:AUTH token is adjudicated out (his own word:
+//     optional) — loopback-only + default-off + the four walls are the
+//     boundary.
 // =====================================================================
 
 using System;
@@ -50,6 +60,23 @@ namespace Enf.OcsFFT.Core.Automation
         /// <summary>The standard SCPI raw-socket port (VICP aside, every
         /// vendor speaks plain TCP here).</summary>
         public const int DefaultPort = 5025;
+
+        /// <summary>R93 (S17a-05): the LINE CAP — ReadLine() would
+        /// allocate whatever the sender ships (a 2 GB line = 2 GB of
+        /// memory). A line longer than this closes the connection: the
+        /// command never executes, the memory never grows.</summary>
+        public const int MaxLineChars = 64 * 1024;
+
+        /// <summary>R93 (S17a-05): the CLIENT CAP — a thread per
+        /// connection with no ceiling is a trivial DoS; the 9th client
+        /// is refused (closed immediately, one log line) and the 8 stay
+        /// alive.</summary>
+        public const int MaxClients = 8;
+
+        /// <summary>R93 (S17a-05): the LOG BOUND — every logged line is
+        /// clamped at 256 chars (253 + "..."): log forging bounded, the
+        /// log readable.</summary>
+        public const int LogTextLimit = 256;
 
         /// <summary>R282at-B25c (HIS CONSOLE CAUGHT IT — the *IDN? response
         /// arrived as ï»¿ENF,...): Encoding.UTF8 carries a BOM PREAMBLE and
@@ -156,7 +183,28 @@ namespace Enf.OcsFFT.Core.Automation
                     break;   // Stop() closes the listener — the intended exit
                 }
                 client.NoDelay = true;
-                lock (_clientsGate) { _clients.Add(client); }
+                bool refused = false;
+                lock (_clientsGate)
+                {
+                    // R93 (S17a-05): the CLIENT CAP — the 9th connection is
+                    // refused while the 8 stay alive.
+                    if (_clients.Count >= MaxClients)
+                    {
+                        refused = true;
+                    }
+                    else
+                    {
+                        _clients.Add(client);
+                    }
+                }
+                if (refused)
+                {
+                    Log.Info("SCPI server — client refused (cap "
+                        + MaxClients.ToString() + " reached)");
+                    try { client.Close(); }
+                    catch (Exception) { }
+                    continue;
+                }
                 Log.Info("SCPI server — client connected ("
                     + _clients.Count.ToString() + " total)");
                 Thread t = new Thread(ClientLoop);
@@ -179,11 +227,41 @@ namespace Enf.OcsFFT.Core.Automation
                 {
                     writer.NewLine = "\n";
                     writer.AutoFlush = true;
-                    string line;
-                    while (_running && (line = reader.ReadLine()) != null)
+                    // R93 (S17a-05): the FIRST non-blank line carries the
+                    // cross-protocol verdict — after it, the wire is SCPI.
+                    bool firstCommandLine = true;
+                    while (_running)
                     {
+                        bool overLong;
+                        string line = ReadLineBounded(reader, MaxLineChars, out overLong);
+                        if (overLong)
+                        {
+                            // the LINE CAP: the command never executes and
+                            // the memory never grew past the cap.
+                            Log.Info("SCPI server — line over "
+                                + MaxLineChars.ToString() + " chars; connection closed");
+                            break;
+                        }
+                        if (line == null) break;   // EOF — the client closed
                         line = line.Trim();
                         if (line.Length == 0) continue;   // a blank line is a no-op
+                        if (firstCommandLine)
+                        {
+                            firstCommandLine = false;
+                            if (LooksLikeHttp(line))
+                            {
+                                // R93 (S17a-05): the CROSS-PROTOCOL GATE —
+                                // a browser page (or any local process) can
+                                // POST here; the request line would eat a
+                                // -113 but the BODY LINES WOULD EXECUTE
+                                // (his test: curl -d ACQ:RUN). An
+                                // HTTP-shaped first line closes the
+                                // connection BEFORE any execution.
+                                Log.Info("SCPI server — cross-protocol probe refused"
+                                    + " (HTTP-shaped first line; nothing executed)");
+                                break;
+                            }
+                        }
                         string response;
                         try
                         {
@@ -193,15 +271,16 @@ namespace Enf.OcsFFT.Core.Automation
                         {
                             // the owner thread died mid-marshall (shutdown) —
                             // answer the standard's honest device error
-                            Log.Error("SCPI server — execute threw on '" + line + "': " + ex.Message);
+                            Log.Error("SCPI server — execute threw on '"
+                                + LimitText(line) + "': " + ex.Message);
                             response = "-110,\"Execution interrupted\"";
                         }
                         if (!string.IsNullOrEmpty(response))
                         {
                             writer.WriteLine(response);
                         }
-                        Log.Info("SCPI: " + line
-                            + (string.IsNullOrEmpty(response) ? "" : " -> " + response));
+                        Log.Info("SCPI: " + LimitText(line)
+                            + (string.IsNullOrEmpty(response) ? "" : " -> " + LimitText(response)));
                     }
                 }
             }
@@ -216,6 +295,61 @@ namespace Enf.OcsFFT.Core.Automation
                 catch (Exception) { }
                 Log.Info("SCPI server — client disconnected");
             }
+        }
+
+        /// <summary>R93 (S17a-05): the BOUNDED line read. ReadLine()
+        /// would allocate whatever the sender ships (the report's
+        /// unbounded-memory catch); this reads one char at a time (SCPI
+        /// lines are short, the cadence is human), stops at '\n' (a
+        /// trailing '\r' is stripped — the wire is bare-LF, curl sends
+        /// CRLF) and reports an over-long line via the out flag: the
+        /// CALLER closes the connection.</summary>
+        private static string ReadLineBounded(StreamReader reader, int maxChars, out bool overLong)
+        {
+            overLong = false;
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(128);
+            while (true)
+            {
+                int c = reader.Read();
+                if (c < 0) return sb.Length == 0 ? null : sb.ToString();
+                if (c == '\n')
+                {
+                    if (sb.Length > 0 && sb[sb.Length - 1] == '\r') sb.Length -= 1;
+                    return sb.ToString();
+                }
+                sb.Append((char)c);
+                if (sb.Length > maxChars)
+                {
+                    overLong = true;
+                    return null;
+                }
+            }
+        }
+
+        /// <summary>R93 (S17a-05): the cross-protocol sniff — a method
+        /// token + space (GET/POST/HEAD/PUT/DELETE/OPTIONS/PATCH/TRACE),
+        /// or Host:/Origin: (a header-only probe). Real SCPI lines never
+        /// trip it: no SCPI command starts with an HTTP method.</summary>
+        private static readonly string[] HttpMethodPrefixes =
+            { "GET ", "POST ", "HEAD ", "PUT ", "DELETE ", "OPTIONS ", "PATCH ", "TRACE " };
+
+        private static bool LooksLikeHttp(string line)
+        {
+            string upper = line.ToUpperInvariant();
+            for (int i = 0; i < HttpMethodPrefixes.Length; i++)
+            {
+                if (upper.StartsWith(HttpMethodPrefixes[i], StringComparison.Ordinal)) return true;
+            }
+            return upper.StartsWith("HOST:", StringComparison.Ordinal)
+                || upper.StartsWith("ORIGIN:", StringComparison.Ordinal);
+        }
+
+        /// <summary>R93 (S17a-05): the log bound — every logged line is
+        /// clamped at 256 chars (253 + "...").</summary>
+        private static string LimitText(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length <= LogTextLimit) return s;
+            return s.Substring(0, LogTextLimit - 3) + "...";
         }
     }
 }

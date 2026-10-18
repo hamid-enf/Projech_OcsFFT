@@ -16945,6 +16945,49 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(overflowOk,
                 "a full queue keeps 256 entries, loses the NEWEST (-350 Queue overflow), the oldest survives in FIFO order",
                 "pending " + scpi.PendingErrorCount + " first " + firstOut + " last " + lastOut);
+
+            // ---- R93 (S17a-06, his V2 report): the DC law + the 488.2 family ----
+            FakeInstrument fake93 = new FakeInstrument();
+            ScpiEngine scpi93 = new ScpiEngine(fake93);
+            string dc3 = scpi93.Execute("MEAS:VOLT:AC? CH3");   // pure DC 5 V (rms == mean)
+            string dc4 = scpi93.Execute("MEAS:VOLT:AC? CH4");   // rms a hair under mean (rounding artifact)
+            string dc1 = scpi93.Execute("MEAS:VOLT:AC? CH1");   // a real AC signal
+            double dc1Val;
+            bool dc1Parsed = double.TryParse(dc1, NumberStyles.Float, CultureInfo.InvariantCulture, out dc1Val);
+            SelfTest.Check(dc3 == "0" && dc4 == "0"
+                && dc1Parsed && Near(dc1Val, Math.Sqrt(0.3 * 0.3 - 0.25 * 0.25)),
+                "R93 the DC law (S17a-06, his catch): a PURE DC input answers 0 V — the TRUE AC content of a constant — never 9.91E+307 'not measurable'; a hair-negative rounding artifact clamps to 0 the same way, and a real AC signal keeps the exact old law untouched",
+                "ch3=" + dc3 + " ch4=" + dc4 + " ch1=" + dc1);
+
+            bool visaBench = scpi93.Execute("*CLS") == null
+                && scpi93.Execute("*ESR?") == "0"
+                && scpi93.Execute("*STB?") == "0"
+                && scpi93.Execute("SYSTem:ERRor:COUNt?") == "0"
+                && scpi93.Execute("SYSTem:ERRor:ALL?") == "0,\"No error\"";
+            SelfTest.Check(visaBench,
+                "R93 the VISA bench (S17a-06, his catch): after *CLS every IEEE 488.2 status query ANSWERS — *ESR? 0, *STB? 0, SYST:ERR:COUN? 0, SYST:ERR:ALL? 0,No error — a standard bench (NI-MAX) no longer eats -113s on the status plane itself",
+                "esr=" + scpi93.Execute("*ESR?") + " stb=" + scpi93.Execute("*STB?"));
+
+            bool esrLaw = scpi93.Execute("FOO?") == null                 // -113: CME
+                && scpi93.Execute("ACQuire:SRATe 0") == null             // -222: EXE
+                && scpi93.Execute("*ESR?") == "48"                       // 32|16 — read-and-clear
+                && scpi93.Execute("*ESR?") == "0"
+                && scpi93.Execute("*STB?") == "4"                        // live summary: EAV only (2 queued, ESR clear)
+                && scpi93.Execute("*OPC") == null                        // the command sets the bit, answers nothing
+                && scpi93.Execute("*ESR?") == "1"                        // the OPC bit
+                && scpi93.Execute("*OPC?") == "1"                        // the query only answers
+                && scpi93.Execute("SYSTem:ERRor:COUNt?") == "2"
+                && scpi93.Execute("SYSTem:ERRor:ALL?")
+                    == "-113,\"Undefined header: FOO?\";-222,\"Data out of range: sample rate must be > 0.\""
+                && scpi93.Execute("SYSTem:ERRor:COUNt?") == "0";         // ALL? drains
+            bool rstLaw = scpi93.Execute("FOO?") == null
+                && scpi93.Execute("*RST") == null
+                && fake93.LogContains("cls()")                           // the instrument's advisory Clear
+                && scpi93.Execute("SYSTem:ERRor?") == "0,\"No error\""
+                && scpi93.Execute("*ESR?") == "0";
+            SelfTest.Check(esrLaw && rstLaw,
+                "R93 the event model (S17a-06): command errors set CME (32), execution EXE (16) — *ESR? reads-and-clears (48 then 0), *STB? is the live summary (4 = EAV, the queue undrained), *OPC sets the OPC bit while *OPC? only answers, SYST:ERR:ALL? drains the FIFO whole in one answer, and *RST clears the queue + the event register and reaches the instrument",
+                "esrLaw=" + esrLaw + " rstLaw=" + rstLaw);
         }
 
         /// <summary>Dequeue one error; true when it starts with the expected code.</summary>
@@ -17036,6 +17079,26 @@ namespace Enf.OcsFFT.Core
                     {
                         Count = 1000, Mean = 0.25, Min = -1, Max = 1.5,
                         Vpp = 2.5, Rms = 0.3, FrequencyHz = 1000
+                    };
+                }
+                if (channel == 3)
+                {
+                    // R93 (S17a-06): a PURE DC channel — the RMS IS the mean,
+                    // variance exactly 0 (the old shape answered 'not measurable').
+                    return new ScpiMeasurement
+                    {
+                        Count = 1000, Mean = 5.0, Min = 5.0, Max = 5.0,
+                        Vpp = 0.0, Rms = 5.0, FrequencyHz = double.NaN
+                    };
+                }
+                if (channel == 4)
+                {
+                    // R93 (S17a-06): the rounding artifact — rms a hair under
+                    // the mean, variance a hair NEGATIVE (clamps to 0).
+                    return new ScpiMeasurement
+                    {
+                        Count = 1000, Mean = 0.25, Min = 0.24, Max = 0.25,
+                        Vpp = 0.01, Rms = 0.2499999999999999, FrequencyHz = double.NaN
                     };
                 }
                 return new ScpiMeasurement

@@ -31357,6 +31357,105 @@ CHECKS.extend([
 ])
 
 
+def check_r93_scpi_honest_boundary_round():
+    """R93 (S17a-05 + S17a-06, his V2 line-by-line report): the SCPI
+    server's honest boundary. S17a-06: MEAS:VOLT:AC? answered 9.91E+307
+    for a pure DC input (variance EXACTLY 0 — the RMS of a constant IS
+    its mean; or a hair negative from rounding) — an honest 0 V read
+    as 'not measurable'; and the IEEE 488.2 base was incomplete (*RST,
+    *OPC, *ESR?, *STB?, SYST:ERR:COUN?, SYST:ERR:ALL? unregistered — a
+    standard VISA bench ate -113s on the STATUS queries). S17a-05: the
+    loopback server had no cross-protocol wall (any web page can fetch
+    127.0.0.1:5025 — the request line eats a -113 but the BODY LINES
+    EXECUTE; his test: curl -d ACQ:RUN), ReadLine was unbounded (a 2 GB
+    line = 2 GB of memory), a thread per connection had no cap, and the
+    full raw line went into the log. THE LAWS: the DC law (variance <=
+    0 answers 0.0, a real AC keeps the exact old law); the 488.2 family
+    with the event model (*OPC sets the OPC bit; *ESR? reads-and-clears
+    with CME 32 / EXE 16 / DDE 8; *STB? the live EAV+ESB summary; *CLS
+    and *RST clear the register with the queue; SYST:ERR:COUN?/ALL? —
+    ALL? drains FIFO whole, ;-joined, '0,No error' when empty); the
+    four walls on the wire (the cross-protocol gate on the FIRST
+    non-blank line — method token + space or Host:/Origin: — closing
+    BEFORE any execution; the 64 KiB line cap with the BOUNDED read;
+    the 8-client cap; the 256-char log bound — and the queued error
+    MESSAGE clamps too, so SYST:ERR:ALL? stays bounded); the boundary
+    adjudication: loopback-only + default-off (the scpi.server marker +
+    the Toggle, S17d2-01) + the four walls ARE the boundary, the
+    optional SYST:AUTH token (his own word) deferred. Mirror
+    mirror_r93_scpi_honest_boundary.py (10 laws) is the executable
+    spec."""
+    problems = []
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Automation', 'ScpiEngine.cs'), 'r', encoding='utf-8-sig') as f:
+        eng = f.read()
+    for tok in ('public const int EsrOpc = 1;',
+                'public const int EsrDde = 8;',
+                'public const int EsrExe = 16;',
+                'public const int EsrCme = 32;',
+                'private int _esr;',
+                'return FormatNumber(variance <= 0 ? 0.0 : Math.Sqrt(variance));',
+                '_esr = 0;   // R93 (S17a-06): *CLS clears the event register with the queue (IEEE 488.2)',
+                'Register("*OPC", delegate(ScpiCommand c)',
+                '_esr |= EsrOpc;',
+                'Register("*ESR?", delegate(ScpiCommand c)',
+                'Register("*STB?", delegate(ScpiCommand c)',
+                'Register("*RST", delegate(ScpiCommand c)',
+                'Register("SYSTem:ERRor:COUNt?", delegate(ScpiCommand c)',
+                'Register("SYSTem:ERRor:ALL?", delegate(ScpiCommand c)',
+                'message = message.Substring(0, 253) + "...";',
+                'if (code <= -100 && code > -200) _esr |= EsrCme;'):
+        if tok not in eng:
+            problems.append('the engine lost: %r' % tok)
+    if 'variance > 0 ? Math.Sqrt(variance) : double.NaN' in eng:
+        problems.append('S17a-06: the NaN shape is back — pure DC must answer 0 V, never 9.91E+307')
+
+    with open(os.path.join(CORE, 'Automation', 'ScpiTcpServer.cs'), 'r', encoding='utf-8-sig') as f:
+        srv = f.read()
+    for tok in ('public const int MaxLineChars = 64 * 1024;',
+                'public const int MaxClients = 8;',
+                'public const int LogTextLimit = 256;',
+                'private static string ReadLineBounded(StreamReader reader, int maxChars, out bool overLong)',
+                'private static bool LooksLikeHttp(string line)',
+                'private static string LimitText(string s)',
+                'upper.StartsWith("HOST:", StringComparison.Ordinal)',
+                'if (LooksLikeHttp(line))',
+                'if (_clients.Count >= MaxClients)',
+                'Log.Info("SCPI: " + LimitText(line)'):
+        if tok not in srv:
+            problems.append('the server lost: %r' % tok)
+    if 'reader.ReadLine()' in srv:
+        problems.append('S17a-05: the unbounded ReadLine is back — every line must ride the bounded read')
+    if srv.count('LimitText(') < 4:
+        problems.append('S17a-05: the log bound must clamp BOTH log sites (the command and the response)')
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R93 the DC law (S17a-06, his catch)',
+                'R93 the VISA bench (S17a-06, his catch)',
+                'R93 the event model (S17a-06)'):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r93_scpi_honest_boundary.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r93_scpi_honest_boundary.py must exist (mirror-first: the SCPI boundary round)')
+    else:
+        try:
+            r93r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r93r.stdout:
+                problems.append('mirror_r93_scpi_honest_boundary.py must PASS: ' + r93r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r93_scpi_honest_boundary.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R93 the SCPI server's honest boundary (S17a-05 + S17a-06 from his V2 line-by-line report). S17a-06: MEAS:VOLT:AC? answered 9.91E+307 for pure DC (variance exactly 0 or rounding-negative) — the DC law answers 0.0; the IEEE 488.2 family registers (*OPC sets the OPC bit, *ESR? reads-and-clears with CME 32/EXE 16/DDE 8, *STB? the live EAV+ESB summary, *RST and *CLS clear the register with the queue, SYST:ERR:COUN?/ALL? with ALL? draining FIFO whole). S17a-05: the four walls — the cross-protocol gate (the first non-blank line shaped like HTTP closes BEFORE any execution; curl -d ACQ:RUN never runs), the 64 KiB line cap on the BOUNDED read, the 8-client cap, the 256-char log bound (the queued error message clamps too); the optional SYST:AUTH token deferred with the citation (loopback-only + default-off + the four walls are the boundary). Mirror mirror_r93_scpi_honest_boundary.py (10 laws) is the executable spec", check_r93_scpi_honest_boundary_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
