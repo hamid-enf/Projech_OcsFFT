@@ -6573,8 +6573,8 @@ def check_r238_guard_verdict_and_4x_lanes():
     # AMENDED (R282.62 D-7 build-fix): the overview site RETIRED with the
     # strip (RedrawOverviewEnvelope deleted) — TWO sites remain: EmitChunk
     # + the hover.
-    if chart.count("double baseY = LaneBaseY(lane);") != 2:
-        problems.append("BOTH baseY sites (EmitChunk + the hover) must use the mapping")
+    if chart.count("double baseY = LaneBaseY(lane);") != 3:
+        problems.append("the baseY sites (EmitChunk + the hover + the R85 view emitter) must use the mapping")
     if chart.count("double baseY = LaneBaseY(band.Lane);") != 1:
         problems.append("the decoder bands' baseY must use the mapping (the third geometry site)")
     if chart.count("* ampY") < 5:
@@ -30468,6 +30468,132 @@ def check_r84_static_stft_bounded_round():
 
 CHECKS.extend([
     ("R84 the bounded static STFT analysis (S16-02 from his V2 line-by-line report). OnAnalyze called StftAnalyzer.Analyze SYNCHRONOUSLY on the whole loaded capture, on the UI thread; Analyze built one double[bins] row per frame, Render copied it ALL into double[bins, frames], and SetData built a fresh series -- for 100M samples at N=4096/hop=N/4 that is ~98k frames x 2049 bins x 8 B = 1.6 GB for Db AND 1.6 GB for z: OOM or a multi-minute freeze (his acceptance: a responsive UI with < 200 MB extra). The law, three halves: (1) the BOUNDED RESULT -- AnalyzePooled feeds the samples through the SAME streamer engine (the stage-5.7 bit-parity contract) in 64k chunks, pooling each row straight into the ONE display matrix z[bins, columns], max-pooled (peaks kept), columns <= HIS 4096 AND bins x columns <= the 8 Mi-cell budget (64 MB); the full grid never exists, not even transiently; when the frames fit the result is the IDENTITY (z IS the matrix, ColumnSeconds == HopSeconds bit-exact -- the goldens keep passing untouched). (2) THE ONDEEPMEASURE PATTERN -- the walk rides Task.Run with cancel (Esc, each button as its own cancel arm, close, live start), a generation guard on every delivery, and 200 ms-throttled one-line progress; the UI thread never walks the payload. (3) THE HONEST EDGES -- the renderer draws the result's OWN offset and column width (one owner each), the marker readout inverts the DRAWN cell, the measure line NAMES the pooling, FrameCount stays the TRUE count (the axis and the duration stay honest under pooling), and the CSV export streams FULL frame resolution FROM THE SOURCE through WriteStftCsvStreaming (byte-identical to the old writer -- the R52 law's endgame), so a pooled display never degrades the file; the pooled JSON names its shape. Mirror mirror_r84_static_stft_bounded.py (10 laws) is the executable spec; console +5 cards", check_r84_static_stft_bounded_round),
+])
+
+
+def check_r85_lane_fifo_and_pixel_budget_round():
+    """R85 (S17b5-01 + S17b5-02 from his V2 line-by-line report): the
+    LA's lane FIFO that silently beheaded the waveform + the
+    unbounded payload riding 16 fresh series per capture. ROOT 1: the
+    window built the series with BeginStream(max(100000, depth + 16))
+    -- the FIFO holds DEPTH + 16 POINTS, but a dense lane (a counter
+    on D0, ~50 % duty random) earns 2 + 2 x edges ~= 2 x depth POINTS:
+    at depth 100k that is ~200,000 points against a 100,016-point
+    FIFO and SciChart evicted the OLDEST points -- only the second
+    half of the time was drawn while the axis showed the whole
+    capture (his test: the counter at depth 100k must span >= 99.9 %
+    of the time). ROOT 2: series.Append handed SciChart up to ~200k
+    points in ONE call x 16 lanes, and BeginStream built 16 FRESH
+    XyDataSeries per capture/remap (the series-swap disease the
+    scope's live path shed in S9). THE LAW, four halves: (1) the
+    PIXEL BUDGET (his own threshold, 2x the chart width): a lane's
+    window payload never exceeds PixelPayloadFactor x widthPx; the
+    exact geometry when it fits (the identity), integer min/max
+    blocks when it does not (PoolGrid's own shape; a mixed block
+    draws BOTH levels -- the dense-activity bar; the end anchor keeps
+    the view edge honest). (2) THE HONEST SPAN: flank anchors keep
+    the drawn span exactly [x0, x(N-1)] at EVERY zoom (his test at
+    100 %). (3) THE VIEW RE-DERIVATION: a genuine X-view change (and
+    a resize) re-derives from the retained words (D-4) at the 120 ms
+    coalescing cadence the decoder bands already ride, into the SAME
+    series. (4) THE BUDGET FIFO + THE SERIES REUSE: capacity =
+    max(1024, 2 x widthPx + 16) -- N-INDEPENDENT, and since the
+    payload is bounded by the same budget, eviction is impossible BY
+    CONSTRUCTION; the series are reused (grow-only), and the LA rides
+    the ShowCapture facade while the rolling AppendStream path (the
+    digital scope's live windows) keeps its exact old contract. The
+    transition list stays EXACT under pooling (the hover readout and
+    the marker snapping read the data, never the pixels). UI-side
+    round: no console cards (the law); mirror
+    mirror_r85_lane_fifo_and_pixel_budget.py (10 laws) is the
+    executable spec."""
+    problems = []
+
+    # ---- the chart law ----
+    chart_path = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Charting', 'Views', 'DigitalLaneChart.xaml.cs')
+    with open(chart_path, 'r', encoding='utf-8-sig') as f:
+        dc_raw = f.read()
+    dc = ''.join(c for _kind, c in scan_csharp(dc_raw))
+    if dc.count('public const int PixelPayloadFactor = 2;') != 1:
+        problems.append('PixelPayloadFactor must be HIS number: 2 ("2x the chart width")')
+    if dc.count('private int LaneBudgetPoints()') != 1:
+        problems.append('the pixel-budget helper must exist')
+    if dc.count('public int BeginStream()') != 1 or dc.count('Math.Max(1024, LaneBudgetPoints() + 16)') != 1:
+        problems.append('the budget FIFO must exist (max(1024, 2xWidth+16) — N-independent, eviction impossible)')
+    if dc.count('private void EnsureLaneCapacity(int lane, int needed)') != 1:
+        problems.append('the ONE series owner must exist (the reused, grow-only series)')
+    if dc.count('var fresh = new XyDataSeries<double, double>') != 1:
+        problems.append('a new series may be created ONLY on a grow (the 16-per-capture swap disease must be gone)')
+    if dc.count('public void ShowCapture(uint[] words, double sampleRateHz)') != 1:
+        problems.append('the LA finite-capture facade must exist (retained + budget + the view emit)')
+    if dc.count('private void EmitLanesForView()') != 1:
+        problems.append('the view re-derivation emitter must exist')
+    if dc.count('private void ScheduleLaneLod()') != 1 or dc.count('ScheduleLaneLod();') != 2:
+        problems.append('the lane LOD must ride the view change AND the resize (2 call sites)')
+    if dc.count('EmitLanesForView();') != 3:
+        problems.append('the emitter must serve ShowCapture, RemapLanes and the LOD tick (3 call sites)')
+    # the block law (both passes) + the budget arithmetic
+    if dc.count('int s = w0 + (int)((long)c * (w1 - w0) / blocks);') != 2:
+        problems.append('the integer block law must ride BOTH passes (the count and the emit)')
+    if dc.count('int e = Math.Max(s + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / blocks));') != 2:
+        problems.append('the block end must absorb the remainder (both passes)')
+    if dc.count('bool pooled = pointCount > budget;') != 1:
+        problems.append('the DECIDING line: the window pools exactly when the exact geometry exceeds the budget (his own threshold)')
+    if dc.count('blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 2);') != 1:
+        problems.append('the block count must respect the budget WITH its end anchor')
+    # the bar (BOTH levels) + the anchors
+    if dc.count('EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + lo * ampY);') != 1 \
+            or dc.count('EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);') != 1:
+        problems.append('a mixed block must draw BOTH levels (the dense-activity bar)')
+    if dc.count('EmitInto(xs, ys, ref pc, t0 + (w1 - 1) * dt, baseY + lastLevel * ampY);') != 1:
+        problems.append('the end anchor must keep the view edge honest')
+    if dc.count('EmitInto(xs, ys, ref pc, t0, baseY + LevelOf(words[0], lane) * ampY);') != 1 \
+            or dc.count('EmitInto(xs, ys, ref pc, t0 + (n - 1) * dt, baseY + LevelOf(words[n - 1], lane) * ampY);') != 1:
+        problems.append('the flank anchors must keep the drawn span exactly [x0, x(N-1)] at every zoom')
+    # the exact edges under pooling (the data readout)
+    if dc.count('_laneEdges[lane].Add(') != 2:
+        problems.append('the transition list must be collected by the exact walk AND the rolling emit (the readout is data, never pixels)')
+    # the two-pass guard survives
+    if dc_raw.count('The lane emit count disagreed with the count pass') != 2:
+        problems.append('the R237 two-pass guard must ride BOTH emitters (the rolling EmitChunk and the view emit)')
+    # the rolling path is untouched (the scope's own law)
+    if dc.count('public void AppendStream(uint[] words, double sampleRateHz)') != 1 \
+            or dc.count('private void EmitChunk(uint[] words, double sampleRateHz, double t0)') != 1:
+        problems.append('the rolling AppendStream/EmitChunk path must keep its exact old contract (the digital scope lives on it)')
+
+    # ---- the window rides the facade ----
+    win_path = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'LogicAnalyzerWindow.xaml.cs')
+    with open(win_path, 'r', encoding='utf-8-sig') as f:
+        lw_raw = f.read()
+    if lw_raw.count('LaneChart.ShowCapture(words, Fs);') != 1 \
+            or lw_raw.count('LaneChart.ShowCapture(document.Words, document.SampleRateHz);') != 1:
+        problems.append('BOTH LA sites (the capture and the document load) must ride ShowCapture')
+    if 'BeginStream(Math.Max(100000' in lw_raw:
+        problems.append('the old depth-sized FIFO call must be GONE from the LA window (it beheaded dense lanes)')
+
+    # ---- the digital scope's rolling law stands ----
+    scope_path = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'DigitalScopeWindow.xaml.cs')
+    with open(scope_path, 'r', encoding='utf-8-sig') as f:
+        ds_raw = f.read()
+    if 'LaneChart.BeginStream(4096)' not in ds_raw:
+        problems.append('the digital scope\'s rolling BeginStream(4096) must be untouched (its FIFO IS its product)')
+
+    # ---- the mirror ----
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r85_lane_fifo_and_pixel_budget.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r85_lane_fifo_and_pixel_budget.py must exist (mirror-first: the lane FIFO + pixel budget round)')
+    else:
+        try:
+            r85r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r85r.stdout:
+                problems.append('mirror_r85_lane_fifo_and_pixel_budget.py must PASS: ' + r85r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r85_lane_fifo_and_pixel_budget.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R85 the honest lane FIFO + the pixel-bounded payload (S17b5-01 + S17b5-02 from his V2 line-by-line report). S17b5-01: the window built the series with BeginStream(max(100000, depth + 16)) -- the FIFO holds DEPTH + 16 POINTS, but a dense lane earns 2 + 2 x edges ~= 2 x depth POINTS (a counter on D0, ~50% duty random): at depth 100k that is ~200,000 points against a 100,016-point FIFO and SciChart evicted the OLDEST points -- only the second half of the time was drawn while the axis showed the whole capture (his test: the counter at depth 100k must span >= 99.9% of the time; the default 10k depth was safe). S17b5-02: series.Append handed SciChart up to ~200k points in ONE call x 16 lanes (the report's own SciChart finding: >= 8k-16k per call already hurts), and BeginStream built 16 FRESH XyDataSeries per capture/remap -- the series-swap disease the scope's live path shed in S9. THE LAW, four halves: (1) the PIXEL BUDGET (his own threshold, 2x the chart width): a lane's window payload never exceeds PixelPayloadFactor x widthPx; the exact geometry when it fits (the identity -- sparse captures and deep-zoom windows draw exactly the old law's points), integer min/max blocks when it does not (PoolGrid's own shape; a mixed block draws BOTH levels -- the dense-activity bar, the digital edition of the analog min/max decimation; the end anchor keeps the view edge honest). (2) THE HONEST SPAN: the flank anchors keep the drawn span exactly [x0, x(N-1)] at EVERY zoom (his test passes at 100%). (3) THE VIEW RE-DERIVATION: a genuine X-view change (and a resize) re-derives from the retained words (D-4) at the 120 ms coalescing cadence the decoder bands already ride (R80), into the SAME series (Clear + Append). (4) THE BUDGET FIFO + THE SERIES REUSE: capacity = max(1024, 2 x widthPx + 16) -- N-independent (a 50M-word document costs the same display memory as a 10k capture), and since the payload is bounded by the same budget, eviction is impossible BY CONSTRUCTION; the series are reused (grow-only, one new object only on a grow); the LA rides the ShowCapture facade while the rolling AppendStream path (the digital scope's live windows) keeps its exact old contract. The transition list stays EXACT under pooling (the hover readout and the marker snapping read the data, never the pixels). UI-side round: no console cards (the standing law); the 6b series-reuse bench for the LA is bench-pending. Mirror mirror_r85_lane_fifo_and_pixel_budget.py (10 laws) is the executable spec", check_r85_lane_fifo_and_pixel_budget_round),
 ])
 
 

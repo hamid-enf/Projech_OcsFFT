@@ -83,6 +83,18 @@ namespace Enf.OcsFFT.Charting.Views
         // count varies and reallocates — bounded by its real transitions.
         private readonly double[][] _emitX = new double[LaneCount][];
         private readonly double[][] _emitY = new double[LaneCount][];
+        // R85 (S17b5-02): the REUSED series — one per lane for the chart's
+        // whole life; a new object appears only when the capacity must
+        // GROW (the 16-fresh-series-per-capture swap disease dies here;
+        // the scope's own S9 law, RestartStreamKeepingSeries, joins this
+        // chart).
+        private readonly XyDataSeries<double, double>[] _laneSeries = new XyDataSeries<double, double>[LaneCount];
+        /// <summary>R85 (S17b5-01/02): the pixel payload factor — HIS OWN
+        /// threshold («وقتی لبه‌ها بیش از ۲× پهنای چارت باشند»): a lane's
+        /// window payload binds at 2x the chart width in points.</summary>
+        public const int PixelPayloadFactor = 2;
+        // R85: the lane re-derivation rides the band-LOD timer's cadence.
+        private bool _laneLodPending;
         // R237: the lane rail's live level badges (row 0 = D0, the top lane).
         private readonly TextBlock[] _railLevel = new TextBlock[LaneCount];
         private readonly Border[] _railRow = new Border[LaneCount];
@@ -258,6 +270,9 @@ namespace Enf.OcsFFT.Charting.Views
             // R80: decoder-band LOD throttle (see ScheduleBandLod).
             _bandLodTimer.Interval = TimeSpan.FromMilliseconds(120);
             _bandLodTimer.Tick += OnBandLodTick;
+            // R85: a resize changes the PIXEL BUDGET — the lanes re-derive
+            // at the new width (the bands' own cadence carries it).
+            Chart.SizeChanged += delegate { ScheduleLaneLod(); };
             Loaded += delegate { RedrawOverview(); };
             // R253 (the chart lifecycle — the R252-c law, ported to the
             // digital chart): a DispatcherTimer's Tick holds its owner
@@ -353,10 +368,10 @@ namespace Enf.OcsFFT.Charting.Views
                 // must not move).
                 long savedPosition = _position;
                 double savedMaxTime = _maxTimeSeconds;
-                BeginStream(Math.Max(100, _retainedWords.Length + 16));
+                BeginStream();   // R85: the pixel-budget capacity, the reused series (the clock restores around it)
                 _position = savedPosition;
                 _maxTimeSeconds = savedMaxTime;
-                EmitChunk(_retainedWords, _retainedRate, _retainedT0);
+                EmitLanesForView();   // R85: the retained chunk at the SAME t0, the current view, the pooled law
             }
             foreach (BoxAnnotation box in _measureRegions)
             {
@@ -627,15 +642,82 @@ namespace Enf.OcsFFT.Charting.Views
             if (fifoCapacity < 100) fifoCapacity = 100;
             for (int i = 0; i < LaneCount; i++)
             {
-                var series = new XyDataSeries<double, double>
-                {
-                    FifoCapacity = fifoCapacity
-                };
-                _lanes[i].DataSeries = series;
+                // R85 (S17b5-02): the series are REUSED — one per lane,
+                // the capacity GROWS only (never shrinks, never swaps).
+                EnsureLaneCapacity(i, fifoCapacity);
+                _laneSeries[i].Clear();
+                _lanes[i].DataSeries = _laneSeries[i];
                 _hasLastLevel[i] = false;
             }
             _position = 0;
             _maxTimeSeconds = 0;
+            UpdateNavRegion();
+        }
+
+        /// <summary>R85: the ONE series owner — the cached series when its
+        /// capacity already covers the need, a fresh (bigger) one only on
+        /// a GROW. Every emit rides this door: the payload can never
+        /// exceed the FIFO, so eviction is impossible by construction.</summary>
+        private void EnsureLaneCapacity(int lane, int needed)
+        {
+            var current = _laneSeries[lane];
+            if (current != null && current.FifoCapacity >= needed) return;
+            int cap = Math.Max(needed, Math.Max(1024, current != null ? current.FifoCapacity : 0));
+            var fresh = new XyDataSeries<double, double>
+            {
+                FifoCapacity = cap
+            };
+            _laneSeries[lane] = fresh;   // the ONE legal recreate: the grow
+            _lanes[lane].DataSeries = fresh;
+        }
+
+        /// <summary>R85 (S17b5-01): the pixel budget — the payload a lane's
+        /// window may carry (HIS threshold: 2x the chart width).</summary>
+        private int LaneBudgetPoints()
+        {
+            return PixelPayloadFactor * (int)Math.Max(100.0, Chart.ActualWidth);
+        }
+
+        /// <summary>R85 (S17b5-01): the budget FIFO — max(1024,
+        /// 2 x widthPx + 16), N-INDEPENDENT (a 50M-word document costs the
+        /// same display memory as a 10k capture). The old law sized the
+        /// FIFO at depth + 16 POINTS while a dense lane earns ~2 x depth
+        /// points, so SciChart evicted the OLDEST points and the first
+        /// half of the waveform silently vanished while the axis showed
+        /// the whole capture. Since the law bounds the payload by the
+        /// SAME budget, the FIFO can never wrap: the head can never fall
+        /// off, at any depth and any zoom.</summary>
+        public int BeginStream()
+        {
+            int cap = Math.Max(1024, LaneBudgetPoints() + 16);
+            BeginStream(cap);
+            return cap;
+        }
+
+        /// <summary>R85 (S17b5-01 + S17b5-02): the LA's finite capture —
+        /// the honest facade. The old shape borrowed the rolling stream's
+        /// (BeginStream(depth + 16) + ONE exact AppendStream of every
+        /// transition — up to ~200k points per lane in a single SciChart
+        /// call, x16 lanes): a dense lane wrapped the FIFO and lost its
+        /// head. THIS law: the retained capture (D-4) + the budget series
+        /// + the view emit — the span always covers 100 % of the capture,
+        /// the payload is pixel-bound, and every zoom re-derives from the
+        /// words. The rolling AppendStream path (the digital scope's live
+        /// windows) keeps its exact old contract.</summary>
+        public void ShowCapture(uint[] words, double sampleRateHz)
+        {
+            if (words == null || words.Length == 0) return;
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            }
+            BeginStream();               // the budget capacity, the reused series, the clock reset
+            _retainedWords = words;      // D-4: retained for the remap AND the zoom re-derivation
+            _retainedRate = sampleRateHz;
+            _retainedT0 = 0;
+            _position = words.Length;
+            _maxTimeSeconds = words.Length / sampleRateHz;
+            EmitLanesForView();
             UpdateNavRegion();
         }
 
@@ -772,6 +854,207 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
 
+        }
+
+        /// <summary>R85 (S17b5-01 + S17b5-02): the lane re-derivation —
+        /// the retained capture (D-4) re-emitted for the CURRENT view at
+        /// the pixel budget. THE LAW: the view window's exact geometry
+        /// when it fits the budget (the identity — sparse captures and
+        /// deep-zoom windows draw exactly the old law's points); integer
+        /// min/max blocks when it does not (PoolGrid's own shape — a
+        /// mixed block draws BOTH levels, the dense-activity bar; the end
+        /// anchor keeps the view edge honest); the flank anchors keep the
+        /// drawn span EXACTLY [x0, x(N-1)] at every zoom (his 99.9 % test
+        /// passes at 100 %); the transition list stays EXACT under
+        /// pooling (the hover readout and the marker snapping read the
+        /// DATA, never the pixels); the two-pass count guard survives
+        /// (R237); the payload rides the SAME reused series (Clear +
+        /// Append — a new series only when the capacity must grow).</summary>
+        private void EmitLanesForView()
+        {
+            if (_retainedWords == null || _retainedWords.Length == 0 || !(_retainedRate > 0)) return;
+            uint[] words = _retainedWords;
+            int n = words.Length;
+            double dt = 1.0 / _retainedRate;
+            double t0 = _retainedT0;
+            double spanSeconds = t0 + (n - 1) * dt;
+
+            // the window: the current X view clipped to the capture; the
+            // whole span before a view exists (the first render).
+            int w0 = 0, w1 = n;
+            if (_axisXMax > _axisXMin)
+            {
+                if (_axisXMin > t0)
+                {
+                    w0 = (int)Math.Floor((_axisXMin - t0) / dt);
+                    if (w0 < 0) w0 = 0;
+                    if (w0 > n - 1) w0 = n - 1;
+                }
+                if (_axisXMax < spanSeconds)
+                {
+                    w1 = (int)Math.Ceiling((_axisXMax - t0) / dt) + 1;   // one sample of pan headroom past the edge
+                    if (w1 > n) w1 = n;
+                    if (w1 <= w0) w1 = w0 + 1;
+                }
+            }
+            int widthPx = (int)Math.Max(100.0, Chart.ActualWidth);
+            int budget = PixelPayloadFactor * widthPx;
+
+            for (int lane = 0; lane < LaneCount; lane++)
+            {
+                _laneEdges[lane].Clear();   // rebuilt from THIS pass — EXACT, pooled or not
+                double baseY = LaneBaseY(lane);
+                double ampY = LaneAmpOf(lane);
+                int firstLevel = LevelOf(words[w0], lane);
+                int seam = w0 > 0 ? LevelOf(words[w0 - 1], lane) : firstLevel;
+
+                // ---- PASS 1 (the R237 two-pass law): the exact count and
+                // the EXACT edge walk (the readout is data, never pixels).
+                int previous = seam;
+                int pointCount = 1;                                   // the start anchor
+                if (firstLevel != previous)
+                {
+                    pointCount += 1;                                  // the leading vertical (the seam)
+                    previous = firstLevel;
+                }
+                for (int i = w0 + 1; i < w1; i++)
+                {
+                    int level = LevelOf(words[i], lane);
+                    if (level != previous)
+                    {
+                        _laneEdges[lane].Add(t0 + i * dt);
+                        pointCount += 2;
+                        previous = level;
+                    }
+                }
+                pointCount += 1;                                      // the end anchor
+
+                bool pooled = pointCount > budget;
+                int blocks = 0;
+                if (pooled)
+                {
+                    // the pooled count: min/max per block + the end anchor
+                    // (blocks <= (budget-1)/2 so the window payload with its
+                    // end anchor stays under the budget)
+                    blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 2);
+                    pointCount = 1;                                   // the end anchor
+                    for (int c = 0; c < blocks; c++)
+                    {
+                        int s = w0 + (int)((long)c * (w1 - w0) / blocks);
+                        int e = Math.Max(s + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / blocks));
+                        int lo = LevelOf(words[s], lane), hi = lo;
+                        for (int i = s + 1; i < e; i++)
+                        {
+                            int level = LevelOf(words[i], lane);
+                            if (level < lo) lo = level;
+                            if (level > hi) hi = level;
+                        }
+                        pointCount += lo == hi ? 1 : 2;
+                    }
+                }
+                int flank = (w0 > 0 ? 2 : 0) + (w1 < n ? 1 : 0);
+                pointCount += flank;
+
+                if (_emitX[lane] == null || _emitX[lane].Length != pointCount)
+                {
+                    _emitX[lane] = new double[pointCount];
+                    _emitY[lane] = new double[pointCount];
+                }
+                double[] xs = _emitX[lane];
+                double[] ys = _emitY[lane];
+                int pc = 0;
+
+                // ---- the left flank: the capture's start level + the seam
+                // (the drawn span starts at x0 — the axis never lies).
+                if (w0 > 0)
+                {
+                    EmitInto(xs, ys, ref pc, t0, baseY + LevelOf(words[0], lane) * ampY);
+                    EmitInto(xs, ys, ref pc, t0 + w0 * dt, baseY + seam * ampY);
+                }
+
+                // ---- PASS 2: the SAME geometry, emitted.
+                if (!pooled)
+                {
+                    previous = seam;
+                    EmitInto(xs, ys, ref pc, t0 + w0 * dt, baseY + previous * ampY);
+                    if (firstLevel != previous)
+                    {
+                        EmitInto(xs, ys, ref pc, t0 + w0 * dt, baseY + firstLevel * ampY);
+                        previous = firstLevel;
+                    }
+                    for (int i = w0 + 1; i < w1; i++)
+                    {
+                        int level = LevelOf(words[i], lane);
+                        if (level != previous)
+                        {
+                            double x = t0 + i * dt;
+                            EmitInto(xs, ys, ref pc, x, baseY + previous * ampY);
+                            EmitInto(xs, ys, ref pc, x, baseY + level * ampY);
+                            previous = level;
+                        }
+                    }
+                    EmitInto(xs, ys, ref pc, t0 + (w1 - 1) * dt, baseY + previous * ampY);
+                    _lastLevel[lane] = previous;
+                }
+                else
+                {
+                    for (int c = 0; c < blocks; c++)
+                    {
+                        int s = w0 + (int)((long)c * (w1 - w0) / blocks);
+                        int e = Math.Max(s + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / blocks));
+                        int lo = LevelOf(words[s], lane), hi = lo;
+                        for (int i = s + 1; i < e; i++)
+                        {
+                            int level = LevelOf(words[i], lane);
+                            if (level < lo) lo = level;
+                            if (level > hi) hi = level;
+                        }
+                        EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + lo * ampY);
+                        if (hi != lo)
+                        {
+                            EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);   // the dense-activity bar: BOTH levels
+                        }
+                    }
+                    int lastLevel = LevelOf(words[w1 - 1], lane);
+                    EmitInto(xs, ys, ref pc, t0 + (w1 - 1) * dt, baseY + lastLevel * ampY);   // the end anchor: the view edge stays honest
+                    _lastLevel[lane] = lastLevel;
+                }
+                _hasLastLevel[lane] = true;
+
+                // ---- the right flank: the capture's end level.
+                if (w1 < n)
+                {
+                    EmitInto(xs, ys, ref pc, t0 + (n - 1) * dt, baseY + LevelOf(words[n - 1], lane) * ampY);
+                }
+
+                if (pc != pointCount)
+                {
+                    throw new InvalidOperationException("The lane emit count disagreed with the count pass (" + pc + " vs " + pointCount + ") — the two-pass law is broken.");
+                }
+
+                // the reused series at the right capacity — the payload can
+                // never exceed the FIFO (eviction is impossible by law).
+                EnsureLaneCapacity(lane, pointCount);
+                var series = _laneSeries[lane];
+                series.Clear();
+                if (pointCount > 0)
+                {
+                    series.Append(xs, ys);
+                }
+            }
+            UpdateNavRegion();
+        }
+
+        /// <summary>R85: the lane re-derivation rides the SAME 120 ms
+        /// coalescing cadence as the decoder bands (one timer, two
+        /// passes — a zoom burst re-derives once, on the trailing
+        /// edge).</summary>
+        private void ScheduleLaneLod()
+        {
+            _laneLodPending = true;
+            if (_bandLodPending) return;   // the cadence is already armed — its tick carries us
+            _bandLodTimer.Stop();
+            _bandLodTimer.Start();
         }
 
         /// <summary>Raised while/after a time marker is dragged (slot, seconds).</summary>
@@ -996,6 +1279,12 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _bandLodQueued = false;
                 ScheduleBandLod();
+            }
+            // R85: the lane re-derivation rides the same cadence
+            if (_laneLodPending)
+            {
+                _laneLodPending = false;
+                EmitLanesForView();
             }
         }
 
@@ -1777,6 +2066,7 @@ namespace Enf.OcsFFT.Charting.Views
             _axisXMin = a;
             _axisXMax = b;
             ScheduleBandLod();   // R80: re-merge the decoder bands for this zoom
+            ScheduleLaneLod();   // R85: re-derive the lanes from the retained words at this density
             if (IsEchoOfPush(a, b)) return;            // our own programmatic write
             UpdateNavRegion();                          // the region may have grown just now
             if (LooksLikeAutoRange(a, b)) return;       // the auto-range engine, not the user

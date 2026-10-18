@@ -11024,3 +11024,69 @@ mirror's seed dies). Battery **350/350**. Expected bench: **3164
 passed / 0 failed without the DLL, 3165 with it** (+5 cards).
 
 Firmware untouched. Stamp R282.180 / 0.1.180.
+
+
+## PART R85 — THE HONEST LANE FIFO + THE PIXEL-BOUNDED PAYLOAD (S17b5-01 + S17b5-02)
+
+(The LA family, from his V2 line-by-line report.)
+
+ROOT 1 (S17b5-01): the window built the series with
+BeginStream(max(100000, depth + 16)) — the FIFO holds DEPTH + 16
+POINTS, but a dense lane (a counter on D0, a ~50 % duty random)
+earns 2 + 2×edges ≈ 2×depth POINTS. At depth 100k that is ~200,000
+points against a 100,016-point FIFO: SciChart evicted the OLDEST
+points and only the second half of the time was drawn while the
+axis showed the whole capture — his test: the counter at depth 100k
+must span ≥ 99.9 % of the time. The default 10k depth was safe,
+which is why it hid.
+
+ROOT 2 (S17b5-02): series.Append handed SciChart up to ~200k points
+in ONE call × 16 lanes (his own SciChart finding: ≥ 8k–16k per call
+already hurts), and BeginStream built 16 FRESH XyDataSeries per
+capture/remap — the series-swap disease the scope's live path shed
+in S9.
+
+THE LAW, four halves — the finite capture stops borrowing the
+rolling stream's shape:
+
+1. THE PIXEL BUDGET (his own threshold: «وقتی لبه‌ها بیش از ۲× پهنای
+   چارت باشند»): a lane's window payload never exceeds
+   PixelPayloadFactor × widthPx (factor 2). The exact geometry when
+   it fits — the IDENTITY: sparse captures and deep-zoom windows
+   draw exactly the old law's points. Integer min/max blocks when it
+   does not (PoolGrid's own shape — a mixed block draws BOTH levels,
+   the dense-activity bar, the digital edition of the analog min/max
+   decimation; the end anchor keeps the view edge honest).
+2. THE HONEST SPAN: the flank anchors keep the drawn span exactly
+   [x0, x(N−1)] at EVERY zoom — his 99.9 % test passes at 100 %.
+3. THE VIEW RE-DERIVATION: a genuine X-view change (and a resize —
+   the budget grows with the width) re-derives from the retained
+   words (D-4) at the 120 ms coalescing cadence the decoder bands
+   already ride (R80), into the SAME series (Clear + Append).
+4. THE BUDGET FIFO + THE SERIES REUSE: capacity = max(1024,
+   2×widthPx + 16) — N-INDEPENDENT (a 50M-word document costs the
+   same display memory as a 10k capture), and since the payload is
+   bounded by the same budget, EVICTION IS IMPOSSIBLE BY
+   CONSTRUCTION. The series are reused (grow-only); the LA rides the
+   ShowCapture facade while the rolling AppendStream path (the
+   digital scope's live windows) keeps its exact old contract.
+
+The transition list (_laneEdges — the hover readout and the marker
+snapping) stays EXACT under pooling: the readouts read the DATA,
+never the pixels. The two-pass count guard (R237) rides the new
+emitter too. UI-side round: no console cards (the standing law); the
+6b series-reuse bench for the LA is bench-pending.
+
+Mirror-first (mirror_r85_lane_fifo_and_pixel_budget.py, 10 laws —
+the head loss reproduced with his own numbers: the old FIFO keeps
+50.008 % of a dense 100k capture, the law draws 100 %). The
+negative battery taught its own lesson twice: the deciding line
+(`bool pooled = pointCount > budget;`) needed its OWN pin (NEG B
+first walked past an existence-only check), and R238's mapping pin
+was TRUED to the third consumer (the same law, new shape). Negatives
+4/4 (the depth-sized FIFO returns; the budget decision dies; the
+series swap returns; the mirror's block law breaks). Battery
+**351/351**. Expected bench: **3165 passed / 0 failed without the
+DLL, 3166 with it** (+1 check, no new cards).
+
+Firmware untouched. Stamp R282.181 / 0.1.181.

@@ -522,8 +522,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
-            LaneChart.BeginStream(Math.Max(100000, depth + 16));
-            LaneChart.AppendStream(words, Fs);
+            LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
             _decodeRows.Clear();
@@ -1903,8 +1902,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _capture = new LogicCapture(document.Words, document.SampleRateHz,
                 document.LaneCount);
-            LaneChart.BeginStream(Math.Max(100000, document.Words.Length + 16));
-            LaneChart.AppendStream(document.Words, document.SampleRateHz);
+            LaneChart.ShowCapture(document.Words, document.SampleRateHz);   // R85: the same law on the document load
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
             _decodeRows.Clear();
