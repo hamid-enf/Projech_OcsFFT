@@ -10,11 +10,29 @@
 // (1 s .. 1 ps) as the COARSEST unit whose per-sample step is an integer
 // (1 MS/s -> "1 us", step 1; 10 GS/s -> "100 ps"; 2.5 MS/s -> "100 ns",
 // step 4). When the sample period is not an integer multiple of any unit
-// (e.g. 3 MS/s), the file falls back to 1 ps with rounded steps and SAYS
-// SO in a $comment — never a silent distortion.
+// (e.g. 3 MS/s), the file falls back to 1 ps with per-sample rounding
+// and SAYS SO in a $comment — never a silent distortion.
 //
 // Deterministic by construction: no $date (same capture -> identical
 // file; the golden tests rely on it).
+//
+// R102 (S17a3-08, his V2 line-by-line report — «ظرفیت خالی و رانش
+// کوانتیزه»):
+//   * THE DRIFT LAW: the quantized arm used to stamp s * step with
+//     step = round(period in ps) — the error accumulated LINEARLY (at
+//     3 MS/s, a third of a picosecond per sample: sample 1,000,000
+//     landed 333 ns late) while the $comment claimed "never a silent
+//     distortion". Now the timestamp of sample s is the NEAREST
+//     picosecond to its true time — round(s * period / 1 ps) — the
+//     error bounded at half a tick at EVERY sample, never accumulating.
+//     The integral arm keeps s * step (exact long arithmetic,
+//     bit-identical to every existing golden).
+//   * THE CAPACITY LAW: the builder was born EMPTY (capacity 16) and
+//     doubled its way up through every growth event (each a full copy).
+//     Now a counting pass sizes it from the capture's own truth (the
+//     change count — a flat capture sizes tiny, a busy capture sizes
+//     full; never a magic constant), and Save() STREAMS to the file
+//     through a TextWriter — the whole string is never alive.
 // =====================================================================
 
 using System;
@@ -43,7 +61,52 @@ namespace Enf.OcsFFT.Core.Capture
         public static string Export(LogicCapture capture)
         {
             if (capture == null) throw new ArgumentNullException("capture");
+            // R102: the counting pass sizes the builder — never born empty
+            // to double its way up (a flat capture sizes tiny, a busy one
+            // full; the capture's own truth, never a magic constant)
+            var sb = new StringBuilder(CapacityFor(capture));
+            using (var writer = new StringWriter(sb, CultureInfo.InvariantCulture))
+            {
+                WriteVcd(writer, capture);
+            }
+            return sb.ToString();
+        }
 
+        /// <summary>Write the VCD file (R102: STREAMED through a
+        /// TextWriter — the whole string is never alive).</summary>
+        public static void Save(string path, LogicCapture capture)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            if (capture == null) throw new ArgumentNullException("capture");
+            using (var writer = new StreamWriter(path, false, new UTF8Encoding(false), 64 * 1024))
+            {
+                WriteVcd(writer, capture);
+            }
+        }
+
+        /// <summary>R102: the builder's capacity, from the capture's own
+        /// truth — one O(N) counting pass (no allocation) over the change
+        /// count. lanes x 36 covers the $var line (~24 with a two-digit id)
+        /// plus the #0 initial value line (3) plus header slack; a change
+        /// block is '#'+digits+'\\n' plus 3 chars per changed lane (an
+        /// upper bound at every lane width).</summary>
+        private static int CapacityFor(LogicCapture capture)
+        {
+            int changes = 0;
+            uint previous = capture.Words[0];
+            for (int s = 1; s < capture.Words.Length; s++)
+            {
+                if (capture.Words[s] != previous) changes++;
+                previous = capture.Words[s];
+            }
+            return 96 + capture.LaneCount * 36 + changes * (24 + 3 * capture.LaneCount);
+        }
+
+        /// <summary>The VCD body, writer-agnostic (R102): Export rides a
+        /// pre-sized StringWriter, Save rides a StreamWriter to the file —
+        /// the text is identical by construction (determinism).</summary>
+        private static void WriteVcd(TextWriter writer, LogicCapture capture)
+        {
             // ---- the timescale: coarsest integral unit, else 1 ps + note --
             double period = 1.0 / capture.SampleRateHz;
             string label = null;
@@ -65,51 +128,70 @@ namespace Enf.OcsFFT.Core.Capture
                 step = Math.Max(1, (long)Math.Round(period / 1e-12));
             }
 
-            var sb = new StringBuilder();
-            sb.Append("$version ENF OcsFFT ").Append(RoundToken()).Append(" $end\n");
+            writer.Write("$version ENF OcsFFT ");
+            writer.Write(RoundToken());
+            writer.Write(" $end\n");
             if (quantized)
             {
-                sb.Append("$comment times quantized to 1 ps (the sample period is not an integer multiple) $end\n");
+                // R102: the honest story the code now keeps — each stamp is
+                // the NEAREST tick to the true time; the error is bounded
+                // and cannot accumulate (the old stamp multiplied one
+                // rounding through every sample that followed)
+                writer.Write("$comment times quantized to 1 ps (the sample period is not an integer multiple) - each timestamp is the nearest picosecond to the true sample time; the error is bounded at 0.5 ps and never accumulates $end\n");
             }
-            sb.Append("$timescale ").Append(label).Append(" $end\n");
-            sb.Append("$scope module enf $end\n");
+            writer.Write("$timescale ");
+            writer.Write(label);
+            writer.Write(" $end\n");
+            writer.Write("$scope module enf $end\n");
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
-                sb.Append("$var wire 1 ").Append((char)(33 + lane))
-                  .Append(" D").Append(lane.ToString(CultureInfo.InvariantCulture)).Append(" $end\n");
+                writer.Write("$var wire 1 ");
+                writer.Write((char)(33 + lane));
+                writer.Write(" D");
+                writer.Write(lane.ToString(CultureInfo.InvariantCulture));
+                writer.Write(" $end\n");
             }
-            sb.Append("$upscope $end\n");
-            sb.Append("$enddefinitions $end\n");
+            writer.Write("$upscope $end\n");
+            writer.Write("$enddefinitions $end\n");
 
             // ---- the initial vector, then CHANGES ONLY --------------------
-            sb.Append("#0\n");
+            writer.Write("#0\n");
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
-                sb.Append(Bit(capture.Words[0], lane)).Append((char)(33 + lane)).Append('\n');
+                writer.Write(Bit(capture.Words[0], lane));
+                writer.Write((char)(33 + lane));
+                writer.Write('\n');
             }
             uint previous = capture.Words[0];
             for (int s = 1; s < capture.Words.Length; s++)
             {
                 uint word = capture.Words[s];
                 if (word == previous) continue;   // no change -> no timestamp
-                sb.Append('#').Append((s * step).ToString(CultureInfo.InvariantCulture)).Append('\n');
+                // R102 (S17a3-08) THE DRIFT LAW: the integral arm keeps the
+                // exact long arithmetic (s * step — bit-identical to every
+                // existing golden); the quantized arm stamps the NEAREST
+                // picosecond to the TRUE sample time — the error is bounded
+                // at half a tick at every sample, never accumulating (the
+                // old s * step carried one rounding error forward through
+                // every sample that followed: at 3 MS/s, sample 1,000,000
+                // landed 333 ns late).
+                long stamp = quantized
+                    ? (long)Math.Round(s * period / 1e-12)
+                    : s * step;
+                writer.Write('#');
+                writer.Write(stamp.ToString(CultureInfo.InvariantCulture));
+                writer.Write('\n');
                 for (int lane = 0; lane < capture.LaneCount; lane++)
                 {
                     if (Bit(word, lane) != Bit(previous, lane))
                     {
-                        sb.Append(Bit(word, lane)).Append((char)(33 + lane)).Append('\n');
+                        writer.Write(Bit(word, lane));
+                        writer.Write((char)(33 + lane));
+                        writer.Write('\n');
                     }
                 }
                 previous = word;
             }
-            return sb.ToString();
-        }
-
-        /// <summary>Write the VCD file.</summary>
-        public static void Save(string path, LogicCapture capture)
-        {
-            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            File.WriteAllText(path, Export(capture), new UTF8Encoding(false));
         }
 
         private static int Bit(uint word, int lane)

@@ -17,6 +17,26 @@
 //
 // Honest scope (v1): doubles only (samples/rates/origins). MATLAB lands
 // via this file; strings and structs are a deliberate non-goal.
+//
+// R102 (S17a3-07, his V2 line-by-line report — «نام متغیر و حافظه»):
+//   * THE NAME LAW: a variable name must be a VALID MATLAB IDENTIFIER —
+//     starts with a letter, continues letters/digits/underscore, length
+//     1..63. The old arm checked ASCII only: "ch 1"/"0x"/"a-b" wrote
+//     silently and MATLAB's load() RENAMED them (the user's script
+//     breaks); a name past 63 (namelengthmax) is SILENTLY TRUNCATED —
+//     two long names sharing the 63-char prefix COLLIDE and one variable
+//     overwrites the other on load: data loss dressed as an export. The
+//     writer names the rule and refuses.
+//   * THE MEMORY LAW (the R98 streaming idiom): the old write held THREE
+//     payload-proportional copies per export (the matrix body buffer +
+//     body.ToArray(), the full LittleEndian image of every double[], and
+//     the final stream.ToArray()) plus the MemoryStream's doubling churn.
+//     Now: the exact file size is COMPUTED before the first byte (the
+//     layout is deterministic), the stream is born full-size, elements
+//     stream IN PLACE through ONE shared 64 KiB scratch (8192 doubles —
+//     under the LOH threshold), and Save() writes straight to the
+//     FileStream — zero payload-proportional buffers alive. Bytes()
+//     keeps exactly ONE copy: the byte[] contract's own.
 // =====================================================================
 
 using System;
@@ -35,6 +55,11 @@ namespace Enf.OcsFFT.Core.Capture
         private const int MiDouble = 9;
         private const int MiMatrix = 14;
 
+        /// <summary>R102: the shared LE scratch — 8192 doubles = 64 KiB,
+        /// under the LOH threshold; one allocation per export, reused by
+        /// every variable's data element.</summary>
+        private const int ScratchDoubles = 8192;
+
         /// <summary>The deterministic header (no date — same input,
         /// byte-identical file).</summary>
         private const string HeaderText = "MATLAB 5.0 MAT-file, ENF OcsFFT";
@@ -43,27 +68,33 @@ namespace Enf.OcsFFT.Core.Capture
         /// dictionary order (each becomes a 1xN double matrix).</summary>
         public static byte[] Bytes(IDictionary<string, double[]> variables)
         {
-            if (variables == null || variables.Count == 0)
+            Validate(variables);   // R102: every refusal lands BEFORE the first byte
+            long size = ExactSize(variables);
+            if (size > int.MaxValue)
             {
-                throw new ArgumentException("The variable set is empty.");
+                // the honest bound: a byte[] contract cannot exceed the
+                // array ceiling — name it instead of dying in ToArray
+                throw new ArgumentException("The variable set exceeds the 2 GiB byte[] ceiling — export fewer or smaller channels.");
             }
-            using (var stream = new MemoryStream())
+            using (var stream = new MemoryStream((int)size))   // R102: born FULL-SIZE — zero growth events
             {
-                WriteHeader(stream);
-                foreach (KeyValuePair<string, double[]> entry in variables)
-                {
-                    WriteMatrix(stream, entry.Key, entry.Value);
-                }
-                return stream.ToArray();
+                WriteTo(stream, variables);
+                return stream.ToArray();   // the byte[] contract's single inherent copy
             }
         }
 
-        /// <summary>Write the .mat file (atomic house style: no — plain
-        /// write; the file is small and regenerable).</summary>
+        /// <summary>Write the .mat file (R102: STREAMED to the FileStream —
+        /// zero payload-proportional buffers alive; still a plain
+        /// sequential write, not atomic — the file is regenerable).</summary>
         public static void Save(string path, IDictionary<string, double[]> variables)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            File.WriteAllBytes(path, Bytes(variables));
+            Validate(variables);
+            using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write,
+                FileShare.None, 64 * 1024, FileOptions.SequentialScan))
+            {
+                WriteTo(stream, variables);
+            }
         }
 
         /// <summary>One capture as {"samples", "sample_rate"} — the
@@ -80,9 +111,87 @@ namespace Enf.OcsFFT.Core.Capture
         }
 
         // ------------------------------------------------------------------
-        // layout
+        // validation + sizing (R102)
         // ------------------------------------------------------------------
-        private static void WriteHeader(MemoryStream stream)
+        private static void Validate(IDictionary<string, double[]> variables)
+        {
+            if (variables == null || variables.Count == 0)
+            {
+                throw new ArgumentException("The variable set is empty.");
+            }
+            foreach (KeyValuePair<string, double[]> entry in variables)
+            {
+                ValidateName(entry.Key);
+                if (entry.Value == null)
+                {
+                    throw new ArgumentException("Variable '" + entry.Key + "' has no values.");
+                }
+            }
+        }
+
+        /// <summary>R102 (S17a3-07) THE NAME LAW: a variable name is a
+        /// valid MATLAB identifier — starts with an ASCII letter, continues
+        /// ASCII letters/digits/underscore, length 1..63 (namelengthmax).
+        /// Everything else is named and refused: MATLAB's load() renames
+        /// invalid identifiers and SILENTLY TRUNCATES past 63 — two long
+        /// names sharing the prefix collide, one variable overwrites the
+        /// other: data loss dressed as an export.</summary>
+        private static void ValidateName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                throw new ArgumentException("A variable name is empty.");
+            }
+            bool valid = name.Length <= 63 && name[0] < 128 && char.IsLetter(name[0]);
+            if (valid)
+            {
+                for (int i = 1; i < name.Length; i++)
+                {
+                    char c = name[i];
+                    if (c >= 128 || !(char.IsLetterOrDigit(c) || c == '_'))
+                    {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if (!valid)
+            {
+                throw new ArgumentException("Variable names must be MATLAB identifiers — start with a letter, continue with letters/digits/underscore, at most 63 characters (past 63, load() silently truncates and long names collide): '" + name + "'.");
+            }
+        }
+
+        /// <summary>R102: the EXACT file size, known before the first byte
+        /// (the layout is deterministic) — the stream is born full-size.</summary>
+        private static long ExactSize(IDictionary<string, double[]> variables)
+        {
+            long total = 128L;
+            foreach (KeyValuePair<string, double[]> entry in variables)
+            {
+                int namePad = ((entry.Key.Length + 7) / 8) * 8;
+                long dataBytes = 8L * entry.Value.Length;
+                long body = (8L + 8L) + (8L + 8L) + (8L + namePad) + (8L + dataBytes);
+                total += 8L + body;
+            }
+            return total;
+        }
+
+        // ------------------------------------------------------------------
+        // layout (streamed — R102: the elements write IN PLACE, the matrix
+        // length precomputed; the bytes are the layout the scipy golden
+        // pinned, unchanged by this round)
+        // ------------------------------------------------------------------
+        private static void WriteTo(Stream stream, IDictionary<string, double[]> variables)
+        {
+            byte[] scratch = new byte[ScratchDoubles * 8];   // one shared scratch per export
+            WriteHeader(stream);
+            foreach (KeyValuePair<string, double[]> entry in variables)
+            {
+                WriteMatrix(stream, entry.Key, entry.Value, scratch);
+            }
+        }
+
+        private static void WriteHeader(Stream stream)
         {
             byte[] text = Encoding.ASCII.GetBytes(HeaderText);
             int take = Math.Min(text.Length, 116);
@@ -101,42 +210,35 @@ namespace Enf.OcsFFT.Core.Capture
             stream.WriteByte((byte)'M');
         }
 
-        private static void WriteMatrix(MemoryStream stream, string name, double[] values)
+        private static void WriteMatrix(Stream stream, string name, double[] values, byte[] scratch)
         {
-            if (string.IsNullOrEmpty(name))
-            {
-                throw new ArgumentException("A variable name is empty.");
-            }
-            foreach (char c in name)
-            {
-                if (c >= 128)
-                {
-                    throw new ArgumentException("Variable names must be ASCII: '" + name + "'.");
-                }
-            }
-            if (values == null)
-            {
-                throw new ArgumentException("Variable '" + name + "' has no values.");
-            }
+            // (validated upfront by Validate — R102)
+            int namePad = ((name.Length + 7) / 8) * 8;
+            long dataBytes = 8L * values.Length;
+            long bodyLength = (8L + 8L) + (8L + 8L) + (8L + namePad) + (8L + dataBytes);
 
-            var body = new MemoryStream();
-            WriteElement(body, MiUint32, LittleEndianBytes(new[]
+            // the miMATRIX element: its tag carries the body length, the
+            // body streams sub-element by sub-element — no intermediate
+            // matrix buffer, no body copy (the R102 memory law)
+            stream.Write(LittleEndianBytes(new[] { (uint)MiMatrix, (uint)bodyLength }), 0, 8);
+
+            WriteElement(stream, MiUint32, LittleEndianBytes(new[]
             {
                 (uint)6,   // class: mxDOUBLE
                 (uint)0    // flags
             }));
-            WriteElement(body, MiInt32, LittleEndianBytes(new[]
+            WriteElement(stream, MiInt32, LittleEndianBytes(new[]
             {
-                1,               // rows
+                1,                       // rows
                 checked(values.Length)   // columns (a 1xN row vector)
             }));
-            WriteElement(body, MiInt8, Encoding.ASCII.GetBytes(name));
-            WriteElement(body, MiDouble, LittleEndianBytes(values));
-
-            WriteElement(stream, MiMatrix, body.ToArray());
+            byte[] nameBytes = new byte[namePad];
+            Encoding.ASCII.GetBytes(name, 0, name.Length, nameBytes, 0);
+            WriteElement(stream, MiInt8, nameBytes);
+            WriteDoublesElement(stream, values, scratch);
         }
 
-        private static void WriteElement(MemoryStream stream, int type, byte[] data)
+        private static void WriteElement(Stream stream, int type, byte[] data)
         {
             stream.Write(LittleEndianBytes(new[] { (uint)type, (uint)data.Length }), 0, 8);
             stream.Write(data, 0, data.Length);
@@ -147,20 +249,28 @@ namespace Enf.OcsFFT.Core.Capture
             }
         }
 
-        /// <summary>Little-endian doubles (the house CaptureFile pattern).</summary>
-        private static byte[] LittleEndianBytes(double[] values)
+        /// <summary>R102: the data element streams the doubles through the
+        /// shared scratch — never a full LittleEndian image of the payload
+        /// (8N is a multiple of 8: the spec's pad rule holds by
+        /// construction).</summary>
+        private static void WriteDoublesElement(Stream stream, double[] values, byte[] scratch)
         {
-            byte[] bytes = new byte[values.Length * 8];
-            Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
-            if (!BitConverter.IsLittleEndian) ReverseUnits(bytes, 8);
-            return bytes;
+            stream.Write(LittleEndianBytes(new[] { (uint)MiDouble, (uint)(8L * values.Length) }), 0, 8);
+            int chunk = scratch.Length / 8;
+            for (int offset = 0; offset < values.Length; offset += chunk)
+            {
+                int take = Math.Min(chunk, values.Length - offset);
+                Buffer.BlockCopy(values, offset * 8, scratch, 0, take * 8);
+                if (!BitConverter.IsLittleEndian) ReverseUnits(scratch, 8, take * 8);
+                stream.Write(scratch, 0, take * 8);
+            }
         }
 
         private static byte[] LittleEndianBytes(uint[] values)
         {
             byte[] bytes = new byte[values.Length * 4];
             Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
-            if (!BitConverter.IsLittleEndian) ReverseUnits(bytes, 4);
+            if (!BitConverter.IsLittleEndian) ReverseUnits(bytes, 4, bytes.Length);
             return bytes;
         }
 
@@ -168,13 +278,13 @@ namespace Enf.OcsFFT.Core.Capture
         {
             byte[] bytes = new byte[values.Length * 4];
             Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
-            if (!BitConverter.IsLittleEndian) ReverseUnits(bytes, 4);
+            if (!BitConverter.IsLittleEndian) ReverseUnits(bytes, 4, bytes.Length);
             return bytes;
         }
 
-        private static void ReverseUnits(byte[] bytes, int unit)
+        private static void ReverseUnits(byte[] bytes, int unit, int length)
         {
-            for (int i = 0; i < bytes.Length; i += unit)
+            for (int i = 0; i + unit <= length; i += unit)
             {
                 Array.Reverse(bytes, i, unit);
             }

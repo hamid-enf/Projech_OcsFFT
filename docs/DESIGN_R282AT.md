@@ -12224,3 +12224,66 @@ sweep, the birth door, the annotation door, the finite time law, the
 NaN-bound law). Battery 367/367.
 
 Firmware untouched. Stamp R282.202 / 0.1.202.
+
+## PART R102 — S17a3-07 + S17a3-08 ADJUDICATED: the exports round
+
+The last two members of the S17a3 family, adjudicated together (both
+are R126 exports, both carry one honesty face and one efficiency
+face):
+
+MAT (S17a3-07 — «نام متغیر و حافظه»):
+* THE NAME: the writer checked ASCII only. "ch 1", "0x", "a-b", "_x"
+  wrote silently — MATLAB's load() RENAMES invalid identifiers (the
+  user's script referencing the name breaks), and a name past 63
+  (namelengthmax) is SILENTLY TRUNCATED: two long names sharing the
+  63-char prefix COLLIDE and one variable overwrites the other on
+  load — data loss dressed as an export. THE LAW: a variable name is
+  a valid MATLAB identifier (letter start, [A-Za-z0-9_], 1..63),
+  refused with the rule named. (The scope's export path builds
+  variables from user channel names — the refusal surfaces through
+  the existing catch, honestly.)
+* THE MEMORY: three payload-proportional copies per export (the
+  matrix body buffer + body.ToArray(), the full LittleEndian image of
+  every double[], the final stream.ToArray()) plus the MemoryStream's
+  doubling churn. THE LAW (the R98 streaming idiom): the exact file
+  size is COMPUTED before the first byte (the layout is
+  deterministic), the stream is born full-size, the elements stream
+  in place through ONE shared 64 KiB scratch (8192 doubles — under
+  the LOH threshold), and Save() writes straight to the FileStream —
+  zero payload-proportional buffers alive. Bytes() keeps exactly one
+  copy: the byte[] contract's own. THE BYTES ARE UNCHANGED — the
+  scipy golden survives untouched.
+
+VCD (S17a3-08 — «ظرفیت خالی و رانش کوانتیزه»):
+* THE DRIFT: the quantized arm stamped s * step with step = round of
+  the period — the error accumulated LINEARLY (at 3 MS/s, a third of
+  a picosecond per sample: sample 1,000,000 landed 333 ns late) while
+  the $comment claimed "never a silent distortion". THE LAW: the
+  timestamp of sample s is the NEAREST unit tick to its true time —
+  round(s * period / unit) — the error bounded at half a tick at
+  EVERY sample, never accumulating. The integral arm keeps s * step
+  (exact long arithmetic, bit-identical to every existing golden);
+  the $comment now states the bound the code keeps.
+* THE EMPTY CAPACITY: the StringBuilder was born EMPTY (capacity 16)
+  and doubled its way up through every growth event. THE LAW: a
+  counting pass (O(N), no allocation) sizes the builder from the
+  capture's own truth — changes x per-change cost + lanes x 36; a
+  flat capture sizes tiny, a busy capture sizes full, never a magic
+  constant — and Save() STREAMS through a TextWriter (the whole
+  string is never alive; Export and Save produce identical text by
+  construction).
+
+Mirror-first: mirror_r102_mat_vcd_export.py, 7 laws — it convicted
+its own harness twice (the collision model mangled where MATLAB
+truncates; the capacity constants missed the #0 block). Two pins
+trued with the round: the R57 "ten links" pin now scoped to the R42
+cluster it charters (a whole-file count made every future boolean-twin
+card a breaker), and the R102 ban scan runs on code, not doc comments.
+Negatives 4/4 RED (the name law gutted, the drift reverted, the empty
+builder, the mirror oracle killed) + the honest control GREEN. Four
+console cards (the name law, the streamed-save equivalence + exact
+size, the bounded quantization stamps, the counting pass + streamed
+save). The sandbox was rebuilt mid-round (numpy lost — reinstalled;
+the battery re-run green after). Battery 368/368.
+
+Firmware untouched. Stamp R282.203 / 0.1.203.

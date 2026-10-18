@@ -29759,6 +29759,70 @@ VAL_ 300 Bbb 0 ""x"" ;
                     MatExport.Bytes(new Dictionary<string, double[]> { { "j\u00e4", new[] { 1.0 } } });
                 },
                 "mat: a non-ASCII variable name is refused");
+
+            // ---- R102 (S17a3-07): the name law ----------------------------
+            SelfTest.Check(
+                SelfTest.Throws<ArgumentException>(delegate
+                {
+                    MatExport.Bytes(new Dictionary<string, double[]> { { "ch 1", new[] { 1.0 } } });
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
+                {
+                    MatExport.Bytes(new Dictionary<string, double[]> { { "0x", new[] { 1.0 } } });
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
+                {
+                    MatExport.Bytes(new Dictionary<string, double[]> { { "a-b", new[] { 1.0 } } });
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
+                {
+                    MatExport.Bytes(new Dictionary<string, double[]> { { "_x", new[] { 1.0 } } });
+                })
+                && SelfTest.Throws<ArgumentException>(delegate
+                {
+                    MatExport.Bytes(new Dictionary<string, double[]> { { new string('n', 64), new[] { 1.0 } } });
+                })
+                && MatExport.Bytes(new Dictionary<string, double[]>
+                {
+                    { new string('n', 63), new[] { 1.0 } }
+                }).Length > 128,
+                "R102/S17a3-07 the name law: 'ch 1'/'0x'/'a-b'/'_x' and the 64-char name are refused — MATLAB's load() RENAMES invalid identifiers (the user's script breaks) and SILENTLY TRUNCATES past 63 (namelengthmax): two long names sharing the prefix collide and one variable overwrites the other on load, data loss dressed as an export; the 63-char valid identifier writes");
+
+            // ---- R102 (S17a3-07): the streamed save + the exact size -------
+            string r102Dir = Path.Combine(Path.GetTempPath(),
+                "OcsFFT-tests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(r102Dir);
+            try
+            {
+                var r102Ch = new double[100000];
+                for (int r102I = 0; r102I < r102Ch.Length; r102I++)
+                {
+                    r102Ch[r102I] = r102I * 0.5;
+                }
+                var r102Vars = new Dictionary<string, double[]>
+                {
+                    { "ch1", r102Ch },
+                    { "sample_rate", new[] { 2500000.0 } }
+                };
+                string r102Path = Path.Combine(r102Dir, "r102.mat");
+                MatExport.Save(r102Path, r102Vars);
+                byte[] r102File = File.ReadAllBytes(r102Path);
+                byte[] r102Bytes = MatExport.Bytes(r102Vars);
+                // the exact size, computed by hand from the deterministic
+                // layout: ch1 (name pad 8, 800000 data bytes) body = 16+16+16+800008
+                // = 800056, element 8 + body; sample_rate (name pad 16, 8 data)
+                // body = 16+16+24+16 = 72, element 8 + body; + the 128 header.
+                const int r102Exact = 128 + (8 + 800056) + (8 + 72);
+                SelfTest.Check(r102File.Length == r102Exact
+                    && r102Bytes.Length == r102Exact
+                    && SameBytes(r102File, 0, r102Bytes),
+                    "R102/S17a3-07 the streamed save: Save (the FileStream path, zero payload-proportional buffers alive) and Bytes (the pre-sized stream + the byte[] contract's single copy) produce the IDENTICAL file, and its length is the deterministic exact size computed before the first byte (the stream is born full-size — no growth churn)",
+                    r102File.Length + " vs " + r102Exact);
+            }
+            finally
+            {
+                try { Directory.Delete(r102Dir, true); } catch (Exception) { }
+            }
         }
 
         private static byte[] HexBytes(string hex)
@@ -29844,6 +29908,71 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && wide.Contains("$var wire 1 ! D0 $end")
                 && wide.Contains("$var wire 1 0 D15 $end"),
                 "vcd: 16 lanes with running ids (ASCII 33..48)");
+
+            // ---- R102 (S17a3-08): the bounded quantization ------------------
+            {
+                var r102Alt = new LogicCapture(
+                    new uint[] { 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 }, 3000000.0, 1);
+                string r102Q = VcdExport.Export(r102Alt);
+                var r102Stamps = new List<long>();
+                foreach (string r102Line in r102Q.Split('\n'))
+                {
+                    if (r102Line.Length > 1 && r102Line[0] == '#')
+                    {
+                        r102Stamps.Add(long.Parse(r102Line.Substring(1), CultureInfo.InvariantCulture));
+                    }
+                }
+                long[] r102Want = { 0, 333, 667, 1000, 1333, 1667, 2000, 2333, 2667, 3000, 3333 };
+                bool r102StampsOk = r102Stamps.Count == r102Want.Length;
+                if (r102StampsOk)
+                {
+                    for (int r102I = 0; r102I < r102Want.Length; r102I++)
+                    {
+                        if (r102Stamps[r102I] != r102Want[r102I]) r102StampsOk = false;
+                    }
+                }
+                SelfTest.Check(r102StampsOk
+                    && r102Q.Contains("bounded at 0.5 ps")
+                    && r102Q.Contains("never accumulates"),
+                    "R102/S17a3-08 the bounded quantization: at 3 MS/s (period 333.333.. ps) every stamp is the NEAREST picosecond to its true time — 333, 667, 1000, ... 3333 (the old shape stamped s*333: 333, 666, 999, ... 3330 — a third of a picosecond lost per sample, 333 ns late by sample 1,000,000, while the $comment claimed 'never a silent distortion'); the comment now states the bound the code keeps",
+                    string.Join(",", r102Stamps.ToArray()));
+            }
+
+            // ---- R102 (S17a3-08): the counting pass + the streamed save -----
+            {
+                var r102FlatWords = new uint[100000];
+                for (int r102I = 0; r102I < r102FlatWords.Length; r102I++)
+                {
+                    r102FlatWords[r102I] = 7;
+                }
+                string r102Flat = VcdExport.Export(new LogicCapture(r102FlatWords, 1000000.0, 4));
+                var r102BusyWords = new uint[20000];
+                for (int r102I = 0; r102I < r102BusyWords.Length; r102I++)
+                {
+                    r102BusyWords[r102I] = (uint)(r102I & 1);
+                }
+                var r102BusyCap = new LogicCapture(r102BusyWords, 1000000.0, 4);
+                string r102Busy = VcdExport.Export(r102BusyCap);
+                string r102Dir = Path.Combine(Path.GetTempPath(),
+                    "OcsFFT-tests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                Directory.CreateDirectory(r102Dir);
+                try
+                {
+                    string r102Path = Path.Combine(r102Dir, "r102.vcd");
+                    VcdExport.Save(r102Path, r102BusyCap);
+                    string r102Saved = File.ReadAllText(r102Path);
+                    SelfTest.Check(r102Flat.Length < 2000 && CountOf(r102Flat, "\n#") == 1
+                        && CountOf(r102Busy, "\n#") == 20000
+                        && r102Saved == r102Busy,
+                        "R102/S17a3-08 the counting pass + the streamed save: a FLAT 100k-sample capture exports "
+                        + r102Flat.Length + " chars (the builder sized by the change count — tiny, never 32 bytes x 100k samples of over-allocation); an all-change 20k capture carries 20,000 timestamps (sized full); Save STREAMS through a TextWriter and writes the identical text (the whole string is never alive)",
+                        r102Saved == r102Busy ? "paths identical" : "PATH DIVERGED");
+                }
+                finally
+                {
+                    try { Directory.Delete(r102Dir, true); } catch (Exception) { }
+                }
+            }
         }
 
         private static int CountOf(string text, string needle)

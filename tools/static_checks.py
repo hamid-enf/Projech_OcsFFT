@@ -28146,7 +28146,14 @@ def check_r57_compile_shadow_round():
     cases_text = read_text(os.path.join(SRC, *TEST_FILES[0].split("/"))).decode("utf-8-sig") if os.path.exists(os.path.join(SRC, *TEST_FILES[0].split("/"))) else ""
     if "public static bool Throws<TException>(Action action)" not in harness_text:
         problems.append("the R57 boolean twin of CheckThrows (SelfTest.Throws) must exist -- void cannot ride an operator (CS0019)")
-    if cases_text.count("SelfTest.Throws<ArgumentException>(delegate") != 10:
+    # R102 trued this pin's scope: it counted the twin over the WHOLE
+    # file, so every legitimate new card that rides the boolean twin
+    # (the R102 name law's five, and any future guard card) broke it.
+    # The pin's charter is the R42 GUARD FAMILIES — the count is scoped
+    # to their own cluster (anchor card through the cluster's last card).
+    r42_cluster = cases_text.split("// ---- R42 (S12-04): the NaN-guard sweep on the trigger family ----")
+    r42_slice = r42_cluster[1].split("the finite law, not a positivity law)")[0] if len(r42_cluster) > 1 else ""
+    if r42_slice.count("SelfTest.Throws<ArgumentException>(delegate") != 10:
         problems.append("the R42 guard families ride the boolean twin at exactly ten links (the two && chains, CS0019)")
     if "new double[] { 1e6, 2e6 }, new double[] { 0.0 }, 0.0); }," not in cases_text:
         problems.append("the S14-01 EvaluateDbuV arity test must supply correctionDb (CS7036)")
@@ -32464,6 +32471,127 @@ def check_r101_query_window_and_birth_door():
 
 CHECKS.extend([
     ("R101 S17a3-06 ADJUDICATED — the query window law + the birth door (his V2 line-by-line report: Query was a whole-list scan per protocol search while Between does the same job by binary search, and NaN broke the order — OrderBy (CompareTo) sorts NaN FIRST, the binary search's `<` cannot see it, so a NaN start leaked into the DEFAULT VIEW; the old `IsNaN || < 0` arms at BOTH doors let +Inf through: a phantom in the census, counted everywhere, visible nowhere). LAW 1: every candidate list is time-sorted by construction — Query binary-searches [from..to] on the CHOSEN list (O(log N + window), keyed or bare), the predicate unchanged, and a NaN bound keeps the old comparison law (excludes nothing — sanitized to unbounded, never redefined to empty). LAW 2: THE BIRTH DOOR — a start that is not finite cannot be positioned in time; the constructor refuses it the index and NAMES the refusal (NonFiniteStarts) at all three ingress loops, and never lets it kill the healthy events (the R94 family shape). LAW 3: THE FINITE TIME LAW — event times must be finite, non-negative at the insertion door AND Validate (the S17a4-03 shape, events edition; both doors agree — the round-trip law). An OPEN SPAN (end = +Inf) stays legal (the predicate is coherent; the cost is R46's honest degenerate lookback). Mirror-first: mirror_r101_query_window_and_birth_door.py, 7 laws (parity, the law of motion, the keyed arm, never-worse, the order break + the door, the +Inf hole + the phantom, the survival law, the NaN-bound law, the open span)", check_r101_query_window_and_birth_door),
+])
+
+
+def check_r102_mat_vcd_export():
+    """R102 — S17a3-07 + S17a3-08 ADJUDICATED (his V2 line-by-line
+    report: «MatExport: نام متغیر و حافظه» — the variable-name and the
+    memory; «VcdExport: ظرفیت خالی و رانش کوانتیزه» — the empty
+    capacity and the quantization drift).
+
+    MAT: (1) THE NAME LAW — the writer checked ASCII only: "ch 1"/"0x"/
+    "a-b" wrote silently and MATLAB's load() RENAMED them (the user's
+    script breaks); a name past 63 (namelengthmax) is SILENTLY
+    TRUNCATED — two long names sharing the prefix COLLIDE and one
+    variable overwrites the other on load (data loss dressed as an
+    export). LAW: a variable name is a valid MATLAB identifier (letter
+    start, [A-Za-z0-9_], 1..63), refused with the rule named.
+    (2) THE MEMORY LAW (the R98 streaming idiom) — the old write held
+    THREE payload-proportional copies (the matrix body + body.ToArray(),
+    the full LittleEndian image, the final ToArray) plus the doubling
+    churn; now the EXACT size is computed before the first byte, the
+    stream is born full-size, elements stream through ONE shared 64 KiB
+    scratch (8192 doubles, under the LOH threshold), and Save() writes
+    straight to the FileStream — Bytes() keeps exactly the byte[]
+    contract's single copy. The BYTES are unchanged (the scipy golden
+    survives).
+
+    VCD: (3) THE DRIFT LAW — the quantized arm stamped s * step: the
+    error accumulated LINEARLY (3 MS/s: a third of a picosecond per
+    sample, 333 ns late by sample 1,000,000) while the $comment claimed
+    'never a silent distortion'. LAW: the stamp is the NEAREST unit tick
+    to the TRUE sample time (round(s * period / unit)) — bounded at
+    half a tick forever; the integral arm keeps s * step (exact long
+    arithmetic, bit-identical to every golden). (4) THE CAPACITY LAW —
+    the builder was born EMPTY and doubled its way up; now a counting
+    pass sizes it from the capture's own truth (changes x per-change
+    cost + lanes x 36; flat sizes tiny, busy sizes full), and Save()
+    STREAMS through a TextWriter (the whole string is never alive).
+    Mirror-first: mirror_r102_mat_vcd_export.py, 7 laws."""
+    problems = []
+    mat = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture", "MatExport.cs")
+    vcd = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture", "VcdExport.cs")
+    cases = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    for path in (mat, vcd, cases):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    with open(mat, "r", encoding="utf-8-sig") as f:
+        mat_code = f.read()
+    with open(vcd, "r", encoding="utf-8-sig") as f:
+        vcd_code = f.read()
+    with open(cases, "r", encoding="utf-8-sig") as f:
+        cases_code = f.read()
+
+    # (1) THE NAME LAW
+    for pin in ("private static void ValidateName(string name)",
+                "Variable names must be MATLAB identifiers",
+                "past 63, load() silently truncates and long names collide",
+                "name.Length <= 63 && name[0] < 128 && char.IsLetter(name[0])"):
+        if pin not in mat_code:
+            problems.append("the R102 name law lost a piece (missing %r)" % pin)
+
+    # (2) THE MEMORY LAW
+    for pin in ("private const int ScratchDoubles = 8192;",
+                "private static long ExactSize(",
+                "new MemoryStream((int)size)",
+                "private static void WriteTo(Stream stream, IDictionary<string, double[]> variables)",
+                "new FileStream(path, FileMode.Create, FileAccess.Write,",
+                "private static void WriteDoublesElement("):
+        if pin not in mat_code:
+            problems.append("the R102 memory law lost a piece (missing %r)" % pin)
+    # the ban runs on CODE ONLY (pure // lines are docs — the round's
+    # own comments NAME the old shapes they killed)
+    mat_code_only = "\n".join(line for line in mat_code.split("\n")
+                               if not line.lstrip().startswith("//"))
+    for banned in ("var body = new MemoryStream()",
+                   "body.ToArray()",
+                   "private static byte[] LittleEndianBytes(double[] values)"):
+        if banned in mat_code_only:
+            problems.append("the payload-proportional copy shape is back (%r) — the R98 streaming idiom owns the write path" % banned)
+
+    # (3) THE DRIFT LAW
+    for pin in ("? (long)Math.Round(s * period / 1e-12)",
+                ": s * step;",
+                "the error is bounded at 0.5 ps and never accumulates"):
+        if pin not in vcd_code:
+            problems.append("the R102 drift law lost a piece (missing %r)" % pin)
+
+    # (4) THE CAPACITY LAW
+    for pin in ("private static int CapacityFor(LogicCapture capture)",
+                "96 + capture.LaneCount * 36 + changes * (24 + 3 * capture.LaneCount)",
+                "new StringBuilder(CapacityFor(capture))",
+                "new StreamWriter(path, false, new UTF8Encoding(false), 64 * 1024)",
+                "private static void WriteVcd(TextWriter writer, LogicCapture capture)"):
+        if pin not in vcd_code:
+            problems.append("the R102 capacity law lost a piece (missing %r)" % pin)
+    if "var sb = new StringBuilder();" in vcd_code:
+        problems.append("the builder is born EMPTY again (R102: the counting pass sizes it — never a magic constant)")
+
+    # the console cards
+    for pin in ("R102/S17a3-07 the name law",
+                "R102/S17a3-07 the streamed save",
+                "R102/S17a3-08 the bounded quantization",
+                "R102/S17a3-08 the counting pass"):
+        if pin not in cases_code:
+            problems.append("the R102 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r102_mat_vcd_export.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r102_mat_vcd_export.py must exist (mirror-first: the exports round)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r102_mat_vcd_export.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R102 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R102 S17a3-07 + S17a3-08 ADJUDICATED — the exports round (his V2 line-by-line report: MatExport's variable name and memory; VcdExport's empty capacity and quantization drift). MAT NAME LAW: the writer checked ASCII only — 'ch 1'/'0x'/'a-b' wrote silently and MATLAB's load() renamed them, and past 63 (namelengthmax) it SILENTLY TRUNCATES: two long names sharing the prefix collide, one variable overwrites the other on load (data loss dressed as an export) — LAW: a valid MATLAB identifier (letter start, [A-Za-z0-9_], 1..63), refused with the rule named. MAT MEMORY LAW: three payload-proportional copies + doubling churn -> the R98 streaming idiom (the exact size computed before the first byte, the stream born full-size, one shared 64 KiB scratch under the LOH threshold, Save() straight to the FileStream; Bytes() keeps only the byte[] contract's copy; the scipy byte-golden survives untouched). VCD DRIFT LAW: the quantized arm's s*step accumulated a third of a picosecond per sample at 3 MS/s (333 ns late by sample 1,000,000) while the $comment claimed 'never a silent distortion' — LAW: the stamp is the NEAREST unit tick to the TRUE sample time (bounded at half a tick forever); the integral arm keeps s*step (exact long arithmetic, bit-identical to every golden). VCD CAPACITY LAW: the builder born EMPTY doubled its way up — LAW: a counting pass sizes it from the capture's own truth (flat tiny, busy full), Save() streams through a TextWriter. Mirror-first: mirror_r102_mat_vcd_export.py, 7 laws (it convicted its own name-model and capacity constants first)", check_r102_mat_vcd_export),
 ])
 
 
