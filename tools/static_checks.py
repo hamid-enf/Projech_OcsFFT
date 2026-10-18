@@ -32042,11 +32042,181 @@ def check_r98b_compile_shadow_round():
         problems.append('the lane-capacity grow must coalesce the NULLABLE FifoCapacity (CS1503 — SciChart ships it as int?)')
     if _re.search(r'Math\.Max\([^;]*\?\s*current\.FifoCapacity\s*:', dlc):
         problems.append('the bare FifoCapacity ternary is back (a nullable inside Math.Max has no overload — CS1503)')
+
+    # ---- law 6 (R98e): the CS0136 class in the test files — a name
+    # declared in a scope may not be REDECLARED in a nested scope. The
+    # scope model: block-direct declarations (var/primitive locals,
+    # `Type name = new`), STATEMENT scopes (foreach/for/using/catch own
+    # their header names — never the enclosing block), and method-like
+    # params. Object-initializer property writes are NOT declarations.
+    # Scoped to the Transport/Licensing test files (the wave's home);
+    # the Core giant keeps its own R57/R236b checkers.
+    prim_decl = _re.compile(r'^[ \t]*(?:var\b|(?:int|long|short|byte|sbyte|uint|ulong|ushort|float|double|bool|char|string|object|decimal)(?:\[\])?)\s+(\w+)\s*(?:=[^=]|;)', _re.MULTILINE)
+    new_decl = _re.compile(r'\b([A-Z]\w*(?:\[\])?)\s+(\w+)\s*=\s*new\b')
+    stmt_decl = _re.compile(r'\b(?:foreach\s*\(\s*[\w\[\]<>.,]+\s+(\w+)\s+in\b|for\s*\(\s*(?:int|long)\s+(\w+)\s*=|using\s*\(\s*[\w\[\]<>.,]+\s+(\w+)\s*=|catch\s*\(\s*[\w.]+\s+(\w+)\s*\))')
+    for rel in ('OcsFFT.Transport/EnfDeviceSelfTest.cs',
+                'OcsFFT.Transport/EnfProtocolSelfTest.cs',
+                'OcsFFT.Transport/WireSelfTest.cs',
+                'OcsFFT.Licensing/LicensingSelfTest.cs'):
+        path = os.path.join(ROOT, 'OcsFFT_Solution', 'src', rel)
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            raw = f.read()
+        code = ''.join(c for _k, c in scan_csharp(raw))
+        # every brace pair is BLANKED from its parent's direct text, but
+        # only a brace OUTSIDE parens owns a SCOPE: a brace inside parens
+        # is an initializer or an argument delegate (`CheckThrows(
+        # delegate { ... })`) — its declarations are nobody's direct
+        # text (counting it as a scope broke the statement-start walk:
+        # the `;` search runs inside the call's parens and falls off
+        # the file, blanking the whole method head)
+        all_spans = []
+        spans = []
+        stack = []
+        i = 0
+        paren = 0
+        while i < len(code):
+            ch = code[i]
+            if ch == '(':
+                paren += 1
+            elif ch == ')':
+                paren -= 1
+            elif ch == '{':
+                stack.append((i, paren == 0))
+            elif ch == '}' and stack:
+                o, real = stack.pop()
+                all_spans.append((o, i))
+                if real:
+                    spans.append((o, i))
+            i += 1
+        all_spans.sort()
+        spans.sort()
+
+        def stmt_start(open_brace):
+            # the start of the statement that owns this block: scan back
+            # to the last ; { or } at paren depth 0 — a using/for/catch
+            # header is its OWN statement's text, never the parent
+            # block's direct text (or one declaration counts twice and
+            # every sibling using-statement false-REDs)
+            k = open_brace - 1
+            depth = 0
+            while k >= 0:
+                ch = code[k]
+                if ch == ')':
+                    depth += 1
+                elif ch == '(':
+                    depth -= 1
+                elif depth == 0 and ch in ';{}':
+                    return k + 1
+                k -= 1
+            return 0
+
+        def direct_text(o, c):
+            # the block's OWN text: every strictly-nested brace pair is
+            # blanked out TOGETHER WITH its statement header (real
+            # scopes, argument delegates, initializers). Each blanked
+            # range grows to its statement's start, then the ranges
+            # MERGE — an initializer inside a using header must not
+            # strand the header text in the parent (the `max(pos)`
+            # guard once left `using (EnfDevice device = new ...` alive
+            # in the method's direct text and every sibling using
+            # false-REDded).
+            covered = []
+            for a, b in all_spans:
+                if a > o and b < c:
+                    if covered and a <= covered[-1][1]:
+                        continue
+                    covered.append((a, b))
+            real_set = set(spans)
+            ranges = []
+            for a, b in covered:
+                if (a, b) in real_set:
+                    start = stmt_start(a)
+                    if not (o < start <= a):
+                        start = a      # a runaway walk — the brace alone
+                else:
+                    start = a          # a brace inside parens (an initializer or an
+                                     # argument delegate) has NO statement start —
+                                     # its walk oscillates through foreign parens and
+                                     # swallows whole regions; the brace alone
+                ranges.append((start, b))
+            ranges.sort()
+            merged = []
+            for st, en in ranges:
+                if merged and st <= merged[-1][1]:
+                    if en > merged[-1][1]:
+                        merged[-1] = (merged[-1][0], en)
+                else:
+                    merged.append((st, en))
+            parts = []
+            pos = o + 1
+            for st, en in merged:
+                if st < pos:
+                    st = pos
+                parts.append(code[pos:st])
+                pos = en + 1
+            parts.append(code[pos:c])
+            return ''.join(parts)
+
+        def header_of(o):
+            k = o - 1
+            while k >= 0 and code[k] in ' \t\r\n':
+                k -= 1
+            e = k
+            while k >= 0 and code[k] not in '{;}':
+                k -= 1
+            return code[k + 1:e + 1]
+
+        owner = {}
+        for o, c in spans:
+            own = direct_text(o, c)
+            names = set()
+            for m in prim_decl.finditer(own):
+                names.add(m.group(1))
+            for m in new_decl.finditer(own):
+                names.add(m.group(2))
+            # the statement's own scope: the header's names belong to
+            # THIS block (the foreach body block), never its parent
+            header = header_of(o)
+            for m in stmt_decl.finditer(header):
+                for g in m.groups():
+                    if g:
+                        names.add(g)
+            # method-like parameters
+            hm = _re.search(r'\(([^()]*)\)\s*$', header.strip())
+            if hm and '(' in header and not header.strip().startswith('catch') \
+                    and 'foreach' not in header and not header.strip().startswith('for ') \
+                    and not header.strip().startswith('using') and 'new ' not in header:
+                for piece in hm.group(1).split(','):
+                    bits = piece.strip().split()
+                    # the type token must START with an identifier char —
+                    # a comparison operator (`<`, `>`) is not a type, or
+                    # `while (x < deadline)` parses 'deadline' as a param
+                    if len(bits) >= 2 and bits[-2] not in ('out', 'ref', 'params', 'in') \
+                            and _re.match(r'^[A-Za-z_][\w.\[\]<>]*$', bits[-2]):
+                        names.add(bits[-1])
+            for name in names:
+                owner.setdefault(name, []).append((o, c))
+        reported = set()
+        for name, holders in owner.items():
+            if len(holders) < 2:
+                continue
+            for ao, ac in holders:
+                hit = False
+                for bo, bc in holders:
+                    if ao < bo and ac > bc:      # a strictly encloses b
+                        key = (rel, name, bo)
+                        if key not in reported:
+                            reported.add(key)
+                            problems.append('%s: CS0136 shape — %r is declared in a scope and AGAIN in a nested scope (the compiler refuses the name)'
+                                            % (rel, name))
+                        hit = True
+                if hit:
+                    break
     return problems
 
 
 CHECKS.extend([
-    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted). R98c law 4: the CS7036 class — every ParseFlowOrScalar call site carries the flow depth (the R95 signature change missed the two list-item sites; his build caught them; the fresh-start law: depth 0). R98d law 5: the CS0535 class — every ITransport implementer owns a Dispose, PER CLASS (comment/string-stripped, real brace matching — a nested class never ends its parent's block), and the CS1503 class — SciChart's FifoCapacity is NULLABLE (int?): arithmetic coalesces (`?? 0`, the ScopeDemoWindow idiom)", check_r98b_compile_shadow_round),
+    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted). R98c law 4: the CS7036 class — every ParseFlowOrScalar call site carries the flow depth (the R95 signature change missed the two list-item sites; his build caught them; the fresh-start law: depth 0). R98d law 5: the CS0535 class — every ITransport implementer owns a Dispose, PER CLASS (comment/string-stripped, real brace matching — a nested class never ends its parent's block), and the CS1503 class — SciChart's FifoCapacity is NULLABLE (int?): arithmetic coalesces (`?? 0`, the ScopeDemoWindow idiom). R98e law 6: the CS0136 class in the Transport/Licensing test files — a name declared in a scope is never redeclared in a nested scope (the wave's own: WireSelfTest's method-scope `byte[] frame` golden vs the S1-23 card's `foreach (DeviceFrame frame ...)`); the scope model: real braces own scopes, paren-nested braces (initializers, argument delegates) are blanked from the parent but own nothing, statement headers belong to their statement, and every blanked range grows to its statement start then MERGES", check_r98b_compile_shadow_round),
 ])
 
 

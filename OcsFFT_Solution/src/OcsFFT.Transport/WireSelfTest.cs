@@ -177,9 +177,12 @@ namespace Enf.OcsFFT.Transport
                 device.Stop();
                 device.Close();
                 bool allCh2 = true;
-                foreach (DeviceFrame frame in frames)
+                // R98e (the compile shadow): the method-scope golden
+                // `byte[] frame` (the FrameCodec hex card) OWNS the name —
+                // the foreach redeclared it in this child block (CS0136).
+                foreach (DeviceFrame chFrame in frames)
                 {
-                    if (frame.Channels.Count != 1 || frame.Channels[0].ChannelId != "CH2")
+                    if (chFrame.Channels.Count != 1 || chFrame.Channels[0].ChannelId != "CH2")
                     {
                         allCh2 = false;
                         break;

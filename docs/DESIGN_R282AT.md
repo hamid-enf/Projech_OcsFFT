@@ -11981,3 +11981,46 @@ push-every-round discipline is what saved the session.
 THE HONEST METER: unchanged (R98's 3199/3200; no test count moved).
 
 Firmware untouched. Stamp R282.197 / 0.1.197.
+
+## PART R98e — THE COMPILE-SHADOW ROUND V (the CS0136 class; Charting green)
+
+Charting builds on both TFMs (the CS1503 fix held). Transport's next
+layer peeled: CS0136 at WireSelfTest.cs:180 — R88's S1-23 card
+declared `foreach (DeviceFrame frame in frames)` inside a test block
+while the method-scope FrameCodec golden `byte[] frame` (line 36)
+owns the name: a local redeclared in a nested scope. THE FIX: the
+foreach variable is `chFrame` (the elder keeps the name).
+
+Law 6 joined the compile-shadow check (#365): in the four
+Transport/Licensing test files, a name declared in a scope is never
+redeclared in a nested scope. Building the scope model took FIVE
+truings, each caught by the healthy-tree run or the negative run
+(the detector is its own mini-compiler):
+
+1. foreach/for/using/catch headers belong to their OWN statement
+   scope, never the enclosing block — else sibling loops false-RED.
+2. Object-initializer property writes (`SampleRateHz = 100000.0`)
+   are not declarations — the decl patterns demand a type or var
+   head, and `Type name = new` for news.
+3. A block-header param parser needs an identifier-initial type
+   token — `<` (comparisons) is not a type, or `while (x < deadline)`
+   parses 'deadline' as a param.
+4. A brace inside parens (array initializer, argument delegate) owns
+   NO statement start — its backward `;`-walk runs through foreign
+   parens, oscillates, and once blanked a whole method head
+   (`new[] { 0.7, ... }` swallowed byte[] frame's region).
+5. Blanked ranges grow to their statement start and then MERGE —
+   an initializer blanked mid-header once stranded
+   `using (EnfDevice device = new ...` in the method's direct text
+   and every sibling using false-REDded.
+
+The final model: real braces (paren depth 0) own scopes and their
+statement headers; paren-nested braces are blanked from the parent
+but own nothing; method-like params ride the header. Negatives 4/4
+(the real bug back; a plain nested block; the var form in an if; a
+delegate param — plus an accidental honest control: a DISTINCT name
+in a nested scope stays green). Battery **365/365**.
+
+THE HONEST METER: unchanged (R98's 3199/3200; no test count moved).
+
+Firmware untouched. Stamp R282.198 / 0.1.198.
