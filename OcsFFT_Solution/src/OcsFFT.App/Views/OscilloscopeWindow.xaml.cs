@@ -601,6 +601,7 @@ namespace Enf.OcsFFT.App.Views
         private volatile bool _singleShot;   // R282at: volatile — the drain reads it
         private int _restartTicket;   // R282l: a queued teardown-waiting restart dies on any newer start
         private bool _startDeferArmed;   // R62 (S5-09): ONE auto-retry per Run — a second press gets the honest refusal
+        private bool _startBusyRefusal;   // R100: TryBuildSources' LAST refusal was the BUSY one (UI thread only — both callers are button paths); only that verdict re-asks the defer law
         private System.Windows.Threading.DispatcherTimer _singleArmTimer;   // R282m: the single's armed watchdog
         private volatile bool _singleRollingPending;   // R269: the one-window rolling single (R282at: volatile)
         // R282at (agent 3 F-08, the self-join law): the single's auto-stop
@@ -3374,9 +3375,14 @@ namespace Enf.OcsFFT.App.Views
         /// wait the previous session's teardown ON the UI thread
         /// (TryBuildSources' 1.5 s Wait); now they return immediately and
         /// the start rides the R282l law — off the UI thread, ticket-
-        /// guarded, ONE auto-retry per arming (a pathologically slow
-        /// board falls back to TryBuildSources' honest one-session
-        /// refusal; the FAULTED chain never defers at all).</summary>
+        /// guarded. R100 trued the arming bound: every honest BUSY refusal
+        /// re-asks this law (the head defer, the deferred retry that finds
+        /// the close still walking, and TryBuildSources' busy gate itself),
+        /// so a genuinely slow close re-arms once per expired 10 s wait —
+        /// the promise "restarts itself the moment it is free" keeps
+        /// itself for as long as the close is honest. Only two shapes
+        /// never defer: the FAULTED chain (its borrower must exit first)
+        /// and a CONFIG refusal (the user's own dial).</summary>
         private bool DeferStartIfTeardownBusy(bool single, bool rolling)
         {
             Task teardown = _deviceTeardown;
@@ -3406,7 +3412,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartRolling()
         {
-            _restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start
+            // R100: the R282l head bump is GONE — a direct start that FAILS
+            // must not kill a queued restart (his double-press: the second
+            // Run press bumped the ticket and murdered the restart the hint
+            // had just promised him; nothing ever came back). A queued
+            // restart dies on a NEWER queued intent (the queue's own
+            // ticket) or on a start that actually ran (the callbacks' own
+            // _running check) — never on a failed attempt.
             if (DeferStartIfTeardownBusy(false, true)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
             string error;
             if (!TryBuildSources(out error, false))
@@ -3418,6 +3430,14 @@ namespace Enf.OcsFFT.App.Views
                 // (the gate paths return long before the exception
                 // handler that logs). Every refusal now lands by name.
                 Log.Warn("Run refused (rolling): " + error);
+                // R100: a BUSY refusal keeps its own promise — the restart
+                // re-asks the defer law off-thread on the chain that is
+                // actually closing the board (a mid-run rebuild's fresh
+                // real chain, or the no-op chained behind a still-closing
+                // real one); the FAULTED and CONFIG refusals never re-ask
+                // (a fault hold is never free until its borrower exits; a
+                // bad dial is the user's own to fix).
+                if (_startBusyRefusal && DeferStartIfTeardownBusy(false, true)) return;   // R100: the busy refusal re-queues — the promise keeps itself
                 return;
             }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
@@ -3855,7 +3875,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartTriggered(bool single)
         {
-            _restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start
+            // R100: the R282l head bump is GONE (see StartRolling) — a
+            // failed direct start must not murder a queued restart.
             System.Threading.Interlocked.Increment(ref _drainGeneration);   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
             if (DeferStartIfTeardownBusy(single, false)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
             string error;
@@ -3863,6 +3884,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 ConfigHint.Text = error;
                 Log.Warn("Run refused (triggered): " + error);   // R282am: the refusal audit line
+                // R100: a BUSY refusal keeps its own promise (see
+                // StartRolling); the FAULTED and CONFIG refusals never do.
+                if (_startBusyRefusal && DeferStartIfTeardownBusy(single, false)) return;   // R100: the busy refusal re-queues — the promise keeps itself
                 return;
             }
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
@@ -5582,8 +5606,31 @@ namespace Enf.OcsFFT.App.Views
         {
             error = null;
             _runAcqCensusToken = "";   // R282am: no run, no law (set below once the gates pass)
-            StopRunDevice();   // R115: a rebuild closes the previous run's device
-            if (_deviceTeardown != null && !_deviceTeardown.IsCompleted)
+            _startBusyRefusal = false;   // R100: no refusal yet — only the BUSY arm below arms it
+            // R100 (his dead second Run — the first bench day the App could
+            // run at all): this gate used to test _deviceTeardown IMMEDIATELY
+            // after its OWN StopRunDevice (a few statements below) had
+            // replaced the field with a task born incomplete BY CONSTRUCTION —
+            // a self-referential race: the check runs at +delta, the newborn
+            // chain completes at +eps, and on his box every post-stop press
+            // had delta < eps (the pool was busy closing the real chain), so
+            // every Run after the first refused with "still closing the
+            // board" while the board was already closed. THE LAW: the gate
+            // tests the chain that OWNED the board before this call chained
+            // a new one — the fresh chain only when a live device was
+            // detached INTO it (a mid-run rebuild: the newborn is then the
+            // board's real closer). The DOOM oracle (the fault verdict) is
+            // read BEFORE the spawn too: a post-spawn read would always see
+            // the newborn, unflagged for its 8 s previous-stage bound, and a
+            // fault hold would re-queue on its own doomed newborns forever;
+            // an OLDER chain's park dooms every chain behind it, so the
+            // pre-spawn read is conservative and race-free.
+            Enf.OcsFFT.Core.Streams.TeardownChain boardChain = _teardownChain;   // R100: the doom oracle, read pre-spawn
+            Task boardCloser = _deviceTeardown;   // R100: the closer that owns the board RIGHT NOW
+            bool liveDevice = _runDevice != null;   // R100: a rebuild with the device still attached
+            StopRunDevice();   // R115: a rebuild closes the previous run's device (the fresh chain rides AFTER boardCloser)
+            Task gate = liveDevice ? _deviceTeardown : boardCloser;   // R100: never the task this very call just born incomplete
+            if (gate != null && !gate.IsCompleted)
             {
                 // R62 (S5-09 — the last UI freeze): the 1.5 s Wait is GONE
                 // (history: R255-b moved the teardown off the UI thread but
@@ -5592,12 +5639,16 @@ namespace Enf.OcsFFT.App.Views
                 // paths — the honest shape is the file's own R282l law:
                 // refuse NOW, zero wait, and let the caller defer the
                 // start to the teardown's completion off the UI thread
-                // (DeferStartIfTeardownBusy, ticket-guarded). The FAULTED
-                // chain never defers — its borrower must exit first — so
-                // it keeps its own honest reason here.
-                Enf.OcsFFT.Core.Streams.TeardownChain faultChain = _teardownChain;
-                error = faultChain != null && faultChain.FaultedStopping
-                    ? "The previous session's stop is FAULTED (stuck at '" + faultChain.FaultStage
+                // (DeferStartIfTeardownBusy, ticket-guarded; R100: the
+                // caller RE-ASKS it on this BUSY refusal, so the promise
+                // "restarts itself the moment it is free" keeps itself).
+                // The FAULTED chain never defers — its borrower must exit
+                // first — so it keeps its own honest reason here, read
+                // from the PRE-SPAWN oracle above.
+                bool doomed = boardChain != null && boardChain.FaultedStopping;
+                _startBusyRefusal = !doomed;   // R100: only the BUSY verdict re-asks the defer law
+                error = doomed
+                    ? "The previous session's stop is FAULTED (stuck at '" + boardChain.FaultStage
                         + "') — new runs are held until its borrower actually exits (named in the log)."
                     : "The previous session is still closing the board (one session at a time) — the run restarts itself the moment it is free.";
                 return false;

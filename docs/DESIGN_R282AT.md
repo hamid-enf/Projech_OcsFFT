@@ -12103,3 +12103,61 @@ expected (3200 with the SciChart DLL)**. No new checks this round
 (the trued pins ride their own rounds); battery 365/365.
 
 Firmware untouched. Stamp R282.200 / 0.1.200.
+
+## PART R100 — THE ONE-SESSION GATE (the first bench day driving the App)
+
+The bench was 3199/0 — the meter's exact total, the un-compilable
+era's debt paid in full. And then he DROVE the scope: the first Run
+worked, he pressed Stop, pressed Run again — and no run ever came
+back. The hint said "The previous session is still closing the board
+(one session at a time) — the run restarts itself the moment it is
+free." It never did. In Rolling, in Triggered, across app restarts.
+The board itself was fine (the telemetry kept answering) — the GATE
+was lying, three ways at once:
+
+1. THE SELF-RACE (the root, R62's own DNA): TryBuildSources gated on
+   _deviceTeardown IMMEDIATELY after its OWN StopRunDevice had
+   replaced the field with a task born incomplete BY CONSTRUCTION.
+   The check runs at +delta, the newborn chain completes at +eps —
+   a photo-finish the gate must never flip: on his box every
+   post-stop press had delta < eps (the pool was busy closing the
+   real chain), so every Run after the first refused while the board
+   was already closed. THE LAW: the gate tests the closer captured
+   BEFORE the call chains a new one — the fresh chain only when a
+   live device was detached INTO it (a mid-run rebuild, where the
+   newborn IS the board's real closer).
+2. THE TICKET MURDER: every direct start bumped _restartTicket at
+   its head — so the user's second Run press (the human's answer to
+   a promise-making hint) killed the restart the first press had
+   armed. THE LAW: a queued restart dies on a newer QUEUE (its own
+   ticket) or a start that actually ran (the callbacks' _running
+   check) — never on a failed attempt. The pin that DEMANDED the
+   bumps locked the bug's own shape (trued — the R98f P2-9 lesson,
+   again).
+3. THE UNKEPT PROMISE: a busy refusal returned to the button and
+   died — nobody re-queued. THE LAW: only the BUSY verdict re-asks
+   the defer law, so the promise keeps itself (each honest busy
+   refusal re-arms once per expired 10 s wait — a genuinely slow
+   close converges; the deferred retry, the head defer, and the
+   gate's own refusal all ride the same law now).
+
+THE DOOM ORACLE: the fault verdict is read from _teardownChain
+BEFORE the spawn — a post-spawn read always sees the newborn, whose
+FaultedStopping flag matures only at its 8 s previous-stage bound,
+and a fault hold would re-queue on its own doomed newborns forever
+(the mirror caught this: an unconditional re-ask looped a 10 s lie).
+An OLDER chain's park dooms every chain behind it, so the pre-spawn
+read is conservative and race-free. The FAULTED hold and the CONFIG
+refusal never re-queue — the borrower must exit; the dial is the
+user's own.
+
+Mirror-first: mirror_r100_one_session_gate.py, 7 laws (the race's
+coin, the kept promise, the double-press murder isolated from the
+gate fix, the mid-run rebuild, the fault arm, the config dead end,
+the slow close) — it caught three bugs in its own harness first,
+then convicted the unconditional re-ask. Negatives 4/4 RED (the
+self-race shape, the missing re-ask, the head bump, the post-spawn
+capture) + the honest control GREEN. Two old pins trued (R282l's
+bump demand, GPT-F06's fault-arm spelling); battery 366/366.
+
+Firmware untouched. Stamp R282.201 / 0.1.201.

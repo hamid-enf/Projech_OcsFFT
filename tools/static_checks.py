@@ -8797,8 +8797,15 @@ def check_r282l_single_video_awg_phase():
                    "RestartAfterTeardown(single);   // R282l: the same zero-gap race as Single"):
         if needle not in code:
             problems.append("the restart law lost '%s'" % needle[:60])
-    if code.count("_restartTicket++;   // R282l: a queued teardown-waiting restart dies on this direct start") != 2:
-        problems.append("both direct starts (StartTriggered + StartRolling) must bump the restart ticket")
+    # R100 trued this pin: the head bumps locked the bug's own shape — a
+    # direct start that FAILS bumped the ticket and murdered the queued
+    # restart the hint had just promised (his double-press: the second Run
+    # press killed the first press's armed restart; nothing ever came
+    # back). The bumps are GONE; a queued restart dies on a newer QUEUE
+    # (its own ++_restartTicket) or a start that actually ran (the
+    # callbacks' _running check) — never on a failed attempt.
+    if code.count("_restartTicket++;") != 0:
+        problems.append("a direct start still bumps _restartTicket (R100: a failed attempt must not kill a queued restart — the murder weapon is back)")
     if "            if (_running)\n            {\n                Stop(null);\n            }\n            StartTriggered(true);" in code:
         problems.append("OnSingle still calls StartTriggered inline (the zero-gap race is back)")
 
@@ -16862,10 +16869,15 @@ def check_gpt_f06_teardown_chain():
         if tok not in scope:
             problems.append("OscilloscopeWindow lost the teardown-machine token %r (GPT-F06)" % tok)
 
-    # the FAULT arm must actually ARM: the FaultedStopping read ends the
-    # condition (a trailing '&& false' or '|| true' neuters it)
-    if not re.search(r"error = faultChain != null && faultChain\.FaultedStopping\s*\n\s*\?", scope):
-        problems.append("the run gate's FAULTED arm must end its condition at FaultedStopping — a neutering '&& false'/'|| true' disarms it (GPT-F06)")
+    # the FAULT arm must actually ARM (a trailing '&& false' or '|| true'
+    # neuters it). R100 trued the spelling: the condition is hoisted into
+    # `doomed` and read from the PRE-SPAWN oracle boardChain (a post-spawn
+    # _teardownChain read races the newborn task's own chain assignment
+    # and would loop a fault hold on its own doomed newborns forever) —
+    # the anti-neutering law carries: the read must END at FaultedStopping.
+    if not re.search(r"bool doomed = boardChain != null && boardChain\.FaultedStopping;", scope) \
+            or "_startBusyRefusal = !doomed;" not in scope:
+        problems.append("the run gate's FAULTED arm must end its condition at FaultedStopping — a neutering '&& false'/'|| true' disarms it (GPT-F06, the R100 spelling: pre-spawn boardChain -> doomed -> the busy verdict alone re-asks the defer law)")
 
     # the stage ORDER: drain < trigger < resources < previous < device
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private static bool WaitNoThrow")[0]
@@ -32238,6 +32250,103 @@ def check_r98b_compile_shadow_round():
 
 CHECKS.extend([
     ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted). R98c law 4: the CS7036 class — every ParseFlowOrScalar call site carries the flow depth (the R95 signature change missed the two list-item sites; his build caught them; the fresh-start law: depth 0). R98d law 5: the CS0535 class — every ITransport implementer owns a Dispose, PER CLASS (comment/string-stripped, real brace matching — a nested class never ends its parent's block), and the CS1503 class — SciChart's FifoCapacity is NULLABLE (int?): arithmetic coalesces (`?? 0`, the ScopeDemoWindow idiom). R98e law 6: the CS0136 class in the Transport/Licensing test files — a name declared in a scope is never redeclared in a nested scope (the wave's own: WireSelfTest's method-scope `byte[] frame` golden vs the S1-23 card's `foreach (DeviceFrame frame ...)`); the scope model: real braces own scopes, paren-nested braces (initializers, argument delegates) are blanked from the parent but own nothing, statement headers belong to their statement, and every blanked range grows to its statement start then MERGES. R98f law 7: the App layer's first compile — CS0103 (SpectrogramWindow's live marker readout passed the pre-R84 phantom `cellFrame`; the R84 law declared `cellColumn`) and CS0029 (FftAnalyzerWindow's export hint assigned the WindowKind enum to a string — the enum spells its own display name)", check_r98b_compile_shadow_round),
+])
+
+
+def check_r100_one_session_gate():
+    """R100 — the one-session gate's three dead ends (his first bench day
+    driving the App: the FIRST Run worked, and after one Stop no Run ever
+    came back — 'the previous session is still closing the board … the run
+    restarts itself the moment it is free' — even across app restarts, in
+    Rolling and Triggered both). THE ROOT (R62's own DNA): TryBuildSources
+    gated on _deviceTeardown IMMEDIATELY after its OWN StopRunDevice had
+    replaced the field with a task born incomplete BY CONSTRUCTION — a
+    self-referential race (the check at +delta vs the newborn's walk at
+    +eps) that his box lost on every post-stop press while the board was
+    already closed. THE THREE LAWS: (1) the gate tests the closer that
+    OWNED the board before the call chained a new one — the fresh chain
+    only when a live device was detached INTO it (a mid-run rebuild), and
+    the DOOM oracle (the fault verdict) is read PRE-SPAWN (a post-spawn
+    _teardownChain read races the newborn's own chain assignment); (2) the
+    R282l head bumps are GONE — a queued restart dies on a newer QUEUE or
+    a start that actually ran, never on a failed attempt; (3) only a BUSY
+    refusal re-asks the defer law (the promise keeps itself; the FAULTED
+    hold and the CONFIG refusal never re-queue). Mirror-first:
+    mirror_r100_one_session_gate.py (7 laws — the race, the promise, the
+    double-press murder, the rebuild, the fault arm, the config dead end,
+    the slow close)."""
+    problems = []
+    win = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    if not os.path.exists(win):
+        return ["OscilloscopeWindow.xaml.cs is gone"]
+    with open(win, "r", encoding="utf-8-sig") as f:
+        code = f.read()
+
+    # (1) THE SELF-RACE LAW — the gate may never test a task its own call
+    # just created. TryBuildSources must capture the doom oracle AND the
+    # closer BEFORE StopRunDevice, and gate on the pre-call closer (the
+    # fresh chain only when a live device was detached into it).
+    tbs = code.split("private bool TryBuildSources(")[1].split("\n        private")[0]
+    pins = ("Enf.OcsFFT.Core.Streams.TeardownChain boardChain = _teardownChain;",
+            "Task boardCloser = _deviceTeardown;",
+            "bool liveDevice = _runDevice != null;",
+            "Task gate = liveDevice ? _deviceTeardown : boardCloser;",
+            "if (gate != null && !gate.IsCompleted)",
+            "bool doomed = boardChain != null && boardChain.FaultedStopping;",
+            "_startBusyRefusal = !doomed;",
+            "_startBusyRefusal = false;")
+    for pin in pins:
+        if pin not in tbs:
+            problems.append("the R100 gate lost a piece (missing %r)" % pin)
+    if all(pin in tbs for pin in pins):
+        if not (tbs.index("Enf.OcsFFT.Core.Streams.TeardownChain boardChain = _teardownChain;")
+                < tbs.index("Task boardCloser = _deviceTeardown;")
+                < tbs.index("StopRunDevice();")
+                < tbs.index("Task gate = liveDevice ? _deviceTeardown : boardCloser;")
+                < tbs.index("if (gate != null && !gate.IsCompleted)")):
+            problems.append("the R100 ordering broke: oracle + closer captured BEFORE StopRunDevice, the gate built and tested AFTER it")
+    # the self-race shape is BANNED: gating on the field this very method
+    # just replaced (the shape that refused every Run after the first)
+    if "if (_deviceTeardown != null && !_deviceTeardown.IsCompleted)" in tbs:
+        problems.append("the self-race gate is back: TryBuildSources tests the task its own StopRunDevice just born incomplete (R100's root — the board was closed and every Run still refused)")
+    # the R62 zero-wait law carries
+    if re.search(r"\.Wait\(", tbs):
+        problems.append("TryBuildSources still Waits on the UI thread (the R62 law: zero wait)")
+
+    # (2) THE TICKET LAW — the head bumps are gone (a failed direct start
+    # must not kill a queued restart); the queue's own ++ survives.
+    if code.count("_restartTicket++;") != 0:
+        problems.append("a direct start still bumps _restartTicket (R100's murder weapon is back in the file)")
+    if code.count("int ticket = ++_restartTicket;") != 2:
+        problems.append("the queue-time ticket claims must survive x2 (RestartAfterTeardown + DeferStartIfTeardownBusy)")
+
+    # (3) THE PROMISE'S ENGINE — the busy refusal re-asks the defer law,
+    # exactly once per start path, gated on the busy verdict alone.
+    for pin, n in (("if (DeferStartIfTeardownBusy(false, true)) return;", 1),
+                   ("if (DeferStartIfTeardownBusy(single, false)) return;", 1),
+                   ("if (_startBusyRefusal && DeferStartIfTeardownBusy(false, true)) return;", 1),
+                   ("if (_startBusyRefusal && DeferStartIfTeardownBusy(single, false)) return;", 1)):
+        if code.count(pin) != n:
+            problems.append("the R100 re-ask law lost its shape (%r must appear exactly %d time(s))" % (pin, n))
+    if "private bool _startBusyRefusal;" not in code:
+        problems.append("the R100 busy-verdict field is gone")
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r100_one_session_gate.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r100_one_session_gate.py must exist (mirror-first: the one-session gate round)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r100_one_session_gate.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R100 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R100 the one-session gate round (his first bench day driving the App: the first Run worked, and after one Stop NO Run ever came back — the hint promised 'the run restarts itself the moment it is free' and lied, in Rolling and Triggered both). THE ROOT, three dead ends in one gate: (1) THE SELF-RACE — TryBuildSources tested _deviceTeardown IMMEDIATELY after its own StopRunDevice replaced the field with a task born incomplete BY CONSTRUCTION (R62 removed the 1.5 s Wait and left the gate racing its own newborn; his box lost that photo-finish on every post-stop press while the board was already closed); LAW: the gate tests the closer captured BEFORE the call chains a new one (the fresh chain only when a live device was detached INTO it), and the DOOM oracle is read PRE-SPAWN (a post-spawn _teardownChain read races the newborn's own chain assignment and would loop a fault hold on doomed newborns forever); (2) THE TICKET MURDER — every direct start bumped _restartTicket at its head, so the user's second Run press killed the restart the first press had armed (the pin that DEMANDED the bumps locked the bug's own shape — trued, the R98f P2-9 lesson again); LAW: a queued restart dies on a newer QUEUE or a start that actually ran, never on a failed attempt; (3) THE UNKEPT PROMISE — a busy refusal returned to the button and died; LAW: only the BUSY verdict re-asks the defer law (each honest busy refusal re-arms once per expired 10 s wait — a slow close converges; the FAULTED hold and the CONFIG refusal never re-queue). Mirror-first: mirror_r100_one_session_gate.py, 7 laws (the race's coin, the kept promise, the double-press murder isolated, the mid-run rebuild, the fault arm, the config dead end, the slow close)", check_r100_one_session_gate),
 ])
 
 
