@@ -426,7 +426,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // CRLF killed the lane). The RTU lane already owned the
                     // law (the R282a stray-byte card) — the ASCII lane
                     // joins it.
-                    long errorEnd = items[j - 1].EndSample;
+                    // R98b (the compile shadow): UartByte.EndSample is a
+                    // DOUBLE (StartSample is the long) — the span's end
+                    // rides the same type, fs-divided at the row below.
+                    double errorEnd = items[j - 1].EndSample;
                     result.Rows.Add(new DecoderRow(items[startIdx].StartSample / fs,
                         errorEnd / fs, "error",
                         "ASCII frame: missing CRLF (unterminated)"));

@@ -89,6 +89,16 @@ namespace Enf.OcsFFT.Core.Fft
         /// when the fit did not run or did not bracket (the caller falls
         /// back to the compensated peak-bin amplitude).</summary>
         public double LobeFitAmplitude;
+
+        /// <summary>R90 (S15-07) + R98b (the compile shadow): the memberwise
+        /// half of the export snapshot. MemberwiseClone is PROTECTED — the
+        /// copy must be minted INSIDE the type (SpectrumExport calls this
+        /// and clones the arrays on top; the strings and scalars ride the
+        /// memberwise copy untouched — strings are immutable).</summary>
+        internal SpectrumResult MemberwiseCloneForExport()
+        {
+            return (SpectrumResult)MemberwiseClone();
+        }
     }
 
     /// <summary>R241: the amplitude-unit law (FFTA's AmplitudeUnit) —

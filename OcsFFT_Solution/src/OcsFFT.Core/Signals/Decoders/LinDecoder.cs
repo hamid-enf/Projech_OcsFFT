@@ -128,7 +128,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // whole window is the frame). The per-frame clamp below owns
             // the value; the stored number stays the inert fallback.
             bool lengthAuto = lengthText.ToLowerInvariant() == "auto";
-            int length;
+            // R98b (the compile shadow): the initializer IS the AUTO
+            // fallback — the old bare declaration left `length` unassigned
+            // on the AUTO path (the out-assign rides a SHORT-CIRCUITED
+            // condition the definite-assignment analysis cannot merge;
+            // CS0165). Under AUTO the per-frame law below overrides it
+            // anyway; under a number TryParse overwrites it.
+            int length = 2;
             if (!lengthAuto
                 && (!int.TryParse(lengthText, NumberStyles.Integer, CultureInfo.InvariantCulture, out length)
                     || length < 0 || length > 8))
@@ -137,7 +143,6 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + lengthText + "'.";
                 return result;
             }
-            if (lengthAuto) length = 2;   // the inert fallback (the per-frame law overrides)
             string checksumMode = config.Option(ChecksumOption, "classic").Trim();
             if (checksumMode != "classic" && checksumMode != "enhanced")
             {

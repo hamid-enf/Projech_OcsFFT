@@ -30256,7 +30256,9 @@ def check_r83_ascii_lane_and_coherence_round():
     with open(os.path.join(core, 'Signals', 'Decoders', 'ModbusDecoder.cs'), 'r', encoding='utf-8-sig') as f:
         mb_raw = f.read()
     mb = ''.join(c for _kind, c in scan_csharp(mb_raw))
-    if mb.count('long errorEnd = items[j - 1].EndSample;') != 1:
+    # R98b trued the type (UartByte.EndSample is a double — CS0266); the
+    # SPAN law is the pin, the long was the bug's own spelling.
+    if mb.count('double errorEnd = items[j - 1].EndSample;') != 1:
         problems.append('the error row must end at the LAST BYTE BEFORE THE BREAK (its own frame, not the capture end)')
     if mb.count('\n                    i = j;') != 1:
         problems.append('the loop must CONTINUE from the new colon (the deciding line, comment-free)')
@@ -30772,7 +30774,9 @@ def check_r87_lin_length_and_checksum_round():
         problems.append('the length option must accept AUTO (his own fix: the frame itself says)')
     if ld_raw.count('"LIN option \'" + LengthOption + "\' must be 0..8 or auto, got \'"') != 1:
         problems.append('the refusal must name its vocabulary (0..8 or auto)')
-    if ld.count('if (lengthAuto) length = 2;') != 1:
+    # R98b trued the fallback's home (the initializer IS the fallback — the
+    # later-if could not merge with the short-circuited out-assign; CS0165).
+    if ld.count('int length = 2;') != 1:
         problems.append('the stored number must stay the inert fallback under auto')
     if ld.count('frameLength = frameBytes.Count - 3;') != 1:
         problems.append('THE AUTO LAW: per frame, length = frameBytes.Count - 3 (his own arithmetic)')
@@ -31087,7 +31091,7 @@ def check_r90_real_step_rms_bridge_off_ui_round():
     with open(os.path.join(CORE, 'Fft', 'SpectrumExport.cs'), 'r', encoding='utf-8-sig') as f:
         exp_raw = f.read()
     for tok in ('public static SpectrumResult SnapshotForExport(SpectrumResult r)',
-                'SpectrumResult s = (SpectrumResult)r.MemberwiseClone();',
+                'SpectrumResult s = r.MemberwiseCloneForExport();',
                 's.HarmonicAmplitudes = (double[])r.HarmonicAmplitudes.Clone();'):
         if tok not in exp_raw:
             problems.append('the export snapshot lost: %r' % tok)
@@ -31893,6 +31897,102 @@ def check_r98_session_peak_and_history_budget_round():
 
 CHECKS.extend([
     ("R98 the session container's one-copy peak + the history ring's byte budget (S17a3-04 + S17a3-05 from his V2 line-by-line report). S17a3-04: Save allocated TWO full payload copies beyond the document (a retained chunks list + the assembled 400 MB payload), Load held THREE (ReadAllBytes + the payload copy + the channels = 1.2 GB for a 400 MB file) — LAW: one 64 KB slice; Save = two passes (hash, then write; the checksum must be known before the header), byte-identical to the old assembler; Load streams every channel through the slice into its final array, the checksum riding the same slices, verified once the LAST slice is read (strict load keeps its exact contract — any inconsistency throws, nothing partial escapes); the per-channel copier and the whole-array FNV die with their callers. S17a3-05: the ring bounded COUNT, never MEMORY (10000 x 50M samples was a legal OOM) — LAW: a byte budget on the retained sample payload (default 2 GiB; strings/headers uncounted, the count cap bounds them), the count cap first, then the budget evicts the oldest; the ONE live capture that alone busts it stays (the caller already owns its arrays — the ring never keeps PAST captures beyond it; DroppedCount and RetainedBytes tell); each entry counts independently (a shared array is the caller's business — conservative). Mirror mirror_r98_session_peak_and_history_budget.py (10 laws: the ledger-proven peak; byte identity; the in-flight checksum; the round trip; truncation; the flip; the counts sum; the 60-trial randomized oracle; the giant; shared/default/refused) is the executable spec", check_r98_session_peak_and_history_budget_round),
+])
+
+
+def check_r98b_compile_shadow_round():
+    """R98b (the compile shadow, round II — his build caught three CS
+    errors the battery had blessed since R83/R87/R90; no mirror: ZERO
+    behavior change, the compiler is the oracle, this check is the
+    pin). CS1540 (SpectrumExport:61, shipped by R90): a STATIC class
+    called r.MemberwiseClone() — the member is PROTECTED on object, a
+    qualifier of another type is illegal; the memberwise half of the
+    export snapshot must be minted INSIDE the type. CS0266
+    (ModbusDecoder:429, shipped by R83): `long errorEnd =
+    items[j-1].EndSample` — UartByte.EndSample is a DOUBLE
+    (StartSample is the long); the span's end rides the same type.
+    CS0165 (LinDecoder:178, shipped by R87): `int length;` with the
+    out-assign riding a SHORT-CIRCUITED condition and the AUTO
+    fallback assigned in a later if — the definite-assignment analysis
+    cannot merge the paths; the initializer IS the fallback. THE LAWS:
+    (1) repo-wide, every .MemberwiseClone() with an explicit receiver
+    that is not `base` is the CS1540 shape — the mint lives inside the
+    type it copies; (2) UartByte's EndSample is double: any integral
+    local assigned from .EndSample in a decoder that rides UartByte is
+    the CS0266 shape; (3) LinDecoder's `length` carries its own
+    initializer (the AUTO fallback), never a bare declaration. The R90
+    pin that locked the broken call was TRUED to the mint (the old
+    card trued, never deleted)."""
+    import re as _re
+    problems = []
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+    APP = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App')
+    CHARTING = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Charting')
+
+    # ---- law 1: the CS1540 shape, repo-wide ----
+    receiver = _re.compile(r'\b(?!base\b)\w+\s*\.\s*MemberwiseClone\s*\(')
+    for base_dir in (CORE, APP, CHARTING):
+        for dirpath, _dirs, files in os.walk(base_dir):
+            for fname in files:
+                if not fname.endswith('.cs'):
+                    continue
+                path = os.path.join(dirpath, fname)
+                with open(path, 'r', encoding='utf-8-sig') as f:
+                    code = f.read()
+                for m in receiver.finditer(code):
+                    problems.append('%s: CS1540 shape — MemberwiseClone() on an explicit receiver %r (the mint lives INSIDE the type it copies)'
+                                    % (os.path.relpath(path, ROOT), m.group(0)))
+
+    with open(os.path.join(CORE, 'Fft', 'SpectrumAnalyzer.cs'), 'r', encoding='utf-8-sig') as f:
+        sa = f.read()
+    for tok in ('internal SpectrumResult MemberwiseCloneForExport()',
+                'return (SpectrumResult)MemberwiseClone();'):
+        if tok not in sa:
+            problems.append('the memberwise mint lost: %r' % tok)
+
+    with open(os.path.join(CORE, 'Fft', 'SpectrumExport.cs'), 'r', encoding='utf-8-sig') as f:
+        se = f.read()
+    if 'SpectrumResult s = r.MemberwiseCloneForExport();' not in se:
+        problems.append('the export snapshot must call the mint, never the protected member')
+
+    # ---- law 2: the CS0266 shape — UartByte.EndSample is a DOUBLE ----
+    with open(os.path.join(CORE, 'Signals', 'Decoders', 'UartBytes.cs'), 'r', encoding='utf-8-sig') as f:
+        ub = f.read()
+    if 'public readonly double EndSample;' not in ub:
+        problems.append('UartByte.EndSample must stay the DOUBLE it is (the type fact this law rides)')
+    integral_end = _re.compile(r'\b(?:long|int|ulong|short|uint)\s+\w+\s*=\s*[^;]*\.EndSample')
+    for dirpath, _dirs, files in os.walk(os.path.join(CORE, 'Signals', 'Decoders')):
+        for fname in files:
+            if not fname.endswith('.cs'):
+                continue
+            path = os.path.join(dirpath, fname)
+            with open(path, 'r', encoding='utf-8-sig') as f:
+                code = f.read()
+            if 'UartByte' not in code:
+                continue          # CanBit.EndSample is the LONG twin — not this law
+            for m in integral_end.finditer(code):
+                problems.append('%s: CS0266 shape — integral local assigned from UartByte .EndSample (a double): %r'
+                                % (os.path.relpath(path, ROOT), m.group(0)))
+
+    with open(os.path.join(CORE, 'Signals', 'Decoders', 'ModbusDecoder.cs'), 'r', encoding='utf-8-sig') as f:
+        md = f.read()
+    if 'double errorEnd = items[j - 1].EndSample;' not in md:
+        problems.append('the ASCII error row must ride the double end (the R83 span law, on the honest type)')
+
+    # ---- law 3: the CS0165 shape — the initializer IS the fallback ----
+    with open(os.path.join(CORE, 'Signals', 'Decoders', 'LinDecoder.cs'), 'r', encoding='utf-8-sig') as f:
+        ld = f.read()
+    if 'int length = 2;' not in ld:
+        problems.append('LIN length must carry its own initializer (the AUTO fallback — a bare declaration is the CS0165 trap)')
+    if _re.search(r'\bint\s+length\s*;', ld):
+        problems.append('the bare `int length;` declaration is back (the out-assign rides a short-circuited condition — CS0165)')
+    if 'if (lengthAuto) length = 2;' in ld:
+        problems.append('the later-if fallback is back (it cannot merge with the short-circuited out-assign)')
+    return problems
+
+
+CHECKS.extend([
+    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted)", check_r98b_compile_shadow_round),
 ])
 
 

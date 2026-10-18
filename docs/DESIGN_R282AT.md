@@ -11874,3 +11874,49 @@ markers, bans the assembler shapes, and runs the mirror. Negatives
 without the DLL, 3200 with it** (+6 console checks: 1 + 5).
 
 Firmware untouched. Stamp R282.194 / 0.1.194.
+
+## PART R98b — THE COMPILE-SHADOW ROUND II (his build caught three CS errors the battery had blessed)
+
+No mirror: ZERO behavior change — the compiler is the oracle, check
+#365 is the pin. The three errors and their shipping rounds:
+
+1. CS1540 (SpectrumExport.cs:61, shipped by R90). A STATIC class
+   called `r.MemberwiseClone()` — the member is PROTECTED on object
+   and a qualifier of another type is illegal. THE LAW: the
+   memberwise half of the export snapshot is minted INSIDE the type
+   it copies — `SpectrumResult.MemberwiseCloneForExport()` — and
+   SpectrumExport calls the mint, cloning the arrays on top. The R90
+   static-check pin that locked the broken call was TRUED to the mint
+   (cards trued, never deleted).
+2. CS0266 (ModbusDecoder.cs:429, shipped by R83). `long errorEnd =
+   items[j - 1].EndSample` — UartByte.EndSample is a DOUBLE
+   (StartSample is the long); the ASCII error row's span end rides
+   the same type now. CanBit.EndSample (the LONG twin) was never this
+   law.
+3. CS0165 (LinDecoder.cs:178, shipped by R87). `int length;` — the
+   out-assign rode a SHORT-CIRCUITED condition and the AUTO fallback
+   sat in a later if: the definite-assignment analysis cannot merge
+   the paths. THE LAW: the initializer IS the fallback
+   (`int length = 2;`) — under AUTO the per-frame law overrides it
+   anyway, under a number TryParse overwrites it; semantics
+   untouched.
+
+The battery then caught TWO MORE stale pins locking the broken
+shapes: R83's `long errorEnd` spelling (the span law is the pin, the
+long was the bug's own type) and R87's later-if fallback (the
+initializer is the fallback now) — both TRUED.
+
+Check #365 bans the three shapes repo-wide: every explicit-receiver
+`.MemberwiseClone()` except `base.` (the CS1540 class); every
+integral local assigned from `.EndSample` in a UartByte-riding
+decoder (the CS0266 class — UartByte.EndSample must stay the double
+it is); the bare `int length;` and the later-if fallback in
+LinDecoder (the CS0165 class). Negatives 4/4. Battery **365/365**.
+
+THE HONEST METER: R83/R87/R90 shipped un-compilable code and every
+bench expectation since rode on it — the user's build was the first
+real compile. With the build green the meter stands where the rounds
+left it (R98's 3199/3200, no test count changed); the App layer
+compiles next and owns its own shadow if it has one.
+
+Firmware untouched. Stamp R282.195 / 0.1.195.

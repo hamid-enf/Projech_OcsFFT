@@ -58,7 +58,10 @@ namespace Enf.OcsFFT.Core.Fft
         public static SpectrumResult SnapshotForExport(SpectrumResult r)
         {
             if (r == null) throw new ArgumentNullException("r");
-            SpectrumResult s = (SpectrumResult)r.MemberwiseClone();
+            // R98b (the compile shadow): the memberwise copy is minted
+            // INSIDE the type (MemberwiseClone is protected — CS1540 from
+            // a static outsider); the arrays clone on top of it here.
+            SpectrumResult s = r.MemberwiseCloneForExport();
             if (r.Frequencies != null) s.Frequencies = (double[])r.Frequencies.Clone();
             if (r.Amplitudes != null) s.Amplitudes = (double[])r.Amplitudes.Clone();
             if (r.Db != null) s.Db = (double[])r.Db.Clone();
