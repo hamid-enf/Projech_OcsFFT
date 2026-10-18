@@ -10953,3 +10953,74 @@ Negatives 4/4; battery **349/349**. Expected bench: **3158 passed /
 0 failed without the DLL, 3159 with it**.
 
 Firmware untouched. Stamp R282.179 / 0.1.179.
+
+
+## PART R84 — THE BOUNDED STATIC STFT (S16-02)
+
+(His V2 report, adjudicated on the tree: S16-01 — the gap axis —
+was ALREADY settled by the GPT-F07 absolute-grid law (the self-test
+cards land the frame index ON the grid), and S15-02 — the static
+cursor read — by R44's single-epoch MirrorStaticLocked. S16-02 was
+the live one.)
+
+ROOT: OnAnalyze called StftAnalyzer.Analyze SYNCHRONOUSLY on the
+whole loaded capture, on the UI thread. Analyze materialized one
+double[bins] row per frame, Render copied it ALL into a fresh
+double[bins, frames], and SetData built a fresh series — three
+copies, no cap: for 100M samples at N=4096/hop=N/4 that is ~98k
+frames x 2049 bins x 8 B = 1.6 GB for Db AND 1.6 GB for z. OOM or a
+multi-minute freeze with a dead UI (his acceptance: responsive UI,
+< 200 MB extra).
+
+THE LAW, three halves:
+
+1. THE BOUNDED RESULT. StftAnalyzer.AnalyzePooled feeds the samples
+   through the SAME streamer engine (the stage-5.7 bit-parity
+   contract — one engine, no second copy of the numerics) in 64k
+   chunks, and the sink law pools each row straight into the ONE
+   display matrix z[bins, columns]: max-pooled (peaks kept — his own
+   words), seeded at the dB floor (silence pools to the floor
+   bit-exact, never 0 dB), columns <= MaxPooledColumns (HIS NUMBER,
+   4096 — BlankRowCap's twin) AND bins x columns <= PooledCellBudget
+   (8 Mi cells = 64 MB, so a big-N window binds by BUDGET before the
+   cap). The full frames x bins grid NEVER exists — not even
+   transiently. When the frames fit, the result is the IDENTITY: z IS
+   the batch matrix (every cell exact), ColumnSeconds == HopSeconds
+   bit-exact, and the readout is the old CellDb law's own — the
+   existing goldens keep passing untouched. FrameCount always carries
+   the TRUE count: pooling shapes the DISPLAY, never the axis or the
+   duration.
+
+2. THE ONDEEPMEASURE PATTERN (the R22/V2 S7-02 lazy-scan shape,
+   joined): the walk rides Task.Run; cancel is Esc, each button as
+   its own cancel arm (Analyze/Export become "Cancel…" while their
+   job runs), window close, and live start; every delivery carries
+   the generation guard; progress lands on the one-line hint at a
+   200 ms throttle. The UI thread never walks the payload — the
+   analysis AND the export both.
+
+3. THE HONEST EDGES. The renderer draws the result's OWN two numbers
+   (CellOffsetSeconds — P2-9's law — and ColumnSeconds; one owner
+   each) and the marker readout + the slice invert the DRAWN cell
+   (floor law) — the same numbers by construction. The measure line
+   NAMES the pooling ("frames 97,657 -> 4,096 columns (max-pool)") —
+   never silent. The CSV export streams FULL frame resolution FROM
+   THE SOURCE through SpectrumExport.WriteStftCsvStreaming (the
+   streamer again; byte-identical to the old writer on the same data
+   — the R52 law's endgame: the matrix never exists, not even in the
+   writer, and a pooled display never degrades the file); the pooled
+   JSON names its shape (frames, pooledColumns, pooled).
+
+Mirror-first: mirror_r84_static_stft_bounded.py, 10 laws (the
+identity bridge, the cap, the budget, the block law = PoolGrid's own
+shape, the exact span, the readout inversion, peaks-kept, the seed,
+the no-matrix cost shape, the export byte-bridge). Console +5 cards.
+The compiler-shadow gates earned their keep again: the D-7 nested-
+scope law caught a local 'c' colliding with the chirp card's, and
+three older pins (P2-9, GPT-F10's guard count, R52's view token)
+were TRUED to the new tokens — the same laws, new shapes. Negatives
+4/4 (the UI-thread walk returns; the cap dies; the peaks die; the
+mirror's seed dies). Battery **350/350**. Expected bench: **3164
+passed / 0 failed without the DLL, 3165 with it** (+5 cards).
+
+Firmware untouched. Stamp R282.180 / 0.1.180.

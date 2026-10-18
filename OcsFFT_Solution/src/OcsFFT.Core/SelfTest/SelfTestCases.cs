@@ -6259,6 +6259,168 @@ namespace Enf.OcsFFT.Core
                 worstOff.ToString("F4", CultureInfo.InvariantCulture));
 
             // --------------------------------------------------------------
+            // R84 (S16-02, his V2 report): the BOUNDED static analysis —
+            // his acceptance was a 100M-sample file with a responsive UI
+            // and < 200 MB extra; the old law froze the UI thread and
+            // built 2 x 1.6 GB of matrix. The cards pin the math the
+            // mirror verified (mirror_r84_static_stft_bounded.py, 10
+            // laws) on the real engine.
+            // --------------------------------------------------------------
+            ulong r84state = 84;
+            Func<int, double[]> r84noise = delegate(int count)
+            {
+                var data = new double[count];
+                for (int i = 0; i < count; i++)
+                {
+                    r84state = unchecked(r84state * 6364136223846793005UL
+                        + 1442695040888963407UL);
+                    data[i] = (r84state / (double)ulong.MaxValue) * 2.0 - 1.0;
+                }
+                return data;
+            };
+
+            // card 1 — the IDENTITY BRIDGE: when the frames fit, the
+            // pooled result IS the batch matrix (the existing goldens'
+            // contract) and the readout is the old CellDb law's own.
+            var r84n1 = r84noise(256 + 199 * 64);
+            var r84sig = new double[256 + 199 * 64];
+            for (int i = 0; i < r84sig.Length; i++)
+            {
+                r84sig[i] = 0.4 * Math.Sin(2.0 * Math.PI * 32 * i / 256) + 0.05 * r84n1[i];
+            }
+            StftResult r84batch = StftAnalyzer.Analyze(r84sig, 256, WindowKind.Hann, 256, 64);
+            PooledStft r84ident = StftAnalyzer.AnalyzePooled(r84sig, 256, WindowKind.Hann, 256, 64,
+                null, false, CancellationToken.None, null);
+            bool r84same = r84ident.Columns == r84batch.FrameCount
+                && r84ident.FrameCount == r84batch.FrameCount
+                && r84ident.ColumnSeconds == r84batch.HopSeconds
+                && r84ident.CellOffsetSeconds == StftAnalyzer.CellStartOffsetSeconds(256, 64, 256);
+            for (int r84f = 0; r84same && r84f < r84batch.FrameCount; r84f++)
+            {
+                for (int r84k = 0; r84k < r84batch.Bins; r84k++)
+                {
+                    if (r84ident.Z[r84k, r84f] != r84batch.Db[r84f][r84k]) { r84same = false; break; }
+                }
+            }
+            int r84colA, r84binA, r84frameA, r84binB;
+            double? r84readPooled = StftAnalyzer.PooledCellDb(r84ident, 1.5, 100.0, out r84colA, out r84binA);
+            double? r84readBatch = StftAnalyzer.CellDb(r84batch, 1.5, 100.0, out r84frameA, out r84binB);
+            SelfTest.Check(r84same
+                && r84readPooled != null && r84readBatch != null
+                && r84readPooled.Value == r84readBatch.Value
+                && r84colA == r84frameA && r84binA == r84binB,
+                "R84 the identity bridge: frames fit -> the pooled result IS the batch matrix (every cell exact, the column step == hop seconds bit-exact — the axis does not move by one ulp) and the readout is the old CellDb law's own",
+                "frames=" + r84batch.FrameCount.ToString(CultureInfo.InvariantCulture)
+                    + (r84same ? " cells-exact" : " CELL-DIFF")
+                    + " read=" + (r84readPooled == null ? "null" : r84readPooled.Value.ToString("F3", CultureInfo.InvariantCulture)));
+
+            // card 2 — the COLUMN CAP + the BLOCK LAW (his 100M freeze):
+            // 5001 frames pool to his own 4096; every column owns a
+            // contiguous non-empty block of frames and its value is the
+            // block's MAX (peaks kept) — exact against the batch twin.
+            var r84sig5k = r84noise(256 + 5000 * 64);
+            PooledStft r84pooled = StftAnalyzer.AnalyzePooled(r84sig5k, 256, WindowKind.Hann, 256, 64,
+                null, false, CancellationToken.None, null);
+            StftResult r84batch5k = StftAnalyzer.Analyze(r84sig5k, 256, WindowKind.Hann, 256, 64);
+            bool r84cap = r84pooled.FrameCount == 5001
+                && r84pooled.Columns == StftAnalyzer.MaxPooledColumns
+                && r84pooled.Pooled;
+            bool r84pool = true;
+            long r84covered = 0;
+            for (int r84c = 0; r84c < r84pooled.Columns; r84c++)
+            {
+                long r84f0, r84f1;
+                StftAnalyzer.ColumnFrameBlock(r84pooled.FrameCount, r84pooled.Columns, r84c, out r84f0, out r84f1);
+                if (r84f0 != r84covered || r84f1 <= r84f0 || r84f1 > r84pooled.FrameCount) { r84pool = false; break; }
+                r84covered = r84f1;
+                for (int r84k = 0; r84k < r84pooled.Bins; r84k++)
+                {
+                    double r84m = r84batch5k.Db[(int)r84f0][r84k];
+                    for (int r84f = (int)r84f0 + 1; r84f < r84f1; r84f++)
+                    {
+                        if (r84batch5k.Db[r84f][r84k] > r84m) r84m = r84batch5k.Db[r84f][r84k];
+                    }
+                    if (r84pooled.Z[r84k, r84c] != r84m) { r84pool = false; break; }
+                }
+                if (!r84pool) break;
+            }
+            SelfTest.Check(r84cap && r84pool && r84covered == r84pooled.FrameCount,
+                "R84 the column cap + the block law: 5001 frames -> HIS 4096 columns; every column owns a contiguous non-empty block and carries the block's MAX — the full frames x bins grid never exists, yet every pooled cell is the exact max over its block",
+                "columns=" + r84pooled.Columns.ToString(CultureInfo.InvariantCulture)
+                    + " frames=" + r84pooled.FrameCount.ToString(CultureInfo.InvariantCulture)
+                    + (r84pool ? " blocks-exact" : " BLOCK-DIFF"));
+
+            // card 3 — the SPAN + the READOUT: pooling shapes the DISPLAY,
+            // never the axis (FrameCount stays TRUE) — the drawn columns
+            // span the true duration and the readout inverts the DRAWN
+            // cell (one law with the renderer), with honest misses.
+            double r84spanTrue = r84pooled.FrameCount * r84pooled.HopSeconds;
+            int r84pc, r84pb;
+            double? r84pv = StftAnalyzer.PooledCellDb(r84pooled, 700.0, 40.0, out r84pc, out r84pb);
+            bool r84span = Math.Abs(r84pooled.Columns * r84pooled.ColumnSeconds - r84spanTrue)
+                <= 1e-9 * r84spanTrue;
+            bool r84read = r84pv != null && r84pv.Value == r84pooled.Z[r84pb, r84pc]
+                && StftAnalyzer.PooledCellDb(r84pooled, 0.1, 40.0, out r84pc, out r84pb) == null
+                && StftAnalyzer.PooledCellDb(r84pooled, r84spanTrue + 1.0, 40.0, out r84pc, out r84pb) == null
+                && StftAnalyzer.PooledCellDb(r84pooled, 1.0, 200.0, out r84pc, out r84pb) == null;
+            SelfTest.Check(r84span && r84read,
+                "R84 the span + the readout: the drawn columns span the TRUE duration (the axis never lies under pooling) and the marker reads the DRAWN cell's own value — null before the first cell, past the end, and past Nyquist",
+                "span=" + r84spanTrue.ToString("F3", CultureInfo.InvariantCulture)
+                    + " drawn=" + (r84pooled.Columns * r84pooled.ColumnSeconds).ToString("F3", CultureInfo.InvariantCulture)
+                    + (r84read ? " read-exact" : " READ-DIFF"));
+
+            // card 4 — the CELL BUDGET (the big-N arm): bins bind BEFORE
+            // the cap — a 4100-frame N=4096 capture pools to 4094 columns,
+            // and Bins x Columns never exceeds the 8 Mi-cell budget.
+            var r84sigBigN = r84noise(4096 + 4099 * 1024);
+            PooledStft r84nb = StftAnalyzer.AnalyzePooled(r84sigBigN, 48000, WindowKind.Hann, 4096, 1024,
+                null, false, CancellationToken.None, null);
+            SelfTest.Check(r84nb.Bins == 2049
+                && r84nb.FrameCount == 4100
+                && r84nb.Columns == (int)(StftAnalyzer.PooledCellBudget / 2049)
+                && r84nb.Columns < StftAnalyzer.MaxPooledColumns
+                && (long)r84nb.Bins * r84nb.Columns <= StftAnalyzer.PooledCellBudget,
+                "R84 the cell budget: the big-N arm binds before the cap (2049 bins x 4100 frames -> 4094 columns, 8,388,606 cells <= the 8 Mi-cell budget = 64 MB — his < 200 MB acceptance, samples aside)",
+                "bins=" + r84nb.Bins.ToString(CultureInfo.InvariantCulture)
+                    + " columns=" + r84nb.Columns.ToString(CultureInfo.InvariantCulture)
+                    + " cells=" + ((long)r84nb.Bins * r84nb.Columns).ToString(CultureInfo.InvariantCulture));
+
+            // card 5 — the STREAMING EXPORT BRIDGE: the CSV re-runs the
+            // frame engine FROM THE SOURCE — byte-identical to the old
+            // row-per-frame writer (the R52 law's endgame), FULL frame
+            // resolution even when the display pooled — and a
+            // pre-cancelled call refuses before any work.
+            var r84swStream = new StringWriter();
+            SpectrumExport.WriteStftCsvStreaming(r84sig, 256, WindowKind.Hann, 256, 64, null, false,
+                r84swStream, CancellationToken.None, null);
+            var r84swBatch = new StringWriter();
+            SpectrumExport.WriteStftCsv(r84batch, r84swBatch);
+            var r84cts = new CancellationTokenSource();
+            r84cts.Cancel();
+            bool r84refused = false;
+            try
+            {
+                StftAnalyzer.AnalyzePooled(r84sig, 256, WindowKind.Hann, 256, 64, null, false,
+                    r84cts.Token, null);
+            }
+            catch (OperationCanceledException) { r84refused = true; }
+            var r84sw5k = new StringWriter();
+            SpectrumExport.WriteStftCsvStreaming(r84sig5k, 256, WindowKind.Hann, 256, 64, null, false,
+                r84sw5k, CancellationToken.None, null);
+            int r84rows5k = 0;
+            foreach (char ch in r84sw5k.ToString())
+            {
+                if (ch == '\n') r84rows5k++;
+            }
+            SelfTest.Check(r84swStream.ToString() == r84swBatch.ToString()
+                && r84rows5k == 5002   // the header + ALL 5001 frames — pooling never touches the file
+                && r84refused,
+                "R84 the streaming export bridge: streamed from the samples == the old writer's bytes exactly, a POOLED capture still exports ALL its frames at full resolution, and a pre-cancelled call refuses before any work",
+                "bytes=" + (r84swStream.ToString() == r84swBatch.ToString() ? "equal" : "DIFF")
+                    + " rows=" + r84rows5k.ToString(CultureInfo.InvariantCulture)
+                    + " refused=" + r84refused);
+
+            // --------------------------------------------------------------
             // Chirp: the peak bin walks up with time (mirror-verified).
             // --------------------------------------------------------------
             const int Nc = 1024;

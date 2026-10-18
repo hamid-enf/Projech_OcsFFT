@@ -23,6 +23,7 @@
 // =====================================================================
 
 using System;
+using System.Threading;
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -69,6 +70,71 @@ namespace Enf.OcsFFT.Core.Fft
         /// computePhase is off (FFTA cfg.computePhase; the phase costs an
         /// atan2 per bin per frame, so it is optional).</summary>
         public double[][] Phase;
+    }
+
+    /// <summary>R84 (S16-02, his V2 line-by-line report): the BOUNDED
+    /// static spectrogram. The old law materialized the WHOLE frames x
+    /// bins grid (~1.6 GB of rows for a 100M-sample capture at
+    /// N=4096/hop=N/4) and the view copied it AGAIN into the display
+    /// matrix — OOM or a multi-minute freeze on the UI thread. THIS
+    /// result carries ONE display matrix Z[bins, columns]: the frame
+    /// rows ride the streamer's sink law (one reused row buffer)
+    /// straight into it, max-pooled, and the full grid NEVER exists —
+    /// not even transiently. When the frames fit, Columns == FrameCount
+    /// and Z IS the matrix (the identity: every existing golden keeps
+    /// passing untouched, and ColumnSeconds is HopSeconds BIT-EXACT —
+    /// the axis does not move by one ulp). FrameCount always carries
+    /// the TRUE count: pooling shapes the DISPLAY, never the axis or
+    /// the duration (the honest-duration law).</summary>
+    public sealed class PooledStft
+    {
+        /// <summary>FFT size N (power of two).</summary>
+        public int FftSize;
+        /// <summary>Hop in samples (1..N).</summary>
+        public int Hop;
+        /// <summary>One-sided bins per frame (N/2 + 1).</summary>
+        public int Bins;
+        /// <summary>The TRUE frame count — 1 + (L − N)/hop, pooled or
+        /// not. The axis span and the duration ride THIS number.</summary>
+        public long FrameCount;
+        /// <summary>The display columns — == FrameCount when the frames
+        /// fit (identity); at most MaxPooledColumns otherwise, each
+        /// column the MAX over its block of frames (peaks kept).</summary>
+        public int Columns;
+        /// <summary>Sample rate in Hz.</summary>
+        public double SampleRateHz;
+        /// <summary>Bin resolution fs/N.</summary>
+        public double BinWidthHz;
+        /// <summary>Time between frame starts (hop / fs).</summary>
+        public double HopSeconds;
+        /// <summary>Window length in seconds (N / fs).</summary>
+        public double WindowSeconds;
+        /// <summary>Window used for every frame.</summary>
+        public WindowKind Window;
+        /// <summary>THE ONE display matrix [bin, column], max-pooled
+        /// when Columns &lt; FrameCount (peaks kept — his own words).
+        /// Bounded: Bins x Columns &lt;= PooledCellBudget.</summary>
+        public double[,] Z;
+        /// <summary>Strongest dB value in the spectrogram (the max of
+        /// maxes — pooling never loses the peak).</summary>
+        public double MaxDb;
+        /// <summary>GPT-F11's law rides the pooled path too: how many
+        /// cells produced a non-finite amplitude — counted, never
+        /// silently floored.</summary>
+        public long InvalidAmplitudeCells;
+        /// <summary>P2-9: the first drawn cell's left edge —
+        /// (N − hop)/(2·fs). The renderer AND the marker readout read
+        /// this ONE number (the readout always inverts the cell the
+        /// renderer drew).</summary>
+        public double CellOffsetSeconds;
+        /// <summary>The drawn column's width — HopSeconds BIT-EXACT at
+        /// identity; FrameCount·HopSeconds/Columns when pooled, so
+        /// Columns·ColumnSeconds spans the TRUE duration (the span
+        /// stays exact under pooling).</summary>
+        public double ColumnSeconds;
+        /// <summary>True when the display was max-pooled (Columns &lt;
+        /// FrameCount) — the UI names it, never silently.</summary>
+        public bool Pooled { get { return Columns < FrameCount; } }
     }
 
     public static class StftAnalyzer
@@ -334,6 +400,195 @@ namespace Enf.OcsFFT.Core.Fft
             cellFrame = frame;
             cellBin = bin;
             return result.Db[frame][bin];
+        }
+
+        // ==================================================================
+        // R84 (S16-02, his V2 report): the BOUNDED static analysis
+        // ==================================================================
+
+        /// <summary>R84: the display column cap — HIS OWN NUMBER
+        /// («حداکثر ۴۰۹۶ ستون با max-pool»): a spectrogram drawn wider
+        /// than 4096 columns pools (max) down to it. The streamer's
+        /// BlankRowCap twin.</summary>
+        public const int MaxPooledColumns = 4096;
+
+        /// <summary>R84: the total cell budget — Bins x Columns never
+        /// exceeds 8 Mi cells (64 MB of doubles), so a big-N window
+        /// (N = 65536: 32,769 bins) bounds its columns by the BUDGET
+        /// before the cap. A 100M-sample capture costs the samples (the
+        /// caller's own) + at most 64 MB — his acceptance was
+        /// &lt; 200 MB extra.</summary>
+        public const long PooledCellBudget = 8L * 1024 * 1024;
+
+        /// <summary>R84: the column law — min(frames, MaxPooledColumns)
+        /// AND the cell budget, never below one column.</summary>
+        public static int PooledColumnCount(long frames, int bins)
+        {
+            if (frames < 1) throw new ArgumentOutOfRangeException("frames");
+            if (bins < 1) throw new ArgumentOutOfRangeException("bins");
+            long byColumns = frames < MaxPooledColumns ? frames : MaxPooledColumns;
+            long byBudget = PooledCellBudget / bins;
+            long columns = byColumns < byBudget ? byColumns : byBudget;
+            return columns < 1 ? 1 : (int)columns;
+        }
+
+        /// <summary>R84: the pooling BLOCK law — column c owns frames
+        /// [frameStart, frameEndExclusive): integer block edges, the
+        /// last block absorbs the remainder, every block non-empty. The
+        /// chart's own PoolGrid shape — ONE law at every layer, display
+        /// and analysis alike.</summary>
+        public static void ColumnFrameBlock(long frames, int columns, int column,
+            out long frameStart, out long frameEndExclusive)
+        {
+            if (frames < 1) throw new ArgumentOutOfRangeException("frames");
+            if (columns < 1 || columns > frames) throw new ArgumentOutOfRangeException("columns");
+            if (column < 0 || column >= columns) throw new ArgumentOutOfRangeException("column");
+            frameStart = column * frames / columns;
+            long next = (column + 1L) * frames / columns;
+            frameEndExclusive = next > frameStart + 1 ? next : frameStart + 1;
+        }
+
+        /// <summary>R84 (S16-02): the memory-bounded static analysis —
+        /// the law the report asked for. Validates exactly like Analyze
+        /// (the same refusals, the same messages), then feeds the
+        /// samples through the STREAMER (the stage-5.7 engine —
+        /// bit-identical rows by contract, one engine, no second copy
+        /// of the numerics) in 64k-sample chunks, pooling each row
+        /// straight into the ONE display matrix: the caller's row
+        /// buffer is reused (the F-10 sink law — zero steady-state
+        /// allocation), the full frames x bins grid NEVER exists.
+        /// cancellationToken is checked every chunk (the UI's cancel
+        /// arm); progress(done, total) fires once per chunk. The
+        /// identity case (frames fit) needs no branch: a 1-frame block
+        /// pools to the row itself, so z IS the batch matrix.</summary>
+        public static PooledStft AnalyzePooled(double[] samples, double sampleRateHz,
+            WindowKind window, int fftSize, int hop, WindowParams windowParams, bool removeDcPerFrame,
+            CancellationToken cancellationToken, Action<long, long> progress)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            if (fftSize < 8 || !FftEngine.IsPowerOfTwo(fftSize))
+            {
+                throw new ArgumentException("STFT window length must be a power of two >= 8, got " + fftSize + ".");
+            }
+            if (hop < 1 || hop > fftSize)
+            {
+                throw new ArgumentException("STFT hop must be in 1.." + fftSize + " samples, got " + hop + ".");
+            }
+            if (samples.Length < fftSize)
+            {
+                throw new ArgumentException("Block shorter than the STFT window: " + samples.Length +
+                    " samples < N = " + fftSize + ". Pick a smaller window.");
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+
+            int n = fftSize;
+            long length = samples.Length;
+            long frames = 1 + (length - n) / hop;
+            int bins = n / 2 + 1;
+            int columns = PooledColumnCount(frames, bins);
+
+            // THE ONE MATRIX — seeded at the dB FLOOR (the seed law: a
+            // silent block pools to the floor bit-exact, never 0 dB,
+            // never -inf leaking into the display).
+            var z = new double[bins, columns];
+            for (int k = 0; k < bins; k++)
+            {
+                for (int c = 0; c < columns; c++) z[k, c] = SpectrumAnalyzer.DbFloor;
+            }
+
+            var streamer = new StftStreamer(n, hop, window, sampleRateHz, windowParams, removeDcPerFrame);
+            var rowBuffer = new double[bins];   // the ONE reused row (the sink law)
+            int column = 0;
+            long columnF0 = 0, columnF1 = 0;
+            ColumnFrameBlock(frames, columns, 0, out columnF0, out columnF1);
+            const int ChunkSamples = 65536;
+            long offset = 0;
+            while (offset < length)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int take = (int)Math.Min(ChunkSamples, length - offset);
+                streamer.FeedFrames(samples, (int)offset, take, rowBuffer,
+                    delegate(double[] row, long frameIndex)
+                    {
+                        // the sink: advance to the frame's column by the
+                        // BLOCK law (frames arrive in order — one walk)
+                        while (frameIndex >= columnF1)
+                        {
+                            column++;
+                            ColumnFrameBlock(frames, columns, column, out columnF0, out columnF1);
+                        }
+                        for (int k = 0; k < bins; k++)
+                        {
+                            if (row[k] > z[k, column]) z[k, column] = row[k];   // peaks kept
+                        }
+                    });
+                offset += take;
+                if (progress != null) progress(offset, length);
+            }
+            // the scheduler emitted every frame of the grid (the
+            // stage-5.7 contract); the < N tail stays staged and dies
+            // with the streamer. MaxDb is the max of maxes — pooling
+            // never loses the peak (associative, one end pass).
+            double maxDb = SpectrumAnalyzer.DbFloor;
+            for (int k = 0; k < bins; k++)
+            {
+                for (int c = 0; c < columns; c++)
+                {
+                    if (z[k, c] > maxDb) maxDb = z[k, c];
+                }
+            }
+            double hopSeconds = (double)hop / sampleRateHz;
+            return new PooledStft
+            {
+                FftSize = n,
+                Hop = hop,
+                Bins = bins,
+                FrameCount = frames,
+                Columns = columns,
+                SampleRateHz = sampleRateHz,
+                BinWidthHz = sampleRateHz / n,
+                HopSeconds = hopSeconds,
+                WindowSeconds = (double)n / sampleRateHz,
+                Window = window,
+                Z = z,
+                MaxDb = maxDb,
+                InvalidAmplitudeCells = streamer.InvalidAmplitudeCells,
+                CellOffsetSeconds = CellStartOffsetSeconds(n, hop, sampleRateHz),
+                ColumnSeconds = (columns == frames) ? hopSeconds : frames * hopSeconds / columns
+            };
+        }
+
+        /// <summary>R84: the pooled cell readout — the marker level
+        /// under a (time, frequency) point. ONE law with the renderer:
+        /// the readout inverts THE DRAWN CELL (floor((t − offset) /
+        /// ColumnSeconds), the bin SciChart's own floor) — the same two
+        /// numbers the heatmap was drawn from (CellOffsetSeconds,
+        /// ColumnSeconds: one owner each). Returns null anywhere
+        /// outside the grid (honest "—"), including the [0, offset)
+        /// span before the first drawn cell and past the TRUE
+        /// duration.</summary>
+        public static double? PooledCellDb(PooledStft result, double timeSeconds, double frequencyHz,
+            out int cellColumn, out int cellBin)
+        {
+            cellColumn = -1;
+            cellBin = -1;
+            if (result == null || result.Z == null || result.FrameCount == 0 || result.Columns == 0)
+            {
+                return null;
+            }
+            if (double.IsNaN(timeSeconds) || double.IsNaN(frequencyHz)) return null;
+            if (timeSeconds < 0 || frequencyHz < 0) return null;
+            if (timeSeconds < result.CellOffsetSeconds) return null;
+            int column = (int)Math.Floor((timeSeconds - result.CellOffsetSeconds) / result.ColumnSeconds);
+            int bin = (int)Math.Floor(frequencyHz / result.BinWidthHz);
+            if (column < 0 || column >= result.Columns || bin < 0 || bin >= result.Bins)
+            {
+                return null;
+            }
+            cellColumn = column;
+            cellBin = bin;
+            return result.Z[bin, column];
         }
     }
 }

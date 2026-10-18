@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -31,7 +32,28 @@ namespace Enf.OcsFFT.App.Views
         private CaptureData _loadedCapture;
         private string _loadedFileName;
 
-        private StftResult _lastResult;
+        private PooledStft _lastPooled;   // R84 (S16-02): the BOUNDED static result — the full frames x bins matrix never exists
+        // R84 (S16-02, his V2 report): the static analysis is a BACKGROUND
+        // job — the OnDeepMeasure pattern (R22/V2 S7-02's lazy-scan shape:
+        // Task.Run + cancel + progress): the UI thread never walks the
+        // payload, and a 100M-sample capture keeps the window responsive.
+        private int _analyzeGeneration;                  // the screen's owner — a delivery with a stale generation is dropped
+        private CancellationTokenSource _analyzeCts;     // cancels the in-flight analysis/export (Esc, the button itself, close, live start)
+        private double[] _sliceRow;                      // R84: the pooled-column scratch the slice reads into (reused, never re-allocated)
+        // R84: the last analysis's OWN recipe — the export re-runs the
+        // frame engine FROM THE SOURCE (the R52 law's endgame), so a
+        // pooled DISPLAY never degrades the exported matrix.
+        private sealed class AnalysisRecipe
+        {
+            public double[] Samples;
+            public double SampleRateHz;
+            public int FftSize;
+            public int Hop;
+            public WindowKind Window;
+            public WindowParams WindowParams;
+            public bool RemoveDc;
+        }
+        private AnalysisRecipe _lastRecipe;
         private string _lastSourceKind;
         private string _lastSourceName;
 
@@ -201,7 +223,17 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture));
             }
             LiveChannelCombo.SelectedIndex = 0;
-            Closed += delegate { StopLive(); };   // the tap dies with the window
+            Closed += delegate { StopLive(); RetireAnalysisJob(); };   // the tap and any in-flight job die with the window
+            // R84 (S16-02): Esc cancels the in-flight analysis/export —
+            // the lazy-scan law (R22/V2 S7-02), joined by this window.
+            PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape && _analyzeCts != null)
+                {
+                    CancelAnalysisByUser();
+                    e.Handled = true;
+                }
+            };
         }
 
         // ==================================================================
@@ -278,42 +310,162 @@ namespace Enf.OcsFFT.App.Views
             WindowParams windowParams = BuildWindowParams();   // R240
             bool removeDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
 
-            StftResult result;
-            try
+            // R84 (S16-02): the WHOLE walk rides a background worker —
+            // the OnDeepMeasure pattern. The button IS the cancel arm
+            // while a job runs (Esc too); an idle click starts the job.
+            if (_analyzeCts != null)
             {
-                result = StftAnalyzer.Analyze(samples, fs, window, n, hop, windowParams, removeDc);
-            }
-            catch (Exception ex)
-            {
-                HintText.Text = "Analysis failed: " + ex.Message;
+                CancelAnalysisByUser();
                 return;
             }
-
-            _lastSourceKind = _loadedCapture != null ? "file" : "live";
-            _lastSourceName = _loadedCapture != null
-                ? (_loadedFileName ?? "capture")
-                : "live CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture);
-            Render(result, fs, floor);
+            StartBackgroundAnalysis(samples, fs, n, hop, window, windowParams, removeDc, floor);
         }
 
-        private void Render(StftResult r, double fs, double floor)
+        /// <summary>R84 (S16-02): the bounded analysis as a background
+        /// job. The boxes were parsed ON the UI thread (the pattern's
+        /// own law); the frame walk rides Task.Run through
+        /// StftAnalyzer.AnalyzePooled (the ONE bounded matrix, built on
+        /// the worker); progress lands on the one-line hint (200 ms
+        /// throttle — the dispatcher is never flooded); the result
+        /// lands via the Dispatcher — only if this job still owns the
+        /// screen.</summary>
+        private void StartBackgroundAnalysis(double[] samples, double fs, int n, int hop,
+            WindowKind window, WindowParams windowParams, bool removeDc, double floor)
         {
-            // Heatmap orientation: X = time (frames), Y = frequency (bins).
-            var z = new double[r.Bins, r.FrameCount];
-            for (int f = 0; f < r.FrameCount; f++)
+            RetireAnalysisJob();   // any older job (an export too) is stale now
+            int generation = _analyzeGeneration;
+            var cts = new CancellationTokenSource();
+            _analyzeCts = cts;
+            CancellationToken token = cts.Token;
+            AnalyzeButton.Content = "Cancel…";
+            string sourceKind = _loadedCapture != null ? "file" : "live";
+            string sourceName = _loadedCapture != null
+                ? (_loadedFileName ?? "capture")
+                : "live CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture);
+            long[] lastReport = { Environment.TickCount };   // the 200 ms progress throttle
+            System.Threading.Tasks.Task.Run(delegate
             {
-                var row = r.Db[f];
-                for (int k = 0; k < r.Bins; k++)
+                PooledStft pooled;
+                try
                 {
-                    z[k, f] = row[k];
+                    pooled = StftAnalyzer.AnalyzePooled(samples, fs, window, n, hop,
+                        windowParams, removeDc, token,
+                        delegate(long done, long all)
+                        {
+                            long now = Environment.TickCount;
+                            if (now - lastReport[0] < 200) return;   // the hint is one line, refreshed at most 5x/s
+                            lastReport[0] = now;
+                            int pct = all > 0 ? (int)(100L * done / all) : 0;
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (generation != _analyzeGeneration) return;
+                                HintText.Text = "Analyzing… "
+                                    + pct.ToString(CultureInfo.InvariantCulture)
+                                    + " %  ·  Esc or the button cancels";
+                            }));
+                        });
                 }
-            }
+                catch (OperationCanceledException)
+                {
+                    return;   // retired before delivery
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation != _analyzeGeneration) return;
+                        RetireAnalysisJobCts(cts);
+                        RestoreAnalysisButtons();
+                        HintText.Text = "Analysis failed: " + ex.Message;
+                    }));
+                    return;
+                }
+                if (token.IsCancellationRequested) return;   // retired before delivery
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation != _analyzeGeneration) return;   // a newer owner took the screen
+                    RetireAnalysisJobCts(cts);
+                    RestoreAnalysisButtons();
+                    _lastSourceKind = sourceKind;
+                    _lastSourceName = sourceName;
+                    _lastRecipe = new AnalysisRecipe
+                    {
+                        Samples = samples,
+                        SampleRateHz = fs,
+                        FftSize = n,
+                        Hop = hop,
+                        Window = window,
+                        WindowParams = windowParams,
+                        RemoveDc = removeDc
+                    };
+                    Render(pooled, fs, floor);
+                }));
+            });
+        }
 
-            // P2-9: the frame cells ride the center law — the first cell's
-            // left edge is the offset (the cell is centered on its window).
-            SpectrogramChart.SetData(z,
-                Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(r.FftSize, r.Hop, r.SampleRateHz),
-                r.HopSeconds, 0.0, r.BinWidthHz);
+        /// <summary>R84: the user's cancel — the job dies, the buttons
+        /// return, and the last COMPLETED analysis stands (a cancel
+        /// never wipes the screen).</summary>
+        private void CancelAnalysisByUser()
+        {
+            if (_analyzeCts == null) return;
+            RetireAnalysisJob();
+            RestoreAnalysisButtons();
+            HintText.Text = "Cancelled — the last completed analysis stands.";
+        }
+
+        /// <summary>R84: retire the in-flight job (a new owner, Esc,
+        /// close, live start): every delivery still in flight is stale
+        /// now, and the token is cancelled and disposed (the R22
+        /// lazy-scan shape).</summary>
+        private void RetireAnalysisJob()
+        {
+            _analyzeGeneration++;
+            if (_analyzeCts != null)
+            {
+                try { _analyzeCts.Cancel(); }
+                catch (ObjectDisposedException) { }
+                try { _analyzeCts.Dispose(); }
+                catch (ObjectDisposedException) { }
+                _analyzeCts = null;
+            }
+        }
+
+        /// <summary>R84: the delivery's own retire — this job still
+        /// owns the screen, so only its cts goes (the generation does
+        /// not move).</summary>
+        private void RetireAnalysisJobCts(CancellationTokenSource cts)
+        {
+            if (_analyzeCts == cts)
+            {
+                try { cts.Dispose(); }
+                catch (ObjectDisposedException) { }
+                _analyzeCts = null;
+            }
+        }
+
+        /// <summary>R84: the buttons' idle faces (each is its own
+        /// cancel arm while a job runs).</summary>
+        private void RestoreAnalysisButtons()
+        {
+            AnalyzeButton.Content = "Analyze";
+            ExportButton.Content = "Export…";
+        }
+
+        private void Render(PooledStft r, double fs, double floor)
+        {
+            // R84 (S16-02): THE COPY IS DEAD. The old law rebuilt the
+            // whole grid into a fresh double[Bins, FrameCount] (a second
+            // 1.6 GB at 100M samples, after Analyze's own 1.6 GB of
+            // rows); the worker already built the ONE bounded matrix —
+            // the chart takes it whole (its own S10b-01 cell budget
+            // pools the payload further, associatively — max of maxes).
+            // Heatmap orientation: X = time (columns), Y = frequency
+            // (bins). P2-9 rides the result's OWN two numbers — the
+            // first drawn cell's left edge and the column width — the
+            // same numbers the marker readout inverts (one owner each).
+            SpectrogramChart.SetData(r.Z,
+                r.CellOffsetSeconds, r.ColumnSeconds, 0.0, r.BinWidthHz);
             // R282h: the manual ceiling (empty box = the honest auto: the
             // loudest bin). His faint-line-at-zero mystery was the AUTO
             // ceiling's: with DC present and remove-DC off, the DC bin owns
@@ -336,6 +488,13 @@ namespace Enf.OcsFFT.App.Views
 
             var sb = new StringBuilder();
             sb.Append("frames ").Append(r.FrameCount.ToString("N0", CultureInfo.InvariantCulture));
+            if (r.Pooled)
+            {
+                // R84: pooling is NAMED — the TRUE frame count stands,
+                // the display columns say themselves (never silent).
+                sb.Append(" -> ").Append(r.Columns.ToString("N0", CultureInfo.InvariantCulture))
+                  .Append(" columns (max-pool)");
+            }
             sb.Append("  |  window ").Append(r.Window).Append(" N = ").Append(r.FftSize.ToString("N0", CultureInfo.InvariantCulture));
             sb.Append(" (").Append(r.WindowSeconds.ToString("F2", CultureInfo.InvariantCulture)).Append(" s)");
             sb.Append("  |  hop ").Append(r.Hop.ToString("N0", CultureInfo.InvariantCulture));
@@ -346,9 +505,9 @@ namespace Enf.OcsFFT.App.Views
               .Append(Math.Max(Math.Ceiling(r.MaxDb), floor + 20.0).ToString("F0", CultureInfo.InvariantCulture)).Append(" dB");
             sb.Append("  |  strongest ").Append(r.MaxDb.ToString("F1", CultureInfo.InvariantCulture)).Append(" dB");
             MeasureText.Text = sb.ToString();
-            _lastResult = r;
+            _lastPooled = r;
             ExportButton.IsEnabled = true;
-            _liveRows.Clear();   // the static view replaces any frozen live image (readout follows _lastResult)
+            _liveRows.Clear();   // the static view replaces any frozen live image (readout follows _lastPooled)
 
             // Stage 5.7: colormap legend + draggable markers with a readout.
             SpectrogramChart.ShowLegend(true);
@@ -481,6 +640,7 @@ namespace Enf.OcsFFT.App.Views
             _liveEligibilityName = eligibility.RepresentationName;   // GPT-F05: the readout names the stream (never a silent raw claim)
             _liveProvSign = header.Provenance.Signature;   // GPT-F05: the E-2 session rides the provenance signature too
             _liveFs = header.SampleRateHz;
+            RetireAnalysisJob();   // R84: the live path takes the screen — an in-flight static walk dies here
             int n = SelectedSize();
             int hop = SelectedHop(n);
             _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs,
@@ -1002,13 +1162,12 @@ namespace Enf.OcsFFT.App.Views
                             _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs));   // P2-9: the cell law
                     SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
                 }
-                else if (_lastResult != null)
+                else if (_lastPooled != null)
                 {
                     SpectrogramChart.AddTimeMarker(
-                        Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
-                            _lastResult.FftSize, _lastResult.Hop, _lastResult.SampleRateHz)
-                        + _lastResult.FrameCount * _lastResult.HopSeconds / 2.0);   // P2-9: the cell law
-                    SpectrogramChart.AddFreqMarker(_lastResult.SampleRateHz / 4.0);
+                        _lastPooled.CellOffsetSeconds
+                        + _lastPooled.FrameCount * _lastPooled.HopSeconds / 2.0);   // P2-9: the cell law (the result's own offset — one owner)
+                    SpectrogramChart.AddFreqMarker(_lastPooled.SampleRateHz / 4.0);
                 }
             }
             else
@@ -1032,17 +1191,20 @@ namespace Enf.OcsFFT.App.Views
             if (t != null && f != null)
             {
                 double? db = null;
-                int cellFrame = -1, cellBin = -1;
+                int cellColumn = -1, cellBin = -1;   // R84: the readout names the drawn column (the pooled cell law)
                 double cellHz = 0.0;
                 if (_liveRows.Count > 0)
                 {
                     db = LiveCellDb(t.Value, f.Value, out cellFrame, out cellBin);
                     if (cellBin >= 0) cellHz = cellBin * (_liveFs / _liveStreamer.FftSize);
                 }
-                else if (_lastResult != null)
+                else if (_lastPooled != null)
                 {
-                    db = StftAnalyzer.CellDb(_lastResult, t.Value, f.Value, out cellFrame, out cellBin);
-                    if (cellBin >= 0) cellHz = cellBin * _lastResult.BinWidthHz;
+                    // R84: the pooled readout — ONE law with the renderer
+                    // (it inverts the DRAWN cell; the same two numbers the
+                    // heatmap was drawn from).
+                    db = StftAnalyzer.PooledCellDb(_lastPooled, t.Value, f.Value, out cellColumn, out cellBin);
+                    if (cellBin >= 0) cellHz = cellBin * _lastPooled.BinWidthHz;
                 }
                 if (db != null)
                 {
@@ -1236,7 +1398,7 @@ namespace Enf.OcsFFT.App.Views
         {
             double fs = 0.0;
             if (_liveRunning) fs = _liveFs;
-            else if (_lastResult != null) fs = _lastResult.BinWidthHz * _lastResult.FftSize;
+            else if (_lastPooled != null) fs = _lastPooled.BinWidthHz * _lastPooled.FftSize;
             if (fs <= 0)
             {
                 HintText.Text = "Pick a source first — the span boxes limit the waterfall's frequency axis.";
@@ -1282,10 +1444,10 @@ namespace Enf.OcsFFT.App.Views
                     * _liveStreamer.Hop / _liveFs;
                 PinAxes(firstTime, lastTime, 0.0, _liveFs / 2);
             }
-            else if (_lastResult != null)
+            else if (_lastPooled != null)
             {
-                double fs = _lastResult.BinWidthHz * _lastResult.FftSize;
-                PinAxes(0.0, _lastResult.FrameCount * _lastResult.HopSeconds, 0.0, fs / 2);
+                double fs = _lastPooled.BinWidthHz * _lastPooled.FftSize;
+                PinAxes(0.0, _lastPooled.FrameCount * _lastPooled.HopSeconds, 0.0, fs / 2);
             }
             HintText.Text = "Waterfall axes: AUTO — the time axis scrolls with the data, the frequency axis spans 0..fs/2.";
         }
@@ -1356,17 +1518,30 @@ namespace Enf.OcsFFT.App.Views
                         binHz = _liveFs / _liveStreamer.FftSize;
                     }
                 }
-                else if (_lastResult != null)
+                else if (_lastPooled != null)
                 {
                     // P2-9: the static slice rides the same cell law.
-                    int frame = (int)Math.Floor((t.Value
-                        - Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
-                            _lastResult.FftSize, _lastResult.Hop, _lastResult.SampleRateHz))
-                        / _lastResult.HopSeconds);
-                    if (frame >= 0 && frame < _lastResult.FrameCount)
+                    // R84 + P2-9: the slice reads the DRAWN pooled cell —
+                    // the same inversion the readout rides (floor over the
+                    // result's own offset and column width), through the
+                    // reused scratch row (the slice never re-allocates).
+                    if (t.Value >= _lastPooled.CellOffsetSeconds)
                     {
-                        row = _lastResult.Db[frame];
-                        binHz = _lastResult.BinWidthHz;
+                        int column = (int)Math.Floor(
+                            (t.Value - _lastPooled.CellOffsetSeconds) / _lastPooled.ColumnSeconds);
+                        if (column >= 0 && column < _lastPooled.Columns)
+                        {
+                            if (_sliceRow == null || _sliceRow.Length != _lastPooled.Bins)
+                            {
+                                _sliceRow = new double[_lastPooled.Bins];
+                            }
+                            for (int k = 0; k < _lastPooled.Bins; k++)
+                            {
+                                _sliceRow[k] = _lastPooled.Z[k, column];
+                            }
+                            row = _sliceRow;
+                            binHz = _lastPooled.BinWidthHz;
+                        }
                     }
                 }
             }
@@ -1450,9 +1625,16 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnExport(object sender, RoutedEventArgs e)
         {
-            if (_lastResult == null)
+            if (_lastPooled == null)
             {
                 HintText.Text = "Analyze a source first — export needs a spectrogram.";
+                return;
+            }
+            // R84: the export button is a cancel arm too (the same job
+            // machinery owns both walks).
+            if (_analyzeCts != null)
+            {
+                CancelAnalysisByUser();
                 return;
             }
             var dialog = new Microsoft.Win32.SaveFileDialog
@@ -1466,27 +1648,95 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (dialog.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                 {
-                    string content = SpectrumExport.StftToJson(_lastResult, _lastSourceKind ?? "unknown",
+                    // R84: the metadata rides the BOUNDED result — the
+                    // TRUE frame count AND the pooled columns (never
+                    // silent about pooling).
+                    string content = SpectrumExport.StftToJson(_lastPooled, _lastSourceKind ?? "unknown",
                         _lastSourceName ?? "", "exported from the ENF STFT Spectrogram");
                     System.IO.File.WriteAllText(dialog.FileName, content, Encoding.UTF8);
+                    HintText.Text = "Exported: " + dialog.FileName
+                        + "  ·  " + _lastPooled.FrameCount.ToString("N0", CultureInfo.InvariantCulture)
+                        + " frames x " + _lastPooled.Bins.ToString("N0", CultureInfo.InvariantCulture)
+                        + " bins — metadata (JSON)";
                 }
                 else
                 {
-                    // R52 (S14-09, the streaming half): the matrix NEVER
-                    // materializes — one row per write straight into the
-                    // file (the old whole-text string reached GB on large
-                    // captures). UTF-8 with the same preamble as
-                    // WriteAllText: the file bytes are identical.
-                    using (var writer = new System.IO.StreamWriter(
-                        dialog.FileName, false, Encoding.UTF8))
+                    // R84 (S16-02): the CSV re-runs the frame engine FROM
+                    // THE SOURCE, on a worker — the R52 law's endgame: the
+                    // matrix never exists, not even in the writer, and a
+                    // POOLED display never degrades the file (every frame
+                    // of the grid is written, at FULL resolution).
+                    var recipe = _lastRecipe;
+                    if (recipe == null || recipe.Samples == null)
                     {
-                        SpectrumExport.WriteStftCsv(_lastResult, writer);
+                        HintText.Text = "Export needs the analysis's own source — analyze again first.";
+                        return;
                     }
+                    RetireAnalysisJob();
+                    int generation = _analyzeGeneration;
+                    var cts = new CancellationTokenSource();
+                    _analyzeCts = cts;
+                    CancellationToken token = cts.Token;
+                    ExportButton.Content = "Cancel…";
+                    string path = dialog.FileName;
+                    long totalFrames = _lastPooled.FrameCount;
+                    long[] lastReport = { Environment.TickCount };   // the 200 ms progress throttle
+                    System.Threading.Tasks.Task.Run(delegate
+                    {
+                        try
+                        {
+                            using (var writer = new System.IO.StreamWriter(path, false, Encoding.UTF8))
+                            {
+                                SpectrumExport.WriteStftCsvStreaming(recipe.Samples, recipe.SampleRateHz,
+                                    recipe.Window, recipe.FftSize, recipe.Hop, recipe.WindowParams, recipe.RemoveDc,
+                                    writer, token,
+                                    delegate(long done, long all)
+                                    {
+                                        long now = Environment.TickCount;
+                                        if (now - lastReport[0] < 200) return;   // one line, at most 5x/s
+                                        lastReport[0] = now;
+                                        int pct = all > 0 ? (int)(100L * done / all) : 0;
+                                        Dispatcher.BeginInvoke(new Action(delegate
+                                        {
+                                            if (generation != _analyzeGeneration) return;
+                                            HintText.Text = "Exporting… "
+                                                + pct.ToString(CultureInfo.InvariantCulture)
+                                                + " %  ·  Esc or the button cancels";
+                                        }));
+                                    });
+                            }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            return;   // retired before delivery
+                        }
+                        catch (Exception ex)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (generation != _analyzeGeneration) return;
+                                RetireAnalysisJobCts(cts);
+                                RestoreAnalysisButtons();
+                                HintText.Text = "Export failed: " + ex.Message;
+                            }));
+                            return;
+                        }
+                        if (token.IsCancellationRequested) return;
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (generation != _analyzeGeneration) return;
+                            RetireAnalysisJobCts(cts);
+                            RestoreAnalysisButtons();
+                            HintText.Text = "Exported: " + path
+                                + "  ·  " + totalFrames.ToString("N0", CultureInfo.InvariantCulture)
+                                + " frames (CSV, full frame resolution"
+                                + (_lastPooled != null && _lastPooled.Pooled
+                                    ? " — the display was pooled, the file is not" : "")
+                                + ")";
+                        }));
+                    });
+                    return;
                 }
-                HintText.Text = "Exported: " + dialog.FileName
-                    + "  ·  " + _lastResult.FrameCount.ToString("N0", CultureInfo.InvariantCulture)
-                    + " frames x " + _lastResult.Bins.ToString("N0", CultureInfo.InvariantCulture)
-                    + " bins (CSV) / metadata (JSON)";
             }
             catch (Exception ex)
             {

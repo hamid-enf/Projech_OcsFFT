@@ -14391,14 +14391,14 @@ def check_p29_frame_cell_labels():
 
     # (2) the window: the axis, the push, the readouts and the markers all
     #     ride the ONE helper (batch AND live)
-    for tok in ("SpectrogramChart.SetData(z,",
-                "CellStartOffsetSeconds(r.FftSize, r.Hop, r.SampleRateHz),",
+    for tok in ("SpectrogramChart.SetData(r.Z,",   # R84: the pooled payload (the same P2-9 axis law, drawn from the result's own numbers)
+                "r.CellOffsetSeconds, r.ColumnSeconds, 0.0, r.BinWidthHz);",
                 "double liveCellOffset = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(",
                 "SpectrogramChart.AddTimeMarker(liveCellOffset);",
                 "double firstTime = _liveFirstFrame * hop / _liveFs + liveOff;",
                 "private double? LiveCellDb(double t, double f, out int cellFrame, out int cellBin)",
                 "db = LiveCellDb(t.Value, f.Value, out cellFrame, out cellBin);",
-                "db = StftAnalyzer.CellDb(_lastResult, t.Value, f.Value, out cellFrame, out cellBin);",
+                "db = StftAnalyzer.PooledCellDb(_lastPooled, t.Value, f.Value, out cellColumn, out cellBin);",
                 "+ \" dB\"",
                 "+ \" @ \" + FormatFreq(cellHz) + \" cell\""):
         if tok not in spec:
@@ -17096,8 +17096,8 @@ def check_gpt_f10_finite_guards():
         return ["GPT-F10 site read failed: " + str(ex)]
     if sa.count('NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")') != 2:
         problems.append("SpectrumAnalyzer must guard BOTH Analyze and MeasureFromSpectrum (GPT-F10)")
-    if sta.count('NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")') != 2:
-        problems.append("StftAnalyzer must guard both overloads (GPT-F10)")
+    if sta.count('NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")') != 3:
+        problems.append("StftAnalyzer must guard both Analyze overloads AND AnalyzePooled (GPT-F10; R84 added the third entry)")
     if 'NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")' not in stst:
         problems.append("StftStreamer's ctor must carry the guard (GPT-F10)")
     if 'NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz")' not in fm:
@@ -27124,8 +27124,8 @@ def check_r33_using_coverage_round():
         problems.append('the R52 stream must NEVER dispose the caller\'s writer (the caller owns the lifetime)')
     spec52 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Views',
                                     'SpectrogramWindow.xaml.cs')).decode('utf-8-sig')
-    if 'SpectrumExport.WriteStftCsv(_lastResult, writer);' not in spec52:
-        problems.append('the R52 view must STREAM the CSV (a StreamWriter over the file, S14-09)')
+    if 'SpectrumExport.WriteStftCsvStreaming(recipe.Samples, recipe.SampleRateHz,' not in spec52:
+        problems.append('the R52 view must STREAM the CSV (a StreamWriter over the file, S14-09; R84: from the source, full resolution)')
     if 'SpectrumExport.StftToCsv(_lastResult)' in spec52:
         problems.append('the R52 view must not build the whole matrix string (the GB item, S14-09)')
     mirror52 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r52_stft_stream.py')
@@ -30299,6 +30299,175 @@ def check_r83_ascii_lane_and_coherence_round():
 
 CHECKS.extend([
     ("R83 the ASCII lane's honest error + the coherence's honest average (S17b2-04 + S17c2-02 from his V2 line-by-line report). S17b2-04: when a Modbus ASCII frame never closed (a new ':' arrived, or the stream ended before CRLF), the decoder wrote its error row to the END OF THE WHOLE CAPTURE and RETURNED -- every frame after the first broken one on that lane was silently dropped (one corrupted byte, one missing CRLF, was enough); the law: the error row spans ITS OWN frame (to the last byte before the break) and the loop CONTINUES from the new ':' -- the RTU lane already had this law (the R282a stray-byte card: the frames after it still decode); the ASCII lane joins it: one law, both Modbus modes. S17c2-02: |Sum Sxy|^2 / (Sum Sxx * Sum Syy) with K = 1 frame is EXACTLY 1 for ANY two signals (the identity |X*conj(Y)|^2 = |X|^2*|Y|^2) and the positive bias decays only as ~1/K (K = 2 ~ 0.5); the loop enforced no minimum K and CoherenceResult never said how many averages it had: a capture shorter than ~1.5 frames sold full coherence as a measurement; the law: at least 4 averaged frames or a plain refusal (the message says why), the Averages field states the count (the UI stats line carries it: the bias floor ~1/K), and the per-sample window is built ONCE before the frame loop (the dead Coefficients call dies with it); the estimator's math is unchanged -- only its honesty moved. Mirror mirror_r83_ascii_lane_and_coherence.py (10 laws) is the executable spec; console +3 cards", check_r83_ascii_lane_and_coherence_round),
+])
+
+
+def check_r84_static_stft_bounded_round():
+    """R84 (S16-02 from his V2 line-by-line report): the static STFT
+    analysis that ate the UI thread and the memory. OnAnalyze called
+    StftAnalyzer.Analyze SYNCHRONOUSLY on the whole loaded capture,
+    on the UI thread; Analyze built one double[bins] row per frame,
+    Render copied it ALL into double[bins, frames], and SetData built
+    a fresh series -- for 100M samples at N=4096/hop=N/4 that is ~98k
+    frames x 2049 bins x 8 B = 1.6 GB for Db AND 1.6 GB for z: OOM or
+    a multi-minute freeze (his acceptance: responsive UI, < 200 MB
+    extra). THE LAW, three halves: (1) the BOUNDED RESULT --
+    StftAnalyzer.AnalyzePooled feeds the samples through the SAME
+    streamer engine (the stage-5.7 bit-parity contract) in 64k chunks,
+    pooling each row straight into the ONE display matrix
+    z[bins, columns], max-pooled, columns <= MaxPooledColumns (HIS
+    NUMBER, 4096) AND bins x columns <= PooledCellBudget (8 Mi cells
+    = 64 MB); the full grid NEVER exists, not even transiently; when
+    the frames fit the result is the IDENTITY (z IS the matrix,
+    ColumnSeconds == HopSeconds bit-exact -- the goldens keep
+    passing). (2) THE ONDEEPMEASURE PATTERN -- the walk rides Task.Run
+    with cancel (Esc, the button as its own cancel arm, close, live
+    start) + a generation guard + 200 ms-throttled one-line progress;
+    the UI thread never walks the payload. (3) THE HONEST EDGES --
+    the renderer draws the result's OWN offset/column-width (one
+    owner), the marker readout inverts the DRAWN cell, the measure
+    line NAMES the pooling, and the CSV export streams FULL frame
+    resolution FROM THE SOURCE through WriteStftCsvStreaming
+    (byte-identical to the old writer; the R52 law's endgame), so a
+    pooled display never degrades the file. Mirror
+    mirror_r84_static_stft_bounded.py (10 laws) is the executable
+    spec; console +5 cards."""
+    problems = []
+    core = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    # ---- the Core law ----
+    # (comment-stripped CODE pins + raw TEXT pins -- the R83 shadow lesson)
+    with open(os.path.join(core, 'Fft', 'StftAnalyzer.cs'), 'r', encoding='utf-8-sig') as f:
+        sa_raw = f.read()
+    sa = ''.join(c for _kind, c in scan_csharp(sa_raw))
+    if sa.count('public const int MaxPooledColumns = 4096;') != 1:
+        problems.append('MaxPooledColumns must be HIS number: 4096')
+    if sa.count('public const long PooledCellBudget = 8L * 1024 * 1024;') != 1:
+        problems.append('PooledCellBudget must exist (8 Mi cells = 64 MB -- the big-N arm binds before the cap)')
+    if sa.count('public sealed class PooledStft') != 1:
+        problems.append('the PooledStft result class must exist (the bounded static spectrogram)')
+    if sa.count('public static int PooledColumnCount(long frames, int bins)') != 1:
+        problems.append('the column law must exist (min(frames, cap, budget/bins))')
+    if sa.count('public static void ColumnFrameBlock(long frames, int columns, int column,') != 1:
+        problems.append('the pooling block law must exist (integer edges, the last block absorbs the remainder)')
+    if sa.count('public static PooledStft AnalyzePooled(double[] samples, double sampleRateHz,') != 1:
+        problems.append('AnalyzePooled must exist (the memory-bounded static analysis)')
+    if sa.count('public static double? PooledCellDb(PooledStft result, double timeSeconds, double frequencyHz,') != 1:
+        problems.append('PooledCellDb must exist (the readout inverts the DRAWN cell)')
+    # the engine: the streamer's sink law, not a second frame loop
+    if sa.count('streamer.FeedFrames(samples, (int)offset, take, rowBuffer,') != 1:
+        problems.append('the pooled path must ride the STREAMER sink (one engine, no second copy of the numerics)')
+    if sa.count('if (row[k] > z[k, column]) z[k, column] = row[k];') != 1:
+        problems.append('the sink must MAX-POOL into the column (peaks kept)')
+    if sa.count('z[k, c] = SpectrumAnalyzer.DbFloor;') != 1:
+        problems.append('the seed must be the dB FLOOR (silence pools to the floor, never 0 dB, never -inf)')
+    if sa.count('cancellationToken.ThrowIfCancellationRequested();') != 2:
+        problems.append('the cancellation must be checked every chunk (the pre-loop arm + the chunk arm)')
+    if sa.count('const int ChunkSamples = 65536;') != 1:
+        problems.append('the feed chunk must exist (64k samples -- progress and cancel cadence)')
+    if sa.count('ColumnSeconds = (columns == frames) ? hopSeconds : frames * hopSeconds / columns') != 1:
+        problems.append('the column-step law must exist (identity == hopSeconds BIT-EXACT; pooled keeps the TRUE span)')
+    if sa.count('if (z[k, c] > maxDb) maxDb = z[k, c];') != 1:
+        problems.append('MaxDb must be the max of maxes (pooling never loses the peak)')
+    # the decision order: columns -> the one matrix -> the chunk loop
+    ix_cap = sa.find('int columns = PooledColumnCount(frames, bins);')
+    ix_z = sa.find('var z = new double[bins, columns];')
+    ix_loop = sa.find('while (offset < length)')
+    if -1 in (ix_cap, ix_z, ix_loop):
+        problems.append('the pooled deciding lines must all exist (the column law, the one matrix, the chunk loop)')
+    elif not (0 <= ix_cap < ix_z < ix_loop):
+        problems.append('the order is the law: the column count BEFORE the one matrix BEFORE the chunk loop')
+
+    # ---- the export bridge ----
+    with open(os.path.join(core, 'Fft', 'SpectrumExport.cs'), 'r', encoding='utf-8-sig') as f:
+        sx_raw = f.read()
+    sx = ''.join(c for _kind, c in scan_csharp(sx_raw))
+    if sx.count('public static void WriteStftCsvStreaming(double[] samples, double sampleRateHz,') != 1:
+        problems.append('WriteStftCsvStreaming must exist (the export re-runs the engine FROM THE SOURCE)')
+    if sx.count('writer.Write(R((frameIndex * hop + (n - hop) / 2.0) / sampleRateHz));') != 1:
+        problems.append('the streamed rows must carry the P2-9 cell-start times (the old writer\'s own law)')
+    if sx.count('public static string StftToJson(PooledStft r, string sourceKind, string sourceName, string notes)') != 1:
+        problems.append('the pooled JSON metadata export must exist')
+    if sx_raw.count('pooledColumns') != 1:
+        problems.append('the JSON must NAME the pooled shape (never silent about pooling)')
+
+    # ---- the window: the OnDeepMeasure pattern + the dead copy ----
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'SpectrogramWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        sw_raw = f.read()
+    sw = ''.join(c for _kind, c in scan_csharp(sw_raw))
+    if sw.count('System.Threading.Tasks.Task.Run(delegate') != 3:
+        problems.append('BOTH R84 walks (analysis + export) must ride Task.Run (with the live tick\'s own pre-existing worker: 3 total) -- the UI thread never walks the payload')
+    if sw.count('private void StartBackgroundAnalysis(') != 1 or sw.count('private void CancelAnalysisByUser()') != 1:
+        problems.append('the job arms must exist (start + the user cancel)')
+    if sw.count('private void RetireAnalysisJob()') != 1 or sw.count('private void RestoreAnalysisButtons()') != 1:
+        problems.append('the retire/restore arms must exist (the generation + button laws)')
+    if sw.count('if (generation != _analyzeGeneration) return;') < 4:
+        problems.append('every delivery must carry the generation guard (a stale delivery is dropped)')
+    if sw.count('if (now - lastReport[0] < 200) return;') != 2:
+        problems.append('the progress must ride the 200 ms throttle (one line, at most 5x/s)')
+    if sw.count('if (e.Key == Key.Escape && _analyzeCts != null)') != 1:
+        problems.append('Esc must cancel the in-flight job (the lazy-scan law)')
+    if sw_raw.count('AnalyzeButton.Content = "Cancel…";') != 1 or sw_raw.count('ExportButton.Content = "Cancel…";') != 1:
+        problems.append('each button must BE its own cancel arm while its job runs')
+    if sw_raw.count('AnalyzeButton.Content = "Analyze";') != 1 or sw_raw.count('ExportButton.Content = "Export…";') != 1:
+        problems.append('RestoreAnalysisButtons must return the true idle faces')
+    # THE COPY IS DEAD + the sync call is dead
+    if 'var z = new double[r.Bins, r.FrameCount];' in sw_raw:
+        problems.append('the whole-grid copy in Render must be GONE (the second 1.6 GB at 100M samples)')
+    if 'StftAnalyzer.Analyze(samples, fs, window, n, hop, windowParams, removeDc);' in sw:
+        problems.append('the SYNCHRONOUS whole-capture Analyze call must be GONE from the UI thread')
+    if sw.count('SpectrogramChart.SetData(r.Z,') != 1:
+        problems.append('the pooled result IS the display payload (the chart takes the worker\'s one matrix whole)')
+    if sw.count('_lastPooled = r;') != 1:
+        problems.append('the window\'s static result is the bounded PooledStft')
+    if sw.count('StftAnalyzer.PooledCellDb(_lastPooled, t.Value, f.Value, out cellColumn, out cellBin);') != 1:
+        problems.append('the marker readout must invert the DRAWN pooled cell')
+    if sw.count('row = _sliceRow;') != 1:
+        problems.append('the slice must read the drawn pooled column through the reused scratch row')
+    if sw.count('private sealed class AnalysisRecipe') != 1 or sw.count('_lastRecipe = new AnalysisRecipe') != 1:
+        problems.append('the export recipe must exist (the export re-runs from the analysis\'s own source)')
+    if sw.count('SpectrumExport.WriteStftCsvStreaming(recipe.Samples, recipe.SampleRateHz,') != 1:
+        problems.append('the CSV export must stream from the source at FULL frame resolution')
+    if sw_raw.count('.Append(" columns (max-pool)");') != 1:
+        problems.append('the measure line must NAME the pooling (never silent)')
+    if sw.count('RetireAnalysisJob();') < 5:
+        problems.append('the retire law must cover: the new job, the user cancel, the export start, live start, and close')
+    if sw.count('_liveStreamer = new StftStreamer') != 2:
+        problems.append('the LIVE path must be untouched (two streamer builds: start + rebuild)')
+    # the order inside StartBackgroundAnalysis: retire -> generation -> Task.Run
+    ix_m = sw.find('private void StartBackgroundAnalysis(')
+    region = sw[ix_m:ix_m + 4000] if ix_m >= 0 else ''
+    r_retire = region.find('RetireAnalysisJob();')
+    r_gen = region.find('int generation = _analyzeGeneration;')
+    r_task = region.find('System.Threading.Tasks.Task.Run(delegate')
+    if -1 in (r_retire, r_gen, r_task) or not (0 <= r_retire < r_gen < r_task):
+        problems.append('the job order is the law: retire the old job, take the generation, THEN Task.Run')
+
+    # ---- the console cards ----
+    with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for needle in ('R84 the identity bridge:', 'R84 the column cap + the block law:',
+                   'R84 the span + the readout:', 'R84 the cell budget:',
+                   'R84 the streaming export bridge:'):
+        if st.count(needle) != 1:
+            problems.append('the console card "%s" must exist exactly once' % needle)
+
+    # ---- the mirror ----
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r84_static_stft_bounded.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r84_static_stft_bounded.py must exist (mirror-first: the bounded static STFT round)')
+    else:
+        try:
+            r84r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r84r.stdout:
+                problems.append('mirror_r84_static_stft_bounded.py must PASS: ' + r84r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r84_static_stft_bounded.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R84 the bounded static STFT analysis (S16-02 from his V2 line-by-line report). OnAnalyze called StftAnalyzer.Analyze SYNCHRONOUSLY on the whole loaded capture, on the UI thread; Analyze built one double[bins] row per frame, Render copied it ALL into double[bins, frames], and SetData built a fresh series -- for 100M samples at N=4096/hop=N/4 that is ~98k frames x 2049 bins x 8 B = 1.6 GB for Db AND 1.6 GB for z: OOM or a multi-minute freeze (his acceptance: a responsive UI with < 200 MB extra). The law, three halves: (1) the BOUNDED RESULT -- AnalyzePooled feeds the samples through the SAME streamer engine (the stage-5.7 bit-parity contract) in 64k chunks, pooling each row straight into the ONE display matrix z[bins, columns], max-pooled (peaks kept), columns <= HIS 4096 AND bins x columns <= the 8 Mi-cell budget (64 MB); the full grid never exists, not even transiently; when the frames fit the result is the IDENTITY (z IS the matrix, ColumnSeconds == HopSeconds bit-exact -- the goldens keep passing untouched). (2) THE ONDEEPMEASURE PATTERN -- the walk rides Task.Run with cancel (Esc, each button as its own cancel arm, close, live start), a generation guard on every delivery, and 200 ms-throttled one-line progress; the UI thread never walks the payload. (3) THE HONEST EDGES -- the renderer draws the result's OWN offset and column width (one owner each), the marker readout inverts the DRAWN cell, the measure line NAMES the pooling, FrameCount stays the TRUE count (the axis and the duration stay honest under pooling), and the CSV export streams FULL frame resolution FROM THE SOURCE through WriteStftCsvStreaming (byte-identical to the old writer -- the R52 law's endgame), so a pooled display never degrades the file; the pooled JSON names its shape. Mirror mirror_r84_static_stft_bounded.py (10 laws) is the executable spec; console +5 cards", check_r84_static_stft_bounded_round),
 ])
 
 

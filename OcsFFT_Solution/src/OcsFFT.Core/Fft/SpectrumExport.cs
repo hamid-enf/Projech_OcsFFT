@@ -38,6 +38,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -183,6 +184,80 @@ namespace Enf.OcsFFT.Core.Fft
             }
         }
 
+        /// <summary>R84 (S16-02): the export's endgame — the matrix
+        /// streams FROM THE SAMPLES through the SAME frame engine the
+        /// display rode (the stage-5.7 streamer: bit-identical rows by
+        /// contract), one row per frame straight into the writer. The
+        /// bytes are WriteStftCsv's law exactly (G17, explicit CRLF,
+        /// the P2-9 cell-start times) — on the same data the two
+        /// writers are BYTE-IDENTICAL — and a POOLED display never
+        /// degrades the file: every frame of the grid is written, at
+        /// FULL resolution, while the in-memory result stays bounded
+        /// (the R52 law taken to its end: the matrix never exists,
+        /// not even in the writer). The writer is never disposed
+        /// here; cancellationToken is checked every chunk (the UI's
+        /// cancel arm); progress(done, total) fires once per
+        /// chunk.</summary>
+        public static void WriteStftCsvStreaming(double[] samples, double sampleRateHz,
+            WindowKind window, int fftSize, int hop, WindowParams windowParams, bool removeDcPerFrame,
+            TextWriter writer, CancellationToken cancellationToken, Action<long, long> progress)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (writer == null) throw new ArgumentNullException("writer");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            if (fftSize < 8 || !FftEngine.IsPowerOfTwo(fftSize))
+            {
+                throw new ArgumentException("STFT window length must be a power of two >= 8, got " + fftSize + ".");
+            }
+            if (hop < 1 || hop > fftSize)
+            {
+                throw new ArgumentException("STFT hop must be in 1.." + fftSize + " samples, got " + hop + ".");
+            }
+            if (samples.Length < fftSize)
+            {
+                throw new ArgumentException("Block shorter than the STFT window: " + samples.Length +
+                    " samples < N = " + fftSize + ". Pick a smaller window.");
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+
+            int n = fftSize;
+            int bins = n / 2 + 1;
+            double binWidthHz = sampleRateHz / n;
+            writer.Write("time_s");
+            for (int k = 0; k < bins; k++)
+            {
+                writer.Write(',');
+                writer.Write(R(k * binWidthHz));
+            }
+            writer.Write("\r\n");
+
+            var streamer = new StftStreamer(n, hop, window, sampleRateHz, windowParams, removeDcPerFrame);
+            var rowBuffer = new double[bins];   // the ONE reused row (the F-10 sink law)
+            const int ChunkSamples = 65536;
+            long length = samples.Length;
+            long offset = 0;
+            while (offset < length)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int take = (int)Math.Min(ChunkSamples, length - offset);
+                streamer.FeedFrames(samples, (int)offset, take, rowBuffer,
+                    delegate(double[] row, long frameIndex)
+                    {
+                        // P2-9: the frame's CELL start — the same law
+                        // Analyze labels and the markers read.
+                        writer.Write(R((frameIndex * hop + (n - hop) / 2.0) / sampleRateHz));
+                        for (int k = 0; k < bins; k++)
+                        {
+                            writer.Write(',');
+                            writer.Write(R(row[k]));
+                        }
+                        writer.Write("\r\n");
+                    });
+                offset += take;
+                if (progress != null) progress(offset, length);
+            }
+        }
+
         // ------------------------------------------------------------------
         // Spectrogram JSON (metadata; the matrix belongs in the CSV)
         // ------------------------------------------------------------------
@@ -216,6 +291,46 @@ namespace Enf.OcsFFT.Core.Fft
             sb.Append("  \"measurements\": {\"maxDb\": ").Append(JN(r.MaxDb)).Append("},\r\n");
             sb.Append("  \"notes\": ").Append(JStr(notes ?? "")).Append(",\r\n");
             sb.Append("  \"data\": \"matrix export lives in the companion CSV (rows = frame start times, columns = bin frequencies)\"\r\n}\r\n");
+            return sb.ToString();
+        }
+
+        /// <summary>R84 (S16-02): the BOUNDED result's metadata export
+        /// — the same fields the batch JSON carries, plus the pooled
+        /// shape (the TRUE frame count AND the display columns — never
+        /// silent about pooling). The matrix belongs in the companion
+        /// CSV, which streams at FULL frame resolution from the
+        /// source.</summary>
+        public static string StftToJson(PooledStft r, string sourceKind, string sourceName, string notes)
+        {
+            if (r == null) throw new ArgumentNullException("r");
+            if (r.Z == null || r.FrameCount == 0 || r.Bins == 0 || r.Columns == 0)
+            {
+                throw new ArgumentException("Spectrogram result carries no frames.");
+            }
+
+            var sb = new StringBuilder(1024);
+            sb.Append("{\r\n");
+            sb.Append("  \"format\": \"enf-fft-stft\",\r\n");
+            sb.Append("  \"version\": 1,\r\n");
+            sb.Append("  \"exportedUtc\": \"").Append(DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)).Append("\",\r\n");
+            sb.Append("  \"source\": {\"kind\": ").Append(JStr(sourceKind)).Append(", \"name\": ").Append(JStr(sourceName)).Append("},\r\n");
+            sb.Append("  \"analysis\": {\"fftSize\": ").Append(r.FftSize)
+              .Append(", \"hop\": ").Append(r.Hop)
+              .Append(", \"window\": ").Append(JStr(r.Window.ToString()))
+              .Append(", \"sampleRateHz\": ").Append(JN(r.SampleRateHz))
+              .Append(", \"binWidthHz\": ").Append(JN(r.BinWidthHz))
+              .Append(", \"hopSeconds\": ").Append(JN(r.HopSeconds))
+              .Append(", \"windowSeconds\": ").Append(JN(r.WindowSeconds))
+              .Append("},\r\n");
+            sb.Append("  \"shape\": {\"frames\": ").Append(r.FrameCount)
+              .Append(", \"bins\": ").Append(r.Bins)
+              .Append(", \"pooledColumns\": ").Append(r.Columns)
+              .Append(", \"pooled\": ").Append(r.Pooled ? "true" : "false")
+              .Append(", \"durationSeconds\": ").Append(JN(r.FrameCount * r.HopSeconds))
+              .Append("},\r\n");
+            sb.Append("  \"measurements\": {\"maxDb\": ").Append(JN(r.MaxDb)).Append("},\r\n");
+            sb.Append("  \"notes\": ").Append(JStr(notes ?? "")).Append(",\r\n");
+            sb.Append("  \"data\": \"matrix export lives in the companion CSV (rows = frame start times, columns = bin frequencies — streamed at FULL frame resolution even when the display was pooled)\"\r\n}\r\n");
             return sb.ToString();
         }
 
