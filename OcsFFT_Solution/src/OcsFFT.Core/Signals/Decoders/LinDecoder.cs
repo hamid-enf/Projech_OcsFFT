@@ -122,14 +122,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
             string lengthText = config.Option(LengthOption, "2").Trim();
+            // R87 (S17b4-02, his V2 report: «UI برای LIN گزینهٔ length و
+            // checksum ندارد»): AUTO — the length the frame itself
+            // carries (his own law: auto = frameBytes.Count - 3, the
+            // whole window is the frame). The per-frame clamp below owns
+            // the value; the stored number stays the inert fallback.
+            bool lengthAuto = lengthText.ToLowerInvariant() == "auto";
             int length;
-            if (!int.TryParse(lengthText, NumberStyles.Integer, CultureInfo.InvariantCulture, out length)
-                || length < 0 || length > 8)
+            if (!lengthAuto
+                && (!int.TryParse(lengthText, NumberStyles.Integer, CultureInfo.InvariantCulture, out length)
+                    || length < 0 || length > 8))
             {
-                result.Error = "LIN option '" + LengthOption + "' must be 0..8, got '"
+                result.Error = "LIN option '" + LengthOption + "' must be 0..8 or auto, got '"
                     + lengthText + "'.";
                 return result;
             }
+            if (lengthAuto) length = 2;   // the inert fallback (the per-frame law overrides)
             string checksumMode = config.Option(ChecksumOption, "classic").Trim();
             if (checksumMode != "classic" && checksumMode != "enhanced")
             {
@@ -162,7 +170,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (item.StartSample >= bound) break;
                     frameBytes.Add(item);
                 }
-                int need = 3 + length;
+                // R87 (S17b4-02): the per-frame length — under AUTO the
+                // frame itself says how long it is (his law: the whole
+                // window), clamped to 0..8: a window past 8 takes 8 and
+                // the honest extra-bytes error follows; under 3 bytes the
+                // incomplete error stands.
+                int frameLength = length;
+                if (lengthAuto)
+                {
+                    frameLength = frameBytes.Count - 3;
+                    if (frameLength > 8) frameLength = 8;
+                    if (frameLength < 0) frameLength = 0;
+                }
+                int need = 3 + frameLength;
                 double startSeconds = breaks[b] / fs;
                 if (frameBytes.Count < need)
                 {
@@ -179,9 +199,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 int extra = frameBytes.Count - need;
                 int sync = frameBytes[0].Value;
                 int pid = frameBytes[1].Value;
-                var data = new List<int>(length);
-                for (int k = 0; k < length; k++) data.Add(frameBytes[2 + k].Value);
-                int checksum = frameBytes[2 + length].Value;
+                var data = new List<int>(frameLength);
+                for (int k = 0; k < frameLength; k++) data.Add(frameBytes[2 + k].Value);
+                int checksum = frameBytes[2 + frameLength].Value;
                 double endSeconds = frameBytes[used - 1].EndSample / fs;
                 if (sync != 0x55)
                 {
@@ -207,7 +227,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 int wantChecksum = Lin.Checksum(enhanced, pid, data);
                 string head = "LIN id 0x" + frameId.ToString("X2", CultureInfo.InvariantCulture)
                     + " \u00b7 PID 0x" + pid.ToString("X2", CultureInfo.InvariantCulture)
-                    + " \u00b7 " + length + " data bytes \u00b7 ";
+                    + " \u00b7 " + frameLength + " data bytes \u00b7 ";
                 if (wantChecksum == checksum)
                 {
                     result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "lin",

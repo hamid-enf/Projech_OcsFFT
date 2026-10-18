@@ -1001,7 +1001,8 @@ namespace Enf.OcsFFT.App.Views
             // a defensive null keeps any future XAML change safe (R59b).
             if (UartOptionsPanel == null || SpiOptionsPanel == null
                 || I2sOptionsPanel == null || ManchesterOptionsPanel == null
-                || SmbusOptionsPanel == null || CanFdOptionsPanel == null) return;
+                || SmbusOptionsPanel == null || CanFdOptionsPanel == null
+                || LinOptionsPanel == null) return;
             // R155: the serial options panel (baud/bits/parity) also feeds the
             // Modbus RTU/ASCII decoders - the shared UART byte engine.
             int serialDecoderIndex = DecoderCombo.SelectedIndex;
@@ -1017,6 +1018,10 @@ namespace Enf.OcsFFT.App.Views
                 serialOptions ? Visibility.Visible : Visibility.Collapsed;
             SpiOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+            // R87 (S17b4-02): the LIN options own their panel (index 7) —
+            // the length/checksum door the report asked for.
+            LinOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 7 ? Visibility.Visible : Visibility.Collapsed;
             // R177 (decoder wave 2): the three new panels.
             I2sOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 10 ? Visibility.Visible : Visibility.Collapsed;
@@ -1283,7 +1288,12 @@ namespace Enf.OcsFFT.App.Views
             LinDecoder lin = decoder as LinDecoder;
             if (lin != null)
             {
+                // R87 (S17b4-02): ALL THREE options ride the config now —
+                // the decoder always owned them; the UI door opens.
                 config.SetOption(LinDecoder.BaudOption, BaudBox.Text.Trim());
+                config.SetOption(LinDecoder.LengthOption, LinLengthBox.Text.Trim());
+                config.SetOption(LinDecoder.ChecksumOption,
+                    LinChecksumCombo.SelectedIndex == 1 ? "enhanced" : "classic");
             }
             CanWireDecoder canWire = decoder as CanWireDecoder;
             if (canWire != null)
@@ -1494,6 +1504,11 @@ namespace Enf.OcsFFT.App.Views
         {
             if (config == null) return;
             BaudBox.Text = config.Option(UartDecoder.BaudOption, BaudBox.Text);
+            // R87 (S17b4-02): the LIN options restore (a missing key keeps
+            // the panel's current value — the LoadEditor law).
+            LinLengthBox.Text = config.Option(LinDecoder.LengthOption, LinLengthBox.Text);
+            string linChecksum = config.Option(LinDecoder.ChecksumOption, "classic");
+            LinChecksumCombo.SelectedIndex = linChecksum == "enhanced" ? 1 : 0;
             int dataBits;
             if (int.TryParse(config.Option(UartDecoder.DataBitsOption, "8"), out dataBits)
                 && dataBits >= 5 && dataBits <= 8)
@@ -1626,6 +1641,8 @@ namespace Enf.OcsFFT.App.Views
                 CopyOptionsIfPresent(src.Config, inst.Config, CanFdWireDecoder.BitrateOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, CanFdWireDecoder.DataBitrateOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, LinDecoder.BaudOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, LinDecoder.LengthOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, LinDecoder.ChecksumOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, CanWireDecoder.BitrateOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, ModbusRtuDecoder.BaudOption);
             }

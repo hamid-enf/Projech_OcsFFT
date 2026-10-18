@@ -30716,6 +30716,106 @@ CHECKS.extend([
 ])
 
 
+def check_r87_lin_length_and_checksum_round():
+    """R87 (S17b4-02 from his V2 line-by-line report): the LIN options
+    the decoder owns but the UI never showed. BuildPanelConfig put only
+    LinDecoder.BaudOption (his grep: LengthOption|ChecksumOption in the
+    window -- zero hits), so every decode ran length = 2 and checksum =
+    classic: a real LIN frame with 4 or 8 data bytes answered "extra
+    byte(s)... check the 'length' option" -- an error pointing at an
+    option THE UI DOES NOT HAVE -- and LIN 2.x (enhanced) could never
+    be decoded. THE LAW, three halves: (1) the decoder's AUTO length
+    (his own fix): the length option accepts "auto" beside 0..8;
+    per frame, length = frameBytes.Count - 3 clamped to 0..8 (the
+    whole window is the frame); a window past 8 takes 8 and reports
+    the honest extra-bytes error; under 3 bytes the incomplete error
+    stands; the fixed 0..8 law is bit-identical to the old one (the
+    wrong-position checksum + the old extra error on a longer frame --
+    the trap the option lifts); the refusal names its vocabulary
+    ("must be 0..8 or auto"). (2) THE UI DOOR OPENS: the panel grows
+    a length box (default auto) + a checksum combo (classic/enhanced,
+    default classic); BuildPanelConfig's LIN branch carries ALL THREE
+    options; ApplyOptionsToPanels restores them; the instance Add
+    copies them; the demo (a 2-data-byte frame) survives auto
+    untouched. (3) AUTO'S HONEST EDGE: auto never silently
+    mis-decodes -- swallowed noise fails the checksum BY CONSTRUCTION
+    and the verdict names its mode. Console +1 card; mirror
+    mirror_r87_lin_length_and_checksum.py (10 laws) is the executable
+    spec."""
+    problems = []
+    core_dec = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'Signals', 'Decoders', 'LinDecoder.cs')
+    with open(core_dec, 'r', encoding='utf-8-sig') as f:
+        ld_raw = f.read()
+    ld = ''.join(c for _kind, c in scan_csharp(ld_raw))
+    if ld_raw.count('bool lengthAuto = lengthText.ToLowerInvariant() == "auto";') != 1:
+        problems.append('the length option must accept AUTO (his own fix: the frame itself says)')
+    if ld_raw.count('"LIN option \'" + LengthOption + "\' must be 0..8 or auto, got \'"') != 1:
+        problems.append('the refusal must name its vocabulary (0..8 or auto)')
+    if ld.count('if (lengthAuto) length = 2;') != 1:
+        problems.append('the stored number must stay the inert fallback under auto')
+    if ld.count('frameLength = frameBytes.Count - 3;') != 1:
+        problems.append('THE AUTO LAW: per frame, length = frameBytes.Count - 3 (his own arithmetic)')
+    if ld.count('if (frameLength > 8) frameLength = 8;') != 1 or ld.count('if (frameLength < 0) frameLength = 0;') != 1:
+        problems.append('the per-frame clamp (0..8) must exist — past 8 the honest extra error follows')
+    if ld.count('var data = new List<int>(frameLength);') != 1 \
+            or ld.count('int checksum = frameBytes[2 + frameLength].Value;') != 1:
+        problems.append('the frame body must read at the PER-FRAME length')
+    if ld_raw.count('+ " \\u00b7 " + frameLength + " data bytes \\u00b7 ";') != 1:
+        problems.append('the row head must NAME the per-frame length')
+    if ld.count('int need = 3 + frameLength;') != 1:
+        problems.append('the incomplete check must ride the per-frame length')
+
+    win_xaml = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'LogicAnalyzerWindow.xaml')
+    with open(win_xaml, 'r', encoding='utf-8-sig') as f:
+        lx = f.read()
+    for tok in ('x:Name="LinOptionsPanel"', 'x:Name="LinLengthBox"', 'x:Name="LinChecksumCombo"',
+                'Text="auto"', 'classic (1.x)', 'enhanced (2.x)'):
+        if tok not in lx:
+            problems.append('the LIN panel lost: %r' % tok)
+
+    win_cs = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'LogicAnalyzerWindow.xaml.cs')
+    with open(win_cs, 'r', encoding='utf-8-sig') as f:
+        lw_raw = f.read()
+    lw = ''.join(c for _kind, c in scan_csharp(lw_raw))
+    if lw.count('LinOptionsPanel.Visibility =') != 1:
+        problems.append('the LIN panel must own its visibility (decoder index 7)')
+    if lw.count('config.SetOption(LinDecoder.LengthOption, LinLengthBox.Text.Trim());') != 1 \
+            or lw_raw.count('config.SetOption(LinDecoder.ChecksumOption,') != 1:
+        problems.append("BuildPanelConfig's LIN branch must carry ALL THREE options")
+    if lw_raw.count('LinLengthBox.Text = config.Option(LinDecoder.LengthOption, LinLengthBox.Text);') != 1 \
+            or lw_raw.count('LinChecksumCombo.SelectedIndex = linChecksum == "enhanced" ? 1 : 0;') != 1:
+        problems.append('ApplyOptionsToPanels must restore the LIN options')
+    if lw.count('CopyOptionsIfPresent(src.Config, inst.Config, LinDecoder.LengthOption);') != 1 \
+            or lw.count('CopyOptionsIfPresent(src.Config, inst.Config, LinDecoder.ChecksumOption);') != 1:
+        problems.append('the instance Add must copy the LIN options')
+    if lw.count('|| LinOptionsPanel == null') != 1:
+        problems.append('the null-guard must cover the new panel (the R59b law)')
+
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    if st.count('R87 the auto length (his catch):') != 1:
+        problems.append('the console card "R87 the auto length (his catch):" must exist exactly once')
+    if st.count('private static DecoderConfig LinConfigEnhancedAuto(long baud)') != 1:
+        problems.append('the mode-cross helper must exist')
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r87_lin_length_and_checksum.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r87_lin_length_and_checksum.py must exist (mirror-first: the LIN options round)')
+    else:
+        try:
+            r87r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r87r.stdout:
+                problems.append('mirror_r87_lin_length_and_checksum.py must PASS: ' + r87r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r87_lin_length_and_checksum.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R87 the LIN length + checksum options (S17b4-02 from his V2 line-by-line report). BuildPanelConfig put only LinDecoder.BaudOption (his grep: LengthOption|ChecksumOption in the window -- zero hits), so every decode ran length = 2 and checksum = classic: a real LIN frame with 4 or 8 data bytes answered 'extra byte(s)... check the length option' -- an error pointing at an option THE UI DOES NOT HAVE -- and LIN 2.x (enhanced) could never be decoded. THE LAW, three halves: (1) the decoder's AUTO length (his own fix): the length option accepts 'auto' beside 0..8; per frame, length = frameBytes.Count - 3 clamped to 0..8 (the whole window is the frame); a window past 8 takes 8 and reports the honest extra-bytes error; under 3 bytes the incomplete error stands; the fixed 0..8 law is bit-identical to the old one (the wrong-position checksum + the old extra error on a longer frame -- the trap the option lifts); the refusal names its vocabulary ('must be 0..8 or auto'). (2) THE UI DOOR OPENS: the panel grows a length box (default auto) + a checksum combo (classic/enhanced, default classic); BuildPanelConfig's LIN branch carries ALL THREE options (baud, length, checksum); ApplyOptionsToPanels restores them; the instance Add copies them; the demo (a 2-data-byte frame) survives auto untouched. (3) AUTO'S HONEST EDGE: auto never silently mis-decodes -- swallowed noise fails the checksum BY CONSTRUCTION and the verdict names its mode (a classic frame under enhanced fails, and vice versa). Console +1 card (the auto length -- his catch); mirror mirror_r87_lin_length_and_checksum.py (10 laws) is the executable spec", check_r87_lin_length_and_checksum_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

@@ -11155,3 +11155,72 @@ dies; the mirror's pin dies). Battery **352/352**. Expected bench:
 cards).
 
 Firmware untouched. Stamp R282.182 / 0.1.182.
+
+## PART R87 — THE LIN LENGTH + CHECKSUM DOOR (S17b4-02)
+
+His V2 line-by-line report's catch, verified on the tree before a line
+changed: the LIN DECODER has owned three options since the protocol
+landed (BaudOption, LengthOption, ChecksumOption) but BuildPanelConfig's
+LIN branch put only the baud on the config — LengthOption and
+ChecksumOption appear nowhere in LogicAnalyzerWindow (the grep he ran,
+re-run here: zero hits). Every decode therefore ran length = 2,
+checksum = classic, the decoder's own defaults: a REAL LIN frame with 4
+or 8 data bytes answered "extra byte(s) beyond the expected length -
+check the 'length' option" — an error pointing the user at an option
+THE UI DOES NOT HAVE — and a LIN 2.x bus (the enhanced checksum that
+folds the PID in) could never be decoded at all. The report's own fix
+is the law: under AUTO the length the frame itself carries is the law
+(auto = frameBytes.Count - 3, his arithmetic — break+sync+PID are the
+three).
+
+THE LAW, three halves:
+
+1. THE DECODER'S AUTO LENGTH. The length option accepts "auto" beside
+   0..8 (any case; the refusal now names its vocabulary: "must be 0..8
+   or auto"). Per frame, frameLength = frameBytes.Count - 3 clamped to
+   0..8: a window past 8 takes 8 and reports the honest extra-bytes
+   error (the old message, verbatim); under 3 bytes after the break the
+   incomplete error stands; the body, the checksum position and the row
+   head ("N data bytes") all read the PER-FRAME length. The fixed 0..8
+   law is bit-identical to the old one — including the trap the option
+   lifts: with a fixed length on a longer frame the checksum reads at
+   the WRONG position, so the frame errors twice (the checksum error +
+   the extra error); the mirror's first L4 expected the old "frame row
+   + extra" pair and was TRUED to the honest double error — the mirror
+   learns the code's truth, never the wish.
+2. THE UI DOOR OPENS. LinOptionsPanel (the D-7 column pattern, no
+   handlers — the R59b rule) grows a length box (default "auto") and a
+   checksum combo (classic (1.x) / enhanced (2.x), default classic);
+   the panel owns decoder index 7's visibility beside its siblings;
+   BuildPanelConfig's LIN branch carries ALL THREE options;
+   ApplyOptionsToPanels restores both (a missing key keeps the panel's
+   current value — the LoadEditor law); the instance Add copies both;
+   the demo (a 2-data-byte frame) survives auto untouched — identical
+   rows under auto and the old fixed default.
+3. AUTO'S HONEST EDGE. Auto never silently mis-decodes: a swallowed
+   noise byte changes the length the frame carries, so the checksum
+   fails BY CONSTRUCTION and the verdict NAMES ITS MODE ("classic
+   checksum error (want, got)" / enhanced) — a wrong-length guess can
+   never pass silently the way a wrong fixed length could.
+
+Mirror-first (mirror_r87_lin_length_and_checksum.py, 10 laws: the
+pinned golden {FF FF, id 0x06} classic -> 0x00; the parse; the 4- and
+8-byte frames; the old fixed law; the cap past 8; the incomplete;
+the mode cross; the noise edge; the panel config; the demo). Console
++1 card ("R87 the auto length (his catch)"): the 4-data-byte frame
+DECODES under auto, the old fixed-2 law on the same wire errors twice,
+a classic frame under enhanced fails by construction, '9' still
+refuses. Static check #353 pins the decoder law (the auto parse, the
+per-frame arithmetic, the clamps, the vocabulary, the per-frame body/
+head), the panel and its two controls in the XAML, all five window
+sites (guard, visibility, the three-option harvest, the restore, the
+copy), and runs the mirror. The check's own birth repeated the R83
+lesson twice: literal pins must sit on RAW text, never the
+comment-stripped scan (three pins burned on it before the truing).
+Negatives 4/4 (the auto law dies; the parse door dies; the UI door
+dies; the mirror's law dies — the fourth needed its CONDITION broken,
+a label swap changed nothing and the check rightly stayed green).
+Battery **353/353**. Expected bench: **3166 passed / 0 failed without
+the DLL, 3167 with it** (+1 console card).
+
+Firmware untouched. Stamp R282.183 / 0.1.183.

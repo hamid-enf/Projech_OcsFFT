@@ -20323,6 +20323,39 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(unbroken.Error == null && unbroken.Rows.Count == 0,
                 "lin no break: bytes without a break belong to no frame -> zero rows (the honest empty)");
 
+            // R87 (S17b4-02, his V2 report): the AUTO length — his catch
+            // was a 4-data-byte frame answering "check the 'length'
+            // option", an option the UI never had. The decoder learned
+            // auto (the frame itself says: the whole window), the panel
+            // grew the length/checksum door, and the refusal names its
+            // vocabulary.
+            int ckAuto4 = Lin.Checksum(false, 0x50, new[] { 0x11, 0x22, 0x33, 0x44 });
+            int[] frameAuto4 = { 0x55, 0x50, 0x11, 0x22, 0x33, 0x44, ckAuto4 };
+            DecoderResult auto4 = lin.Decode(
+                new LogicCapture(LinWire(new[] { frameAuto4 }), fs, lanes),
+                LinConfigLength(baud, "auto"));
+            bool auto4Ok = auto4.Error == null && auto4.Rows.Count == 1
+                && auto4.Rows[0].Kind == "lin"
+                && auto4.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 4 data bytes \u00b7 classic checksum OK";
+            DecoderResult autoFixed = lin.Decode(
+                new LogicCapture(LinWire(new[] { frameAuto4 }), fs, lanes), LinConfig(baud));
+            bool fixedTrap = autoFixed.Error == null && autoFixed.Rows.Count == 2
+                && autoFixed.Rows[0].Kind == "error"
+                && autoFixed.Rows[1].Kind == "error";
+            DecoderResult refusedAuto = lin.Decode(
+                new LogicCapture(LinWire(new[] { frame }), fs, lanes),
+                LinConfigLength(baud, "9"));
+            DecoderResult enhancedAuto = lin.Decode(
+                new LogicCapture(LinWire(new[] { frameAuto4 }), fs, lanes),
+                LinConfigEnhancedAuto(baud));
+            SelfTest.Check(auto4Ok && fixedTrap && enhancedAuto.Error == null
+                && enhancedAuto.Rows.Count == 1 && enhancedAuto.Rows[0].Kind == "error"
+                && refusedAuto.Error == "LIN option 'length' must be 0..8 or auto, got '9'.",
+                "R87 the auto length (his catch): a 4-data-byte frame DECODES under auto while the old fixed-2 law read the checksum at the wrong position (two error rows — the trap the option lifts); a classic frame under enhanced fails BY CONSTRUCTION (the verdict names its mode); '9' still refuses with the honest vocabulary",
+                "auto rows " + auto4.Rows.Count.ToString(CultureInfo.InvariantCulture)
+                    + " · fixed rows " + autoFixed.Rows.Count.ToString(CultureInfo.InvariantCulture)
+                    + " · refused=" + (refusedAuto.Error != null));
+
             // ---- 1-Wire ---------------------------------------------------------
             SelfTest.Check(OneWire.RomCrc8(new[] { 0x28, 0x46, 0x8B, 0x2D, 0x05, 0x00, 0x00 }) == 0xBA,
                 "onewire rom crc: the computed golden (the demo ROM tail)");
@@ -20540,6 +20573,16 @@ VAL_ 300 Bbb 0 ""x"" ;
             config.MapPin(LinDecoder.RxPin, 0);
             config.SetOption(LinDecoder.BaudOption, baud.ToString(CultureInfo.InvariantCulture));
             config.SetOption(LinDecoder.LengthOption, length);
+            return config;
+        }
+
+        /// <summary>R87: auto length + enhanced checksum together (the
+        /// mode-cross card: a classic frame must fail the enhanced
+        /// verdict BY CONSTRUCTION).</summary>
+        private static DecoderConfig LinConfigEnhancedAuto(long baud)
+        {
+            var config = LinConfigLength(baud, "auto");
+            config.SetOption(LinDecoder.ChecksumOption, "enhanced");
             return config;
         }
 

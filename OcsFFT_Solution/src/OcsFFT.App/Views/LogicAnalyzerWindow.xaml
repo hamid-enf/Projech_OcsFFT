@@ -246,6 +246,24 @@
                         </ComboBox>
                     </StackPanel>
                 </WrapPanel>
+                <!-- R87 (S17b4-02, his V2 report): the LIN options — the
+                     decoder always owned them; the UI door opens now.
+                     length: auto (the frame itself says — the whole window)
+                     or a fixed 0..8; checksum: classic (LIN 1.x, data only)
+                     or enhanced (LIN 2.x, PID folded in). -->
+                <StackPanel x:Name="LinOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="length" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="LinLengthBox" MinWidth="72" Text="auto" />
+                    </StackPanel>
+                    <StackPanel Width="112" Margin="0,0,10,6">
+                        <TextBlock Text="checksum" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="LinChecksumCombo" MinWidth="96" SelectedIndex="0">
+                            <ComboBoxItem Content="classic (1.x)" />
+                            <ComboBoxItem Content="enhanced (2.x)" />
+                        </ComboBox>
+                    </StackPanel>
+                </StackPanel>
                 <!-- SPI options (stage 6.4) — visible only when SPI is selected.
                      No handlers on these combos: nothing fires during
                      InitializeComponent (the R59b rule). -->
