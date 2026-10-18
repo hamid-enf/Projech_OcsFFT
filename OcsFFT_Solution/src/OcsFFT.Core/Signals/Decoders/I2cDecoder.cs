@@ -100,7 +100,30 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // regression net for the extraction.
             foreach (I2cItem item in I2cBytes.Extract(capture, scl.Value, sda.Value))
             {
-                if (item.Kind != I2cItem.KindByte) continue;
+                // R105 (S17b-04, his V2 audit): THE INVISIBLE CONDITIONS —
+                // the engine has carried START/RESTART/STOP items since
+                // R177 (SMBus groups its transactions on them) but this
+                // decoder SKIPPED them: the table was a flat byte list
+                // with no transaction structure. Every condition renders
+                // now — its own KIND (i2c-start/i2c-restart/i2c-stop), a
+                // 1-sample span at the condition sample, an annotation on
+                // the SDA lane. The BYTE stream is untouched: condition
+                // rows carry NO i2c stream (their own kinds are their
+                // event sources), so the matcher's runs and the address
+                // trigger (which filters kind i2c-addr) see nothing new.
+                if (item.Kind == I2cItem.KindStart || item.Kind == I2cItem.KindRestart
+                    || item.Kind == I2cItem.KindStop)
+                {
+                    string conditionText = item.Kind == I2cItem.KindStart ? "START"
+                        : item.Kind == I2cItem.KindRestart ? "RESTART" : "STOP";
+                    string conditionKind = item.Kind == I2cItem.KindStart ? "i2c-start"
+                        : item.Kind == I2cItem.KindRestart ? "i2c-restart" : "i2c-stop";
+                    result.Rows.Add(new DecoderRow(item.ConditionSample / fs,
+                        (item.ConditionSample + 1) / fs, conditionKind, conditionText));
+                    result.Annotations.Add(new DecoderAnnotation(item.ConditionSample / fs,
+                        (item.ConditionSample + 1) / fs, sda.Value, conditionText));
+                    continue;
+                }
                 string baseText;
                 string kind;
                 if (item.IsAddress)

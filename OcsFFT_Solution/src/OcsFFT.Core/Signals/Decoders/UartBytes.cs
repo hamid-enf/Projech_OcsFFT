@@ -62,6 +62,37 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
     /// item-based).</summary>
     public static class UartBytes
     {
+        /// <summary>R105 (S17b-04, his V2 audit): a THREE-SAMPLE majority
+        /// around a bit's centre — a single centre sample reads a glitch
+        /// AT the centre as data. The centre wins a tie (it is the bit's
+        /// canonical position); a voter outside the capture is skipped.
+        /// At d = 0 (spb &lt; 4) this is exactly the old single-sample
+        /// read.</summary>
+        private static int SampleBit(LogicCapture capture, int lane, long centre, int d)
+        {
+            if (d <= 0)
+            {
+                return capture.Level(lane, (int)centre);
+            }
+            int ones = 0;
+            int votes = 0;
+            if (centre - d >= 0)
+            {
+                votes++;
+                if (capture.Level(lane, (int)(centre - d)) == 1) ones++;
+            }
+            votes++;
+            if (capture.Level(lane, (int)centre) == 1) ones++;
+            if (centre + d < capture.SampleCount)
+            {
+                votes++;
+                if (capture.Level(lane, (int)(centre + d)) == 1) ones++;
+            }
+            if (ones * 2 > votes) return 1;
+            if (ones * 2 < votes) return 0;
+            return capture.Level(lane, (int)centre);   // the tie breaks to the centre
+        }
+
         /// <summary>Extract every UART frame on one lane as byte items.
         /// Data-level problems are flags on the items; incomplete frames
         /// (running off the capture end) are not invented.</summary>
@@ -98,6 +129,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + " needs at least 2 samples per bit at the capture rate (got "
                     + spb.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + ").");
             }
+            // R105 (S17b-04, his V2 audit): the vote margin — floor(spb/4)
+            // samples either side of each bit centre; 0 below 4 samples per
+            // bit (no room to vote — the old single-sample shape stands).
+            int voteD = (int)Math.Floor(spb / 4.0);
 
             int n = capture.SampleCount;
             bool hasParity = parity != "none";
@@ -129,7 +164,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     long idx = (long)Math.Floor(start + (1.5 + k) * spb + 0.5);
                     if (idx >= n) { incomplete = true; break; }
-                    if (capture.Level(lane, (int)idx) == 1) value |= 1 << k;
+                    if (SampleBit(capture, lane, idx, voteD) == 1) value |= 1 << k;
                 }
                 if (incomplete) break;   // frame runs off the capture end
 
@@ -138,7 +173,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     long pidx = (long)Math.Floor(start + (1.5 + dataBits) * spb + 0.5);
                     if (pidx >= n) break;
-                    parityBit = capture.Level(lane, (int)pidx);
+                    parityBit = SampleBit(capture, lane, pidx, voteD);
                 }
 
                 double baseOffset = 1.5 + dataBits + (hasParity ? 1 : 0);
@@ -148,7 +183,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     long sidx = (long)Math.Floor(start + (baseOffset + j) * spb + 0.5);
                     if (sidx >= n) { stopComplete = false; break; }
-                    if (capture.Level(lane, (int)sidx) != 1) stopHigh = false;
+                    if (SampleBit(capture, lane, sidx, voteD) != 1) stopHigh = false;
                 }
                 if (!stopComplete) break;
 

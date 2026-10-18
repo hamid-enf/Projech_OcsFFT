@@ -10464,6 +10464,43 @@ namespace Enf.OcsFFT.Core
                 "framing error (stop bit low): row flagged, next frame resyncs at 140 us",
                 r.Error ?? (r.Rows.Count + " rows"));
 
+            // ---- R105 (S17b-04, his V2 audit): the three-sample -------
+            // majority. A one-sample glitch AT a bit's centre used to
+            // read as data; the vote (floor(spb/4) either side, the
+            // centre winning a tie) outvotes it 2:1.
+            {
+                var glitchBits = new List<int>();
+                for (int i = 0; i < 3; i++) glitchBits.Add(1);
+                glitchBits.Add(0);
+                for (int k = 0; k < 8; k++) glitchBits.Add((0x55 >> k) & 1);
+                glitchBits.Add(1);
+                for (int i = 0; i < 3; i++) glitchBits.Add(1);
+                uint[] glitchStream = BuildStream(glitchBits.ToArray(), 100000.0, Fs);
+                glitchStream[75] ^= 1u;              // the centre of data bit 3
+                r = uart.Decode(new LogicCapture(glitchStream, Fs, 10), config);
+                SelfTest.Check(r.Error == null && r.Rows.Count == 1
+                    && r.Rows[0].Text == "0x55 'U'",
+                    "R105/the majority vote: a one-sample glitch AT a bit's centre is outvoted 2:1 (0x55 decodes; the old single sample read 0x5D)",
+                    r.Error ?? (r.Rows.Count > 0 ? r.Rows[0].Text : "no rows"));
+            }
+
+            // ---- R105 (S17b-04): the BREAK verdict --------------------
+            // A held-low frame (start 0, all data 0, stop 0) is the
+            // sender's deliberate out-of-band signal — not "0x00 —
+            // framing error".
+            {
+                var breakBits = new List<int>();
+                for (int i = 0; i < 10; i++) breakBits.Add(1);
+                for (int i = 0; i < 100; i++) breakBits.Add(0);   // the whole frame held low
+                for (int i = 0; i < 20; i++) breakBits.Add(1);
+                uint[] breakStream = BuildStream(breakBits.ToArray(), 100000.0, Fs);
+                r = uart.Decode(new LogicCapture(breakStream, Fs, 10), config);
+                SelfTest.Check(r.Error == null && r.Rows.Count == 1
+                    && r.Rows[0].Text == "BREAK" && r.Annotations[0].Label == "BREAK",
+                    "R105/the BREAK verdict: a held-low frame is named BREAK (the sender's out-of-band signal — the old shape called it '0x00 — framing error'); the 0x0B card above keeps its genuine framing-error text",
+                    r.Error ?? (r.Rows.Count > 0 ? r.Rows[0].Text : "no rows"));
+            }
+
             // ---- incomplete tail frame ---------------------------------------------
             uint[] full = BuildStream(StreamBits(new[] { 0x48, 0x69 }, 8, "none", 1, 3, 2), 100000.0, Fs);
             var chopped = new uint[170];                       // cuts mid second frame's data
@@ -10596,32 +10633,38 @@ namespace Enf.OcsFFT.Core
             config.MapPin("scl", 0);
             config.MapPin("sda", 1);
             Enf.OcsFFT.Core.Signals.Decoders.DecoderResult r = i2c.Decode(capture, config);
-            SelfTest.Check(r.Error == null && r.Rows.Count == 5,
-                "write + read transactions -> 5 rows (addr + 2 data + addr + data)",
+            SelfTest.Check(r.Error == null && r.Rows.Count == 9,
+                "write + read transactions -> 9 rows (START + addr + 2 data + STOP + START + addr + data + STOP — R105: the conditions render)",
                 r.Error ?? ("rows " + r.Rows.Count));
-            SelfTest.Check(r.Error == null && r.Rows[0].Text == "0x50 W · ACK"
-                && r.Rows[0].Kind == "i2c-addr" && r.Rows[3].Text == "0x50 R · ACK"
-                && r.Rows[3].Kind == "i2c-addr",
-                "address rows: 7-bit address + R/W (0x50 W / 0x50 R)",
+            SelfTest.Check(r.Error == null && r.Rows[0].Text == "START"
+                && r.Rows[0].Kind == "i2c-start"
+                && r.Rows[1].Text == "0x50 W · ACK" && r.Rows[1].Kind == "i2c-addr"
+                && r.Rows[4].Text == "STOP" && r.Rows[4].Kind == "i2c-stop"
+                && r.Rows[6].Text == "0x50 R · ACK" && r.Rows[6].Kind == "i2c-addr"
+                && r.Rows[8].Text == "STOP",
+                "R105/the conditions: START/STOP render with their own kinds around the address rows (7-bit address + R/W: 0x50 W / 0x50 R)",
                 r.Error ?? r.Rows[0].Text);
-            SelfTest.Check(r.Error == null && r.Rows[1].Text == "0x01 · ACK"
-                && r.Rows[2].Text == "0x42 'B' · ACK" && r.Rows[4].Text == "0x7F · NACK"
-                && r.Rows[1].Kind == "i2c-data",
+            SelfTest.Check(r.Error == null && r.Rows[2].Text == "0x01 · ACK"
+                && r.Rows[3].Text == "0x42 'B' · ACK" && r.Rows[7].Text == "0x7F · NACK"
+                && r.Rows[2].Kind == "i2c-data",
                 "data rows: hex (+printable char) with ACK/NACK, MSB-first",
                 r.Error ?? r.Rows[2].Text);
-            SelfTest.Check(r.Error == null && r.Rows[0].StartSeconds == 16e-6
-                && r.Rows[0].EndSeconds == 97e-6,
-                "address row timing mirror-exact: first clock rise .. ack rise + 1 (16..97 us)",
+            SelfTest.Check(r.Error == null && r.Rows[1].StartSeconds == 16e-6
+                && r.Rows[1].EndSeconds == 97e-6
+                && r.Rows[0].StartSeconds == 10e-6 && r.Rows[0].EndSeconds == 11e-6,
+                "address row timing mirror-exact: first clock rise .. ack rise + 1 (16..97 us); the START row is the 1-sample condition span at sample 10",
                 r.Error ?? (r.Rows.Count > 0
                     ? r.Rows[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
                         + ".." + r.Rows[0].EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
                     : "no rows"));
-            SelfTest.Check(r.Error == null && r.Annotations.Count == 5
-                && r.Annotations[0].Lane == 1 && r.Annotations[0].Label == "0x50 W"
-                && r.Annotations[2].Label == "0x42 'B'" && r.Annotations[4].Label == "0x7F"
-                && r.Annotations[0].StartSeconds == r.Rows[0].StartSeconds
-                && r.Annotations[4].EndSeconds == r.Rows[4].EndSeconds,
-                "annotations: one per byte on the SDA lane, labels without the ack suffix",
+            SelfTest.Check(r.Error == null && r.Annotations.Count == 9
+                && r.Annotations[0].Lane == 1 && r.Annotations[0].Label == "START"
+                && r.Annotations[1].Label == "0x50 W"
+                && r.Annotations[3].Label == "0x42 'B'" && r.Annotations[7].Label == "0x7F"
+                && r.Annotations[8].Label == "STOP"
+                && r.Annotations[1].StartSeconds == r.Rows[1].StartSeconds
+                && r.Annotations[7].EndSeconds == r.Rows[7].EndSeconds,
+                "annotations: one per byte AND per condition on the SDA lane, byte labels without the ack suffix",
                 r.Error ?? ("count " + r.Annotations.Count));
 
             // ---- R103 (S17b-02): one stream, one source — the search ------
@@ -10635,11 +10678,12 @@ namespace Enf.OcsFFT.Core
             var r103Whole = ProtocolMatcher.Find(r103Db, ProtocolPattern.Parse("50 01 42 50 7F"), null, null, null);
             DecodeTriggerMatch r103Trig = DecodeTrigger.FindFirst(capture, config,
                 DecodeTriggerProtocol.I2cAddress, "0x50", 0);
-            SelfTest.Check(r103Db.Count == 5 && r103Db.Sources.Count == 1 && r103Db.Sources[0] == "i2c"
+            SelfTest.Check(r103Db.Count == 9 && r103Db.Sources.Count == 3
+                && r103Db.Sources.Contains("i2c")
                 && r103Hit.Count == 1 && r103Whole.Count == 1
                 && r103Trig != null && r103Trig.SampleIndex == 16
-                && r.Rows[0].Kind == "i2c-addr" && r.Rows[1].Kind == "i2c-data",
-                "R103/S17b-02 one stream: the I2C address+data rows ride ONE event source ('i2c' — the KINDS stay for the table and the address trigger), and the protocol search crosses the address->data boundary ('50 01 42' = 1 match; the whole two-transaction stream = 1 match; the address trigger still fires at sample 16)",
+                && r.Rows[1].Kind == "i2c-addr" && r.Rows[2].Kind == "i2c-data",
+                "R103/S17b-02 one stream: the I2C address+data rows ride ONE event source ('i2c' — the KINDS stay for the table and the address trigger; the R105 condition rows ride their OWN sources, i2c-start/i2c-stop, and never touch the byte stream), and the protocol search crosses the address->data boundary ('50 01 42' = 1 match; the whole two-transaction stream = 1 match; the address trigger still fires at sample 16)",
                 "sources " + r103Db.Sources.Count + ", hits " + r103Hit.Count
                     + ", whole " + r103Whole.Count);
 
@@ -10669,26 +10713,27 @@ namespace Enf.OcsFFT.Core
             // ---- RESTART: W addr -> R addr without a stop -------------------
             uint[] restarted = RestartTransaction(0, 1);
             r = i2c.Decode(new LogicCapture(restarted, Fs, 10), config);
-            SelfTest.Check(r.Error == null && r.Rows.Count == 3
-                && r.Rows[0].Text == "0x50 W · ACK"
-                && r.Rows[1].Text == "0x50 R · ACK" && r.Rows[1].Kind == "i2c-addr"
-                && r.Rows[2].Text == "0x7F · NACK",
-                "RESTART mid-transaction: a second address phase without a stop",
+            SelfTest.Check(r.Error == null && r.Rows.Count == 6
+                && r.Rows[0].Text == "START" && r.Rows[1].Text == "0x50 W · ACK"
+                && r.Rows[2].Text == "RESTART" && r.Rows[2].Kind == "i2c-restart"
+                && r.Rows[3].Text == "0x50 R · ACK" && r.Rows[3].Kind == "i2c-addr"
+                && r.Rows[4].Text == "0x7F · NACK" && r.Rows[5].Text == "STOP",
+                "RESTART mid-transaction: a second address phase without a stop — NAMED a RESTART (R105), never a second START",
                 r.Error ?? ("rows " + r.Rows.Count));
 
             // ---- incomplete tail byte ---------------------------------------
             var chopped = new uint[231];   // 40 samples into the 0x42 byte's bits
             Array.Copy(bus, chopped, 231);
             r = i2c.Decode(new LogicCapture(chopped, Fs, 10), config);
-            SelfTest.Check(r.Error == null && r.Rows.Count == 2 && r.Rows[1].Text == "0x01 · ACK",
+            SelfTest.Check(r.Error == null && r.Rows.Count == 3 && r.Rows[2].Text == "0x01 · ACK",
                 "a byte with fewer than 9 clocks at the capture end is never invented",
                 r.Error ?? ("rows " + r.Rows.Count));
 
             // ---- missing final STOP -------------------------------------------
             uint[] noStop = TwoTransactions(0, 1, false);
             r = i2c.Decode(new LogicCapture(noStop, Fs, 10), config);
-            SelfTest.Check(r.Error == null && r.Rows.Count == 5 && r.Rows[4].Text == "0x7F · NACK",
-                "no final STOP: the genuinely clocked bytes still decode",
+            SelfTest.Check(r.Error == null && r.Rows.Count == 8 && r.Rows[6].Text == "0x7F · NACK",
+                "no final STOP: the genuinely clocked bytes still decode (START+addr+2 data+STOP+START+addr+data — the missing STOP row is the honest absence)",
                 r.Error ?? ("rows " + r.Rows.Count));
 
             // ---- quiet bus ------------------------------------------------------
@@ -10726,10 +10771,59 @@ namespace Enf.OcsFFT.Core
             spreadConfig.MapPin("scl", 0);
             spreadConfig.MapPin("sda", 5);
             r = i2c.Decode(new LogicCapture(spread, Fs, 10), spreadConfig);
-            SelfTest.Check(r.Error == null && r.Rows.Count == 5
-                && r.Rows[0].Text == "0x50 W · ACK" && r.Annotations[0].Lane == 5,
+            SelfTest.Check(r.Error == null && r.Rows.Count == 9
+                && r.Rows[1].Text == "0x50 W · ACK" && r.Annotations[0].Lane == 5
+                && r.Annotations[0].Label == "START",
                 "SCL on D0 + SDA on D5 (non-adjacent lanes) decodes identically",
                 r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- R105 (S17b-04): the edge race pair --------------------
+            // Bit 4 of 0x0F (a 0->1 transition) settles one sample AFTER
+            // the SCL rise, at 3 samples per phase (< 4 samples per SCL
+            // period — his window). The old walk fired a fake STOP on the
+            // settling transition and KILLED the transaction; the pause
+            // margin (a condition needs the clock paused around the
+            // change) plus the centre sample (the level HELD through the
+            // high phase) decode the settled byte.
+            {
+                const int spp = 3;
+                var sclList = new List<int>();
+                var sdaList = new List<int>();
+                for (int i = 0; i < 10; i++) { sclList.Add(1); sdaList.Add(1); }
+                sclList.Add(1); sdaList.Add(1);          // START: SDA falls
+                sclList.Add(1); sdaList.Add(0);          // ...while SCL high
+                int byteValue = 0x0F;
+                for (int k = 0; k < 9; k++)              // 8 bits + ACK(0)
+                {
+                    int bit = k < 8 ? (byteValue >> (7 - k)) & 1 : 0;
+                    int prev = k >= 1 ? (byteValue >> (8 - k)) & 1 : 0;
+                    for (int ph = 0; ph < 2 * spp; ph++)
+                    {
+                        sclList.Add(ph < spp ? 0 : 1);
+                        if (k == 4 && ph <= spp) sdaList.Add(prev);   // ONE SAMPLE LATE
+                        else sdaList.Add(bit);
+                    }
+                }
+                sclList.Add(1); sdaList.Add(0);          // STOP: SDA rises
+                sclList.Add(1); sdaList.Add(1);          // ...while SCL high
+                for (int i = 0; i < 10; i++) { sclList.Add(1); sdaList.Add(1); }
+                var raceWords = new uint[sclList.Count];
+                for (int i = 0; i < raceWords.Length; i++)
+                {
+                    if (sclList[i] == 1) raceWords[i] |= 1u;
+                    if (sdaList[i] == 1) raceWords[i] |= 2u;
+                }
+                var raceConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                raceConfig.MapPin("scl", 0);
+                raceConfig.MapPin("sda", 1);
+                r = i2c.Decode(new LogicCapture(raceWords, Fs, 10), raceConfig);
+                SelfTest.Check(r.Error == null && r.Rows.Count == 3
+                    && r.Rows[0].Text == "START"
+                    && r.Rows[1].Text == "0x07 R · ACK" && r.Rows[1].Kind == "i2c-addr"
+                    && r.Rows[2].Text == "STOP",
+                    "R105/the edge race: a data change settling one sample after the SCL rise (3 samples per phase) is a DATA BIT, not a STOP — the pause margin refuses the fake condition and the centre sample reads the settled byte (0x0F -> address 0x07 R; the old walk fired a fake STOP and killed the transaction)",
+                    r.Error ?? ("rows " + r.Rows.Count));
+            }
         }
 
         private static uint[] ThreeHigh()
@@ -13802,9 +13896,11 @@ namespace Enf.OcsFFT.Core
             i2cConfig.MapPin(I2cDecoder.SclPin, 0);
             i2cConfig.MapPin(I2cDecoder.SdaPin, 1);
             DecoderResult i2c = new I2cDecoder().Decode(i2cCapture, i2cConfig);
-            SelfTest.Check(i2c.Error == null && i2c.Rows.Count == 2
-                && i2c.Rows[0].Text == "0x50 W · ACK" && i2c.Rows[1].Text == "0x2A '*' · ACK",
-                "i2c golden: spec-built transaction -> addr 0x50 W, data 0x2A '*', both ACKed",
+            SelfTest.Check(i2c.Error == null && i2c.Rows.Count == 4
+                && i2c.Rows[0].Text == "START"
+                && i2c.Rows[1].Text == "0x50 W · ACK" && i2c.Rows[2].Text == "0x2A '*' · ACK"
+                && i2c.Rows[3].Text == "STOP",
+                "i2c golden: spec-built transaction -> START + addr 0x50 W + data 0x2A '*' + STOP, both bytes ACKed (R105: the conditions render — and the 1-sample-per-level STOP survives the pause margin through its AFTER arm)",
                 i2c.Error ?? ("rows " + i2c.Rows.Count
                     + (i2c.Rows.Count > 0 ? " first '" + i2c.Rows[0].Text + "'" : "")));
         }

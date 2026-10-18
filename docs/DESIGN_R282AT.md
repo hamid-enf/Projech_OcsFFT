@@ -12429,3 +12429,63 @@ boundary at 100 kbaud) + the classic pin re-based at 9600. Negatives
 the char-time gap back) + the honest control GREEN. Battery 370/370.
 
 Firmware untouched. Stamp R282.205 / 0.1.205.
+
+
+## PART R105 — the I2C/UART decode-surface pair
+
+Wave 3 of the open-36: S17b-04, all four sub-findings adjudicated
+live on the tree.
+
+* THE INVISIBLE CONDITIONS: I2cBytes has extracted START/RESTART/STOP
+  items since R177 (SMBus groups its transactions on them) but
+  I2cDecoder SKIPPED them — the table was a flat byte list with no
+  transaction structure. THE LAW: every condition renders as its own
+  row (kinds i2c-start/i2c-restart/i2c-stop, a 1-sample span at the
+  condition sample, an annotation on the SDA lane). The BYTE stream
+  is untouched: condition rows carry NO i2c stream — their own kinds
+  are their event sources — so the matcher's "i2c" run and the
+  address trigger (which filters kind i2c-addr) see nothing new.
+* THE EDGE RACE (the deeper half of his "< 4 samples per SCL period"):
+  SDA was read ON the SCL-rise sample (zero setup margin), and a data
+  change settling one sample after the rise fired a FAKE STOP/START
+  that KILLED the whole transaction. THE LAW (the pair):
+  (a) THE PAUSE MARGIN — a condition fires only when the clock is
+  paused somewhere around the change: SCL high across the transition
+  sample AND (two samples before OR two samples after). A racing
+  change sits inside a high phase that ENDS within two samples; a
+  paused clock does not; and a real minimal STOP (1 sample per level:
+  the ACK's single high sample plus the stop region) carries its
+  pause AFTER the change — the shipped 1-sample-per-level golden
+  fixture survives through its after-arm.
+  (b) THE CENTRE SAMPLE — the bit is the SDA level HELD through the
+  SCL-high phase, read at the phase's centre (the UartBytes house
+  style; the maximum margin from both the rise and the fall).
+  Clean captures are byte-identical (every shipped fixture).
+* THE SINGLE SAMPLE: UART read one sample per bit — a glitch AT the
+  centre read as data. THE LAW: a THREE-SAMPLE majority at
+  +-floor(spb/4) around the centre (the centre wins a tie — it is the
+  bit's canonical position; a voter outside the capture is skipped);
+  at spb < 4 the voters collapse onto the centre (d = 0 — the old
+  shape; no room to vote). The start-bit glitch check keeps its
+  single sample (the scan heuristic).
+* THE BREAK CONFUSION: a held-low frame (start 0, all data 0, the
+  parity bit 0 when present, the stop low) is the sender's deliberate
+  out-of-band BREAK; the decoder reported it as "0x00 — framing
+  error". THE LAW: BREAK is named BREAK (row + annotation); a GENUINE
+  framing error keeps its text (nonzero data, or parity 1 with the
+  low stop). RTU framing still excludes stop-low bytes — a BREAK is
+  not a Modbus byte.
+
+Mirror-first: mirror_r105_i2c_uart_surface.py, 11 laws (the
+conditions conviction, the stream untouched, the RESTART name, the
+edge race with the old walk's killed transaction, the clean-capture
+no-regression, the glitch vote, the no-room-to-vote collapse, the
+BREAK verdicts including the parity shape). Console cards: the trued
+I2c quartet now pins START/STOP rows and the R103 card counts 9
+events / 3 sources; the RESTART card names the RESTART; new cards —
+the majority vote (a glitch at a bit centre), the BREAK verdict, the
+edge race (bit 4 of 0x0F settling after the rise). Negatives 4/4 RED
+(the conditions skip back, the pause margin back, the vote back, the
+BREAK back) + the honest control GREEN. Battery 371/371.
+
+Firmware untouched. Stamp R282.206 / 0.1.206.

@@ -163,9 +163,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 else
                 {
-                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
-                        hex + " — framing error (stop bit low)"));
-                    result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
+                    // R105 (S17b-04, his V2 audit): a held-low frame (all
+                    // data zero, the parity bit zero when present, the stop
+                    // low) is the sender's deliberate out-of-band BREAK —
+                    // the old shape reported it as "0x00 — framing error".
+                    // A GENUINE framing error keeps its text (nonzero
+                    // data, or a parity 1 with the low stop).
+                    bool isBreak = item.Value == 0
+                        && (item.ParityBit < 0 || item.ParityBit == 0);
+                    if (isBreak)
+                    {
+                        result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, "BREAK"));
+                        result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "BREAK"));
+                    }
+                    else
+                    {
+                        result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
+                            hex + " — framing error (stop bit low)"));
+                        result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
+                    }
                 }
             }
         }

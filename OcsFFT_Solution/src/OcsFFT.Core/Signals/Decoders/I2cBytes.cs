@@ -109,7 +109,23 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 bool sclRises = capture.Level(scl, i - 1) == 0
                     && capture.Level(scl, i) == 1;
 
-                if (sclBothHigh && sdaFalls)          // START / RESTART
+                // R105 (S17b-04, his V2 audit): THE RACE MARGIN — a
+                // condition fires only when the clock is PAUSED somewhere
+                // around the change: SCL high across the transition sample
+                // AND (two samples before OR two samples after). A data
+                // change that settles a sample after the SCL rise (the
+                // race, < 4 samples per SCL period) sits inside a high
+                // phase that ENDS within two samples — a paused clock does
+                // not; a real minimal STOP (1 sample per level: the ACK's
+                // single high sample plus the stop region) carries its
+                // pause AFTER the change. The old shape fired a fake
+                // condition on the settling transition and KILLED the
+                // whole transaction.
+                bool sclPaused = sclBothHigh
+                    && ((i >= 2 && capture.Level(scl, i - 2) == 1)
+                        || (i + 2 < n && capture.Level(scl, i + 1) == 1
+                            && capture.Level(scl, i + 2) == 1));
+                if (sclPaused && sdaFalls)          // START / RESTART
                 {
                     items.Add(new I2cItem(
                         inTransaction ? I2cItem.KindRestart : I2cItem.KindStart,
@@ -121,7 +137,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     i++;
                     continue;
                 }
-                if (sclBothHigh && sdaRises)          // STOP
+                if (sclPaused && sdaRises)          // STOP
                 {
                     items.Add(new I2cItem(I2cItem.KindStop, 0, false, false, 0, 0, i));
                     inTransaction = false;
@@ -132,7 +148,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (inTransaction && sclRises)        // clock in a bit
                 {
-                    int bit = capture.Level(sda, i);
+                    // R105 (S17b-04): the bit is the SDA level HELD
+                    // through the SCL-high phase — sample the phase's
+                    // CENTRE (the UartBytes house style; the maximum
+                    // margin from both the rise and the fall), never the
+                    // rise sample itself (zero setup margin — the race).
+                    int highEnd = i;
+                    while (highEnd + 1 < n && capture.Level(scl, highEnd + 1) == 1)
+                    {
+                        highEnd++;
+                    }
+                    int bit = capture.Level(sda, i + (highEnd - i) / 2);
                     if (bitCount == 0) firstRise = i;
                     if (bitCount == 8)                // the 9th clock = ACK/NACK
                     {

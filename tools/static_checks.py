@@ -32857,6 +32857,128 @@ CHECKS.extend([
 ])
 
 
+def check_r105_i2c_uart_surface():
+    """R105 — the I2C/UART decode-surface pair (wave 3 of the open-36:
+    S17b-04, every sub-finding adjudicated live on the tree).
+
+    THE INVISIBLE CONDITIONS: I2cBytes has carried START/RESTART/STOP
+    items since R177 (SMBus groups on them) but I2cDecoder SKIPPED
+    them — the table was a flat byte list. LAW: every condition
+    renders (kinds i2c-start/i2c-restart/i2c-stop, a 1-sample span, an
+    SDA-lane annotation) and the BYTE stream is untouched (condition
+    rows carry NO i2c stream — their own kinds are their event
+    sources; the matcher's runs and the address trigger's kind filter
+    see nothing new).
+
+    THE EDGE RACE: SDA was read ON the SCL-rise sample (zero setup
+    margin) and a data change settling a sample after the rise fired
+    a FAKE STOP/START that KILLED the whole transaction (the deeper
+    half of his '< 4 samples per SCL period' race). LAW (the pair):
+    (a) THE PAUSE MARGIN — a condition fires only when the clock is
+    paused somewhere around the change: SCL high across the
+    transition sample AND (two samples before OR two samples after) —
+    a racing change sits inside a high phase that ENDS within two
+    samples, a paused clock does not, and a real minimal STOP (1
+    sample per level) carries its pause AFTER the change; (b) THE
+    CENTRE SAMPLE — the bit is the SDA level HELD through the SCL-high
+    phase, read at the phase's centre (the UartBytes house style).
+    Clean captures are byte-identical.
+
+    THE SINGLE SAMPLE: UART read one sample per bit — a glitch AT the
+    centre read as data. LAW: a THREE-SAMPLE majority at
+    +-floor(spb/4) (the centre wins a tie); at spb < 4 the voters
+    collapse onto the centre (the old shape — no room to vote).
+
+    THE BREAK CONFUSION: a held-low frame (all data 0, parity 0, stop
+    0) is the sender's deliberate out-of-band BREAK; the decoder
+    called it '0x00 — framing error'. LAW: BREAK is named BREAK; a
+    genuine framing error keeps its text (nonzero data, or parity 1).
+
+    Mirror-first: mirror_r105_i2c_uart_surface.py, 11 laws."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    ib = os.path.join(core, "Signals", "Decoders", "I2cBytes.cs")
+    idc = os.path.join(core, "Signals", "Decoders", "I2cDecoder.cs")
+    ub = os.path.join(core, "Signals", "Decoders", "UartBytes.cs")
+    ud = os.path.join(core, "Signals", "Decoders", "UartDecoder.cs")
+    cases = os.path.join(core, "SelfTest", "SelfTestCases.cs")
+    for path in (ib, idc, ub, ud, cases):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    ib_c, idc_c, ub_c, ud_c, cases_c = (rd(x) for x in (ib, idc, ub, ud, cases))
+
+    # (1) the pause margin
+    for pin in ("bool sclPaused = sclBothHigh",
+                "(i >= 2 && capture.Level(scl, i - 2) == 1)",
+                "capture.Level(scl, i + 1) == 1",
+                "if (sclPaused && sdaFalls)",
+                "if (sclPaused && sdaRises)"):
+        if pin not in ib_c:
+            problems.append("the R105 pause margin lost a piece (missing %r)" % pin)
+
+    # (2) the centre sample
+    for pin in ("int highEnd = i;",
+                "int bit = capture.Level(sda, i + (highEnd - i) / 2);"):
+        if pin not in ib_c:
+            problems.append("the R105 centre sample lost a piece (missing %r)" % pin)
+
+    # (3) the condition rows
+    for pin in ('if (item.Kind == I2cItem.KindStart || item.Kind == I2cItem.KindRestart',
+                '? "i2c-start"', '? "i2c-restart"', '"i2c-stop"',
+                '(item.ConditionSample + 1) / fs, conditionKind, conditionText'):
+        if pin not in idc_c:
+            problems.append("the R105 condition rows lost a piece (missing %r)" % pin)
+
+    # (4) the majority vote
+    for pin in ("private static int SampleBit(LogicCapture capture, int lane, long centre, int d)",
+                "int voteD = (int)Math.Floor(spb / 4.0);",
+                "if (SampleBit(capture, lane, idx, voteD) == 1) value |= 1 << k;",
+                "parityBit = SampleBit(capture, lane, pidx, voteD);",
+                "if (SampleBit(capture, lane, sidx, voteD) != 1) stopHigh = false;",
+                "return capture.Level(lane, (int)centre);   // the tie breaks to the centre",
+                "if (ones * 2 > votes) return 1;",
+                "if (centre - d >= 0)",
+                "if (d <= 0)"):
+        if pin not in ub_c:
+            problems.append("the R105 majority vote lost a piece (missing %r)" % pin)
+
+    # (5) the BREAK verdict
+    for pin in ("bool isBreak = item.Value == 0",
+                '(item.ParityBit < 0 || item.ParityBit == 0)',
+                '"BREAK"))'):
+        if pin not in ud_c:
+            problems.append("the R105 BREAK verdict lost a piece (missing %r)" % pin)
+    if '"0x00" + " — framing error' in ud_c:
+        pass   # (no such shape; the pin below carries the old text)
+
+    # (6) the console cards
+    for pin in ("R105/the conditions", "R105/the edge race", "R105/the majority vote",
+                "R105/the BREAK verdict"):
+        if pin not in cases_c:
+            problems.append("the R105 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r105_i2c_uart_surface.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r105_i2c_uart_surface.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r105_i2c_uart_surface.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R105 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R105 the I2C/UART decode-surface pair (wave 3 of the open-36). THE INVISIBLE CONDITIONS: I2cDecoder skipped the START/RESTART/STOP items the engine has carried since R177 — the table was a flat byte list — LAW: every condition renders (own kinds, 1-sample span, SDA annotation) and the byte stream is untouched (no i2c stream on condition rows). THE EDGE RACE: SDA was read ON the SCL-rise sample and a change settling a sample after the rise fired a FAKE condition that KILLED the transaction — LAW: the PAUSE MARGIN (a condition needs SCL high across the change AND two samples before OR after — a racing change's high phase ends within two samples; a minimal real STOP carries its pause after) plus the CENTRE SAMPLE (the level HELD through the high phase, read at its centre). THE SINGLE SAMPLE: one sample per bit — a glitch at the centre read as data — LAW: a three-sample majority at +-floor(spb/4), the centre winning ties, collapsing to the old shape below 4 samples/bit. THE BREAK CONFUSION: a held-low frame is the sender's BREAK, not '0x00 — framing error' — LAW: BREAK is named; genuine framing errors keep their text. Mirror-first: mirror_r105_i2c_uart_surface.py, 11 laws", check_r105_i2c_uart_surface),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
