@@ -17303,6 +17303,40 @@ namespace Enf.OcsFFT.Core
                 && ProtocolMatcher.Find(interDb, ProtocolPattern.Parse("0B")).Count == 1,
                 "search: a stream is CONSECUTIVE events of one (source, lane) — interleaving breaks it");
 
+            // ---- R96 (S17a4-05, his catch): THE TEMPORAL WALL ------------
+            // The old matcher glued frame A's LAST byte to frame B's FIRST
+            // across a whole frame-gap: the pattern 02 03 matched a
+            // sequence that never existed on the wire (a protocol trigger
+            // fired on it). THE LAW: a run is consecutive bytes of one
+            // (source, lane) WITH bounded gaps — the adaptive wall is 20x
+            // the previous inter-byte interval (his number); an explicit
+            // maxGapSeconds pins it for wire-aware callers.
+            UnifiedCapture twoFrames = new UnifiedCapture();
+            twoFrames.AddEvent(0.0000, "decode", "uart", "0x01").Lane = 0;
+            twoFrames.AddEvent(0.0002, "decode", "uart", "0x02").Lane = 0;
+            twoFrames.AddEvent(0.5000, "decode", "uart", "0x03").Lane = 0;   // 0.5 s of idle later
+            twoFrames.AddEvent(0.5002, "decode", "uart", "0x04").Lane = 0;
+            var framesDb = new EventDatabase(twoFrames);
+            bool wallLaw = ProtocolMatcher.Find(framesDb, ProtocolPattern.Parse("02 03")).Count == 0
+                && ProtocolMatcher.Find(framesDb, ProtocolPattern.Parse("01 02")).Count == 1
+                && ProtocolMatcher.Find(framesDb, ProtocolPattern.Parse("03 04")).Count == 1
+                && ProtocolMatcher.Find(framesDb, ProtocolPattern.Parse("01 02 03")).Count == 0
+                // the explicit pin: 1.0 s admits the idle (a wire-aware
+                // caller's contract), 0.001 s keeps the break
+                && ProtocolMatcher.Find(framesDb, ProtocolPattern.Parse("02 03"), null, null, 1.0).Count == 1
+                && ProtocolMatcher.Find(framesDb, ProtocolPattern.Parse("02 03"), null, null, 0.001).Count == 0;
+            // within-frame jitter (up to 20x the byte period) never breaks a run
+            UnifiedCapture jittered = new UnifiedCapture();
+            jittered.AddEvent(0.0000, "decode", "j", "0x11").Lane = 0;
+            jittered.AddEvent(0.0001, "decode", "j", "0x12").Lane = 0;
+            jittered.AddEvent(0.0015, "decode", "j", "0x13").Lane = 0;   // 15x late — still one frame
+            jittered.AddEvent(0.0016, "decode", "j", "0x14").Lane = 0;
+            wallLaw = wallLaw
+                && ProtocolMatcher.Find(new EventDatabase(jittered), ProtocolPattern.Parse("11 12 13 14")).Count == 1;
+            SelfTest.Check(wallLaw,
+                "R96 the temporal wall (S17a4-05 catch): bytes of separate frames never glue — the pattern 02 03 matched frame A's last byte to frame B's first across a 0.5 s idle (a trigger fired on a sequence that never existed on the wire); the adaptive wall (20x the previous inter-byte interval, his number) breaks the run, an explicit maxGapSeconds pins it both ways, and a within-frame jitter up to 20x the byte period never breaks a run",
+                "wall=" + wallLaw);
+
             // ==================================================================
             SelfTest.Section("Protocols/auto-detect (A6)");
 
@@ -19884,6 +19918,25 @@ VAL_ 300 Bbb 0 ""x"" ;
                     new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true },
                     "chatter").Count == WaveformRules.MaxMatches,
                 "mark cap honesty: 20 000 samples of +-50 mV chatter yield exactly 4096 marks (the FindAll memory convention)");
+
+            // ---- R96 (S17a4-06, his catch): the NAMED truncation ---------
+            // The old shape cut at 4096 silently — the user believed "all
+            // of them". THE LAW: out truncated names the cut (the cap
+            // itself stays — the timeline's memory honesty is a law; the
+            // fix names the cut, never removes the budget).
+            bool chatterTruncated;
+            List<CaptureEvent> chatterMarks = SearchAndMark.Run(big, 0,
+                new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true },
+                "chatter", out chatterTruncated);
+            bool smallTruncated;
+            List<CaptureEvent> smallMarks = SearchAndMark.Run(capture, 0,
+                new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true },
+                null, out smallTruncated);
+            SelfTest.Check(chatterMarks.Count == WaveformRules.MaxMatches && chatterTruncated
+                && !smallTruncated,
+                "R96 the named truncation (S17a4-06 catch): a 10 000-hit chatter capture yields 4096 marks with truncated=true (904 hits VANISHED silently before — the user believed 'all of them'), and a below-cap run carries truncated=false — the cap stays (the timeline's memory honesty), the cut is NAMED, never silent",
+                "chatter=" + chatterMarks.Count + "/" + chatterTruncated
+                    + " small=" + smallMarks.Count + "/" + smallTruncated);
 
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate

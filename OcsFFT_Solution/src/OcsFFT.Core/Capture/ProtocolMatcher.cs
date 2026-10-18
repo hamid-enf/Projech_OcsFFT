@@ -150,6 +150,13 @@ namespace Enf.OcsFFT.Core.Capture
 
     public static class ProtocolMatcher
     {
+        /// <summary>R96 (S17a4-05, his number): the adaptive temporal
+        /// wall — a gap between consecutive bytes must stay under 20x
+        /// the previous inter-byte interval or the run breaks (a
+        /// frame's bytes sit at the byte period; idle sits far
+        /// above).</summary>
+        public const double InterByteGapFactor = 20.0;
+
         /// <summary>Find every occurrence of the pattern in the decoded
         /// streams of the database (whole timeline).</summary>
         public static List<ProtocolMatch> Find(EventDatabase database, ProtocolPattern pattern)
@@ -163,8 +170,27 @@ namespace Enf.OcsFFT.Core.Capture
         public static List<ProtocolMatch> Find(EventDatabase database, ProtocolPattern pattern,
             double? fromSeconds, double? toSeconds)
         {
+            return Find(database, pattern, fromSeconds, toSeconds, null);
+        }
+
+        /// <summary>R96 (S17a4-05, his catch): the TEMPORAL WALL overload —
+        /// maxGapSeconds pins the largest legal gap between consecutive
+        /// bytes of one match (null = the ADAPTIVE wall: 20x the previous
+        /// inter-byte interval, his own number). The old shape reset the
+        /// run only on an unknown byte or a source/lane change: the
+        /// pattern glued the LAST byte of frame A to the FIRST byte of
+        /// frame B across a whole frame-gap — a protocol trigger fired on
+        /// a sequence that never existed on the wire.</summary>
+        public static List<ProtocolMatch> Find(EventDatabase database, ProtocolPattern pattern,
+            double? fromSeconds, double? toSeconds, double? maxGapSeconds)
+        {
             if (database == null) throw new ArgumentNullException("database");
             if (pattern == null) throw new ArgumentNullException("pattern");
+            if (maxGapSeconds.HasValue && (maxGapSeconds.Value < 0 || double.IsNaN(maxGapSeconds.Value)
+                || double.IsInfinity(maxGapSeconds.Value)))
+            {
+                throw new ArgumentException("maxGapSeconds must be a finite value >= 0 (S17a4-05).");
+            }
             string problem = pattern.Validate();
             if (problem != null) throw new ArgumentException(problem);
 
@@ -185,6 +211,8 @@ namespace Enf.OcsFFT.Core.Capture
             string runSource = null;
             int? runLane = null;
             bool haveRun = false;
+            double prevEndSeconds = double.NaN;      // R96 (S17a4-05): the previous byte's end
+            double lastIntervalSeconds = double.NaN; // R96: the previous inter-byte interval (the baseline)
 
             foreach (CaptureEvent entry in events)
             {
@@ -195,18 +223,61 @@ namespace Enf.OcsFFT.Core.Capture
                     runSource = entry.Source;
                     runLane = entry.Lane;
                     haveRun = true;
+                    prevEndSeconds = double.NaN;      // R96: the gap ledger dies with the run
+                    lastIntervalSeconds = double.NaN;
                 }
 
                 byte? value = ParseLabelByte(entry.Label);
                 if (!value.HasValue)
                 {
                     filled = 0;   // unknown content breaks the sequence
+                    prevEndSeconds = double.NaN;   // R96: the gap ledger dies with the run
+                    lastIntervalSeconds = double.NaN;
                     continue;
+                }
+
+                // R96 (S17a4-05, his catch): THE TEMPORAL WALL — a run is
+                // consecutive bytes of one (source, lane) WITH bounded
+                // gaps. The gap is measured from the previous byte's END;
+                // the adaptive wall is 20x the previous inter-byte
+                // interval (a frame's bytes sit at the byte period, an
+                // idle sits far above — no signature change, every
+                // existing caller gets the law), and an explicit
+                // maxGapSeconds pins it for wire-aware callers. The first
+                // pair of a run DEFINES the baseline (nothing to compare
+                // against yet); after a break the new frame's first pair
+                // re-baselines.
+                if (!double.IsNaN(prevEndSeconds))
+                {
+                    double interval = entry.TimeSeconds - prevEndSeconds;
+                    bool breakRun;
+                    if (maxGapSeconds.HasValue)
+                    {
+                        breakRun = interval > maxGapSeconds.Value;
+                    }
+                    else if (!double.IsNaN(lastIntervalSeconds) && lastIntervalSeconds > 0)
+                    {
+                        breakRun = interval > InterByteGapFactor * lastIntervalSeconds;
+                    }
+                    else
+                    {
+                        breakRun = false;
+                    }
+                    if (breakRun)
+                    {
+                        filled = 0;   // bytes of separate frames never glue
+                        lastIntervalSeconds = double.NaN;   // the new frame re-baselines
+                    }
+                    else
+                    {
+                        lastIntervalSeconds = interval;
+                    }
                 }
 
                 window[filled % n] = value.Value;
                 starts[filled % n] = entry.TimeSeconds;
                 ends = entry.EndSeconds.HasValue ? entry.EndSeconds.Value : entry.TimeSeconds;
+                prevEndSeconds = ends;   // R96: the next byte's gap measures from HERE
                 filled++;
 
                 if (filled >= n)

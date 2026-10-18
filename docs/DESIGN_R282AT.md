@@ -11711,3 +11711,53 @@ Battery **361/361**. Expected bench: **3189 passed / 0 failed
 without the DLL, 3190 with it** (+3 console cards).
 
 Firmware untouched. Stamp R282.191 / 0.1.191.
+
+## PART R96 — THE SEARCH/DECODE PLANE'S HONESTY (S17a4-05 + S17a4-06)
+
+1. THE TEMPORAL WALL (S17a4-05). ProtocolMatcher glued bytes of
+   SEPARATE frames: the fill loop reset only on an unknown byte or a
+   source/lane change — NO time bound. The pattern `02 03` matched
+   frame A's last byte to frame B's first across a whole frame-gap
+   (0.5 s of idle in the card's fixture): a protocol trigger fired on
+   a sequence that never existed on the wire. THE LAW (his fix): a
+   run is consecutive bytes of one (source, lane) WITH bounded gaps —
+   the gap measures from the previous byte's END, the wall is
+   ADAPTIVE by default (20x the previous inter-byte interval, his
+   number — a frame's bytes sit at the byte period, idle sits far
+   above; no signature change, every existing caller gets the law),
+   and an explicit maxGapSeconds pins it for wire-aware callers
+   (finite >= 0, refused by name otherwise). The first pair of a run
+   defines the baseline (nothing to compare against yet), a break
+   re-baselines (the new frame's first pair re-arms), a within-frame
+   jitter up to 20x never breaks, and the pre-existing walls (unknown
+   byte, source change, lane change) stay — the temporal wall is a
+   FOURTH wall, not a replacement.
+2. THE NAMED TRUNCATION (S17a4-06). SearchAndMark silently truncated
+   at 4096 hits: WaveformRules.FindAll capped and Run added only what
+   came back — a 10 000-hit chatter capture earned 4096 marks and the
+   user believed "all of them" (904 vanished without a word). THE
+   LAW: the truncation is NAMED — out bool truncated on FindAll and
+   on Run (the honest-cap overloads; the old signatures delegate).
+   The CAP ITSELF STAYS: 4096 is the timeline's memory-honesty
+   convention (a 10M-sample chatter capture must not flood the event
+   list) — the fix names the cut, it never removes the budget. No UI
+   caller exists today (only the E4.7 harness): the flag is the Core
+   law, the future caller's one-liner hint rides it.
+
+Mirror-first (mirror_r96_search_decode_honesty.py, 10 laws: the
+catch; the adaptive wall; the explicit override both ways; the
+baseline law with the 20x jitter boundary; the re-baseline; the old
+walls stay; the silent cut; the named truncation; the cap stays; the
+adjudication) — green on the first run (the model's first draft was
+dropped in truing: one interval ledger, not two). Console +2 cards
+(the two-frame fixture with the explicit pin and the jitter run; the
+chatter capture with truncated=true against a below-cap false). Check
+#362 pins the wall's decision line, the gap ledger and its
+run-break deaths, the explicit-pin refusal, the unknown-byte wall's
+survival, the honest-cap overloads and their decision lines, the two
+card markers, and runs the mirror. Negatives 4/4 (the wall dead; the
+gap ledger dead; the truncation flag pinned false; the mirror's
+catch-law dies). Battery **362/362**. Expected bench: **3191 passed
+/ 0 failed without the DLL, 3192 with it** (+2 console cards).
+
+Firmware untouched. Stamp R282.192 / 0.1.192.

@@ -31625,6 +31625,91 @@ CHECKS.extend([
 ])
 
 
+def check_r96_search_decode_honesty_round():
+    """R96 (S17a4-05 + S17a4-06, his V2 line-by-line report): the
+    search/decode plane's honesty. S17a4-05: ProtocolMatcher glued
+    bytes of SEPARATE frames — the fill loop reset only on an unknown
+    byte or a source/lane change, NO time bound: the pattern 02 03
+    matched frame A's last byte to frame B's first across a whole
+    frame-gap (a protocol trigger fired on a sequence that never
+    existed on the wire). THE LAW (his fix): the TEMPORAL WALL — a run
+    is consecutive bytes of one (source, lane) WITH bounded gaps; the
+    gap measures from the previous byte's END, the wall is ADAPTIVE by
+    default (20x the previous inter-byte interval, his number — no
+    signature change, every existing caller gets the law) and an
+    explicit maxGapSeconds pins it for wire-aware callers (finite >=
+    0, refused by name otherwise); the first pair of a run defines the
+    baseline, a break re-baselines, and the pre-existing walls (unknown
+    byte, source change, lane change) stay. S17a4-06: SearchAndMark
+    silently truncated at 4096 hits — FindAll capped and Run added
+    only what came back: the user believed 'all of them'. THE LAW: the
+    truncation is NAMED (out bool truncated on FindAll and Run), the
+    CAP ITSELF STAYS (the timeline's memory honesty — the fix names
+    the cut, never removes the budget); no UI caller exists today
+    (the E4.7 harness only) — the flag is the Core law, the future
+    caller's one-liner hint rides it. Mirror
+    mirror_r96_search_decode_honesty.py (10 laws) is the executable
+    spec."""
+    problems = []
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Capture', 'ProtocolMatcher.cs'), 'r', encoding='utf-8-sig') as f:
+        pm = f.read()
+    for tok in ('public const double InterByteGapFactor = 20.0;',
+                'double? fromSeconds, double? toSeconds, double? maxGapSeconds)',
+                'maxGapSeconds must be a finite value >= 0 (S17a4-05).',
+                'double prevEndSeconds = double.NaN;',
+                'double lastIntervalSeconds = double.NaN;',
+                'breakRun = interval > InterByteGapFactor * lastIntervalSeconds;',
+                'filled = 0;   // bytes of separate frames never glue',
+                'prevEndSeconds = ends;'):
+        if tok not in pm:
+            problems.append('the matcher lost: %r' % tok)
+    if pm.count('filled = 0;   // unknown content breaks the sequence') != 1:
+        problems.append('the unknown-byte wall must stay (the temporal wall is a FOURTH wall, not a replacement)')
+    if 'prevEndSeconds = double.NaN' not in pm:
+        problems.append('the gap ledger must die with every run break')
+
+    with open(os.path.join(CORE, 'Signals', 'WaveformRules.cs'), 'r', encoding='utf-8-sig') as f:
+        wr = f.read()
+    for tok in ('public static List<WaveformMatch> FindAll(double[] samples, double sampleRateHz,',
+                'int i0, int i1, out bool truncated)',
+                'truncated = matches.Count > MaxMatches;'):
+        if tok not in wr:
+            problems.append('the rules lost: %r' % tok)
+
+    with open(os.path.join(CORE, 'Capture', 'SearchAndMark.cs'), 'r', encoding='utf-8-sig') as f:
+        sm = f.read()
+    for tok in ('WaveformRule rule, string label, out bool truncated)',
+                '0, channel.Samples.Length - 1, out truncated);'):
+        if tok not in sm:
+            problems.append('the search-and-mark lost: %r' % tok)
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R96 the temporal wall (S17a4-05 catch)',
+                'R96 the named truncation (S17a4-06 catch)'):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r96_search_decode_honesty.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r96_search_decode_honesty.py must exist (mirror-first: the search/decode honesty round)')
+    else:
+        try:
+            r96r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r96r.stdout:
+                problems.append('mirror_r96_search_decode_honesty.py must PASS: ' + r96r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r96_search_decode_honesty.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R96 the search/decode plane's honesty (S17a4-05 + S17a4-06 from his V2 line-by-line report). S17a4-05: the matcher glued bytes of separate frames (no time bound on the fill loop — the pattern matched across a whole frame-gap; a trigger fired on a sequence that never existed). LAW: the TEMPORAL WALL — the adaptive 20x-the-previous-inter-byte-interval default (his number, no signature change) + the explicit maxGapSeconds pin; the gap measures from the previous byte's end; the first pair baselines, a break re-baselines, the old walls stay. S17a4-06: SearchAndMark silently truncated at 4096 hits. LAW: out truncated NAMES the cut on FindAll and Run; the cap itself stays (the timeline's memory honesty); no UI caller today — the flag is the Core law. Mirror mirror_r96_search_decode_honesty.py (10 laws) is the executable spec", check_r96_search_decode_honesty_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

@@ -49,6 +49,20 @@ namespace Enf.OcsFFT.Core.Capture
         public static List<CaptureEvent> Run(UnifiedCapture capture, int channelIndex,
             WaveformRule rule, string label)
         {
+            bool ignored;
+            return Run(capture, channelIndex, rule, label, out ignored);
+        }
+
+        /// <summary>R96 (S17a4-06, his catch): the HONEST cap — the same
+        /// run with the truncation NAMED: out truncated is true when the
+        /// rule fired more times than the 4096-mark budget kept (the old
+        /// shape cut silently and the user believed "all of them"; the
+        /// cap itself stays — the timeline's memory honesty is a law, the
+        /// fix names the cut, never removes the budget). The flag is the
+        /// Core law; a UI caller's one-liner hint rides it.</summary>
+        public static List<CaptureEvent> Run(UnifiedCapture capture, int channelIndex,
+            WaveformRule rule, string label, out bool truncated)
+        {
             if (capture == null)
             {
                 throw new ArgumentNullException("capture");
@@ -76,7 +90,7 @@ namespace Enf.OcsFFT.Core.Capture
             string text = string.IsNullOrWhiteSpace(label) ? DefaultLabel : label;
             List<WaveformMatch> matches = WaveformRules.FindAll(
                 channel.Samples, channel.SampleRateHz, rule,
-                0, channel.Samples.Length - 1);
+                0, channel.Samples.Length - 1, out truncated);
             var added = new List<CaptureEvent>(matches.Count);
             foreach (WaveformMatch match in matches)
             {

@@ -137,8 +137,22 @@ namespace Enf.OcsFFT.Core.Signals
         public static List<WaveformMatch> FindAll(double[] samples, double sampleRateHz,
             WaveformRule rule, int i0, int i1)
         {
+            bool ignored;
+            return FindAll(samples, sampleRateHz, rule, i0, i1, out ignored);
+        }
+
+        /// <summary>R96 (S17a4-06, his catch): the HONEST cap — the same
+        /// 4096 budget (the timeline's memory honesty), the truncation
+        /// NAMED: out truncated is true when the gate produced more
+        /// matches than the budget kept. The old shape cut silently — a
+        /// 5000-hit capture returned 4096 marks and the user believed
+        /// "all of them".</summary>
+        public static List<WaveformMatch> FindAll(double[] samples, double sampleRateHz,
+            WaveformRule rule, int i0, int i1, out bool truncated)
+        {
             List<WaveformMatch> matches = Evaluate(samples, sampleRateHz, rule, i0, i1);
-            if (matches.Count > MaxMatches)
+            truncated = matches.Count > MaxMatches;
+            if (truncated)
             {
                 matches.RemoveRange(MaxMatches, matches.Count - MaxMatches);
             }
