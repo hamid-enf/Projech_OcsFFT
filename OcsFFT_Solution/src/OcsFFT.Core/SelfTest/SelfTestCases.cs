@@ -10624,6 +10624,48 @@ namespace Enf.OcsFFT.Core
                 "annotations: one per byte on the SDA lane, labels without the ack suffix",
                 r.Error ?? ("count " + r.Annotations.Count));
 
+            // ---- R103 (S17b-02): one stream, one source — the search ------
+            // crosses the address->data boundary. The old kind->source
+            // mapping split the ONE physical byte stream into "i2c-addr" +
+            // "i2c-data" and the matcher's run broke at every boundary.
+            var r103Fed = new UnifiedCapture();
+            DecodeEvents.AddTo(r103Fed, "I2C", r);
+            var r103Db = new EventDatabase(r103Fed);
+            var r103Hit = ProtocolMatcher.Find(r103Db, ProtocolPattern.Parse("50 01 42"), null, null, null);
+            var r103Whole = ProtocolMatcher.Find(r103Db, ProtocolPattern.Parse("50 01 42 50 7F"), null, null, null);
+            DecodeTriggerMatch r103Trig = DecodeTrigger.FindFirst(capture, config,
+                DecodeTriggerProtocol.I2cAddress, "0x50", 0);
+            SelfTest.Check(r103Db.Count == 5 && r103Db.Sources.Count == 1 && r103Db.Sources[0] == "i2c"
+                && r103Hit.Count == 1 && r103Whole.Count == 1
+                && r103Trig != null && r103Trig.SampleIndex == 16
+                && r.Rows[0].Kind == "i2c-addr" && r.Rows[1].Kind == "i2c-data",
+                "R103/S17b-02 one stream: the I2C address+data rows ride ONE event source ('i2c' — the KINDS stay for the table and the address trigger), and the protocol search crosses the address->data boundary ('50 01 42' = 1 match; the whole two-transaction stream = 1 match; the address trigger still fires at sample 16)",
+                "sources " + r103Db.Sources.Count + ", hits " + r103Hit.Count
+                    + ", whole " + r103Whole.Count);
+
+            // ---- R103 (the mirror's own catch): the wall's zero-baseline --
+            // law. Contiguous byte rows (one byte's end = the next's start —
+            // the I2C shape) wrote a ZERO baseline under the old wall: the
+            // `> 0` arm never passed, the wall NEVER broke, and after one
+            // glued gap the baseline became the gap itself.
+            var r103Synth = new Enf.OcsFFT.Core.Signals.Decoders.DecoderResult();
+            r103Synth.Rows.Add(new Enf.OcsFFT.Core.Signals.Decoders.DecoderRow(
+                0.00000, 0.00010, "i2c-addr", "0x50 W · ACK", -1, "i2c"));
+            r103Synth.Rows.Add(new Enf.OcsFFT.Core.Signals.Decoders.DecoderRow(
+                0.00010, 0.00020, "i2c-data", "0x48 · ACK", -1, "i2c"));
+            r103Synth.Rows.Add(new Enf.OcsFFT.Core.Signals.Decoders.DecoderRow(
+                0.20000, 0.20010, "i2c-addr", "0x50 W · ACK", -1, "i2c"));
+            r103Synth.Rows.Add(new Enf.OcsFFT.Core.Signals.Decoders.DecoderRow(
+                0.20010, 0.20020, "i2c-data", "0x48 · ACK", -1, "i2c"));
+            var r103GapCap = new UnifiedCapture();
+            DecodeEvents.AddTo(r103GapCap, "I2C", r103Synth);
+            var r103GapDb = new EventDatabase(r103GapCap);
+            var r103Glue = ProtocolMatcher.Find(r103GapDb, ProtocolPattern.Parse("48 50"), null, null, null);
+            var r103Each = ProtocolMatcher.Find(r103GapDb, ProtocolPattern.Parse("50 48"), null, null, null);
+            SelfTest.Check(r103Glue.Count == 0 && r103Each.Count == 2,
+                "R103/the wall's zero-baseline law: a ZERO interval never arms nor poisons the baseline — the byte's OWN span arms it, so a 0.2 s idle gap BREAKS the run (0 matches across the gap, 2 within); the old shape glued across any idle for contiguous rows",
+                "across " + r103Glue.Count + ", within " + r103Each.Count);
+
             // ---- RESTART: W addr -> R addr without a stop -------------------
             uint[] restarted = RestartTransaction(0, 1);
             r = i2c.Decode(new LogicCapture(restarted, Fs, 10), config);

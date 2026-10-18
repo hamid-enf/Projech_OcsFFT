@@ -104,18 +104,34 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// -1 = unassigned (the adapter then falls back to the annotation
         /// map — the single-lane protocols, unchanged).</summary>
         public readonly int Lane;
+        /// <summary>R103 (S17b-02, his V2 audit): the logical byte STREAM
+        /// the row belongs to — the event SOURCE when set. I2C's address
+        /// and data rows carry two KINDS (the DecodeTrigger address arm and
+        /// the table ride the kind) but they are ONE physical byte stream:
+        /// the old kind->source mapping split the stream in the database
+        /// and ProtocolMatcher's run broke at every address->data boundary,
+        /// so a pattern spanning address + data NEVER matched. Null (the
+        /// default) keeps the old rule — the kind is the source
+        /// ("uart-rx"/"spi-mosi" stay separable).</summary>
+        public readonly string Stream;
         public DecoderRow(double startSeconds, double endSeconds, string kind, string text)
             : this(startSeconds, endSeconds, kind, text, -1)
         {
         }
         public DecoderRow(double startSeconds, double endSeconds, string kind, string text,
             int lane)
+            : this(startSeconds, endSeconds, kind, text, lane, null)
+        {
+        }
+        public DecoderRow(double startSeconds, double endSeconds, string kind, string text,
+            int lane, string stream)
         {
             StartSeconds = startSeconds;
             EndSeconds = endSeconds;
             Kind = kind ?? "";
             Text = text ?? "";
             Lane = lane;
+            Stream = stream;
         }
     }
 

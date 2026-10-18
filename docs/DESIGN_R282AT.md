@@ -12287,3 +12287,65 @@ save). The sandbox was rebuilt mid-round (numpy lost — reinstalled;
 the battery re-run green after). Battery 368/368.
 
 Firmware untouched. Stamp R282.203 / 0.1.203.
+
+## PART R103 — the decode pipeline's honesty quartet + the mirror's fifth catch
+
+Wave 1 of the open-36 (the LA/decoder cluster). Four items adjudicated
+on the tree — three live, one dead — and the mirror caught a fifth
+live one while verifying the unification:
+
+* S17b-02 THE SPLIT STREAM (live): DecodeEvents maps row.Kind ->
+  event Source — deliberate granularity ("uart-rx"/"spi-mosi" stay
+  separable) — but I2C's byte rows carry TWO kinds ("i2c-addr" /
+  "i2c-data"): ONE physical byte stream landed in the database as TWO
+  sources, and ProtocolMatcher's run (consecutive bytes of one
+  (source, lane)) broke at every address->data boundary — a pattern
+  spanning address + data NEVER matched. THE LAW: the row keeps its
+  kind (the DecodeTrigger address arm and the table ride it) but
+  carries its STREAM; the event Source is the STREAM when present,
+  the kind otherwise. I2C's bytes all ride stream "i2c".
+* S17b4-05 THE UNSTABLE MERGE (live): the merge comment promised
+  "stable — decode order breaks ties" but Array.Sort is NOT stable —
+  equal StartSeconds (a full-duplex SPI pair, two instances' rows at
+  one edge) could legally permute. THE LAW: the tie falls back to the
+  ORIGINAL INDEX — the promise, now the comparer's own code.
+* S17b4-06 THE MISSING ISOLATION (live): the honest-error path always
+  continued (result.Error -> failCount, the other instances still
+  decode) but a THROWN exception returned null — every row already
+  gathered was discarded and the table dead-ended. THE LAW: a
+  throwing decoder is ONE failed instance (failCount++, the summary
+  names it, its rows skipped, continue). The design rule "decoders
+  never throw for data reasons" is a contract, not a safety net.
+* S17b2-06 THE LIN DISMISSAL (dead on the tree): "checksum و طول
+  سراسری‌اند" — LinDecoder's LengthOption/ChecksumOption are
+  per-INSTANCE DecoderConfig options (R155c), the UI edits them per
+  instance (R87), CopyOptionsIfPresent carries them per instance, and
+  the Lin math is stateless. CLOSED ON TREE.
+* THE FIFTH FINDING — THE WALL'S ZERO-BASELINE HOLE (live; the
+  mirror's own catch, verified against the shipped C# before the
+  fix): the R96 wall's else branch wrote lastIntervalSeconds =
+  interval even when the interval was ZERO (contiguous byte rows —
+  one byte's end is the next byte's start, the I2C row shape). A
+  zero baseline never passes the `> 0` arm, so the wall NEVER broke
+  for a contiguous-byte stream — a pattern glued bytes across an
+  arbitrary idle gap — and after one glued gap the baseline became
+  the GAP ITSELF (the wall inverted). THE LAW: a zero interval never
+  arms nor poisons the baseline — a positive interval updates it; a
+  zero interval keeps the standing positive baseline, or arms it from
+  the byte's OWN span the first time (a frame's contiguous bytes sit
+  at the byte period; the row's span IS that period); a degenerate
+  all-zero point stream stays unarmed (the old honest shape). No
+  regression: positive-interval streams (UART) wall identically.
+
+Mirror-first: mirror_r103_decode_pipeline.py, 7 laws (the split
+stream + the stream law, the trigger survival, the unstable-merge
+adversary + the tiebreak law, the isolation conviction + law, the LIN
+dismissal, the wall hole + the zero-baseline law + no-regression +
+the degenerate shape, the generic mapping's survival). Two console
+cards (one stream/one source + the matcher across the boundary + the
+trigger at sample 16; the wall's zero-baseline on a synthetic
+contiguous+idle fixture). Negatives 4/4 RED (the split back, the
+unstable comparer back, the abort-all catch back, the poison write
+back) + the honest control GREEN. Battery 369/369.
+
+Firmware untouched. Stamp R282.204 / 0.1.204.

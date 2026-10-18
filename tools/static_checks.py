@@ -32595,6 +32595,129 @@ CHECKS.extend([
 ])
 
 
+def check_r103_decode_pipeline():
+    """R103 — the decode pipeline's honesty quartet + the mirror's own
+    fifth catch (wave 1 of the open-36: S17b-02, S17b4-05, S17b4-06,
+    the S17b2-06 dismissal, and the wall's zero-baseline hole).
+
+    S17b-02 THE SPLIT STREAM: DecodeEvents mapped row.Kind -> event
+    Source (deliberate granularity — uart-rx/spi-mosi separable), but
+    I2C's byte rows carry TWO kinds ("i2c-addr"/"i2c-data") — ONE
+    physical byte stream landed as TWO sources and ProtocolMatcher's
+    run broke at every address->data boundary: a pattern spanning
+    address + data NEVER matched. LAW: the row keeps its kind (the
+    DecodeTrigger address arm and the table ride it) but carries its
+    STREAM; the event Source is the STREAM when present, the kind
+    otherwise. I2C's bytes all ride stream "i2c".
+
+    S17b4-05 THE UNSTABLE MERGE: the comment promised "stable — decode
+    order breaks ties" but Array.Sort is NOT stable. LAW: the tie
+    falls back to the ORIGINAL INDEX — the promise, now the comparer's
+    own code.
+
+    S17b4-06 THE MISSING ISOLATION: the honest-error path continued
+    (result.Error -> failCount) but a THROWN exception returned null —
+    every gathered row discarded, the table dead-ended. LAW: a
+    throwing decoder is ONE failed instance (failCount++, the summary
+    names it, continue) — the design rule "decoders never throw for
+    data reasons" is a contract, not a safety net.
+
+    THE FIFTH FINDING (the mirror caught it verifying the
+    unification): the R96 wall's ZERO-BASELINE HOLE — the else branch
+    wrote lastIntervalSeconds = interval even when 0 (contiguous byte
+    rows, the I2C shape): the `> 0` arm never passed, the wall NEVER
+    broke for a contiguous stream (patterns glued across arbitrary
+    idle gaps), and after one glued gap the baseline became the GAP
+    ITSELF (the inversion). LAW: a zero interval never arms nor
+    poisons — a positive interval updates the baseline; a zero
+    interval keeps the standing positive baseline or arms it from the
+    byte's OWN span; a degenerate all-zero point stream stays unarmed.
+
+    S17b2-06 THE LIN DISMISSAL (adjudicated on the tree): "checksum و
+    طول سراسری‌اند" is dead — LinDecoder's LengthOption/ChecksumOption
+    are per-INSTANCE DecoderConfig options (R155c), the UI edits them
+    per instance (R87), CopyOptionsIfPresent carries them per
+    instance, and the Lin math is stateless. CLOSED ON TREE.
+
+    Mirror-first: mirror_r103_decode_pipeline.py, 7 laws."""
+    problems = []
+    base = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    idc = os.path.join(base, "Signals", "Decoders", "IDecoder.cs")
+    i2c = os.path.join(base, "Signals", "Decoders", "I2cDecoder.cs")
+    lin = os.path.join(base, "Signals", "Decoders", "LinDecoder.cs")
+    dev = os.path.join(base, "Capture", "DecodeEvents.cs")
+    pm = os.path.join(base, "Capture", "ProtocolMatcher.cs")
+    cases = os.path.join(base, "SelfTest", "SelfTestCases.cs")
+    law = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")
+    for path in (idc, i2c, lin, dev, pm, cases, law):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    idc_c, i2c_c, lin_c, dev_c, pm_c, cases_c, law_c = (rd(x) for x in (idc, i2c, lin, dev, pm, cases, law))
+
+    # (1) the stream law
+    for pin, code in (("public readonly string Stream;", idc_c),
+                      ("int lane, string stream)", idc_c),
+                      ('public const string ByteStream = "i2c";', i2c_c),
+                      ("kind, baseText + ack, -1, ByteStream)", i2c_c),
+                      ("Source = row.Stream ?? (string.IsNullOrWhiteSpace(row.Kind) ? source : row.Kind),", dev_c)):
+        if pin not in code:
+            problems.append("the R103 stream law lost a piece (missing %r)" % pin)
+
+    # (2) the stable merge
+    if "return r103c != 0 ? r103c : a.CompareTo(b);" not in law_c:
+        problems.append("the R103 tiebreak is gone (the tie must fall back to the ORIGINAL INDEX — the stability the comment promised)")
+
+    # (3) the isolation
+    for pin in ('summary.Append(decoder.Name).Append(" threw — ")',
+                "a bug in ONE decoder must not cost"):
+        if pin not in law_c:
+            problems.append("the R103 isolation lost a piece (missing %r)" % pin)
+    if 'HintText.Text = "Decode failed (" + decoder.Name + "): " + ex.Message;' in law_c:
+        problems.append("the old abort-whole-pipeline catch is back (R103: a throwing decoder is ONE failed instance — continue, never return null)")
+
+    # (4) the wall's zero-baseline law
+    for pin in ("if (interval > 0)",
+                "else if (!(lastIntervalSeconds > 0))",
+                "if (byteSpan > 0) lastIntervalSeconds = byteSpan;"):
+        if pin not in pm_c:
+            problems.append("the R103 zero-baseline law lost a piece (missing %r)" % pin)
+    if pm_c.count("lastIntervalSeconds = interval;") != 1:
+        problems.append("the baseline update must appear exactly once (the positive-interval arm) — found %d" % pm_c.count("lastIntervalSeconds = interval;"))
+
+    # (5) the LIN dismissal (closed on tree — the evidence pinned)
+    for pin in ("public const string LengthOption", "public const string ChecksumOption"):
+        if pin not in lin_c:
+            problems.append("the LIN per-instance options are gone (%r)" % pin)
+    if "CopyOptionsIfPresent(src.Config, inst.Config, LinDecoder.ChecksumOption)" not in law_c:
+        problems.append("the LIN per-instance carry (CopyOptionsIfPresent) is gone — the S17b2-06 dismissal's evidence")
+
+    # (6) the console cards
+    for pin in ("R103/S17b-02 one stream", "R103/the wall's zero-baseline law"):
+        if pin not in cases_c:
+            problems.append("the R103 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r103_decode_pipeline.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r103_decode_pipeline.py must exist (mirror-first: the decode pipeline round)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r103_decode_pipeline.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R103 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R103 the decode pipeline's honesty quartet + the mirror's fifth catch (wave 1 of the open-36). S17b-02 THE SPLIT STREAM: row.Kind -> event.Source split I2C's ONE byte stream into 'i2c-addr'+'i2c-data' and the matcher's run broke at every address->data boundary (a pattern spanning address+data NEVER matched) — LAW: the row keeps its kind (the DecodeTrigger address arm and the table ride it) but carries its STREAM; the event Source is the stream when present ('i2c'), the kind otherwise. S17b4-05 THE UNSTABLE MERGE: the comment promised 'stable — decode order breaks ties' but Array.Sort is not stable — LAW: the tie falls back to the ORIGINAL INDEX. S17b4-06 THE MISSING ISOLATION: a THROWN exception returned null and discarded every gathered row — LAW: a throwing decoder is ONE failed instance (failCount++, the summary names it, continue). THE FIFTH FINDING (the mirror's own catch): the R96 wall's ZERO-BASELINE HOLE — the else branch wrote the interval even when 0 (contiguous byte rows): the wall never broke for contiguous streams and a glued gap became the new baseline (the inversion) — LAW: a zero interval never arms nor poisons; the byte's OWN span arms the baseline. S17b2-06 THE LIN DISMISSAL: checksum+length are per-INSTANCE options (R155c + R87 UI + CopyOptionsIfPresent) — CLOSED ON TREE. Mirror-first: mirror_r103_decode_pipeline.py, 7 laws", check_r103_decode_pipeline),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

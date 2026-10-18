@@ -39,6 +39,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public const string SclPin = "scl";
         /// <summary>Pin role of the data line (required).</summary>
         public const string SdaPin = "sda";
+        /// <summary>R103 (S17b-02): the event stream of every I2C byte row —
+        /// ONE physical byte stream (address and data rows carry different
+        /// KINDS for the trigger and the table, but the matcher's run must
+        /// not break at the address->data boundary).</summary>
+        public const string ByteStream = "i2c";
 
         public string Name { get { return "I2C"; } }
         public string Description
@@ -115,7 +120,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 string ack = item.Acked ? " · ACK" : " · NACK";
                 result.Rows.Add(new DecoderRow(item.StartSample / fs, item.EndSample / fs,
-                    kind, baseText + ack));
+                    kind, baseText + ack, -1, ByteStream));   // R103: the stream unifies the source
                 result.Annotations.Add(new DecoderAnnotation(item.StartSample / fs,
                     item.EndSample / fs, sda.Value, baseText));
             }

@@ -37,7 +37,8 @@ namespace Enf.OcsFFT.Core.Capture
         public byte[] Bytes = new byte[0];
 
         /// <summary>Decode source scope: null or empty = every decode
-        /// stream. Examples: "uart-rx", "spi-mosi", "i2c-data".</summary>
+        /// stream. Examples: "uart-rx", "spi-mosi", "i2c" (R103: I2C's
+        /// address+data bytes ride ONE stream).</summary>
         public string Source;
 
         /// <summary>Parse a hex sequence: "48 69", "0x48, 0x69", "4869"
@@ -270,7 +271,34 @@ namespace Enf.OcsFFT.Core.Capture
                     }
                     else
                     {
-                        lastIntervalSeconds = interval;
+                        // R103 (the mirror's own catch, verifying the I2C
+                        // unification against the real wall): a ZERO
+                        // interval (contiguous byte rows — one byte's end is
+                        // the next byte's start, the I2C row shape) never
+                        // arms nor poisons the baseline. The old shape wrote
+                        // the 0: the `> 0` arm never passed, so the wall
+                        // NEVER broke for a contiguous-byte stream (a
+                        // pattern glued bytes across an arbitrary idle gap),
+                        // and after one glued gap the baseline became the
+                        // GAP ITSELF — the wall inverted. THE LAW: a
+                        // positive interval updates the baseline; a zero
+                        // interval keeps the standing positive baseline, or
+                        // arms it from the byte's OWN span the first time
+                        // (a frame's contiguous bytes sit at the byte
+                        // period; the row's span IS that period); a
+                        // degenerate all-zero point stream stays unarmed
+                        // (nothing to measure — the old honest shape).
+                        if (interval > 0)
+                        {
+                            lastIntervalSeconds = interval;
+                        }
+                        else if (!(lastIntervalSeconds > 0))
+                        {
+                            double byteSpan = entry.EndSeconds.HasValue
+                                ? entry.EndSeconds.Value - entry.TimeSeconds
+                                : 0.0;
+                            if (byteSpan > 0) lastIntervalSeconds = byteSpan;
+                        }
                     }
                 }
 

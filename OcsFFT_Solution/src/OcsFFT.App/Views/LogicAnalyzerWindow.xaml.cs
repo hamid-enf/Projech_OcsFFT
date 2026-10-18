@@ -1121,8 +1121,19 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
-                    HintText.Text = "Decode failed (" + decoder.Name + "): " + ex.Message;
-                    return null;
+                    // R103 (S17b4-06, his V2 audit): a THROWING decoder is
+                    // ONE failed instance, never the death of the whole
+                    // decode-all. The honest-error path below always
+                    // continued (result.Error -> failCount, the OTHER
+                    // instances still decode); a thrown exception used to
+                    // return null here — every row already gathered was
+                    // discarded and the table dead-ended. The design rule
+                    // "decoders never throw for data reasons" is a contract,
+                    // not a safety net: a bug in ONE decoder must not cost
+                    // the rest of the pipeline its work.
+                    failCount++;
+                    summary.Append(decoder.Name).Append(" threw — ").Append(ex.Message).Append(" · ");
+                    continue;
                 }
                 timeline.Add(new KeyValuePair<string, DecoderResult>(decoder.Name, result));
                 if (result.Error != null)
@@ -1156,7 +1167,14 @@ namespace Enf.OcsFFT.App.Views
                 for (int i = 0; i < order.Length; i++) order[i] = i;
                 Array.Sort(order, delegate(int a, int b)
                 {
-                    return _decodeRows[a].StartSeconds.CompareTo(_decodeRows[b].StartSeconds);
+                    // R103 (S17b4-05, his V2 audit): the tie falls back to
+                    // the ORIGINAL INDEX — the stability the comment below
+                    // always promised. Array.Sort is NOT stable: equal
+                    // StartSeconds (a full-duplex SPI pair, two instances'
+                    // rows at one edge) could legally permute; the index
+                    // tiebreak makes the promise the comparer's own code.
+                    int r103c = _decodeRows[a].StartSeconds.CompareTo(_decodeRows[b].StartSeconds);
+                    return r103c != 0 ? r103c : a.CompareTo(b);
                 });
                 var sortedRows = new List<DecoderRow>(_decodeRows.Count);
                 var sortedSources = new List<string>(_decodeRows.Count);

@@ -12,6 +12,9 @@
 //   * row kind       -> event SOURCE ("uart-rx", "spi-mosi", ... — finer
 //     than the protocol name, so rx/tx and mosi/miso stay separable in
 //     queries); the `source` argument is only the fallback for blank kinds;
+//     R103 (S17b-02): a row's STREAM, when set, OVERRIDES the kind — I2C's
+//     address+data rows are ONE byte stream ("i2c"), not two sources (the
+//     matcher's run must not break at the address->data boundary);
 //   * row text       -> event label;
 //   * annotation lane -> event lane, paired by EXACT start time (rows and
 //     annotations are emitted together by every decoder, so the starts
@@ -60,7 +63,13 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     TimeSeconds = row.StartSeconds,
                     Kind = Kind,
-                    Source = string.IsNullOrWhiteSpace(row.Kind) ? source : row.Kind,
+                    // R103 (S17b-02): the STREAM overrides the kind as the
+                    // event source — I2C's address and data bytes are ONE
+                    // physical byte stream (a pattern spanning address +
+                    // data must match); stream-less rows keep the kind
+                    // ("uart-rx"/"spi-mosi" stay separable — the granularity
+                    // this mapping was built for).
+                    Source = row.Stream ?? (string.IsNullOrWhiteSpace(row.Kind) ? source : row.Kind),
                     Label = row.Text
                 };
                 if (row.EndSeconds > row.StartSeconds)
