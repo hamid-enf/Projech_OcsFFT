@@ -27819,7 +27819,13 @@ def check_r57_compile_shadow_round():
                 r',\s*([a-z_]\w*)\s*=(?!=)',   # multi-declarator continuation (double a = 0, b = 0;)
                 r'\bout\s+(?:var\s+)?([A-Za-z_]\w*)\b',
                 r'\bref\s+(?:var\s+)?([A-Za-z_]\w*)\b',
-                r'\bforeach\s*\(\s*[\w<>\[\],.?]+\s+([A-Za-z_]\w*)\s+in\b',
+                # R101: the type token may be a MULTI-ARGUMENT generic
+                # (Tuple<string, string, int?, int?> carries spaces) — the
+                # old single-token pattern missed those declarations and
+                # flagged every receiver of a legal foreach variable; the
+                # name is the last identifier before ` in ` (a foreach
+                # header carries no parentheses before `in`).
+                r'\bforeach\s*\([^()]*?\b([A-Za-z_]\w*)\s+in\b',
                 r'\bfor\s*\([^;]*;\s*(?:int|long)\s+([A-Za-z_]\w*)\s*=',
                 r'\bcatch\s*\(\s*[\w.]+\s+([A-Za-z_]\w*)\s*\)',
                 r'\busing\s*\(\s*[\w<>\[\],.?]+\s+([A-Za-z_]\w*)\s*=',
@@ -32347,6 +32353,117 @@ def check_r100_one_session_gate():
 
 CHECKS.extend([
     ("R100 the one-session gate round (his first bench day driving the App: the first Run worked, and after one Stop NO Run ever came back — the hint promised 'the run restarts itself the moment it is free' and lied, in Rolling and Triggered both). THE ROOT, three dead ends in one gate: (1) THE SELF-RACE — TryBuildSources tested _deviceTeardown IMMEDIATELY after its own StopRunDevice replaced the field with a task born incomplete BY CONSTRUCTION (R62 removed the 1.5 s Wait and left the gate racing its own newborn; his box lost that photo-finish on every post-stop press while the board was already closed); LAW: the gate tests the closer captured BEFORE the call chains a new one (the fresh chain only when a live device was detached INTO it), and the DOOM oracle is read PRE-SPAWN (a post-spawn _teardownChain read races the newborn's own chain assignment and would loop a fault hold on doomed newborns forever); (2) THE TICKET MURDER — every direct start bumped _restartTicket at its head, so the user's second Run press killed the restart the first press had armed (the pin that DEMANDED the bumps locked the bug's own shape — trued, the R98f P2-9 lesson again); LAW: a queued restart dies on a newer QUEUE or a start that actually ran, never on a failed attempt; (3) THE UNKEPT PROMISE — a busy refusal returned to the button and died; LAW: only the BUSY verdict re-asks the defer law (each honest busy refusal re-arms once per expired 10 s wait — a slow close converges; the FAULTED hold and the CONFIG refusal never re-queue). Mirror-first: mirror_r100_one_session_gate.py, 7 laws (the race's coin, the kept promise, the double-press murder isolated, the mid-run rebuild, the fault arm, the config dead end, the slow close)", check_r100_one_session_gate),
+])
+
+
+def check_r101_query_window_and_birth_door():
+    """R101 — S17a3-06 ADJUDICATED (his V2 line-by-line report:
+    «EventDatabase.Intersecting و Query فقط-زمانی O(N)اند و NaN ترتیب را
+    می‌شکند»). Intersecting's O(N) face was already closed by R46 (the
+    maxSpan lookback); what remained: (1) QUERY walked the ENTIRE
+    candidate list per call (the whole master for a bare time query —
+    a whole-list scan per protocol search while Between does the same
+    job by binary search); LAW: every candidate list is time-sorted by
+    construction (the keyed indexes are appended during the walk over
+    the sorted master) — Query binary-searches [from..to] on the
+    CHOSEN list, O(log N + window) in every shape, keyed or bare; the
+    predicate is UNCHANGED (the mirror pins exact equality with the
+    old scan over randomized corpora); a NaN bound keeps the old
+    comparison law (t < NaN and t > NaN are false — a NaN bound
+    excludes nothing, sanitized to unbounded, never redefined to
+    empty). (2) THE ORDER FACE: OrderBy (CompareTo) sorts NaN FIRST
+    while the binary search's `<` cannot see it — a NaN start leaked
+    into every window from below the first finite time (the DEFAULT
+    VIEW included); and the old arms (`IsNaN || < 0`) at BOTH doors
+    (AddEvent + Validate) let +Inf through — a phantom in the census
+    (counted everywhere, visible nowhere). LAW: THE BIRTH DOOR — a
+    start that is not finite cannot be positioned in time; the
+    constructor refuses it the index and NAMES the refusal
+    (NonFiniteStarts), and never lets it kill the healthy events (the
+    R94 family shape); THE FINITE TIME LAW — event times must be
+    finite, non-negative at the insertion door AND Validate (the
+    S17a4-03 shape, events edition). An OPEN SPAN (end = +Inf) stays
+    legal (the predicate is coherent with it; the cost is R46's own
+    honest degenerate lookback). Mirror-first:
+    mirror_r101_query_window_and_birth_door.py, 7 laws."""
+    problems = []
+    edb = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture", "EventDatabase.cs")
+    ucap = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture", "UnifiedCapture.cs")
+    cases = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    for path in (edb, ucap, cases):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    with open(edb, "r", encoding="utf-8-sig") as f:
+        edb_code = f.read()
+    with open(ucap, "r", encoding="utf-8-sig") as f:
+        ucap_code = f.read()
+    with open(cases, "r", encoding="utf-8-sig") as f:
+        cases_code = f.read()
+
+    # (1) THE QUERY WINDOW LAW
+    for pin in ("double from = fromSeconds.HasValue && !double.IsNaN(fromSeconds.Value)",
+                "double to = toSeconds.HasValue && !double.IsNaN(toSeconds.Value)",
+                "int lo = LowerBoundIn(candidates, from);",
+                "int hi = UpperBoundIn(candidates, to);",
+                "private static int LowerBoundIn(List<CaptureEvent> list, double value)",
+                "private static int UpperBoundIn(List<CaptureEvent> list, double value)"):
+        if pin not in edb_code:
+            problems.append("the R101 query window law lost a piece (missing %r)" % pin)
+    if "foreach (CaptureEvent entry in candidates)" in edb_code:
+        problems.append("the old whole-list Query scan is back (R101: the window rides the binary search on the chosen candidate list)")
+    if "if (entry.TimeSeconds < from || entry.TimeSeconds > to) continue;" in edb_code:
+        problems.append("the old inline time check is back (R101: the window IS the time check — [LowerBoundIn(from), UpperBoundIn(to)) is exactly {t >= from} AND {t <= to})")
+
+    # (2) THE BIRTH DOOR
+    for pin in ("private readonly int _nonFiniteStarts;",
+                "public int NonFiniteStarts",
+                "if (double.IsNaN(entry.TimeSeconds) || double.IsInfinity(entry.TimeSeconds))",
+                "if (double.IsNaN(point.TimeSeconds) || double.IsInfinity(point.TimeSeconds))",
+                "if (double.IsNaN(region.StartSeconds) || double.IsInfinity(region.StartSeconds))",
+                "_nonFiniteStarts = refusedStarts;"):
+        if pin not in edb_code:
+            problems.append("the R101 birth door lost a piece (missing %r)" % pin)
+    if edb_code.count("refusedStarts++;") != 3:
+        problems.append("the birth door must refuse at all three ingress loops (events, annotation points, annotation regions) — found %d" % edb_code.count("refusedStarts++;"))
+    if "a linear pass — spans" in edb_code:
+        problems.append("the stale pre-R46 doc bullet is back (Intersecting has been lookback-bounded since R46)")
+
+    # (3) THE FINITE TIME LAW (both doors agree — the round-trip law)
+    for pin in ('return "Event times must be finite, non-negative seconds.";',
+                "double.IsNaN(timeSeconds) || double.IsInfinity(timeSeconds) || timeSeconds < 0.0",
+                "double.IsNaN(startSeconds) || double.IsInfinity(startSeconds) || startSeconds < 0.0"):
+        if pin not in ucap_code:
+            problems.append("the R101 finite time law lost a piece (missing %r)" % pin)
+    if ucap_code.count("Event time must be a finite, non-negative number of seconds.") != 2:
+        problems.append("both insertion doors (AddEvent + AddSpanEvent's start) must carry the finite law's message")
+    if "Event times must be non-negative seconds." in ucap_code:
+        problems.append("the old +Inf-passing Validate arm is back (R101: event times must be FINITE, non-negative)")
+
+    # (4) the console cards
+    for pin in ("R101/S17a3-06 the query window law",
+                "R101/S17a3-06 the birth door",
+                "R101/S17a3-06 the same door guards the virtual annotation events",
+                "R101/S17a3-06 the finite time law",
+                "R101/S17a3-06 a NaN bound keeps the old scan"):
+        if pin not in cases_code:
+            problems.append("the R101 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r101_query_window_and_birth_door.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r101_query_window_and_birth_door.py must exist (mirror-first: the S17a3-06 round)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r101_query_window_and_birth_door.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R101 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R101 S17a3-06 ADJUDICATED — the query window law + the birth door (his V2 line-by-line report: Query was a whole-list scan per protocol search while Between does the same job by binary search, and NaN broke the order — OrderBy (CompareTo) sorts NaN FIRST, the binary search's `<` cannot see it, so a NaN start leaked into the DEFAULT VIEW; the old `IsNaN || < 0` arms at BOTH doors let +Inf through: a phantom in the census, counted everywhere, visible nowhere). LAW 1: every candidate list is time-sorted by construction — Query binary-searches [from..to] on the CHOSEN list (O(log N + window), keyed or bare), the predicate unchanged, and a NaN bound keeps the old comparison law (excludes nothing — sanitized to unbounded, never redefined to empty). LAW 2: THE BIRTH DOOR — a start that is not finite cannot be positioned in time; the constructor refuses it the index and NAMES the refusal (NonFiniteStarts) at all three ingress loops, and never lets it kill the healthy events (the R94 family shape). LAW 3: THE FINITE TIME LAW — event times must be finite, non-negative at the insertion door AND Validate (the S17a4-03 shape, events edition; both doors agree — the round-trip law). An OPEN SPAN (end = +Inf) stays legal (the predicate is coherent; the cost is R46's honest degenerate lookback). Mirror-first: mirror_r101_query_window_and_birth_door.py, 7 laws (parity, the law of motion, the keyed arm, never-worse, the order break + the door, the +Inf hole + the phantom, the survival law, the NaN-bound law, the open span)", check_r101_query_window_and_birth_door),
 ])
 
 

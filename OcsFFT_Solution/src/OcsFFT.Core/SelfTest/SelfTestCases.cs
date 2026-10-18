@@ -14249,6 +14249,184 @@ namespace Enf.OcsFFT.Core
                     "huge span " + (lateReach ? "found" : "MISSED"));
             }
 
+            // ---- R101 (S17a3-06): the query window law + the birth door -
+            {
+                // CARD 1 — parity: a seeded randomized corpus; the brute
+                // force below is the OLD law (the whole-list scan with the
+                // four predicates + the time filter — a NaN bound excluding
+                // nothing, `t < NaN` is false); Query is the NEW one (the
+                // binary window on the chosen candidate list). They must
+                // agree EXACTLY (order included) over a sweep of windows
+                // and filter shapes.
+                var r101Rng = new Random(20261018);
+                var r101Cap = new UnifiedCapture();
+                r101Cap.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+                string[] r101Kinds = { "decode", "error", "user" };
+                string[] r101Sources = { "uart", "can", "user" };
+                for (int r101I = 0; r101I < 300; r101I++)
+                {
+                    double r101T = r101Rng.NextDouble() * 0.01;
+                    string r101Lbl = "e" + r101I.ToString(CultureInfo.InvariantCulture);
+                    CaptureEvent r101Ev = r101Rng.Next(4) == 0
+                        ? r101Cap.AddSpanEvent(r101T, r101T + r101Rng.NextDouble() * 0.001, r101Kinds[r101Rng.Next(3)], r101Sources[r101Rng.Next(3)], r101Lbl)
+                        : r101Cap.AddEvent(r101T, r101Kinds[r101Rng.Next(3)], r101Sources[r101Rng.Next(3)], r101Lbl);
+                    if (r101Rng.Next(3) == 0) r101Ev.Lane = r101Rng.Next(3);
+                    if (r101Rng.Next(3) == 0) r101Ev.Channel = r101Rng.Next(2);
+                }
+                var r101Db = new EventDatabase(r101Cap);
+                var r101Brute = new List<CaptureEvent>();
+                var r101Filters = new Tuple<string, string, int?, int?>[]
+                {
+                    Tuple.Create<string, string, int?, int?>(null, null, null, null),
+                    Tuple.Create<string, string, int?, int?>("decode", null, null, null),
+                    Tuple.Create<string, string, int?, int?>("user", "can", null, null),
+                    Tuple.Create<string, string, int?, int?>(null, null, 1, null),
+                    Tuple.Create<string, string, int?, int?>(null, null, null, 0),
+                    Tuple.Create<string, string, int?, int?>("decode", "uart", null, null),
+                    Tuple.Create<string, string, int?, int?>("nope", null, null, null)
+                };
+                bool r101Equal = true;
+                string r101Where = "";
+                for (double r101W = -0.001; r101W <= 0.011; r101W += 0.0009)
+                {
+                    foreach (double r101Span in new double[] { 0.0, 0.0007, 0.004, 10.0 })
+                    {
+                        double[][] r101Bounds = new double[][]
+                        {
+                            new double[] { r101W, r101W + r101Span },
+                            new double[] { r101W, double.NaN },
+                            new double[] { double.NaN, r101W + r101Span }
+                        };
+                        for (int r101B = 0; r101B < r101Bounds.Length; r101B++)
+                        {
+                            double? r101From = r101Bounds[r101B][0];
+                            double? r101To = r101Bounds[r101B][1];
+                            foreach (Tuple<string, string, int?, int?> r101F in r101Filters)
+                            {
+                                r101Brute.Clear();
+                                foreach (CaptureEvent r101E in r101Db.All())
+                                {
+                                    if (r101F.Item1 != null && r101E.Kind != r101F.Item1) continue;
+                                    if (r101F.Item2 != null && r101E.Source != r101F.Item2) continue;
+                                    if (r101F.Item3.HasValue && r101E.Lane != r101F.Item3.Value) continue;
+                                    if (r101F.Item4.HasValue && r101E.Channel != r101F.Item4.Value) continue;
+                                    if (r101From.HasValue && r101E.TimeSeconds < r101From.Value) continue;
+                                    if (r101To.HasValue && r101E.TimeSeconds > r101To.Value) continue;
+                                    r101Brute.Add(r101E);
+                                }
+                                List<CaptureEvent> r101Got = r101Db.Query(r101F.Item1, r101F.Item2, r101F.Item3, r101F.Item4, r101From, r101To);
+                                if (r101Got.Count != r101Brute.Count)
+                                {
+                                    r101Equal = false;
+                                    r101Where = "count " + r101Got.Count + " vs " + r101Brute.Count + " at w=" + r101W.ToString("0.####", CultureInfo.InvariantCulture);
+                                    goto r101SweepDone;
+                                }
+                                for (int r101G = 0; r101G < r101Got.Count; r101G++)
+                                {
+                                    if (!ReferenceEquals(r101Got[r101G], r101Brute[r101G]))
+                                    {
+                                        r101Equal = false;
+                                        r101Where = "order diverged at " + r101G;
+                                        goto r101SweepDone;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            r101SweepDone:
+                SelfTest.Check(r101Equal,
+                    "R101/S17a3-06 the query window law: Query equals the old whole-list scan exactly (same events, same order) over a window x filter sweep on a 300-event randomized corpus — NaN bounds included (a NaN bound excludes nothing, the old comparison law)",
+                    r101Equal ? "" : r101Where);
+
+                // CARD 2 — the birth door: a NaN start and a +Inf start,
+                // hand-edited after legal insertion (the corrupted-payload
+                // shape — the API's own insertion door refuses them since
+                // R101, so the DB door is the defense-in-depth arm).
+                var r101Hostile = new UnifiedCapture();
+                r101Hostile.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+                r101Hostile.AddEvent(0.001, "user", "user", "healthy 1");
+                r101Hostile.AddEvent(0.002, "user", "user", "healthy 2");
+                CaptureEvent r101NanStart = r101Hostile.AddEvent(0.003, "edit", "edit", "nan start");
+                r101NanStart.TimeSeconds = double.NaN;
+                CaptureEvent r101InfStart = r101Hostile.AddEvent(0.004, "edit", "edit", "inf start");
+                r101InfStart.TimeSeconds = double.PositiveInfinity;
+                var r101HostileDb = new EventDatabase(r101Hostile);
+                bool r101Never = true;
+                for (double r101W2 = -0.001; r101W2 <= 0.006; r101W2 += 0.0007)
+                {
+                    foreach (CaptureEvent r101Hit in r101HostileDb.Between(r101W2, r101W2 + 0.002))
+                    {
+                        if (r101Hit.Kind == "edit") r101Never = false;
+                    }
+                    foreach (CaptureEvent r101Hit in r101HostileDb.Intersecting(r101W2, r101W2 + 0.002))
+                    {
+                        if (r101Hit.Kind == "edit") r101Never = false;
+                    }
+                }
+                foreach (CaptureEvent r101Hit in r101HostileDb.Query(null, null, null, null, null, null))
+                {
+                    if (r101Hit.Kind == "edit") r101Never = false;
+                }
+                foreach (CaptureEvent r101Hit in r101HostileDb.All())
+                {
+                    if (r101Hit.Kind == "edit") r101Never = false;
+                }
+                SelfTest.Check(r101HostileDb.Count == 2 && r101HostileDb.NonFiniteStarts == 2 && r101Never
+                    && r101HostileDb.Between(0.0, 1.0).Count == 2,
+                    "R101/S17a3-06 the birth door: a NaN start and a +Inf start are refused the index — NonFiniteStarts names them (2), no window (Between/Intersecting/Query/All) ever returns them, and the healthy events survive (a view never kills healthy data)",
+                    "count " + r101HostileDb.Count + ", refused " + r101HostileDb.NonFiniteStarts);
+
+                // CARD 3 — the same door guards the virtual annotation
+                // events (R94 closed their ingress; this is the view's own
+                // defense over whatever it was handed).
+                var r101AnnCap = new UnifiedCapture();
+                r101AnnCap.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+                r101AnnCap.AddEvent(0.001, "user", "user", "healthy");
+                r101AnnCap.Annotations = new CaptureAnnotations();
+                r101AnnCap.Annotations.Points.Add(new CaptureAnnotation(0.002, "healthy mark"));
+                r101AnnCap.Annotations.Points.Add(new CaptureAnnotation(double.NaN, "nan click"));
+                r101AnnCap.Annotations.Regions.Add(new CaptureRegion(0.003, 0.0035, "healthy region"));
+                r101AnnCap.Annotations.Regions.Add(new CaptureRegion(double.PositiveInfinity, double.PositiveInfinity, "inf region"));
+                var r101AnnDb = new EventDatabase(r101AnnCap);
+                SelfTest.Check(r101AnnDb.Count == 3 && r101AnnDb.NonFiniteStarts == 2
+                    && r101AnnDb.Between(0.0, 1.0).Count == 3,
+                    "R101/S17a3-06 the same door guards the virtual annotation events: the NaN point and the +Inf-start region are refused (NonFiniteStarts = 2), the healthy point and region ride the index",
+                    "count " + r101AnnDb.Count + ", refused " + r101AnnDb.NonFiniteStarts);
+
+                // CARD 4 — the finite time law: the old arm let +Inf
+                // through at BOTH doors (insertion + Validate).
+                var r101InfCap = new UnifiedCapture();
+                r101InfCap.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+                CaptureEvent r101Phantom = r101InfCap.AddEvent(0.001, "user", "user", "the event that never starts");
+                r101Phantom.TimeSeconds = double.PositiveInfinity;   // hand-edited past the old arm
+                bool r101DoorThrew = false;
+                try { r101InfCap.AddEvent(double.PositiveInfinity, "user", "user", "never starts"); }
+                catch (ValidationError) { r101DoorThrew = true; }
+                var r101NegCap = new UnifiedCapture();
+                r101NegCap.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+                CaptureEvent r101Neg = r101NegCap.AddEvent(0.001, "user", "user", "negative");
+                r101Neg.TimeSeconds = -0.001;
+                var r101NanCap = new UnifiedCapture();
+                r101NanCap.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+                CaptureEvent r101NanEv = r101NanCap.AddEvent(0.001, "user", "user", "nan");
+                r101NanEv.TimeSeconds = double.NaN;
+                var r101CleanCap = new UnifiedCapture();
+                r101CleanCap.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+                r101CleanCap.AddEvent(0.001, "user", "user", "healthy");
+                SelfTest.Check(r101InfCap.Validate() != null && r101NanCap.Validate() != null && r101NegCap.Validate() != null
+                    && r101CleanCap.Validate() == null
+                    && r101InfCap.Validate() == "Event times must be finite, non-negative seconds."
+                    && r101DoorThrew,
+                    "R101/S17a3-06 the finite time law: +Inf passed the old `IsNaN || < 0` arm at BOTH doors (an event that never starts, entering by the public API, counted everywhere and visible nowhere — a phantom in the census); event times must be FINITE, non-negative (the S17a4-03 shape, events edition), and the insertion door agrees with Validate (the round-trip law)",
+                    r101InfCap.Validate());
+
+                // CARD 5 — the NaN-bound law: pinned to the old shape.
+                SelfTest.Check(r101Db.Query(null, null, null, null, 0.004, double.NaN).Count == r101Db.Query(null, null, null, null, 0.004, null).Count
+                    && r101Db.Query(null, null, null, null, double.NaN, 0.006).Count == r101Db.Query(null, null, null, null, null, 0.006).Count,
+                    "R101/S17a3-06 a NaN bound keeps the old scan's comparison law: `t < NaN` and `t > NaN` are false — a NaN bound excludes nothing (pinned to the old shape, never silently redefined to empty)");
+            }
+
             SelfTest.Check(db.Summary() == "7 events · annotation 2 · decode 1 · error 1 · measurement 1 · trigger 1 · user 1",
                 "summary: the status-bar line, kinds alphabetical",
                 db.Summary());

@@ -12161,3 +12161,66 @@ capture) + the honest control GREEN. Two old pins trued (R282l's
 bump demand, GPT-F06's fault-arm spelling); battery 366/366.
 
 Firmware untouched. Stamp R282.201 / 0.1.201.
+
+## PART R101 — S17a3-06 ADJUDICATED: the query window law + the birth door
+
+His V2 line-by-line report's item, needing adjudication: «Query and
+Intersecting are time-only O(N), and NaN breaks the order». The
+adjudication, on the tree:
+
+* Intersecting's O(N) face was ALREADY closed by R46 (the maxSpan
+  lookback) — the stale doc bullet that still said "a linear pass"
+  is trued with it.
+* What remained was QUERY: with no keyed filter its candidate base is
+  the whole master, and even a keyed query walked the ENTIRE chosen
+  list — a whole-list scan per protocol search (ProtocolMatcher.Find
+  is that hot path) while Between does the same job by binary search.
+  THE LAW: every candidate list is time-sorted by construction (the
+  keyed indexes are appended during the walk over the sorted master)
+  — Query binary-searches [from..to] on the CHOSEN list. O(log N +
+  window) in every shape, keyed or bare; the predicate is UNCHANGED
+  (the mirror pins exact equality with the old scan over randomized
+  corpora — 20k-event law-of-motion: the old scan walked 20,000
+  entries for a 0.1 ms window, the window law walked the 205-entry
+  window itself). A NaN bound keeps the old scan's comparison law
+  (`t < NaN` and `t > NaN` are false — a NaN bound excludes nothing;
+  sanitized to unbounded, never silently redefined to empty).
+* THE ORDER FACE (the conviction): OrderBy (CompareTo) sorts NaN
+  FIRST while the binary search's `<` cannot see NaN at all — a NaN
+  start leaked into every window from below the first finite time
+  (the DEFAULT VIEW [0..duration] included), silently poisoning every
+  query. And the old arms (`IsNaN || < 0`) at BOTH doors (AddEvent +
+  Validate) let +Inf through — an event that never starts, entering
+  by the PUBLIC API, riding Count/All/Summary and visible in no
+  window: a phantom in the census. THE BIRTH DOOR: a start that is
+  not finite cannot be positioned in time — the constructor refuses
+  it the index and NAMES the refusal (NonFiniteStarts, all three
+  ingress loops: events, annotation points, annotation regions), and
+  never lets it kill the healthy events (the R94 family shape: a view
+  never kills healthy data). THE FINITE TIME LAW: event times must be
+  finite, non-negative at the insertion door AND Validate (the
+  S17a4-03 shape, events edition; both doors agree — the round-trip
+  law). An OPEN SPAN (end = +Inf) stays legal: the predicate is
+  coherent with it and the cost is R46's own honest degenerate case
+  (the lookback collapses to the list's head — every event starting
+  before the window's end is walked, bounded by the data's own truth,
+  never worse).
+
+Mirror-first: mirror_r101_query_window_and_birth_door.py, 7 laws
+(parity, the law of motion, the keyed arm, never-worse, the order
+break + the door, the +Inf hole + the phantom, the survival law, the
+NaN-bound law, the open span) — it convicted two of its own harness
+laws first (a magic /100 threshold replaced by the exact window-size
+pin; the open-span law's text was itself wrong about which bound
+collapses). The compile shadow caught a REAL hole of its own: the
+R57 undeclared-receiver scan's foreach pattern could not parse
+multi-argument generics (Tuple<string, string, int?, int?> carries
+spaces) — the shadow is TRUED (the name is the last identifier before
+` in `), and the truing's own negative proves the teeth stay: a real
+undeclared receiver is still caught. Negatives 4/4 RED (the whole-list
+scan back, the birth door removed, the +Inf hole back, the mirror
+oracle killed) + the honest control GREEN. Five console cards (parity
+sweep, the birth door, the annotation door, the finite time law, the
+NaN-bound law). Battery 367/367.
+
+Firmware untouched. Stamp R282.202 / 0.1.202.

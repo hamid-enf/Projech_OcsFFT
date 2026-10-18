@@ -135,9 +135,13 @@ namespace Enf.OcsFFT.Core.Capture
         /// </summary>
         public CaptureEvent AddEvent(double timeSeconds, string kind, string source, string label)
         {
-            if (double.IsNaN(timeSeconds) || timeSeconds < 0.0)
+            if (double.IsNaN(timeSeconds) || double.IsInfinity(timeSeconds) || timeSeconds < 0.0)
             {
-                throw new ValidationError("Event time must be a non-negative number of seconds.");
+                // R101 (S17a3-06): the finite time law (see Validate) — the
+                // insertion door and the validation door must agree, else a
+                // legal insertion builds a capture that fails its own
+                // Validate (the round-trip law).
+                throw new ValidationError("Event time must be a finite, non-negative number of seconds.");
             }
             if (string.IsNullOrWhiteSpace(kind))
             {
@@ -161,9 +165,14 @@ namespace Enf.OcsFFT.Core.Capture
         /// </summary>
         public CaptureEvent AddSpanEvent(double startSeconds, double endSeconds, string kind, string source, string label)
         {
-            if (double.IsNaN(startSeconds) || startSeconds < 0.0)
+            if (double.IsNaN(startSeconds) || double.IsInfinity(startSeconds) || startSeconds < 0.0)
             {
-                throw new ValidationError("Event time must be a non-negative number of seconds.");
+                // R101 (S17a3-06): the finite time law (see Validate) — the
+                // insertion door and the validation door must agree. The END
+                // may stay +Inf: an open span is legal (the predicate is
+                // coherent with it; the cost is R46's honest degenerate
+                // lookback).
+                throw new ValidationError("Event time must be a finite, non-negative number of seconds.");
             }
             if (double.IsNaN(endSeconds) || endSeconds < startSeconds)
             {
@@ -279,9 +288,16 @@ namespace Enf.OcsFFT.Core.Capture
             foreach (CaptureEvent entry in Events)
             {
                 if (entry == null) return "An event entry is null.";
-                if (double.IsNaN(entry.TimeSeconds) || entry.TimeSeconds < 0.0)
+                // R101 (S17a3-06, the finite time law — the S17a4-03 shape,
+                // events edition): the old arm (`IsNaN || < 0`) let +Inf
+                // through — an event that never starts, entering by the
+                // public API, riding Count/All/Summary and visible in no
+                // window: a phantom in the census. A time is a time only
+                // if it is FINITE and non-negative.
+                if (double.IsNaN(entry.TimeSeconds) || double.IsInfinity(entry.TimeSeconds)
+                    || entry.TimeSeconds < 0.0)
                 {
-                    return "Event times must be non-negative seconds.";
+                    return "Event times must be finite, non-negative seconds.";
                 }
                 if (string.IsNullOrWhiteSpace(entry.Kind))
                 {

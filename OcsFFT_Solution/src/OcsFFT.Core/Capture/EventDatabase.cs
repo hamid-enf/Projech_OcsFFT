@@ -16,12 +16,17 @@
 //     source "user"; regions become span events). They are NOT copied
 //     into capture.Events — the file never stores them twice, and a
 //     save/load round-trip rebuilds the same database;
+//   * THE BIRTH DOOR (R101, S17a3-06): a start that is not finite cannot
+//     be positioned in time — the constructor refuses it the index and
+//     names the refusal count (NonFiniteStarts); the healthy events
+//     survive (a view never kills healthy data);
 //   * two window semantics, both documented and both tested:
 //       - Between(from, to): events whose START lies in the CLOSED window
 //         (binary search — the hot path);
 //       - Intersecting(from, to): events whose span [start..end] overlaps
-//         the window, touching included (a linear pass — spans that
-//         STARTED before the view must still render inside it);
+//         the window, touching included (R46's maxSpan lookback bounds the
+//         scan — spans that STARTED before the view must still render
+//         inside it);
 //   * Density(): a start-based histogram for the timeline lane, with the
 //     LAST bin closed so an event exactly at the window end is counted;
 //   * the database is a VIEW: it trusts the capture's own Validate(); it
@@ -40,6 +45,7 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly List<CaptureEvent> _events;   // master, time-sorted (stable)
         private readonly double[] _times;              // parallel start times (binary search)
         private readonly double _maxSpanSeconds;       // R46 (S10b-06): the longest span — Intersecting's lookback bound
+        private readonly int _nonFiniteStarts;         // R101 (S17a3-06): the birth door's refusal count (NaN or ±Inf starts)
         private readonly Dictionary<string, List<CaptureEvent>> _byKind;
         private readonly Dictionary<string, List<CaptureEvent>> _bySource;
         private readonly Dictionary<int, List<CaptureEvent>> _byLane;
@@ -50,11 +56,31 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (capture == null) throw new ArgumentNullException("capture");
             _events = new List<CaptureEvent>();
+            int refusedStarts = 0;   // R101 (S17a3-06): the birth door's counter
             if (capture.Events != null)
             {
                 foreach (CaptureEvent entry in capture.Events)
                 {
-                    if (entry != null) _events.Add(entry);
+                    if (entry == null) continue;
+                    // R101 (S17a3-06) THE BIRTH DOOR: a start that is not
+                    // finite cannot be positioned in time. OrderBy (CompareTo)
+                    // sorts NaN FIRST while the binary search's `<` cannot see
+                    // it at all — a NaN start would leak into every window
+                    // from below the first finite time (the DEFAULT VIEW
+                    // included), silently poisoning every query; a ±Inf start
+                    // is a phantom in the census (counted everywhere, visible
+                    // in no view). The door NAMES them (NonFiniteStarts) and
+                    // refuses them the index — and never lets them kill the
+                    // healthy events (the R94 family shape: a view never kills
+                    // healthy data). Defense-in-depth: Validate rejects these
+                    // at ingress; this door catches what a hand-edited
+                    // payload or a future ingress forgets.
+                    if (double.IsNaN(entry.TimeSeconds) || double.IsInfinity(entry.TimeSeconds))
+                    {
+                        refusedStarts++;
+                        continue;
+                    }
+                    _events.Add(entry);
                 }
             }
             if (capture.Annotations != null)
@@ -62,6 +88,11 @@ namespace Enf.OcsFFT.Core.Capture
                 foreach (CaptureAnnotation point in capture.Annotations.Points)
                 {
                     if (point == null) continue;
+                    if (double.IsNaN(point.TimeSeconds) || double.IsInfinity(point.TimeSeconds))
+                    {
+                        refusedStarts++;   // R101: the same door guards the virtual annotation events
+                        continue;
+                    }
                     _events.Add(new CaptureEvent
                     {
                         TimeSeconds = point.TimeSeconds,
@@ -73,6 +104,11 @@ namespace Enf.OcsFFT.Core.Capture
                 foreach (CaptureRegion region in capture.Annotations.Regions)
                 {
                     if (region == null) continue;
+                    if (double.IsNaN(region.StartSeconds) || double.IsInfinity(region.StartSeconds))
+                    {
+                        refusedStarts++;   // R101: the region's START rides the same door (its end may stay open — +Inf end is a legal open span)
+                        continue;
+                    }
                     _events.Add(new CaptureEvent
                     {
                         TimeSeconds = region.StartSeconds,
@@ -83,6 +119,7 @@ namespace Enf.OcsFFT.Core.Capture
                     });
                 }
             }
+            _nonFiniteStarts = refusedStarts;
             // OrderBy is documented stable; capture.Events is normally sorted
             // already, but interleaved decode feeds and hand-edited files are not.
             _events = _events.OrderBy(e => e.TimeSeconds).ToList();
@@ -120,6 +157,18 @@ namespace Enf.OcsFFT.Core.Capture
         public int Count
         {
             get { return _events.Count; }
+        }
+
+        /// <summary>R101 (S17a3-06): starts that were refused the index —
+        /// NaN or ±Inf. A start that cannot be positioned belongs to no
+        /// honest window (NaN breaks the `<` comparability the binary
+        /// search lives on; ±Inf is a phantom in the census, visible in no
+        /// view) — the door NAMES them (this counter) and the healthy
+        /// events survive (the R94 family shape: a view never kills healthy
+        /// data).</summary>
+        public int NonFiniteStarts
+        {
+            get { return _nonFiniteStarts; }
         }
 
         /// <summary>The earliest event, or null when the database is empty.</summary>
@@ -251,16 +300,35 @@ namespace Enf.OcsFFT.Core.Capture
                 if (!_byChannel.TryGetValue(channel.Value, out list) || list.Count == 0) return result;
                 if (list.Count < candidates.Count) candidates = list;
             }
-            double from = fromSeconds.HasValue ? fromSeconds.Value : double.NegativeInfinity;
-            double to = toSeconds.HasValue ? toSeconds.Value : double.PositiveInfinity;
+            // R101 (S17a3-06): a NaN bound keeps the OLD scan's comparison
+            // law — `t < NaN` and `t > NaN` are both false, so a NaN bound
+            // excluded NOTHING. The binary window below must agree with the
+            // scan it replaces: NaN from == unbounded below, NaN to ==
+            // unbounded above (pinned to the old shape, never silently
+            // redefined to empty).
+            double from = fromSeconds.HasValue && !double.IsNaN(fromSeconds.Value)
+                ? fromSeconds.Value : double.NegativeInfinity;
+            double to = toSeconds.HasValue && !double.IsNaN(toSeconds.Value)
+                ? toSeconds.Value : double.PositiveInfinity;
             if (from > to) return result;
-            foreach (CaptureEvent entry in candidates)
+            // R101 (S17a3-06): every candidate list is time-sorted by
+            // construction (the keyed indexes are appended during the walk
+            // over the sorted master), so the window rides the SAME binary
+            // search Between uses — on the CHOSEN list. O(log N + window)
+            // in every shape, keyed or bare; the four predicates below are
+            // UNCHANGED (the old whole-list scan is pinned equal by the
+            // mirror over randomized fixtures), and the time check IS the
+            // window: [LowerBoundIn(from), UpperBoundIn(to)) is exactly
+            // {t >= from} AND {t <= to}.
+            int lo = LowerBoundIn(candidates, from);
+            int hi = UpperBoundIn(candidates, to);
+            for (int i = lo; i < hi; i++)
             {
+                CaptureEvent entry = candidates[i];
                 if (kind != null && entry.Kind != kind) continue;
                 if (source != null && entry.Source != source) continue;
                 if (lane.HasValue && entry.Lane != lane.Value) continue;
                 if (channel.HasValue && entry.Channel != channel.Value) continue;
-                if (entry.TimeSeconds < from || entry.TimeSeconds > to) continue;
                 result.Add(entry);
             }
             return result;
@@ -385,6 +453,34 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 int mid = lo + (hi - lo) / 2;
                 if (_times[mid] <= value) lo = mid + 1; else hi = mid;
+            }
+            return lo;
+        }
+
+        /// <summary>R101 (S17a3-06): LowerBound over a time-sorted
+        /// CANDIDATE list — the master or any keyed index (all of them are
+        /// appended during the walk over the sorted master, so each is
+        /// time-sorted). First index with list[i].TimeSeconds >= value.</summary>
+        private static int LowerBoundIn(List<CaptureEvent> list, double value)
+        {
+            int lo = 0, hi = list.Count;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (list[mid].TimeSeconds < value) lo = mid + 1; else hi = mid;
+            }
+            return lo;
+        }
+
+        /// <summary>R101 (S17a3-06): UpperBound over a time-sorted
+        /// candidate list. First index with list[i].TimeSeconds > value.</summary>
+        private static int UpperBoundIn(List<CaptureEvent> list, double value)
+        {
+            int lo = 0, hi = list.Count;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (list[mid].TimeSeconds <= value) lo = mid + 1; else hi = mid;
             }
             return lo;
         }
