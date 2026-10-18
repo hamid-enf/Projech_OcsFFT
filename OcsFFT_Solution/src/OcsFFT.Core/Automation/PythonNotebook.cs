@@ -197,8 +197,14 @@ namespace Enf.OcsFFT.Core.Automation
             {
                 return "sys.path.insert(0, \"" + PyPath(sdkPath) + "\")   # the enf SDK";
             }
+            // R95 (S17a2-09, his catch): the fallback leaked the DEVELOPER'S
+            // OWN PATH (D:/Projech_OcsFFT/git3/sdk/python) into the user's
+            // notebook — wrong on every other machine. THE LAW (this
+            // method's own doc: "never a guessed path"): the TODO keeps its
+            // shape with a PLACEHOLDER — actionable without pretending to
+            // know the user's disk.
             return "# TODO: point sys.path at the enf SDK folder first, e.g.:\n"
-                + "sys.path.insert(0, \"D:/Projech_OcsFFT/git3/sdk/python\")";
+                + "sys.path.insert(0, \"<your-checkout>/sdk/python\")   # the enf SDK";
         }
 
         /// <summary>Windows backslashes -> forward slashes (Python open()

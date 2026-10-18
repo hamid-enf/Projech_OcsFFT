@@ -31536,6 +31536,95 @@ CHECKS.extend([
 ])
 
 
+def check_r95_automation_honesty_round():
+    """R95 (S17a2-06 + S17a2-07 + S17a2-09, his V2 line-by-line report):
+    the automation bench's honesty/hardening trio. S17a2-06: assert op
+    "!=" on a NaN measurement PASSED — NaN != limit is TRUE (the ONE
+    operator that inverted the fail-closed law; the other six already
+    fail closed). THE LAW: != is fail-closed like the rest, and a
+    failing NaN verdict is NAMED "NOT MEASURABLE", never "OUT OF
+    LIMITS" (the R94 family law). S17a2-07: YamlSubset's nesting had
+    NO cap — the block recursion (one line per level) AND the flow
+    pair (`a: {{{...}}}` on ONE line) both recursed without bound: a
+    hostile file killed the process with an UNCATCHABLE StackOverflow.
+    THE LAW (his number): the cap is 64 (an order of magnitude above
+    any honest sequence shape); BOTH paths refuse by name — a
+    catchable ArgumentException with the offending line — before the
+    stack grows; the block gate rides the cursor (one counter, every
+    recursive path passes the ParseBlock hub), the flow chain carries
+    its own depth (outermost 0, +1 at the inner call). S17a2-09: the
+    Python notebook's SDK fallback leaked the DEVELOPER'S OWN PATH
+    (D:/Projech_OcsFFT/git3/sdk/python) into the user's notebook. THE
+    LAW (the method's own doc: "never a guessed path"): the TODO keeps
+    its shape with a PLACEHOLDER — no drive letter, no machine path;
+    the found-SDK case still emits the machine's own true path.
+    Adjudicated: S17a2-04 deferred (his fix ends "or with user
+    confirmation" — a UX decision), S17a2-05 a capability gap, S17a2-08
+    net472-only surface. Mirror mirror_r95_automation_honesty.py (10
+    laws) is the executable spec."""
+    problems = []
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Automation', 'TestSequence.cs'), 'r', encoding='utf-8-sig') as f:
+        ts = f.read()
+    for tok in ('case "!=": pass = !double.IsNaN(value) && value != step.Limit; break;',
+                'bool notMeasurable = !pass && double.IsNaN(value);',
+                '(notMeasurable ? " — NOT MEASURABLE" : " — OUT OF LIMITS")',
+                'internal static void ResolveAssert'):
+        if tok not in ts:
+            problems.append('the sequence lost: %r' % tok)
+
+    with open(os.path.join(CORE, 'Automation', 'YamlSubset.cs'), 'r', encoding='utf-8-sig') as f:
+        ys = f.read()
+    for tok in ('public const int MaxNestingDepth = 64;',
+                'public int Depth;   // R95 (S17a2-07)',
+                'if (cursor.Depth >= MaxNestingDepth)',
+                'private static object ParseBlockCore(ParseCursor cursor, int indent)',
+                'private static object ParseFlowOrScalar(string text, int lineNumber, int flowDepth)',
+                'Flow nesting deeper than " + MaxNestingDepth',
+                'items.Add(ParseFlowOrScalar(part, 0, flowDepth + 1));',
+                'map[key] = ParseFlowOrScalar(part.Substring(colon + 1), 0, flowDepth + 1);'):
+        if tok not in ys:
+            problems.append('the yaml subset lost: %r' % tok)
+    if ys.count('if (flowDepth >= MaxNestingDepth)') != 2:
+        problems.append('the flow gate must live in BOTH the list and the map halves')
+
+    with open(os.path.join(CORE, 'Automation', 'PythonNotebook.cs'), 'r', encoding='utf-8-sig') as f:
+        pn = f.read()
+    if '<your-checkout>/sdk/python' not in pn:
+        problems.append('the notebook fallback must carry the placeholder, never a machine path')
+    # the ban rides the comment-stripped text (the law's own comment cites
+    # the old path — the standing pin lesson: structural on stripped)
+    pn_code = '\n'.join('' if line.lstrip().startswith('//') else line for line in pn.split('\n'))
+    if 'D:/Projech_OcsFFT' in pn_code:
+        problems.append('the developer path leak is back')
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R95 the fail-closed assert (S17a2-06 catch)',
+                'R95 the nesting cap (S17a2-07 catch)',
+                'R95 the SDK fallback (S17a2-09 catch)'):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r95_automation_honesty.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r95_automation_honesty.py must exist (mirror-first: the automation honesty round)')
+    else:
+        try:
+            r95r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r95r.stdout:
+                problems.append('mirror_r95_automation_honesty.py must PASS: ' + r95r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r95_automation_honesty.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R95 the automation bench's honesty/hardening trio (S17a2-06 + S17a2-07 + S17a2-09 from his V2 line-by-line report). S17a2-06: NaN auto-PASSED a '!=' assert (the one operator that inverted the fail-closed law) — LAW: != fails closed and a failing NaN verdict is NAMED NOT MEASURABLE (the R94 family law). S17a2-07: unbounded block AND flow nesting killed the process with an uncatchable StackOverflow — LAW: the 64 cap on both paths (the cursor gate at the ParseBlock hub, the flow chain's own depth), refusing by name with the line number. S17a2-09: the SDK fallback leaked the developer's own path — LAW: the TODO placeholder, never a guessed path. Adjudicated: S17a2-04 deferred (the user-confirmation UX), S17a2-05 a capability gap, S17a2-08 net472-only. Mirror mirror_r95_automation_honesty.py (10 laws) is the executable spec", check_r95_automation_honesty_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

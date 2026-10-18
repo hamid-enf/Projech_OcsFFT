@@ -18037,6 +18037,92 @@ steps:
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { TestSequence.Load("rate: 0\nsteps:\n  - acquire: {channels: [ch1]}"); },
                 "load: a non-positive rate is refused");
+
+            // ---- R95 (S17a2-06, his catch): the fail-closed assert -------
+            // NaN != limit is TRUE — a dead channel (a failed measurement)
+            // auto-PASSED a "!= 0" assert; the other six ops were already
+            // fail-closed (every comparison with NaN is false, ~= too).
+            // THE LAW: != fails closed like the rest, and a failing NaN
+            // verdict is NAMED "NOT MEASURABLE", never "OUT OF LIMITS"
+            // (the R94 family law — a dead channel is not out of limits,
+            // it is not measurable at all).
+            {
+                string[] r95ops = { "<", "<=", ">", ">=", "==", "!=", "~=" };
+                bool allClosed = true, namedRight = true;
+                foreach (string r95op in r95ops)
+                {
+                    var r95step = new TestSequence.AssertStep { Op = r95op, Limit = 0.0, Tolerance = 1e-9 };
+                    var r95row = new SequenceStepResult(1, "assert", "nan bench");
+                    TestSequence.ResolveAssert(r95row, double.NaN, r95step);
+                    allClosed &= r95row.Status == SequenceStatus.Fail;
+                    if (r95op == "!=") namedRight &= r95row.Detail.Contains("NOT MEASURABLE");
+                }
+                var r95finite = new TestSequence.AssertStep { Op = "!=", Limit = 4.0 };
+                var r95finiteRow = new SequenceStepResult(1, "assert", "real");
+                TestSequence.ResolveAssert(r95finiteRow, 5.0, r95finite);
+                var r95ool = new TestSequence.AssertStep { Op = "<", Limit = 0.0 };
+                var r95oolRow = new SequenceStepResult(1, "assert", "ool");
+                TestSequence.ResolveAssert(r95oolRow, 7.75, r95ool);
+                SelfTest.Check(allClosed && namedRight
+                    && r95finiteRow.Status == SequenceStatus.Pass
+                    && r95oolRow.Status == SequenceStatus.Fail && r95oolRow.Detail.Contains("OUT OF LIMITS"),
+                    "R95 the fail-closed assert (S17a2-06 catch): NaN FAILS every operator — including != (NaN != 0 was TRUE: a dead channel auto-PASSED a '!= 0' bench) — and the failing NaN verdict is NAMED NOT MEASURABLE, never OUT OF LIMITS; a real != still passes on a different value and a failing finite value keeps the honest OUT OF LIMITS",
+                    "allClosed=" + allClosed + " named=" + namedRight);
+            }
+
+            // ---- R95 (S17a2-07, his catch): the nesting cap ----------------
+            // BOTH recursion paths had no bound — the block pair
+            // (ParseBlock -> ParseMapping, one line per level) and the flow
+            // pair (`a: {{{...}}}` on ONE line): a hostile file killed the
+            // process with an UNCATCHABLE StackOverflow. THE LAW: the cap
+            // is 64 (an order of magnitude above any honest shape); both
+            // paths refuse by name, catchable, with the line number.
+            {
+                // 63 'a:' lines + the final 'a: 1' = 64 nested mappings (the
+                // top block is ParseBlock call #1); the 65th call refuses.
+                var sb64 = new System.Text.StringBuilder();
+                for (int i = 0; i < 63; i++) sb64.Append(' ', 2 * i).Append("a:").Append('\n');
+                sb64.Append(' ', 2 * 63).Append("a: 1");
+                object deepOk = YamlSubset.Parse(sb64.ToString());
+                bool blockRefused = false;
+                try
+                {
+                    var sb65 = new System.Text.StringBuilder();
+                    for (int i = 0; i < 64; i++) sb65.Append(' ', 2 * i).Append("a:").Append('\n');
+                    sb65.Append(' ', 2 * 64).Append("a: 1");
+                    YamlSubset.Parse(sb65.ToString());
+                }
+                catch (ArgumentException ex) { blockRefused = ex.Message.Contains("64"); }
+                string flowValue = "1";
+                for (int i = 0; i < 64; i++) flowValue = "{x: " + flowValue + "}";
+                object flowOk = YamlSubset.Parse("a: " + flowValue);
+                bool flowRefused = false;
+                try
+                {
+                    string flowDeep = "1";
+                    for (int i = 0; i < 65; i++) flowDeep = "{x: " + flowDeep + "}";
+                    YamlSubset.Parse("a: " + flowDeep);
+                }
+                catch (ArgumentException ex2) { flowRefused = ex2.Message.Contains("64"); }
+                SelfTest.Check(deepOk != null && blockRefused && flowOk != null && flowRefused,
+                    "R95 the nesting cap (S17a2-07 catch): 64 nested block levels parse and the 65th REFUSES by name — and the SECOND recursion path (a flow map nested 65 deep on ONE line) refuses the same way: a hostile file earns a catchable ArgumentException with the line number, never the uncatchable StackOverflow that killed the process",
+                    "block64=" + (deepOk != null) + " block65refused=" + blockRefused
+                        + " flow64=" + (flowOk != null) + " flow65refused=" + flowRefused);
+            }
+
+            // ---- R95 (S17a2-09, his catch): the SDK fallback ----------------
+            // The old fallback leaked the DEVELOPER'S OWN PATH
+            // (D:/Projech_OcsFFT/git3/sdk/python) into the user's notebook.
+            // THE LAW (the method's own doc: "never a guessed path"): the
+            // TODO keeps its shape with a PLACEHOLDER — actionable without
+            // pretending to know the user's disk.
+            {
+                string r95nb = PythonNotebook.ForCapture("bench.enfcap", null);
+                SelfTest.Check(r95nb.Contains("<your-checkout>") && !r95nb.Contains("D:/")
+                    && !r95nb.Contains("git3") && r95nb.Contains("sys.path.insert"),
+                    "R95 the SDK fallback (S17a2-09 catch): the generated notebook's TODO carries a PLACEHOLDER, never the developer's own path (D:/Projech_OcsFFT/git3/... — wrong on every other machine and a tell of where the developer works); the found-SDK case still emits the machine's own true path",
+                    "placeholder=" + r95nb.Contains("<your-checkout>"));
+            }
         }
     }
 

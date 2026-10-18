@@ -11651,3 +11651,63 @@ mirror's DC golden dies). Battery **360/360**. Expected bench:
 cards).
 
 Firmware untouched. Stamp R282.190 / 0.1.190.
+
+## PART R95 — THE AUTOMATION BENCH'S HONESTY/HARDENING TRIO (S17a2-06 + S17a2-07 + S17a2-09)
+
+1. THE FAIL-CLOSED ASSERT (S17a2-06). `assert op: "!="` on a NaN
+   measurement PASSED — NaN != limit is TRUE (every comparison with
+   NaN is false, so != is the ONE operator that inverted the
+   fail-closed law; the other six — <, <=, >, >=, ==, ~= — already
+   failed closed). A bench measuring a dead channel auto-PASSED a
+   "!= 0" assert: a lying verdict with no human in sight. THE LAW
+   (his fix): != is fail-closed like the rest (!IsNaN && !=), and a
+   FAILING NaN verdict is NAMED "NOT MEASURABLE", never "OUT OF
+   LIMITS" (the R94 family law — a dead channel is not out of
+   limits, it is not measurable at all).
+2. THE NESTING CAP (S17a2-07). YamlSubset's nesting had NO bound on
+   TWO recursion paths: the block pair (ParseBlock -> ParseMapping ->
+   ParseBlock, one line per level) and the flow pair
+   (ParseFlowOrScalar -> ParseFlowMap -> ParseFlowOrScalar —
+   `a: {{{...}}}` nests on ONE line): a hostile or corrupt file with
+   a few thousand levels killed the process with an UNCATCHABLE
+   StackOverflow (a crash, not an error). THE LAW (his number): the
+   cap is 64 — an order of magnitude above any honest sequence shape
+   (a real step nests ~4 levels) — and BOTH paths refuse by name (a
+   catchable ArgumentException with the offending line) before the
+   stack grows. The block gate rides the cursor (one counter, every
+   recursive path passes the ParseBlock hub); the flow chain carries
+   its own depth (outermost 0, +1 at the inner call — the truing
+   caught an off-by-one in the first threading).
+3. THE SDK FALLBACK (S17a2-09). The Python notebook's fallback hint
+   leaked the DEVELOPER'S OWN PATH (D:/Projech_OcsFFT/git3/sdk/python)
+   into the user's notebook — wrong on every other machine and a
+   tell of where the developer works. THE LAW (the method's own doc:
+   "never a guessed path"): the TODO keeps its shape with a
+   PLACEHOLDER — actionable without pretending to know the user's
+   disk; the found-SDK case still emits the machine's own true path.
+
+ADJUDICATED: S17a2-04 (the report step's absolute/UNC write) is
+deferred — his own fix ends "or with user confirmation", a UX
+decision a Core round cannot take alone; S17a2-05 (acquire is
+synthetic) is a capability gap, not a bug; S17a2-08 (ScriptHost) is
+net472-only surface with thread-abort semantics — its own round if
+ever.
+
+Mirror-first (mirror_r95_automation_honesty.py, 10 laws: the catch;
+the fail-closed truth table; NaN named; the block cap; the flow cap;
+honest shapes; the named refusal; the leak; the actionable fallback;
+the adjudication) — green on the first run. Console +3 cards (the
+operator table on the REAL ResolveAssert — made internal for
+same-assembly visibility, the StftWindowValidationTests precedent;
+64/65 on BOTH recursion paths; the notebook placeholder). Static
+check #361 pins the fail-closed operator, the NOT MEASURABLE suffix,
+the internal visibility, the cap constant, the cursor gate, the
+ParseBlockCore hub, both flow gates, the +1 threading, the
+placeholder, and the comment-stripped leak ban (the law's own
+comment cites the old path — the standing pin lesson), and runs the
+mirror. Negatives 4/4 (the operator back; the gate defanged; the
+placeholder swapped for the dev path; the mirror's catch-law dies).
+Battery **361/361**. Expected bench: **3189 passed / 0 failed
+without the DLL, 3190 with it** (+3 console cards).
+
+Firmware untouched. Stamp R282.191 / 0.1.191.

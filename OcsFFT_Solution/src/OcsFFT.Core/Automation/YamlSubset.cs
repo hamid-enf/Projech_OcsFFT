@@ -48,7 +48,20 @@ namespace Enf.OcsFFT.Core.Automation
         {
             public List<SourceLine> Lines;
             public int Pos;
+            public int Depth;   // R95 (S17a2-07): the block-nesting counter (the cap's own ledger)
         }
+
+        /// <summary>R95 (S17a2-07, his catch): the nesting cap — the
+        /// block recursion (ParseBlock -> ParseMapping -> ParseBlock,
+        /// one line per level) and the flow recursion
+        /// (ParseFlowOrScalar -> ParseFlowMap -> ParseFlowOrScalar,
+        /// `a: {{{...}}}` on ONE line) both recursed without bound: a
+        /// hostile or corrupt file with a few thousand levels killed
+        /// the process with an UNCATCHABLE StackOverflow. 64 sits an
+        /// order of magnitude above any honest sequence shape (a real
+        /// step nests ~4 levels); both paths refuse by name before
+        /// the stack grows.</summary>
+        public const int MaxNestingDepth = 64;
 
         /// <summary>Parse a document. Throws ArgumentException with a
         /// plain-language message (and the line number) on anything the
@@ -118,6 +131,29 @@ namespace Enf.OcsFFT.Core.Automation
         // block parsing
         // ------------------------------------------------------------------
         private static object ParseBlock(ParseCursor cursor, int indent)
+        {
+            // R95 (S17a2-07): THE BLOCK GATE — every recursive block path
+            // passes through this hub, so one counter caps them all; the
+            // refusal is a catchable, named ArgumentException (with the
+            // offending line), never the uncatchable StackOverflow.
+            if (cursor.Depth >= MaxNestingDepth)
+            {
+                throw new ArgumentException("Line " + cursor.Lines[cursor.Pos].Number
+                    + ": nesting deeper than " + MaxNestingDepth
+                    + " levels — the document is hostile or corrupt.");
+            }
+            cursor.Depth++;
+            try
+            {
+                return ParseBlockCore(cursor, indent);
+            }
+            finally
+            {
+                cursor.Depth--;
+            }
+        }
+
+        private static object ParseBlockCore(ParseCursor cursor, int indent)
         {
             SourceLine head = cursor.Lines[cursor.Pos];
             if (head.Text.StartsWith("- ", StringComparison.Ordinal)
@@ -228,7 +264,7 @@ namespace Enf.OcsFFT.Core.Automation
                 }
                 else
                 {
-                    map[key] = ParseFlowOrScalar(rawValue, 0);
+                    map[key] = ParseFlowOrScalar(rawValue, 0, 0);
                 }
             };
 
@@ -281,7 +317,7 @@ namespace Enf.OcsFFT.Core.Automation
         // ------------------------------------------------------------------
         // flow forms + scalars
         // ------------------------------------------------------------------
-        private static object ParseFlowOrScalar(string text, int lineNumber)
+        private static object ParseFlowOrScalar(string text, int lineNumber, int flowDepth)
         {
             text = text.Trim();
             if (text.StartsWith("{", StringComparison.Ordinal))
@@ -291,7 +327,7 @@ namespace Enf.OcsFFT.Core.Automation
                     throw new ArgumentException((lineNumber > 0 ? "Line " + lineNumber + ": " : "")
                         + "unclosed flow mapping '{'.");
                 }
-                return ParseFlowMap(text.Substring(1, text.Length - 2));
+                return ParseFlowMap(text.Substring(1, text.Length - 2), flowDepth);
             }
             if (text.StartsWith("[", StringComparison.Ordinal))
             {
@@ -300,23 +336,37 @@ namespace Enf.OcsFFT.Core.Automation
                     throw new ArgumentException((lineNumber > 0 ? "Line " + lineNumber + ": " : "")
                         + "unclosed flow list '['.");
                 }
-                return ParseFlowList(text.Substring(1, text.Length - 2));
+                return ParseFlowList(text.Substring(1, text.Length - 2), flowDepth);
             }
             return ParseScalar(text);
         }
 
-        private static List<object> ParseFlowList(string inner)
+        private static List<object> ParseFlowList(string inner, int flowDepth)
         {
+            // R95 (S17a2-07): THE FLOW GATE — `a: {{{...}}}` nests on ONE
+            // line; the flow chain carries its own depth against the same
+            // cap (a one-line hostile file is as dead as the 10k-line one).
+            if (flowDepth >= MaxNestingDepth)
+            {
+                throw new ArgumentException("Flow nesting deeper than " + MaxNestingDepth
+                    + " levels — the document is hostile or corrupt.");
+            }
             var items = new List<object>();
             foreach (string part in SplitFlow(inner))
             {
-                items.Add(ParseFlowOrScalar(part, 0));
+                items.Add(ParseFlowOrScalar(part, 0, flowDepth + 1));
             }
             return items;
         }
 
-        private static Dictionary<string, object> ParseFlowMap(string inner)
+        private static Dictionary<string, object> ParseFlowMap(string inner, int flowDepth)
         {
+            // R95 (S17a2-07): the flow gate's mapping half.
+            if (flowDepth >= MaxNestingDepth)
+            {
+                throw new ArgumentException("Flow nesting deeper than " + MaxNestingDepth
+                    + " levels — the document is hostile or corrupt.");
+            }
             var map = new Dictionary<string, object>();
             foreach (string part in SplitFlow(inner))
             {
@@ -330,7 +380,7 @@ namespace Enf.OcsFFT.Core.Automation
                 {
                     throw new ArgumentException("Duplicate key '" + key + "'.");
                 }
-                map[key] = ParseFlowOrScalar(part.Substring(colon + 1), 0);
+                map[key] = ParseFlowOrScalar(part.Substring(colon + 1), 0, flowDepth + 1);
             }
             return map;
         }

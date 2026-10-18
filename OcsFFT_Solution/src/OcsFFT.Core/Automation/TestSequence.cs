@@ -1096,7 +1096,7 @@ namespace Enf.OcsFFT.Core.Automation
             return report;
         }
 
-        private static void ResolveAssert(SequenceStepResult row, double value, AssertStep step)
+        internal static void ResolveAssert(SequenceStepResult row, double value, AssertStep step)   // R95: same-assembly test visibility (the StftWindowValidationTests precedent)
         {
             bool pass;
             switch (step.Op)
@@ -1106,14 +1106,23 @@ namespace Enf.OcsFFT.Core.Automation
                 case ">": pass = value > step.Limit; break;
                 case ">=": pass = value >= step.Limit; break;
                 case "==": pass = value == step.Limit; break;
-                case "!=": pass = value != step.Limit; break;
+                // R95 (S17a2-06, his catch): NaN != limit is TRUE — a dead
+                // channel (NaN measurement) auto-PASSED a "!= 0" assert.
+                // THE LAW (his fix): != is fail-closed like the other six
+                // (every comparison with NaN is false, so != was the ONE
+                // operator that inverted the law).
+                case "!=": pass = !double.IsNaN(value) && value != step.Limit; break;
                 default: pass = Math.Abs(value - step.Limit) <= step.Tolerance; break;
             }
             row.Status = pass ? SequenceStatus.Pass : SequenceStatus.Fail;
+            // R95 (S17a2-06, the R94 family law): a FAILING NaN verdict is
+            // NAMED "NOT MEASURABLE", never "OUT OF LIMITS" — a dead
+            // channel is not out of limits, it is not measurable at all.
+            bool notMeasurable = !pass && double.IsNaN(value);
             row.Detail = value.ToString("R", CultureInfo.InvariantCulture) + " " + step.Op + " "
                 + step.Limit.ToString("R", CultureInfo.InvariantCulture)
                 + (step.Op == "~=" ? " (tol " + step.Tolerance.ToString("R", CultureInfo.InvariantCulture) + ")" : "")
-                + (pass ? "" : " — OUT OF LIMITS");
+                + (pass ? "" : (notMeasurable ? " — NOT MEASURABLE" : " — OUT OF LIMITS"));
         }
 
         private static double MetricOf(RunningMeasurements measurements, string metric, double fs)
