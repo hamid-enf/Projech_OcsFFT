@@ -31801,6 +31801,101 @@ CHECKS.extend([
 ])
 
 
+def check_r98_session_peak_and_history_budget_round():
+    """R98 (S17a3-04 + S17a3-05, from his V2 line-by-line report).
+    S17a3-04 — THE SESSION CONTAINER'S PEAK: Save allocated TWO full
+    payload copies beyond the document (every channel copied into a
+    RETAINED chunks list, then the chunks assembled into one giant
+    payload: 400+400 MB at the ceiling); Load held THREE (ReadAllBytes
+    + the payload copy + the channels: 1.2 GB for a 400 MB file).
+    LAW: one 64 KB slice (8192 doubles, under the LOH threshold). Save
+    = two passes over the caller's document (hash the slices — the
+    checksum must be known before the header is written; then write
+    them), byte-identical to the old assembler (the mirror proves it,
+    and the D8BF golden card still passes). Load = stream the magic,
+    the length, the header, then every channel straight through the
+    slice into its final array, the checksum riding the same slices
+    and verified once the LAST slice is read — strict load keeps its
+    exact contract (any inconsistency throws; nothing partial
+    escapes). The per-channel copier (ToLittleEndianBytes) and the
+    whole-array FNV die with their callers.
+    S17a3-05 — THE HISTORY RING'S BUDGET: the ring bounded COUNT
+    (1..10000), never MEMORY — 10000 x 50M samples was a legal OOM.
+    LAW: a byte budget on the retained sample payload (default 2 GiB;
+    the App's plain ring rides it); the count cap runs first, then the
+    budget evicts the OLDEST past it; the ONE live capture that alone
+    busts it stays (the caller already owns its arrays — the ring
+    never keeps PAST captures beyond the budget; DroppedCount and
+    RetainedBytes tell the story). Strings/headers are not counted
+    (the count cap already bounds them); each entry's bytes count
+    independently (a shared array is the caller's business — the bound
+    stays conservative). Mirror mirror_r98_session_peak_and_history_
+    budget.py (10 laws: the ledger-proven peak; byte identity; the
+    in-flight checksum; the round trip; truncation; the flip; the
+    counts sum; the randomized oracle; the giant; shared/default/
+    refused) is the executable spec."""
+    problems = []
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Capture', 'SessionFile.cs'), 'r', encoding='utf-8-sig') as f:
+        sf = f.read()
+    for tok in ('private const int SliceDoubles = 8192;',
+                'checksum = Fnv1a64(checksum, slice, count * 8);',
+                'stream.Write(slice, 0, count * 8);',
+                '{ "payload_checksum", Fnv1a64Hex(checksum) }',
+                'using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))',
+                'Buffer.BlockCopy(slice, 0, channel, copiedBytes, got);',
+                'checksum = Fnv1a64(checksum, slice, got);',
+                'if (Fnv1a64Hex(checksum) != stored.ToUpperInvariant())',
+                'private static ulong Fnv1a64(ulong hash, byte[] data, int length)',
+                'private static void ReadExactly(Stream stream, byte[] buffer, int length)',
+                'private static int ReadUpTo(Stream stream, byte[] buffer, int length)'):
+        if tok not in sf:
+            problems.append('the one-copy container lost: %r' % tok)
+    if sf.count('ulong checksum = 14695981039346656037UL;') != 2:
+        problems.append('both passes must seed the FNV stream (Save and Load)')
+    for banned in ('new byte[total * 8]', 'payloadChunks', 'ToLittleEndianBytes(', 'byte[] all = File.ReadAllBytes(path);'):
+        if banned in sf:
+            problems.append('the whole-copy shape is back: %r (one 64 KB slice, never a payload copy)' % banned)
+
+    with open(os.path.join(CORE, 'Capture', 'HistoryStore.cs'), 'r', encoding='utf-8-sig') as f:
+        hs = f.read()
+    for tok in ('public const long DefaultBudgetBytes = 2L * 1024 * 1024 * 1024;',
+                'public HistoryStore(int capacity, long budgetBytes)',
+                'public long RetainedBytes',
+                'while (_bytes > _budgetBytes && _entries.Count > 1)',
+                'private static long EntryBytes(double[][] channels)',
+                'if (budgetBytes < 1)'):
+        if tok not in hs:
+            problems.append('the history ring lost: %r' % tok)
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R98 the one-copy container (S17a3-04 catch)',
+                'R98 the byte budget (S17a3-05 catch)',
+                'R98 the live giant',
+                'R98 the conservative bound'):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r98_session_peak_and_history_budget.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r98_session_peak_and_history_budget.py must exist (mirror-first: the peak + budget round)')
+    else:
+        try:
+            r98r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r98r.stdout:
+                problems.append('mirror_r98_session_peak_and_history_budget.py must PASS: ' + r98r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r98_session_peak_and_history_budget.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R98 the session container's one-copy peak + the history ring's byte budget (S17a3-04 + S17a3-05 from his V2 line-by-line report). S17a3-04: Save allocated TWO full payload copies beyond the document (a retained chunks list + the assembled 400 MB payload), Load held THREE (ReadAllBytes + the payload copy + the channels = 1.2 GB for a 400 MB file) — LAW: one 64 KB slice; Save = two passes (hash, then write; the checksum must be known before the header), byte-identical to the old assembler; Load streams every channel through the slice into its final array, the checksum riding the same slices, verified once the LAST slice is read (strict load keeps its exact contract — any inconsistency throws, nothing partial escapes); the per-channel copier and the whole-array FNV die with their callers. S17a3-05: the ring bounded COUNT, never MEMORY (10000 x 50M samples was a legal OOM) — LAW: a byte budget on the retained sample payload (default 2 GiB; strings/headers uncounted, the count cap bounds them), the count cap first, then the budget evicts the oldest; the ONE live capture that alone busts it stays (the caller already owns its arrays — the ring never keeps PAST captures beyond it; DroppedCount and RetainedBytes tell); each entry counts independently (a shared array is the caller's business — conservative). Mirror mirror_r98_session_peak_and_history_budget.py (10 laws: the ledger-proven peak; byte identity; the in-flight checksum; the round trip; truncation; the flip; the counts sum; the 60-trial randomized oracle; the giant; shared/default/refused) is the executable spec", check_r98_session_peak_and_history_budget_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

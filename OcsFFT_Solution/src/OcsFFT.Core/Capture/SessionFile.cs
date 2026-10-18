@@ -86,6 +86,10 @@ namespace Enf.OcsFFT.Core.Capture
         public const int SchemaVersion = 1;
         public const long MaxSessionSamples = 50 * 1000 * 1000;   // 400 MB payload ceiling
         private const long MaxHeaderBytes = 8L * 1024 * 1024;
+        // R98 (S17a3-04): the ONE slice the container allocates for its
+        // payload traffic — 8192 doubles = 64 KB, under the large-object
+        // heap threshold. Save and Load both ride it.
+        private const int SliceDoubles = 8192;
 
         // ------------------------------------------------------------------
         // Save (validates everything, writes atomically)
@@ -100,7 +104,6 @@ namespace Enf.OcsFFT.Core.Capture
 
             long total = 0;
             var captureHeaders = new List<object>();
-            var payloadChunks = new List<byte[]>();
             foreach (SessionCapture capture in document.Captures)
             {
                 ValidateCapture(capture);
@@ -119,7 +122,6 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     counts.Add((long)capture.Channels[ch].Length);
                     total += capture.Channels[ch].Length;
-                    payloadChunks.Add(ToLittleEndianBytes(capture.Channels[ch]));
                 }
                 if (total > MaxSessionSamples)
                 {
@@ -155,12 +157,30 @@ namespace Enf.OcsFFT.Core.Capture
                 captureHeaders.Add(header);
             }
 
-            var payload = new byte[total * 8];
-            long offset = 0;
-            foreach (byte[] chunk in payloadChunks)
+            // R98 (S17a3-04, his V2 audit): the save's OWN allocations
+            // were TWO full copies of the payload beyond the document —
+            // every channel was copied into a RETAINED chunks list
+            // (ToLittleEndianBytes) and then the chunks were assembled
+            // into one giant payload array (400 MB + 400 MB at the
+            // 50M-sample ceiling). THE LAW: one 64 KB slice buffer, two
+            // passes over the document the caller already owns — pass 1
+            // hashes the slices (the checksum must be known before the
+            // header is written), pass 2 writes them. The file is
+            // byte-identical to the old assembler's (the mirror proves
+            // it); the peak beyond the document is one buffer.
+            ulong checksum = 14695981039346656037UL;
+            byte[] slice = new byte[SliceDoubles * 8];
+            foreach (SessionCapture hashCapture in document.Captures)
             {
-                Buffer.BlockCopy(chunk, 0, payload, (int)offset, chunk.Length);
-                offset += chunk.Length;
+                foreach (double[] channel in hashCapture.Channels)
+                {
+                    for (int offset = 0; offset < channel.Length; offset += SliceDoubles)
+                    {
+                        int count = Math.Min(channel.Length - offset, SliceDoubles);
+                        Buffer.BlockCopy(channel, offset * 8, slice, 0, count * 8);
+                        checksum = Fnv1a64(checksum, slice, count * 8);
+                    }
+                }
             }
 
             var root = new Dictionary<string, object>
@@ -173,7 +193,7 @@ namespace Enf.OcsFFT.Core.Capture
                 { "config", new Dictionary<string, object>(document.Config) },
                 { "results", ResultsToList(document.Results) },
                 { "checksum_fn", "fnv1a64" },
-                { "payload_checksum", Fnv1a64Hex(payload) }
+                { "payload_checksum", Fnv1a64Hex(checksum) }
             };
             byte[] headerBytes = new UTF8Encoding(false).GetBytes(Json.Write(root));
 
@@ -183,7 +203,18 @@ namespace Enf.OcsFFT.Core.Capture
                 byte[] lenBytes = BitConverter.GetBytes(headerBytes.Length);
                 stream.Write(lenBytes, 0, 4);
                 stream.Write(headerBytes, 0, headerBytes.Length);
-                stream.Write(payload, 0, payload.Length);
+                foreach (SessionCapture writeCapture in document.Captures)
+                {
+                    foreach (double[] channel in writeCapture.Channels)
+                    {
+                        for (int offset = 0; offset < channel.Length; offset += SliceDoubles)
+                        {
+                            int count = Math.Min(channel.Length - offset, SliceDoubles);
+                            Buffer.BlockCopy(channel, offset * 8, slice, 0, count * 8);
+                            stream.Write(slice, 0, count * 8);
+                        }
+                    }
+                }
             }
             MoveAtomically(path + ".tmp", path);
         }
@@ -194,201 +225,228 @@ namespace Enf.OcsFFT.Core.Capture
         public static SessionDocument Load(string path)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            byte[] all = File.ReadAllBytes(path);
-
-            int lengthOffset = Magic.Length;
-            int headerOffset = Magic.Length + 4;
-            if (all.Length < headerOffset + 8) throw Corrupt("file too small for header + payload");
-            if (!StartsWithMagic(all)) throw Corrupt("bad magic");
-
-            int headerLength = BitConverter.ToInt32(all, lengthOffset);
-            if (headerLength <= 0 || headerLength > MaxHeaderBytes)
-            {
-                throw Corrupt("implausible header length: " + headerLength);
-            }
-            long payloadLength = (long)all.Length - headerOffset - headerLength;
-            if (payloadLength < 0 || payloadLength % 8 != 0)
-            {
-                throw Corrupt("payload length is not a multiple of 8");
-            }
-            long totalSamples = payloadLength / 8;
-            if (totalSamples > MaxSessionSamples)
-            {
-                throw Corrupt("payload exceeds the session sample ceiling");
-            }
-
-            string headerJson = new UTF8Encoding(false).GetString(all, headerOffset, headerLength);
-            object parsed = Json.Read(headerJson);
-            var root = parsed as Dictionary<string, object>;
-            if (root == null) throw Corrupt("header is not a JSON object");
-
-            int version = Dicts.AsInt(root, "schema_version", 0);
-            if (version != SchemaVersion)
-            {
-                throw Corrupt("Unsupported .enfsession schema version: " + version + ".");
-            }
-
-            var payload = new byte[payloadLength];
-            Buffer.BlockCopy(all, headerOffset + headerLength, payload, 0, (int)payloadLength);
-            string stored = Dicts.AsString(root, "payload_checksum", "");
-            if (string.IsNullOrEmpty(stored) || Dicts.AsString(root, "checksum_fn", "") != "fnv1a64")
-            {
-                throw Corrupt("checksum declaration missing");
-            }
-            if (Fnv1a64Hex(payload) != stored.ToUpperInvariant())
-            {
-                throw Corrupt("payload checksum mismatch — file is damaged");
-            }
-
-            var document = new SessionDocument
-            {
-                Name = Dicts.AsString(root, "name", ""),
-                AppTag = Dicts.AsString(root, "app_tag", ""),
-                CreatedUtc = ParseTimestamp(Dicts.AsString(root, "created_utc", ""))
-            };
-
-            // ---- captures -------------------------------------------------
-            object capturesRaw;
-            if (!root.TryGetValue("captures", out capturesRaw) || capturesRaw == null)
-            {
-                throw Corrupt("session has no captures key");
-            }
-            var captureList = capturesRaw as System.Collections.IEnumerable;
-            if (captureList == null) throw Corrupt("captures is not a list");
-            long consumed = 0;
-            foreach (object entryRaw in captureList)
-            {
-                var entry = entryRaw as Dictionary<string, object>;
-                if (entry == null) throw Corrupt("capture entry is not an object");
-                var capture = new SessionCapture
+            // R98 (S17a3-04, his V2 audit): the old load pulled the WHOLE
+            // file into memory (File.ReadAllBytes), copied the payload out
+            // of it for the checksum (a second full copy) and only then
+            // carved the channels — 3x the file alive at once (1.2 GB on
+            // the ceiling). THE LAW: stream it — the 8-byte magic, the
+            // length, the header, then every channel straight through one
+            // 64 KB slice into its final array, the checksum riding the
+            // same slices. Strict load keeps its exact contract: any
+            // inconsistency throws InvalidDataException; the checksum is
+            // verified once the last slice has been read — nothing
+            // partial ever escapes.
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    Label = Dicts.AsString(entry, "label", ""),
-                    SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0),
-                    CreatedUtc = ParseTimestamp(Dicts.AsString(entry, "created_utc", "")),
-                    TriggerIndex = Dicts.AsInt(entry, "trigger_index", -1)
+                int headerOffset = Magic.Length + 4;
+                if (stream.Length < headerOffset + 8) throw Corrupt("file too small for header + payload");
+                byte[] magicBytes = new byte[Magic.Length];
+                ReadExactly(stream, magicBytes, Magic.Length);
+                if (!StartsWithMagic(magicBytes)) throw Corrupt("bad magic");
+                byte[] lenBytes = new byte[4];
+                ReadExactly(stream, lenBytes, 4);
+
+                int headerLength = BitConverter.ToInt32(lenBytes, 0);
+                if (headerLength <= 0 || headerLength > MaxHeaderBytes)
+                {
+                    throw Corrupt("implausible header length: " + headerLength);
+                }
+                long payloadLength = stream.Length - headerOffset - headerLength;
+                if (payloadLength < 0 || payloadLength % 8 != 0)
+                {
+                    throw Corrupt("payload length is not a multiple of 8");
+                }
+                long totalSamples = payloadLength / 8;
+                if (totalSamples > MaxSessionSamples)
+                {
+                    throw Corrupt("payload exceeds the session sample ceiling");
+                }
+
+                byte[] headerBytes = new byte[headerLength];
+                ReadExactly(stream, headerBytes, headerLength);
+                string headerJson = new UTF8Encoding(false).GetString(headerBytes, 0, headerLength);
+                object parsed = Json.Read(headerJson);
+                var root = parsed as Dictionary<string, object>;
+                if (root == null) throw Corrupt("header is not a JSON object");
+
+                int version = Dicts.AsInt(root, "schema_version", 0);
+                if (version != SchemaVersion)
+                {
+                    throw Corrupt("Unsupported .enfsession schema version: " + version + ".");
+                }
+
+                string stored = Dicts.AsString(root, "payload_checksum", "");
+                if (string.IsNullOrEmpty(stored) || Dicts.AsString(root, "checksum_fn", "") != "fnv1a64")
+                {
+                    throw Corrupt("checksum declaration missing");
+                }
+
+                var document = new SessionDocument
+                {
+                    Name = Dicts.AsString(root, "name", ""),
+                    AppTag = Dicts.AsString(root, "app_tag", ""),
+                    CreatedUtc = ParseTimestamp(Dicts.AsString(root, "created_utc", ""))
                 };
-                if (double.IsNaN(capture.SampleRateHz) || double.IsInfinity(capture.SampleRateHz) || capture.SampleRateHz <= 0) throw Corrupt("capture sample rate must be positive and finite");
 
-                object countsRaw;
-                if (!entry.TryGetValue("channel_counts", out countsRaw)) throw Corrupt("channel_counts missing");
-                var countsList = countsRaw as System.Collections.IEnumerable;
-                if (countsList == null) throw Corrupt("channel_counts is not a list");
-                var counts = new List<int>();
-                foreach (object countRaw in countsList)
+                ulong checksum = 14695981039346656037UL;
+                byte[] slice = new byte[SliceDoubles * 8];
+
+                // ---- captures -------------------------------------------------
+                object capturesRaw;
+                if (!root.TryGetValue("captures", out capturesRaw) || capturesRaw == null)
                 {
-                    int count;
-                    if (countRaw is double) count = (int)(double)countRaw;
-                    else if (countRaw is int) count = (int)countRaw;
-                    else if (countRaw is long) count = (int)(long)countRaw;
-                    else throw Corrupt("channel count is not a number");
-                    if (count < 1) throw Corrupt("channel count must be >= 1");
-                    counts.Add(count);
+                    throw Corrupt("session has no captures key");
                 }
-                if (counts.Count < 1) throw Corrupt("capture needs at least one channel");
-
-                object namesRaw;
-                string[] names = null;
-                if (entry.TryGetValue("channel_names", out namesRaw) && namesRaw != null)
+                var captureList = capturesRaw as System.Collections.IEnumerable;
+                if (captureList == null) throw Corrupt("captures is not a list");
+                long consumed = 0;
+                foreach (object entryRaw in captureList)
                 {
-                    var namesList = namesRaw as System.Collections.IEnumerable;
-                    if (namesList != null)
+                    var entry = entryRaw as Dictionary<string, object>;
+                    if (entry == null) throw Corrupt("capture entry is not an object");
+                    var capture = new SessionCapture
                     {
-                        var temp = new List<string>();
-                        foreach (object nameRaw in namesList)
+                        Label = Dicts.AsString(entry, "label", ""),
+                        SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0),
+                        CreatedUtc = ParseTimestamp(Dicts.AsString(entry, "created_utc", "")),
+                        TriggerIndex = Dicts.AsInt(entry, "trigger_index", -1)
+                    };
+                    if (double.IsNaN(capture.SampleRateHz) || double.IsInfinity(capture.SampleRateHz) || capture.SampleRateHz <= 0) throw Corrupt("capture sample rate must be positive and finite");
+
+                    object countsRaw;
+                    if (!entry.TryGetValue("channel_counts", out countsRaw)) throw Corrupt("channel_counts missing");
+                    var countsList = countsRaw as System.Collections.IEnumerable;
+                    if (countsList == null) throw Corrupt("channel_counts is not a list");
+                    var counts = new List<int>();
+                    foreach (object countRaw in countsList)
+                    {
+                        int count;
+                        if (countRaw is double) count = (int)(double)countRaw;
+                        else if (countRaw is int) count = (int)countRaw;
+                        else if (countRaw is long) count = (int)(long)countRaw;
+                        else throw Corrupt("channel count is not a number");
+                        if (count < 1) throw Corrupt("channel count must be >= 1");
+                        counts.Add(count);
+                    }
+                    if (counts.Count < 1) throw Corrupt("capture needs at least one channel");
+
+                    object namesRaw;
+                    string[] names = null;
+                    if (entry.TryGetValue("channel_names", out namesRaw) && namesRaw != null)
+                    {
+                        var namesList = namesRaw as System.Collections.IEnumerable;
+                        if (namesList != null)
                         {
-                            temp.Add(nameRaw == null ? "" : nameRaw.ToString());
+                            var temp = new List<string>();
+                            foreach (object nameRaw in namesList)
+                            {
+                                temp.Add(nameRaw == null ? "" : nameRaw.ToString());
+                            }
+                            if (temp.Count == counts.Count) names = temp.ToArray();
                         }
-                        if (temp.Count == counts.Count) names = temp.ToArray();
                     }
-                }
-                if (names == null)
-                {
-                    names = new string[counts.Count];
-                    for (int ch = 0; ch < names.Length; ch++)
+                    if (names == null)
                     {
-                        names[ch] = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
-                    }
-                }
-                capture.ChannelNames = names;
-
-                int longest = 0;
-                capture.Channels = new double[counts.Count][];
-                for (int ch = 0; ch < counts.Count; ch++)
-                {
-                    int count = counts[ch];
-                    if (consumed + count > totalSamples)
-                    {
-                        throw Corrupt("channel counts exceed the payload");
-                    }
-                    var channel = new double[count];
-                    Buffer.BlockCopy(payload, (int)(consumed * 8), channel, 0, count * 8);
-                    capture.Channels[ch] = channel;
-                    consumed += count;
-                    if (count > longest) longest = count;
-                }
-                if (capture.TriggerIndex < -1 || capture.TriggerIndex >= longest)
-                {
-                    throw Corrupt("trigger index outside the capture");
-                }
-                object annotationsRaw;
-                if (entry.TryGetValue("annotations", out annotationsRaw) && annotationsRaw != null)
-                {
-                    capture.Annotations = CaptureAnnotations.FromDict(annotationsRaw);
-                }
-                document.Captures.Add(capture);
-            }
-            if (consumed != totalSamples)
-            {
-                throw Corrupt("channel counts do not sum to the payload ("
-                    + consumed + " vs " + totalSamples + ")");
-            }
-
-            // ---- config ---------------------------------------------------
-            object configRaw;
-            if (root.TryGetValue("config", out configRaw) && configRaw is Dictionary<string, object>)
-            {
-                foreach (var pair in (Dictionary<string, object>)configRaw)
-                {
-                    document.Config[pair.Key] = pair.Value;
-                }
-            }
-
-            // ---- results --------------------------------------------------
-            object resultsRaw;
-            if (root.TryGetValue("results", out resultsRaw) && resultsRaw != null)
-            {
-                var resultsList = resultsRaw as System.Collections.IEnumerable;
-                if (resultsList != null)
-                {
-                    foreach (object rowRaw in resultsList)
-                    {
-                        var row = rowRaw as Dictionary<string, object>;
-                        if (row == null) throw Corrupt("result row is not an object");
-                        // R94 (S17a3-03): the null/absent numeric reads NaN
-                        // (the S17a-01 law) — "not measurable" survives the
-                        // round trip instead of silently becoming 0.0.
-                        object rawValue;
-                        double resultValue = double.NaN;
-                        if (row.TryGetValue("value", out rawValue) && rawValue != null)
+                        names = new string[counts.Count];
+                        for (int ch = 0; ch < names.Length; ch++)
                         {
-                            resultValue = Dicts.AsDouble(row, "value", double.NaN);
+                            names[ch] = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
                         }
-                        var result = new SessionResult
+                    }
+                    capture.ChannelNames = names;
+
+                    int longest = 0;
+                    capture.Channels = new double[counts.Count][];
+                    for (int ch = 0; ch < counts.Count; ch++)
+                    {
+                        int count = counts[ch];
+                        if (consumed + count > totalSamples)
                         {
-                            Name = Dicts.AsString(row, "name", ""),
-                            Channel = Dicts.AsString(row, "channel", ""),
-                            Value = resultValue,
-                            Unit = Dicts.AsString(row, "unit", "")
-                        };
-                        if (row.ContainsKey("pass") && row["pass"] is bool)
-                        {
-                            result.Pass = (bool)row["pass"];
+                            throw Corrupt("channel counts exceed the payload");
                         }
-                        document.Results.Add(result);
+                        var channel = new double[count];
+                        int copiedBytes = 0;
+                        while (copiedBytes < count * 8)
+                        {
+                            int want = Math.Min(slice.Length, count * 8 - copiedBytes);
+                            int got = ReadUpTo(stream, slice, want);
+                            if (got <= 0) throw Corrupt("payload truncated");
+                            Buffer.BlockCopy(slice, 0, channel, copiedBytes, got);
+                            checksum = Fnv1a64(checksum, slice, got);
+                            copiedBytes += got;
+                        }
+                        capture.Channels[ch] = channel;
+                        consumed += count;
+                        if (count > longest) longest = count;
+                    }
+                    if (capture.TriggerIndex < -1 || capture.TriggerIndex >= longest)
+                    {
+                        throw Corrupt("trigger index outside the capture");
+                    }
+                    object annotationsRaw;
+                    if (entry.TryGetValue("annotations", out annotationsRaw) && annotationsRaw != null)
+                    {
+                        capture.Annotations = CaptureAnnotations.FromDict(annotationsRaw);
+                    }
+                    document.Captures.Add(capture);
+                }
+                if (consumed != totalSamples)
+                {
+                    throw Corrupt("channel counts do not sum to the payload ("
+                        + consumed + " vs " + totalSamples + ")");
+                }
+                if (Fnv1a64Hex(checksum) != stored.ToUpperInvariant())
+                {
+                    throw Corrupt("payload checksum mismatch — file is damaged");
+                }
+
+                // ---- config ---------------------------------------------------
+                object configRaw;
+                if (root.TryGetValue("config", out configRaw) && configRaw is Dictionary<string, object>)
+                {
+                    foreach (var pair in (Dictionary<string, object>)configRaw)
+                    {
+                        document.Config[pair.Key] = pair.Value;
                     }
                 }
+
+                // ---- results --------------------------------------------------
+                object resultsRaw;
+                if (root.TryGetValue("results", out resultsRaw) && resultsRaw != null)
+                {
+                    var resultsList = resultsRaw as System.Collections.IEnumerable;
+                    if (resultsList != null)
+                    {
+                        foreach (object rowRaw in resultsList)
+                        {
+                            var row = rowRaw as Dictionary<string, object>;
+                            if (row == null) throw Corrupt("result row is not an object");
+                            // R94 (S17a3-03): the null/absent numeric reads NaN
+                            // (the S17a-01 law) — "not measurable" survives the
+                            // round trip instead of silently becoming 0.0.
+                            object rawValue;
+                            double resultValue = double.NaN;
+                            if (row.TryGetValue("value", out rawValue) && rawValue != null)
+                            {
+                                resultValue = Dicts.AsDouble(row, "value", double.NaN);
+                            }
+                            var result = new SessionResult
+                            {
+                                Name = Dicts.AsString(row, "name", ""),
+                                Channel = Dicts.AsString(row, "channel", ""),
+                                Value = resultValue,
+                                Unit = Dicts.AsString(row, "unit", "")
+                            };
+                            if (row.ContainsKey("pass") && row["pass"] is bool)
+                            {
+                                result.Pass = (bool)row["pass"];
+                            }
+                            document.Results.Add(result);
+                        }
+                    }
+                }
+                return document;
             }
-            return document;
         }
 
         // ------------------------------------------------------------------
@@ -473,13 +531,6 @@ namespace Enf.OcsFFT.Core.Capture
             throw Corrupt("timestamp is not ISO-8601: " + text);
         }
 
-        private static byte[] ToLittleEndianBytes(double[] samples)
-        {
-            var bytes = new byte[samples.Length * 8];
-            Buffer.BlockCopy(samples, 0, bytes, 0, bytes.Length);   // x86/x64: already LE
-            return bytes;
-        }
-
         private static bool StartsWithMagic(byte[] file)
         {
             if (file.Length < Magic.Length) return false;
@@ -490,18 +541,49 @@ namespace Enf.OcsFFT.Core.Capture
             return true;
         }
 
-        private static string Fnv1a64Hex(byte[] data)
+        // R98 (S17a3-04): the checksum accumulates over the SLICES — the
+        // same FNV-1a-64 stream as over the whole payload (the mirror
+        // proves the identity at random boundaries), computed without
+        // ever holding the payload.
+        private static ulong Fnv1a64(ulong hash, byte[] data, int length)
         {
             unchecked
             {
-                ulong hash = 14695981039346656037UL;
-                for (int i = 0; i < data.Length; i++)
+                for (int i = 0; i < length; i++)
                 {
                     hash ^= data[i];
                     hash *= 1099511628211UL;
                 }
-                return hash.ToString("X16", CultureInfo.InvariantCulture);
+                return hash;
             }
+        }
+
+        private static string Fnv1a64Hex(ulong hash)
+        {
+            return hash.ToString("X16", CultureInfo.InvariantCulture);
+        }
+
+        private static void ReadExactly(Stream stream, byte[] buffer, int length)
+        {
+            int read = 0;
+            while (read < length)
+            {
+                int n = stream.Read(buffer, read, length - read);
+                if (n <= 0) throw Corrupt("file truncated before the payload");
+                read += n;
+            }
+        }
+
+        private static int ReadUpTo(Stream stream, byte[] buffer, int length)
+        {
+            int read = 0;
+            while (read < length)
+            {
+                int n = stream.Read(buffer, read, length - read);
+                if (n <= 0) break;
+                read += n;
+            }
+            return read;
         }
 
         private static void MoveAtomically(string from, string to)

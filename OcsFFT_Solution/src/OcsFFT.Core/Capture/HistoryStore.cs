@@ -9,6 +9,16 @@
 //
 //   * capacity 1..10000; when full the OLDEST entry is dropped and
 //     DroppedCount says so — the bound is documented, the loss never silent;
+//   * R98 (S17a3-05, his V2 audit): the ring also bounds MEMORY — a byte
+//     budget on the retained sample payload (default 2 GiB). The count
+//     cap alone was a legal OOM (10000 captures x 50M samples); the law
+//     evicts the OLDEST past the budget, and the ONE live capture that
+//     alone busts it stays (the caller already owns its arrays — the
+//     ring never keeps PAST captures alive beyond the budget; the drop
+//     accounting tells the story). Strings and headers are not counted:
+//     the count cap already bounds them; the channels were the
+//     unbounded axis. Each entry's bytes count independently — a shared
+//     array is the caller's business, the bound stays conservative;
 //   * ids are sequential and never reused (a dropped id stays absent —
 //     ById is an honest null, not a recycled entry);
 //   * index 0 = NEWEST (the browser shows newest first); Entries() returns
@@ -51,25 +61,55 @@ namespace Enf.OcsFFT.Core.Capture
     /// <summary>A bounded ring of completed captures (History Mode).</summary>
     public sealed class HistoryStore
     {
+        /// <summary>The documented default budget: 2 GiB of retained
+        /// sample payload (the App's plain ring rides it).</summary>
+        public const long DefaultBudgetBytes = 2L * 1024 * 1024 * 1024;
+
         private readonly object _gate = new object();
         private readonly List<HistoryEntry> _entries = new List<HistoryEntry>();   // [0] = newest
         private readonly int _capacity;
+        private readonly long _budgetBytes;
+        private long _bytes;          // retained sample bytes (R98)
         private int _lastId;
         private int _dropped;
         private int _totalAdded;
 
-        /// <summary>Capacity 1..10000 (the documented bound).</summary>
+        /// <summary>Capacity 1..10000 (the documented bound), budgeted
+        /// at the 2 GiB default.</summary>
         public HistoryStore(int capacity)
+            : this(capacity, DefaultBudgetBytes)
+        {
+        }
+
+        /// <summary>Capacity 1..10000 AND a byte budget on the retained
+        /// sample payload — whichever bound trips first evicts (S17a3-05).</summary>
+        public HistoryStore(int capacity, long budgetBytes)
         {
             if (capacity < 1 || capacity > 10000)
             {
                 throw new ArgumentException("History capacity must be 1..10000 captures (got "
                     + capacity.ToString(CultureInfo.InvariantCulture) + ").");
             }
+            if (budgetBytes < 1)
+            {
+                throw new ArgumentException("History budget must be positive (got "
+                    + budgetBytes.ToString(CultureInfo.InvariantCulture) + " bytes).");
+            }
             _capacity = capacity;
+            _budgetBytes = budgetBytes;
         }
 
         public int Capacity { get { return _capacity; } }
+
+        /// <summary>The retained-sample byte budget (S17a3-05).</summary>
+        public long BudgetBytes { get { return _budgetBytes; } }
+
+        /// <summary>Sample bytes currently retained (the conservative
+        /// per-entry sum — sharing is the caller's business).</summary>
+        public long RetainedBytes
+        {
+            get { lock (_gate) { return _bytes; } }
+        }
 
         public int Count
         {
@@ -111,19 +151,43 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 throw new ArgumentException("Sample rate must be positive and finite.");
             }
+            long entryBytes = EntryBytes(channels);
             lock (_gate)
             {
                 var entry = new HistoryEntry(++_lastId, DateTime.UtcNow, label, sampleRateHz,
                     channels, detail);
                 _entries.Insert(0, entry);
+                _bytes += entryBytes;
                 if (_entries.Count > _capacity)
                 {
+                    _bytes -= EntryBytes(_entries[_entries.Count - 1].Channels);
+                    _entries.RemoveAt(_entries.Count - 1);
+                    _dropped++;
+                }
+                // R98 (S17a3-05): then the byte budget — the ring may not
+                // keep PAST captures alive beyond it. The ONE live capture
+                // that alone busts the budget stays (the caller already
+                // owns its arrays); everything older is evicted and the
+                // drop accounting tells the story.
+                while (_bytes > _budgetBytes && _entries.Count > 1)
+                {
+                    _bytes -= EntryBytes(_entries[_entries.Count - 1].Channels);
                     _entries.RemoveAt(_entries.Count - 1);
                     _dropped++;
                 }
                 _totalAdded++;
                 return entry;
             }
+        }
+
+        private static long EntryBytes(double[][] channels)
+        {
+            long bytes = 0;
+            foreach (double[] channel in channels)
+            {
+                bytes += (long)channel.Length * 8;
+            }
+            return bytes;
         }
 
         /// <summary>A copy of the entries, NEWEST FIRST.</summary>
@@ -154,6 +218,7 @@ namespace Enf.OcsFFT.Core.Capture
                 _dropped = 0;
                 _totalAdded = 0;
                 _lastId = 0;
+                _bytes = 0;
             }
         }
 

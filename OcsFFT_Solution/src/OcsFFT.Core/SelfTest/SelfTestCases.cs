@@ -15088,6 +15088,45 @@ namespace Enf.OcsFFT.Core
                 && ids.Count == 10,
                 "thread safety: 4 workers x 250 adds -> exactly 10 retained, 1000 counted, 990 dropped, 10 DISTINCT ids",
                 shared.Summary());
+
+            // ---- R98 (S17a3-05): the byte budget --------------------------
+            var budget = new HistoryStore(10, 40);   // five 8-byte entries max
+            for (int i = 1; i <= 7; i++)
+            {
+                budget.Add(new double[][] { new double[] { i } }, 1000.0,
+                    "b" + i.ToString(CultureInfo.InvariantCulture), "");
+            }
+            SelfTest.Check(budget.Count == 5 && budget.RetainedBytes == 40 && budget.DroppedCount == 2
+                && budget.MostRecent.Label == "b7" && budget.ById(2) == null,
+                "R98 the byte budget (S17a3-05 catch): the ring bounds MEMORY, not just count — a 40-byte budget over seven 8-byte adds keeps the newest FIVE (the count cap 10 never trips: the BYTE bound bound first), the drops are counted, and RetainedBytes says 40",
+                budget.Summary() + " bytes=" + budget.RetainedBytes.ToString(CultureInfo.InvariantCulture));
+
+            var giant = new HistoryStore(10, 40);
+            for (int i = 1; i <= 5; i++)
+            {
+                giant.Add(new double[][] { new double[] { i } }, 1000.0, "g" + i.ToString(CultureInfo.InvariantCulture), "");
+            }
+            giant.Add(new double[][] { new double[10] }, 1000.0, "giant", "");
+            SelfTest.Check(giant.Count == 1 && giant.RetainedBytes == 80 && giant.DroppedCount == 5
+                && giant.MostRecent.Label == "giant" && giant.ById(1) == null,
+                "R98 the live giant: the ONE capture that alone busts the budget STAYS (the caller already owns its arrays — the ring never keeps PAST captures alive beyond it); everything older is evicted and the accounting tells the story",
+                "count=" + giant.Count + " bytes=" + giant.RetainedBytes.ToString(CultureInfo.InvariantCulture));
+
+            SelfTest.Check(new HistoryStore(4).BudgetBytes == HistoryStore.DefaultBudgetBytes
+                && HistoryStore.DefaultBudgetBytes == 2L * 1024 * 1024 * 1024,
+                "R98 the default: the App's plain ring rides the documented 2 GiB budget (the count cap still rules when it binds first)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new HistoryStore(4, 0);
+            }, "R98 validation: a non-positive budget is refused");
+
+            var sharedRing = new HistoryStore(2, 24);
+            var sharedCh = new double[] { 1, 2, 3 };
+            sharedRing.Add(new double[][] { sharedCh }, 1000.0, "s1", "");
+            sharedRing.Add(new double[][] { sharedCh }, 1000.0, "s2", "");
+            SelfTest.Check(sharedRing.Count == 1 && sharedRing.RetainedBytes == 24 && sharedRing.DroppedCount == 1
+                && sharedRing.ById(2) != null,
+                "R98 the conservative bound: the SAME array added twice counts TWICE (sharing is the caller's business — the budget never leans on it)");
         }
     }
 
@@ -15616,6 +15655,48 @@ namespace Enf.OcsFFT.Core
                 }
                 SelfTest.Check(ThrowsInvalidData(sumPath),
                     "integrity: channel counts that do not sum to the payload are rejected");
+
+                // ---- R98 (S17a3-04): the one-copy container ------------------
+                string r98Path = Path.Combine(dir, "r98_peak.enfsession");
+                var r98Big = new double[100000];
+                for (int i = 0; i < r98Big.Length; i++) r98Big[i] = Math.Sin(i * 0.001);
+                var r98Doc = new SessionDocument { Name = "R98 peak", AppTag = "selftest" };
+                r98Doc.Captures.Add(new SessionCapture
+                {
+                    Label = "big", SampleRateHz = 1000.0,
+                    Channels = new[] { r98Big, new double[] { 1.5, -2.5 } }, TriggerIndex = 1
+                });
+                r98Doc.Captures.Add(new SessionCapture
+                {
+                    Label = "small", SampleRateHz = 48000.0,
+                    Channels = new[] { new double[1000] }, TriggerIndex = -1
+                });
+                SessionFile.Save(r98Path, r98Doc);   // 13 slices through the 8192-double slice
+                SessionDocument r98Loaded = SessionFile.Load(r98Path);
+                long r98Bits = 0, r98BitsLoaded = 0;
+                for (int i = 0; i < r98Big.Length; i++)
+                {
+                    r98Bits ^= BitConverter.DoubleToInt64Bits(r98Big[i]);
+                    r98BitsLoaded ^= BitConverter.DoubleToInt64Bits(r98Loaded.Captures[0].Channels[0][i]);
+                }
+                string r98Path2 = Path.Combine(dir, "r98_peak_b.enfsession");
+                SessionFile.Save(r98Path2, r98Doc);
+                byte[] r98A = File.ReadAllBytes(r98Path);
+                byte[] r98B = File.ReadAllBytes(r98Path2);
+                bool r98SameBytes = r98A.Length == r98B.Length;
+                for (int i = 0; r98SameBytes && i < r98A.Length; i++)
+                {
+                    if (r98A[i] != r98B[i]) r98SameBytes = false;
+                }
+                SelfTest.Check(r98Loaded.Captures.Count == 2
+                    && r98Loaded.Captures[0].Channels[0].Length == 100000
+                    && r98Bits == r98BitsLoaded
+                    && r98Loaded.Captures[0].Channels[1][1] == -2.5
+                    && r98Loaded.Captures[1].Channels[0].Length == 1000
+                    && r98SameBytes,
+                    "R98 the one-copy container (S17a3-04 catch): the save holds ONE 64 KB slice (two passes: hash, then write — the old shape retained a full chunks list AND an assembled 400 MB payload), the load streams every channel through the same slice into its final array (the old shape held the whole file AND a payload copy AND the channels — 3x alive), and a 100k-sample capture round-trips BIT-EXACT (the xor of every double's bits matches) with the save deterministic — the golden format rides untouched (the mirror proves byte-identity with the old assembler)",
+                    "xor=" + r98Bits.ToString(CultureInfo.InvariantCulture)
+                        + " bytes=" + r98A.Length.ToString(CultureInfo.InvariantCulture));
 
                 // ---- atomic saves --------------------------------------------
                 SelfTest.Check(!File.Exists(path + ".tmp"), "save leaves no temp file");

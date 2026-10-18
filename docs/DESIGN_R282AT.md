@@ -11818,3 +11818,59 @@ Battery **363/363**. Expected bench: **3193 passed / 0 failed without
 the DLL, 3194 with it** (+2 console cards).
 
 Firmware untouched. Stamp R282.193 / 0.1.193.
+
+## PART R98 — THE SESSION CONTAINER'S ONE-COPY PEAK + THE HISTORY RING'S BYTE BUDGET (S17a3-04 + S17a3-05)
+
+1. THE CONTAINER'S PEAK (S17a3-04). Save allocated TWO full copies of
+   the payload beyond the document — every channel was copied into a
+   RETAINED chunks list (ToLittleEndianBytes) and then the chunks were
+   assembled into one giant payload array (400 MB + 400 MB at the
+   50M-sample ceiling). Load held THREE at once: File.ReadAllBytes
+   pulled the whole file, the payload was copied out of it for the
+   checksum, and the channels were carved on top — 1.2 GB alive for a
+   400 MB file. THE LAW: one 64 KB slice (8192 doubles, under the LOH
+   threshold). Save = two passes over the document the caller already
+   owns (pass 1 hashes the slices — the checksum must be known before
+   the header is written; pass 2 writes them), byte-identical to the
+   old assembler's output (the mirror proves it; the D8BF golden and
+   every existing layout card still pass). Load streams the 8-byte
+   magic, the length, the header, then every channel straight through
+   the slice into its final array, the checksum riding the same slices
+   and verified once the LAST slice is read — strict load keeps its
+   exact contract: any inconsistency throws InvalidDataException,
+   nothing partial ever escapes. The per-channel copier and the
+   whole-array FNV die with their callers.
+2. THE RING'S BUDGET (S17a3-05). HistoryStore bounded COUNT
+   (1..10000 captures), never MEMORY — 10000 x 50M samples was a
+   legal OOM. THE LAW: a byte budget on the retained sample payload
+   (default 2 GiB; the App's plain ring rides it). The count cap runs
+   first, then the budget evicts the OLDEST past it; the ONE live
+   capture that alone busts it stays (the caller already owns its
+   arrays — the ring never keeps PAST captures alive beyond the
+   budget; DroppedCount and the new RetainedBytes tell the story).
+   Strings and headers are not counted (the count cap already bounds
+   them); each entry's bytes count independently — a shared array is
+   the caller's business, the bound stays conservative.
+
+Mirror-first (mirror_r98_session_peak_and_history_budget.py, 10 laws:
+the ledger-proven peak — old save 2x, old load 2x+ beyond the
+document vs ONE slice now; byte identity with the old assembler; the
+in-flight checksum identity at random boundaries; the bit-exact round
+trip with the R94 null law riding; truncation (multiple and
+non-multiple of 8); the flipped byte; the counts sum both ways; the
+60-trial randomized ring against a brute-force oracle; the live
+giant; shared/default/refused with the R105 count-cap goldens). The
+mirror trued its author once (the old load's ledger claim was
+overstated — the header is never duplicated; the honest claim is the
+whole file PLUS a full payload copy). Console +2 cards (the one-copy
+container: a 100k-sample capture rides 13 slices both ways and
+reloads bit-exact, the save deterministic; the byte budget: 40 bytes
+over seven 8-byte adds keeps five, the live giant stays, the default
+2 GiB, the refusal, the conservative shared count). Check #364 pins
+the slice constant, both passes' deciding lines, the streaming open,
+the budget loop and its giant guard (`> 1`), EntryBytes, the card
+markers, bans the assembler shapes, and runs the mirror. Negatives
+4/4. Battery **364/364**. Expected bench: **3199 passed / 0 failed
+without the DLL, 3200 with it** (+6 console checks: 1 + 5).
+
+Firmware untouched. Stamp R282.194 / 0.1.194.
