@@ -491,17 +491,21 @@ namespace Enf.OcsFFT.Core.Capture
             foreach (SessionResult result in results)
             {
                 if (result == null) throw new ArgumentException("Session result is null.");
-                // R94 (S17a3-03, his catch, chained with S11-08): the old
-                // shape THREW on a non-finite value — one poisoned
-                // RunningMeasurements (Vpp/mean/rms ride the document
-                // unfiltered) killed the WHOLE session save, every capture
-                // with it. THE LAW (the S17a-01 null law): the row is
-                // never dropped and the save never dies — a non-finite
-                // value is written as null, the only standard-JSON
-                // spelling of "not measurable"; the reader maps it back to
-                // NaN. The row survives so the reload can NAME the failed
-                // measurement instead of hiding it.
-                object valueToken = double.IsNaN(result.Value) || double.IsInfinity(result.Value)
+                // R94 (S17a3-03, his catch, chained with S11-08) + R99 (the
+                // first real bench): the old shape THREW on a non-finite
+                // value — one poisoned RunningMeasurements (Vpp/mean/rms
+                // ride the document unfiltered) killed the WHOLE session
+                // save, every capture with it. THE LAW (the S17a-01 null
+                // law): the row is never dropped and the save never dies.
+                // NaN — "not measurable" — is written as null, the only
+                // standard-JSON spelling; the reader maps it back to NaN.
+                // +/-Inf are MEASURABLE infinities (a railed signal), not
+                // absences: they ride the repo Json's OWN non-standard
+                // literals (Infinity / -Infinity — the writer's own
+                // dialect, round-tripped by the reader's sentinel bridge)
+                // and come back as themselves. The bench caught the first
+                // spelling nulling Inf too — the reload read NaN.
+                object valueToken = double.IsNaN(result.Value)
                     ? null
                     : (object)result.Value;
                 var row = new Dictionary<string, object>

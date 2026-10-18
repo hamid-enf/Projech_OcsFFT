@@ -12053,3 +12053,53 @@ name) — TRUED. Negatives 4/4. Battery **365/365**.
 THE HONEST METER: unchanged (R98's 3199/3200; no test count moved).
 
 Firmware untouched. Stamp R282.199 / 0.1.199.
+
+## PART R99 — THE FIRST REAL BENCH (the reckoning of the un-compilable era)
+
+The App layer built and the self-test RAN for the first time since
+the round chain began: **3192 passed / 7 failed of 3199** — the
+meter's predicted total was exact (3199 without the SciChart DLL).
+The 7 failures are the debt of the R83–R98 era: cards written blind
+against code that could not compile, and behavior changes that no
+bench ever verified. All seven were adjudicated this round — six
+blind goldens TRUED, one real law fix:
+
+1. R94 +Inf (a REAL code fix): ResultsToList nulled ±Inf alongside
+   NaN — the reload read NaN where +Inf had been. THE LAW: NaN —
+   "not measurable" — rides as null (standard JSON); ±Inf are
+   MEASURABLE infinities (a railed signal) and ride the repo Json's
+   OWN non-standard literals (Infinity / -Infinity, round-tripped by
+   the reader's sentinel bridge). The R94 static pin and the R94
+   mirror's L2/L3 laws were trued with it.
+2. The pre-R94 "NaN result refused" card — the refusal WAS the old
+   law; R94 removed it. TRUED: the NaN save completes, the row rides
+   as null, the reload reads NaN.
+3. R91 hole row: the blind golden expected the next feed all-clean,
+   but the 192 STAGED samples still carry the NaN — frame 2's window
+   [64..319] genuinely contains it (the hop overlap). TRUED: two
+   honest holes, frames 3..5 clean, the streamer survives.
+4. R77 off-bin f0: the blind golden said 52.25 ± 0.25; the mirror's
+   own estimator on the card's exact fixture (bin 10.45, 30 % H3 both
+   channels) lands at 51.9987 — the contaminated lobe fit reads a
+   quarter bin low. The C# matches the mirror to the digit. TRUED to
+   51.999 ± 0.05; THD/phi tolerances already held.
+5. R80 head ring: the blind golden counted 56 samples (pre + trigger
+   + 5 post); the family's own passing law (the post=1 card: 11
+   samples; the 30-sample cards: pre+post) counts the trigger as the
+   FIRST of the post block. TRUED: 55 samples, [851..905].
+6-7. R82 recovery door + torn tail: the blind golden hardcoded 8192
+   recovered — but the recorder's 64 KiB FileStream buffer holds back
+   whatever it holds (on the bench: the 20 480-byte reserved header
+   slot + the block's tail; only 45 045 payload bytes were on disk =
+   5630 whole samples; the torn +5 bytes read 5631 — the arithmetic
+   confirmed the mechanism exactly). A kill never flushes; the honest
+   recovered count is whatever the FILE holds. TRUED the R21 way: the
+   golden is DERIVED from the file's own bytes (machine-independent),
+   the values assert by index, the door law unchanged.
+
+THE METER, HONEST AT LAST: the first real bench of the era is
+recorded — 3192/3199. After this round: **3199 passed / 0 failed
+expected (3200 with the SciChart DLL)**. No new checks this round
+(the trued pins ride their own rounds); battery 365/365.
+
+Firmware untouched. Stamp R282.200 / 0.1.200.

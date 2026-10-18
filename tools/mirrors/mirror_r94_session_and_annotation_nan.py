@@ -49,11 +49,21 @@ def results_to_list_old(results):
 
 
 def results_to_list_new(results):
-    """R94: the row survives, the value is null (standard JSON)."""
+    """R94 + R99 (the first real bench): the row survives, the save never
+    dies. NaN — "not measurable" — rides as null (the only standard-JSON
+    spelling). +/-Inf are MEASURABLE infinities, not absences: they ride
+    the repo Json's OWN non-standard literals (Infinity / -Infinity —
+    the writer's dialect, round-tripped by the reader's sentinel bridge).
+    The bench caught the first spelling nulling Inf too — the reload
+    read NaN where +Inf had been."""
     out = []
     for name, value in results:
-        if value != value or value in (float("inf"), float("-inf")):
+        if value != value:
             out.append((name, None))
+        elif value == float("inf"):
+            out.append((name, "Infinity"))
+        elif value == float("-inf"):
+            out.append((name, "-Infinity"))
         else:
             out.append((name, value))
     return out
@@ -61,9 +71,14 @@ def results_to_list_new(results):
 
 def read_value(row_value, absent=False):
     """R94: null/absent numeric reads NaN (the S17a-01 law); a number
-    reads itself."""
+    reads itself. R99: the repo Json's sentinel bridge maps the
+    Infinity / -Infinity literals back to the infinities themselves."""
     if absent or row_value is None:
         return float("nan")
+    if row_value == "Infinity":
+        return float("inf")
+    if row_value == "-Infinity":
+        return float("-inf")
     return float(row_value)
 
 
@@ -122,13 +137,14 @@ def l01_the_catch():
 # L2 — THE NULL LAW (write) ------------------------------------------------
 @law
 def l02_null_write():
-    """The row is never dropped and the save never dies: a non-finite
-    value is written as null — NaN, +Inf and -Inf alike; a finite
-    value is written as the number itself."""
+    """The row is never dropped and the save never dies: NaN rides as
+    null (not measurable); +/-Inf ride the repo Json's own Infinity
+    literals (measurable infinities); a finite value is written as the
+    number itself."""
     rows = results_to_list_new([("Vpp", 2.5), ("mean", NAN), ("rms", 0.9),
                                 ("inf result", INF), ("neg inf", NINF)])
     assert rows == [("Vpp", 2.5), ("mean", None), ("rms", 0.9),
-                    ("inf result", None), ("neg inf", None)]
+                    ("inf result", "Infinity"), ("neg inf", "-Infinity")]
 
 
 # L3 — THE NULL LAW (read, the round trip) ----------------------------------
@@ -143,6 +159,11 @@ def l03_null_read():
     assert read_value(0.0) == 0.0                        # zero is ZERO, not NaN
     rt = [read_value(v) for _, v in results_to_list_new([("a", 1.5), ("b", NAN)])]
     assert rt[0] == 1.5 and rt[1] != rt[1]
+    # R99: the measurable infinities round-trip as themselves (the bench
+    # catch: the null spelling read them back as NaN)
+    rt2 = [read_value(v) for _, v in results_to_list_new(
+        [("rail+", INF), ("rail-", NINF)])]
+    assert rt2[0] == INF and rt2[1] == NINF
 
 
 # L4 — THE FILE ALWAYS LANDS --------------------------------------------------

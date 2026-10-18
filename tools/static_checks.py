@@ -31493,7 +31493,10 @@ def check_r94_session_and_annotation_nan_round():
 
     with open(os.path.join(CORE, 'Capture', 'SessionFile.cs'), 'r', encoding='utf-8-sig') as f:
         sf = f.read()
-    for tok in ('object valueToken = double.IsNaN(result.Value) || double.IsInfinity(result.Value)',
+    # R99 trued the token law: NaN alone rides as null; +/-Inf ride the
+    # repo Json's own Infinity literals (the bench caught the first
+    # spelling nulling Inf too — the reload read NaN, not +Inf).
+    for tok in ('object valueToken = double.IsNaN(result.Value)',
                 '? null',
                 'object rawValue;',
                 'double resultValue = double.NaN;',

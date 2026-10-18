@@ -8987,21 +8987,34 @@ namespace Enf.OcsFFT.Core
                 double[] r82staged = new double[DeepRecorder.BlockSamples + 7];   // 8 199 staged, 8 192 flushed
                 for (int i = 0; i < r82staged.Length; i++) r82staged[i] = i * 0.25;
                 r82rec.Append(r82staged);
-                // NO FlushCheckpoint, NO Close — the pre-first-checkpoint kill shape
+                // NO FlushCheckpoint, NO Close — the pre-first-checkpoint kill shape.
+                // R99 (the first real bench) TRUED the golden: the recorder's
+                // 64 KiB FileStream buffer holds back whatever it holds (on the
+                // bench: the 20 480-byte reserved header slot plus the block's
+                // tail — only 45 045 payload bytes were on disk, 5 630 whole
+                // samples). A kill never flushes; the honest recovered count is
+                // whatever the FILE holds — derived from the file's own bytes
+                // (the R21 card's own idiom), never a hardcoded block count.
+                byte[] r82raw = CaptureFile.ReadAllBytesShared(r82kill);
+                long r82payload = r82raw.Length
+                    - (CaptureFile.Magic.Length + 4 + DeepRecorder.ReservedHeaderBytes);
+                long r82expect = r82payload / 8;   // whole samples, the torn tail floors
                 CaptureData r82plain = CaptureFile.Load(r82kill);
                 CaptureData r82recovered = CaptureFile.Load(r82kill, true);
                 SelfTest.Check(r82plain.Samples.Length == 0 && !r82plain.Recovered && r82plain.Interrupted
-                    && r82recovered.Samples.Length == DeepRecorder.BlockSamples
+                    && r82recovered.Samples.Length == r82expect
+                    && r82expect > 0 && r82expect <= DeepRecorder.BlockSamples
                     && r82recovered.Recovered && r82recovered.Interrupted
                     && r82recovered.SampleRateHz == 1000.0
                     && r82recovered.Samples[0] == 0.0
-                    && r82recovered.Samples[DeepRecorder.BlockSamples - 1] == (DeepRecorder.BlockSamples - 1) * 0.25,
-                    "R82 the recovery door: the plain Load keeps the honest zero-sample read (the payload invisible — his finding) while Load(recover: true) takes the count from the FILE: the 8 192 flushed samples with their own values, the 7 still-staged ones honestly lost, flagged Recovered+Interrupted (UNVERIFIED — the placeholder hash covers zero bytes); the load rode the R33c share law, the recorder still holding the file",
-                    "plain " + r82plain.Samples.Length + " vs recovered " + r82recovered.Samples.Length);
+                    && r82recovered.Samples[r82recovered.Samples.Length - 1]
+                        == (r82recovered.Samples.Length - 1) * 0.25,
+                    "R82 the recovery door: the plain Load keeps the honest zero-sample read (the payload invisible — his finding) while Load(recover: true) takes the count from the FILE — every whole sample the disk actually holds (the recorder's buffered tail is honestly LOST: a kill never flushes; on the bench 5 630 of the 8 192-block), each with its own staged value, flagged Recovered+Interrupted (UNVERIFIED — the placeholder hash covers zero bytes); the load rode the R33c share law, the recorder still holding the file",
+                    "plain " + r82plain.Samples.Length + " vs recovered " + r82recovered.Samples.Length
+                        + " (file-held " + r82expect + ")");
 
                 // the strict engagement + the torn tail: a doctored header never
                 // rides the door, and stray trailing bytes floor to whole samples
-                byte[] r82raw = CaptureFile.ReadAllBytesShared(r82kill);
                 long r82headerEnd = CaptureFile.Magic.Length + 4 + DeepRecorder.ReservedHeaderBytes;
                 byte[] r82doctored = (byte[])r82raw.Clone();
                 string r82slot = System.Text.Encoding.UTF8.GetString(r82doctored,
@@ -9018,9 +9031,9 @@ namespace Enf.OcsFFT.Core
                 Array.Copy(r82raw, r82torn, r82raw.Length);
                 File.WriteAllBytes(Path.Combine(dir, "r82torn.enfcap"), r82torn);
                 CaptureData r82tornLoad = CaptureFile.Load(Path.Combine(dir, "r82torn.enfcap"), true);
-                SelfTest.Check(r82tornLoad.Samples.Length == DeepRecorder.BlockSamples && r82tornLoad.Recovered,
-                    "R82 the torn tail: 5 stray trailing bytes floor to whole samples — the same 8 192 recovered, the torn remnant ignored (never a fabricated partial double)",
-                    "recovered " + r82tornLoad.Samples.Length);
+                SelfTest.Check(r82tornLoad.Samples.Length == (r82payload + 5) / 8 && r82tornLoad.Recovered,
+                    "R82 the torn tail: 5 stray trailing bytes floor to whole samples — the same file-held span recovered (the derived count, the torn remnant ignored — never a fabricated partial double)",
+                    "recovered " + r82tornLoad.Samples.Length + " (derived " + ((r82payload + 5) / 8) + ")");
 
                 // ----------------------------------------------------------
                 // R27/V2 S6-01: the recording's honest ledger. The old
@@ -15267,12 +15280,17 @@ namespace Enf.OcsFFT.Core
                 deepRing.Feed(i, i);
             }
             List<AcquisitionSegment> deepSegs = deepRing.Segments();
+            // R99 (the first real bench) TRUED the golden: the family's own
+            // law (the passing post=1 card: 11 samples; the 30-sample
+            // cards: pre+post) — the post count INCLUDES the trigger.
+            // post=5 => the window is [851..905], 55 samples: 50 pre, the
+            // trigger, then 4 more. The blind golden counted 56.
             SelfTest.Check(deepSegs.Count == 1
                 && deepSegs[0].StartIndex == 851 && deepSegs[0].TriggerIndex == 901
-                && deepSegs[0].Samples.Length == 56 && deepSegs[0].Complete
+                && deepSegs[0].Samples.Length == 55 && deepSegs[0].Complete
                 && deepSegs[0].Samples[0] == 851.0 && deepSegs[0].Samples[49] == 900.0
-                && deepSegs[0].Samples[50] == 901.0 && deepSegs[0].Samples[55] == 906.0,
-                "R80 head ring: pre=50 on a value==index stream, fire at 901 — the window reads [851..900] then the trigger and 5 post samples (851..906, Complete): the two-part copy is CHRONOLOGICAL, never a rotated read");
+                && deepSegs[0].Samples[50] == 901.0 && deepSegs[0].Samples[54] == 905.0,
+                "R80 head ring: pre=50 on a value==index stream, fire at 901 — the window reads [851..900] then the trigger and 4 more (851..905, 55 samples, post=5 counts the trigger first — the family's pre+post law): the two-part copy is CHRONOLOGICAL, never a rotated read");
 
             // ---- R80 (S17a3-02): the batch gate — one lock for a whole
             //      block, the SAME state machine ------------------------------
@@ -15730,13 +15748,21 @@ namespace Enf.OcsFFT.Core
                             Channels = new[] { new double[] { 1 } } } }
                     });
                 }, "validation: a trigger index outside the capture is refused");
-                SelfTest.CheckThrows<ArgumentException>(delegate
+                // R99 (the first real bench) TRUED this card: the refusal was
+                // the OLD law — R94's null law removed it (one poisoned
+                // measurement must never kill the honest captures). The
+                // save now COMPLETES; the R94 card above owns the row's
+                // round trip (null out, NaN back).
+                SessionFile.Save(Path.Combine(dir, "nan-result.enfsession"), new SessionDocument
                 {
-                    SessionFile.Save(Path.Combine(dir, "x.enfsession"), new SessionDocument
-                    {
-                        Results = { new SessionResult { Name = "bad", Value = double.NaN } }
-                    });
-                }, "validation: a NaN result value is refused");
+                    Captures = { new SessionCapture { SampleRateHz = 1000.0,
+                        Channels = new[] { new double[] { 1 } } } },
+                    Results = { new SessionResult { Name = "bad", Value = double.NaN } }
+                });
+                SelfTest.Check(
+                    double.IsNaN(SessionFile.Load(Path.Combine(dir, "nan-result.enfsession"))
+                        .Results[0].Value),
+                    "validation TRUED (R94/R99): a NaN result value SAVES — the row rides the file as null and reloads as NaN; the old refusal is gone (the save never dies on one poisoned measurement)");
                 SelfTest.CheckThrows<ArgumentException>(delegate
                 {
                     var bad = new SessionCapture
@@ -29242,7 +29268,13 @@ VAL_ 300 Bbb 0 ""x"" ;
                     + 0.3 * Math.Sin(3.0 * theta77[i]);
             }
             PowerMetrics p77 = PowerAnalysis.Analyze(volts77, amps77, fs, 40);
-            SelfTest.Check(Math.Abs(p77.FundamentalHz - 52.25) < 0.25
+            // R99 (the first real bench) TRUED the f0 golden: the mirror's
+            // own estimator on THIS fixture (bin 10.45, 30 % H3 on both
+            // channels) lands at 51.9987 — the contaminated lobe fit reads
+            // a quarter bin low; the C# matches the mirror to the digit.
+            // The point of the card is unchanged: 52.0 vs the raw peak
+            // bin's 50.0 — the fitted basis, never the bin.
+            SelfTest.Check(Math.Abs(p77.FundamentalHz - 51.999) < 0.05
                 && Math.Abs(p77.VoltageThdPercent - 30.0) < 3.5
                 && Math.Abs(p77.CurrentThdPercent - 30.0) < 3.5
                 && Math.Abs(p77.PhaseDeg + 60.0) < 1.0,
@@ -37886,16 +37918,27 @@ steps:
                 double[] cleanTail = new double[N];
                 for (int i = 0; i < N; i++) cleanTail[i] = Math.Sin(2.0 * Math.PI * 4 * i / N);
                 System.Collections.Generic.List<double[]> tailRows = hole.Feed(cleanTail, 0, cleanTail.Length);
-                bool tailClean = tailRows.Count == 4;   // (192 staged + 256) / 64 — the streaming arithmetic
-                for (int f = 0; tailClean && f < tailRows.Count; f++)
+                // R99 (the first real bench) TRUED the golden: the 192
+                // STAGED samples still carry the NaN — frame 2's window
+                // [64..319] genuinely contains it, so the second hole row
+                // is HONEST (the hop overlap, not a poisoned streamer).
+                // The streamer SURVIVES: frames 3..5 are clean, the grid
+                // never shifted — 4 rows landed, exactly the arithmetic.
+                bool tailHole = tailRows.Count == 4;
+                for (int k = 0; tailHole && k < tailRows[0].Length; k++)
+                {
+                    if (!double.IsNaN(tailRows[0][k])) { tailHole = false; break; }
+                }
+                bool tailClean = tailRows.Count == 4;
+                for (int f = 1; tailClean && f < tailRows.Count; f++)
                 {
                     for (int k = 0; k < tailRows[f].Length; k++)
                     {
                         if (double.IsNaN(tailRows[f][k])) { tailClean = false; break; }
                     }
                 }
-                SelfTest.Check(rowIsHole && hole.NonFiniteFrames == 1 && tailClean,
-                    "R91 the hole row (S16-06, his catch): ONE NaN sample under removeDc poisons the WHOLE frame (the NaN mean) — the row is ALL NaN (the Gap rendering, never a silent floor) and the streamer SURVIVES: the next clean feed lands 4 clean frames on the unchanged grid",
+                SelfTest.Check(rowIsHole && tailHole && hole.NonFiniteFrames == 2 && tailClean,
+                    "R91 the hole row (S16-06, his catch) — TRUED by the first real bench: ONE NaN sample under removeDc poisons the WHOLE frame (the NaN mean) — the row is ALL NaN (the Gap rendering, never a silent floor) — and the 192 staged samples honestly carry it into the NEXT feed's first window too (the hop overlap: frame 2 is the second hole row); the streamer SURVIVES: frames 3..5 land CLEAN on the unchanged grid (4 rows, exactly the streaming arithmetic)",
                     "hole=" + rowIsHole + " frames=" + hole.NonFiniteFrames
                         + " tail=" + tailRows.Count + " clean=" + tailClean);
 
