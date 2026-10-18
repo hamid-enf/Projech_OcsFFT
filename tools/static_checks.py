@@ -27100,8 +27100,8 @@ def check_r33_using_coverage_round():
         problems.append('the R51 old per-bin Pow conversion must be GONE (the 500k-calls/frame item, S14-08)')
     if 'private static readonly double Ln10Over20 = Math.Log(10.0) / 20.0;' not in emc51:
         problems.append('the R51 engine constant must be the runtime\'s own ln(10)/20')
-    if 'return Absorb((double[])spectrum.Amplitudes.Clone());' not in emc51:
-        problems.append('the R51 Feed(result) must ride the spectrum\'s own amplitudes (zero transcendentals, S14-08)')
+    if 'return Absorb((double[])spectrum.Amplitudes.Clone(), dtSeconds);' not in emc51:
+        problems.append('the R51 Feed(result) must ride the spectrum\'s own amplitudes (zero transcendentals, S14-08; R90 added the dt parameter)')
     if 'public double[] TraceLinear' not in emc51:
         problems.append('the R51 TraceLinear must exist (the linear view, zero transcendentals)')
     if 'd < SpectrumAnalyzer.DbFloor' not in emc51:
@@ -31025,6 +31025,127 @@ def check_r89_one_preprocess_round():
 
 CHECKS.extend([
     ("R89 ONE preprocess, BOTH sites (S15-04 from his V2 line-by-line report). The preset row fed the RAW editor bins to the quality engines while the Measurements text measured a CLEANED copy -- an ideal sine half a bin off read THD+N ~ -33 dB under Hann on the preset row (the window's own skirt counted as noise) and ~ -47.5 dB on the panel: two numbers for one signal, two places in one UI. THE LAW: the clean is ONE code path in Core (SpectrumQualityPreprocess.Clean -- the pinned one-sided peak, the window's own DC pocket, the +/-2 core that survives, the skirt beyond it zeroed to the window's guard, clones never mutating the inputs); the Measurements text AND the preset row clean through it; the -3 dB width stays on the RAW arrays (the drawn shape's geometry is not the clean's business); the eligibility gate is untouched (the clean is not a laundering machine). Console +4 cards (the catch with the mirror's own numbers -- raw -32.96 dB vs cleaned -47.51 dB; the decisions; the pocket cap at a bin-2 tone; the bit-identical agreement). S15-08 heals with a citation (AllProminences is the S14-06 monotonic-stack table -- the O(N^2) walk is already dead). Mirror mirror_r89_one_preprocess.py (10 laws) is the executable spec", check_r89_one_preprocess_round),
+])
+
+
+def check_r90_real_step_rms_bridge_off_ui_round():
+    """R90 (the S15 wave's three live items, his V2 line-by-line
+    report). S15-05: the QP/Average detectors' one-pole steps rode the
+    BLOCK duration (m.Length/_analysisFs, e.g. 65 ms) while live
+    analyses arrive on a 250..1000 ms timer, discontinuous -- the
+    discharge between feeds was 4..15x undermodeled and an intermittent
+    burst read tens of dB high (a burst then four quiet frames 500 ms
+    apart still read -14 dB after two seconds of silence; the real step
+    decays past -100 dB). THE LAW: FeedDb/Feed gain the REAL-step
+    overloads (the wall-clock seconds since the previous feed); the
+    single-argument shapes keep the block period BIT-IDENTICAL (the
+    R162 goldens hold); a dead dt (0/negative/NaN/infinite) refuses by
+    name; the window rides RealDetectorStepSeconds at both live sites
+    and a newborn detector has no previous feed. S15-06: the harmonic
+    gate compared PEAK amplitudes against the IEC 61000-3-2 RMS table
+    -- 3.01 dB (10*log10(2)) harsher, a false FAIL on every compliant
+    device in the last 3 dB. THE LAW: EmcUnits.RmsFromPeakAmplitude
+    (peak/sqrt(2)) bridges at the measured[] fill; the verdict tail
+    says INDICATIVE and names the non-emulated 61000-4-7 apparatus
+    (200 ms windows, 5 Hz groups); the bridge never launders a real
+    violation (3.50 A peak = 2.475 A rms still fails). S15-07: the
+    export and the EMC autosave built the whole CSV string and wrote it
+    ON THE UI THREAD (a PASS->FAIL transition froze the verdict build;
+    with S14-01 fixed the freezes repeat). THE LAW: both leave the UI
+    thread -- the UI pays only the SnapshotForExport memcpy, the
+    worker builds and writes from the SNAPSHOT (a later edit can never
+    tear the file), the verdict says 'saving <path>' (never SAVED
+    before it is). Console +2 cards (the real step with the mirror's
+    own numbers + its dead-dt guard; the RMS bridge both directions).
+    Mirror mirror_r90_real_step_rms_bridge_off_ui.py (10 laws) is the
+    executable spec."""
+    problems = []
+    APP = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App')
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Fft', 'EmcAnalysis.cs'), 'r', encoding='utf-8-sig') as f:
+        emc_raw = f.read()
+    emc = ''.join(c for _kind, c in scan_csharp(emc_raw))
+    for tok in ('public bool FeedDb(double[] db, double dtSeconds)',
+                'public bool Feed(SpectrumResult spectrum, double dtSeconds)',
+                'private bool Absorb(double[] env, double dtSeconds)',
+                'return FeedDb(db, _framePeriodSeconds);',
+                'return Feed(spectrum, _framePeriodSeconds);',
+                'double ac = 1.0 - Math.Exp(-dtSeconds / (_chargeMs / 1000.0));',
+                'double ad = 1.0 - Math.Exp(-dtSeconds / (_dischargeMs / 1000.0));',
+                'double aa = 1.0 - Math.Exp(-dtSeconds / (_avgMs / 1000.0));',
+                'public static double RmsFromPeakAmplitude(double peakAmplitude)',
+                'return peakAmplitude / Math.Sqrt(2.0);'):
+        if tok not in emc:
+            problems.append('the Core detector/bridge lost: %r' % tok)
+    if 'The real step must be positive (seconds since the previous feed).' not in emc_raw:
+        problems.append('the dead-dt refusal must name its law')
+
+    with open(os.path.join(CORE, 'Fft', 'SpectrumExport.cs'), 'r', encoding='utf-8-sig') as f:
+        exp_raw = f.read()
+    for tok in ('public static SpectrumResult SnapshotForExport(SpectrumResult r)',
+                'SpectrumResult s = (SpectrumResult)r.MemberwiseClone();',
+                's.HarmonicAmplitudes = (double[])r.HarmonicAmplitudes.Clone();'):
+        if tok not in exp_raw:
+            problems.append('the export snapshot lost: %r' % tok)
+
+    with open(os.path.join(APP, 'Views', 'FftAnalyzerWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        win_raw = f.read()
+    if win_raw.count('FeedDb(m.Db, RealDetectorStepSeconds(frameSec));') != 2:
+        problems.append('BOTH live detector sites must ride the REAL step')
+    if win_raw.count('_detectorFeedTick = 0;') < 4:
+        problems.append('every newborn detector must reset the feed tick (the two live rebirths + the two rebuilds)')
+    for tok in ('private double RealDetectorStepSeconds(double frameSec)',
+                'if (last == 0) return frameSec;',
+                'if (dt <= 0) dt = 0.001;',
+                'measured[entry.Key] = EmcUnits.RmsFromPeakAmplitude(',
+                'the formal IEC 61000-4-7 200 ms / 5 Hz grouping is not emulated',
+                'SpectrumResult snapshot = SpectrumExport.SnapshotForExport(_lastMeasure);',
+                'SpectrumResult emcSnapshot = SpectrumExport.SnapshotForExport(_lastMeasure);',
+                'text += " \u00b7 saving " + path;',
+                'HintText.Text = "Exporting "'):
+        if tok not in win_raw:
+            problems.append('the window lost: %r' % tok)
+    # the off-UI DECISION lines (the R85 pin lesson: the launch itself,
+    # not only the body it once guarded)
+    if 'bins...";\n                System.Threading.Tasks.Task.Run(delegate' not in win_raw:
+        problems.append('the export launch must be the Task.Run decision line (S15-07)')
+    if 'SnapshotForExport(_lastMeasure);\n                    System.Threading.Tasks.Task.Run(delegate' not in win_raw:
+        problems.append('the autosave launch must be the Task.Run decision line (S15-07)')
+    if ' \u00b7 SAVED ' in win_raw:
+        problems.append('the autosave must never claim SAVED at fire time (saving, not saved)')
+    if win_raw.count('System.IO.File.WriteAllText(targetPath, content, Encoding.UTF8);') != 1 \
+            or 'File.WriteAllText(path, SpectrumExport.ToCsv(emcSnapshot), Encoding.UTF8);' not in win_raw:
+        problems.append('both writes must live on the worker, from the snapshots')
+
+    with open(os.path.join(APP, 'Views', 'FftAnalyzerWindow.xaml'), 'r', encoding='utf-8-sig') as f:
+        xaml = f.read()
+    if 'bridged to RMS' not in xaml or 'not emulated (R90/S15-06)' not in xaml:
+        problems.append('the XAML comment must carry the bridge + indicative law')
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R90 the real step (S15-05)',
+                "R90 the real step's guard",
+                'R90 the RMS bridge (S15-06)'):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r90_real_step_rms_bridge_off_ui.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r90_real_step_rms_bridge_off_ui.py must exist (mirror-first: the S15 wave round)')
+    else:
+        try:
+            r90r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r90r.stdout:
+                problems.append('mirror_r90_real_step_rms_bridge_off_ui.py must PASS: ' + r90r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r90_real_step_rms_bridge_off_ui.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R90 the S15 wave's three live items (S15-05 + S15-06 + S15-07 from his V2 line-by-line report). S15-05: the QP/Average detectors' one-pole steps rode the BLOCK duration while live analyses arrive on a 250..1000 ms timer discontinuous -- the discharge between feeds was 4..15x undermodeled (a burst then four quiet frames 500 ms apart still read -14 dB after two seconds of silence). LAW: the REAL-step overloads (the wall clock since the previous feed), the single-arg shapes BIT-IDENTICAL, a dead dt refuses by name, RealDetectorStepSeconds at both live sites, a newborn detector has no previous feed. S15-06: the harmonic gate compared PEAK amplitudes against the IEC RMS table -- 3.01 dB harsher, a false FAIL on compliant devices. LAW: EmcUnits.RmsFromPeakAmplitude bridges at the fill, the verdict says INDICATIVE and names the non-emulated 61000-4-7 apparatus, the bridge never launders a real violation. S15-07: the export and the EMC autosave built and wrote ON the UI thread. LAW: both leave it -- the UI pays only the SnapshotForExport memcpy, the worker builds from the SNAPSHOT (never torn), the verdict says 'saving <path>' (never SAVED before it is). Console +2 cards; mirror mirror_r90_real_step_rms_bridge_off_ui.py (10 laws) is the executable spec", check_r90_real_step_rms_bridge_off_ui_round),
 ])
 
 

@@ -48,6 +48,29 @@ namespace Enf.OcsFFT.Core.Fft
         // Spectrum CSV
         // ------------------------------------------------------------------
         /// <summary>One row per one-sided bin: bin, frequency (Hz), amplitude, dB.</summary>
+        /// <summary>R90 (S15-07, his V2 report): the export snapshot —
+        /// a memberwise copy with every ARRAY cloned. The export build
+        /// and the file write leave the UI thread; the snapshot is what
+        /// the worker reads, so an editor mutation after the click can
+        /// never tear the file (the UI thread pays only the memcpy).
+        /// The strings and scalars ride the memberwise copy untouched
+        /// (strings are immutable).</summary>
+        public static SpectrumResult SnapshotForExport(SpectrumResult r)
+        {
+            if (r == null) throw new ArgumentNullException("r");
+            SpectrumResult s = (SpectrumResult)r.MemberwiseClone();
+            if (r.Frequencies != null) s.Frequencies = (double[])r.Frequencies.Clone();
+            if (r.Amplitudes != null) s.Amplitudes = (double[])r.Amplitudes.Clone();
+            if (r.Db != null) s.Db = (double[])r.Db.Clone();
+            if (r.Re != null) s.Re = (double[])r.Re.Clone();
+            if (r.Im != null) s.Im = (double[])r.Im.Clone();
+            if (r.HarmonicAmplitudes != null)
+            {
+                s.HarmonicAmplitudes = (double[])r.HarmonicAmplitudes.Clone();
+            }
+            return s;
+        }
+
         public static string ToCsv(SpectrumResult r)
         {
             if (r == null) throw new ArgumentNullException("r");

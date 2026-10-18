@@ -11348,3 +11348,61 @@ Expected bench: **3174 passed / 0 failed without the DLL, 3175 with
 it** (+4 console cards).
 
 Firmware untouched. Stamp R282.185 / 0.1.185.
+
+## PART R90 — THE REAL STEP + THE RMS BRIDGE + THE OFF-UI WRITE (S15-05 + S15-06 + S15-07)
+
+The S15 wave's three live items, one round:
+
+1. THE REAL STEP (S15-05). The QP/Average detectors' one-pole steps
+   rode the BLOCK duration (m.Length/_analysisFs, e.g. 65 ms) while
+   live analyses arrive on a 250..1000 ms timer, discontinuous — the
+   discharge between feeds was 4..15x undermodeled and an intermittent
+   burst read tens of dB high (the mirror's catch: a burst then four
+   quiet frames 500 ms apart still read -14 dB after two seconds of
+   silence; the real step decays past -100 dB — the honest 94 dB the
+   old shape never modeled). THE LAW: FeedDb/Feed gain the REAL-step
+   overloads (the wall-clock seconds since the previous feed);
+   the single-argument shapes keep the block period BIT-IDENTICAL (the
+   R162 goldens hold untouched); a dead dt (0/negative/NaN/infinite)
+   refuses by name; the window rides RealDetectorStepSeconds at both
+   live sites and every newborn detector has no previous feed.
+2. THE RMS BRIDGE (S15-06). The harmonic gate compared PEAK amplitudes
+   against the IEC 61000-3-2 RMS table — 3.01 dB (10·log10(2)) harsher,
+   a false FAIL on every compliant device that sat in the last 3 dB
+   under the line (H3 at 2.60 A peak is 1.838 A rms: raw FAIL, bridged
+   PASS). THE LAW: EmcUnits.RmsFromPeakAmplitude (peak ÷ √2) bridges at
+   the measured[] fill; the verdict tail says INDICATIVE and names the
+   non-emulated formal apparatus (IEC 61000-4-7's 200 ms windows and
+   5 Hz groups); the bridge never launders a real violation (3.50 A
+   peak = 2.475 A rms still FAILS).
+3. THE OFF-UI WRITE (S15-07). The export and the EMC autosave built
+   the whole CSV string and wrote it ON THE UI THREAD — a PASS->FAIL
+   transition froze the verdict build, and with S14-01 fixed the
+   freezes repeat. THE LAW: both leave the UI thread — the UI pays
+   only the SnapshotForExport memcpy (a memberwise copy with every
+   array cloned, microseconds), the worker builds and writes from the
+   SNAPSHOT (a later editor mutation can never tear the file), and the
+   verdict says "saving <path>" — the write is in flight, never
+   claimed done before it is.
+
+Mirror-first (mirror_r90_real_step_rms_bridge_off_ui.py, 10 laws: the
+catch with the one-pole law's own numbers; the bit-identical
+compatibility; the dead-dt refusal; the precharge convention; the
+false-FAIL kill; the no-laundering guard; the label's two halves; the
+UI-time arithmetic — 30 ms old vs 0.3 ms new; the saving-not-saved
+honesty; the torn-read guard). Console +2 cards (the real step with
+the mirror's own numbers + its dead-dt guard; the RMS bridge both
+directions). Static check #356 pins the Core overloads and their
+validation message, the bridge helper, the snapshot, both live sites,
+all four tick resets, the fill-site bridge, the indicative tail, both
+Task.Run DECISION lines (the R85 pin lesson, relearned at NEG C: the
+first draft pinned the body and a synchronous `if (true)` slipped
+through green), the saving-not-saved text, the XAML comment, the two
+cards, and runs the mirror. The R51 pin was TRUED to the dt-carrying
+Absorb signature (the law stands, the shape gains its parameter).
+Negatives 4/4 (the real step dropped; the bridge dies; the export back
+on the UI; the mirror's catch-law dies). Battery **356/356**. Expected
+bench: **3178 passed / 0 failed without the DLL, 3179 with it** (+2
+console cards).
+
+Firmware untouched. Stamp R282.186 / 0.1.186.

@@ -192,13 +192,30 @@ namespace Enf.OcsFFT.Core.Fft
         /// gone — invisible in dB, a lie in the linear state).</summary>
         public bool Feed(SpectrumResult spectrum)
         {
+            // R90 (S15-05): the single-argument shape keeps the block
+            // period — BIT-IDENTICAL to the old arithmetic (the R162
+            // goldens hold untouched).
+            return Feed(spectrum, _framePeriodSeconds);
+        }
+
+        /// <summary>R90 (S15-05, his V2 report): Feed with the REAL
+        /// step — the seconds that actually passed since the previous
+        /// feed (the wall clock), not the block's own N/fs. In live mode
+        /// the analyses arrive on a 250..1000 ms timer while each block
+        /// covers only its own duration (e.g. 65 ms): the detector's
+        /// charge/discharge steps must ride the real cadence or an
+        /// intermittent burst reads tens of dB high (his own catch, the
+        /// S14-08 completion). A non-positive/NaN/infinite step refuses
+        /// by name.</summary>
+        public bool Feed(SpectrumResult spectrum, double dtSeconds)
+        {
             if (spectrum == null) throw new ArgumentNullException("spectrum");
             if (spectrum.Amplitudes != null && spectrum.Db != null
                 && spectrum.Amplitudes.Length == spectrum.Db.Length)
             {
-                return Absorb((double[])spectrum.Amplitudes.Clone());
+                return Absorb((double[])spectrum.Amplitudes.Clone(), dtSeconds);
             }
-            return FeedDb(spectrum.Db);
+            return FeedDb(spectrum.Db, dtSeconds);
         }
 
         /// <summary>The dB-trace overload (the detector works on any dB
@@ -212,21 +229,39 @@ namespace Enf.OcsFFT.Core.Fft
         /// NaN/+Inf/-Inf semantics are Pow's own (same limits).</summary>
         public bool FeedDb(double[] db)
         {
+            // R90 (S15-05): the single-argument shape keeps the block
+            // period — BIT-IDENTICAL to the old arithmetic.
+            return FeedDb(db, _framePeriodSeconds);
+        }
+
+        /// <summary>R90 (S15-05): the dB overload with the REAL step
+        /// (see Feed(SpectrumResult, double) — the same law, the dB
+        /// view's own engine untouched).</summary>
+        public bool FeedDb(double[] db, double dtSeconds)
+        {
             if (db == null) throw new ArgumentNullException("db");
             var env = new double[db.Length];
             for (int i = 0; i < db.Length; i++) env[i] = Math.Exp(db[i] * Ln10Over20);
-            return Absorb(env);
+            return Absorb(env, dtSeconds);
         }
 
         /// <summary>The shared one-pole absorb (R51: the engines meet
-        /// here — the state machine is untouched).</summary>
-        private bool Absorb(double[] env)
+        /// here — the state machine is untouched). R90 (S15-05): the
+        /// one-pole steps ride dtSeconds — the REAL step for the new
+        /// overloads, the block period for the single-argument
+        /// shapes.</summary>
+        private bool Absorb(double[] env, double dtSeconds)
         {
+            if (!(dtSeconds > 0) || double.IsInfinity(dtSeconds))
+            {
+                throw new ArgumentOutOfRangeException("dtSeconds",
+                    "The real step must be positive (seconds since the previous feed).");
+            }
             if (_qp != null && _qp.Length == env.Length)
             {
-                double ac = 1.0 - Math.Exp(-_framePeriodSeconds / (_chargeMs / 1000.0));
-                double ad = 1.0 - Math.Exp(-_framePeriodSeconds / (_dischargeMs / 1000.0));
-                double aa = 1.0 - Math.Exp(-_framePeriodSeconds / (_avgMs / 1000.0));
+                double ac = 1.0 - Math.Exp(-dtSeconds / (_chargeMs / 1000.0));
+                double ad = 1.0 - Math.Exp(-dtSeconds / (_dischargeMs / 1000.0));
+                double aa = 1.0 - Math.Exp(-dtSeconds / (_avgMs / 1000.0));
                 for (int i = 0; i < env.Length; i++)
                 {
                     double e = env[i];
@@ -283,6 +318,20 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>20·log10(√2) = 10·log10(2) — the peak-to-RMS penalty
         /// of a pure tone (the receiver an RMS meter is).</summary>
         public const double PeakToRmsDb = 3.0102999566398121;
+
+        /// <summary>R90 (S15-06, his V2 report): the harmonic gate's
+        /// bridge — the IEC 61000-3-2 table is amperes RMS, the
+        /// analyzer's HarmonicAmplitudes are PEAK amplitudes; a pure
+        /// tone's rms is its peak ÷ √2. Without the bridge the gate
+        /// compared a peak against an rms table — 3.01 dB (10·log10(2))
+        /// harsher, a false FAIL on every compliant device that sat in
+        /// the last 3 dB under the line. The verdict says INDICATIVE:
+        /// the formal IEC 61000-4-7 apparatus (200 ms windows, 5 Hz
+        /// groups) is not emulated.</summary>
+        public static double RmsFromPeakAmplitude(double peakAmplitude)
+        {
+            return peakAmplitude / Math.Sqrt(2.0);
+        }
 
         /// <summary>The full bridge: one spectrum bin in dBV peak to
         /// dBµV RMS, plus the user's correction in dB.</summary>

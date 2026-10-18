@@ -17527,6 +17527,30 @@ namespace Enf.OcsFFT.Core
                 && nanResult.Passed,
                 "limits: a NaN measurement is NotMeasured (honest), not a failure");
 
+            // ---- R90 (S15-06, his V2 report): THE RMS BRIDGE -------------
+            // The IEC table is amperes RMS; the analyzer's
+            // HarmonicAmplitudes are PEAK amplitudes. A compliant device's
+            // H3 at 2.60 A peak is 1.838 A rms — the raw peak compared it
+            // to the rms table and FAILED (3.01 dB harsher, his own
+            // number); the bridge reads PASS, and a genuinely
+            // non-compliant 3.50 A peak (2.475 A rms) still FAILS.
+            {
+                var rawPeak = new Dictionary<int, double> { { 3, 2.60 } };
+                var bridged = new Dictionary<int, double>
+                    { { 3, EmcUnits.RmsFromPeakAmplitude(2.60) } };
+                var bridgedBad = new Dictionary<int, double>
+                    { { 3, EmcUnits.RmsFromPeakAmplitude(3.50) } };
+                HarmonicGateResult rawGate = HarmonicGate.Evaluate(classA, rawPeak);
+                HarmonicGateResult bridgedGate = HarmonicGate.Evaluate(classA, bridged);
+                HarmonicGateResult badGate = HarmonicGate.Evaluate(classA, bridgedBad);
+                SelfTest.Check(!rawGate.Passed && bridgedGate.Passed && !badGate.Passed
+                    && Math.Abs(EmcUnits.RmsFromPeakAmplitude(2.60) - 1.83848) < 0.0005,
+                    "R90 the RMS bridge (S15-06): H3 at 2.60 A peak = 1.838 A rms vs the 2.30 A rms table — the raw peak read FAIL (the 3.01 dB false FAIL on a compliant device); the bridge reads PASS, and a real violation (3.50 A peak = 2.475 A rms) still FAILS — the bridge moves the unit, never the honesty",
+                    "raw=" + (rawGate.Passed ? "PASS" : "FAIL")
+                        + " bridged=" + (bridgedGate.Passed ? "PASS" : "FAIL")
+                        + " bad=" + (badGate.Passed ? "PASS" : "FAIL"));
+            }
+
             HarmonicLimitTable custom = new HarmonicLimitTable("custom H2",
                 new Dictionary<int, double> { { 2, 0.05 } });
             SelfTest.Check(!HarmonicGate.Evaluate(custom,
@@ -22582,6 +22606,38 @@ VAL_ 300 Bbb 0 ""x"" ;
             var bandA = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.001, 45.0, 500.0, 100.0);
             SelfTest.Check(bandA.ChargeMs == 45.0 && bandA.DischargeMs == 500.0,
                 "QP: band A constants available (45 ms charge / 500 ms discharge - the 9..150 kHz band)");
+
+            // ---- R90 (S15-05, his V2 report): THE REAL STEP --------------
+            // Live analyses arrive on a 250..1000 ms timer while each
+            // block covers only its own N/fs (e.g. 65 ms): the detector's
+            // discharge must ride the REAL cadence. A burst, then four
+            // quiet frames, 500 ms apart: the block-duration shape still
+            // read -14 dB after two seconds of silence; the real step
+            // decays past -100 dB (the mirror's own numbers).
+            {
+                var qpBlockDt = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.065);
+                var qpRealDt = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.065);
+                double[] burstFrame = { 0.0, -240.0 };
+                double[] quietFrame = { -240.0, -240.0 };
+                qpBlockDt.FeedDb(burstFrame);          // the precharge (the first feed)
+                qpRealDt.FeedDb(burstFrame, 0.065);    // the first feed: the block's own duration
+                for (int r90i = 0; r90i < 4; r90i++)
+                {
+                    qpBlockDt.FeedDb(quietFrame);            // the old law: dt = the block
+                    qpRealDt.FeedDb(quietFrame, 0.500);      // R90: dt = the real 500 ms
+                }
+                double blockDb = qpBlockDt.TraceDb[0];
+                double realDb = qpRealDt.TraceDb[0];
+                SelfTest.Check(blockDb > -20.0 && realDb < blockDb - 30.0,
+                    "R90 the real step (S15-05): a burst then four quiet frames 500 ms apart — the block-duration shape still read -14 dB after two seconds of silence; the REAL step decays past -100 dB (the honest 94 dB the old shape never modeled)",
+                    "block dt=" + blockDb.ToString("F1", CultureInfo.InvariantCulture)
+                        + " dB real dt=" + realDb.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+                bool refusedStep = false;
+                try { qpRealDt.FeedDb(quietFrame, 0.0); }
+                catch (ArgumentOutOfRangeException) { refusedStep = true; }
+                SelfTest.Check(refusedStep,
+                    "R90 the real step's guard: a dead dt (0, negative, NaN, infinite) refuses by name — the wall clock can jitter, a dead step is never silently clamped");
+            }
 
             // ---- R51 (the V2 audit's S14-08 cost item): the detector
             // rearrangement. The goldens are the Python mirror's

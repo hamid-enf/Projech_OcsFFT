@@ -299,7 +299,9 @@
              A table renders one bar per order (dB, the same 20·log10 axis
              as the spectrum) and the verdict lists EVERY order — missing
              orders are NotMeasured, never silent passes. Limits compare
-             against harmonic amplitudes in the signal's own unit. -->
+             against harmonic amplitudes bridged to RMS (÷√2) for the
+             IEC table — indicative; the formal 61000-4-7 grouping is
+             not emulated (R90/S15-06). -->
         <GroupBox Header="HARMONIC LIMITS — pass/fail (E3.1)" Margin="0,10,0,0">
             <StackPanel>
                 <StackPanel Orientation="Horizontal">

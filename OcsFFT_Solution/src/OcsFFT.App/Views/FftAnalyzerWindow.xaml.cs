@@ -222,6 +222,10 @@ namespace Enf.OcsFFT.App.Views
         // R162: the CISPR detectors ride the SAME hold trace (line 3).
         private SpectrumCisprDetector _qpHold;
         private SpectrumCisprDetector _avgHold;
+        // R90 (S15-05): the wall clock of the previous DETECTOR feed —
+        // the real step between two live analyses (the block's own N/fs
+        // is not the cadence; 0 = no previous feed).
+        private long _detectorFeedTick;
         private bool? _lastEmcPass;
         private bool _markerDelta;
         private bool _markerRefined;   // F-09: the peak-refined readout mode (default off — the nearest-bin law)
@@ -2020,8 +2024,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 double frameSec = m.Length / _analysisFs;
                 if (_qpHold == null || Math.Abs(_qpHold.FramePeriodSeconds - frameSec) > 1e-12)
+                {
                     _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
-                bool detLive = _qpHold.FeedDb(m.Db);
+                    _detectorFeedTick = 0;   // R90: a newborn detector has no previous feed
+                }
+                // R90 (S15-05): the detector rides the REAL step between
+                // feeds (the wall clock), never the block's own duration.
+                bool detLive = _qpHold.FeedDb(m.Db, RealDetectorStepSeconds(frameSec));
                 SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, AnalyzerPointBudget);
                 if (!detLive)
                 {
@@ -2032,8 +2041,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 double frameSec = m.Length / _analysisFs;
                 if (_avgHold == null || Math.Abs(_avgHold.FramePeriodSeconds - frameSec) > 1e-12)
+                {
                     _avgHold = new SpectrumCisprDetector(CisprDetectorKind.Average, frameSec);
-                bool detLive = _avgHold.FeedDb(m.Db);
+                    _detectorFeedTick = 0;   // R90: a newborn detector has no previous feed
+                }
+                // R90 (S15-05): the same law on the average detector.
+                bool detLive = _avgHold.FeedDb(m.Db, RealDetectorStepSeconds(frameSec));
                 SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, AnalyzerPointBudget);
                 if (!detLive)
                 {
@@ -2925,7 +2938,13 @@ namespace Enf.OcsFFT.App.Views
                     int index = entry.Key - 2;
                     if (index >= 0 && index < m.HarmonicAmplitudes.Length)
                     {
-                        measured[entry.Key] = m.HarmonicAmplitudes[index];
+                        // R90 (S15-06, his V2 report): the IEC table is
+                        // amperes RMS; the measurement is a PEAK
+                        // amplitude. The bridge is ÷√2 — without it the
+                        // gate was 3.01 dB harsher (a false FAIL on
+                        // every compliant device in the last 3 dB).
+                        measured[entry.Key] = EmcUnits.RmsFromPeakAmplitude(
+                            m.HarmonicAmplitudes[index]);
                     }
                 }
             }
@@ -2974,7 +2993,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 text.AppendLine();
             }
-            text.Append("(limits compare against harmonic amplitudes in the signal's own unit)");
+            // R90 (S15-06): the verdict names BOTH halves — the
+            // peak→RMS bridge and the non-emulated formal apparatus.
+            text.Append("(indicative: peak amplitudes bridged to RMS \u00f7\u221a2 for the IEC table; the formal IEC 61000-4-7 200 ms / 5 Hz grouping is not emulated)");
             SpectrumChart.SetParametricData(2, xs.ToArray(), ys.ToArray());
             if (topDb > _lastSpectrumYMax)
             {
@@ -3003,15 +3024,45 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                string content = dialog.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-                    ? SpectrumExport.ToJson(_lastMeasure, _lastSourceKind ?? "unknown",
-                        _lastSourceName ?? "", "exported from the ENF FFT Analyzer")
-                    : SpectrumExport.ToCsv(_lastMeasure);
-                System.IO.File.WriteAllText(dialog.FileName, content, Encoding.UTF8);
-                HintText.Text = "Exported: " + dialog.FileName
-                    + "  ·  " + _lastMeasure.Frequencies.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " bins  ·  window " + _lastMeasure.Window
-                    + (_editor != null && _editor.IsModified ? "  ·  EDITED state" : "  ·  unedited");
+                // R90 (S15-07, his V2 report): the build and the write
+                // leave the UI thread. The UI pays only the snapshot
+                // clone (a memcpy, microseconds); the ~3 MB string build
+                // and the file write live on the worker; the editor can
+                // mutate the live arrays freely — the file carries the
+                // state AT THE CLICK, never a torn mix.
+                SpectrumResult snapshot = SpectrumExport.SnapshotForExport(_lastMeasure);
+                string targetPath = dialog.FileName;
+                string exportSourceKind = _lastSourceKind ?? "unknown";
+                string exportSourceName = _lastSourceName ?? "";
+                string exportWindow = _lastMeasure.Window;
+                int exportBins = _lastMeasure.Frequencies.Length;
+                bool exportEdited = _editor != null && _editor.IsModified;
+                HintText.Text = "Exporting " + exportBins.ToString("N0", CultureInfo.InvariantCulture) + " bins...";
+                System.Threading.Tasks.Task.Run(delegate
+                {
+                    try
+                    {
+                        string content = targetPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                            ? SpectrumExport.ToJson(snapshot, exportSourceKind, exportSourceName,
+                                "exported from the ENF FFT Analyzer")
+                            : SpectrumExport.ToCsv(snapshot);
+                        System.IO.File.WriteAllText(targetPath, content, Encoding.UTF8);
+                        Dispatcher.BeginInvoke((Action)(delegate
+                        {
+                            HintText.Text = "Exported: " + targetPath
+                                + "  ·  " + exportBins.ToString("N0", CultureInfo.InvariantCulture)
+                                + " bins  ·  window " + exportWindow
+                                + (exportEdited ? "  ·  EDITED state" : "  ·  unedited");
+                        }));
+                    }
+                    catch (Exception ex)
+                    {
+                        Dispatcher.BeginInvoke((Action)(delegate
+                        {
+                            HintText.Text = "Export failed: " + ex.Message;
+                        }));
+                    }
+                });
             }
             catch (Exception ex)
             {
@@ -3580,6 +3631,27 @@ namespace Enf.OcsFFT.App.Views
             MarkerReadout.Text = "";
         }
 
+        /// <summary>R90 (S15-05, his V2 report): the REAL step between
+        /// two detector feeds — the wall clock, not the block's own
+        /// duration. In live mode the analyses arrive on a 250..1000 ms
+        /// timer while each block covers only its own N/fs (e.g. 65 ms):
+        /// the QP detector's discharge must ride the real cadence or an
+        /// intermittent burst reads tens of dB high (his own catch — the
+        /// timing was 4..15x off). The first feed (or a newborn
+        /// detector) has no previous tick: the block's own duration is
+        /// the honest fallback (the frame precharges the state
+        /// anyway).</summary>
+        private double RealDetectorStepSeconds(double frameSec)
+        {
+            long now = Environment.TickCount;
+            long last = _detectorFeedTick;
+            _detectorFeedTick = now;
+            if (last == 0) return frameSec;
+            double dt = (now - last) / 1000.0;
+            if (dt <= 0) dt = 0.001;   // two feeds within one tick: 1 ms, never zero
+            return dt;
+        }
+
         private double MarkerExcursionDb()
         {
             double value = ParseField(ExcursionBox.Text);
@@ -3784,8 +3856,28 @@ namespace Enf.OcsFFT.App.Views
                     Directory.CreateDirectory(dir);
                     string path = Path.Combine(dir,
                         "emc-fail-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".csv");
-                    File.WriteAllText(path, SpectrumExport.ToCsv(_lastMeasure));
-                    text += " · SAVED " + path;
+                    // R90 (S15-07): the autosave leaves the UI thread
+                    // (a PASS->FAIL transition must never freeze the
+                    // verdict build), and the verdict says "saving" —
+                    // the write is in flight, never claimed done before
+                    // it is. The worker builds from the SNAPSHOT: a
+                    // later edit can never tear the saved file.
+                    SpectrumResult emcSnapshot = SpectrumExport.SnapshotForExport(_lastMeasure);
+                    System.Threading.Tasks.Task.Run(delegate
+                    {
+                        try
+                        {
+                            File.WriteAllText(path, SpectrumExport.ToCsv(emcSnapshot), Encoding.UTF8);
+                        }
+                        catch (Exception ex)
+                        {
+                            Dispatcher.BeginInvoke((Action)(delegate
+                            {
+                                HintText.Text = "EMC autosave failed: " + ex.Message;
+                            }));
+                        }
+                    });
+                    text += " · saving " + path;
                 }
                 catch (Exception ex)
                 {
@@ -3910,6 +4002,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 double frameSec = _lastMeasure.Length / _analysisFs;
                 _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
+                _detectorFeedTick = 0;   // R90 (S15-05): a newborn detector has no previous feed
                 _qpHold.Feed(_lastMeasure);
                 SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, AnalyzerPointBudget);
             }
@@ -3917,6 +4010,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 double frameSec = _lastMeasure.Length / _analysisFs;
                 _avgHold = new SpectrumCisprDetector(CisprDetectorKind.Average, frameSec);
+                _detectorFeedTick = 0;   // R90 (S15-05): a newborn detector has no previous feed
                 _avgHold.Feed(_lastMeasure);
                 SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, AnalyzerPointBudget);
             }
