@@ -1251,7 +1251,11 @@ namespace Enf.OcsFFT.App.Views
                 double cellHz = 0.0;
                 if (_liveRows.Count > 0)
                 {
-                    db = LiveCellDb(t.Value, f.Value, out cellFrame, out cellBin);
+                    // R98f (the compile shadow): the R84 column local owns
+                    // the name — the live branch still passed the pre-R84
+                    // phantom `cellFrame` (CS0103; the App layer's first
+                    // compile since the round chain began).
+                    db = LiveCellDb(t.Value, f.Value, out cellColumn, out cellBin);
                     if (cellBin >= 0) cellHz = cellBin * (_liveFs / _liveStreamer.FftSize);
                 }
                 else if (_lastPooled != null)

@@ -14397,7 +14397,10 @@ def check_p29_frame_cell_labels():
                 "SpectrogramChart.AddTimeMarker(liveCellOffset);",
                 "double firstTime = _liveFirstFrame * hop / _liveFs + liveOff;",
                 "private double? LiveCellDb(double t, double f, out int cellFrame, out int cellBin)",
-                "db = LiveCellDb(t.Value, f.Value, out cellFrame, out cellBin);",
+                # R98f trued the local's name (the phantom cellFrame was
+                # the CS0103 bug's own spelling; the R84 law declared
+                # cellColumn — the readout names the drawn column).
+                "db = LiveCellDb(t.Value, f.Value, out cellColumn, out cellBin);",
                 "db = StftAnalyzer.PooledCellDb(_lastPooled, t.Value, f.Value, out cellColumn, out cellBin);",
                 "+ \" dB\"",
                 "+ \" @ \" + FormatFreq(cellHz) + \" cell\""):
@@ -32212,11 +32215,26 @@ def check_r98b_compile_shadow_round():
                         hit = True
                 if hit:
                     break
+
+    # ---- law 7 (R98f): the App layer's first compile — the CS0103 and
+    # CS0029 classes his build peeled ----
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'SpectrogramWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        sw = f.read()
+    if sw.count('db = LiveCellDb(t.Value, f.Value, out cellColumn, out cellBin);') != 1:
+        problems.append('the live marker readout must pass the DECLARED column local (CS0103 — the pre-R84 phantom name is not a variable)')
+    if 'LiveCellDb(t.Value, f.Value, out cellFrame' in sw:
+        problems.append('the phantom cellFrame argument is back (CS0103 — the R84 law declared cellColumn)')
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'FftAnalyzerWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        fw = f.read()
+    if fw.count('string exportWindow = _lastMeasure.Window.ToString();') != 1:
+        problems.append('the export hint must spell the window through the enum (CS0029 — Window is the WindowKind enum, not a string)')
+    if 'string exportWindow = _lastMeasure.Window;' in fw:
+        problems.append('the bare enum-to-string assignment is back (CS0029)')
     return problems
 
 
 CHECKS.extend([
-    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted). R98c law 4: the CS7036 class — every ParseFlowOrScalar call site carries the flow depth (the R95 signature change missed the two list-item sites; his build caught them; the fresh-start law: depth 0). R98d law 5: the CS0535 class — every ITransport implementer owns a Dispose, PER CLASS (comment/string-stripped, real brace matching — a nested class never ends its parent's block), and the CS1503 class — SciChart's FifoCapacity is NULLABLE (int?): arithmetic coalesces (`?? 0`, the ScopeDemoWindow idiom). R98e law 6: the CS0136 class in the Transport/Licensing test files — a name declared in a scope is never redeclared in a nested scope (the wave's own: WireSelfTest's method-scope `byte[] frame` golden vs the S1-23 card's `foreach (DeviceFrame frame ...)`); the scope model: real braces own scopes, paren-nested braces (initializers, argument delegates) are blanked from the parent but own nothing, statement headers belong to their statement, and every blanked range grows to its statement start then MERGES", check_r98b_compile_shadow_round),
+    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted). R98c law 4: the CS7036 class — every ParseFlowOrScalar call site carries the flow depth (the R95 signature change missed the two list-item sites; his build caught them; the fresh-start law: depth 0). R98d law 5: the CS0535 class — every ITransport implementer owns a Dispose, PER CLASS (comment/string-stripped, real brace matching — a nested class never ends its parent's block), and the CS1503 class — SciChart's FifoCapacity is NULLABLE (int?): arithmetic coalesces (`?? 0`, the ScopeDemoWindow idiom). R98e law 6: the CS0136 class in the Transport/Licensing test files — a name declared in a scope is never redeclared in a nested scope (the wave's own: WireSelfTest's method-scope `byte[] frame` golden vs the S1-23 card's `foreach (DeviceFrame frame ...)`); the scope model: real braces own scopes, paren-nested braces (initializers, argument delegates) are blanked from the parent but own nothing, statement headers belong to their statement, and every blanked range grows to its statement start then MERGES. R98f law 7: the App layer's first compile — CS0103 (SpectrogramWindow's live marker readout passed the pre-R84 phantom `cellFrame`; the R84 law declared `cellColumn`) and CS0029 (FftAnalyzerWindow's export hint assigned the WindowKind enum to a string — the enum spells its own display name)", check_r98b_compile_shadow_round),
 ])
 
 

@@ -12024,3 +12024,32 @@ in a nested scope stays green). Battery **365/365**.
 THE HONEST METER: unchanged (R98's 3199/3200; no test count moved).
 
 Firmware untouched. Stamp R282.198 / 0.1.198.
+
+## PART R98f — THE COMPILE-SHADOW ROUND VI (the App layer peels: CS0103 + CS0029)
+
+Transport, Licensing, Charting and even the Core.Tests harness all
+build on both TFMs now. The App layer compiled for the FIRST time
+since the round chain began — two errors peeled:
+
+1. CS0103 (SpectrogramWindow.xaml.cs:1254). The live marker readout
+   passed `out cellFrame` — a phantom from before R84; the R84
+   pooled-cell law declared `cellColumn` (the readout names the
+   DRAWN column) and updated the pooled branch but the live branch
+   kept the dead name. THE FIX: `out cellColumn`.
+2. CS0029 (FftAnalyzerWindow.xaml.cs:3037). The off-UI export
+   (R90's S15-07) captured `string exportWindow =
+   _lastMeasure.Window;` — but Window is the WindowKind ENUM. THE
+   FIX: the enum spells its own display name
+   (`_lastMeasure.Window.ToString()` — the identifiers are the
+   names: Hann, FlatTop, ...), the completion hint reads it.
+
+Law 7 joined the compile-shadow check (#365): both deciding lines
+pinned, both broken spellings banned (the phantom argument; the
+bare enum-to-string assignment). The battery then caught ONE more
+stale pin — P2-9 had locked the phantom spelling itself (the law is
+the readout naming the drawn cell; the phantom was the bug's own
+name) — TRUED. Negatives 4/4. Battery **365/365**.
+
+THE HONEST METER: unchanged (R98's 3199/3200; no test count moved).
+
+Firmware untouched. Stamp R282.199 / 0.1.199.

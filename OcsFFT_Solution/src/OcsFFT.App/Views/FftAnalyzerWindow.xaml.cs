@@ -3034,7 +3034,10 @@ namespace Enf.OcsFFT.App.Views
                 string targetPath = dialog.FileName;
                 string exportSourceKind = _lastSourceKind ?? "unknown";
                 string exportSourceName = _lastSourceName ?? "";
-                string exportWindow = _lastMeasure.Window;
+                // R98f (the compile shadow): Window is the WindowKind ENUM —
+                // the hint wants its name, spelled by the enum itself (the
+                // identifiers are the display names: Hann, FlatTop, ...).
+                string exportWindow = _lastMeasure.Window.ToString();
                 int exportBins = _lastMeasure.Frequencies.Length;
                 bool exportEdited = _editor != null && _editor.IsModified;
                 HintText.Text = "Exporting " + exportBins.ToString("N0", CultureInfo.InvariantCulture) + " bins...";
