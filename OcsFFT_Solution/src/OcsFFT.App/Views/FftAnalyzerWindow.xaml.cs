@@ -2454,6 +2454,21 @@ namespace Enf.OcsFFT.App.Views
             }
             double[] re = _editor.CopySpectrumRe();
             double[] im = _editor.CopySpectrumIm();
+            // R89 (S15-04): the QUALITY presets ride the SAME cleaned copy
+            // the Measurements text measures — the Core preprocess (the DC
+            // pocket + the fundamental's skirt beyond the engine's ±2
+            // signal group, zeroed on a copy). The old shape fed the RAW
+            // bins: an ideal sine read THD+N ≈ -33.5 dB under Hann here
+            // (the window's own skirt counted as noise) while the
+            // Measurements panel said the truth — two numbers for one
+            // signal, two places in one UI. The -3 dB width stays on the
+            // raw arrays below: it is the DRAWN shape's geometry, and the
+            // clean must never bend geometry.
+            int qBlock = Math.Max(2, (re.Length - 1) * 2);
+            double qEnbw = WindowFunctions.EnbwBins(_analysisWindow, qBlock, _analysisWindowParams);
+            QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(re, im, qEnbw);
+            double[] qre = q.Re;
+            double[] qim = q.Im;
             try
             {
                 int sel = PresetCombo.SelectedIndex;
@@ -2479,7 +2494,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (sel == 0)
                 {
-                    Ip3Result r = SpectrumPresets.Ip3Analyze(re, im, _analysisFs);
+                    Ip3Result r = SpectrumPresets.Ip3Analyze(qre, qim, _analysisFs);
                     PresetText.Text = "IP3   f1 " + FormatFreqHz(r.Fundamental1Hz)
                         + " · f2 " + FormatFreqHz(r.Fundamental2Hz)
                         + " · IM3 " + FormatFreqHz(r.Im3LowHz) + " / " + FormatFreqHz(r.Im3HighHz)
@@ -2489,8 +2504,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (sel == 1)
                 {
-                    SnrResult r = SpectrumPresets.SnrAnalyze(re, im, _analysisFs,
-                        _analysisWindow, _analysisWindowParams);   // S14-03: the guard rides the analysis window
+                    SnrResult r = SpectrumPresets.SnrAnalyze(qre, qim, _analysisFs,
+                        _analysisWindow, _analysisWindowParams);   // S14-03: the guard rides the analysis window   // R89: the cleaned copy (S15-04)
                     // S14-10 (R47): the preset's own line names its law —
                     // the strongest bin against the MEDIAN of the others
                     // (a per-bin tone-to-floor reading, NOT FftMetrics'
@@ -2511,27 +2526,28 @@ namespace Enf.OcsFFT.App.Views
                     // same preset row - every non-fundamental bin above DC
                     // is the noise+distortion (the spectrum-analyzer form,
                     // stated - never a silent notch substitution).
-                    ThdPlusNResult r = DistortionMetrics.ThdPlusNAnalyze(re, im, _analysisFs,
-                        _analysisWindow, _analysisWindowParams);   // S14-03
+                    ThdPlusNResult r = DistortionMetrics.ThdPlusNAnalyze(qre, qim, _analysisFs,
+                        _analysisWindow, _analysisWindowParams);   // S14-03   // R89: the cleaned copy (S15-04)
                     PresetText.Text = "THD+N   " + r.ThdPlusNPercent.ToString("F4", CultureInfo.InvariantCulture)
                         + " % · " + FormatDb(r.ThdPlusNDb)
                         + " dB · SINAD " + FormatDb(r.SinadDb)
                         + " dB · ENOB " + ((r.SinadDb - 1.76) / 6.02).ToString("F2", CultureInfo.InvariantCulture)
                         + " bit · f0 " + FormatFreqHz(r.FundamentalHz)
-                        + " (every non-fundamental bin above DC is the noise+distortion; ENOB = (SINAD-1.76)/6.02)";
+                        + " (every non-fundamental bin above DC is the noise+distortion; ENOB = (SINAD-1.76)/6.02)"
+                        + " — quality-cleaned (DC + the tone's skirt excluded, the Measurements law)";
                 }
                 else if (sel == 4)
                 {
-                    SfdrResult r = DistortionMetrics.SfdrAnalyze(re, im, _analysisFs,
-                        _analysisWindow, _analysisWindowParams);   // S14-03
+                    SfdrResult r = DistortionMetrics.SfdrAnalyze(qre, qim, _analysisFs,
+                        _analysisWindow, _analysisWindowParams);   // S14-03   // R89: the cleaned copy (S15-04)
                     PresetText.Text = "SFDR   " + FormatDb(r.SfdrDb)
                         + " dB · carrier " + FormatFreqHz(r.CarrierHz)
                         + " · spur " + FormatFreqHz(r.SpurHz);
                 }
                 else
                 {
-                    ImdResult r = DistortionMetrics.ImdAnalyze(re, im, _analysisFs,
-                        _analysisWindow, _analysisWindowParams);   // S14-03
+                    ImdResult r = DistortionMetrics.ImdAnalyze(qre, qim, _analysisFs,
+                        _analysisWindow, _analysisWindowParams);   // S14-03   // R89: the cleaned copy (S15-04)
                     PresetText.Text = "IMD   f1 " + FormatFreqHz(r.F1Hz)
                         + " · f2 " + FormatFreqHz(r.F2Hz)
                         + " · " + r.ProductCount.ToString(CultureInfo.InvariantCulture)
@@ -3138,64 +3154,21 @@ namespace Enf.OcsFFT.App.Views
                 // trusting the first bins or the carrier's shoulders. The
                 // presets themselves are UNCHANGED (their pinned console laws
                 // stand); the panel says what it excluded.
-                double[] qre = (double[])r.Re.Clone();
-                double[] qim = (double[])r.Im.Clone();
-                int qbins = Math.Min(qre.Length, qim.Length);
-                // R274 (his from-scratch audit): the peak search stays on the
-                // ONE-SIDED prefix. A real signal's bins N-k are the mirror
-                // image with EQUAL power — a full-array scan can land the
-                // "fundamental" on the mirror side (a tie broken by float
-                // luck), and the guarded lobe then covers the mirror region
-                // while the TRUE lobe reads as noise (mirror_r274 part A's
-                // NaN class).
-                int qhalf = qbins / 2;
-                int qpeak = 1;
-                for (int k = 2; k < qhalf; k++)
-                {
-                    if (qre[k] * qre[k] + qim[k] * qim[k]
-                        > qre[qpeak] * qre[qpeak] + qim[qpeak] * qim[qpeak])
-                    {
-                        qpeak = k;
-                    }
-                }
-                int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);   // R270: the WINDOW's own lobe width (Blackman ~5, Hann ~4, Rect ~3) — the R269 fixed 4 was blind   // the skirt, never reaching H2
-                int qsnrGuard = (int)Math.Ceiling(r.EnbwBins) + 4;   // the GENEROUS lobe guard (ceil(ENBW)+4 — the whole main lobe plus slack; computed here because the pocket below needs the window's own lobe width too)
-                // R274 (the DC pocket root): DC is a tone at bin 0 — its
-                // windowed lobe is exactly as wide as any tone's, and the
-                // FIXED 3-bin pocket left the flat-top's bin-4 delta and the
-                // parametric windows' integer-bin leakage sitting in the noise
-                // sum (mirror_r274 part C: FlatTop + 0.5 V of offset read 44
-                // dB under the old pocket vs 87 under its own lobe guard).
-                // The cap keeps the R270 law: the pocket can never eat the
-                // fundamental's guarded lobe (at 100 kS/s the tone at bin ~2
-                // shrinks it to nothing, exactly as before).
-                int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));
-                for (int k = 0; k <= qdcPocket; k++)
-                {
-                    qre[k] = 0; qim[k] = 0;   // the DC pocket (window leakage of any offset)
-                }
-                for (int k = Math.Max(0, qpeak - qguard); k <= Math.Min(qbins - 1, qpeak + qguard); k++)
-                {
-                    // R278 (the R277 audit's one INCORRECT, confirmed live on
-                    // his bench — card row 5: SINAD -3.6..-4 dB on a healthy
-                    // tone is the bug's own signature, the audit's board-like
-                    // prediction was -3.78 dB / ENOBst -0.92 bit): the CORE
-                    // (|k-qpeak| <= 2) STAYS. ThdPlusNAnalyze's own signal
-                    // group IS peak±2 (the same definition the preset row
-                    // uses on the raw arrays), so its internal peak search
-                    // still crowns the TRUE fundamental; only the skirt
-                    // BEYOND the engine's group (|k-qpeak| in (2, qguard])
-                    // is zeroed — the R269 off-bin skirt exclusion keeps its
-                    // whole meaning (a between-bins tone's smeared lobe never
-                    // counts as noise) while the signal itself is never
-                    // deleted from the copy the sine test measures. The DC
-                    // pocket can never touch the core (it stops at
-                    // qpeak-qsnrGuard-1, always below qpeak-2), so the two
-                    // laws cannot collide; the SNR line above is untouched
-                    // (it reads the RAW arrays through SnrPowerRatioDb).
-                    if (Math.Abs(k - qpeak) <= 2) continue;
-                    qre[k] = 0; qim[k] = 0;   // the fundamental's skirt beyond the engine's ±2 signal group
-                }
+                // R89 (S15-04, his V2 report: «دو عدد SNR/THD+N برای یک
+                // سیگنال در دو جای رابط متفاوت می‌شوند»): the clean is ONE
+                // law in Core now (SpectrumQualityPreprocess.Clean) — this
+                // text and the preset row clean the spectrum through the
+                // SAME code, so the same spectrum can never read two numbers
+                // again. The R270/R274/R278 laws (the one-sided peak, the
+                // window's own DC pocket, the ±2 core that survives) live in
+                // the Core file with their comments.
+                QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(r.Re, r.Im, r.EnbwBins);
+                double[] qre = q.Re;
+                double[] qim = q.Im;
+                int qbins = q.Bins;
+                int qpeak = q.PeakBin;
+                int qsnrGuard = q.SnrGuard;
+                int qdcPocket = q.DcPocket;
                 bool qDcPresent = Math.Abs(r.DcOffset) > 0.02 * Math.Max(1e-12, r.TotalRms);
                 double snrDb = double.NaN;
                 try

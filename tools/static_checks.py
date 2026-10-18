@@ -19877,8 +19877,13 @@ def check_r267_ergonomics_round():
          "private void UpdateWaveformHeader()",
          "ENOBst",   # R270: the sine-test ENOB keeps its line; the noise ENOB is the headline
          "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz,",   # R269+R39/S14-03: the cleaned copies, now window-guarded
-         "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);"],   # R270: window-aware
+         "QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(r.Re, r.Im, r.EnbwBins);"],   # R89: the clean is the Core law now
         "the before overlay + the named header + the QUALITY block")
+    # R89 (S15-04): the preprocess moved to Core (SpectrumQualityPreprocess)
+    # -- the law stands, the pin follows the code (the R86 truing law).
+    pre_r89 = read_text(os.path.join(core, "Fft", "SpectrumQualityPreprocess.cs")).decode("utf-8-sig", errors="replace")
+    if "int qguard = Math.Min(24, (int)Math.Ceiling(enbwBins) + 2);" not in pre_r89:
+        problems.append("SpectrumQualityPreprocess.cs lost the window-aware guard (R270's law, moved to Core in R89)")
 
     fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml", fft_xaml,
@@ -20111,11 +20116,16 @@ def check_r269_units_trust_round():
          "WaveformChart.SetLineStroke(0, 0xFF, 0x7A, 0x00, 2.0, null);",
          "private void AnnounceLiveState()",
          "the ring holds ",
-         "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);",   # R270: window-aware
+         "QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(r.Re, r.Im, r.EnbwBins);",   # R89: the clean is the Core law now
          "SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz,",
          "DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz,",
          "the signal CARRIES a DC offset"],
         "the opt-in cursors + the weights + the states + the cleaned QUALITY")
+    # R89 (S15-04): the preprocess moved to Core (SpectrumQualityPreprocess)
+    # -- the law stands, the pin follows the code (the R86 truing law).
+    pre_r89 = read_text(os.path.join(core, "Fft", "SpectrumQualityPreprocess.cs")).decode("utf-8-sig", errors="replace")
+    if "int qguard = Math.Min(24, (int)Math.Ceiling(enbwBins) + 2);" not in pre_r89:
+        problems.append("SpectrumQualityPreprocess.cs lost the window-aware guard (R270's law, moved to Core in R89)")
 
     fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml", fft_xaml,
@@ -20218,8 +20228,7 @@ def check_r270_precision_round():
     fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["case 4: return InterpolationMethod.WindowMatched;",
-         "int qguard = Math.Min(24, (int)Math.Ceiling(r.EnbwBins) + 2);",
-         "int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));",
+         "QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(r.Re, r.Im, r.EnbwBins);",   # R89: the clean is the Core law now
          '"  ENOB    ").Append(enobNoise.ToString("F2", nl)).Append(" bit")',
          "ENOBst",
          "its harmonics",
@@ -20506,7 +20515,7 @@ def check_r273_snr_power_law():
         problems.append("SelfTestCases.cs lost the SNR POWER-RATIO console law (the window-invariance pin)")
 
     fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
-    for needle in ("int qsnrGuard = (int)Math.Ceiling(r.EnbwBins) + 4;",
+    for needle in ("QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(r.Re, r.Im, r.EnbwBins);",   # R89: the site pin
                    "SpectrumAnalyzer.SnrPowerRatioDb(",
                    "(power ratio, window-invariant)",
                    "var qharmList = new List<int>();"):
@@ -20587,13 +20596,20 @@ def check_r274_window_audit_round():
                         "(harmonicBins = fundamentalBins * h — the R274 law rides inside the fold)")
 
     fft = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
-    for needle in ("int qhalf = qbins / 2;",
-                   "for (int k = 2; k < qhalf; k++)",
-                   "int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));",
+    for needle in ("QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(r.Re, r.Im, r.EnbwBins);",   # R89: the site pin
                    "if (qDcPresent && qpeak <= qsnrGuard)",
                    "the signal lobe overlaps the DC lobe"):
         if needle not in fft:
             problems.append("FftAnalyzerWindow.xaml.cs lost '%s' (the R274 audit's peak/pocket/guard laws)" % needle)
+    # R89 (S15-04): the preprocess moved to Core (SpectrumQualityPreprocess)
+    # -- the law stands, the pin follows the code (the R86 truing law).
+    pre_r89 = read_text(os.path.join(core, "Fft", "SpectrumQualityPreprocess.cs")).decode("utf-8-sig", errors="replace")
+    for needle in ("int qhalf = qbins / 2;",
+                   "for (int k = 2; k < qhalf; k++)",
+                   "int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));",
+                   "if (qre[k] * qre[k] + qim[k] * qim[k]"):
+        if needle not in pre_r89:
+            problems.append("SpectrumQualityPreprocess.cs lost '%s' (the R274 audit's one-sided peak + pocket laws, moved to Core in R89)" % needle)
 
     tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
     if "FlatTop a4 restored to POSITIVE 0.006947368" not in tests:
@@ -20981,9 +20997,11 @@ def check_r278_round():
         "if (Math.Abs(k - qpeak) <= 2) continue;",
         "the fundamental's skirt beyond the engine",
     ):
-        if token not in fft:
-            problems.append("FftAnalyzerWindow.xaml.cs lost the ENOBst core-exclusion "
-                            "fix (missing '%s')" % token)
+        pre_r278 = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                                          "Fft", "SpectrumQualityPreprocess.cs")).decode("utf-8-sig", errors="replace")
+        if token not in pre_r278:
+            problems.append("SpectrumQualityPreprocess.cs lost the ENOBst core-exclusion "
+                            "fix (missing '%s' -- moved to Core in R89)" % token)
 
     # the scope window: all four scope laws
     scope_path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views",
@@ -30920,6 +30938,93 @@ def check_r88_wire_device_honesty_round():
 
 CHECKS.extend([
     ("R88 the WireDevice honesty quartet (S1-21 + S1-22 + S1-23 + S1-24 from his V2 line-by-line report). S1-21: SerialPortTransport.BytesAvailable translated a dead port's IOException into 0 -- the pump idled FOREVER at 'no data' while the command path lied '0 byte(s) waiting on serial RX' with the cable pulled. S1-22: Start never cleared _expectedIndex nor the counters -- a restart from index 0 had 19 of 20 frames counted duplicates and the last SEWN onto the stale head. S1-23: ChannelIdFor mapped the wire index into request.Channels[index] -- only a PREFIX request worked; CH2 alone on a CH1+CH2 wire got NOTHING. S1-24: a consumer exception killed the pump as 'Wire read failed' and Stop's unbounded Join deadlocked a Dispatcher.Invoke consumer. THE LAW (EnfDevice's own shapes): the swallow dies (dead link = ERROR -> Faulted + the Error event; 'serial RX unreadable'); Start clears the ledger + counters (per-run accounting); the channel is its NAME (the requested-id set, any order/subset; ChannelIdFor dies); the DataAvailable raise is isolated ('DataAvailable consumer failed:' -- the pump LIVES) and Stop's Join is bounded (500 ms). Seats healed with citations: S1-03 (the dseq ledger: missing = seqDiff-1 once, late dropped WHOLE -- GPT-F01) and S1-18 (the Completed comment tells the truth; EOS rides EndOfSessionReceived). Console +4 cards; mirror mirror_r88_wire_device_honesty.py (10 laws) is the executable spec", check_r88_wire_device_honesty_round),
+])
+
+
+def check_r89_one_preprocess_round():
+    """R89 (S15-04, his V2 line-by-line report): ONE preprocess, BOTH
+    sites. The preset row (THD+N, SFDR, IMD, SNR, IP3) fed the RAW
+    editor bins to the quality engines while the Measurements text
+    measured a CLEANED copy (the R269/R270/R274/R278 laws, inline):
+    an ideal sine half a bin off read THD+N ~ -33 dB under Hann on the
+    preset row (the window's own skirt counted as noise) and ~ -47.5 dB
+    on the panel -- two numbers for one signal, two places in one UI.
+    THE LAW: the clean is ONE code path in Core
+    (SpectrumQualityPreprocess.Clean -- the pinned one-sided peak, the
+    window's own DC pocket, the +/-2 core that survives, the skirt
+    beyond it zeroed to the window's guard, clones never mutating the
+    inputs); the Measurements text AND the preset row clean through
+    it; the -3 dB width preset stays on the RAW arrays (it is the
+    DRAWN shape's geometry and the clean must never bend geometry);
+    the eligibility gate is untouched (the clean is not a laundering
+    machine). Console +4 cards (the catch with the mirror's own
+    numbers; the decisions; the pocket cap at a bin-2 tone; the
+    bit-identical agreement). Adjudicated beside it: S15-08 heals with
+    a citation (SpectrumMarkers.AllProminences is the S14-06
+    monotonic-stack table, <= 4N operations -- the O(N^2) walk the
+    report describes is already dead). Mirror
+    mirror_r89_one_preprocess.py (10 laws) is the executable spec."""
+    problems = []
+    APP = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App')
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Fft', 'SpectrumQualityPreprocess.cs'), 'r', encoding='utf-8-sig') as f:
+        pre_raw = f.read()
+    pre = ''.join(c for _kind, c in scan_csharp(pre_raw))
+    for tok in ('public static QualityCleanedSpectrum Clean(double[] re, double[] im, double enbwBins)',
+                'result.Re = (double[])re.Clone();',
+                'result.Im = (double[])im.Clone();',
+                'int qhalf = qbins / 2;',
+                'int qguard = Math.Min(24, (int)Math.Ceiling(enbwBins) + 2);',
+                'int qsnrGuard = (int)Math.Ceiling(enbwBins) + 4;',
+                'int qdcPocket = Math.Max(0, Math.Min(qsnrGuard, qpeak - qsnrGuard - 1));',
+                'if (Math.Abs(k - qpeak) <= 2) continue;'):
+        if tok not in pre:
+            problems.append('the Core clean lost: %r' % tok)
+
+    with open(os.path.join(APP, 'Views', 'FftAnalyzerWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        win_raw = f.read()
+    if win_raw.count('QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(r.Re, r.Im, r.EnbwBins);') != 1:
+        problems.append('the Measurements site must call the ONE Core clean (r.Re/r.Im/r.EnbwBins)')
+    if win_raw.count('QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(re, im, qEnbw);') != 1:
+        problems.append('the preset site must call the ONE Core clean on the EDITOR arrays')
+    if win_raw.count('WindowFunctions.EnbwBins(_analysisWindow, qBlock, _analysisWindowParams);') != 1:
+        problems.append('the preset site must derive the ENBW from the CURRENT window (the same law the analyzer uses)')
+    for tok in ('Ip3Analyze(qre, qim, _analysisFs)',
+                'SnrAnalyze(qre, qim, _analysisFs',
+                'ThdPlusNAnalyze(qre, qim, _analysisFs',
+                'SfdrAnalyze(qre, qim, _analysisFs',
+                'ImdAnalyze(qre, qim, _analysisFs',
+                'Width3DbAnalyze(re, im, _analysisFs)'):
+        if tok not in win_raw:
+            problems.append('the preset engines lost their side: %r' % tok)
+    if 'quality-cleaned (DC + the tone' not in win_raw:
+        problems.append('the preset row must SAY what it ate (the R269 law: the panel says what it excluded)')
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R89 the one preprocess (his catch, S15-04)',
+                "R89 the clean's own decisions",
+                "R89 the pocket's cap",
+                'R89 the agreement'):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r89_one_preprocess.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r89_one_preprocess.py must exist (mirror-first: the one-preprocess round)')
+    else:
+        try:
+            r89r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r89r.stdout:
+                problems.append('mirror_r89_one_preprocess.py must PASS: ' + r89r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r89_one_preprocess.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R89 ONE preprocess, BOTH sites (S15-04 from his V2 line-by-line report). The preset row fed the RAW editor bins to the quality engines while the Measurements text measured a CLEANED copy -- an ideal sine half a bin off read THD+N ~ -33 dB under Hann on the preset row (the window's own skirt counted as noise) and ~ -47.5 dB on the panel: two numbers for one signal, two places in one UI. THE LAW: the clean is ONE code path in Core (SpectrumQualityPreprocess.Clean -- the pinned one-sided peak, the window's own DC pocket, the +/-2 core that survives, the skirt beyond it zeroed to the window's guard, clones never mutating the inputs); the Measurements text AND the preset row clean through it; the -3 dB width stays on the RAW arrays (the drawn shape's geometry is not the clean's business); the eligibility gate is untouched (the clean is not a laundering machine). Console +4 cards (the catch with the mirror's own numbers -- raw -32.96 dB vs cleaned -47.51 dB; the decisions; the pocket cap at a bin-2 tone; the bit-identical agreement). S15-08 heals with a citation (AllProminences is the S14-06 monotonic-stack table -- the O(N^2) walk is already dead). Mirror mirror_r89_one_preprocess.py (10 laws) is the executable spec", check_r89_one_preprocess_round),
 ])
 
 

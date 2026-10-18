@@ -11292,3 +11292,59 @@ Join. Negatives 4/4. Battery **354/354**. Expected bench: **3170
 passed / 0 failed without the DLL, 3171 with it** (+4 console cards).
 
 Firmware untouched. Stamp R282.184 / 0.1.184.
+
+## PART R89 — ONE PREPROCESS, BOTH SITES (S15-04)
+
+His V2 report's catch, confirmed live on the tree: the preset row
+(IP3/SNR/THD+N/SFDR/IMD) fed the RAW editor bins to the quality
+engines while the Measurements text measured a CLEANED copy (the
+R269/R270/R274/R278 laws, sixty lines inline) — an ideal sine half a
+bin off read THD+N ~ -33 dB under Hann on the preset row (the window's
+own skirt counted as noise) and ~ -47.5 dB on the panel: two numbers
+for one signal, two places in one UI. His own fix is the law: the
+presets use the SAME preprocess the measurement text uses.
+
+THE LAW: the clean is ONE code path in Core —
+SpectrumQualityPreprocess.Clean(re, im, enbwBins), the pinned laws
+carried with their comments (the one-sided peak search of R274, the
+window's own DC pocket of R274/R270 capped so it can never eat the
+fundamental, the +/-2 core that survives of R278, the skirt beyond it
+zeroed to the window's guard of R270, clones never mutating the
+caller's arrays). The Measurements text and the preset row both clean
+through it — one spectrum, one number, by construction. The -3 dB
+width preset stays on the RAW arrays: it is the DRAWN shape's own
+geometry, and the clean bends geometry (the mirror's L8: a lobe whose
+-3 dB crossing sits beyond the +/-2 group walks 8 bins raw but 6 on
+the cleaned copy). The eligibility gate is untouched — the clean is
+not a laundering machine for aggregate sources.
+
+The extraction was the R86 truing discipline again, seven pins deep:
+six checks (R267/R269/R270/R273/R274/R278) pinned the inline lines in
+the window; every pin followed its law into the Core file (the site
+pins now name the Clean call, the law pins read
+SpectrumQualityPreprocess.cs with the enbwBins signature).
+
+Adjudicated beside it: S15-08 heals with a citation —
+SpectrumMarkers.AllProminences is the S14-06 monotonic-stack table
+(<= 4N stack operations; its own comment documents the O(N^2) walk it
+replaced, "tens of seconds at 262k bins"), so the Peak/->/<- clicks
+the report worried about are already O(N).
+
+Mirror-first (mirror_r89_one_preprocess.py, 10 laws: the catch with
+the report's own number class — raw -32.96 dB vs cleaned -47.51 dB,
+14.5 dB of honest signal recovered; the bit-identical agreement; the
+pocket law with the bin-2 cap; the skirt law with the surviving
+neighbour tone; the one-sided peak; the clone law; the editor truth —
+a hand-set bin survives the clean; the geometry law; the gate; the
+guard sweep to the 24 cap). Console +4 cards (the catch through the
+REAL engine with the mirror's own numbers; the clean's decisions; the
+pocket cap at a bin-2 tone; the bit-identical agreement). Static
+check #355 pins the Core law line by line, both window sites, the
+engine sides (the five cleaned, the width raw), the said-aloud
+exclusion note, the four cards, and runs the mirror. Negatives 4/4
+(the preset site reverts to raw; the width rides the cleaned copy;
+the +/-2 core dies; the mirror's catch-law dies). Battery **355/355**.
+Expected bench: **3174 passed / 0 failed without the DLL, 3175 with
+it** (+4 console cards).
+
+Firmware untouched. Stamp R282.185 / 0.1.185.

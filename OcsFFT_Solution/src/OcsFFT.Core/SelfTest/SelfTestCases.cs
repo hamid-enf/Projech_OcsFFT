@@ -2685,6 +2685,96 @@ namespace Enf.OcsFFT.Core
                     + " enob=" + qenob.ToString("F3", CultureInfo.InvariantCulture));
             }
 
+            // ---- R89 (S15-04, his V2 report): ONE preprocess, BOTH sites ----
+            // The preset row fed the RAW bins while the Measurements text
+            // measured a CLEANED copy: an ideal sine read THD+N ~ -33 dB
+            // under Hann on the preset row (the window's own skirt counted
+            // as noise) and the truth on the panel — two numbers for one
+            // signal, two places in one UI. The clean is ONE law in Core
+            // now; these cards pin it where the engines live.
+            {
+                // THE CATCH: an ideal Hann sine half a bin off — raw vs
+                // cleaned through the REAL engine (the mirror's own
+                // numbers: raw -32.96 dB, cleaned -47.51 dB).
+                int r89n = 8192;
+                double r89fs = 16384.0;
+                var r89re = new double[r89n];
+                var r89im = new double[r89n];
+                for (int i = 0; i < r89n; i++)
+                {
+                    double w = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / r89n);   // Hann
+                    r89re[i] = w * 0.9 * Math.Sin(2.0 * Math.PI * 1000.5 * i / r89n);
+                }
+                FftEngine.Forward(r89re, r89im);
+                double r89enbw = WindowFunctions.EnbwBins(WindowKind.Hann, r89n, null);
+                ThdPlusNResult r89raw = DistortionMetrics.ThdPlusNAnalyze(
+                    r89re, r89im, r89fs, WindowKind.Hann, null);
+                QualityCleanedSpectrum r89q = SpectrumQualityPreprocess.Clean(r89re, r89im, r89enbw);
+                ThdPlusNResult r89clean = DistortionMetrics.ThdPlusNAnalyze(
+                    r89q.Re, r89q.Im, r89fs, WindowKind.Hann, null);
+                SelfTest.Check(
+                    r89raw.ThdPlusNDb > -40.0 && r89raw.ThdPlusNDb < -28.0
+                    && r89clean.ThdPlusNDb < r89raw.ThdPlusNDb - 10.0,
+                    "R89 the one preprocess (his catch, S15-04): an ideal Hann sine HALF a bin off reads THD+N about -33 dB on the RAW bins (the window's own skirt counted as noise) and about -47.5 dB on the cleaned copy — the Measurements panel and the preset row now clean through the SAME Core law, so one spectrum reads ONE number",
+                    "raw=" + r89raw.ThdPlusNDb.ToString("F2", CultureInfo.InvariantCulture)
+                        + " dB cleaned=" + r89clean.ThdPlusNDb.ToString("F2", CultureInfo.InvariantCulture)
+                        + " dB enbw=" + r89enbw.ToString("F3", CultureInfo.InvariantCulture));
+
+                // THE DECISIONS: the pocket is the window's own lobe, capped
+                // so it can never eat the fundamental (a bin-2 tone shrinks
+                // it to 0); the ±2 core survives, the skirt in (2, guard]
+                // dies, a distant bin is untouched; the inputs are never
+                // mutated (the clone law).
+                SelfTest.Check(
+                    r89q.PeakBin == 1001 && r89q.DcPocket == 6 && r89q.Guard == 4 && r89q.SnrGuard == 6
+                    && r89q.Re[r89q.PeakBin] == r89re[r89q.PeakBin]
+                    && r89q.Re[r89q.PeakBin - 2] == r89re[r89q.PeakBin - 2]
+                    && r89q.Re[r89q.PeakBin + 2] == r89re[r89q.PeakBin + 2]
+                    && r89q.Re[r89q.PeakBin + 3] == 0.0 && r89q.Im[r89q.PeakBin + 3] == 0.0
+                    && r89q.Re[3000] == r89re[3000]
+                    && r89re[r89q.PeakBin + 3] != 0.0,
+                    "R89 the clean's own decisions: the one-sided peak (1001), the DC pocket = the window's own lobe (6 under Hann, ceil(ENBW)+4), the ±2 core SURVIVES, the skirt in (2, guard=4] is zeroed, a distant bin (3000) keeps its height, and the caller's arrays are NEVER mutated (the clone law)",
+                    "peak=" + r89q.PeakBin.ToString(CultureInfo.InvariantCulture)
+                        + " pocket=" + r89q.DcPocket.ToString(CultureInfo.InvariantCulture)
+                        + " guard=" + r89q.Guard.ToString(CultureInfo.InvariantCulture));
+
+                // THE CAP: a tone at bin 2 shrinks the pocket to nothing.
+                var r89bre = new double[4096];
+                var r89bim = new double[4096];
+                for (int i = 0; i < 4096; i++)
+                {
+                    double w = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / 4096);
+                    r89bre[i] = w * 0.9 * Math.Sin(2.0 * Math.PI * 2.0 * i / 4096);
+                }
+                FftEngine.Forward(r89bre, r89bim);
+                QualityCleanedSpectrum r89bq = SpectrumQualityPreprocess.Clean(
+                    r89bre, r89bim, WindowFunctions.EnbwBins(WindowKind.Hann, 4096, null));
+                SelfTest.Check(
+                    r89bq.PeakBin == 2 && r89bq.DcPocket == 0,
+                    "R89 the pocket's cap: a tone at bin 2 shrinks the DC pocket to 0 — the pocket can never eat the fundamental's guarded lobe (the R270 law rides the Core clean)",
+                    "peak=" + r89bq.PeakBin.ToString(CultureInfo.InvariantCulture)
+                        + " pocket=" + r89bq.DcPocket.ToString(CultureInfo.InvariantCulture));
+
+                // THE AGREEMENT: two cleans of the same spectrum are
+                // bit-identical — the two-sites law by construction.
+                QualityCleanedSpectrum r89q2 = SpectrumQualityPreprocess.Clean(r89re, r89im, r89enbw);
+                bool r89same = r89q2.Re.Length == r89q.Re.Length;
+                if (r89same)
+                {
+                    for (int k = 0; k < r89q.Re.Length; k++)
+                    {
+                        if (r89q2.Re[k] != r89q.Re[k] || r89q2.Im[k] != r89q.Im[k])
+                        {
+                            r89same = false;
+                            break;
+                        }
+                    }
+                }
+                SelfTest.Check(
+                    r89same,
+                    "R89 the agreement: the same spectrum through the SAME clean is bit-identical — the Measurements path and the preset path cannot disagree anymore (the two-numbers-for-one-signal lie is dead by construction)");
+            }
+
 
             gndChan.Configure(1.0, ChannelCoupling.DC, false, false);
             var gndIn = new double[4096];
