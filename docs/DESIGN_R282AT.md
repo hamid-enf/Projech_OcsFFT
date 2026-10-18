@@ -11920,3 +11920,28 @@ left it (R98's 3199/3200, no test count changed); the App layer
 compiles next and owns its own shadow if it has one.
 
 Firmware untouched. Stamp R282.195 / 0.1.195.
+
+## PART R98c — THE COMPILE-SHADOW ROUND III (the CS7036 class)
+
+His next build peeled the next layer: CS7036 at YamlSubset.cs:211
+and :219 — R95's flow gate (S17a2-07) added the `flowDepth` parameter
+to ParseFlowOrScalar and updated the flow-chain call sites and the
+mapping-value site, but the TWO list-item sites (`- {a: …}` and the
+plain scalar in a list) kept the two-argument call: no argument given
+for the required `flowDepth`. THE LAW: the flow chain STARTS at a
+fresh top-level site — depth 0, the same fresh start as the
+mapping-value site (`ParseFlowOrScalar(rest, line.Number, 0)`); the
+gate then counts nesting inside the chain exactly as R95 designed.
+Zero behavior change (the broken calls never compiled, never ran);
+the compiler is the oracle.
+
+Law 4 joined the compile-shadow check (#365): the two list-item
+sites are pinned at the fresh-start literal, and any
+ParseFlowOrScalar call without the flowDepth argument (2-arg shape)
+is banned file-wide. Negatives 4/4 (each site independently, the
+mapping-value site, the depth literal). Battery **365/365**.
+
+THE HONEST METER: unchanged — no test count moved (R98's 3199/3200
+expectation stands; the Core build is one peel closer to green).
+
+Firmware untouched. Stamp R282.196 / 0.1.196.

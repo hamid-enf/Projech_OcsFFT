@@ -31988,11 +31988,23 @@ def check_r98b_compile_shadow_round():
         problems.append('the bare `int length;` declaration is back (the out-assign rides a short-circuited condition — CS0165)')
     if 'if (lengthAuto) length = 2;' in ld:
         problems.append('the later-if fallback is back (it cannot merge with the short-circuited out-assign)')
+
+    # ---- law 4 (R98c): the CS7036 class — every ParseFlowOrScalar call
+    # site carries the flow depth (the R95 signature change missed the
+    # two list-item sites; his build caught them) ----
+    with open(os.path.join(CORE, 'Automation', 'YamlSubset.cs'), 'r', encoding='utf-8-sig') as f:
+        ys = f.read()
+    if ys.count('ParseFlowOrScalar(rest, line.Number, 0)') != 2:
+        problems.append('the two list-item flow sites must pass the flow depth 0 (CS7036 — the fresh-start law, the R95 signature change missed them)')
+    for m in _re.finditer(r'ParseFlowOrScalar\s*\(([^()]*)\)', ys):
+        if m.group(1).count(',') != 2:
+            problems.append('CS7036 shape — a ParseFlowOrScalar call without the flowDepth argument: %r'
+                            % m.group(0).strip())
     return problems
 
 
 CHECKS.extend([
-    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted)", check_r98b_compile_shadow_round),
+    ("R98b the compile-shadow round II (his build caught three CS errors the battery had blessed since R83/R87/R90; no mirror — ZERO behavior change, the compiler is the oracle). CS1540 (R90, SpectrumExport): a static class called r.MemberwiseClone() — PROTECTED on object, an outsider qualifier is illegal — LAW: the memberwise mint lives INSIDE the type (SpectrumResult.MemberwiseCloneForExport), repo-wide ban on every explicit-receiver .MemberwiseClone() except base. CS0266 (R83, ModbusDecoder): `long errorEnd = items[j-1].EndSample` — UartByte.EndSample is a DOUBLE — LAW: the span's end rides the same type; any integral local assigned from .EndSample in a UartByte-riding decoder is banned (CanBit's long twin is not this law). CS0165 (R87, LinDecoder): the bare `int length;` with the out-assign short-circuited and the fallback in a later if — LAW: the initializer IS the AUTO fallback (the per-frame law overrides it anyway). The R90 pin that locked the broken call was TRUED to the mint (cards trued, never deleted). R98c law 4: the CS7036 class — every ParseFlowOrScalar call site carries the flow depth (the R95 signature change missed the two list-item sites; his build caught them; the fresh-start law: depth 0)", check_r98b_compile_shadow_round),
 ])
 
 

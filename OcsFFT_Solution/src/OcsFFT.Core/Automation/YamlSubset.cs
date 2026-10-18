@@ -208,7 +208,10 @@ namespace Enf.OcsFFT.Core.Automation
                 {
                     // A flow form ("- {start: …}") — checked BEFORE the
                     // mapping-entry test: a '{' also contains colons.
-                    items.Add(ParseFlowOrScalar(rest, line.Number));
+                    // R98c (the compile shadow): the flow chain STARTS here
+                    // — depth 0, the same fresh start as the mapping-value
+                    // site (the R95 signature change missed this call).
+                    items.Add(ParseFlowOrScalar(rest, line.Number, 0));
                 }
                 else if (IsMappingEntry(rest))
                 {
@@ -216,7 +219,9 @@ namespace Enf.OcsFFT.Core.Automation
                 }
                 else
                 {
-                    items.Add(ParseFlowOrScalar(rest, line.Number));
+                    // R98c (the compile shadow): the plain-scalar list item
+                    // rides the same fresh-start depth 0.
+                    items.Add(ParseFlowOrScalar(rest, line.Number, 0));
                 }
             }
             return items;
