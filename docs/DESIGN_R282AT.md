@@ -11090,3 +11090,68 @@ series swap returns; the mirror's block law breaks). Battery
 DLL, 3166 with it** (+1 check, no new cards).
 
 Firmware untouched. Stamp R282.181 / 0.1.181.
+
+
+## PART R86 — THE UDP SENDER PIN + THE SCOPED FIREWALL RULE (S17d-01)
+
+(The security half of his V2 report's S17d family.)
+
+ROOT 1: ReceiveLoop handed every datagram to DatagramReceived
+without ever comparing the sender with the board's address — the
+socket listens on every NIC, and the parser only checks
+magic/version/sid (his own catch: a guessable sid is enough). His
+test: a datagram with the RIGHT sid from a SECOND computer must NOT
+reach ParseDatagram.
+
+ROOT 2: the firewall rule the app created was Inbound/Allow/UDP on
+the port with Profiles = 0x7FFFFFFF (EVERY profile, Public included)
+and NO ApplicationName and NO RemoteAddresses — any program on any
+reachable host could send to that port.
+
+THE LAW, two walls and an honest counter:
+
+1. WALL 1 — THE SENDER PIN (the pump-side law, by ADDRESS):
+   UdpDatagramSource is constructed WITH the board's address (the
+   documented bench wiring: the PC at 192.168.137.1, the device at
+   192.168.137.2 — Settings' new source_ip, default 192.168.137.2,
+   round-trips like dest_ip) and FAIL-CLOSED: a source without a pin
+   is an open listener — never born (null/blank or non-IPv4 refuses
+   at the ctor). The pump drops every datagram whose sender ADDRESS
+   is not the pin, BEFORE the parser, one compare per datagram — the
+   R55 allocation-free shape is untouched. The pin is address-only:
+   the firmware's source port is its own business, and a firmware
+   port change never breaks the stream.
+2. THE HONEST COUNTER: foreign datagrams are counted
+   (ForeignDatagrams — an interface member now, beside ReceiveErrors;
+   the third census caught the write-only property and was RIGHT) and
+   named, never silently dropped: a flood is VISIBLE in the
+   diagnostics and never reaches the handler.
+3. WALL 2 — THE FIREWALL RULE: ApplicationName = this exe (only our
+   binary rides it) and RemoteAddresses = the board's address (only
+   the board's host) — the surface cut his report asked for. Profiles
+   STAY all-profiles WITH the documented reason: the bench's ICS
+   adapter 192.168.137.x is classified PUBLIC by Windows, so a
+   Private|Domain-only rule would cut the real stream — the sender
+   pin is the wall, not the profile. The elevated helper carries the
+   board IP in its args (--add-enf-firewall-rule port ip); a
+   missing/invalid IP REFUSES — never an any-host rule again — and
+   the success message names the scoping.
+
+The command plane is untouched: SET_NET still aims the board AT the
+PC (DestIp = 192.168.137.1). The sid check stays as the
+protocol-level filter it always was — the pin is what drops the
+spoofer.
+
+Mirror-first (mirror_r86_udp_sender_pin.py, 10 laws — the open door
+reproduced: the spoofed sid PASSES the parser; the pin drops it).
+No console cards (the transport plane has no headless harness — the
+standing law). The battery earned its keep three times: the third
+census caught the write-only counter (the interface fix), R282i's
+tokens were TRUED to the new signatures, and my own literal pins
+were moved to raw text (the R83 lesson, applied to myself).
+Negatives 4/4 (the pump pin dies; fail-closed dies; the rule's scope
+dies; the mirror's pin dies). Battery **352/352**. Expected bench:
+**3165 passed / 0 failed without the DLL, 3166 with it** (no new
+cards).
+
+Firmware untouched. Stamp R282.182 / 0.1.182.

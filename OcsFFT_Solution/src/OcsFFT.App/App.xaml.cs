@@ -58,10 +58,24 @@ namespace Enf.OcsFFT.App
                     Shutdown();
                     return;
                 }
-                string failure = Services.FirewallGate.TryAddInboundUdpRule(rulePort);
+                // R86 (S17d-01): the rule is SCOPED to the board's address —
+                // a helper call without it REFUSES (never an any-host rule).
+                string boardIp = e.Args.Length >= 3 ? (e.Args[2] ?? "").Trim() : "";
+                System.Net.IPAddress parsedBoard;
+                if (boardIp.Length == 0
+                    || !System.Net.IPAddress.TryParse(boardIp, out parsedBoard))
+                {
+                    MessageBox.Show("ENF firewall helper: the board's address is missing or invalid ('"
+                        + boardIp + "') — an any-host rule is refused.",
+                        "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
+                    Shutdown();
+                    return;
+                }
+                string failure = Services.FirewallGate.TryAddInboundUdpRule(rulePort, boardIp);
                 MessageBox.Show(failure == null
                     ? "Windows Firewall rule added: inbound UDP " + rulePort
-                      + " is now allowed for the ENF board stream.\n\n"
+                      + " is now allowed for the ENF board stream — scoped to THIS app and the board at "
+                      + boardIp + ".\n\n"
                       + "You can turn the firewall back ON if it was off — "
                       + "then press Run again on the oscilloscope."
                     : "Could not add the firewall rule:\n" + failure,

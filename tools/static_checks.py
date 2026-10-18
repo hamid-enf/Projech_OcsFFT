@@ -8419,7 +8419,7 @@ def check_r282i_ch2_and_citizens():
     win = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     if "data.Length > 2000000" in win:
         problems.append("the 2M worker gate is back (rolling freezes on the UI thread again)")
-    if "UdpInboundAllowed(link.UdpListenPort)" not in win or "LaunchElevatedRuleAdd(link.UdpListenPort)" not in win:
+    if "UdpInboundAllowed(link.UdpListenPort)" not in win or "LaunchElevatedRuleAdd(link.UdpListenPort, link.SourceIp)" not in win:
         problems.append("the firewall offer no longer rides the ENF open failure")
 
     gate_path = os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Services/FirewallGate.cs")
@@ -8430,14 +8430,14 @@ def check_r282i_ch2_and_citizens():
         for pin in ['Type.GetTypeFromProgID("HNetCfg.FwPolicy2")',
                     'Type.GetTypeFromProgID("HNetCfg.FWRule")',
                     "public static bool? UdpInboundAllowed(int port)",
-                    "public static string TryAddInboundUdpRule(int port)",
-                    "public static bool LaunchElevatedRuleAdd(int port)",
+                    "public static string TryAddInboundUdpRule(int port, string remoteAddresses)",
+                    "public static bool LaunchElevatedRuleAdd(int port, string boardIp)",
                     '"--add-enf-firewall-rule "']:
             if pin not in gate:
                 problems.append("the firewall gate lost: " + pin[:40])
 
     app = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs")).decode("utf-8-sig", errors="replace")
-    if '"--add-enf-firewall-rule"' not in app or "TryAddInboundUdpRule(rulePort)" not in app:
+    if '"--add-enf-firewall-rule"' not in app or "TryAddInboundUdpRule(rulePort, boardIp)" not in app:
         problems.append("the elevated helper mode is gone from the startup")
 
     still_hidden = []
@@ -30594,6 +30594,125 @@ def check_r85_lane_fifo_and_pixel_budget_round():
 
 CHECKS.extend([
     ("R85 the honest lane FIFO + the pixel-bounded payload (S17b5-01 + S17b5-02 from his V2 line-by-line report). S17b5-01: the window built the series with BeginStream(max(100000, depth + 16)) -- the FIFO holds DEPTH + 16 POINTS, but a dense lane earns 2 + 2 x edges ~= 2 x depth POINTS (a counter on D0, ~50% duty random): at depth 100k that is ~200,000 points against a 100,016-point FIFO and SciChart evicted the OLDEST points -- only the second half of the time was drawn while the axis showed the whole capture (his test: the counter at depth 100k must span >= 99.9% of the time; the default 10k depth was safe). S17b5-02: series.Append handed SciChart up to ~200k points in ONE call x 16 lanes (the report's own SciChart finding: >= 8k-16k per call already hurts), and BeginStream built 16 FRESH XyDataSeries per capture/remap -- the series-swap disease the scope's live path shed in S9. THE LAW, four halves: (1) the PIXEL BUDGET (his own threshold, 2x the chart width): a lane's window payload never exceeds PixelPayloadFactor x widthPx; the exact geometry when it fits (the identity -- sparse captures and deep-zoom windows draw exactly the old law's points), integer min/max blocks when it does not (PoolGrid's own shape; a mixed block draws BOTH levels -- the dense-activity bar, the digital edition of the analog min/max decimation; the end anchor keeps the view edge honest). (2) THE HONEST SPAN: the flank anchors keep the drawn span exactly [x0, x(N-1)] at EVERY zoom (his test passes at 100%). (3) THE VIEW RE-DERIVATION: a genuine X-view change (and a resize) re-derives from the retained words (D-4) at the 120 ms coalescing cadence the decoder bands already ride (R80), into the SAME series (Clear + Append). (4) THE BUDGET FIFO + THE SERIES REUSE: capacity = max(1024, 2 x widthPx + 16) -- N-independent (a 50M-word document costs the same display memory as a 10k capture), and since the payload is bounded by the same budget, eviction is impossible BY CONSTRUCTION; the series are reused (grow-only, one new object only on a grow); the LA rides the ShowCapture facade while the rolling AppendStream path (the digital scope's live windows) keeps its exact old contract. The transition list stays EXACT under pooling (the hover readout and the marker snapping read the data, never the pixels). UI-side round: no console cards (the standing law); the 6b series-reuse bench for the LA is bench-pending. Mirror mirror_r85_lane_fifo_and_pixel_budget.py (10 laws) is the executable spec", check_r85_lane_fifo_and_pixel_budget_round),
+])
+
+
+def check_r86_udp_sender_pin_round():
+    """R86 (S17d-01 from his V2 line-by-line report): the UDP stream
+    that accepted ANY sender + the firewall rule that opened the port
+    to every app on every host. ROOT 1: ReceiveLoop handed every
+    datagram to DatagramReceived without comparing the sender with
+    the board's address (the socket listens on every NIC; the parser
+    only checks magic/version/sid -- "sid اگر قابل حدس باشد کافی
+    است") -- his test: a datagram with the RIGHT sid from a SECOND
+    computer must NOT reach ParseDatagram. ROOT 2: the firewall rule
+    was Direction=Inbound, Allow, UDP, LocalPorts=port,
+    Profiles=0x7FFFFFFF (every profile, Public included) with NO
+    ApplicationName and NO RemoteAddresses -- any program on any
+    reachable host could send to that port. THE LAW, two walls and an
+    honest counter: (1) WALL 1 -- THE SENDER PIN: UdpDatagramSource is
+    constructed WITH the board's address and FAIL-CLOSED (a source
+    without a pin is an open listener -- never born); the pump drops
+    every datagram whose sender ADDRESS is not the pin, BEFORE the
+    parser, one compare per datagram (the R55 allocation-free shape
+    untouched); the pin is address-only (the firmware's source port
+    is its own business). (2) THE HONEST COUNTER: foreign datagrams
+    are counted (ForeignDatagrams) and named, never silently dropped
+    -- a flood is VISIBLE and never reaches the handler. (3) WALL 2
+    -- THE FIREWALL RULE: ApplicationName = this exe, RemoteAddresses
+    = the board's address; Profiles STAY all-profiles WITH the
+    documented reason (the bench's ICS adapter 192.168.137.x is
+    classified PUBLIC by Windows -- the sender pin is the wall, not
+    the profile); the elevated helper carries the board IP in its
+    args and a missing/invalid IP REFUSES (never an any-host rule).
+    The command plane is untouched (SET_NET still aims the board AT
+    the PC). No console cards (the transport plane has no headless
+    harness -- the standing law); mirror mirror_r86_udp_sender_pin.py
+    (10 laws) is the executable spec."""
+    problems = []
+    transport = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Transport', 'EnfDevice.cs')
+    with open(transport, 'r', encoding='utf-8-sig') as f:
+        ed_raw = f.read()
+    ed = ''.join(c for _kind, c in scan_csharp(ed_raw))
+    if ed.count('public UdpDatagramSource(int listenPort, string sourceIp)') != 1:
+        problems.append('the source ctor must take the board\'s address (the pin)')
+    if ed_raw.count('throw new ArgumentNullException("sourceIp",') != 1:
+        problems.append('FAIL-CLOSED: a source without a pin refuses to construct (an open listener is never born)')
+    if ed.count('if (!System.Net.IPAddress.TryParse(sourceIp.Trim(), out pin)') != 1:
+        problems.append('the pin must be validated as an IPv4 address at the boundary')
+    if ed.count('var from = _rxRemote as IPEndPoint;') != 1 \
+            or ed.count('if (from == null || !from.Address.Equals(_pinAddress))') != 1:
+        problems.append('THE SENDER PIN: the pump must compare the sender\'s ADDRESS against the pin')
+    if ed.count('_foreignDatagrams++;') != 1 or ed.count('public long ForeignDatagrams') != 1:
+        problems.append('foreign datagrams must be COUNTED and exposed (never silently dropped)')
+    # the deciding order: the pin BEFORE the handler dispatch
+    ix_pin = ed.find('!from.Address.Equals(_pinAddress)')
+    ix_handler = ed.find('Action<byte[], int> handler = DatagramReceived;')
+    if -1 in (ix_pin, ix_handler):
+        problems.append('the pin and the handler dispatch must both exist in the pump')
+    elif not (0 <= ix_pin < ix_handler):
+        problems.append('the order is the law: the pin drops foreign datagrams BEFORE the handler ever sees them')
+    if ed_raw.count('public string SourceIp = "192.168.137.2";') != 1:
+        problems.append('EnfDeviceOptions must carry the board\'s address (the documented bench wiring: the device is 192.168.137.2)')
+    if ed.count('public static EnfDevice CreateSerialUdp(string portName, int baud,') != 1 \
+            or ed.count('SourceIp = sourceIp') != 1:
+        problems.append('CreateSerialUdp must take the source pin and hand it to the options')
+    if ed.count('new UdpDatagramSource(listenPort, sourceIp)') != 1:
+        problems.append('the device must construct the PINNED source (never the old open listener)')
+
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core', 'Settings.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    if st.count('public string SourceIp = "192.168.137.2";') != 1:
+        problems.append('EnfBoardSettings must carry the stream pin (default = the documented device address)')
+    if st.count('{ "source_ip", SourceIp ?? "" }') != 1 \
+            or st.count('AsString(dict, "source_ip", e.SourceIp)') != 1:
+        problems.append('the stream pin must round-trip the settings (source_ip)')
+
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        ow = f.read()
+    if ow.count('link.SourceIp') != 2:
+        problems.append('BOTH window sites (the device construction and the firewall elevation) must carry the pin')
+
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Services', 'FirewallGate.cs'), 'r', encoding='utf-8-sig') as f:
+        fw_raw = f.read()
+    fw = ''.join(c for _kind, c in scan_csharp(fw_raw))
+    if fw.count('public static string TryAddInboundUdpRule(int port, string remoteAddresses)') != 1:
+        problems.append('the rule must take the board\'s address (RemoteAddresses)')
+    if fw_raw.count('no board address given') != 1:
+        problems.append('a missing board address must REFUSE the rule (never an any-host rule)')
+    if fw_raw.count('SetProp(rule, "ApplicationName",') != 1:
+        problems.append('the rule must name THIS app (ApplicationName) — only our binary rides it')
+    if fw_raw.count('SetProp(rule, "RemoteAddresses", remote);') != 1:
+        problems.append('the rule must scope to the board\'s host (RemoteAddresses)')
+    if 'SetProp(rule, "Profiles", 0x7FFFFFFF);' not in fw_raw:
+        problems.append('Profiles stay all-profiles (the documented ICS-on-Public bench fact — the sender pin is the wall)')
+    if fw.count('public static bool LaunchElevatedRuleAdd(int port, string boardIp)') != 1:
+        problems.append('the elevated helper must carry the board IP in its args')
+
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'App.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        app_raw = f.read()
+    if app_raw.count('TryAddInboundUdpRule(rulePort, boardIp)') != 1:
+        problems.append('the helper mode must scope the rule to the board IP')
+    if app_raw.count('an any-host rule is refused') != 1:
+        problems.append('the helper mode must REFUSE a missing/invalid board IP')
+    if app_raw.count('scoped to THIS app and the board at') != 1:
+        problems.append('the success message must NAME the scoping (the honest state)')
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r86_udp_sender_pin.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r86_udp_sender_pin.py must exist (mirror-first: the sender pin round)')
+    else:
+        try:
+            r86r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r86r.stdout:
+                problems.append('mirror_r86_udp_sender_pin.py must PASS: ' + r86r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r86_udp_sender_pin.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R86 the UDP sender pin + the scoped firewall rule (S17d-01 from his V2 line-by-line report). ROOT 1: ReceiveLoop handed every datagram to DatagramReceived without comparing the sender with the board's address (the socket listens on every NIC; the parser only checks magic/version/sid) -- his test: a datagram with the RIGHT sid from a SECOND computer must NOT reach ParseDatagram. ROOT 2: the firewall rule was Inbound/Allow/UDP/LocalPorts with Profiles=0x7FFFFFFF (every profile, Public included) and NO ApplicationName and NO RemoteAddresses -- any program on any reachable host could send to that port. THE LAW, two walls and an honest counter: (1) WALL 1 -- THE SENDER PIN: UdpDatagramSource is constructed WITH the board's address (the documented bench wiring: the device is 192.168.137.2) and FAIL-CLOSED (a source without a pin is an open listener -- never born; null/blank or non-IPv4 refuses); the pump drops every datagram whose sender ADDRESS is not the pin, BEFORE the parser, one compare per datagram (the R55 allocation-free shape untouched); the pin is address-only -- the firmware's source port is its own business, and a firmware port change never breaks the stream. (2) THE HONEST COUNTER: foreign datagrams are counted (ForeignDatagrams) and named, never silently dropped -- a flood is VISIBLE in the diagnostics and never reaches the handler. (3) WALL 2 -- THE FIREWALL RULE: ApplicationName = this exe (only our binary rides it), RemoteAddresses = the board's address (only the board's host); Profiles STAY all-profiles WITH the documented reason (the bench's ICS adapter 192.168.137.x is classified PUBLIC by Windows -- a Private|Domain-only rule would cut the real stream; the sender pin is the wall, not the profile); the elevated helper carries the board IP in its args and a missing/invalid IP REFUSES (never an any-host rule again); the success message names the scoping. The command plane is untouched (SET_NET still aims the board AT the PC -- DestIp = 192.168.137.1); the sid check stays as the protocol-level filter it always was (the pin is what drops the spoofer). No console cards (the transport plane has no headless harness -- the standing law); mirror mirror_r86_udp_sender_pin.py (10 laws) is the executable spec", check_r86_udp_sender_pin_round),
 ])
 
 

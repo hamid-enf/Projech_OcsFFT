@@ -126,11 +126,26 @@ namespace Enf.OcsFFT.App.Services
         }
 
         /// <summary>Add the inbound UDP allow-rule (ELEVATED context only —
-        /// App.OnStartup's --add-enf-firewall-rule path). Idempotent by
-        /// name: re-adding the same name replaces cleanly. Returns null on
-        /// success, the failure reason otherwise.</summary>
-        public static string TryAddInboundUdpRule(int port)
+        /// App.OnStartup's --add-enf-firewall-rule path). R86 (S17d-01):
+        /// the rule is SCOPED — ApplicationName = this exe (only our
+        /// binary rides it) and RemoteAddresses = the board's address
+        /// (only the board's host) — the surface cut his report asked
+        /// for. A missing/invalid board address REFUSES: never an
+        /// any-host rule again. Idempotent by name: re-adding the same
+        /// name replaces cleanly. Returns null on success, the failure
+        /// reason otherwise.</summary>
+        public static string TryAddInboundUdpRule(int port, string remoteAddresses)
         {
+            if (string.IsNullOrWhiteSpace(remoteAddresses))
+            {
+                return "no board address given — an any-host firewall rule is refused (the stream pin needs the board's IP).";
+            }
+            string remote = remoteAddresses.Trim();
+            System.Net.IPAddress parsed;
+            if (!System.Net.IPAddress.TryParse(remote, out parsed))
+            {
+                return "'" + remoteAddresses + "' is not an IP address — the rule is refused.";
+            }
             try
             {
                 Type ruleType = Type.GetTypeFromProgID("HNetCfg.FWRule");
@@ -151,8 +166,18 @@ namespace Enf.OcsFFT.App.Services
                 SetProp(rule, "LocalPorts", port.ToString(
                     System.Globalization.CultureInfo.InvariantCulture));
                 SetProp(rule, "Enabled", true);
-                // NET_FW_PROFILE_ALL = 0x7FFFFFFF — every profile (the
-                // ICS adapter 192.168.137.x often sits on the PUBLIC one).
+                // R86 (S17d-01): the rule names ITS TWO WALLS — only this
+                // binary (ApplicationName) and only the board's host
+                // (RemoteAddresses). The firewall never again opens the
+                // port to every app on every host.
+                SetProp(rule, "ApplicationName",
+                    Assembly.GetEntryAssembly().Location);
+                SetProp(rule, "RemoteAddresses", remote);
+                // NET_FW_PROFILE_ALL = 0x7FFFFFFF — every profile STAYS
+                // (the bench's ICS adapter 192.168.137.x is classified
+                // PUBLIC by Windows; a Private|Domain-only rule would cut
+                // the real stream — the SENDER pin is the wall, not the
+                // profile).
                 SetProp(rule, "Profiles", 0x7FFFFFFF);
                 object policy = Activator.CreateInstance(policyType);
                 object rules = GetProp(policy, "Rules");
@@ -167,10 +192,11 @@ namespace Enf.OcsFFT.App.Services
         }
 
         /// <summary>The elevation dance: relaunch THIS exe with the rule
-        /// request; Windows raises the UAC prompt. Returns true when the
-        /// elevated child started (the child adds the rule, reports and
-        /// exits on its own).</summary>
-        public static bool LaunchElevatedRuleAdd(int port)
+        /// request; Windows raises the UAC prompt. R86: the args carry
+        /// the BOARD'S ADDRESS too — the child scopes the rule to it.
+        /// Returns true when the elevated child started (the child adds
+        /// the rule, reports and exits on its own).</summary>
+        public static bool LaunchElevatedRuleAdd(int port, string boardIp)
         {
             try
             {
@@ -179,7 +205,8 @@ namespace Enf.OcsFFT.App.Services
                 {
                     FileName = exe,
                     Arguments = "--add-enf-firewall-rule " + port.ToString(
-                        System.Globalization.CultureInfo.InvariantCulture),
+                        System.Globalization.CultureInfo.InvariantCulture)
+                        + " " + (boardIp ?? "").Trim(),
                     Verb = "runas",
                     UseShellExecute = true
                 };

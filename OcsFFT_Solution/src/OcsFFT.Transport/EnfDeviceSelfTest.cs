@@ -1536,6 +1536,7 @@ namespace Enf.OcsFFT.Transport
 
         public event Action<byte[], int> DatagramReceived;
         public int ReceiveErrors { get { return 0; } }   // the direct source never errors
+        public long ForeignDatagrams { get { return 0; } }   // R86: the direct source pins nothing, drops nothing
         public void Start() { }
         public void Stop() { }
         public void Dispose() { }

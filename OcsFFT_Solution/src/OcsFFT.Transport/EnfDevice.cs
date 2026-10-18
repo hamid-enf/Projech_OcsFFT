@@ -58,6 +58,10 @@ namespace Enf.OcsFFT.Transport
         /// diagnostics read it (a non-zero here with 0 datagrams means the
         /// pump itself is being errored, not that nothing arrived).</summary>
         int ReceiveErrors { get; }
+        /// <summary>R86 (S17d-01): how many datagrams arrived from a
+        /// sender that is not the pinned board — counted and named,
+        /// never silently dropped (the diagnostics read it).</summary>
+        long ForeignDatagrams { get; }
         /// <summary>Fires on the source's own thread, one datagram at a
         /// time, in arrival order. R55 (S1-14): the payload is
         /// (buffer, length) — the buffer is a REUSED receive buffer,
@@ -67,7 +71,9 @@ namespace Enf.OcsFFT.Transport
     }
 
     /// <summary>The production stream plane: UDP 0.0.0.0:listenPort,
-    /// receive-only (there is no back-channel by law).</summary>
+    /// receive-only (there is no back-channel by law), PINNED to the
+    /// board's address (R86/S17d-01: a datagram from anyone else is
+    /// counted and dropped BEFORE the parser — never surfaced).</summary>
     public sealed class UdpDatagramSource : IEnfDatagramSource
     {
         private readonly int _listenPort;
@@ -97,9 +103,46 @@ namespace Enf.OcsFFT.Transport
         /// resets and friends) — 0 on a healthy wire.</summary>
         public int ReceiveErrors { get { return _receiveErrors; } }
 
-        public UdpDatagramSource(int listenPort)
+        // R86 (S17d-01, his V2 report: «جریان UDP از هر فرستنده‌ای پذیرفته
+        // می‌شود»): FOREIGN datagrams — senders that are not the pinned
+        // board. Counted and named, never silently dropped: a flood or a
+        // spoofer is VISIBLE in the diagnostics, and it never reaches the
+        // parser.
+        private long _foreignDatagrams;
+
+        /// <summary>R86: how many datagrams arrived from a sender that is
+        /// not the pinned board (a flood, a spoofer, a mis-wired second
+        /// board). They are dropped at the pump's door — the handler never
+        /// sees them — and COUNTED here: the honest counter.</summary>
+        public long ForeignDatagrams { get { return _foreignDatagrams; } }
+
+        /// <summary>R86: the pinned board's ADDRESS (the pin is
+        /// address-only — the firmware's source port is its own business,
+        /// and the pump never consults it).</summary>
+        private readonly System.Net.IPAddress _pinAddress;
+
+        /// <summary>R86 (S17d-01): FAIL-CLOSED — the source is constructed
+        /// WITH the board's address, and a source without a pin is an
+        /// OPEN LISTENER: it is never born (null/blank refuses; a
+        /// non-IPv4 string refuses). The default wiring is the documented
+        /// bench pair — the PC at 192.168.137.1, the device at
+        /// 192.168.137.2 (Settings' DestIp is where the board must SEND
+        /// TO; SourceIp is where the stream must come FROM).</summary>
+        public UdpDatagramSource(int listenPort, string sourceIp)
         {
             _listenPort = listenPort;
+            if (string.IsNullOrEmpty(sourceIp))
+            {
+                throw new ArgumentNullException("sourceIp",
+                    "The stream source needs the board's address — an unpinned listener is an open door (fail-closed).");
+            }
+            System.Net.IPAddress pin;
+            if (!System.Net.IPAddress.TryParse(sourceIp.Trim(), out pin)
+                || pin.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                throw new ArgumentException("The stream pin must be the board's IPv4 address, got '" + sourceIp + "'.");
+            }
+            _pinAddress = pin;
         }
 
         public void Start()
@@ -179,6 +222,19 @@ namespace Enf.OcsFFT.Transport
                 {
                     continue;
                 }
+                // R86 (S17d-01): THE SENDER PIN — before anything else
+                // touches the datagram. The pump compares ADDRESSES only
+                // (the firmware's source port is its own business); a
+                // foreign sender is counted and dropped at the door, so a
+                // spoofer with the right magic/version/sid never reaches
+                // the parser (his second-computer test). One compare per
+                // datagram — the R55 allocation-free shape is untouched.
+                var from = _rxRemote as IPEndPoint;
+                if (from == null || !from.Address.Equals(_pinAddress))
+                {
+                    _foreignDatagrams++;   // counted and named, never silent
+                    continue;
+                }
                 Action<byte[], int> handler = DatagramReceived;
                 if (handler != null && received > 0)
                 {
@@ -222,6 +278,12 @@ namespace Enf.OcsFFT.Transport
         /// <summary>The UDP port the board sends TO (this PC's listen
         /// port in the bench wiring).</summary>
         public int DestPort = 50000;
+        /// <summary>R86 (S17d-01): the board's own ADDRESS — the stream
+        /// pin. The documented bench wiring: the PC holds a static
+        /// 192.168.137.1 and the device is 192.168.137.2. DestIp says
+        /// where the board must send TO (SET_NET); SourceIp says who is
+        /// allowed to send TO US.</summary>
+        public string SourceIp = "192.168.137.2";
     }
 
     /// <summary>The finals a STOP response carries (produced/sent/dropped).</summary>
@@ -324,7 +386,8 @@ namespace Enf.OcsFFT.Transport
         /// whole device.</summary>
         public static EnfDevice CreateSerialUdp(string portName, int baud,
                                                 int listenPort, double vrefVolts,
-                                                string destIp, int destPort)
+                                                string destIp, int destPort,
+                                                string sourceIp)
         {
             var settings = new Core.SerialSettings
             {
@@ -334,12 +397,13 @@ namespace Enf.OcsFFT.Transport
                 WriteTimeoutMs = 2000
             };
             return new EnfDevice(new SerialPortTransport(settings),
-                new UdpDatagramSource(listenPort),
+                new UdpDatagramSource(listenPort, sourceIp),
                 new EnfDeviceOptions
                 {
                     VrefVolts = vrefVolts,
                     DestIp = destIp,
-                    DestPort = destPort
+                    DestPort = destPort,
+                    SourceIp = sourceIp
                 });
         }
 

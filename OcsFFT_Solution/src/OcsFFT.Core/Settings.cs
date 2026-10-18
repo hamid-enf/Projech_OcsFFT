@@ -398,6 +398,10 @@ namespace Enf.OcsFFT.Core
         public string DestIp = "192.168.137.1";
         /// <summary>The UDP port the board sends TO.</summary>
         public int DestPort = 50000;
+        /// <summary>R86 (S17d-01): the board's own ADDRESS — the stream
+        /// pin (who is allowed to send TO US). The documented bench
+        /// wiring: the device is 192.168.137.2.</summary>
+        public string SourceIp = "192.168.137.2";
 
         public EnfBoardSettings Clone()
         {
@@ -413,7 +417,8 @@ namespace Enf.OcsFFT.Core
                 { "udp_listen_port", UdpListenPort },
                 { "vref_volts", VrefVolts },
                 { "dest_ip", DestIp ?? "" },
-                { "dest_port", DestPort }
+                { "dest_port", DestPort },
+                { "source_ip", SourceIp ?? "" }
             };
         }
 
@@ -444,6 +449,17 @@ namespace Enf.OcsFFT.Core
             }
             e.DestPort = SettingsClamp.Clamp(
                 Dicts.AsInt(dict, "dest_port", e.DestPort), 1, 65535);
+            // R86 (S17d-01): the stream pin — the same IPv4 law as the
+            // destination (anything else falls back to the bench default)
+            string sourceIp = Dicts.AsString(dict, "source_ip", e.SourceIp).Trim();
+            System.Net.IPAddress parsedPin;
+            if (sourceIp.Length > 0
+                && System.Net.IPAddress.TryParse(sourceIp, out parsedPin)
+                && parsedPin.AddressFamily ==
+                    System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                e.SourceIp = sourceIp;
+            }
             return e;
         }
     }

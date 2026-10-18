@@ -5789,7 +5789,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     board = Enf.OcsFFT.Transport.EnfDevice.CreateSerialUdp(
                         link.Port, link.BaudRate, link.UdpListenPort,
-                        link.VrefVolts, link.DestIp, link.DestPort);
+                        link.VrefVolts, link.DestIp, link.DestPort,
+                        link.SourceIp);   // R86 (S17d-01): the stream pin — only the board's datagrams surface
                     board.Error += delegate(object sender, DeviceErrorEventArgs ev)
                     {
                         Dispatcher.BeginInvoke(new Action(delegate
@@ -5830,7 +5831,7 @@ namespace Enf.OcsFFT.App.Views
                             == MessageBoxResult.Yes)
                         {
                             if (!Enf.OcsFFT.App.Services.FirewallGate
-                                .LaunchElevatedRuleAdd(link.UdpListenPort))
+                                .LaunchElevatedRuleAdd(link.UdpListenPort, link.SourceIp))   // R86: the rule carries the board's address
                             {
                                 ConfigHint.Text = "The firewall elevation was declined — "
                                     + "the rule was not added.";
