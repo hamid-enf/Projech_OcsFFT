@@ -812,6 +812,19 @@ namespace Enf.OcsFFT.App.Views
                 // _liveBusy true FOREVER (every later tick returned at the
                 // guard; the waterfall froze silently).
                 long droppedTotal = 0;
+                // R92 (S16-04, his V2 report — the live worker's frame
+                // budget): at most `capacity` frames BUILT per pass — his
+                // own cap. The worker computed EVERY frame of a repaid
+                // backlog (~1953 frames/s x 16 KB = ~32 MB/s at 1 MS/s,
+                // N=4096, hop=N/8) while the ring evicted all but the
+                // last `capacity` UNSEEN; now the excess OLDEST frames
+                // are fast-forwarded inside the streamer (their samples
+                // pass through without the FFT — Gap-like, the grid
+                // advances the full distance) and only the frames that
+                // can still be seen earn the FFT. The budget is read
+                // ONCE per pass (the window-swap law — a mid-pass depth
+                // change never tears it).
+                int budgetLeft = _liveCapacity;
                 try
                 {
                     // E-2 (P1-6): the DRAIN LOOP — read until the ring's
@@ -847,11 +860,19 @@ namespace Enf.OcsFFT.App.Views
                         }
                         if (got > 0)
                         {
-                            long feedStart = streamer.FramesEmitted;
-                            System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got);
+                            System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got, budgetLeft);
                             cursor += got;
+                            budgetLeft -= rows.Count;
+                            if (budgetLeft < 0) budgetLeft = 0;
                             if (rows != null && rows.Count > 0)
                             {
+                                // R92 (S16-04): after a budget fast-forward the
+                                // first row sits at the NEW front — the batch's
+                                // start is read from the engine's own grid
+                                // (FramesEmitted - Count, the Feed docstring's
+                                // law), never assumed contiguous with the
+                                // previous batch.
+                                long feedStart = streamer.FramesEmitted - rows.Count;
                                 // R258: the batch's loudest bin — the worker
                                 // scans the rows so the UI thread never does
                                 // (the ceiling rides it). NaN blanks never lift
@@ -1056,6 +1077,23 @@ namespace Enf.OcsFFT.App.Views
                 if (_liveRows.Count == 0)
                 {
                     _liveFirstFrame = batch.StartFrame;   // E-2: the explicit start (a hole makes the frame index jump)
+                }
+                else
+                {
+                    // R92 (S16-04): THE LANDING LAW — a mid-list batch
+                    // whose StartFrame lands AHEAD of the retained tail
+                    // (the budget's fast-forward: the worker skipped the
+                    // frames the ring would evict unseen — the grid
+                    // advanced without rows) advances the origin by
+                    // exactly the difference, so the rows land at their
+                    // TRUE global slots — never a silent time-shift. The
+                    // origin never regresses (a stale batch never pulls
+                    // the axis back).
+                    long landedFrames = _liveFirstFrame + _liveRows.Count;
+                    if (batch.StartFrame > landedFrames)
+                    {
+                        _liveFirstFrame += batch.StartFrame - landedFrames;
+                    }
                 }
                 _liveRows.AddRange(rows);
                 int hop = _liveStreamer.Hop;

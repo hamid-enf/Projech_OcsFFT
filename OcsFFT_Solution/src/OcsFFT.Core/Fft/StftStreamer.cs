@@ -175,6 +175,7 @@ namespace Enf.OcsFFT.Core.Fft
         // count names the DATA itself as non-finite).
         private long _invalidAmplitudeCells;
         private long _nonFiniteFrames;   // R91 (S16-06): frames whose windowed values are non-finite
+        private long _fastForwardedFrames;   // R92 (S16-04): frames the budget skipped (the grid advanced, the FFT never ran)
 
         /// <summary>GPT-F11: how many cells produced a non-finite amplitude
         /// (NaN/+Inf samples in the stream — the window classes are
@@ -197,6 +198,19 @@ namespace Enf.OcsFFT.Core.Fft
         public long NonFiniteFrames
         {
             get { return _nonFiniteFrames; }
+        }
+
+        /// <summary>R92 (S16-04, his V2 report): how many frames a
+        /// budgeted feed FAST-FORWARDED — their samples passed through
+        /// WITHOUT the FFT (the display ring would have evicted them
+        /// unseen; the axis still advanced the full distance, so the
+        /// skip is a display-budget decision, never data loss — the
+        /// ring-wrap class keeps its own dropped accounting). Never
+        /// silent: the counter names every frame the grid moved past
+        /// without computing. Reset with the run.</summary>
+        public long FastForwardedFrames
+        {
+            get { return _fastForwardedFrames; }
         }
 
         /// <summary>The window coefficients and their coherent gain —
@@ -262,6 +276,90 @@ namespace Enf.OcsFFT.Core.Fft
             var rows = new List<double[]>();
             FeedCore(samples, offset, count, rows, null, null);
             return rows;
+        }
+
+        /// <summary>R92 (S16-04, his V2 report — the live worker's frame
+        /// budget): the BUDGETED feed. The live worker computed EVERY
+        /// frame of a repaid backlog — at 1 MS/s, N=4096, hop=N/8 that
+        /// is ~1953 frames/s x 16 KB of row = ~32 MB/s of allocation
+        /// and ~1953 FFT/s — even though the display ring keeps only
+        /// the last `capacity` frames (300..4800) and evicts the rest
+        /// with RemoveAt(0) UNSEEN (at N=256/hop=32 a 100 ms tick
+        /// brings 3125 frames into a 300-deep ring: 90% of the FFTs
+        /// burned for rows that never survive a render). THE LAW (his
+        /// own fix): at most maxFrames frames are BUILT per call; when
+        /// the staged + incoming samples would produce more, the
+        /// EXCESS OLDEST frames are FAST-FORWARDED — their samples
+        /// pass through WITHOUT the FFT (Gap-like: the grid front
+        /// advances the full distance, FastForwardedFrames names the
+        /// skip, no row is allocated) and only the newest frames are
+        /// computed. The fast-forward rides Gap's own machinery: the
+        /// staged samples below the new front die (a frame is never
+        /// built across a skip) and the incoming head below the front
+        /// is consumed by the alignment discard (_gridSkipUntil) — the
+        /// next computed frame is the TRUE global frame at its TRUE
+        /// window position; the axis law (FramesEmitted x hop == the
+        /// next frame's start) never bends. When the backlog fits the
+        /// budget the call is BIT-IDENTICAL to Feed (the steady state
+        /// never skips); every skipped sample is still consumed (a
+        /// display-budget decision, never data loss — the ring-wrap
+        /// class keeps its own dropped accounting). maxFrames == 0 is
+        /// the pure fast-forward; a negative budget refuses by
+        /// name.</summary>
+        public List<double[]> Feed(double[] samples, int offset, int count, int maxFrames)
+        {
+            if (maxFrames < 0)
+            {
+                throw new ArgumentException("The frame budget cannot be negative (S16-04), got " + maxFrames + ".");
+            }
+            // The producible count: staged + the incoming head that
+            // survives a pending alignment discard (a post-Gap feed
+            // stages nothing while the discard is pending — the Gap law;
+            // the invariant makes the sum exact).
+            long discardPending = _gridSkipUntil - SamplesConsumed;
+            if (discardPending < 0) discardPending = 0;
+            long effectiveIncoming = count - Math.Min(count, discardPending);
+            long totalStaged = _bufCount + effectiveIncoming;
+            long producible = totalStaged >= _n ? (totalStaged - _n) / _hop + 1 : 0;
+            if (producible > maxFrames)
+            {
+                FastForwardCore(producible - maxFrames);
+            }
+            var rows = new List<double[]>();
+            FeedCore(samples, offset, count, rows, null, null);
+            return rows;
+        }
+
+        /// <summary>R92 (S16-04): the budget's skip — advance the grid
+        /// front over `frames` frames WITHOUT computing them (their
+        /// samples pass through; the ring would have evicted them
+        /// unseen anyway). The staged samples below the new front die
+        /// (exactly Gap's staged law — a frame is never built across a
+        /// skip); the incoming head below the front is consumed by the
+        /// alignment discard on the next FeedCore (the _gridSkipUntil
+        /// law — zero new mechanics); the counter names every skipped
+        /// frame (the never-silent law: the axis moved, the FFT did
+        /// not). The grid never moves backward and the next computed
+        /// frame is the true global frame at its true window
+        /// position.</summary>
+        private void FastForwardCore(long frames)
+        {
+            if (frames <= 0) return;
+            long skipSamples = frames * _hop;
+            if (_bufCount > skipSamples)
+            {
+                int skip = (int)skipSamples;   // <= _bufCount < N: always in range
+                Array.Copy(_buf, skip, _buf, 0, _bufCount - skip);
+                _bufCount -= skip;
+            }
+            else
+            {
+                _bufCount = 0;
+            }
+            FramesEmitted += frames;
+            long front = FramesEmitted * _hop;
+            if (front > _gridSkipUntil) _gridSkipUntil = front;
+            _fastForwardedFrames += frames;
         }
 
         /// <summary>F-10 (the audit's allocation item): the FRAME-SINK
@@ -529,6 +627,7 @@ namespace Enf.OcsFFT.Core.Fft
             FramesEmitted = 0;
             SamplesConsumed = 0;
             _nonFiniteFrames = 0;   // R91 (S16-06): per-run accounting (the parser Reset law)
+            _fastForwardedFrames = 0;   // R92 (S16-04): the budget's ledger dies with the run
         }
     }
 }

@@ -16362,7 +16362,9 @@ def check_gpt_f07_stft_grid():
         problems.append("FeedCore/Feed not found (GPT-F07)")
     else:
         core = streamer[feed_core_at:]
-        if "if (_gridSkipUntil > SamplesConsumed)" not in core[:core.find("public List<double[]> Gap(") - feed_core_at]:
+        # R92 truing: the old slice double-subtracted feed_core_at (a core-relative
+        # end minus the absolute start) — the region is FeedCore..Gap, nothing more.
+        if "if (_gridSkipUntil > SamplesConsumed)" not in core[:core.find("public List<double[]> Gap(")]:
             problems.append("the alignment discard must live INSIDE FeedCore (both laws ride it — the P2-11 law)")
 
     # the self-test battery: the report's matrix + the chunking proof
@@ -21678,7 +21680,7 @@ def check_r257_live_tap():
     pins("SpectrogramWindow.xaml.cs", spec_code,
         ["ScopeTapHub.Channels[_liveChannel].Written;",
          "int got = ring.ReadNew(cursor, gapFed, buffer, out skipped, out gapAt, out gapMissing);",   # the gap-aware read (the hole is named, never silent)
-         "streamer.Feed(buffer, 0, got)",   # the WORKER feed (UI-thread freeze law at high rates)
+         "streamer.Feed(buffer, 0, got, budgetLeft)",   # the WORKER feed (UI-thread freeze law at high rates; R92: the call carries the frame budget)
          "header.RunId != _liveRunId || header.SampleRateHz != _liveFs",   # a new run OR a rate change rebuilds
          "_liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();"],
         "the cursor law: only NEW samples feed the streamer")
@@ -31258,6 +31260,100 @@ def check_r91_axis_origin_and_hole_row_round():
 
 CHECKS.extend([
     ("R91 the ONE time-axis origin (S16-03) + the non-finite frame's hole row (S16-06), from his V2 line-by-line report. S16-03: the heatmap starts at CellStartOffsetSeconds but the static axis pinned [0, F*hop] -- the last (N-hop)/(2fs) of data off-screen; RebuildLiveSession, OnSpanFit and OnDepthChange pinned from zero while the initial go-live and the scroll had it. LAW: PinAxes(offset, offset + span) everywhere (the static r.CellOffsetSeconds, the rebuild, the span fit both branches, the depth change). S16-06: a NaN sample read as silence (amp > 0 false -> floor; removeDc's NaN mean poisoned the whole frame). LAW: the row is ALL NaN (the Gap hole rendering), NonFiniteFrames names the class on StftResult/PooledStft/the streamer (reset with the run, carried across the boundary), the FFT is skipped (fused detection, zero extra passes), the hop bookkeeping is a clean frame's own, the cell-level overflow class keeps GPT-F11's counter, and the status line names it. Console: the GPT-F11 card TRUED + 2 new cards. S16-04 adjudicated to its own round. Mirror mirror_r91_axis_origin_and_hole_row.py (10 laws) is the executable spec", check_r91_axis_origin_and_hole_row_round),
+])
+
+
+def check_r92_live_frame_budget_round():
+    """R92 (S16-04, his V2 report — the live worker's frame budget,
+    adjudicated to its own round at R91): the live worker computed
+    EVERY frame of a repaid backlog — at 1 MS/s, N=4096, hop=N/8 that
+    is ~1953 frames/s x 16 KB of row = ~32 MB/s of allocation and
+    ~1953 FFT/s — even though the display ring keeps only the last
+    `capacity` frames (300..4800) and evicts the rest with RemoveAt(0)
+    UNSEEN; at N=256/hop=32 a 100 ms tick brings 3125 frames into a
+    300-deep ring (90% of the FFTs burned for rows that never survive
+    a render). THE LAW (his own fix): per drain pass at most
+    `capacity` frames are BUILT; when the staged + incoming samples
+    would produce more, the EXCESS OLDEST frames are FAST-FORWARDED —
+    their samples pass through WITHOUT the FFT (Gap-like: the grid
+    front advances the full distance, FastForwardedFrames names the
+    skip, no row is allocated) and only the newest frames are
+    computed at their TRUE global windows (the fast-forward rides
+    Gap's own machinery: the staged samples below the new front die
+    and the incoming head is consumed by the alignment discard —
+    _gridSkipUntil, zero new mechanics). When the backlog fits the
+    budget the call is BIT-IDENTICAL to Feed (the steady state never
+    skips); every skipped sample is still consumed (a display-budget
+    decision, never data loss — the ring-wrap class keeps its own
+    dropped accounting). The UI side: THE LANDING LAW — a mid-list
+    batch whose StartFrame lands ahead of the retained tail advances
+    the origin by exactly the difference (the rows land at their true
+    global slots, never a silent time-shift); the batch start is read
+    from the engine's own grid (FramesEmitted - Count), never assumed
+    contiguous. The FeedFrames/shared-buffer half of his fix is
+    adjudicated ON THE TREE (the F-10 citation): the live rows ARE the
+    cross-thread payload — the sink law's ownership contract requires
+    a copy for any consumer that keeps a row, so the LIST law's
+    allocation IS the payload copy; the budget removes the never-seen
+    allocation and RowsAllocated proves it. Mirror
+    mirror_r92_live_frame_budget.py (10 laws) is the executable
+    spec."""
+    problems = []
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+    APP = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App')
+
+    with open(os.path.join(CORE, 'Fft', 'StftStreamer.cs'), 'r', encoding='utf-8-sig') as f:
+        strm = f.read()
+    for tok in ('public List<double[]> Feed(double[] samples, int offset, int count, int maxFrames)',
+                'The frame budget cannot be negative (S16-04)',
+                'long producible = totalStaged >= _n ? (totalStaged - _n) / _hop + 1 : 0;',
+                'FastForwardCore(producible - maxFrames);',
+                'private void FastForwardCore(long frames)',
+                'Array.Copy(_buf, skip, _buf, 0, _bufCount - skip);',
+                '_fastForwardedFrames += frames;',
+                'public long FastForwardedFrames',
+                "_fastForwardedFrames = 0;   // R92 (S16-04): the budget's ledger dies with the run"):
+        if tok not in strm:
+            problems.append('the streamer lost: %r' % tok)
+    if 'private void FastForwardCore' not in strm or strm.count('FastForwardCore(') != 2:
+        problems.append('FastForwardCore must be declared once and called exactly once (the budget decision line)')
+
+    with open(os.path.join(APP, 'Views', 'SpectrogramWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
+        win = f.read()
+    for tok in ('int budgetLeft = _liveCapacity;',
+                'streamer.Feed(buffer, 0, got, budgetLeft)',
+                'budgetLeft -= rows.Count;',
+                'long feedStart = streamer.FramesEmitted - rows.Count;',
+                'long landedFrames = _liveFirstFrame + _liveRows.Count;',
+                'if (batch.StartFrame > landedFrames)',
+                '_liveFirstFrame += batch.StartFrame - landedFrames;'):
+        if tok not in win:
+            problems.append('the live worker/landing lost: %r' % tok)
+    if win.count('_liveFirstFrame = batch.StartFrame;') != 1:
+        problems.append("E-2's explicit-start landing (the empty/cleared list) must stay exactly once")
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R92 the frame budget (S16-04, his catch)',
+                "R92 the budget's edges (S16-04)"):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r92_live_frame_budget.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r92_live_frame_budget.py must exist (mirror-first: the frame-budget round)')
+    else:
+        try:
+            r92r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r92r.stdout:
+                problems.append('mirror_r92_live_frame_budget.py must PASS: ' + r92r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r92_live_frame_budget.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R92 the live worker's frame budget (S16-04 from his V2 line-by-line report, adjudicated to its own round at R91). The worker computed EVERY frame of a repaid backlog (~1953 frames/s x 16 KB = ~32 MB/s at 1 MS/s, N=4096, hop=N/8; 3125 frames per 100 ms tick into a 300-deep ring at N=256/hop=32) while the ring evicted all but the last capacity UNSEEN. LAW: per pass at most capacity frames are BUILT — the excess OLDEST frames are fast-forwarded (samples pass through without the FFT, Gap-like: the grid advances the full distance, FastForwardedFrames names the skip, the staged samples below the front die, the incoming head rides the alignment discard), the built rows are the true global frames at their true windows, a backlog that fits is bit-identical, every skipped sample is consumed (never data loss). UI: the LANDING LAW (a mid-list StartFrame jump advances the origin; the batch start reads FramesEmitted-Count). The FeedFrames/shared-buffer half is adjudicated on the tree (F-10's ownership contract: the live rows ARE the cross-thread payload). Mirror mirror_r92_live_frame_budget.py (10 laws) is the executable spec", check_r92_live_frame_budget_round),
 ])
 
 

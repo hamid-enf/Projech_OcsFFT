@@ -11465,3 +11465,74 @@ bench: **3180 passed / 0 failed without the DLL, 3181 with it** (+2
 console cards, the trued card keeps its place).
 
 Firmware untouched. Stamp R282.187 / 0.1.187.
+
+## PART R92 — THE LIVE WORKER'S FRAME BUDGET (S16-04)
+
+Adjudicated to its own round at R91 (the grid arithmetic deserved
+one). THE CATCH (his own numbers): the live worker computed EVERY
+frame of a repaid backlog — at 1 MS/s, N=4096, hop=N/8 that is ~1953
+frames/s x 16 KB of row = ~32 MB/s of allocation and ~1953 FFT/s —
+even though the display ring keeps only the last `capacity` frames
+(300..4800) and evicts the rest with RemoveAt(0) UNSEEN (one render
+pass shows at most the ring). At N=256/hop=32 the stream produces
+~31k frames/s: a 100 ms tick brings 3125 frames into a 300-deep ring
+— 90% of the FFTs burned for rows that never survive a render.
+
+THE LAW (his own fix): per drain pass at most `capacity` frames are
+BUILT. When the staged + incoming samples would produce more, the
+EXCESS OLDEST frames are FAST-FORWARDED — their samples pass through
+WITHOUT the FFT (Gap-like: the grid front advances the full distance,
+the FastForwardedFrames counter names the skip, no row is allocated)
+and only the newest budget frames are computed. The fast-forward
+rides Gap's own machinery (zero new mechanics): the staged samples
+below the new front die (a frame is never built across a skip) and
+the incoming head below the front is consumed by the alignment
+discard (_gridSkipUntil) — the next computed frame is the TRUE global
+frame at its TRUE window position; the axis law (FramesEmitted x hop
+== the next frame's start) never bends. When the backlog fits the
+budget the call is BIT-IDENTICAL to Feed (the steady state never
+skips); every skipped sample is still consumed (a display-budget
+decision, never data loss — the ring-wrap class keeps its own dropped
+accounting); maxFrames == 0 is the pure fast-forward and a negative
+budget refuses by name.
+
+THE LANDING LAW (the UI side): a mid-list batch whose StartFrame
+lands ahead of the retained tail advances the origin by exactly the
+difference — the rows land at their TRUE global slots, never a silent
+time-shift; the batch start is read from the engine's own grid
+(FramesEmitted - Count), never assumed contiguous. The empty/cleared
+list keeps E-2's explicit start (the monster-hole segment restart —
+the capped blanks are the newest of the advance, contiguous with the
+post-hole rows).
+
+THE ADJUDICATION (the FeedFrames/shared-buffer half of his fix, on
+the tree): the live rows ARE the cross-thread payload (the retained
+history + the chart push) — the sink law's ownership contract requires
+a copy for any consumer that keeps a row, so the LIST law's
+allocation IS the payload copy. The budget removes the never-seen
+allocation; RowsAllocated proves it (every allocated row survives to
+the ring). The R258 ceiling now rides the BUILT rows only — invisible
+data never dims the visible picture.
+
+Mirror-first (mirror_r92_live_frame_budget.py, 10 laws: the waste
+with his own numbers; the producible law with the pending discard;
+the skip and the true front; the bit-identity when it fits; the
+budgeted twin; the 31k regime with the ring parity; the landing law;
+the counters' honesty; the Gap+budget composition; the ceiling rides
+the built) — the model TRUED its author twice (L2's expected count;
+L7's landing arithmetic — the capped hole lands via the explicit
+start, the mid-list jump is the budget's own class). Console +2
+cards (the budget twin — bit-identical rows at the true global
+windows; the edges — a fitting budget is bit-identical, maxFrames 0
+is the pure fast-forward, a negative budget refuses). Static check
+#358 pins the overload and its refusal, the producible decision line,
+FastForwardCore's staged shift and counter, the Reset ledger, the
+worker's budget local and budgeted call (decision lines), the
+after-capture batch start, the landing law, the explicit-start
+survivor, the two cards, and runs the mirror. Negatives 4/4 (the
+worker's budget dropped; the landing advance dropped; the
+fast-forward call dropped; the mirror's catch-law dies). Battery
+**358/358**. Expected bench: **3182 passed / 0 failed without the
+DLL, 3183 with it** (+2 console cards).
+
+Firmware untouched. Stamp R282.188 / 0.1.188.

@@ -37438,6 +37438,78 @@ steps:
                         + " maxDb=" + r91pooled.MaxDb.ToString("F1", CultureInfo.InvariantCulture));
             }
 
+            // ---- R92 (S16-04, his V2 report): THE FRAME BUDGET --------
+            // The live worker computed EVERY frame of a repaid backlog
+            // even though the ring evicts all but the last `capacity`
+            // UNSEEN (~1953 frames/s x 16 KB = ~32 MB/s at 1 MS/s,
+            // N=4096, hop=N/8; at N=256/hop=32 a 100 ms tick brings
+            // 3125 frames into a 300-deep ring). THE LAW: per pass at
+            // most `capacity` frames are BUILT — the excess OLDEST
+            // frames are FAST-FORWARDED (their samples pass through
+            // without the FFT, Gap-like: the grid advances the full
+            // distance, the counter names the skip) and the newest
+            // frames are computed at their TRUE global windows.
+            {
+                int r92N = 256, r92Hop = 64;
+                double[] r92sig = new double[3000];
+                for (int i = 0; i < r92sig.Length; i++) r92sig[i] = Math.Sin(2.0 * Math.PI * 5 * i / r92N);
+                // the plain twin: every frame built
+                Fft.StftStreamer r92plain = new Fft.StftStreamer(r92N, r92Hop, Fft.WindowKind.Hann, 1000.0, null, false);
+                System.Collections.Generic.List<double[]> r92all = r92plain.Feed(r92sig, 0, r92sig.Length);
+                // the budgeted twin: only the newest 3 frames earn the FFT
+                Fft.StftStreamer r92bud = new Fft.StftStreamer(r92N, r92Hop, Fft.WindowKind.Hann, 1000.0, null, false);
+                System.Collections.Generic.List<double[]> r92rows = r92bud.Feed(r92sig, 0, r92sig.Length, 3);
+                bool r92same = r92rows.Count == 3 && r92bud.FramesEmitted == r92plain.FramesEmitted;
+                for (int f = 0; r92same && f < 3; f++)
+                {
+                    double[] r92a = r92rows[f], r92b = r92all[r92all.Count - 3 + f];
+                    if (r92a.Length != r92b.Length) { r92same = false; break; }
+                    for (int k = 0; k < r92a.Length; k++)
+                    {
+                        if (r92a[k] != r92b[k]) { r92same = false; break; }
+                    }
+                }
+                SelfTest.Check(r92same && r92bud.FastForwardedFrames == r92all.Count - 3
+                    && r92bud.RowsAllocated == 3 && r92bud.SamplesConsumed == r92sig.Length,
+                    "R92 the frame budget (S16-04, his catch): a 43-frame backlog under a budget of 3 builds EXACTLY the newest 3 — bit-identical to the plain feed's own rows at the same global windows (the skip chooses WHICH frames deserve the FFT, it never touches the numerics), the grid advances the full 43, every skipped sample is consumed (a display-budget decision, never data loss) and the never-seen rows never exist",
+                    "same=" + r92same + " ff=" + r92bud.FastForwardedFrames
+                        + " alloc=" + r92bud.RowsAllocated);
+
+                // (2) the edges: a budget that fits is BIT-IDENTICAL
+                // (the steady state never skips), maxFrames == 0 is the
+                // pure fast-forward, and a negative budget refuses.
+                double[] r92sig2 = new double[1000];
+                for (int i = 0; i < r92sig2.Length; i++) r92sig2[i] = Math.Sin(2.0 * Math.PI * 3 * i / r92N);
+                Fft.StftStreamer r92plain2 = new Fft.StftStreamer(r92N, r92Hop, Fft.WindowKind.Hann, 1000.0, null, false);
+                System.Collections.Generic.List<double[]> r92rows2 = r92plain2.Feed(r92sig2, 0, r92sig2.Length);
+                Fft.StftStreamer r92fits = new Fft.StftStreamer(r92N, r92Hop, Fft.WindowKind.Hann, 1000.0, null, false);
+                System.Collections.Generic.List<double[]> r92rowsFits = r92fits.Feed(r92sig2, 0, r92sig2.Length, r92rows2.Count + 10);
+                bool r92ident = r92rowsFits.Count == r92rows2.Count && r92fits.FastForwardedFrames == 0;
+                for (int f = 0; r92ident && f < r92rows2.Count; f++)
+                {
+                    for (int k = 0; k < r92rows2[f].Length; k++)
+                    {
+                        if (r92rowsFits[f][k] != r92rows2[f][k]) { r92ident = false; break; }
+                    }
+                }
+                Fft.StftStreamer r92zero = new Fft.StftStreamer(r92N, r92Hop, Fft.WindowKind.Hann, 1000.0, null, false);
+                System.Collections.Generic.List<double[]> r92rowsZero = r92zero.Feed(r92sig2, 0, r92sig2.Length, 0);
+                bool r92refused = false;
+                try
+                {
+                    Fft.StftStreamer r92dead = new Fft.StftStreamer(r92N, r92Hop, Fft.WindowKind.Hann, 1000.0, null, false);
+                    r92dead.Feed(r92sig2, 0, r92sig2.Length, -1);
+                }
+                catch (System.ArgumentException) { r92refused = true; }
+                int r92expected2 = (r92sig2.Length - r92N) / r92Hop + 1;
+                SelfTest.Check(r92ident && r92rowsZero.Count == 0
+                    && r92zero.FramesEmitted == r92expected2 && r92zero.FastForwardedFrames == r92expected2
+                    && r92zero.RowsAllocated == 0 && r92refused,
+                    "R92 the budget's edges (S16-04): a backlog that fits the budget is bit-identical to Feed with zero fast-forwarded frames (the steady state never skips — the 100 ms tick under the budget is the old shape exactly), maxFrames == 0 is the pure fast-forward (the grid advances the full distance, zero rows, zero allocations), and a negative budget refuses by name",
+                    "ident=" + r92ident + " zero=" + r92rowsZero.Count
+                        + " ff=" + r92zero.FastForwardedFrames + " refused=" + r92refused);
+            }
+
             // (5) THE CALIBRATION REGRESSION — a coherent sine through a
             // CUSTOM Hann window still reads its true amplitude at every
             // supported N (the validator must not disturb the
