@@ -11603,3 +11603,51 @@ dies). Battery **359/359**. Expected bench: **3184 passed / 0 failed
 without the DLL, 3185 with it** (+2 console cards).
 
 Firmware untouched. Stamp R282.189 / 0.1.189.
+
+## PART R94 — THE NaN HONESTY FAMILY'S LAST TWO (S17a3-03 + S17a4-03)
+
+1. THE NULL LAW (S17a3-03, chained with S11-08). A session holding ONE
+   NaN result was not saved AT ALL: ResultsToList threw
+   ArgumentException("Session result value must be finite") while
+   BuildSessionDocument added Vpp/mean/rms unfiltered — one poisoned
+   RunningMeasurements killed the WHOLE session file, every capture in
+   it. THE LAW (his fix, the S17a-01 null law): the row is never
+   dropped and the save never dies — a non-finite value is WRITTEN AS
+   null (the only standard-JSON spelling of "not measurable") and the
+   reader maps a null/absent numeric to NaN: finite stays finite,
+   not-measurable stays not-measurable, the file always lands.
+2. THE NEGATED CONJUNCTION (S17a4-03). A NaN time in an annotation was
+   ACCEPTED: Validate and FromDict used `t < 0` (and `t > duration`),
+   both FALSE for NaN, and +Inf where no ordering guarded — the NaN
+   entered EventDatabase and invalidated LowerBound/UpperBound (the
+   S17a3-06 chain). THE LAW: a time is valid only if `t >= 0 AND t <=
+   duration` (NaN fails every comparison, so the conjunction is false
+   and the negation rejects it; +/-Inf fail a bound each; the boundary
+   stays inclusive), and FromDict rejects every non-finite at BIRTH —
+   a foreign file can no longer smuggle one into the event database.
+
+With these two the NaN-honesty family CLOSES: S15-03/S16-05 (R78),
+S17a2-03/S17c-02 (R78), S17b3-01 (on the tree,
+NumericGuard.PositiveFinite), and this round's two — every member
+answers the same law: NaN is NAMED (a counter, a null, a refusal),
+never silently floored, never silently passed, and never allowed to
+kill honest data.
+
+Mirror-first (mirror_r94_session_and_annotation_nan.py, 10 laws: the
+catch; the null write; the null read round trip; the file always
+lands; the point validator old vs new; the region conjunction; the
+point birth filter; the region birth filter; the event-database chain
+with the ordering invariant; the family closure) — green on the first
+run. Console +2 cards (the poisoned bench saves — the null row rides
+the file, the reload maps it to NaN; the NaN/Inf annotation times
+rejected by Validate and never born from FromDict, the honest entries
+surviving). Static check #360 pins the writer's null shape and the
+death of the kill token, the reader's null->NaN, all three validator
+conjunctions, both birth filters, the NaN-blind shape ban, the two
+card markers, and runs the mirror. Negatives 4/4 (the kill shape
+back; the NaN-blind comparison back; the birth filter dead; the
+mirror's DC golden dies). Battery **360/360**. Expected bench:
+**3186 passed / 0 failed without the DLL, 3187 with it** (+2 console
+cards).
+
+Firmware untouched. Stamp R282.190 / 0.1.190.

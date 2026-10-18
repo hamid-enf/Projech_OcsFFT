@@ -82,9 +82,18 @@ namespace Enf.OcsFFT.Core.Capture
         public string Validate(double durationSeconds)
         {
             if (durationSeconds <= 0) return "Capture duration must be positive.";
+            // R94 (S17a4-03, his catch): the old shape asked `t < 0 ||
+            // t > duration` — BOTH false for NaN, so a NaN time passed
+            // validation and entered EventDatabase (invalidating
+            // LowerBound/UpperBound, the S17a3-06 chain). THE LAW: the
+            // NEGATED CONJUNCTION — a time is valid only if `t >= 0 AND
+            // t <= duration`; NaN fails every comparison (the conjunction
+            // is false, the entry is rejected) and +/-Inf fail a bound
+            // each. The boundary stays inclusive (0 and duration are
+            // honest times).
             foreach (CaptureAnnotation p in Points)
             {
-                if (p.TimeSeconds < 0 || p.TimeSeconds > durationSeconds)
+                if (!(p.TimeSeconds >= 0 && p.TimeSeconds <= durationSeconds))
                 {
                     return "Point annotation time " + p.TimeSeconds.ToString("0.###")
                         + " s is outside the capture (0.." + durationSeconds.ToString("0.###") + " s).";
@@ -93,12 +102,12 @@ namespace Enf.OcsFFT.Core.Capture
             }
             foreach (CaptureRegion r in Regions)
             {
-                if (r.StartSeconds < 0 || r.EndSeconds > durationSeconds)
+                if (!(r.StartSeconds >= 0 && r.EndSeconds <= durationSeconds))
                 {
                     return "Region " + r.StartSeconds.ToString("0.###") + ".." + r.EndSeconds.ToString("0.###")
                         + " s is outside the capture (0.." + durationSeconds.ToString("0.###") + " s).";
                 }
-                if (r.StartSeconds > r.EndSeconds)
+                if (!(r.StartSeconds <= r.EndSeconds))
                 {
                     return "Region start " + r.StartSeconds.ToString("0.###")
                         + " s is after its end " + r.EndSeconds.ToString("0.###") + " s.";
@@ -177,7 +186,13 @@ namespace Enf.OcsFFT.Core.Capture
                         if (p == null) continue;
                         double t = Dicts.AsDouble(p, "t", -1);
                         string label = Dicts.AsString(p, "label", null);
-                        if (t < 0 || string.IsNullOrWhiteSpace(label)) continue;
+                        // R94 (S17a4-03): reject every NON-FINITE and
+                        // negative time at BIRTH — the old `t < 0` passed
+                        // NaN (every comparison with NaN is false) and the
+                        // +Inf point; a hand-edited or foreign file could
+                        // smuggle them into the event database.
+                        if (double.IsNaN(t) || double.IsInfinity(t) || t < 0
+                            || string.IsNullOrWhiteSpace(label)) continue;
                         result.Points.Add(new CaptureAnnotation(t, label));
                     }
                 }
@@ -196,7 +211,14 @@ namespace Enf.OcsFFT.Core.Capture
                         double start = Dicts.AsDouble(r, "start", -1);
                         double end = Dicts.AsDouble(r, "end", -1);
                         string label = Dicts.AsString(r, "label", null);
-                        if (start < 0 || end < start || string.IsNullOrWhiteSpace(label)) continue;
+                        // R94 (S17a4-03): the region's own birth filter —
+                        // the old `start < 0 || end < start` passed (NaN,
+                        // NaN) and (0, +Inf); every non-finite side is
+                        // rejected before the entry exists.
+                        if (double.IsNaN(start) || double.IsInfinity(start)
+                            || double.IsNaN(end) || double.IsInfinity(end)
+                            || start < 0 || end < start
+                            || string.IsNullOrWhiteSpace(label)) continue;
                         result.Regions.Add(new CaptureRegion(start, end, label));
                     }
                 }

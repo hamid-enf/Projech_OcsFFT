@@ -364,11 +364,20 @@ namespace Enf.OcsFFT.Core.Capture
                     {
                         var row = rowRaw as Dictionary<string, object>;
                         if (row == null) throw Corrupt("result row is not an object");
+                        // R94 (S17a3-03): the null/absent numeric reads NaN
+                        // (the S17a-01 law) — "not measurable" survives the
+                        // round trip instead of silently becoming 0.0.
+                        object rawValue;
+                        double resultValue = double.NaN;
+                        if (row.TryGetValue("value", out rawValue) && rawValue != null)
+                        {
+                            resultValue = Dicts.AsDouble(row, "value", double.NaN);
+                        }
                         var result = new SessionResult
                         {
                             Name = Dicts.AsString(row, "name", ""),
                             Channel = Dicts.AsString(row, "channel", ""),
-                            Value = Dicts.AsDouble(row, "value", 0.0),
+                            Value = resultValue,
                             Unit = Dicts.AsString(row, "unit", "")
                         };
                         if (row.ContainsKey("pass") && row["pass"] is bool)
@@ -424,15 +433,24 @@ namespace Enf.OcsFFT.Core.Capture
             foreach (SessionResult result in results)
             {
                 if (result == null) throw new ArgumentException("Session result is null.");
-                if (double.IsNaN(result.Value) || double.IsInfinity(result.Value))
-                {
-                    throw new ArgumentException("Session result value must be finite: " + result.Name);
-                }
+                // R94 (S17a3-03, his catch, chained with S11-08): the old
+                // shape THREW on a non-finite value — one poisoned
+                // RunningMeasurements (Vpp/mean/rms ride the document
+                // unfiltered) killed the WHOLE session save, every capture
+                // with it. THE LAW (the S17a-01 null law): the row is
+                // never dropped and the save never dies — a non-finite
+                // value is written as null, the only standard-JSON
+                // spelling of "not measurable"; the reader maps it back to
+                // NaN. The row survives so the reload can NAME the failed
+                // measurement instead of hiding it.
+                object valueToken = double.IsNaN(result.Value) || double.IsInfinity(result.Value)
+                    ? null
+                    : (object)result.Value;
                 var row = new Dictionary<string, object>
                 {
                     { "name", result.Name ?? "" },
                     { "channel", result.Channel ?? "" },
-                    { "value", result.Value },
+                    { "value", valueToken },
                     { "unit", result.Unit ?? "" }
                 };
                 if (result.Pass.HasValue)

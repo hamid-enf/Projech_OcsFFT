@@ -31456,6 +31456,86 @@ CHECKS.extend([
 ])
 
 
+def check_r94_session_and_annotation_nan_round():
+    """R94 (S17a3-03 + S17a4-03, his V2 line-by-line report): the NaN
+    honesty family's last two members. S17a3-03 (chained with S11-08):
+    a session holding ONE NaN result was not saved AT ALL —
+    ResultsToList threw ArgumentException("Session result value must
+    be finite") while BuildSessionDocument added Vpp/mean/rms
+    unfiltered; one poisoned RunningMeasurements killed the WHOLE
+    session file with every capture in it. THE LAW (his fix, the
+    S17a-01 null law): the row is never dropped and the save never
+    dies — a non-finite value is WRITTEN AS null (the only
+    standard-JSON spelling of "not measurable") and the reader maps a
+    null/absent numeric to NaN (finite stays finite,
+    not-measurable stays not-measurable, the file always lands).
+    S17a4-03: a NaN time in an annotation was ACCEPTED — Validate and
+    FromDict used `t < 0` (and `t > duration`), both FALSE for NaN,
+    and the +Inf point where no ordering guarded; the NaN entered
+    EventDatabase and invalidated LowerBound/UpperBound (the S17a3-06
+    chain). THE LAW: the NEGATED CONJUNCTION — a time is valid only
+    if `t >= 0 AND t <= duration` (NaN fails every comparison, +/-Inf
+    fail a bound each; the boundary stays inclusive), and FromDict
+    rejects every non-finite at BIRTH. With these two the family
+    closes: S15-03/S16-05 (R78), S17a2-03/S17c-02 (R78), S17b3-01 (on
+    the tree, NumericGuard.PositiveFinite). Mirror
+    mirror_r94_session_and_annotation_nan.py (10 laws) is the
+    executable spec."""
+    problems = []
+    CORE = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Core')
+
+    with open(os.path.join(CORE, 'Capture', 'SessionFile.cs'), 'r', encoding='utf-8-sig') as f:
+        sf = f.read()
+    for tok in ('object valueToken = double.IsNaN(result.Value) || double.IsInfinity(result.Value)',
+                '? null',
+                'object rawValue;',
+                'double resultValue = double.NaN;',
+                'resultValue = Dicts.AsDouble(row, "value", double.NaN);',
+                'Value = resultValue,'):
+        if tok not in sf:
+            problems.append('the session writer/reader lost: %r' % tok)
+    if 'Session result value must be finite' in sf:
+        problems.append('S17a3-03: the kill shape is back — a non-finite value must never throw the save away')
+
+    with open(os.path.join(CORE, 'Capture', 'CaptureAnnotations.cs'), 'r', encoding='utf-8-sig') as f:
+        ca = f.read()
+    for tok in ('if (!(p.TimeSeconds >= 0 && p.TimeSeconds <= durationSeconds))',
+                'if (!(r.StartSeconds >= 0 && r.EndSeconds <= durationSeconds))',
+                'if (!(r.StartSeconds <= r.EndSeconds))',
+                'if (double.IsNaN(t) || double.IsInfinity(t) || t < 0',
+                'if (double.IsNaN(start) || double.IsInfinity(start)',
+                '|| double.IsNaN(end) || double.IsInfinity(end)'):
+        if tok not in ca:
+            problems.append('the annotation validators lost: %r' % tok)
+    if 'if (p.TimeSeconds < 0 || p.TimeSeconds > durationSeconds)' in ca \
+            or 'if (t < 0 || string.IsNullOrWhiteSpace(label)) continue;' in ca:
+        problems.append('S17a4-03: the NaN-blind comparison shape is back')
+
+    with open(os.path.join(CORE, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
+        st = f.read()
+    for tok in ('R94 the null law (S17a-03 catch, chained with S11-08)',
+                'R94 the negated conjunction (S17a-04 catch)'):
+        if tok not in st:
+            problems.append('the console card lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r94_session_and_annotation_nan.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r94_session_and_annotation_nan.py must exist (mirror-first: the NaN family round)')
+    else:
+        try:
+            r94r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r94r.stdout:
+                problems.append('mirror_r94_session_and_annotation_nan.py must PASS: ' + r94r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r94_session_and_annotation_nan.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R94 the NaN honesty family's last two members (S17a3-03 + S17a4-03 from his V2 line-by-line report). S17a3-03: one NaN result killed the WHOLE session save (ResultsToList threw while BuildSessionDocument fed Vpp/mean/rms unfiltered, the S11-08 chain) — LAW: the row survives with a null value (the S17a-01 null law, standard JSON) and the reader maps null/absent to NaN; the file always lands. S17a4-03: a NaN annotation time was ACCEPTED (t < 0 / t > duration are both false for NaN; the NaN entered EventDatabase, the S17a3-06 chain) — LAW: the negated conjunction (t >= 0 AND t <= duration, boundary inclusive) rejects NaN and both infinities in Validate, and FromDict rejects every non-finite at birth. The family closes: S15-03/S16-05/S17a2-03/S17c-02 (R78), S17b3-01 (tree). Mirror mirror_r94_session_and_annotation_nan.py (10 laws) is the executable spec", check_r94_session_and_annotation_nan_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

@@ -7485,6 +7485,51 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(CaptureAnnotations.FromDict(badRegion).Count == 0,
                 "reversed region entry skipped on load");
 
+            // ---- R94 (S17a4-03, his catch): a NaN time was ACCEPTED —
+            // the old `t < 0` / `t > duration` are both FALSE for NaN, so
+            // a NaN point passed validation and entered EventDatabase
+            // (invalidating LowerBound/UpperBound, the S17a3-06 chain).
+            // THE LAW: the NEGATED CONJUNCTION (valid only if
+            // t >= 0 AND t <= duration) rejects NaN and both infinities;
+            // FromDict rejects every non-finite at birth — a foreign file
+            // can no longer smuggle one in.
+            var nanPoint = new CaptureAnnotations();
+            nanPoint.AddPoint(double.NaN, "nan click");
+            var infPoint = new CaptureAnnotations();
+            infPoint.AddPoint(double.PositiveInfinity, "inf click");
+            var nanRegion = new CaptureAnnotations();
+            nanRegion.AddRegion(double.NaN, 0.5, "nan region");
+            var infEndRegion = new CaptureAnnotations();
+            infEndRegion.AddRegion(0.1, double.PositiveInfinity, "inf end");
+            bool validateLaw = nanPoint.Validate(1.0) != null
+                && infPoint.Validate(1.0) != null
+                && nanRegion.Validate(1.0) != null
+                && infEndRegion.Validate(1.0) != null;
+            var smuggle = new Dictionary<string, object>
+            {
+                { "points", new object[]
+                    {
+                        new Dictionary<string, object> { { "t", double.NaN }, { "label", "smuggled" } },
+                        new Dictionary<string, object> { { "t", double.PositiveInfinity }, { "label", "smuggled inf" } },
+                        new Dictionary<string, object> { { "t", 0.5 }, { "label", "honest" } }
+                    }
+                },
+                { "regions", new object[]
+                    {
+                        new Dictionary<string, object> { { "start", 0.0 }, { "end", double.PositiveInfinity }, { "label", "inf tail" } },
+                        new Dictionary<string, object> { { "start", 0.1 }, { "end", 0.2 }, { "label", "honest region" } }
+                    }
+                }
+            };
+            CaptureAnnotations filtered = CaptureAnnotations.FromDict(smuggle);
+            validateLaw = validateLaw
+                && filtered.Points.Count == 1 && filtered.Points[0].Label == "honest"
+                && filtered.Regions.Count == 1 && filtered.Regions[0].Label == "honest region";
+            SelfTest.Check(validateLaw,
+                "R94 the negated conjunction (S17a-04 catch): a NaN/Inf annotation time is REJECTED by Validate (the old t < 0 / t > duration are both false for NaN — it sailed through) and never BORN from FromDict (the honest entries survive) — the event database's ordering plane stays valid",
+                "points=" + (filtered == null ? -1 : filtered.Points.Count)
+                    + " regions=" + (filtered == null ? -1 : filtered.Regions.Count));
+
             // --------------------------------------------------------------
             // .enfcap persistence: with, without, and round-trip.
             // --------------------------------------------------------------
@@ -15375,6 +15420,38 @@ namespace Enf.OcsFFT.Core
                     && loaded.Results[1].Name == "mean" && loaded.Results[1].Pass == null
                     && loaded.Results[1].Channel == "CH3",
                     "round-trip: result rows with the pass tri-state (true and null)");
+
+                // ---- R94 (S17a3-03, his catch, chained with S11-08): a
+                // poisoned RunningMeasurements (Vpp/mean/rms ride the
+                // document unfiltered) must never kill the session save.
+                // The old writer THREW on a non-finite value — the whole
+                // file (every capture) died with it. THE LAW (the S17a-01
+                // null law): the row survives, the value is null (the
+                // only standard-JSON spelling of "not measurable"), and
+                // the reader maps null back to NaN.
+                string r94Path = Path.Combine(dir, "r94-nan-result.enfsession");
+                var r94Doc = new SessionDocument { Name = "poisoned bench", AppTag = "selftest" };
+                r94Doc.Captures.Add(new SessionCapture
+                {
+                    Label = "the capture that must survive",
+                    SampleRateHz = 1000.0,
+                    Channels = new[] { new double[] { 1.0, 2.0 } }
+                });
+                r94Doc.Results.Add(new SessionResult { Name = "Vpp", Channel = "CH1", Value = 3.3, Unit = "V" });
+                r94Doc.Results.Add(new SessionResult { Name = "mean", Channel = "CH1", Value = double.NaN, Unit = "V" });
+                r94Doc.Results.Add(new SessionResult { Name = "rms", Channel = "CH1", Value = double.PositiveInfinity, Unit = "V" });
+                SessionFile.Save(r94Path, r94Doc);   // the save completes — the old shape threw here
+                SessionDocument r94Loaded = SessionFile.Load(r94Path);
+                SelfTest.Check(r94Loaded.Captures.Count == 1
+                    && r94Loaded.Captures[0].Channels[0][1] == 2.0
+                    && r94Loaded.Results.Count == 3
+                    && r94Loaded.Results[0].Value == 3.3
+                    && double.IsNaN(r94Loaded.Results[1].Value)
+                    && double.IsPositiveInfinity(r94Loaded.Results[2].Value)
+                    && r94Loaded.Results[1].Name == "mean",
+                    "R94 the null law (S17a-03 catch, chained with S11-08): a session holding ONE NaN result SAVES — the row survives with a null value (standard JSON), the capture rides the file, and the reload maps null back to NaN (and +Inf stays +Inf): 'not measurable' is NAMED, never allowed to kill the honest data",
+                    "results=" + r94Loaded.Results.Count + " mean=" + r94Loaded.Results[1].Value
+                        + " rms=" + r94Loaded.Results[2].Value);
                 SelfTest.Check(loaded.Captures[0].Annotations != null
                     && loaded.Captures[0].Annotations.Count == 2
                     && loaded.Captures[0].Annotations.Points[0].Label == "start"
