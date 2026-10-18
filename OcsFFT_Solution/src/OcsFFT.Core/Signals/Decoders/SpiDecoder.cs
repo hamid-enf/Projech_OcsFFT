@@ -7,8 +7,9 @@
 //   MOSI  — master out, slave in (optional)
 //   MISO  — master in, slave out (optional; at least ONE of mosi/miso
 //           must be mapped)
-//   CS    — chip select, ACTIVE LOW (optional; without it bytes group
-//           continuously from the first sampling edge)
+//   CS    — chip select (optional; active LOW or HIGH — the R104
+//           cs-polarity option; without it bytes group continuously
+//           from the first sampling edge)
 //
 //   CPOL 0/1   — clock idle level (leading edge = rising when CPOL=0,
 //                falling when CPOL=1)
@@ -16,9 +17,11 @@
 //   bit order  — msb (default) or lsb
 //
 // HONESTY RULES: a byte broken by CS going high is never invented (the
-// partial group resets); a capture that ends mid-byte keeps only the
-// complete bytes; option/pin problems go to DecoderResult.Error before
-// any decoding.
+// partial group resets — R104: AT THE SAMPLE, clock or no clock); a
+// capture that ends mid-byte keeps only the complete bytes; option/pin
+// problems go to DecoderResult.Error before any decoding. R104: an
+// idle-clock level that contradicts CPOL is a WARNING (the decode still
+// runs) — never a silent garbage decode.
 //
 // All semantics were verified by the Python mirror (mirror64) BEFORE this
 // file existed — all four modes, the phase-negative check, timings, texts
@@ -50,11 +53,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public const string CphaOption = "cpha";
         /// <summary>Option: bit order msb/lsb (default "msb").</summary>
         public const string BitOrderOption = "bit-order";
+        /// <summary>R104 (S17b-03, his V2 audit): the CS active level —
+        /// "low" (the classic shape, default) or "high". Some boards
+        /// gate their peripheral with an inverted buffer.</summary>
+        public const string CsPolarityOption = "cs-polarity";
+        /// <summary>R104 (S17b-03, his V2 audit): the word size in bits,
+        /// 1..32 (default 8) — 12/16/24-bit sensors are the most common
+        /// SPI peripheral class and used to be UNREADABLE.</summary>
+        public const string BitsOption = "bits";
 
         public string Name { get { return "SPI"; } }
         public string Description
         {
-            get { return "Four-wire bus: SCLK + MOSI/MISO + active-low CS. CPOL/CPHA modes 0..3, MSB or LSB first. Bits sampled at the mode's clock edges."; }
+            get { return "Four-wire bus: SCLK + MOSI/MISO + CS (active low or high). CPOL/CPHA modes 0..3, MSB or LSB first, 1..32-bit words. Bits sampled at the mode's clock edges."; }
         }
         public DecoderPin[] Pins
         {
@@ -134,15 +145,62 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
+            // R104 (S17b-03, his V2 audit): the CS polarity and the word
+            // size are OPTIONS now — the hard-wired active-low/8-bit shape
+            // could not even express a 16-bit sensor read.
+            string csPolarity = config.Option(CsPolarityOption, "low").Trim();
+            if (csPolarity != "low" && csPolarity != "high")
+            {
+                result.Error = "SPI option '" + CsPolarityOption + "' must be low or high, got '"
+                    + csPolarity + "'.";
+                return result;
+            }
+            int wordBits;
+            string bitsText = config.Option(BitsOption, "8").Trim();
+            if (!int.TryParse(bitsText, NumberStyles.Integer, CultureInfo.InvariantCulture,
+                out wordBits) || wordBits < 1 || wordBits > 32)
+            {
+                result.Error = "SPI option '" + BitsOption
+                    + "' must be a whole number 1..32, got '" + bitsText + "'.";
+                return result;
+            }
+            int csActive = csPolarity == "high" ? 1 : 0;
+
+            // R104 (S17b-03, his V2 audit): THE CPOL SILENCE — the idle
+            // clock level was never compared with CPOL; a flipped CPOL
+            // decoded garbage without a word. A WARNING, never an Error:
+            // the decode still runs and the mismatch is NAMED. The check
+            // fires only where the capture PROVABLY idles — CS
+            // deselected at that end (no CS mapped: BOTH ends must
+            // mismatch; a capture that starts or ends inside a burst
+            // cannot prove idle and stays silent).
+            int n = capture.SampleCount;
+            if (n > 0)
+            {
+                int idleLevel = capture.Level(sclk.Value, 0);
+                bool mismatch0 = (cs == null || capture.Level(cs.Value, 0) != csActive)
+                    && idleLevel != cpol;
+                bool mismatchEnd = (cs == null || capture.Level(cs.Value, n - 1) != csActive)
+                    && capture.Level(sclk.Value, n - 1) != cpol;
+                if ((cs != null && (mismatch0 || mismatchEnd))
+                    || (cs == null && mismatch0 && mismatchEnd))
+                {
+                    result.Warnings.Add("SCLK idles "
+                        + (idleLevel == 1 ? "high" : "low") + " while CPOL=" + cpol
+                        + " — set CPOL=" + (1 - cpol)
+                        + " (checked where CS is deselected).");
+                }
+            }
+
             if (mosi != null)
             {
-                DecodeLane(capture, sclk.Value, mosi.Value, "spi-mosi", cs, cpol, cpha,
-                    bitOrder == "msb", result);
+                DecodeLane(capture, sclk.Value, mosi.Value, "spi-mosi", cs, csActive, cpol,
+                    cpha, bitOrder == "msb", wordBits, result);
             }
             if (miso != null)
             {
-                DecodeLane(capture, sclk.Value, miso.Value, "spi-miso", cs, cpol, cpha,
-                    bitOrder == "msb", result);
+                DecodeLane(capture, sclk.Value, miso.Value, "spi-miso", cs, csActive, cpol,
+                    cpha, bitOrder == "msb", wordBits, result);
             }
             return result;
         }
@@ -175,9 +233,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             return value == 0 || value == 1;
         }
 
-        /// <summary>Decode one data lane (the mirror64 algorithm, line by line).</summary>
+        /// <summary>Decode one data lane (the mirror64 algorithm, R104-trued:
+        /// deselection resets the partial AT THE SAMPLE, and the CS polarity
+        /// and the word size ride the options).</summary>
         private static void DecodeLane(LogicCapture capture, int sclk, int lane, string kind,
-            int? cs, int cpol, int cpha, bool msbFirst, DecoderResult result)
+            int? cs, int csActive, int cpol, int cpha, bool msbFirst, int wordBits,
+            DecoderResult result)
         {
             double fs = capture.SampleRateHz;
             int n = capture.SampleCount;
@@ -188,18 +249,26 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             for (int i = 1; i < n; i++)
             {
+                // R104 (S17b-03, his V2 audit): THE CS-ABORT HOLE — the old
+                // walk reset the partial only at a SAMPLING EDGE while CS
+                // was deselected, so a deselection WITHOUT a clock (the
+                // master aborts, the lines rest) kept the leftover bits of
+                // the aborted transaction and they MIXED INTO the next one.
+                // THE LAW: deselection resets the partial AT THE SAMPLE —
+                // clock or no clock — and gates all sampling while it sits
+                // inactive.
+                if (cs != null && capture.Level(cs.Value, i) != csActive)
+                {
+                    bitCount = 0;   // deselected: drop the partial
+                    value = 0;
+                    continue;
+                }
+
                 bool rising = capture.Level(sclk, i - 1) == 0 && capture.Level(sclk, i) == 1;
                 bool falling = capture.Level(sclk, i - 1) == 1 && capture.Level(sclk, i) == 0;
                 bool leading = cpol == 0 ? rising : falling;
                 bool trailing = cpol == 0 ? falling : rising;
                 if (!(cpha == 0 ? leading : trailing)) continue;
-
-                if (cs != null && capture.Level(cs.Value, i) == 1)
-                {
-                    bitCount = 0;   // deselected mid-byte: drop the partial
-                    value = 0;
-                    continue;
-                }
 
                 int bit = capture.Level(lane, i);
                 if (bitCount == 0) start = i;
@@ -212,11 +281,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     value |= bit << bitCount;
                 }
                 bitCount++;
-                if (bitCount == 8)
+                if (bitCount == wordBits)
                 {
-                    string hex = "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
+                    // R104 (S17b-03): the word renders at its OWN hex width
+                    // (8 -> X2, 16 -> X4, 24 -> X6, 32 -> X8); the printable
+                    // char suffix stays an 8-bit-word courtesy.
+                    string hex = "0x" + value.ToString(
+                        "X" + ((wordBits + 3) / 4).ToString(CultureInfo.InvariantCulture),
+                        CultureInfo.InvariantCulture);
                     string text = hex;
-                    if (value >= 0x20 && value <= 0x7E)
+                    if (wordBits == 8 && value >= 0x20 && value <= 0x7E)
                     {
                         text += " '" + (char)value + "'";
                     }

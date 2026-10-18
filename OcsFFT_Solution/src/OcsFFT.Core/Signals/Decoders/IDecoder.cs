@@ -156,6 +156,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
     {
         public readonly List<DecoderRow> Rows = new List<DecoderRow>();
         public readonly List<DecoderAnnotation> Annotations = new List<DecoderAnnotation>();
+        /// <summary>R104 (S17b-03, his V2 audit): advisory, decode-surviving
+        /// notices — the CPOL idle mismatch. Unlike Error, the rows are
+        /// still honest work: the decode runs, the notice is NAMED, and
+        /// the UI surfaces it beside the summary (the fuzz battery's
+        /// "zero errors" stays true — warnings never count as failures).</summary>
+        public readonly List<string> Warnings = new List<string>();
         /// <summary>Null when the decode succeeded; a human-readable reason otherwise.</summary>
         public string Error;
     }

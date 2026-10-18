@@ -290,6 +290,21 @@
                             <ComboBoxItem Content="lsb" />
                         </ComboBox>
                     </StackPanel>
+                    <!-- R104 (S17b-03, his V2 audit): the CS polarity and the
+                         word size — a 12/16/24-bit sensor used to be
+                         UNREADABLE behind the hard-wired active-low/8-bit
+                         shape. D-7: columnar (label above control). -->
+                    <StackPanel Width="112" Margin="0,0,10,6">
+                        <TextBlock Text="CS" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="SpiCsPolarityCombo" MinWidth="96" SelectedIndex="0">
+                            <ComboBoxItem Content="active-low" />
+                            <ComboBoxItem Content="active-high" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="word bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="SpiBitsBox" MinWidth="72" Text="8" />
+                    </StackPanel>
                 </WrapPanel>
                 <!-- I2S options (R177, decoder wave 2) — visible only when
                      I2S is selected. No handlers on these combos: nothing

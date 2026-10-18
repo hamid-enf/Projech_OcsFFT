@@ -12349,3 +12349,83 @@ unstable comparer back, the abort-all catch back, the poison write
 back) + the honest control GREEN. Battery 369/369.
 
 Firmware untouched. Stamp R282.204 / 0.1.204.
+
+
+## PART R104 — the decoder timing/options trio
+
+Wave 2 of the open-36 (the decoder-semantics half of the LA cluster).
+Three findings, all adjudicated LIVE on the tree, plus one dead
+sub-finding:
+
+* S17b-03 SPI — three live sub-findings:
+  - THE CS-ABORT HOLE: the partial byte reset only at a SAMPLING
+    EDGE while CS was deselected. A deselection WITHOUT a clock (the
+    master aborts, the lines rest) kept the leftover bits, and they
+    MIXED INTO the next transaction (one garbage row + a desynced
+    tail). THE LAW: deselection resets the partial AT THE SAMPLE —
+    clock or no clock — and gates all sampling while it sits
+    inactive.
+  - THE MISSING OPTIONS: CS was hard-wired active-low and the word
+    hard-wired 8 bits — a 12/16/24-bit sensor (the most common SPI
+    peripheral class) was UNREADABLE. THE LAW: a cs-polarity option
+    (low/high — some boards gate through an inverted buffer) and a
+    bits option (1..32, Error outside); the word renders at its own
+    hex width (X2/X4/X6/X8); the printable-char suffix stays an
+    8-bit-word courtesy. The UI panel carries both (the R87 LIN
+    pattern), and CopyOptionsIfPresent moves them per instance.
+  - THE CPOL SILENCE: the idle clock level was never compared with
+    CPOL — a flipped CPOL decoded garbage without a word. THE LAW: a
+    WARNING (the new DecoderResult.Warnings channel), never an Error:
+    the decode still runs (the 8.2 fuzz battery's zero-error law
+    holds untouched) and the mismatch is NAMED with both levels and
+    the fix. The check fires only where the capture PROVABLY idles —
+    CS deselected at that end; with no CS mapped, BOTH ends must
+    mismatch (a capture that starts or ends inside a burst cannot
+    prove idle and stays silent). The decode-all summary surfaces
+    warnings with a (!) marker.
+  - The ROW-ORDER sub-finding: DEAD on the tree — R81 gave every row
+    its own lane and R103's index tiebreak made the table merge
+    stably time-ordered.
+* S17b2-03 THE ⌈spb⌉ PULL (FD): Feed.Pull consumed exactly ⌈spb⌉
+  samples per bit, so a run of L samples yielded floor-ish pulls —
+  at 5 Mbit/s on 12 MS/s (spb 2.4) a 12-sample run, FIVE bits, was
+  pulled FOUR times and the frame desynced. THE LAW: the SEGMENT
+  BUDGET — a (run, rate) segment holds round(len/spb) bits (>= 1: a
+  requested bit is answered); each pull steps ~⌈spb⌉ samples, so a
+  RATE SWITCH mid-run ends the segment and leaves the remainder for
+  the new rate (the doc'd 8-sample BRS + 2-sample ESI shape stays
+  byte-exact); when the budget is spent the sub-bit residue is
+  skipped to the run end. At integer spb every cleanly tiled run (a
+  multiple of spb — the shape of every shipped fixture) is
+  pull-for-pull the old count; off-tile lengths land on round(L/spb),
+  the clock estimate — the old tail-tolerance counted STALE samples
+  after a quantization-lagged edge as bits: the overcount twin of
+  this undercount (the mirror proved round(L/spb) exact for every
+  run of a physically tiled stream at spb > 2: a run's quantization
+  error is at most 1 sample = 1/spb bits < half a bit).
+* S17b2-05 THE RTU GAP AT SPEED (Modbus): the frame gap was always
+  3.5 x 11 x fs/baud. The spec fixes t3.5 = 1.75 ms above 19200 baud
+  — the char-time gap shrank with baud (334 us at 115200) and the
+  COMMON 334-750 us inter-byte pause of a fast microcontroller
+  SHARDED one frame (and the CRC then honestly failed). THE LAW: baud
+  > 19200 -> the fixed 1.75 ms (the boundary is STRICT: at 19200
+  exactly the classic rule keeps holding); the classic boundary is
+  pinned at 9600 baud now (385 samples at 96 kS/s — the same fixture
+  shape), the 1.75 ms boundary at 100 kbaud/1 MS/s (1750 splits,
+  1749 stays).
+
+Mirror-first: mirror_r104_decoder_timing.py, 12 laws (the CS-abort
+conviction with the old walk's garbage row 0x4B, the gated-byte
+no-regression, the 16-bit active-high + 24-bit options, the CPOL
+warning + the no-CS no-false-alarm shape, his 5 Mbit/s example, the
+integer no-regression sweep, the fractional tiler sweep (400 random
+streams x 4 rates), the mid-run phase switch, the stale tail, the
+RTU boundaries, the strict 19200 edge). Console cards: five SPI (the
+abort, 16-bit active-high, 24-bit width, the option Errors, the CPOL
+warning), one FD (the golden frame round-trips at 5 Mbit/s on
+12 MS/s on the fractional tiler), one new Modbus card (the 1750
+boundary at 100 kbaud) + the classic pin re-based at 9600. Negatives
+4/4 RED (the abort back, the 8-bit word back, the ceil take back,
+the char-time gap back) + the honest control GREEN. Battery 370/370.
+
+Firmware untouched. Stamp R282.205 / 0.1.205.

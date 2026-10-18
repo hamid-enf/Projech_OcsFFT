@@ -11046,6 +11046,148 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(r.Error != null && r.Rows.Count == 0,
                 "bit-order must be msb or lsb -> Error",
                 r.Error ?? "no error");
+
+            // ---- R104 (S17b-03, his V2 audit): the CS abort WITHOUT a --
+            // clock. 3 bits clocked, CS rises and RESTS (no clock while
+            // deselected), CS falls again, a fresh byte clocks. The old
+            // walk reset the partial only at a SAMPLING EDGE: the 3
+            // leftover bits MIXED INTO the next transaction (one garbage
+            // row); the R104 law resets AT THE SAMPLE, clock or no clock.
+            {
+                int lo0 = 15;                       // idle prefix, CS asserts
+                int window1 = lo0 + 3 * 10;         // 3 bits at 10 samples/bit
+                int rest = window1 + 20;            // deselected, NO clock edges
+                int window2 = rest + 8 * 10;        // the fresh byte
+                int total = window2 + 15;
+                var abortWords = new uint[total];
+                for (int i = 0; i < total; i++) abortWords[i] = (1u << 1) | (1u << 3);
+                int[] byteBits = { 0, 1, 0, 1, 1, 0, 1, 0 };   // 0x5A MSB-first
+                for (int m = 0; m < 11; m++)
+                {
+                    int a = m < 3 ? lo0 + 10 * m : rest + 10 * (m - 3);
+                    for (int i = a; i < a + 5; i++) abortWords[i] = (1u << 1) | 1u;
+                    for (int i = a + 5; i < a + 10; i++) abortWords[i] = 1u << 1;
+                    if (byteBits[m] == 1)
+                    {
+                        for (int i = a; i < a + 10; i++) abortWords[i] |= 1u << 1;
+                    }
+                    else
+                    {
+                        for (int i = a; i < a + 10; i++) abortWords[i] &= ~(1u << 1);
+                    }
+                }
+                var abortConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                abortConfig.MapPin("sclk", 0);
+                abortConfig.MapPin("mosi", 1);
+                abortConfig.MapPin("cs", 3);
+                r = spi.Decode(new LogicCapture(abortWords, Fs, 10), abortConfig);
+                SelfTest.Check(r.Error == null && r.Rows.Count == 1
+                    && r.Rows[0].Text == "0x5A 'Z'" && r.Warnings.Count == 0,
+                    "R104/the CS abort: CS deselects WITHOUT a clock edge and returns — the aborted partial dies AT THE SAMPLE and the next transaction decodes clean (one row, 0x5A 'Z'; the old walk mixed the 3 leftover bits into it)",
+                    r.Error ?? (r.Rows.Count + " rows"));
+            }
+
+            // ---- R104 (S17b-03): cs-polarity + the word size ------------
+            // An ACTIVE-HIGH CS (idle low) gating a 16-bit word, and a
+            // 24-bit sensor word — both unreadable behind the hard-wired
+            // active-low/8-bit shape.
+            {
+                int lo0 = 15;
+                int window = lo0 + 16 * 10;
+                int total = window + 15;
+                var hiWords = new uint[total];
+                for (int i = 0; i < total; i++) hiWords[i] = 1u << 1;   // CS idle LOW, SCL low, MOSI high
+                for (int m = 0; m < 16; m++)
+                {
+                    int a = lo0 + 10 * m;
+                    int bit = (0x1234 >> (15 - m)) & 1;
+                    for (int i = a; i < a + 5; i++) hiWords[i] = (1u << 1) | (1u << 3) | 1u;
+                    for (int i = a + 5; i < a + 10; i++) hiWords[i] = (1u << 1) | (1u << 3);
+                    if (bit == 1) for (int i = a; i < a + 10; i++) hiWords[i] |= 1u << 1;
+                    else for (int i = a; i < a + 10; i++) hiWords[i] &= ~(1u << 1);
+                }
+                var hiConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                hiConfig.MapPin("sclk", 0);
+                hiConfig.MapPin("mosi", 1);
+                hiConfig.MapPin("cs", 3);
+                hiConfig.SetOption("cs-polarity", "high");
+                hiConfig.SetOption("bits", "16");
+                r = spi.Decode(new LogicCapture(hiWords, Fs, 10), hiConfig);
+                SelfTest.Check(r.Error == null && r.Rows.Count == 1
+                    && r.Rows[0].Text == "0x1234" && r.Annotations.Count == 1
+                    && r.Annotations[0].Label == "0x1234" && r.Warnings.Count == 0,
+                    "R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it)",
+                    r.Error ?? (r.Rows.Count + " rows"));
+
+                int w24 = 15 + 24 * 10 + 15;
+                var words24 = new uint[w24];
+                for (int i = 0; i < w24; i++) words24[i] = (1u << 1) | (1u << 3);
+                for (int m = 0; m < 24; m++)
+                {
+                    int a = 15 + 10 * m;
+                    int bit = (0xABCD12 >> (23 - m)) & 1;
+                    for (int i = a; i < a + 5; i++) words24[i] = (1u << 1) | 1u;
+                    for (int i = a + 5; i < a + 10; i++) words24[i] = 1u << 1;
+                    if (bit == 1) for (int i = a; i < a + 10; i++) words24[i] |= 1u << 1;
+                    else for (int i = a; i < a + 10; i++) words24[i] &= ~(1u << 1);
+                }
+                r = spi.Decode(new LogicCapture(words24, Fs, 10), hiConfig);
+                var bits24 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                bits24.MapPin("sclk", 0);
+                bits24.MapPin("mosi", 1);
+                bits24.MapPin("cs", 3);
+                bits24.SetOption("bits", "24");
+                r = spi.Decode(new LogicCapture(words24, Fs, 10), bits24);
+                SelfTest.Check(r.Error == null && r.Rows.Count == 1
+                    && r.Rows[0].Text == "0xABCD12",
+                    "R104/the options: a 24-bit sensor word renders at its OWN hex width (0xABCD12)",
+                    r.Error ?? (r.Rows.Count + " rows"));
+
+                var badBits0 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                badBits0.MapPin("sclk", 0);
+                badBits0.MapPin("mosi", 1);
+                badBits0.SetOption("bits", "0");
+                r = spi.Decode(capture, badBits0);
+                var badBits33 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                badBits33.MapPin("sclk", 0);
+                badBits33.MapPin("mosi", 1);
+                badBits33.SetOption("bits", "33");
+                DecoderResult r33 = spi.Decode(capture, badBits33);
+                var badPol = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                badPol.MapPin("sclk", 0);
+                badPol.MapPin("mosi", 1);
+                badPol.SetOption("cs-polarity", "middle");
+                DecoderResult rPol = spi.Decode(capture, badPol);
+                SelfTest.Check(r.Error != null && r33.Error != null && rPol.Error != null
+                    && r.Rows.Count == 0 && r33.Rows.Count == 0 && rPol.Rows.Count == 0,
+                    "R104/the options: bits outside 1..32 and a bad cs-polarity are Errors before any decoding",
+                    (r.Error ?? "-") + " / " + (r33.Error ?? "-") + " / " + (rPol.Error ?? "-"));
+            }
+
+            // ---- R104 (S17b-03): the CPOL silence — a warning, -----------
+            // never a death. A mode-2 wire (clock idles HIGH) decoded with
+            // CPOL=0: the mismatch is NAMED and the decode still runs; the
+            // correct CPOL stays silent.
+            {
+                uint[] hiIdle = BuildSpiStream(new[] { 0x45 }, null, 1, 0);
+                var wrongCpol = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                wrongCpol.MapPin("sclk", 0);
+                wrongCpol.MapPin("mosi", 1);
+                wrongCpol.MapPin("cs", 3);
+                r = spi.Decode(new LogicCapture(hiIdle, Fs, 10), wrongCpol);
+                var rightCpol = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                rightCpol.MapPin("sclk", 0);
+                rightCpol.MapPin("mosi", 1);
+                rightCpol.MapPin("cs", 3);
+                rightCpol.SetOption("cpol", "1");
+                DecoderResult rRight = spi.Decode(new LogicCapture(hiIdle, Fs, 10), rightCpol);
+                SelfTest.Check(r.Error == null && r.Warnings.Count == 1
+                    && r.Warnings[0].Contains("CPOL")
+                    && rRight.Error == null && rRight.Warnings.Count == 0
+                    && rRight.Rows.Count == 1 && rRight.Rows[0].Text == "0x45 'E'",
+                    "R104/the CPOL silence: a mode-2 wire decoded with CPOL=0 gets ONE warning naming the levels and the fix while the decode still runs (Error stays null — the fuzz battery's zero-error law holds); the correct CPOL stays silent and decodes 'E'",
+                    r.Error ?? ("warnings " + r.Warnings.Count));
+            }
         }
 
         /// <summary>
@@ -20715,8 +20857,12 @@ VAL_ 300 Bbb 0 ""x"" ;
             wire.Add(0xC5); wire.Add(0xCD);                     // query + CRC (little-endian)
             var wireResp = new List<int>(response);
             wireResp.Add(0x29); wireResp.Add(0xD6);
+            // R104 (S17b2-05): the gaps below 19200 baud's char-time rule
+            // were 400 samples at 100 kbaud — above 19200 the spec's FIXED
+            // t3.5 = 1.75 ms now rules (1750 samples at 1 MS/s), so the
+            // fixture gaps widen to 1800 to keep splitting.
             LogicCapture rtuCapture = new LogicCapture(
-                EncodeRtuFrames(new[] { wire.ToArray(), wireResp.ToArray(), new[] { 0x01, 0x03 } }, 400),
+                EncodeRtuFrames(new[] { wire.ToArray(), wireResp.ToArray(), new[] { 0x01, 0x03 } }, 1800),
                 fs, lanes);
             DecoderResult rtuRows = rtu.Decode(rtuCapture, SerialConfig(0, baud));
             SelfTest.Check(rtuRows.Error == null && rtuRows.Rows.Count == 3
@@ -20728,16 +20874,16 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "rtu golden: query CRC OK, response CRC OK, the 2-byte run honestly too short",
                 rtuRows.Error ?? ("rows " + rtuRows.Rows.Count));
             SelfTest.Check(rtuRows.Rows[0].StartSeconds == 100e-6 && rtuRows.Rows[0].EndSeconds == 900e-6
-                && rtuRows.Rows[1].StartSeconds == 1300e-6 && rtuRows.Rows[1].EndSeconds == 3800e-6
-                && rtuRows.Rows[2].StartSeconds == 4200e-6 && rtuRows.Rows[2].EndSeconds == 4400e-6,
-                "rtu golden: the row spans are the byte spans (query 100..900 us, response 1300..3800 us, short 4200..4400 us)");
+                && rtuRows.Rows[1].StartSeconds == 2700e-6 && rtuRows.Rows[1].EndSeconds == 5200e-6
+                && rtuRows.Rows[2].StartSeconds == 7000e-6 && rtuRows.Rows[2].EndSeconds == 7200e-6,
+                "rtu golden: the row spans are the byte spans (query 100..900 us, response 2700..5200 us, short 7000..7200 us — the R104 1800-sample gaps)");
             // R282a (the external audit's F-02): a stray SINGLE byte on the
             // lane used to THROW (the items[from+1] read sat above the
             // count<4 guard) and kill the whole decode pass. The
             // one-byte run must judge honestly, exactly like the 2-byte
             // one beside it — the IDecoder contract, pinned.
             DecoderResult stray = rtu.Decode(new LogicCapture(
-                EncodeRtuFrames(new[] { new[] { 0x01 }, wire.ToArray() }, 400), fs, lanes),
+                EncodeRtuFrames(new[] { new[] { 0x01 }, wire.ToArray() }, 1800), fs, lanes),
                 SerialConfig(0, baud));
             SelfTest.Check(stray.Error == null && stray.Rows.Count == 2
                 && stray.Rows[0].Kind == "error"
@@ -20754,17 +20900,36 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && crcErr.Rows[0].Kind == "error"
                 && crcErr.Rows[0].Text == "RTU addr 1 · read holding registers (0x03) · 8 bytes · CRC error (want 0xCDC5, got 0xCCC5)",
                 "rtu crc error: a flipped CRC byte is an error row with want/got - never dropped");
+            // R104 (S17b2-05, his V2 audit): the classic char-time rule is
+            // pinned at 9600 baud now (96 kS/s keeps the fixture's own
+            // 10-samples-per-bit shape: 385 samples = exactly 3.5 spec
+            // char times); ABOVE 19200 the spec's FIXED t3.5 = 1.75 ms
+            // rules — at 100 kbaud / 1 MS/s the boundary is 1750 samples
+            // (the old 385-sample gap sharded any frame whose
+            // microcontroller paused 334-750 us between bytes).
             DecoderResult split = rtu.Decode(new LogicCapture(
-                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 385), fs, lanes),
-                SerialConfig(0, baud));
+                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 385), 96000.0, lanes),
+                SerialConfig(0, 9600));
             DecoderResult joined = rtu.Decode(new LogicCapture(
-                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 384), fs, lanes),
-                SerialConfig(0, baud));
+                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 384), 96000.0, lanes),
+                SerialConfig(0, 9600));
             SelfTest.Check(split.Error == null && split.Rows.Count == 2
                 && split.Rows[0].Kind == "rtu" && split.Rows[1].Kind == "rtu"
                 && joined.Error == null && joined.Rows.Count == 1 && joined.Rows[0].Kind == "error"
                 && joined.Rows[0].Text == "RTU addr 1 · read holding registers (0x03) · 16 bytes · CRC error (want 0xD6C5, got 0xCDC5)",
-                "rtu gap pin: a 385-sample gap (exactly 3.5 spec char times) splits into 2 CRC-OK frames; 384 samples stays ONE 16-byte frame whose CRC then honestly fails");
+                "rtu gap pin (the classic rule, 9600 baud / 96 kS/s): a 385-sample gap (exactly 3.5 spec char times) splits into 2 CRC-OK frames; 384 samples stays ONE 16-byte frame whose CRC then honestly fails");
+            DecoderResult splitFast = rtu.Decode(new LogicCapture(
+                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 1750), fs, lanes),
+                SerialConfig(0, baud));
+            DecoderResult joinedFast = rtu.Decode(new LogicCapture(
+                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 1749), fs, lanes),
+                SerialConfig(0, baud));
+            SelfTest.Check(splitFast.Error == null && splitFast.Rows.Count == 2
+                && splitFast.Rows[0].Kind == "rtu" && splitFast.Rows[0].Text.Contains("CRC OK")
+                && joinedFast.Error == null && joinedFast.Rows.Count == 1
+                && joinedFast.Rows[0].Kind == "error"
+                && joinedFast.Rows[0].Text == "RTU addr 1 · read holding registers (0x03) · 16 bytes · CRC error (want 0xD6C5, got 0xCDC5)",
+                "rtu R104/the gap at speed: above 19200 baud the spec's FIXED t3.5 = 1.75 ms rules — at 100 kbaud / 1 MS/s a 1750-sample gap splits (two CRC-OK frames) and 1749 stays ONE frame (the old 385-sample rule sharded the COMMON 334-750 us inter-byte pause of a fast microcontroller)");
 
             // ---- Modbus ASCII ------------------------------------------------------
             var asciiDecoder = new ModbusAsciiDecoder();
@@ -31044,6 +31209,23 @@ steps:
                 "fd the golden frame: the span runs from the SOF (100 us in) "
                 + "to the last EOF bit");
 
+            // ---- R104 (S17b2-03, his V2 audit): the fractional rate -----
+            // 5 Mbit/s data on 12 MS/s (spb 2.4): a 12-sample run is FIVE
+            // bits; the old Pull drew FOUR (⌈spb⌉ per bit) and the frame
+            // desynced. The segment budget counts every run's tiles.
+            FdWire frac = FdWireBits(0x123, false, 9, goldenData, true, false);
+            uint[] fracLevels = FdLevelsFrac(new FdWire[] { frac }, 24.0, 2.4);
+            DecoderResult fracResult = decoder.Decode(
+                new LogicCapture(fracLevels, 12000000.0, 16),
+                FdConfig(500000, 5000000));
+            SelfTest.Check(fracResult.Error == null && fracResult.Rows.Count == 1
+                && fracResult.Rows[0].Kind == "canfd"
+                && fracResult.Rows[0].Text == FdRow(0x123, false, goldenData,
+                    true, false, frac.StuffCount, frac.CrcName, 500000, 5000000),
+                "fd R104/the fractional rate: 5 Mbit/s data on 12 MS/s (spb 2.4 — a 12-sample run is FIVE bits, the old \u2308spb\u2309 pull drew four) round-trips the golden frame on the segment budget",
+                fracResult.Error ?? (fracResult.Rows.Count > 0
+                    ? fracResult.Rows[0].Text : "no rows"));
+
             // ---- the DLC catalogue + the CRC-21 path ----------------------
             bool mappingOk = true;
             int[] wantLengths = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24,
@@ -31364,6 +31546,42 @@ steps:
         /// lead, 2 idle bit times between frames, a 100-sample tail;
         /// arbitration bits 8 samples, data bits 2 (1 MS/s, 125k/500k).
         /// 1 = recessive, 0 = dominant.</summary>
+        /// <summary>R104 (S17b2-03): the FRACTIONAL tiler — bit k of each
+        /// phase spans [round(k*spb), round((k+1)*spb)) samples (a real
+        /// transmitter at 5 Mbit/s on a 12 MS/s sampler); the phase grid
+        /// re-anchors at every rate switch.</summary>
+        private static uint[] FdLevelsFrac(FdWire[] frames, double spbArb, double spbData)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            for (int f = 0; f < frames.Length; f++)
+            {
+                if (f > 0)
+                {
+                    for (int i = 0; i < 16; i++) levels.Add(1);
+                }
+                FdWire frame = frames[f];
+                bool inData = false;
+                int k = 0;
+                for (int b = 0; b < frame.Bits.Count; b++)
+                {
+                    bool dataNow = frame.DataPhase[b];
+                    if (dataNow != inData)
+                    {
+                        inData = dataNow;
+                        k = 0;
+                    }
+                    double spb = dataNow ? spbData : spbArb;
+                    int a = (int)Math.Round(k * spb);
+                    int z = (int)Math.Round((k + 1) * spb);
+                    for (int sample = a; sample < z; sample++) levels.Add(frame.Bits[b]);
+                    k++;
+                }
+            }
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            return ToWords(levels);
+        }
+
         private static uint[] FdLevels(FdWire[] frames)
         {
             var levels = new List<int>();

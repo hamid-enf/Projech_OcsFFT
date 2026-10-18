@@ -1143,6 +1143,14 @@ namespace Enf.OcsFFT.App.Views
                     continue;
                 }
                 okCount++;
+                // R104 (S17b-03): warnings ride the summary — advisory, the
+                // decode still ran (a CPOL/idle mismatch is NAMED, never a
+                // silent garbage decode and never a failed instance).
+                foreach (string warning in result.Warnings)
+                {
+                    summary.Append(decoder.Name).Append(" (!) ").Append(warning)
+                        .Append(" · ");
+                }
                 Color color = InstancePalette[colorIndex % InstancePalette.Length];
                 colorIndex++;
                 foreach (DecoderRow row in result.Rows)
@@ -1287,6 +1295,11 @@ namespace Enf.OcsFFT.App.Views
                     CphaCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture));
                 config.SetOption(SpiDecoder.BitOrderOption,
                     BitOrderCombo.SelectedIndex == 1 ? "lsb" : "msb");
+                // R104 (S17b-03): the polarity and the word size ride the
+                // config — the decoder always owned them; the UI door opens.
+                config.SetOption(SpiDecoder.CsPolarityOption,
+                    SpiCsPolarityCombo.SelectedIndex == 1 ? "high" : "low");
+                config.SetOption(SpiDecoder.BitsOption, SpiBitsBox.Text.Trim());
             }
             ModbusRtuDecoder modbusRtu = decoder as ModbusRtuDecoder;
             ModbusAsciiDecoder modbusAscii = decoder as ModbusAsciiDecoder;
@@ -1553,6 +1566,9 @@ namespace Enf.OcsFFT.App.Views
             }
             BitOrderCombo.SelectedIndex =
                 config.Option(SpiDecoder.BitOrderOption, "msb") == "lsb" ? 1 : 0;
+            SpiCsPolarityCombo.SelectedIndex =
+                config.Option(SpiDecoder.CsPolarityOption, "low") == "high" ? 1 : 0;
+            SpiBitsBox.Text = config.Option(SpiDecoder.BitsOption, SpiBitsBox.Text);
             I2sFormatCombo.SelectedIndex =
                 config.Option(I2sDecoder.FormatOption, "i2s") == "left" ? 1 : 0;
             I2sBitsBox.Text = config.Option(I2sDecoder.WordBitsOption, I2sBitsBox.Text);
@@ -1649,6 +1665,8 @@ namespace Enf.OcsFFT.App.Views
                 CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.CpolOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.CphaOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.BitOrderOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.CsPolarityOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.BitsOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, I2sDecoder.FormatOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, I2sDecoder.WordBitsOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, ManchesterDecoder.BitrateOption);

@@ -32718,6 +32718,145 @@ CHECKS.extend([
 ])
 
 
+def check_r104_decoder_timing():
+    """R104 — the decoder timing/options trio (wave 2 of the open-36:
+    S17b-03 + S17b2-03 + S17b2-05, all adjudicated live on the tree).
+
+    S17b-03 THE CS-ABORT HOLE: the partial byte reset only at a
+    SAMPLING EDGE while CS was deselected — a deselection WITHOUT a
+    clock kept the leftover bits and they MIXED INTO the next
+    transaction. LAW: deselection resets the partial AT THE SAMPLE
+    (clock or no clock) and gates all sampling while inactive.
+
+    S17b-03 THE MISSING OPTIONS: CS hard-wired active-low, the word
+    hard-wired 8 bits — a 12/16/24-bit sensor was UNREADABLE. LAW:
+    cs-polarity (low/high) + bits (1..32, Error outside); the word
+    renders at its own hex width; the char suffix stays 8-bit.
+
+    S17b-03 THE CPOL SILENCE: the idle clock level was never compared
+    with CPOL — a flipped CPOL decoded garbage without a word. LAW: a
+    WARNING on DecoderResult (never an Error — the decode still runs,
+    the fuzz battery's zero-error law holds), fired only where the
+    capture PROVABLY idles (CS deselected at that end; no CS: BOTH
+    ends), naming both levels and the fix; the UI surfaces warnings
+    beside the summary.
+
+    S17b2-03 THE ⌈spb⌉ PULL: FD's Feed.Pull consumed exactly ⌈spb⌉
+    samples per bit — at 5 Mbit/s on 12 MS/s (spb 2.4) a 12-sample
+    run, FIVE bits, was pulled FOUR times. LAW: the SEGMENT BUDGET —
+    a (run, rate) segment holds round(len/spb) bits (>= 1); each pull
+    steps ~⌈spb⌉ (a mid-run rate switch ends the segment — the
+    BRS+ESI shape stays byte-exact); a spent budget skips the sub-bit
+    residue. At integer spb every cleanly tiled run is pull-for-pull
+    the old count; off-tile lengths land on round(L/spb) — the clock
+    estimate (the old tail-tolerance counted STALE samples as bits:
+    the overcount twin of the undercount).
+
+    S17b2-05 THE RTU GAP AT SPEED: the frame gap was always 3.5 x 11
+    x fs/baud — the spec fixes t3.5 = 1.75 ms above 19200 baud (at
+    115200 the code wanted 334 us and sharded frames on the COMMON
+    334-750 us inter-byte pause). LAW: baud > 19200 -> the fixed
+    1.75 ms (the boundary is STRICT); the classic rule pins at 9600
+    baud now.
+
+    S17b-03's ROW-ORDER sub-finding: DEAD on the tree (R81's own-lane
+    + R103's index tiebreak already made the table merge stably
+    time-ordered).
+
+    Mirror-first: mirror_r104_decoder_timing.py, 12 laws."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    idc = os.path.join(core, "Signals", "Decoders", "IDecoder.cs")
+    spi = os.path.join(core, "Signals", "Decoders", "SpiDecoder.cs")
+    fd = os.path.join(core, "Signals", "Decoders", "CanFdWireDecoder.cs")
+    mod = os.path.join(core, "Signals", "Decoders", "ModbusDecoder.cs")
+    cases = os.path.join(core, "SelfTest", "SelfTestCases.cs")
+    xaml = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")
+    law = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")
+    for path in (idc, spi, fd, mod, cases, xaml, law):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    idc_c, spi_c, fd_c, mod_c, cases_c, xaml_c, law_c = (
+        rd(x) for x in (idc, spi, fd, mod, cases, xaml, law))
+
+    # (1) the CS-abort law: the reset sits BEFORE the edge detection
+    for pin in ('if (cs != null && capture.Level(cs.Value, i) != csActive)',
+                "bitCount = 0;   // deselected: drop the partial"):
+        if pin not in spi_c:
+            problems.append("the R104 CS-abort law lost a piece (missing %r)" % pin)
+    if "capture.Level(cs.Value, i) == 1" in spi_c:
+        problems.append("the old at-edge-only CS check is back (R104: deselection resets AT THE SAMPLE)")
+
+    # (2) the options
+    for pin in ('public const string CsPolarityOption = "cs-polarity";',
+                'public const string BitsOption = "bits";',
+                'int csActive = csPolarity == "high" ? 1 : 0;',
+                "if (bitCount == wordBits)",
+                '"X" + ((wordBits + 3) / 4).ToString('):
+        if pin not in spi_c:
+            problems.append("the R104 SPI options lost a piece (missing %r)" % pin)
+    if "bitCount == 8" in spi_c:
+        problems.append("the hard-wired 8-bit word is back (R104: wordBits)")
+
+    # (3) the CPOL warning + the Warnings channel + the UI door
+    for pin, code in (("public readonly List<string> Warnings = new List<string>();", idc_c),
+                      ('result.Warnings.Add("SCLK idles "', spi_c),
+                      ('SpiCsPolarityCombo', xaml_c),
+                      ('SpiBitsBox', xaml_c),
+                      ('config.SetOption(SpiDecoder.CsPolarityOption,', law_c),
+                      ('config.SetOption(SpiDecoder.BitsOption, SpiBitsBox.Text.Trim());', law_c),
+                      ('CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.CsPolarityOption);', law_c),
+                      ('CopyOptionsIfPresent(src.Config, inst.Config, SpiDecoder.BitsOption);', law_c),
+                      ('result.Warnings)', law_c),
+                      ('(!) ', law_c)):
+        if pin not in code:
+            problems.append("the R104 warning channel lost a piece (missing %r)" % pin[:60])
+
+    # (4) the segment budget
+    for pin in ("_segmentBase < 0 || _segmentSpb != Spb",
+                "(int)Math.Round(remaining / Spb)",
+                "_segmentPulled >= _segmentBits",
+                "Offset = run.Length;       // the residue is sub-bit"):
+        if pin not in fd_c:
+            problems.append("the R104 segment budget lost a piece (missing %r)" % pin)
+    if "remaining >= (long)Math.Ceiling(Spb)" in fd_c:
+        problems.append("the old \u2308spb\u2309 take is back (R104: the segment budget)")
+
+    # (5) the RTU gap law
+    for pin in ("baud > 19200", "0.00175 * fs"):
+        if pin not in mod_c:
+            problems.append("the R104 RTU gap law lost a piece (missing %r)" % pin)
+    if "double gap = 3.5 * 11.0 * fs / baud;   // the SPEC char time" in mod_c:
+        problems.append("the old always-char-time gap is back (R104: the fixed t3.5 above 19200)")
+
+    # (6) the console cards
+    for pin in ("R104/the CS abort", "R104/the options", "R104/the CPOL silence",
+                "fd R104/the fractional rate", "rtu R104/the gap at speed"):
+        if pin not in cases_c:
+            problems.append("the R104 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r104_decoder_timing.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r104_decoder_timing.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r104_decoder_timing.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R104 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R104 the decoder timing/options trio (wave 2 of the open-36). S17b-03 THE CS-ABORT HOLE: the partial reset only at a sampling edge — a deselection WITHOUT a clock kept the leftover bits into the next transaction — LAW: deselection resets AT THE SAMPLE and gates sampling. S17b-03 THE MISSING OPTIONS: active-low CS + 8-bit words were hard-wired (12/16/24-bit sensors UNREADABLE) — LAW: cs-polarity + bits 1..32, the word at its own hex width. S17b-03 THE CPOL SILENCE: a flipped CPOL decoded garbage without a word — LAW: a WARNING on DecoderResult.Warnings (never an Error; the decode runs), fired only where the capture provably idles, surfaced by the UI. S17b2-03 THE \u2308spb\u2309 PULL: FD consumed \u2308spb\u2309 per bit (5 Mbit/s on 12 MS/s: a 12-sample run = FIVE bits pulled FOUR times) — LAW: the SEGMENT BUDGET, round(len/spb) bits per (run, rate) segment, ~\u2308spb\u2309 steps, a spent budget skips the sub-bit residue; integer clean tiles stay pull-for-pull old; off-tile lands on round(L/spb). S17b2-05 THE RTU GAP AT SPEED: always 3.5x11/baud — the spec fixes t3.5 = 1.75 ms above 19200 — LAW: the fixed gap above 19200 (strict boundary), the classic rule pinned at 9600. S17b-03's ROW-ORDER sub-finding: dead on the tree (R81 + R103). Mirror-first: mirror_r104_decoder_timing.py, 12 laws", check_r104_decoder_timing),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

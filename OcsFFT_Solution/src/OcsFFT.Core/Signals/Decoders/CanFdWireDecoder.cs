@@ -175,6 +175,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             public double Spb;
             public readonly double SpbArbitration;
             public readonly double SpbData;
+            // R104 (S17b2-03, his V2 audit): the SEGMENT this tiling
+            // budgets — a (run, rate) stretch; a new run or a rate
+            // switch begins a new one.
+            private long _segmentBase = -1;
+            private double _segmentSpb;
+            private int _segmentBits;
+            private int _segmentPulled;
 
             public Feed(List<LevelRun> runs, int runIndex, double spbArbitration,
                 double spbData)
@@ -186,12 +193,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 SpbData = spbData;
             }
 
-            /// <summary>Consume exactly ONE bit at the current rate. A
-            /// run may hold bits of MIXED widths across a phase switch
-            /// (the 8-sample BRS + the 2-sample ESI in one run), so the
-            /// single-rate 'round the remainder' rule is wrong here; a
-            /// tail shorter than the bit time (a corrupt capture) just
-            /// moves to the next run.</summary>
+            /// <summary>Consume exactly ONE bit at the current rate.
+            /// R104 (S17b2-03, his V2 audit): the old Pull took ⌈spb⌉
+            /// samples per bit, so a run of L samples yielded
+            /// floor-ish pulls — at 5 Mbit/s on 12 MS/s (spb 2.4) a
+            /// 12-sample run, FIVE bits, was pulled FOUR times. THE
+            /// SEGMENT BUDGET: a (run, rate) segment holds
+            /// round(len/spb) bits (at least 1 — a requested bit is
+            /// answered); each pull steps ~⌈spb⌉ samples, so a RATE
+            /// SWITCH mid-run ends the segment and leaves the remainder
+            /// for the new rate (the 8-sample BRS + 2-sample ESI shape,
+            /// byte-exact with the old walk); when the budget is spent
+            /// the sub-bit residue is skipped to the run end. At integer
+            /// spb every cleanly tiled run (a multiple of spb — the
+            /// shape of every shipped fixture) is pull-for-pull the old
+            /// count; off-tile lengths land on round(L/spb), the clock
+            /// estimate — the old tail-tolerance counted STALE samples
+            /// after a quantization-lagged edge as bits, the overcount
+            /// twin of this undercount.</summary>
             public int Pull(string field)
             {
                 while (RunIndex < _runs.Count
@@ -199,6 +218,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     RunIndex++;
                     Offset = 0;
+                    _segmentBase = -1;   // a new run begins a new segment
                 }
                 if (RunIndex >= _runs.Count)
                 {
@@ -206,8 +226,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 LevelRun run = _runs[RunIndex];
                 long remaining = run.Length - Offset;
-                long take = remaining >= (long)Math.Ceiling(Spb)
-                    ? (long)Math.Ceiling(Spb) : remaining;
+                if (_segmentBase < 0 || _segmentSpb != Spb)
+                {
+                    _segmentBase = Offset;
+                    _segmentSpb = Spb;
+                    _segmentBits = (int)Math.Round(remaining / Spb);
+                    if (_segmentBits < 1) _segmentBits = 1;
+                    _segmentPulled = 0;
+                }
+                if (_segmentPulled >= _segmentBits)
+                {
+                    Offset = run.Length;       // the residue is sub-bit — skip it
+                    _segmentBase = -1;
+                    return Pull(field);        // the requested bit lives in the next run
+                }
+                long take = (long)Math.Ceiling((_segmentPulled + 1) * Spb)
+                    - (Offset - _segmentBase);
+                if (take > remaining) take = remaining;
+                if (take < 1) take = 1;
+                _segmentPulled++;
                 Offset += take;
                 return run.Level;
             }

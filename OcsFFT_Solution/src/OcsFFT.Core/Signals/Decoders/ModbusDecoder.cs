@@ -10,8 +10,15 @@
 //   * RTU - SILENCE framing: frames are runs of bytes whose inter-byte
 //     gap stays under 3.5 SPEC char times; the char time is ALWAYS 11
 //     bits (the spec's number, whatever the serial config - documented,
-//     and the boundary is pinned by a self-test: a gap of exactly
-//     385 samples at 1 MS/s / 100 kbaud splits, 384 stays one frame).
+//     and the boundary is pinned by a self-test at 9600 baud / 96 kS/s:
+//     a gap of exactly 385 samples splits, 384 stays one frame). R104
+//     (S17b2-05, his V2 audit): above 19200 baud the spec REPLACES the
+//     char-time rule with the FIXED t3.5 = 1.75 ms - the char-time gap
+//     shrank with baud (334 us at 115200) and the COMMON 334-750 us
+//     inter-byte pause of a fast microcontroller SHARDED one frame
+//     (and the CRC then honestly failed). The 1.75 ms boundary is
+//     pinned too: 1750 samples at 1 MS/s / 100 kbaud splits, 1749
+//     stays one frame.
 //     CRC-16/MODBUS (poly 0xA001, init 0xFFFF, reflected, no xorout -
 //     the standard check value of "123456789" is 0x4B37, pinned). A bad
 //     CRC is an error row with want/got; frames under 4 bytes are honest
@@ -233,7 +240,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 if (item.StopHigh) clean.Add(item);
             }
-            double gap = 3.5 * 11.0 * fs / baud;   // the SPEC char time: 11 bits
+            // R104 (S17b2-05, his V2 audit): the spec fixes t3.5 = 1.75 ms
+            // for baud > 19200 (the boundary is STRICT: at 19200 exactly
+            // the classic 3.5 x 11-bit char times keep holding).
+            double gap = baud > 19200
+                ? 0.00175 * fs
+                : 3.5 * 11.0 * fs / baud;
             int i = 0;
             while (i < clean.Count)
             {
