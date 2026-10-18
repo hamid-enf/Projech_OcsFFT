@@ -27,7 +27,10 @@ namespace Enf.OcsFFT.Transport
         /// <summary>True between a successful Open() and Close()/Dispose().</summary>
         bool IsOpen { get; }
 
-        /// <summary>Number of bytes ready to read right now (non-blocking).</summary>
+        /// <summary>Number of bytes ready to read right now (non-blocking).
+        /// Throws when the port errors — a dead link is an error, not
+        /// silence (R88/S1-21: the old swallow idled the consumer
+        /// forever with "no data").</summary>
         int BytesAvailable { get; }
 
         /// <summary>

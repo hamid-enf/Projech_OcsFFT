@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core;
@@ -94,6 +95,172 @@ namespace Enf.OcsFFT.Transport
                 && Near(dupes.Frames[1].Channels[0].Analog[0], 0.5910295478514105),
                 "duplicates: 3 duplicated frames skipped whole — no repeats, no gaps, values exact");
 
+            // ---- R88 (S1-22): a restart is a FRESH ledger --------------------
+            {
+                var transport = new LoopbackTransport(0);
+                WireDevice device = new WireDevice(OneChannelCaps(), transport);
+                device.Open();
+                device.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 100000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH1" } }
+                });
+                var run1 = new List<DeviceFrame>();
+                var done1 = new ManualResetEvent(false);
+                EventHandler<DeviceDataEventArgs> collect1 = delegate(object s, DeviceDataEventArgs e)
+                {
+                    lock (run1) { run1.Add(e.Frame); if (run1.Count >= 16) done1.Set(); }
+                };
+                device.DataAvailable += collect1;
+                device.Start();
+                var source1 = new WireSource(transport,
+                    new SignalGenerator(100000.0, new[] { new Tone(1000.0, 0.7, 0.0) }, 0.0, 0.0, 1), 0, 16)
+                {
+                    DropEveryN = 5     // 16 delivered, 3 detected gaps, head 304
+                };
+                source1.PushFrames(20);
+                done1.WaitOne(5000);
+                device.Stop();
+
+                var run2 = new List<DeviceFrame>();
+                var done2 = new ManualResetEvent(false);
+                EventHandler<DeviceDataEventArgs> collect2 = delegate(object s, DeviceDataEventArgs e)
+                {
+                    lock (run2) { run2.Add(e.Frame); if (run2.Count >= 20) done2.Set(); }
+                };
+                device.DataAvailable -= collect1;
+                device.DataAvailable += collect2;
+                device.Configure(new AcquisitionRequest     // Idle -> Armed
+                {
+                    SampleRateHz = 100000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH1" } }
+                });
+                device.Start();                             // the FRESH ledger (the clear)
+                var source2 = new WireSource(transport,
+                    new SignalGenerator(100000.0, new[] { new Tone(1000.0, 0.7, 0.0) }, 0.0, 0.0, 1), 0, 16);
+                source2.PushFrames(20);                     // a fresh source, index 0 again
+                done2.WaitOne(5000);
+                device.Stop();
+                device.Close();
+                SelfTest.Check(run2.Count == 20 && device.DuplicateFramesSkipped == 0
+                    && device.GapCount == 0 && device.GapSamples == 0,
+                    "R88 the restart ledger (S1-22): a second Start is a FRESH run — 20 frames from index 0 all DELIVER with the counters RESET (the stale ledger called 19 duplicates and SEWED frame 19 onto the old head)",
+                    "run2 " + run2.Count.ToString(CultureInfo.InvariantCulture)
+                        + " frames, dupes " + device.DuplicateFramesSkipped.ToString(CultureInfo.InvariantCulture)
+                        + ", gaps " + device.GapCount.ToString(CultureInfo.InvariantCulture));
+            }
+
+            // ---- R88 (S1-23): the channel is its NAME ------------------------
+            {
+                var transport = new LoopbackTransport(0);
+                WireDevice device = new WireDevice(TwoChannelCaps(), transport);
+                device.Open();
+                device.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 100000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH2" } }    // CH2 ALONE
+                });
+                var frames = new List<DeviceFrame>();
+                var done = new ManualResetEvent(false);
+                device.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                {
+                    lock (frames) { frames.Add(e.Frame); if (frames.Count >= 20) done.Set(); }
+                };
+                device.Start();
+                var ch1 = new WireSource(transport,
+                    new SignalGenerator(100000.0, new[] { new Tone(1000.0, 0.7, 0.0) }, 0.0, 0.0, 1), 0, 16);
+                var ch2 = new WireSource(transport,
+                    new SignalGenerator(100000.0, new[] { new Tone(2000.0, 0.5, 0.0) }, 0.0, 0.0, 1), 1, 16);
+                ch1.PushFrames(20);
+                ch2.PushFrames(20);
+                done.WaitOne(5000);
+                device.Stop();
+                device.Close();
+                bool allCh2 = true;
+                foreach (DeviceFrame frame in frames)
+                {
+                    if (frame.Channels.Count != 1 || frame.Channels[0].ChannelId != "CH2")
+                    {
+                        allCh2 = false;
+                        break;
+                    }
+                }
+                SelfTest.Check(frames.Count == 20 && allCh2,
+                    "R88 the channel is its NAME (S1-23): request CH2 ALONE on a CH1+CH2 wire — 20 frames, every one CH2 (the old positional map wanted null for wire 1: NOTHING ever arrived)",
+                    frames.Count.ToString(CultureInfo.InvariantCulture) + " frames, allCh2=" + allCh2);
+            }
+
+            // ---- R88 (S1-24): the consumer's exception is the consumer's -----
+            {
+                var transport = new LoopbackTransport(0);
+                WireDevice device = new WireDevice(OneChannelCaps(), transport);
+                device.Open();
+                device.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 100000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH1" } }
+                });
+                int invocations = 0;
+                var errors = new List<string>();
+                var errorSeen = new ManualResetEvent(false);
+                device.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                {
+                    Interlocked.Increment(ref invocations);
+                    throw new InvalidOperationException("consumer boom");
+                };
+                device.Error += delegate(object s, DeviceErrorEventArgs e)
+                {
+                    lock (errors) { errors.Add(e.Message); errorSeen.Set(); }
+                };
+                device.Start();
+                var source = new WireSource(transport,
+                    new SignalGenerator(100000.0, new[] { new Tone(1000.0, 0.7, 0.0) }, 0.0, 0.0, 1), 0, 16);
+                source.PushFrames(20);
+                errorSeen.WaitOne(5000);
+                long deadline = Environment.TickCount + 5000;
+                while (invocations < 20 && Environment.TickCount < deadline)
+                {
+                    Thread.Sleep(10);
+                }
+                bool stillStreaming = device.State == DeviceState.Streaming;
+                device.Stop();
+                device.Close();
+                SelfTest.Check(invocations == 20 && errors.Count >= 1
+                    && errors[0].StartsWith("DataAvailable consumer failed:", StringComparison.Ordinal)
+                    && stillStreaming,
+                    "R88 the consumer's exception is the consumer's (S1-24): a throwing handler fires 'DataAvailable consumer failed' and the pump LIVES — all 20 frames still reached it, the state stayed Streaming (the old shape killed the pump at frame 1 as 'Wire read failed' and landed Faulted)",
+                    "invocations " + invocations.ToString(CultureInfo.InvariantCulture)
+                        + ", errors " + errors.Count.ToString(CultureInfo.InvariantCulture)
+                        + ", first=" + (errors.Count > 0 ? errors[0] : "none"));
+            }
+
+            // ---- R88 (S1-21): a dead link is an ERROR, never silence ---------
+            {
+                var transport = new DeadLinkTransport();
+                WireDevice device = new WireDevice(OneChannelCaps(), transport);
+                device.Open();
+                device.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 100000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH1" } }
+                });
+                var errors = new List<string>();
+                var errorSeen = new ManualResetEvent(false);
+                device.Error += delegate(object s, DeviceErrorEventArgs e)
+                {
+                    lock (errors) { errors.Add(e.Message); errorSeen.Set(); }
+                };
+                device.Start();
+                bool surfaced = errorSeen.WaitOne(5000);
+                bool faulted = device.State == DeviceState.Faulted;
+                device.Close();
+                SelfTest.Check(surfaced && faulted && errors.Count >= 1
+                    && errors[0].StartsWith("Wire read failed:", StringComparison.Ordinal),
+                    "R88 a dead link is an ERROR (S1-21): a transport whose BytesAvailable throws faults the pump ('Wire read failed: ...') — never the eternal silent idle the serial swallow made",
+                    "surfaced=" + surfaced + " faulted=" + faulted
+                        + " first=" + (errors.Count > 0 ? errors[0] : "none"));
+            }
+
             // ---- the state machine (the border contract) ---------------------
             SelfTest.CheckThrows<InvalidOperationException>(delegate
             {
@@ -170,6 +337,39 @@ namespace Enf.OcsFFT.Transport
                 Profile = SensorProfile.Volts()
             });
             return caps;
+        }
+
+        private static DeviceCapabilities TwoChannelCaps()
+        {
+            var caps = new DeviceCapabilities { DeviceId = "wire:2ch", Model = "wire test 2ch", MaxSampleRateHz = 100000 };
+            caps.Channels.Add(new DeviceChannel
+            {
+                Id = "CH1", Name = "CH1", MinRateHz = 1, MaxRateHz = 100000,
+                Profile = SensorProfile.Volts()
+            });
+            caps.Channels.Add(new DeviceChannel
+            {
+                Id = "CH2", Name = "CH2", MinRateHz = 1, MaxRateHz = 100000,
+                Profile = SensorProfile.Volts()
+            });
+            return caps;
+        }
+
+        /// <summary>R88 (S1-21): a transport whose link died — BytesAvailable
+        /// THROWS (a pulled cable), exactly what SerialPortTransport now does
+        /// instead of translating the error to zero.</summary>
+        private sealed class DeadLinkTransport : ITransport
+        {
+            public string Description { get { return "dead-link test"; } }
+            public bool IsOpen { get { return true; } }
+            public int BytesAvailable { get { throw new IOException("The port is gone."); } }
+            public void Open() { }
+            public void Close() { }
+            public int Read(byte[] buffer, int offset, int count) { return 0; }
+            public void Write(byte[] buffer, int offset, int count) { }
+            public bool Dtr { get; set; }
+            public bool Rts { get; set; }
+            public void PurgeBuffers() { }
         }
 
         private static bool Near(double actual, double expected)

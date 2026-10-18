@@ -11224,3 +11224,71 @@ Battery **353/353**. Expected bench: **3166 passed / 0 failed without
 the DLL, 3167 with it** (+1 console card).
 
 Firmware untouched. Stamp R282.183 / 0.1.183.
+
+## PART R88 — THE WIREDEVICE HONESTY QUARTET (S1-21 + S1-22 + S1-23 + S1-24)
+
+The S1 family sits at the head of his V2GAP table. The adjudication
+split it cleanly: S1-03 and S1-18 are already seated on the tree (the
+dseq ledger counts the honest magnitude — missing = seqDiff - 1, once,
+at the revealing accept — and drops a late datagram WHOLE before the
+commit so LastDseq never rewinds and a reorder can never double-count;
+GPT-F01's own cards pin both faces: "jump 1->5 -> 3" and "late 4 ->
+gaps stay 3". The Completed comment now tells the truth: never raised,
+the board's EOS rides EndOfSessionReceived with the reconcile line,
+GPT-F03). Both rows heal with citations. The LIVE half is the WireDevice
+quartet — the CI rehearsal of the 2.6 H7 wire, four lies in one file:
+
+1. THE ETERNAL SILENCE (S1-21). SerialPortTransport.BytesAvailable
+   swallowed the dead port's IOException into 0, so WireDevice's pump
+   idled FOREVER at "no data" — an eternal silence no counter ever
+   named — while EnfDevice's timeout message said "0 byte(s) waiting
+   on serial RX" with the cable PULLED. THE LAW: a dead link is an
+   ERROR. The swallow dies; the throw rides to the pump's outer catch
+   (Faulted + the Error event); the command path already catches and
+   now tells the truth ("serial RX unreadable"); the ITransport
+   contract says so.
+2. THE STALE LEDGER (S1-22). Start() never cleared _expectedIndex nor
+   the honesty counters. A second Start on the same instance, with the
+   device restarting from index 0, had 19 of 20 frames counted
+   DUPLICATES and the last one SEWEN onto the stale head — the mirror's
+   own catch: the replay is not just dropped, one frame lands at 304
+   as if continuous (the time-compression lie again). THE LAW: a new
+   run starts with a FRESH ledger — Start clears the expected indexes
+   and GapCount/GapSamples/DuplicateFramesSkipped (per-run accounting,
+   EnfProtocol.Reset's own law).
+3. THE POSITIONAL LIE (S1-23). ChannelIdFor mapped the WIRE channel
+   index into request.Channels[index] — a request only worked as a
+   PREFIX of the caps order. Requesting CH2 alone on a CH1+CH2 wire
+   wanted null for wire 1 and NOTHING ever arrived. THE LAW: a channel
+   is chosen by its NAME — the pump builds the requested-id set once
+   (validation guarantees every id exists in caps), any order, any
+   subset; ChannelIdFor dies.
+4. THE KILLED PUMP (S1-24). A consumer exception inside the pump's one
+   big try faulted the device as "Wire read failed" — one throwing
+   handler killed the stream for every other consumer — and Stop's
+   unbounded pump.Join() deadlocked against a consumer blocked on the
+   UI thread (Dispatcher.Invoke): Stop ON the UI thread waited for the
+   pump while the pump waited for the UI thread. THE LAW (EnfDevice's
+   own shapes, the report's own citation): the DataAvailable raise is
+   isolated — "DataAvailable consumer failed: ..." is fired, the pump
+   LIVES — and Stop's Join is bounded at 500 ms (EnfDevice's own
+   number; a zombie pump is background and exits once the invoke
+   completes).
+
+Mirror-first (mirror_r88_wire_device_honesty.py, 10 laws: the restart
+ledger with the SEWN-frame catch, the CH2-alone and reversed-order
+gates, the consumer isolation, the bounded Stop, the dead link, the
+command-path message, the seated S1-03 citation, the state-machine
+rails, the scenario-B/D regression). Console +4 cards (the restart
+ledger; the channel is its NAME; the consumer's exception; a dead
+link is an ERROR — with DeadLinkTransport, the harness shape for a
+pulled cable). Static check #354 pins the swallow's death (structural
+pin on the comment-stripped body — the law's own comment may say
+"catch"; literal pins on raw), the Start clear, the NAME gate and
+ChannelIdFor's death, the isolated raise (both the message AND the
+decision line — the R85 pin lesson, relearned at NEG C: a dead string
+in an `if (false)` block kept the literal pin green), and the bounded
+Join. Negatives 4/4. Battery **354/354**. Expected bench: **3170
+passed / 0 failed without the DLL, 3171 with it** (+4 console cards).
+
+Firmware untouched. Stamp R282.184 / 0.1.184.

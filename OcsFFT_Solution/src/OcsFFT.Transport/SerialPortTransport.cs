@@ -64,8 +64,15 @@ namespace Enf.OcsFFT.Transport
             {
                 SerialPort port = _port;
                 if (port == null || !port.IsOpen) return 0;
-                try { return port.BytesToRead; }
-                catch (Exception) { return 0; }
+                // R88 (S1-21): a dead port is an ERROR, not silence. The
+                // old swallow translated the pulled cable's IOException
+                // into "no data", and WireDevice's pump idled FOREVER —
+                // an eternal silence no counter ever named. The throw
+                // rides to the pump's outer catch (Faulted + the Error
+                // event); EnfDevice's command path already catches and
+                // reports "serial RX unreadable" instead of the lying
+                // "0 byte(s) waiting on serial RX".
+                return port.BytesToRead;
             }
         }
 

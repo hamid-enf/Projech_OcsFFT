@@ -30816,6 +30816,113 @@ CHECKS.extend([
 ])
 
 
+def check_r88_wire_device_honesty_round():
+    """R88 (the S1 family's live half, his V2 line-by-line report): the
+    WireDevice quartet. S1-21: SerialPortTransport.BytesAvailable
+    translated a dead port's IOException into 0 -- WireDevice's pump
+    idled FOREVER at 'no data' (an eternal silence no counter ever
+    named) while EnfDevice's timeout message lied '0 byte(s) waiting
+    on serial RX' with the cable pulled. S1-22: Start() never cleared
+    _expectedIndex nor the honesty counters -- a second Start on the
+    same instance, with the device restarting from index 0, had 19 of
+    20 frames counted DUPLICATES and the last one SEWN onto the stale
+    head (the time-compression lie). S1-23: ChannelIdFor mapped the
+    WIRE channel index into request.Channels[index] -- the request
+    only worked as a PREFIX of the caps order; requesting CH2 alone on
+    a CH1+CH2 wire wanted null for wire 1 and NOTHING ever arrived.
+    S1-24: a consumer exception inside the pump's one big try killed
+    the device as 'Wire read failed' (Faulted), and Stop's unbounded
+    pump.Join() deadlocked against a consumer blocked on the UI thread
+    (Dispatcher.Invoke). THE LAW (EnfDevice's own shapes, the report's
+    own citations): the swallow dies (a dead link is an ERROR -- the
+    throw rides to the pump's outer catch -> Faulted + Error; the
+    command path already catches -> 'serial RX unreadable'); Start
+    clears the ledger + counters (per-run accounting, EnfProtocol.
+    Reset's own law); the channel is its NAME (the requested-id set --
+    any order, any subset; ChannelIdFor dies); the DataAvailable raise
+    is isolated ('DataAvailable consumer failed: ...' -- the pump
+    LIVES) and Stop's Join is bounded (500 ms, EnfDevice's own
+    number). Adjudicated seats healed with citations: S1-03 (the dseq
+    ledger already counts missing = seqDiff-1 once and drops the late
+    datagram WHOLE -- GPT-F01, pinned by EnfProtocolSelfTest's own
+    jump/late cards) and S1-18 (the Completed comment tells the truth;
+    EOS rides EndOfSessionReceived, GPT-F03). Console +4 cards;
+    mirror mirror_r88_wire_device_honesty.py (10 laws) is the
+    executable spec."""
+    problems = []
+    T = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.Transport')
+
+    with open(os.path.join(T, 'SerialPortTransport.cs'), 'r', encoding='utf-8-sig') as f:
+        serial_raw = f.read()
+    i = serial_raw.find('public int BytesAvailable')
+    j = serial_raw.find('\n        public ', i)
+    body = serial_raw[i:j if j > 0 else len(serial_raw)]
+    # the structural pin (no try/catch) reads the COMMENT-STRIPPED body --
+    # the law's own comment may say the word 'catch'; the literal pin
+    # ('R88 (S1-21)') reads the raw text (the R83 lesson, both directions).
+    body_code = ''.join(c for _kind, c in scan_csharp(body))
+    if 'catch' in body_code:
+        problems.append('S1-21: BytesAvailable still swallows -- a dead port is an ERROR, not silence')
+    if 'return port.BytesToRead;' not in body_code:
+        problems.append('S1-21: BytesAvailable must read port.BytesToRead directly')
+    if 'R88 (S1-21)' not in body:
+        problems.append('S1-21: the law must be named at the site')
+
+    with open(os.path.join(T, 'ITransport.cs'), 'r', encoding='utf-8-sig') as f:
+        it_raw = f.read()
+    if 'Throws when the port errors' not in it_raw:
+        problems.append('S1-21: the ITransport contract must say BytesAvailable throws on a dead port')
+
+    with open(os.path.join(T, 'WireDevice.cs'), 'r', encoding='utf-8-sig') as f:
+        wd_raw = f.read()
+    si = wd_raw.find('public void Start()')
+    sj = wd_raw.find('public void Stop()', si)
+    start_body = wd_raw[si:sj if sj > 0 else len(wd_raw)]
+    for tok in ('_expectedIndex.Clear();', 'GapCount = 0;', 'GapSamples = 0;',
+                'DuplicateFramesSkipped = 0;', 'R88 (S1-22)'):
+        if tok not in start_body:
+            problems.append('S1-22: Start must clear the ledger + the honesty counters (missing %r)' % tok)
+    if wd_raw.count('var requestedIds = new HashSet<string>();') != 1 \
+            or wd_raw.count('if (!requestedIds.Contains(channel.Id)) continue;') != 1:
+        problems.append('S1-23: the channel is its NAME -- the requested-id set must gate the pump')
+    if 'ChannelIdFor' in wd_raw:
+        problems.append('S1-23: the positional ChannelIdFor lie must be DEAD')
+    if wd_raw.count('DataAvailable consumer failed:') != 1:
+        problems.append('S1-24: the isolated raise must name the consumer failure')
+    if wd_raw.count('try { handler(this, new DeviceDataEventArgs(deviceFrame)); }') != 1:
+        problems.append('S1-24: the raise itself must be the isolated decision line (the R85 pin lesson)')
+    if wd_raw.count('pump.Join(500);') != 1:
+        problems.append('S1-24: Stop must bound the Join (500 ms, EnfDevice\'s own number)')
+    if 'pump.Join();' in wd_raw:
+        problems.append('S1-24: the unbounded pump.Join() deadlock must be gone')
+
+    with open(os.path.join(T, 'WireSelfTest.cs'), 'r', encoding='utf-8-sig') as f:
+        wst_raw = f.read()
+    for tok in ('R88 the restart ledger (S1-22)', 'R88 the channel is its NAME (S1-23)',
+                "R88 the consumer's exception is the consumer's (S1-24)",
+                'R88 a dead link is an ERROR (S1-21)',
+                'class DeadLinkTransport', 'TwoChannelCaps()'):
+        if wst_raw.count(tok) < 1:
+            problems.append('the WireSelfTest card/helper lost: %r' % tok)
+
+    mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r88_wire_device_honesty.py')
+    if not os.path.exists(mirror):
+        problems.append('tools/mirrors/mirror_r88_wire_device_honesty.py must exist (mirror-first: the WireDevice honesty quartet)')
+    else:
+        try:
+            r88r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if 'RESULT: PASS' not in r88r.stdout:
+                problems.append('mirror_r88_wire_device_honesty.py must PASS: ' + r88r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append('mirror_r88_wire_device_honesty.py could not run: %r' % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R88 the WireDevice honesty quartet (S1-21 + S1-22 + S1-23 + S1-24 from his V2 line-by-line report). S1-21: SerialPortTransport.BytesAvailable translated a dead port's IOException into 0 -- the pump idled FOREVER at 'no data' while the command path lied '0 byte(s) waiting on serial RX' with the cable pulled. S1-22: Start never cleared _expectedIndex nor the counters -- a restart from index 0 had 19 of 20 frames counted duplicates and the last SEWN onto the stale head. S1-23: ChannelIdFor mapped the wire index into request.Channels[index] -- only a PREFIX request worked; CH2 alone on a CH1+CH2 wire got NOTHING. S1-24: a consumer exception killed the pump as 'Wire read failed' and Stop's unbounded Join deadlocked a Dispatcher.Invoke consumer. THE LAW (EnfDevice's own shapes): the swallow dies (dead link = ERROR -> Faulted + the Error event; 'serial RX unreadable'); Start clears the ledger + counters (per-run accounting); the channel is its NAME (the requested-id set, any order/subset; ChannelIdFor dies); the DataAvailable raise is isolated ('DataAvailable consumer failed:' -- the pump LIVES) and Stop's Join is bounded (500 ms). Seats healed with citations: S1-03 (the dseq ledger: missing = seqDiff-1 once, late dropped WHOLE -- GPT-F01) and S1-18 (the Completed comment tells the truth; EOS rides EndOfSessionReceived). Console +4 cards; mirror mirror_r88_wire_device_honesty.py (10 laws) is the executable spec", check_r88_wire_device_honesty_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

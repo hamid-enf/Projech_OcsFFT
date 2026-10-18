@@ -15,6 +15,11 @@
 //     marker arrives (v0 has no EOS frame; the 2.6 extension adds one,
 //     and until then the far end's own counters are the truth);
 //   * a duplicated frame is skipped whole (DuplicateFramesSkipped);
+//   * R88 (S1-22/23/24): a restart is a FRESH ledger (Start clears the
+//     expected indexes + the honesty counters); a channel is chosen by
+//     its NAME (the requested-id set — any order, any subset); a
+//     consumer's exception is the consumer's (the raise is isolated,
+//     the pump lives) and Stop's Join is bounded (500 ms);
 //   * FrameDecoder's own stats (frames/corrupt/dropped-bytes) are exposed.
 // This is the CI-without-hardware rehearsal of the 2.6 H7 wire: the fault
 // hooks of WireSource prove every one of these paths.
@@ -116,6 +121,17 @@ namespace Enf.OcsFFT.Transport
                 }
                 AcquisitionRequest request = _request;
                 _stopRequested = false;
+                // R88 (S1-22): a new run starts with a FRESH ledger. The
+                // old shape kept the previous run's expected indexes, so
+                // a device restarting from index 0 had 19 of 20 frames
+                // counted DUPLICATES and the last one SEWN onto the
+                // stale head (the time-compression lie). The honesty
+                // counters reset with the run — per-run accounting,
+                // EnfProtocol.Reset's own law.
+                _expectedIndex.Clear();
+                GapCount = 0;
+                GapSamples = 0;
+                DuplicateFramesSkipped = 0;
                 _pump = new Thread(delegate() { PumpLoop(request); });   // () list: unambiguous ThreadStart (catch #15)
                 _pump.IsBackground = true;
                 _pump.Name = "WireDevice pump";
@@ -133,7 +149,16 @@ namespace Enf.OcsFFT.Transport
                 _stopRequested = true;
                 pump = _pump;
             }
-            if (pump != null) pump.Join();
+            if (pump != null)
+            {
+                // R88 (S1-24): bounded — a consumer blocked on the UI
+                // thread (Dispatcher.Invoke) plus an unbounded Join here
+                // was the classic deadlock: Stop ON the UI thread waited
+                // for the pump while the pump waited for the UI thread.
+                // 500 ms is EnfDevice's own number; a zombie pump is
+                // background and exits once the invoke completes.
+                pump.Join(500);
+            }
             lock (_gate)
             {
                 if (_state == DeviceState.Streaming) _state = DeviceState.Idle;
@@ -166,6 +191,18 @@ namespace Enf.OcsFFT.Transport
 
         private void PumpLoop(AcquisitionRequest request)
         {
+            // R88 (S1-23): a channel is chosen by its NAME, not its
+            // position. The wire channel index is the CAPS order; the
+            // old positional map (request.Channels[wireIndex]) only
+            // worked when the request was a PREFIX of the caps order —
+            // requesting CH2 alone on a CH1+CH2 wire wanted null for
+            // wire 1 and NOTHING ever arrived. Validation guarantees
+            // every requested id exists in caps, so the set is exact.
+            var requestedIds = new HashSet<string>();
+            foreach (ChannelRequest channelRequest in request.Channels)
+            {
+                requestedIds.Add(channelRequest.ChannelId);
+            }
             var buffer = new byte[4096];
             try
             {
@@ -196,8 +233,7 @@ namespace Enf.OcsFFT.Transport
                         }
                         if (channelIndex < 0 || channelIndex >= _caps.Channels.Count) continue;
                         DeviceChannel channel = _caps.Channels[channelIndex];
-                        string wantedId = ChannelIdFor(request, channelIndex);
-                        if (wantedId == null || channel.Id != wantedId) continue;
+                        if (!requestedIds.Contains(channel.Id)) continue;   // R88 (S1-23): the NAME decides
 
                         long expected;
                         if (!_expectedIndex.TryGetValue(channelIndex, out expected)) expected = 0;
@@ -226,7 +262,26 @@ namespace Enf.OcsFFT.Transport
                             Channels = { data }
                         };
                         EventHandler<DeviceDataEventArgs> handler = DataAvailable;
-                        if (handler != null) handler(this, new DeviceDataEventArgs(deviceFrame));
+                        if (handler != null)
+                        {
+                            // R88 (S1-24): the consumer's exception is the
+                            // consumer's — the raise is isolated (EnfDevice's
+                            // own law at its DataAvailable raise), the
+                            // failure is NAMED, and the pump LIVES (the old
+                            // shape let one throwing handler fault the
+                            // device as "Wire read failed" and kill the
+                            // stream for every other consumer).
+                            try { handler(this, new DeviceDataEventArgs(deviceFrame)); }
+                            catch (Exception ex)
+                            {
+                                EventHandler<DeviceErrorEventArgs> errorHandler = Error;
+                                if (errorHandler != null)
+                                {
+                                    errorHandler(this, new DeviceErrorEventArgs(
+                                        "DataAvailable consumer failed: " + ex.Message, ex));
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -241,18 +296,5 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        /// <summary>The requested channel id for a wire channel index — the
-        /// wire channel order is the capability list order; a request that
-        /// does not select this channel gets nothing from it.</summary>
-        private static string ChannelIdFor(AcquisitionRequest request, int channelIndex)
-        {
-            int seen = 0;
-            foreach (ChannelRequest channelRequest in request.Channels)
-            {
-                if (seen == channelIndex) return channelRequest.ChannelId;
-                seen++;
-            }
-            return null;
-        }
     }
 }
