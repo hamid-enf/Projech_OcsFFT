@@ -12645,3 +12645,78 @@ the periodic window back, the raw cross-term back, the cap back to
 ParseAtom-only) + the honest control GREEN. Battery 373/373.
 
 Firmware untouched. Stamp R282.208 / 0.1.208.
+
+## PART R108 — the honest deep view + the honest Script Lab (wave 6 of the open-36)
+
+Two findings adjudicated, both live (the report's claims verified
+against the tree; every sub-claim real):
+
+* S17a-04 THE LAZY PATH'S TWO LIES: (a) LoadDecimated SUBSAMPLED —
+  one sample per bucket at the bucket START, so a spike between
+  strided samples was INVISIBLE in the deep file view, and the
+  big-file reference built from it (the Ref × channel) was aliased
+  DATA — a mask/trigger compare against live could never see the
+  spike; (b) the lazy readers never verified the payload checksum
+  (documented structural-only) — and the old strided reader even
+  IGNORED ReadFill's return: a short read silently served zeros as
+  data. THE LAW (the pair, honest at both tiers): THE ENVELOPE —
+  the truth reader, one SEQUENTIAL pass over the claimed payload
+  (no per-point seeks, the payload never fully in RAM): values[i]
+  is bucket i's EXTREME sample (largest |value|; ties keep the
+  FIRST occurrence — deterministic; a later NaN never replaces the
+  running extreme; a NaN-first bucket reports NaN honestly) and
+  indices[i] is its TRUE sample index; the same pass hashes the
+  bytes it reads, so the payload checksum verifies FOR FREE — a
+  mismatch is the same Corrupt as Load's, a torn read Corrupts
+  (never silent zeros), and the live tail beyond the claim is
+  never read (the R21 law rides). THE PLACEHOLDER — the old
+  strided shape renamed LoadDecimatedStrided, documented ALIASING
+  and UNVERIFIED: the R22 law stands (the UI thread never walks
+  the payload). THE HONEST DEEP VIEW — the placeholder renders
+  instantly; the envelope runs as a background job and lands
+  through the generation gate (a stale delivery drops); the landed
+  view draws at TRUE X positions and the measurements re-add on
+  the envelope (Vpp honest); the envelope is cached per (path,
+  maxPoints) so re-renders serve the truth instantly; a checksum
+  failure keeps the placeholder with the honest note (cached too —
+  a damaged file is never re-walked per re-render). THE HONEST
+  REFERENCE — the big-file reference is the envelope (spike-true
+  values at bucket granularity, fs/stride), read off the UI thread
+  (the R75 doctrine) behind a generation gate of its own.
+* S17a2-08 THE SCRIPT LAB'S TWO SILENCE (live on net472 — the
+  CodeDom engine is feature-flagged off on the net10 pilot, the
+  B38 law): (a) stop is COOPERATIVE-ONLY — a pure CPU loop that
+  never calls the api can never be stopped, and the UI never said
+  so; (b) every run compiles a fresh assembly the in-box compiler
+  can NEVER unload (a Framework platform fact), and nothing
+  counted them. THE LAW: THE STOP'S TRUE POWER — the Stop button
+  names its contract ("the script stops at its next app.* call"),
+  and a 2 s watchdog (no api checkpoint since the stop) appends
+  the honest note ONCE: a pure CPU loop cannot be interrupted
+  in-process — the app's exit is the hard stop (a cooperative
+  script is cancelled at its very next api call by the R178 guard
+  and never reaches the note). THE CLOSE WARNING — closing while
+  running names what stays alive (the script keeps running and
+  keeps driving the instrument; its output is lost) and asks. THE
+  ASSEMBLY LEDGER — ScriptHost.RunCount (Interlocked; ticks only
+  on successful compiles — a compile error creates no assembly)
+  and the window reports it with the platform truth after every
+  run: each compiled assembly lives until the app exits.
+
+Mirror-first: mirror_r108_deepview_scriptlab.py, 15 laws (the
+envelope math on the self-test's own 1..10 fixture, the spike law,
+the tie law, the NaN law, the short-bucket/identity shapes, the
+free checksum + the live tail, the checksum wall vs the documented
+placeholder, the torn read, the generation gate + the identity
+cache, the honest failure, the honest reference, the stop's true
+power, the cooperative script, the close warning, the assembly
+ledger). Console cards: the two decimation cards trued to the
+envelope + three new (the spike the old view could not see, the
+checksum wall, the assembly ledger — the ScriptHost family runs on
+the net472 build only, the B38 flag). Negatives 5/5 RED (the
+extreme law back to bucket-first, the checksum back to unchecked,
+the background pass back to nothing, the ledger tick back to
+silent, the watchdog note back to silent) + the honest control
+GREEN. Battery 374/374.
+
+Firmware untouched. Stamp R282.209 / 0.1.209.

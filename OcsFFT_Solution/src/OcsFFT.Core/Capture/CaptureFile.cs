@@ -554,6 +554,13 @@ namespace Enf.OcsFFT.Core.Capture
             public CaptureGap[] Gaps = new CaptureGap[0];
             public long GapsTotalMissing;
             public bool GapsTruncated;
+
+            /// <summary>R108 (S17a-04): the checksum fields ride the
+            /// header-only open so a reader that walks the payload (the
+            /// envelope) can verify it for free — ReadHeader parses them
+            /// but verifies NOTHING itself (its own law stands).</summary>
+            public string ChecksumFn = "";
+            public string PayloadChecksumHex = "";
         }
 
         /// <summary>
@@ -639,6 +646,8 @@ namespace Enf.OcsFFT.Core.Capture
                     SampleCount = storedCount,
                     SourceType = Dicts.AsString(header, "source_type", ""),
                     PayloadOffset = payloadOffset,
+                    ChecksumFn = Dicts.AsString(header, "checksum_fn", ""),
+                    PayloadChecksumHex = Dicts.AsString(header, "payload_checksum", ""),
                     Interrupted = payloadLength > storedCount * 8
                                   || Dicts.AsString(header, "interrupted", "false") == "true",
                     Gaps = gaps,
@@ -672,11 +681,15 @@ namespace Enf.OcsFFT.Core.Capture
         }
 
         /// <summary>
-        /// Strided subset for whole-capture overviews: indices 0, stride,
-        /// 2*stride, … with stride = ceil(count / maxPoints) — the same
-        /// math as the chart decimation. stride == 1 returns everything.
+        /// R108 (S17a-04): the deep view's INSTANT PLACEHOLDER — the old
+        /// strided shape, renamed and documented by its honesty: 1 of
+        /// every stride at the bucket START (ALIASING — a spike between
+        /// grid samples is invisible) and UNVERIFIED (bounded reads
+        /// only; the payload checksum is Load's job or the envelope's).
+        /// The R22 law keeps it alive: the UI thread never walks the
+        /// payload. stride == 1 returns everything.
         /// </summary>
-        public static double[] LoadDecimated(string path, int maxPoints, out int stride)
+        public static double[] LoadDecimatedStrided(string path, int maxPoints, out int stride)
         {
             if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
             CaptureHeaderInfo info = ReadHeader(path);
@@ -701,11 +714,122 @@ namespace Enf.OcsFFT.Core.Capture
                 for (long i = 0; i < drawn; i++)
                 {
                     stream.Seek(info.PayloadOffset + i * stride * 8, SeekOrigin.Begin);
-                    ReadFill(stream, eight, 0, 8);
+                    // R108: the torn read is a Corrupt, never silent zeros
+                    // (the old reader ignored ReadFill's return and served
+                    // 0.0 for samples that were never on disk)
+                    if (ReadFill(stream, eight, 0, 8) != 8)
+                    {
+                        throw Corrupt("payload shorter than the header's claim — torn write (header says "
+                            + count + " samples, the stream ended early)");
+                    }
                     result[i] = FromLittleEndianBytes(eight, 1)[0];
                 }
             }
             return result;
+        }
+
+        /// <summary>
+        /// R108 (S17a-04): the deep view's TRUTH READER — the envelope.
+        /// One SEQUENTIAL pass over the claimed payload (no per-point
+        /// seeks; the payload is never fully in RAM): values[i] is
+        /// bucket i's EXTREME sample — the largest |value|, ties keep
+        /// the FIRST occurrence (deterministic), a later NaN never
+        /// replaces the running extreme, a NaN-first bucket reports
+        /// NaN honestly — and indices[i] is its TRUE sample index.
+        /// The same pass hashes the bytes it reads, so the payload
+        /// checksum verifies FOR FREE: a mismatch is the same Corrupt
+        /// as Load's, and the live tail beyond the claim is never read
+        /// (the R21 law). One payload pass, bounded by the format's
+        /// ceiling — the CALLER owns the thread.
+        /// stride == 1 returns everything (indices 0..count-1).
+        /// </summary>
+        public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices)
+        {
+            if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
+            CaptureHeaderInfo info = ReadHeader(path);
+            long count = info.SampleCount;
+            if (count == 0)
+            {
+                stride = 1;
+                indices = new long[0];
+                return new double[0];
+            }
+            long s = (count + maxPoints - 1) / maxPoints;
+            if (s < 1) s = 1;
+            stride = (int)Math.Min(int.MaxValue, s);
+            long drawn = (count + stride - 1) / stride;
+            var values = new double[drawn];
+            indices = new long[drawn];
+
+            // R108: the envelope verifies what it reads — the header's
+            // own checksum (the reader walked every claimed byte anyway;
+            // the lazy path's documented skip dies where it was free)
+            if (info.ChecksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + info.ChecksumFn);
+
+            // R33c: the reading half — a live recording stays readable.
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
+            {
+                stream.Seek(info.PayloadOffset, SeekOrigin.Begin);
+                long bytesToRead = count * 8;   // the CLAIMED span only (R21: the tail is never read)
+                ulong hash = 0xcbf29ce484222325UL;
+                byte[] chunk = new byte[1 << 16];
+                double[] doubles = new double[chunk.Length / 8];
+                long sampleBase = 0;           // the global index of doubles[0]
+                int openBucket = -1;           // the bucket being tracked
+                double bucketBest = 0;
+                long bucketBestIndex = 0;
+                long done = 0;
+                while (done < bytesToRead)
+                {
+                    int take = (int)Math.Min(chunk.Length, bytesToRead - done);
+                    if (ReadFill(stream, chunk, 0, take) != take)
+                    {
+                        throw Corrupt("payload shorter than the header's claim — torn write (header says "
+                            + count + " samples, the stream ended early)");
+                    }
+                    for (int i = 0; i < take; i++)
+                    {
+                        hash ^= chunk[i];
+                        hash *= 0x100000001b3UL;
+                    }
+                    int samples = take / 8;
+                    if (!BitConverter.IsLittleEndian) ReverseDoubles(chunk, take);
+                    Buffer.BlockCopy(chunk, 0, doubles, 0, samples * 8);
+                    for (int k = 0; k < samples; k++)
+                    {
+                        long g = sampleBase + k;
+                        int bucket = (int)(g / stride);
+                        if (bucket != openBucket)
+                        {
+                            if (openBucket >= 0)
+                            {
+                                values[openBucket] = bucketBest;
+                                indices[openBucket] = bucketBestIndex;
+                            }
+                            openBucket = bucket;
+                            bucketBest = doubles[k];
+                            bucketBestIndex = g;
+                        }
+                        else if (Math.Abs(doubles[k]) > Math.Abs(bucketBest))
+                        {
+                            bucketBest = doubles[k];
+                            bucketBestIndex = g;
+                        }
+                    }
+                    sampleBase += samples;
+                    done += take;
+                }
+                if (openBucket >= 0)
+                {
+                    values[openBucket] = bucketBest;
+                    indices[openBucket] = bucketBestIndex;
+                }
+            }
+            if (hash.ToString("X16", CultureInfo.InvariantCulture) != info.PayloadChecksumHex.ToUpperInvariant())
+            {
+                throw Corrupt("payload checksum mismatch — file is damaged");
+            }
+            return values;
         }
 
         private static int ReadFill(FileStream stream, byte[] buffer, int offset, int count)

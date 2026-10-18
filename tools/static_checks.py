@@ -26270,8 +26270,10 @@ def check_r33_using_coverage_round():
     if 'internal static byte[] ReadAllBytesShared(string path)' not in cap:
         problems.append('CaptureFile lost the shared reader helper (R33c; internal since R33e — the kill-shape test rides it)')
     # the CODE tokens only (the helper's own doc comment names the law in prose — a prose count is blind)
-    if cap.count('FileShare.Read | FileShare.Write, 1 << 16)') != 4:
-        problems.append('CaptureFile must share WRITE on all four stream opens (Load joined the R33c law in R82; found %d)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16)'))
+    # R108: the fifth reader joined (the envelope) — every stream open in
+    # CaptureFile shares Write, the count grew with the truth reader
+    if cap.count('FileShare.Read | FileShare.Write, 1 << 16)') != 5:
+        problems.append('CaptureFile must share WRITE on all five stream opens (Load joined the R33c law in R82; the envelope reader joined in R108; found %d)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16)'))
     if 'FileAccess.Read, FileShare.Read | FileShare.Write))' not in cap:
         problems.append('the shared reader helper lost its own share-write open (R33c)')
     if 'File.ReadAllBytes(' in cap:
@@ -27567,9 +27569,9 @@ def check_r33_using_coverage_round():
     if balance_files < 250:
         problems.append('the balance law scanned only %d files -- the source tree shrunk?' % balance_files)
     # the round's own fix: every shared-open using line closes BOTH parens
-    # (R82: Load joined the law -- four now)
-    if cap.count('FileShare.Read | FileShare.Write, 1 << 16))') != 4:
-        problems.append('the shared-open using lines must close BOTH parens (found %d of 4)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16))'))
+    # (R82: Load joined the law; R108: the envelope reader -- five now)
+    if cap.count('FileShare.Read | FileShare.Write, 1 << 16))') != 5:
+        problems.append('the shared-open using lines must close BOTH parens (found %d of 5)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16))'))
     return problems
 
 
@@ -30209,8 +30211,10 @@ def check_r82_recover_and_streamed_load_round():
         problems.append('Load must NOT read the whole file anymore (header first, then the streamed payload)')
     if 'byte[] payload = Extract(all,' in cf:
         problems.append('the payload Extract copy must be GONE from Load (the chunks stream straight into the doubles)')
-    if cf.count('byte[] chunk = new byte[1 << 16];') != 1 or cf.count('Buffer.BlockCopy(chunk, 0, samples, (int)done, take);') != 1:
-        problems.append('the 64 KiB streamed chunk loop must own the payload read (the deciding lines)')
+    # R108: the envelope reader (LoadDecimated) joins the same 64 KiB
+    # streamed discipline -- two chunk loops now, both bounded readers
+    if cf.count('byte[] chunk = new byte[1 << 16];') != 2 or cf.count('Buffer.BlockCopy(chunk, 0, samples, (int)done, take);') != 1:
+        problems.append('the 64 KiB streamed chunk loops must own the payload reads (Load since R82; the envelope reader since R108)')
     if 'FileShare.Read | FileShare.Write, 1 << 16' not in cf.split('public static CaptureData Load(string path, bool recover)')[1][:2000]:
         problems.append('the streamed Load must open with the R33c share law (a live recorder coexists)')
     if 'ReverseDoubles(chunk, take)' not in cf:
@@ -33242,6 +33246,134 @@ def check_r107_math_dsp():
 
 CHECKS.extend([
     ("R107 the math/DSP cluster (wave 5 of the open-36). S17c-01 THE BILLION-OP PLANNER: Solve per N with TryFactor16 each (~1e9 ops at a low target) — LAW: the early exact (the scan's own priority; first exact is final) + the pure-function factor cache across the whole sweep. S17c-03 THE TWO LSBs: span/4096 reported beside span/4095 codes — LAW: the reported LSB is the actual code step. S17c-04 THE EVALUATOR TRIO: unbounded recursion ('(' and '-' bombs) — LAW: the depth cap 64 in BOTH frames; per-call-per-sample allocations — LAW: the per-node buffer; Math.Sign(NaN) through the FormatException-only catch — LAW: NaN propagates. S17c2-03 THE DC GLUE: total-energy normalisation glued the peak to lag 0 — LAW: the mean removal before both the correlation and the energies (Pearson per lag; the FFT half held). S17c2-04 THE PERIODIC WINDOW: the spectral-analysis window in a linear-phase design (delay 5.24 not 5.00) — LAW: SymmetricValue (2*pi*k/(N-1)) rides the kernel; odd taps exactly symmetric. Mirror-first: mirror_r107_math_dsp.py, 12 laws", check_r107_math_dsp),
+])
+
+
+def check_r108_deepview_scriptlab():
+    """R108 — the honest deep view (S17a-04) + the honest Script Lab
+    (S17a2-08), wave 6 of the open-36.
+
+    S17a-04 THE LAZY PATH'S TWO LIES: LoadDecimated SUBSAMPLED (one
+    sample per bucket at the bucket start — a spike between strided
+    samples was INVISIBLE in the deep file view, and the big-file
+    reference built from it was aliased DATA), and the lazy readers
+    never verified the payload checksum (the old strided reader even
+    ignored ReadFill's return — a short read silently served ZEROS
+    as data). LAW (the pair, honest at both tiers): THE ENVELOPE
+    (the truth reader) — one sequential pass over the claimed
+    payload, values[i] = the bucket's extreme (largest |value|,
+    ties to the FIRST, NaN never replaces, a NaN-first bucket says
+    NaN), indices[i] = the true sample index, and the same pass
+    hashes the bytes so the checksum verifies FOR FREE (mismatch =
+    the same Corrupt as Load; a torn read Corrupts; the live tail
+    beyond the claim is never read — the R21 law). THE PLACEHOLDER —
+    the old strided shape renamed LoadDecimatedStrided, documented
+    ALIASING and UNVERIFIED (the R22 law stands: the UI thread never
+    walks the payload). THE HONEST DEEP VIEW — the placeholder
+    renders instantly, the envelope lands through the generation
+    gate, cached per (path, maxPoints), drawn at TRUE X positions,
+    measurements re-added on it; a checksum failure keeps the
+    placeholder with the honest note (cached — never re-walked).
+    THE HONEST REFERENCE — the big-file reference is the envelope,
+    read off the UI thread.
+
+    S17a2-08 THE SCRIPT LAB'S TWO SILENCE (live on net472 — the
+    CodeDom engine is feature-flagged off on the net10 pilot, B38):
+    stop is COOPERATIVE-ONLY (a pure CPU loop never stops and the UI
+    never said so) and every run loads an assembly the in-box
+    compiler can NEVER unload (nothing counted them). LAW: THE
+    STOP'S TRUE POWER — Stop names the contract (the next app.*
+    call) and a 2 s watchdog appends the honest note ONCE (a pure
+    loop cannot be interrupted in-process); THE CLOSE WARNING —
+    closing while running names what stays alive (the script keeps
+    driving the instrument) and asks; THE ASSEMBLY LEDGER —
+    ScriptHost.RunCount (Interlocked, ticks only on successful
+    compiles) and the window reports it with the platform truth.
+
+    Mirror-first: mirror_r108_deepview_scriptlab.py, 15 laws."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    cf = os.path.join(core, "Capture", "CaptureFile.cs")
+    ow = os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")
+    sh = os.path.join(core, "Automation", "ScriptHost.cs")
+    sl = os.path.join(app, "Views", "ScriptLabWindow.xaml.cs")
+    cases = os.path.join(core, "SelfTest", "SelfTestCases.cs")
+    for path in (cf, ow, sh, sl, cases):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    cf_c, ow_c, sh_c, sl_c, cases_c = (rd(x) for x in (cf, ow, sh, sl, cases))
+
+    # (1) the envelope (the truth reader)
+    for pin in ('public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices)',
+                'else if (Math.Abs(doubles[k]) > Math.Abs(bucketBest))',
+                'hash.ToString("X16", CultureInfo.InvariantCulture) != info.PayloadChecksumHex.ToUpperInvariant()',
+                'ChecksumFn = Dicts.AsString(header, "checksum_fn", "")',
+                'public static double[] LoadDecimatedStrided(string path, int maxPoints, out int stride)',
+                'if (ReadFill(stream, eight, 0, 8) != 8)'):
+        if pin not in cf_c:
+            problems.append("the R108 envelope/placeholder lost a piece (missing %r)" % pin)
+    if 'public static double[] LoadDecimated(string path, int maxPoints, out int stride)\n' in cf_c.replace("\r\n", "\n") and 'out long[] indices' not in cf_c:
+        problems.append("the old three-arg LoadDecimated shape is back")
+
+    # (2) the honest deep view
+    for pin in ('private void StartDeepEnvelope(double fs, long count)',
+                'StartDeepEnvelope(fs, count);',
+                'LoadDecimatedStrided(_loadedBigPath,',
+                'true extremes (checksum-verified)',
+                'preview: 1 of every " + stride + " (aliased)',
+                '_deepEnvGeneration',
+                'envelope unavailable: payload checksum mismatch, preview stays',
+                '_refReadGeneration++;   // R108: an in-flight read must not resurrect a removed reference'):
+        if pin not in ow_c:
+            problems.append("the R108 deep view lost a piece (missing %r)" % pin)
+    if 'CaptureFile.LoadDecimated(_loadedBigPath,' in ow_c:
+        problems.append("the deep view still walks the payload on the UI thread (R108: the placeholder + the background envelope)")
+
+    # (3) the honest reference
+    for pin in ('values = CaptureFile.LoadDecimated(refPath,',
+                '(true extremes, checksum-verified)',
+                'RefButton.IsEnabled = false;'):
+        if pin not in ow_c:
+            problems.append("the R108 reference lost a piece (missing %r)" % pin)
+
+    # (4) the script lab
+    for pin in ('public static long RunCount',
+                'System.Threading.Interlocked.Increment(ref _runCount);',
+                'stop requested — the script stops at its next app.* call',
+                'a pure CPU loop cannot be interrupted in-process; close the app to end it',
+                'keeps running and keeps driving',
+                'runs this session: ',
+                'public long LastCallTicks',
+                'protected override void OnClosing(System.ComponentModel.CancelEventArgs e)'):
+        if pin not in sh_c and pin not in sl_c:
+            problems.append("the R108 Script Lab lost a piece (missing %r)" % pin)
+
+    # (5) the console cards
+    for pin in ("R108/the envelope:", "R108/the honest reference:", "R108/the checksum wall:",
+                "R108/the assembly ledger:"):
+        if pin not in cases_c:
+            problems.append("the R108 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r108_deepview_scriptlab.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r108_deepview_scriptlab.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r108_deepview_scriptlab.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R108 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R108 the honest deep view + the honest Script Lab (wave 6 of the open-36). S17a-04: LoadDecimated SUBSAMPLED (a spike between strided samples was invisible; the big-file reference built from it was aliased data) and the lazy path never verified the checksum (the strided reader even served silent zeros on a short read). LAW: the ENVELOPE (one sequential pass; per-bucket extremes at their TRUE indices — ties to the first, NaN honest; the checksum verifies FOR FREE; the torn read Corrupts; the live tail never read) + the PLACEHOLDER (the old shape renamed LoadDecimatedStrided, documented aliasing/unverified — the R22 law stands) + the honest deep view (placeholder instant, envelope via the generation gate, cached per identity, true X positions, honest failure note) + the honest reference (the envelope, off the UI thread). S17a2-08 (live on net472 — the CodeDom family): stop is cooperative-only and the assemblies never unload. LAW: the stop's TRUE power named + the 2 s watchdog note ONCE + the close warning + the assembly ledger (RunCount, Interlocked, ticks only on real compiles). Mirror-first: mirror_r108_deepview_scriptlab.py, 15 laws", check_r108_deepview_scriptlab),
 ])
 
 

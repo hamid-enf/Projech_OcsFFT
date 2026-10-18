@@ -127,6 +127,20 @@ namespace Enf.OcsFFT.Core.Automation
         /// directly — this constant is the cross-check pin).</summary>
         public const int PrefixLines = 12;
 
+        /// <summary>R108 (S17a2-08): the assembly ledger — every
+        /// SUCCESSFUL compile loads a fresh assembly the in-box CodeDom
+        /// compiler can NEVER unload (a Framework platform fact; there
+        /// are no collectible contexts there). The count is the honest
+        /// meter (the ForeignDatagrams pattern): the Script Lab reports
+        /// it with the platform truth instead of letting the growth
+        /// stay silent. A compile error creates no assembly and never
+        /// moves the count.</summary>
+        public static long RunCount
+        {
+            get { return System.Threading.Interlocked.Read(ref _runCount); }
+        }
+        private static long _runCount;
+
         private const string Prefix =
             "// ENF OcsFFT script - compiled and run in-process by ScriptHost (R178).\n"
             + "// The script language is C# 5 (the in-box compiler): no string\n"
@@ -205,6 +219,10 @@ namespace Enf.OcsFFT.Core.Automation
                 return new ScriptOutcome(ScriptStatus.CompileError,
                     FormatErrors(results.Errors), watch.Elapsed.TotalSeconds);
             }
+
+            // R108 (S17a2-08): the ledger ticks here and only here — this
+            // run loaded an assembly the process will hold forever.
+            System.Threading.Interlocked.Increment(ref _runCount);
 
             Type scriptType = results.CompiledAssembly.GetType("UserScript");
             if (scriptType == null)

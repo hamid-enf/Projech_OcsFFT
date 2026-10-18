@@ -930,6 +930,19 @@ namespace Enf.OcsFFT.App.Views
         private long _lazyScanCount;
         private string _lazyScanFingerprint;
         private long _lazyScanHit;                        // >= 0 the reported fire position (R182); -1 no fire; -2 the user cancelled; -3 the readable payload dried up
+        // R108 (S17a-04): the deep view's envelope upgrade — the truth
+        // reader's landing gear (the generation gate + the identity cache)
+        private int _deepEnvGeneration;                   // the screen's owner — a delivery with a stale generation is dropped
+        private string _deepEnvRunPath;                   // the in-flight truth pass's identity (path, maxPoints)
+        private int _deepEnvRunMaxPoints;
+        private string _deepEnvPath;                      // the COMPLETED envelope's cache identity
+        private int _deepEnvMaxPoints;
+        private double[] _deepEnvValues;
+        private long[] _deepEnvIndices;
+        private int _deepEnvStride;
+        private string _deepEnvFailPath;                  // a failed pass (the checksum wall) is cached too — never re-read per re-render
+        private int _deepEnvFailMaxPoints;
+        private int _refReadGeneration;                   // R108: the async reference read's owner (a newer click wins)
 
         // Stage 4.9: export + reference overlay.
         private int _exportGeneration;
@@ -10485,22 +10498,58 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            // the synchronous decimated full view (bounded strided reads)
-            // — also the honest placeholder while a background scan runs
+            // R108 (S17a-04): the synchronous full view — the instant
+            // ALIASED placeholder (bounded strided reads; the UI thread
+            // never walks the payload — the R22 law) unless the cached
+            // envelope already serves this identity; the truth pass (the
+            // envelope: per-bucket extremes at their true indices, payload
+            // checksum verified en route) runs in the background and lands
+            // through the generation gate — also the honest placeholder
+            // while a background scan runs
             double[] view = null;
             _triggerMode = true; // static view semantics (fixed X window)
             ApplyGraticule();
             ScopeChart.ClearAll();
             int stride = 1;
+            long[] envIndices = null;
+            string tierNote;
+            bool envCached = _deepEnvPath != null
+                && _loadedBigPath == _deepEnvPath
+                && _profile.ScopeMaxPointsPerRender == _deepEnvMaxPoints
+                && _deepEnvValues != null;
+            if (envCached)
             {
-                double[] decimated = CaptureFile.LoadDecimated(_loadedBigPath,
+                view = _deepEnvValues;
+                envIndices = _deepEnvIndices;
+                stride = _deepEnvStride;
+                tierNote = "full view: true extremes (checksum-verified)";
+            }
+            else
+            {
+                view = CaptureFile.LoadDecimatedStrided(_loadedBigPath,
                     _profile.ScopeMaxPointsPerRender, out stride);
-                // Drawn samples sit stride apart in time — parametric X grid.
-                double[] xs = new double[decimated.Length];
-                for (int i = 0; i < decimated.Length; i++) xs[i] = (double)(i * stride) / fs;
+                tierNote = "preview: 1 of every " + stride + " (aliased)";
+                if (_deepEnvFailPath == _loadedBigPath
+                    && _deepEnvFailMaxPoints == _profile.ScopeMaxPointsPerRender)
+                {
+                    tierNote += " — envelope unavailable: payload checksum mismatch, preview stays";
+                }
+                else
+                {
+                    StartDeepEnvelope(fs, count);
+                }
+            }
+            {
+                // Drawn samples at their TRUE positions (the envelope) or
+                // stride apart (the placeholder) — parametric X grid.
+                double[] xs = new double[view.Length];
+                for (int i = 0; i < view.Length; i++)
+                {
+                    xs[i] = (envIndices != null
+                        ? (double)envIndices[i] : (double)(i * stride)) / fs;
+                }
                 ScopeChart.SetXRange(0, (double)count / fs);
-                ScopeChart.SetParametricData(0, xs, Transform(0, decimated));
-                view = decimated;
+                ScopeChart.SetParametricData(0, xs, Transform(0, view));
             }
 
             _deepWindow[0] = view;
@@ -10516,13 +10565,89 @@ namespace Enf.OcsFFT.App.Views
                 + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + FormatRate(fs) + "S/s"
                 + "  ·  " + _loadedCapture.SourceType
-                + "  ·  decimated full view (1 of every " + stride + ", read from disk)"
+                + "  ·  " + tierNote
                 + LazyScanNote(matchesCache, matchesInFlight);
             _lastTriggerStatus = alignedStatus(matchesInFlight);
             UpdateStatus();
             UpdateCursorReadout();
             DrawReference();   // stage 4.9
             DrawMath();        // R104
+        }
+
+        /// <summary>
+        /// R108 (S17a-04): the deep view's background truth pass — the
+        /// envelope (CaptureFile.LoadDecimated: per-bucket extremes at
+        /// their true indices, one sequential payload pass, the checksum
+        /// verified en route). Lands through the generation gate: a
+        /// stale delivery drops silently, the completed envelope is
+        /// cached per (path, maxPoints) so the next render serves the
+        /// TRUE view instantly, and a checksum failure keeps the
+        /// placeholder with the honest note (cached too — a damaged
+        /// file is never re-walked per re-render).
+        /// </summary>
+        private void StartDeepEnvelope(double fs, long count)
+        {
+            if (_deepEnvRunPath == _loadedBigPath
+                && _deepEnvRunMaxPoints == _profile.ScopeMaxPointsPerRender)
+            {
+                return;   // the in-flight pass already owns this identity
+            }
+            _deepEnvRunPath = _loadedBigPath;
+            _deepEnvRunMaxPoints = _profile.ScopeMaxPointsPerRender;
+            _deepEnvGeneration++;
+            int generation = _deepEnvGeneration;
+            string path = _loadedBigPath;
+            int maxPoints = _profile.ScopeMaxPointsPerRender;
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                double[] values = null;
+                long[] indices = null;
+                int strideRead = 1;
+                string failure = null;
+                try
+                {
+                    values = CaptureFile.LoadDecimated(path, maxPoints, out strideRead, out indices);
+                }
+                catch (Exception ex)
+                {
+                    values = null;
+                    indices = null;
+                    strideRead = 1;
+                    failure = ex.Message;
+                }
+                string failText = failure;
+                double[] landedValues = values;
+                long[] landedIndices = indices;
+                int landedStride = strideRead;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation != _deepEnvGeneration || !IsLoaded)
+                    {
+                        return;   // a newer render owns the screen — drop
+                    }
+                    _deepEnvRunPath = null;
+                    _deepEnvRunMaxPoints = 0;
+                    if (failText != null)
+                    {
+                        _deepEnvPath = null;
+                        _deepEnvValues = null;
+                        _deepEnvFailPath = path;
+                        _deepEnvFailMaxPoints = maxPoints;
+                        return;
+                    }
+                    _deepEnvPath = path;
+                    _deepEnvMaxPoints = maxPoints;
+                    _deepEnvValues = landedValues;
+                    _deepEnvIndices = landedIndices;
+                    _deepEnvStride = landedStride;
+                    _deepEnvFailPath = null;
+                    // the screen may still own this file — redraw with the truth
+                    if (_loadedBigPath == path)
+                    {
+                        DisplayLazyCapture();
+                    }
+                }));
+            });
         }
 
         /// <summary>R22: the honest one-line suffix while/after a
@@ -12542,6 +12667,7 @@ namespace Enf.OcsFFT.App.Views
                 _refSamples = null;
                 _refFs = 0;
                 _refName = null;
+                _refReadGeneration++;   // R108: an in-flight read must not resurrect a removed reference
                 RefButton.Content = "Ref…";
                 ScopeChart.ClearLine(4);
                 ConfigHint.Text = "Reference removed.";
@@ -12562,17 +12688,75 @@ namespace Enf.OcsFFT.App.Views
                 // The old header-rate stamp compressed the reference's axis
                 // by stride (a 5 M-sample file drawn with ~8 k points read
                 // 500x fast) and "compare with live" lost its meaning.
-                int stride = 1;
+                // R108 (S17a-04): the big-file reference is the ENVELOPE —
+                // per-bucket EXTREMES at their true values (a spike between
+                // strided samples stays visible; the old strided reference
+                // was aliased DATA — a mask/trigger compare against live
+                // could never see the spike). One payload pass, off the UI
+                // thread (the R75 doctrine); the reference lands when read.
                 if (header.SampleCount > BigFileLazySamples)
                 {
-                    _refSamples = CaptureFile.LoadDecimated(dialog.FileName,
-                        _profile.ScopeMaxPointsPerRender, out stride);
+                    _refReadGeneration++;
+                    int generation = _refReadGeneration;
+                    string refPath = dialog.FileName;
+                    ConfigHint.Text = "Reference: reading " + System.IO.Path.GetFileName(refPath)
+                        + " (true extremes, checksum-verified)…";
+                    RefButton.IsEnabled = false;
+                    System.Threading.Tasks.Task.Run(delegate
+                    {
+                        double[] values = null;
+                        long[] indices = null;
+                        int envStride = 1;
+                        string error = null;
+                        try
+                        {
+                            values = CaptureFile.LoadDecimated(refPath,
+                                _profile.ScopeMaxPointsPerRender, out envStride, out indices);
+                        }
+                        catch (Exception ex)
+                        {
+                            values = null;
+                            indices = null;
+                            envStride = 1;
+                            error = ex.Message;
+                        }
+                        string failText = error;
+                        double[] landed = values;
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            RefButton.IsEnabled = true;
+                            if (generation != _refReadGeneration)
+                            {
+                                return;   // a newer click owns the ref slot — drop
+                            }
+                            if (failText != null)
+                            {
+                                _refSamples = null;
+                                _refFs = 0;
+                                _refName = null;
+                                ConfigHint.Text = "Could not load reference: " + failText;
+                                return;
+                            }
+                            _refSamples = landed;
+                            _refFs = header.SampleRateHz / envStride;
+                            _refName = System.IO.Path.GetFileName(refPath);
+                            RefButton.Content = "Ref ×";
+                            ConfigHint.Text = "Reference: " + _refName
+                                + " (true extremes, checksum-verified)"
+                                + (_triggerMode ? "" : " (drawn from t=0; switch to Triggered for trigger alignment)")
+                                + (_running && !_triggerMode ? " — hidden while Rolling runs" : "");
+                            if (_triggerMode || !_running)
+                            {
+                                DrawReference();
+                                DrawMath();   // R104: math shares CH1's V/div
+                            }
+                        }));
+                    });
+                    return;   // the continuation finishes the load
                 }
-                else
-                {
-                    CaptureData loaded = CaptureFile.Load(dialog.FileName);
-                    _refSamples = loaded.Samples;
-                }
+                CaptureData loaded = CaptureFile.Load(dialog.FileName);
+                _refSamples = loaded.Samples;
+                int stride = 1;   // the full-rate reference (R19 S8-01: the law shape stays)
                 _refFs = header.SampleRateHz / stride;
                 _refName = System.IO.Path.GetFileName(dialog.FileName);
             }

@@ -8949,17 +8949,76 @@ namespace Enf.OcsFFT.Core
                     "negative start rejected");
 
                 // ----------------------------------------------------------
-                // Decimated whole-file view (same stride math as the chart).
+                // R108 (S17a-04): the decimated whole-file view — the
+                // ENVELOPE now (the truth reader: per-bucket extremes at
+                // their true indices, one sequential pass, the payload
+                // checksum verified en route). The old strided shape
+                // lives on as LoadDecimatedStrided — the instant,
+                // documented-aliasing placeholder.
                 // ----------------------------------------------------------
                 int stride;
-                double[] d4 = CaptureFile.LoadDecimated(path, 4, out stride);
+                long[] envIdx;
+                double[] d4 = CaptureFile.LoadDecimated(path, 4, out stride, out envIdx);
                 SelfTest.Check(stride == 3 && d4.Length == 4
-                    && d4[0] == 1.0 && d4[1] == 4.0 && d4[2] == 7.0 && d4[3] == 10.0,
-                    "LoadDecimated(10 samples, max 4): stride 3 -> indices 0,3,6,9 = values 1,4,7,10 (mirror)",
+                    && d4[0] == 3.0 && d4[1] == 6.0 && d4[2] == 9.0 && d4[3] == 10.0
+                    && envIdx[0] == 2 && envIdx[1] == 5 && envIdx[2] == 8 && envIdx[3] == 9,
+                    "R108/the envelope: LoadDecimated(10 samples, max 4) — stride 3, every bucket carries its LARGEST member at its TRUE index (the old strided shape served the bucket STARTS 1,4,7,10 — a spike between them was invisible)",
                     "stride=" + stride + " len=" + d4.Length);
-                double[] dAll = CaptureFile.LoadDecimated(path, 10, out stride);
-                SelfTest.Check(stride == 1 && dAll.Length == 10,
-                    "LoadDecimated within maxPoints: stride 1, everything returned");
+                double[] dAll = CaptureFile.LoadDecimated(path, 10, out stride, out envIdx);
+                SelfTest.Check(stride == 1 && dAll.Length == 10 && envIdx[9] == 9,
+                    "LoadDecimated within maxPoints: stride 1, everything returned (true indices)");
+
+                // ---- R108: the spike the old view could not see ------------
+                string spikePath = Path.Combine(dir, "spike.enfcap");
+                var spikeSamples = new double[23];
+                for (int si = 0; si < spikeSamples.Length; si++) spikeSamples[si] = 0.1;
+                spikeSamples[4] = 5.0;
+                var spikeRec = new DeepRecorder(spikePath, 1000.0, "spike");
+                spikeRec.Append(spikeSamples);
+                spikeRec.Close();
+                int envStride2;
+                long[] spikeIdx;
+                double[] spikeEnv = CaptureFile.LoadDecimated(spikePath, 3,
+                    out envStride2, out spikeIdx);
+                int phStride;
+                double[] spikePh = CaptureFile.LoadDecimatedStrided(spikePath, 3, out phStride);
+                SelfTest.Check(envStride2 == 8 && spikeEnv.Length == 3
+                    && spikeEnv[0] == 5.0 && spikeIdx[0] == 4
+                    && phStride == 8 && spikePh[0] == 0.1,
+                    "R108/the honest reference: a 1-sample spike at index 4 (inside bucket 0, OFF the stride grid) rides at its TRUE index in the envelope while the strided placeholder serves 0.1 — the spike the old deep view and the old big-file reference could not see",
+                    "env[0]=" + spikeEnv[0].ToString(CultureInfo.InvariantCulture)
+                    + "@" + spikeIdx[0]
+                    + " placeholder[0]=" + spikePh[0].ToString(CultureInfo.InvariantCulture));
+
+                // ---- R108: the checksum wall (the free verification) -------
+                string damagedPath = Path.Combine(dir, "damaged.enfcap");
+                File.Copy(spikePath, damagedPath, true);
+                using (var damageStream = new FileStream(damagedPath,
+                    FileMode.Open, FileAccess.ReadWrite))
+                {
+                    CaptureFile.CaptureHeaderInfo dInfo = CaptureFile.ReadHeader(damagedPath);
+                    damageStream.Seek(dInfo.PayloadOffset + 40, SeekOrigin.Begin);   // sample 5
+                    int flipped = damageStream.ReadByte();
+                    damageStream.Seek(-1, SeekOrigin.Current);
+                    damageStream.WriteByte((byte)(flipped ^ 0x40));
+                }
+                bool envelopeRefused = false;
+                try
+                {
+                    int dmgStride;
+                    long[] dmgIdx;
+                    CaptureFile.LoadDecimated(damagedPath, 3, out dmgStride, out dmgIdx);
+                }
+                catch (Exception dmgEx)
+                {
+                    envelopeRefused = dmgEx.Message.Contains("checksum");
+                }
+                int dmgPhStride;
+                double[] damagedPreview = CaptureFile.LoadDecimatedStrided(damagedPath, 3,
+                    out dmgPhStride);
+                SelfTest.Check(envelopeRefused && damagedPreview.Length == 3,
+                    "R108/the checksum wall: one flipped payload byte makes the envelope REFUSE (the same-pass hash — the lazy path's documented skip dies exactly where it became free) while the strided placeholder — named unverified — still serves a preview",
+                    "refused=" + envelopeRefused);
 
                 // ----------------------------------------------------------
                 // R21/V2 S3-02: the block law is byte-identical to the old
@@ -28622,6 +28681,20 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && engineApi.Logs[1] == ScpiEngine.ScpiVersion,
                 "script integration: the api's Scpi rides the REAL engine - the fake instrument's identity and the SCPI version",
                 "status " + integrated.Status + " logs " + engineApi.Logs.Count);
+
+            // ---- R108 (S17a2-08): the assembly ledger -------------------
+            // Every SUCCESSFUL compile loads an assembly the in-box
+            // compiler can never unload (a Framework platform fact); the
+            // count is the honest meter. A compile error creates no
+            // assembly and never moves it.
+            long runsBefore = ScriptHost.RunCount;
+            ScriptOutcome okLedger = ScriptHost.Run("app.Log(\"x\");", new FakeScriptApi());
+            ScriptOutcome badLedger = ScriptHost.Run("this is not C#", new FakeScriptApi());
+            SelfTest.Check(okLedger.Status == ScriptStatus.Ok
+                && badLedger.Status == ScriptStatus.CompileError
+                && ScriptHost.RunCount == runsBefore + 1,
+                "R108/the assembly ledger: RunCount ticks for every run that actually compiled an assembly (held for the process lifetime — the in-box compiler cannot unload) and never for a compile error",
+                "before=" + runsBefore + " after=" + ScriptHost.RunCount);
         }
 
         // ---- fixtures -----------------------------------------------------------

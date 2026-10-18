@@ -42,6 +42,9 @@ namespace Enf.OcsFFT.App.Views
         private readonly ScpiEngine _engine;
 #if !NET10_0_OR_GREATER
         private readonly ScriptApi _api;
+        // R108 (S17a2-08): the stop watchdog — 2 s after a stop request
+        // with no api checkpoint, the honest note lands ONCE.
+        private System.Windows.Threading.DispatcherTimer _stopWatchdog;
 #endif
         private bool _running;
 
@@ -138,6 +141,12 @@ namespace Enf.OcsFFT.App.Views
                     AppendOutput("[cancelled]");
                     break;
             }
+            // R108 (S17a2-08): the assembly ledger — the honest meter for
+            // what the in-box compiler can never give back (a compile
+            // error moved nothing; the count names what is held).
+            AppendOutput("[ledger] runs this session: "
+                + ScriptHost.RunCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " — each compiled assembly lives until the app exits (the in-box compiler cannot unload)");
         }
 #endif
 
@@ -146,9 +155,67 @@ namespace Enf.OcsFFT.App.Views
             if (!_running) return;
 #if !NET10_0_OR_GREATER
             _api.RequestStop();
-            StatusText.Text = "stopping…";
+            // R108 (S17a2-08): the stop's TRUE power, named — the flag is
+            // observed at the next api checkpoint (Log / Scpi / a Sleep
+            // slice); nothing else can interrupt in-process C# safely.
+            StatusText.Text = "stop requested — the script stops at its next app.* call";
+            StartStopWatchdog();
 #endif
         }
+
+#if !NET10_0_OR_GREATER
+        /// <summary>R108 (S17a2-08): 2 s after the stop with no api
+        /// checkpoint — the honest note, ONCE. A cooperative script is
+        /// cancelled at its very next api call (the R178 guard) and never
+        /// reaches this note; a pure CPU loop that never calls the api
+        /// cannot be interrupted in-process at all, and the note says so
+        /// instead of a spinner of pretended stops.</summary>
+        private void StartStopWatchdog()
+        {
+            if (_stopWatchdog == null)
+            {
+                _stopWatchdog = new System.Windows.Threading.DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(2.0)
+                };
+                _stopWatchdog.Tick += OnStopWatchdog;
+            }
+            _stopWatchdog.Stop();
+            _stopWatchdog.Start();
+        }
+
+        private void OnStopWatchdog(object sender, EventArgs e)
+        {
+            _stopWatchdog.Stop();
+            if (!_running || !_api.StopRequested) return;
+            long sinceCall = (DateTime.UtcNow.Ticks - _api.LastCallTicks)
+                / TimeSpan.TicksPerMillisecond;
+            if (sinceCall < 2000) return;   // a checkpoint moved — the guard owns the rest
+            AppendOutput("[stop] not stopped: the script has not reached an app.* call for 2 s — "
+                + "a pure CPU loop cannot be interrupted in-process; close the app to end it");
+        }
+
+        /// <summary>R108 (S17a2-08): closing while running NAMES what
+        /// stays alive — the script thread keeps running and keeps
+        /// driving the instrument (its SCPI marshals onto the main UI
+        /// thread); its output is lost with the window. Ask, honestly.</summary>
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            if (_running)
+            {
+                MessageBoxResult answer = MessageBox.Show(this,
+                    "The script is still running. It keeps running and keeps driving "
+                    + "the instrument until it finishes; its output is lost.\nClose anyway?",
+                    "Script Lab", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+            }
+            base.OnClosing(e);
+        }
+#endif
 
         private void SetRunning(bool running)
         {
@@ -230,16 +297,34 @@ namespace Enf.OcsFFT.App.Views
             private readonly ScriptLabWindow _owner;
             private readonly ScpiEngine _engine;
             private volatile bool _stopRequested;
+            // R108 (S17a2-08): the checkpoint clock — every api call stamps
+            // it; the stop watchdog reads it to tell a cooperative script
+            // (cancelled at its next call) from a pure loop that never
+            // comes to a checkpoint.
+            private long _lastCallTicks;
 
             public ScriptApi(ScriptLabWindow owner, ScpiEngine engine)
             {
                 _owner = owner;
                 _engine = engine;
+                _lastCallTicks = DateTime.UtcNow.Ticks;
             }
 
             public bool StopRequested
             {
                 get { return _stopRequested; }
+            }
+
+            /// <summary>The UTC ticks of the last api call (thread-safe
+            /// read — the script thread writes, the UI thread reads).</summary>
+            public long LastCallTicks
+            {
+                get { return System.Threading.Interlocked.Read(ref _lastCallTicks); }
+            }
+
+            private void Touch()
+            {
+                System.Threading.Interlocked.Exchange(ref _lastCallTicks, DateTime.UtcNow.Ticks);
             }
 
             public void RequestStop()
@@ -249,6 +334,7 @@ namespace Enf.OcsFFT.App.Views
 
             public void Log(string text)
             {
+                Touch();
                 string line = text ?? "";
                 _owner.Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -258,6 +344,7 @@ namespace Enf.OcsFFT.App.Views
 
             public string Scpi(string command)
             {
+                Touch();
                 // The engine is single-threaded BY CONTRACT (R116) — marshal
                 // onto the UI thread that owns it and block the script until
                 // the response returns. Deadlock-free because the UI thread
@@ -270,6 +357,7 @@ namespace Enf.OcsFFT.App.Views
 
             public void Sleep(int milliseconds)
             {
+                Touch();
                 Thread.Sleep(milliseconds);
             }
         }
