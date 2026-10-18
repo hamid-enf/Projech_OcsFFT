@@ -40,7 +40,7 @@ namespace Enf.OcsFFT.Core.Signals
         Random
     }
 
-    public sealed class DigitalBusGenerator
+    public sealed class DigitalBusGenerator : IWordSource
     {
         private const uint RandomSeed = 0x454E46; // "ENF"
         private const uint LcgMultiplier = 1664525u;

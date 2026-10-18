@@ -12489,3 +12489,80 @@ edge race (bit 4 of 0x0F settling after the rise). Negatives 4/4 RED
 BREAK back) + the honest control GREEN. Battery 371/371.
 
 Firmware untouched. Stamp R282.206 / 0.1.206.
+
+
+## PART R106 — the LA acquisition/session/perf cluster
+
+Wave 4 of the open-36 (S17b3-02 + S17b3-03 + S17b4-03 + S17b4-04 +
+the S17b5-03 dismissal). Four live findings, one structural, one
+dead.
+
+* S17b3-02 THE LOOP HOTSPOTS (all live):
+  - LogicTrigger.Find called capture.Level per SAMPLE per LANE (two
+    range/index checks each; N x lanes at the 50M x 16 scale). THE
+    LAW: the qualifiers fold into four bitmasks ONCE — one word read
+    per sample: high (w & mustOne) == mustOne; low (w & mustZero) ==
+    0; rising (~prev & w & rise) == rise; falling (prev & ~w & fall)
+    == fall. First-match semantics identical (the mirror's
+    2000-case equivalence, including the edge-qualifier start bump).
+  - SnapToEdge scanned every edge linearly while Indices is sorted
+    (O(E) per marker move). THE LAW: the binary search with the TIE
+    law kept — an equidistant pair keeps the SMALLER index (the old
+    strict-< first-wins); the ends clamp to the first/last edge.
+  - TriggeredWordAcquisition ran two Queue<uint> rings (an
+    Enqueue/Dequeue pair per word). THE LAW: circular arrays
+    (head/count), zero steady-state allocation, the drain in ORDER —
+    the queue semantics exactly (the mirror's every-(pre, post,
+    chunk) equivalence; the shipped chunk-invariance and honest-tail
+    cards pin it).
+* S17b3-03 THE CONCRETE SOURCE: Capture took the CONCRETE
+  DigitalBusGenerator — no hardware word stream could ever land on
+  the acquisition. THE LAW: the IWordSource interface (the Generate
+  contract); DigitalBusGenerator implements it; a canned list drives
+  the same acquisition in the self-test. The hardware-input half is
+  open-list item 5 (held for the hardware epoch); the empty-chunk
+  break was adjudicated CORRECT in R97 (a finite source's honest
+  end).
+* S17b4-03 THE HALF SESSION: CollectSessionConfig wrote only the
+  SELECTED instance's pins + the global combo indices; the
+  multi-instance stack and the per-instance options (LIN, CAN FD,
+  NEC, DMX, SMBus, I2S, Manchester, cs-polarity, bits) were never
+  saved — while the load message said "the decoder setup restored".
+  THE LAW: the whole stack serialises as FLAT scalar keys
+  (instance.<i>.decoder / .pin.<role> / .opt.<key> + instance.count +
+  instance.selected) — the proven opaque-scalar contract, no nested
+  types; the legacy top-level keys stay (an older build still reads
+  the selected instance); a session without instance.* keys (an OLD
+  session) loads exactly as before. DecoderConfig exposes read-only
+  PinMap/Options views for the writer. A decoder index outside
+  today's catalogue is skipped honestly; the selection clamps.
+* S17b4-04 THE DISCARDED PRE-TRIGGER + THE MARKER COST: the trigger
+  sliced FROM the match — zero pre-trigger samples kept
+  (TriggeredWordAcquisition had a pre-trigger the UI never used).
+  THE LAW: a pre-trigger box; the window starts at max(0, trigger -
+  pre) and the readout names the in-window index and the kept pre
+  count. And the marker readout recomputed Edges() on EVERY marker
+  move (O(N) per mouse move, then the old linear snap added O(E)) —
+  THE LAW: the per-(capture, lane) edge cache, invalidated at every
+  capture change; a marker move costs O(log E). (The Task.Run /
+  Statistics / RefreshMeasureCard concerns are P3-now /
+  P2-at-hardware-depth by his own text — held for the hardware
+  epoch; the artificial sources are open-list item 5.)
+* S17b5-03 THE HOVER REBUILD: DEAD on the tree — OnChartHover,
+  _hoverCanvas and _laneEdges no longer exist (the R85/R271
+  rewrites replaced the hover machinery); the surviving hotspot of
+  that family was the marker path, fixed here. CLOSED ON TREE.
+
+Mirror-first: mirror_r106_la_acquisition.py, 11 laws (the 3000-case
+binary-snap equivalence with the tie law, the known pins, the
+2000-case mask-walk equivalence, the ring/queue equivalence across
+seven (pre, post, chunk) mixes, the chunk invariance, the honest
+tail, the abstract source, the session stack round-trip + the old
+session + the honest clamp, the pre-trigger slice). Console cards:
+the 40-edge binary-snap sweep, the mask walk (three patterns + a
+never-falling lane), the canned-source acquisition. Negatives 4/4
+RED (the linear snap back, the per-lane walk back, the concrete
+source back, the half session back) + the honest control GREEN.
+Battery 372/372.
+
+Firmware untouched. Stamp R282.207 / 0.1.207.

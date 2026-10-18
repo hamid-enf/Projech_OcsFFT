@@ -136,32 +136,37 @@ namespace Enf.OcsFFT.Core.Signals
             }
             int start = pattern.HasEdgeQualifier && from == 0 ? 1 : from;
 
+            // R106 (S17b3-02, his V2 audit): the old walk called
+            // capture.Level PER SAMPLE PER LANE (two range/index checks
+            // each; N x lanes calls at the 50M x 16 scale). THE MASK LAW:
+            // the qualifiers fold into four bitmasks ONCE — one word read
+            // per sample: high -> (w & mustOne) == mustOne; low ->
+            // (w & mustZero) == 0; rising -> (~prev & w & rise) == rise;
+            // falling -> (prev & ~w & fall) == fall. First-match
+            // semantics identical (the mirror's 2000-case equivalence).
+            uint mustOne = 0, mustZero = 0, riseMask = 0, fallMask = 0;
+            for (int lane = 0; lane < capture.LaneCount; lane++)
+            {
+                LogicQualifier q = lanes[lane];
+                uint bit = 1u << lane;
+                if (q == LogicQualifier.Low) mustZero |= bit;
+                else if (q == LogicQualifier.High) mustOne |= bit;
+                else if (q == LogicQualifier.Rising) riseMask |= bit;
+                else if (q == LogicQualifier.Falling) fallMask |= bit;
+            }
+            uint[] words = capture.Words;
+            uint prev = start > 0 ? words[start - 1] : 0;
             for (int s = start; s < n; s++)
             {
-                bool match = true;
-                for (int lane = 0; lane < capture.LaneCount; lane++)
+                uint w = words[s];
+                if ((w & mustOne) == mustOne
+                    && (w & mustZero) == 0
+                    && (~prev & w & riseMask) == riseMask
+                    && (prev & ~w & fallMask) == fallMask)
                 {
-                    LogicQualifier q = lanes[lane];
-                    if (q == LogicQualifier.Ignore) continue;
-                    int level = capture.Level(lane, s);
-                    if (q == LogicQualifier.Low)
-                    {
-                        if (level != 0) { match = false; break; }
-                    }
-                    else if (q == LogicQualifier.High)
-                    {
-                        if (level != 1) { match = false; break; }
-                    }
-                    else if (q == LogicQualifier.Rising)
-                    {
-                        if (!(capture.Level(lane, s - 1) == 0 && level == 1)) { match = false; break; }
-                    }
-                    else if (q == LogicQualifier.Falling)
-                    {
-                        if (!(capture.Level(lane, s - 1) == 1 && level == 0)) { match = false; break; }
-                    }
+                    return s;
                 }
-                if (match) return s;
+                prev = w;
             }
             return -1;
         }

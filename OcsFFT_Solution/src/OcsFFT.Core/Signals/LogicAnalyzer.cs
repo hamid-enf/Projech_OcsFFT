@@ -210,18 +210,24 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (edges == null) throw new ArgumentNullException("edges");
             if (edges.Count == 0) return -1;
-            long best = edges.Indices[0];
-            long bestDistance = Math.Abs(best - sample);
-            for (int i = 1; i < edges.Count; i++)
+            // R106 (S17b3-02, his V2 audit): Indices is SORTED (the walk
+            // appends in sample order) — the old linear scan was O(E) per
+            // marker move. THE BINARY LAW: find the first edge at or above
+            // the sample and compare the two neighbours. THE TIE LAW: an
+            // equidistant pair keeps the SMALLER index (the old strict-<
+            // first-wins), the ends clamp to the first/last edge.
+            long[] indices = edges.Indices;
+            int lo = 0, hi = indices.Length;
+            while (lo < hi)
             {
-                long distance = Math.Abs(edges.Indices[i] - sample);
-                if (distance < bestDistance)
-                {
-                    best = edges.Indices[i];
-                    bestDistance = distance;
-                }
+                int mid = lo + (hi - lo) / 2;
+                if (indices[mid] < sample) lo = mid + 1; else hi = mid;
             }
-            return best;
+            if (lo <= 0) return indices[0];
+            if (lo >= indices.Length) return indices[indices.Length - 1];
+            long below = indices[lo - 1];
+            long above = indices[lo];
+            return (sample - below) <= (above - sample) ? below : above;
         }
 
         /// <summary>|b - a| in seconds.</summary>

@@ -180,10 +180,25 @@ namespace Enf.OcsFFT.Core.Signals
     /// Cut one window out of the word stream around the first trigger fire
     /// (the proven TriggeredAcquisition structure, typed for words).
     /// </summary>
+    /// <summary>R106 (S17b3-03, his V2 audit): the WORD-STREAM SOURCE
+    /// contract. The acquisition used to take the CONCRETE
+    /// DigitalBusGenerator — no hardware word stream could ever land on
+    /// it. Any source that can hand out words in chunks implements this
+    /// (the demos today; the hardware digital input the day it exists —
+    /// open-list item 5). An empty array is the source's honest end.</summary>
+    public interface IWordSource
+    {
+        /// <summary>Generate the next up-to-<paramref name="count"/> words;
+        /// an empty array ends the stream.</summary>
+        uint[] Generate(int count);
+    }
+
     public static class TriggeredWordAcquisition
     {
+        /// <summary>R106: the source is the INTERFACE (the demos, a canned
+        /// list, the hardware stream — the acquisition never knows).</summary>
         public static TriggeredWordResult Capture(
-            DigitalBusGenerator source, IWordStreamTrigger trigger,
+            IWordSource source, IWordStreamTrigger trigger,
             int preTrigger, int postTrigger,
             int chunkSize, Func<bool> cancel)
         {
@@ -204,8 +219,15 @@ namespace Enf.OcsFFT.Core.Signals
             // Honest re-arm: every capture starts from the trigger's initial state.
             trigger.Reset();
 
-            var preRing = new Queue<uint>(Math.Max(1, preTrigger));
-            var tail = new Queue<uint>(Math.Max(1, preTrigger + postTrigger));
+            // R106 (S17b3-02, his V2 audit): the old shape ran two
+            // Queue<uint> rings (an Enqueue/Dequeue pair per word). THE
+            // RING LAW: circular arrays (head/count), zero allocation in
+            // the steady state, the drain in ORDER — the queue semantics
+            // exactly (the mirror's every-(pre,post,chunk) equivalence).
+            uint[] preBuf = new uint[Math.Max(1, preTrigger)];
+            int preHead = 0, preCount = 0;
+            uint[] tailBuf = new uint[Math.Max(1, preTrigger + postTrigger)];
+            int tailHead = 0, tailCount = 0;
             long examined = 0;
 
             while (true)
@@ -217,8 +239,8 @@ namespace Enf.OcsFFT.Core.Signals
 
                 foreach (uint word in chunk)
                 {
-                    tail.Enqueue(word);
-                    while (tail.Count > preTrigger + postTrigger) tail.Dequeue();
+                    RingPush(tailBuf, ref tailHead, ref tailCount,
+                        preTrigger + postTrigger, word);
                 }
 
                 int local = -1;
@@ -235,8 +257,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     foreach (uint word in chunk)
                     {
-                        preRing.Enqueue(word);
-                        while (preRing.Count > preTrigger) preRing.Dequeue();
+                        RingPush(preBuf, ref preHead, ref preCount, preTrigger, word);
                     }
                     examined += chunk.Length;
                     continue;
@@ -248,13 +269,12 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     for (int i = 0; i < local; i++)
                     {
-                        preRing.Enqueue(chunk[i]);
-                        while (preRing.Count > preTrigger) preRing.Dequeue();
+                        RingPush(preBuf, ref preHead, ref preCount, preTrigger, chunk[i]);
                     }
                 }
 
                 var window = new List<uint>(preTrigger + postTrigger);
-                window.AddRange(preRing);
+                RingDrain(preBuf, preHead, preCount, window);
                 int triggerIndexInWindow = window.Count;
                 for (int i = local; i < chunk.Length && window.Count < preTrigger + postTrigger; i++)
                 {
@@ -278,9 +298,39 @@ namespace Enf.OcsFFT.Core.Signals
                 return result;
             }
 
-            result.Window = tail.ToArray();
+            var tailOut = new List<uint>(tailCount);
+            RingDrain(tailBuf, tailHead, tailCount, tailOut);
+            result.Window = tailOut.ToArray();
             result.Examined = examined;
             return result;
+        }
+
+        /// <summary>R106: the circular-array ring — push overwrites the
+        /// oldest when full; capacity 0 keeps nothing (the queue's own
+        /// semantics, allocation-free).</summary>
+        private static void RingPush(uint[] buffer, ref int head, ref int count,
+            int capacity, uint word)
+        {
+            if (capacity <= 0) return;
+            if (count < capacity)
+            {
+                buffer[(head + count) % capacity] = word;
+                count++;
+            }
+            else
+            {
+                buffer[head] = word;
+                head = (head + 1) % capacity;
+            }
+        }
+
+        /// <summary>R106: drain the ring IN ORDER (oldest first).</summary>
+        private static void RingDrain(uint[] buffer, int head, int count, List<uint> into)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                into.Add(buffer[(head + i) % buffer.Length]);
+            }
         }
     }
 }

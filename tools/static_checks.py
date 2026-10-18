@@ -32979,6 +32979,148 @@ CHECKS.extend([
 ])
 
 
+def check_r106_la_acquisition():
+    """R106 — the LA acquisition/session/perf cluster (wave 4 of the
+    open-36: S17b3-02 + S17b3-03 + S17b4-03 + S17b4-04 + the S17b5-03
+    dismissal).
+
+    S17b3-02 THE LOOP HOTSPOTS: (a) LogicTrigger.Find called
+    capture.Level per sample per lane — LAW: the qualifiers fold into
+    four bitmasks once, one word read per sample. (b) SnapToEdge
+    scanned linearly while Indices is sorted — LAW: the binary search
+    with the TIE law kept (equidistant keeps the SMALLER index; the
+    ends clamp). (c) TriggeredWordAcquisition ran two Queue<uint>
+    rings — LAW: circular arrays, zero steady-state allocation, the
+    drain in order.
+
+    S17b3-03 THE CONCRETE SOURCE: Capture took the CONCRETE
+    DigitalBusGenerator — LAW: the IWordSource interface (the Generate
+    contract); DigitalBusGenerator implements it. (The hardware half
+    is open-list item 5; the empty-chunk break was adjudicated
+    correct in R97.)
+
+    S17b4-03 THE HALF SESSION: the collector wrote only the SELECTED
+    instance while the load message said 'the decoder setup restored'
+    — LAW: the whole stack serialises as FLAT scalar keys
+    (instance.<i>.decoder / .pin.<role> / .opt.<key> + count +
+    selected), the legacy top-level keys stay for older builds, and a
+    session without instance.* keys loads exactly as before.
+
+    S17b4-04 THE DISCARDED PRE-TRIGGER + THE MARKER COST: the trigger
+    sliced FROM the match (zero pre-trigger) — LAW: the window starts
+    at max(0, trigger - pre), the readout names the in-window index;
+    and the per-move Edges() recompute — LAW: the per-(capture, lane)
+    cache, invalidated at every capture change (a marker move costs
+    O(log E)). (Task.Run/Statistics are P3-now/P2-at-hardware-depth
+    by his own text — held.)
+
+    S17b5-03 THE HOVER REBUILD: dead on the tree — OnChartHover,
+    _hoverCanvas and _laneEdges are gone (the R85/R271 rewrites);
+    the surviving hotspot of that family is the marker path (fixed
+    here). CLOSED ON TREE.
+
+    Mirror-first: mirror_r106_la_acquisition.py, 11 laws."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    la = os.path.join(core, "Signals", "LogicAnalyzer.cs")
+    lt = os.path.join(core, "Signals", "LogicTrigger.cs")
+    dt = os.path.join(core, "Signals", "DigitalTrigger.cs")
+    dbg = os.path.join(core, "Signals", "DigitalBusGenerator.cs")
+    idc = os.path.join(core, "Signals", "Decoders", "IDecoder.cs")
+    cases = os.path.join(core, "SelfTest", "SelfTestCases.cs")
+    xaml = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")
+    law = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")
+    for path in (la, lt, dt, dbg, idc, cases, xaml, law):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    la_c, lt_c, dt_c, dbg_c, idc_c, cases_c, xaml_c, law_c = (
+        rd(x) for x in (la, lt, dt, dbg, idc, cases, xaml, law))
+
+    # (1) the binary snap
+    for pin in ("int lo = 0, hi = indices.Length;",
+                "return (sample - below) <= (above - sample) ? below : above;"):
+        if pin not in la_c:
+            problems.append("the R106 binary snap lost a piece (missing %r)" % pin)
+    if "long bestDistance = Math.Abs(best - sample);" in la_c:
+        problems.append("the old linear snap scan is back (R106: the binary law)")
+
+    # (2) the mask walk
+    for pin in ("uint mustOne = 0, mustZero = 0, riseMask = 0, fallMask = 0;",
+                "(~prev & w & riseMask) == riseMask",
+                "(prev & ~w & fallMask) == fallMask"):
+        if pin not in lt_c:
+            problems.append("the R106 mask walk lost a piece (missing %r)" % pin)
+    if "int level = capture.Level(lane, s);" in lt_c:
+        problems.append("the old per-lane Level walk is back (R106: the masks)")
+
+    # (3) the rings + the interface
+    for pin in ("public interface IWordSource",
+                "IWordSource source, IWordStreamTrigger trigger,",
+                "private static void RingPush(uint[] buffer, ref int head, ref int count,",
+                "private static void RingDrain(uint[] buffer, int head, int count, List<uint> into)",
+                "RingDrain(preBuf, preHead, preCount, window);"):
+        if pin not in dt_c:
+            problems.append("the R106 rings/interface lost a piece (missing %r)" % pin)
+    if "public sealed class DigitalBusGenerator : IWordSource" not in dbg_c:
+        problems.append("DigitalBusGenerator no longer implements IWordSource")
+    if "new Queue<uint>" in dt_c:
+        problems.append("the old Queue<uint> rings are back (R106: the circular arrays)")
+
+    # (4) the session stack
+    for pin in ('config["instance.count"] = (long)_instances.Count;',
+                'config["instance.selected"] = (long)_selectedInstance;',
+                'config[prefix + "decoder"] = (long)stackInst.DecoderIndex;',
+                'config[prefix + "pin." + pin.Key] = (long)pin.Value;',
+                'config[prefix + "opt." + opt.Key] = opt.Value;',
+                'int instanceCount = Dicts.AsInt(config, "instance.count", 0);',
+                'stackInst.Config.SetOption(optKey, kv.Value.ToString());',
+                'LoadEditor(_instances[_selectedInstance]);'):
+        if pin not in law_c:
+            problems.append("the R106 session stack lost a piece (missing %r)" % pin)
+    for pin in ("public System.Collections.Generic.IReadOnlyDictionary<string, int> PinMap",
+                "public System.Collections.Generic.IReadOnlyDictionary<string, string> Options"):
+        if pin not in idc_c:
+            problems.append("the R106 config enumerators lost a piece (missing %r)" % pin)
+
+    # (5) the pre-trigger + the edge cache
+    for pin in ('x:Name="TriggerPreBox"', ):
+        if pin not in xaml_c:
+            problems.append("the R106 pre-trigger box is gone from the XAML (missing %r)" % pin)
+    for pin in ("int windowStart = triggerIndex - preTrigger;",
+                "+ \" (in-window \" + preTrigger.ToString(CultureInfo.InvariantCulture)",
+                "private readonly Dictionary<int, EdgeList> _laneEdgeCache",
+                "EdgeList edges = LaneEdges(lane);",
+                "_laneEdgeCache.Clear();   // R106: the edge cache dies with its capture"):
+        if pin not in law_c:
+            problems.append("the R106 pre-trigger/cache lost a piece (missing %r)" % pin)
+
+    # (6) the console cards
+    for pin in ("R106/the binary snap", "R106/the mask walk", "R106/the abstract source"):
+        if pin not in cases_c:
+            problems.append("the R106 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r106_la_acquisition.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r106_la_acquisition.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r106_la_acquisition.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R106 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R106 the LA acquisition/session/perf cluster (wave 4 of the open-36). S17b3-02 THE LOOP HOTSPOTS: Find called Level per sample per lane (LAW: four bitmasks, one word read per sample); SnapToEdge scanned linearly (LAW: the binary search, the SMALLER-index tie kept, ends clamp); two Queue<uint> rings (LAW: circular arrays, ordered drain, zero steady-state allocation). S17b3-03 THE CONCRETE SOURCE: Capture took the concrete DigitalBusGenerator — LAW: the IWordSource interface; the hardware half is open-list item 5; the empty-chunk break was adjudicated correct in R97. S17b4-03 THE HALF SESSION: only the selected instance was saved while the message said 'the decoder setup restored' — LAW: the whole stack as FLAT instance.* scalar keys (legacy keys stay; old sessions load as before). S17b4-04 THE DISCARDED PRE-TRIGGER + THE MARKER COST: the slice started AT the match — LAW: max(0, trigger - pre) with the in-window index in the readout; the per-move Edges() recompute — LAW: the per-(capture, lane) cache invalidated at every capture change (Task.Run/Statistics held for the hardware epoch). S17b5-03 THE HOVER REBUILD: dead on the tree (OnChartHover/_hoverCanvas/_laneEdges gone in the R85/R271 rewrites) — the marker path was the surviving hotspot. Mirror-first: mirror_r106_la_acquisition.py, 11 laws", check_r106_la_acquisition),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

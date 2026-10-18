@@ -75,6 +75,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         }
 
         /// <summary>Set a free-form option (e.g. "baud" = "115200").</summary>
+        /// <summary>R106 (S17b4-03): the SESSION WRITER enumerates the
+        /// whole map — the LA session used to serialise only the selected
+        /// instance; the stack needs every instance's pins and options.
+        /// Read-only views of the live dictionaries.</summary>
+        public System.Collections.Generic.IReadOnlyDictionary<string, int> PinMap
+        {
+            get { return _pinLane; }
+        }
+        /// <summary>R106 (S17b4-03): every stored option (the session
+        /// writer's view).</summary>
+        public System.Collections.Generic.IReadOnlyDictionary<string, string> Options
+        {
+            get { return _options; }
+        }
+
         public void SetOption(string key, string value)
         {
             if (string.IsNullOrWhiteSpace(key)) throw new ArgumentException("Option key must not be blank.");

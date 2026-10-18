@@ -8169,6 +8169,36 @@ namespace Enf.OcsFFT.Core
                 delegate { new BusPatternTrigger(0, 0x10000, BusPatternMode.Equal); },
                 "pattern mask above the 16-bit bus rejected");
 
+            // ---- R106 (S17b3-02): the MASK walk ------------------------
+            // The old Find called capture.Level per sample per lane (two
+            // range/index checks each); the qualifiers now fold into four
+            // bitmasks — one word read per sample. A deterministic lane
+            // schedule pins the first-match semantics: lane 0 rises at 13,
+            // lane 2 first goes low at 9 (back high at 21), lane 5 high
+            // from 17. [Rising 0, Low 2] first holds at 13; [Low 2, High 5]
+            // at 17; [Falling 0] never (lane 0 never falls).
+            {
+                var maskWords = new uint[40];
+                for (int i = 9; i < 21; i++) maskWords[i] |= 4u;         // lane 2 low window
+                for (int i = 13; i < 40; i++) maskWords[i] |= 1u;        // lane 0 rises at 13
+                for (int i = 17; i < 40; i++) maskWords[i] |= 32u;       // lane 5 high from 17
+                var maskCapture = new LogicCapture(maskWords, 1000000.0, ChannelCatalog.DigitalInputCount);
+                var risingLow = new LogicPattern();
+                risingLow.SetLane(0, LogicQualifier.Rising);
+                risingLow.SetLane(2, LogicQualifier.Low);
+                var lowHigh = new LogicPattern();
+                lowHigh.SetLane(2, LogicQualifier.Low);
+                lowHigh.SetLane(5, LogicQualifier.High);
+                var falling = new LogicPattern();
+                falling.SetLane(0, LogicQualifier.Falling);
+                SelfTest.Check(LogicTrigger.Find(maskCapture, risingLow, 0) == 13
+                    && LogicTrigger.Find(maskCapture, lowHigh, 0) == 17
+                    && LogicTrigger.Find(maskCapture, falling, 0) == -1
+                    && LogicTrigger.Find(maskCapture, risingLow, 14) == -1,
+                    "R106/the mask walk: the qualifiers fold into four bitmasks (one word read per sample, was a Level call per sample per lane) — the first-match semantics unchanged (rise+low @13, low+high @17, a never-falling lane never matches, and a search past the only rise finds nothing)",
+                    "rise+low " + LogicTrigger.Find(maskCapture, risingLow, 0));
+            }
+
             // --------------------------------------------------------------
             // Triggered word acquisition.
             // --------------------------------------------------------------
@@ -8221,6 +8251,47 @@ namespace Enf.OcsFFT.Core
                 "no-trigger on an infinite quiet bus: cancellation honoured -> honest tail (12 real zero words), Triggered = false",
                 "len=" + none.Window.Length + " triggered=" + none.Triggered
                 + " cancelCalls=" + cancelCalls);
+
+            // ---- R106 (S17b3-03): the ABSTRACT SOURCE ------------------
+            // Capture takes the IWordSource interface now — a CANNED list
+            // (not a DigitalBusGenerator at all) drives the same
+            // acquisition; the hardware word stream lands here the day it
+            // exists. The ring arrays replace the two Queue<uint>s.
+            var canned = new uint[64];
+            for (int i = 0; i < canned.Length; i++) canned[i] = (uint)i;
+            TriggeredWordResult iface = TriggeredWordAcquisition.Capture(
+                new CannedWordSource(canned),
+                new DigitalEdgeTrigger(2, TriggerEdge.Rising), 4, 8, 7, null);
+            SelfTest.Check(iface.Triggered && iface.TriggerIndexInWindow == 4
+                && iface.Window.Length == 12 && iface.Window[0] == 0 && iface.Window[4] == 4
+                && iface.Window[11] == 11 && iface.Examined == 5,
+                "R106/the abstract source + the rings: a CANNED list (an IWordSource that is NOT a DigitalBusGenerator) drives the acquisition — the window, the in-window index and the examined count are the queue shape's own (chunk 7, pre 4 / post 8)",
+                "trigIdx=" + iface.TriggerIndexInWindow + " len=" + iface.Window.Length
+                + " examined=" + iface.Examined);
+        }
+    }
+
+    /// <summary>R106 (S17b3-03): a canned word source for the acquisition
+    /// tests — NOT a DigitalBusGenerator, proving Capture runs on the
+    /// IWordSource interface alone.</summary>
+    internal sealed class CannedWordSource : IWordSource
+    {
+        private readonly uint[] _words;
+        private int _pos;
+
+        public CannedWordSource(uint[] words)
+        {
+            _words = words;
+        }
+
+        public uint[] Generate(int count)
+        {
+            int take = Math.Min(count, _words.Length - _pos);
+            if (take <= 0) return new uint[0];
+            var outWords = new uint[take];
+            Array.Copy(_words, _pos, outWords, 0, take);
+            _pos += take;
+            return outWords;
         }
     }
 
@@ -10260,6 +10331,37 @@ namespace Enf.OcsFFT.Core
                 "snap-to-edge tie resolves to the EARLIER edge (deterministic)");
             SelfTest.Check(LogicAnalyzer.SnapToEdge(quiet, 5) == -1,
                 "snap-to-edge on an edgeless lane -> -1 (honest)");
+            // R106 (S17b3-02): the BINARY law — Indices is sorted, so the
+            // snap is a binary search now (O(log E) per marker move, was
+            // O(E)). The sweep pins every position of a 40-edge list
+            // against the nearest-edge law with the EARLIER-edge tie,
+            // including the exact hits and both ends.
+            {
+                long[] sweepEdges = new long[40];
+                for (int i = 0; i < sweepEdges.Length; i++) sweepEdges[i] = 7L * i + 3;
+                var sweepList = new EdgeList(sweepEdges, new bool[sweepEdges.Length]);
+                bool sweepOk = true;
+                for (int sample = -5; sample <= 7 * 39 + 3 + 5 && sweepOk; sample++)
+                {
+                    long want = sweepEdges[0];
+                    long bestDistance = Math.Abs(want - sample);
+                    for (int i = 1; i < sweepEdges.Length; i++)
+                    {
+                        long distance = Math.Abs(sweepEdges[i] - sample);
+                        if (distance < bestDistance)
+                        {
+                            want = sweepEdges[i];
+                            bestDistance = distance;
+                        }
+                    }
+                    if (LogicAnalyzer.SnapToEdge(sweepList, sample) != want) sweepOk = false;
+                }
+                SelfTest.Check(sweepOk
+                    && LogicAnalyzer.SnapToEdge(sweepList, sweepEdges[17]) == sweepEdges[17]
+                    && LogicAnalyzer.SnapToEdge(sweepList, int.MaxValue) == sweepEdges[39],
+                    "R106/the binary snap: every sample position of a 40-edge list lands on the nearest edge (the EARLIER-edge tie, exact hits, both end clamps) — the linear scan's own law, at O(log E)",
+                    sweepOk ? "ok" : "sweep mismatch");
+            }
             SelfTest.Check(LogicAnalyzer.SecondsBetween(capture, 6, 4) == 2e-6,
                 "seconds between samples: |b-a|/fs exact");
 

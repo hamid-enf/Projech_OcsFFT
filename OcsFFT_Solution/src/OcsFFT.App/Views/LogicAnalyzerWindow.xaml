@@ -88,6 +88,14 @@
                     <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" />
                     <TextBlock x:Name="TriggerText" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="11"
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
+                    <!-- R106 (S17b4-04, his V2 audit): the pre-trigger option —
+                         the old trigger sliced FROM the match (zero pre-trigger
+                         samples kept). N samples before the match survive into
+                         the capture window. -->
+                    <TextBlock Text="pre:" Margin="12,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="TriggerPreBox" MinWidth="56" Text="0" VerticalAlignment="Center"
+                             ToolTip="Samples kept BEFORE the trigger match (0 = the old slice-from-the-match shape)." />
                 </StackPanel>
             </StackPanel>
         </GroupBox>

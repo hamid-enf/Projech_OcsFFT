@@ -64,6 +64,12 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<DecoderInstanceCfg> _instances = new List<DecoderInstanceCfg>();
         private int _selectedInstance = -1;
         private readonly Dictionary<string, ComboBox> _pinMapCombos = new Dictionary<string, ComboBox>();
+        // R106 (S17b4-04/S17b3-02, his V2 audit): the per-(capture, lane)
+        // edge cache — the marker readout used to recompute Edges() on
+        // EVERY marker move (O(N) per mouse move, then the old linear
+        // snap added O(E)). Invalidated at every capture change.
+        private readonly Dictionary<int, EdgeList> _laneEdgeCache =
+            new Dictionary<int, EdgeList>();
         private bool _loadingEditor;
         // D-6 (his Logic-2 spec): the measurements panel state — one card
         // per glass region; the card owns its lane, the chart owns the box.
@@ -506,12 +512,26 @@ namespace Enf.OcsFFT.App.Views
                             + " samples — capture aborted (the previous capture is kept).";
                         return;
                     }
-                    var sliced = new uint[words.Length - triggerIndex];
-                    Array.Copy(words, triggerIndex, sliced, 0, sliced.Length);
+                    // R106 (S17b4-04, his V2 audit): THE PRE-TRIGGER — the
+                    // old slice started AT the match (zero pre-trigger
+                    // samples; TriggeredWordAcquisition had a pre-trigger
+                    // the UI never used). THE LAW: the window starts at
+                    // max(0, trigger - pre) — the pre-trigger samples are
+                    // KEPT, and the readout names the in-window index.
+                    int preTrigger;
+                    int.TryParse((TriggerPreBox.Text ?? "0").Trim(),
+                        NumberStyles.Integer, CultureInfo.InvariantCulture, out preTrigger);
+                    if (preTrigger < 0) preTrigger = 0;
+                    if (preTrigger > triggerIndex) preTrigger = triggerIndex;
+                    int windowStart = triggerIndex - preTrigger;
+                    var sliced = new uint[words.Length - windowStart];
+                    Array.Copy(words, windowStart, sliced, 0, sliced.Length);
                     words = sliced;
                     TriggerText.Text = "trigger @ sample "
                         + triggerIndex.ToString(CultureInfo.InvariantCulture)
+                        + " (in-window " + preTrigger.ToString(CultureInfo.InvariantCulture) + ")"
                         + " · t = " + FormatSeconds(triggerIndex / Fs)
+                        + " · pre " + preTrigger.ToString(CultureInfo.InvariantCulture)
                         + " · " + sliced.Length.ToString("N0", CultureInfo.InvariantCulture)
                         + " post-trigger samples";
                 }
@@ -522,6 +542,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
+            _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
@@ -970,7 +991,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int lane = Math.Max(0, LaneCombo.SelectedIndex);
-            EdgeList edges = LogicAnalyzer.Edges(_capture, lane);
+            EdgeList edges = LaneEdges(lane);
             double? ta = LaneChart.TimeMarkerPosition(0);
             double? tb = LaneChart.TimeMarkerPosition(1);
 
@@ -1955,6 +1976,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _capture = new LogicCapture(document.Words, document.SampleRateHz,
                 document.LaneCount);
+            _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             LaneChart.ShowCapture(document.Words, document.SampleRateHz);   // R85: the same law on the document load
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
@@ -2010,6 +2032,33 @@ namespace Enf.OcsFFT.App.Views
                             config["pin." + pin.Role] = (long)lane.Value;
                         }
                     }
+                }
+            }
+            // R106 (S17b4-03, his V2 audit): THE WHOLE STACK — the old
+            // collector wrote only the SELECTED instance (the
+            // multi-instance stack and the per-instance options — LIN, CAN
+            // FD, NEC, DMX, SMBus, I2S, Manchester, cs-polarity, bits —
+            // were never saved, while the load message said "the decoder
+            // setup restored"). THE LAW: every instance serialises as FLAT
+            // scalar keys (instance.<i>.decoder / .pin.<role> / .opt.<key>)
+            // — the proven opaque-scalar contract, no nested types. The
+            // legacy top-level keys stay (an older build still reads the
+            // selected instance); a session without instance.* keys (an
+            // OLD session) still loads exactly as before.
+            config["instance.count"] = (long)_instances.Count;
+            config["instance.selected"] = (long)_selectedInstance;
+            for (int i = 0; i < _instances.Count; i++)
+            {
+                DecoderInstanceCfg stackInst = _instances[i];
+                string prefix = "instance." + i.ToString(CultureInfo.InvariantCulture) + ".";
+                config[prefix + "decoder"] = (long)stackInst.DecoderIndex;
+                foreach (KeyValuePair<string, int> pin in stackInst.Config.PinMap)
+                {
+                    config[prefix + "pin." + pin.Key] = (long)pin.Value;
+                }
+                foreach (KeyValuePair<string, string> opt in stackInst.Config.Options)
+                {
+                    config[prefix + "opt." + opt.Key] = opt.Value;
                 }
             }
             return config;
@@ -2068,7 +2117,70 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            // R106 (S17b4-03): the multi-instance stack — written by the
+            // collector above; a session without instance.* keys (an OLD
+            // session) rebuilds NOTHING and the legacy path above stands.
+            // A decoder index outside today's catalogue is skipped
+            // honestly (the catalogue changed between saves); the
+            // selection clamps to the first when the stack came up short.
+            int instanceCount = Dicts.AsInt(config, "instance.count", 0);
+            if (instanceCount > 0)
+            {
+                _instances.Clear();
+                for (int i = 0; i < instanceCount; i++)
+                {
+                    string prefix = "instance." + i.ToString(CultureInfo.InvariantCulture) + ".";
+                    int di = Dicts.AsInt(config, prefix + "decoder", -1);
+                    if (di < 0 || di >= _decoders.Length) continue;
+                    var stackInst = new DecoderInstanceCfg();
+                    stackInst.DecoderIndex = di;
+                    DecoderPin[] pins = _decoders[di].Pins;
+                    if (pins != null)
+                    {
+                        foreach (DecoderPin pin in pins)
+                        {
+                            int lane = Dicts.AsInt(config, prefix + "pin." + pin.Role, -1);
+                            if (lane >= 0 && lane < ChannelCatalog.DigitalInputCount)
+                            {
+                                stackInst.Config.MapPin(pin.Role, lane);
+                            }
+                        }
+                    }
+                    string optPrefix = prefix + "opt.";
+                    foreach (KeyValuePair<string, object> kv in config)
+                    {
+                        if (kv.Key == null || !kv.Key.StartsWith(optPrefix, StringComparison.Ordinal)) continue;
+                        string optKey = kv.Key.Substring(optPrefix.Length);
+                        if (optKey.Length > 0 && kv.Value != null)
+                        {
+                            stackInst.Config.SetOption(optKey, kv.Value.ToString());
+                        }
+                    }
+                    _instances.Add(stackInst);
+                }
+                if (_instances.Count > 0)
+                {
+                    int sel = Dicts.AsInt(config, "instance.selected", 0);
+                    _selectedInstance = sel >= 0 && sel < _instances.Count ? sel : 0;
+                    LoadEditor(_instances[_selectedInstance]);
+                    UpdateLaneBadges();
+                }
+            }
             UpdateDecodeHint();
+        }
+
+        /// <summary>R106: the cached lane edges (one Edges() pass per
+        /// lane per capture — a marker move costs O(log E), not
+        /// O(N + E)).</summary>
+        private EdgeList LaneEdges(int lane)
+        {
+            EdgeList edges;
+            if (!_laneEdgeCache.TryGetValue(lane, out edges))
+            {
+                edges = LogicAnalyzer.Edges(_capture, lane);
+                _laneEdgeCache[lane] = edges;
+            }
+            return edges;
         }
 
         private static void ApplyCombo(System.Windows.Controls.Primitives.Selector combo,
