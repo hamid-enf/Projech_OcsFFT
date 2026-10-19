@@ -10962,7 +10962,11 @@ namespace Enf.OcsFFT.Core
             // ---- missing final STOP -------------------------------------------
             uint[] noStop = TwoTransactions(0, 1, false);
             r = i2c.Decode(new LogicCapture(noStop, Fs, 10), config);
-            SelfTest.Check(r.Error == null && r.Rows.Count == 8 && r.Rows[6].Text == "0x7F · NACK",
+            // R116 (his bench: 'rows 8'): the count was right, the
+            // index was not — with the R105 conditions the last data
+            // sits at Rows[7] (Rows[6] is the second address; the
+            // timing card above already proved the layout).
+            SelfTest.Check(r.Error == null && r.Rows.Count == 8 && r.Rows[7].Text == "0x7F · NACK",
                 "no final STOP: the genuinely clocked bytes still decode (START+addr+2 data+STOP+START+addr+data — the missing STOP row is the honest absence)",
                 r.Error ?? ("rows " + r.Rows.Count));
 
@@ -11113,6 +11117,13 @@ namespace Enf.OcsFFT.Core
             AppendBit(seq, sclLane, sdaLane, 0);                     // ACK
             AppendByte(seq, sclLane, sdaLane, 0x7F);
             AppendBit(seq, sclLane, sdaLane, 1);                     // NACK
+            // R116 (his bench: 'rows 5'): the canonical STOP setup —
+            // the old bare (1,1) after the NACK had no rising edge
+            // (SDA already high), the R115 impossible STOP a second
+            // time: drive SDA low while SCL low, release SCL high,
+            // THEN the STOP rise.
+            seq.Add(Word(sclLane, 0, sdaLane, 0));
+            seq.Add(Word(sclLane, 1, sdaLane, 0));
             seq.Add(Word(sclLane, 1, sdaLane, 1));                   // STOP
             AppendIdle(seq, sclLane, sdaLane, 10);
             return seq.ToArray();

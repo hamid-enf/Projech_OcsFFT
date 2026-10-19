@@ -148,27 +148,39 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (inTransaction && sclRises)        // clock in a bit
                 {
-                    // R105 (S17b-04): the bit is the SDA level HELD
-                    // through the SCL-high phase — sample the phase's
-                    // CENTRE (the UartBytes house style; the maximum
-                    // margin from both the rise and the fall), never the
-                    // rise sample itself (zero setup margin — the race).
-                    // R115 (his bench — the golden card's false NACK): the
-                    // phase walk stops where the DATA stops being held. A
-                    // master that holds SCL high past the byte (the STOP
-                    // setup into idle) left the old walk running to the
-                    // capture end, and the "centre" landed in the IDLE
-                    // level — the ACK read NACK for a byte the slave had
-                    // acknowledged. The bit is the SDA level held from the
-                    // rise until the clock falls or the line changes.
-                    int heldLevel = capture.Level(sda, i);
+                    // THE BIT-SAMPLING LAW (R105 + R115 + R116, his two
+                    // benches): the bit is the level of the phase's
+                    // SETTLED (final) segment — the last constant SDA
+                    // run before the clock falls (the level a receiver
+                    // latches; the R105 edge race: a change settling
+                    // one sample after the rise reads SETTLED, never
+                    // the pre-settle level — R115's held-from-rise
+                    // window read 0x0F as an '0x03 R' address). When
+                    // the run ends at the CAPTURE END after a change
+                    // (a master holding SCL high through the STOP into
+                    // idle), the settled segment is the FIRST one —
+                    // the post-STOP idle belongs to no bit (the R115
+                    // false NACK: the R105 run-centre landed in the
+                    // idle and the acknowledged byte read NACK). A
+                    // constant phase reads its centre, exactly as
+                    // R105 shaped it.
                     int highEnd = i;
-                    while (highEnd + 1 < n && capture.Level(scl, highEnd + 1) == 1
-                        && capture.Level(sda, highEnd + 1) == heldLevel)
+                    while (highEnd + 1 < n && capture.Level(scl, highEnd + 1) == 1)
                     {
                         highEnd++;
                     }
-                    int bit = capture.Level(sda, i + (highEnd - i) / 2);
+                    int segStart = i;
+                    for (int j = i + 1; j <= highEnd; j++)
+                    {
+                        if (capture.Level(sda, j) != capture.Level(sda, j - 1))
+                        {
+                            segStart = j;
+                        }
+                    }
+                    int sampleAt = (highEnd == n - 1 && segStart > i)
+                        ? i + (segStart - 1 - i) / 2
+                        : segStart + (highEnd - segStart) / 2;
+                    int bit = capture.Level(sda, sampleAt);
                     if (bitCount == 0) firstRise = i;
                     if (bitCount == 8)                // the 9th clock = ACK/NACK
                     {

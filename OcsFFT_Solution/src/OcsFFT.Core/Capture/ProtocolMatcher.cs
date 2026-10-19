@@ -217,7 +217,24 @@ namespace Enf.OcsFFT.Core.Capture
 
             foreach (CaptureEvent entry in events)
             {
+                byte? value = ParseLabelByte(entry.Label);
                 bool sameRun = haveRun && entry.Source == runSource && entry.Lane == runLane;
+                // R116 (his bench — the R103 whole-stream search, 'whole
+                // 0'): THE INVISIBLE-CONDITIONS LAW. A FOREIGN event
+                // carrying no byte value (an I2C START/STOP marker on
+                // its own source — R105 designed them to "never touch
+                // the byte stream") neither joins nor breaks a byte run.
+                // The old shape reset the run at every source change, so
+                // the conditions chopped the ONE byte stream at every
+                // transaction boundary and the whole-stream pattern
+                // could never match. Same-source non-byte content still
+                // breaks the run (the R96 unknown-content law below),
+                // and a foreign BYTE still ends the run (the reset
+                // below) — only valueless foreign markers are invisible.
+                if (!value.HasValue && haveRun && !sameRun)
+                {
+                    continue;
+                }
                 if (!sameRun)
                 {
                     filled = 0;
@@ -228,7 +245,6 @@ namespace Enf.OcsFFT.Core.Capture
                     lastIntervalSeconds = double.NaN;
                 }
 
-                byte? value = ParseLabelByte(entry.Label);
                 if (!value.HasValue)
                 {
                     filled = 0;   // unknown content breaks the sequence

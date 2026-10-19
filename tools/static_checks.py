@@ -32937,11 +32937,17 @@ def check_r105_i2c_uart_surface():
         if pin not in ib_c:
             problems.append("the R105 pause margin lost a piece (missing %r)" % pin)
 
-    # (2) the centre sample
+    # (2) the centre sample — R116-TRUED: the literal run-centre line
+    # became the settled-segment computation after his two benches
+    # split the law (the centre survives as the constant-phase arm:
+    # with no SDA change, segStart == i and sampleAt is the run's
+    # centre, exactly R105's shape — see check #382)
     for pin in ("int highEnd = i;",
-                "int bit = capture.Level(sda, i + (highEnd - i) / 2);"):
+                "int sampleAt = (highEnd == n - 1 && segStart > i)",
+                ": segStart + (highEnd - segStart) / 2;",
+                "int bit = capture.Level(sda, sampleAt);"):
         if pin not in ib_c:
-            problems.append("the R105 centre sample lost a piece (missing %r)" % pin)
+            problems.append("the R105 centre sample (R116's settled segment) lost a piece (missing %r)" % pin)
 
     # (3) the condition rows
     for pin in ('if (item.Kind == I2cItem.KindStart || item.Kind == I2cItem.KindRestart',
@@ -34031,14 +34037,18 @@ def check_r115_bench_verdict():
         if "R115 (his bench — the R107 card's position-33 tell)" not in ev:
             problems.append("the R115 depth-cap law comment is gone from the evaluator")
 
-    # (2) I2cBytes: the held-level window
+    # (2) I2cBytes: the false-NACK fix (R115's held window, R116-unified
+    # into the settled segment after his second bench caught the held
+    # shape breaking the R105 edge race — see check #382). This pin
+    # keeps the R115 half of the law: the run-to-capture-end arm reads
+    # the FIRST segment, never the post-STOP idle.
     i2b = body(os.path.join("src", "OcsFFT.Core", "Signals", "Decoders", "I2cBytes.cs"))
     if i2b is not None:
-        for pin in ("int heldLevel = capture.Level(sda, i);",
-                    "&& capture.Level(sda, highEnd + 1) == heldLevel)",
-                    "R115 (his bench — the golden card's false NACK)"):
+        for pin in ("int sampleAt = (highEnd == n - 1 && segStart > i)",
+                    "? i + (segStart - 1 - i) / 2",
+                    "the post-STOP idle belongs to no bit (the R115"):
             if pin not in i2b:
-                problems.append("the held-level window lost a piece (missing %r)" % pin)
+                problems.append("the false-NACK law lost a piece (missing %r)" % pin)
 
     # (3) MatExport: the TRUE name length
     me = body(os.path.join("src", "OcsFFT.Core", "Capture", "MatExport.cs"))
@@ -34082,6 +34092,98 @@ def check_r115_bench_verdict():
 
 CHECKS.extend([
     ("R115 the bench-verdict round (his first run of the suite — 3204/11 — the R279 lesson twice: a census counts call sites, his bench executes them). ENGINE x3: the evaluator's ONE frame per level (the 64 cap was really 32 — the position-33 tell), I2cBytes' HELD-LEVEL window (a master holding SCL high past the byte sent the centre into the idle level — the golden's false NACK), MatExport's TRUE name length (R102 wrote the padded length where scipy writes the real one). CARDS x6 trued: the inverted mask-walk fixture, the physically-impossible STOP after a NACK, the SPI abort's own index crash, three pre-R105 row counts (the conditions render), the VCD want-list in the engine's own unit (the nearest picosecond). Mirror-first: mirror_r115_bench_verdict.py, 13 laws", check_r115_bench_verdict),
+])
+
+
+def check_r116_settled_segment():
+    """R116 — his second bench (3229/4): the recovered 6.3 tail.
+
+    ENGINE 1 — THE SETTLED SEGMENT: R115's held-from-rise window fixed
+    the golden's false NACK but broke the R105 edge race (a change
+    settling one sample after the rise read PRE-settle: 0x0F -> '0x03
+    R'). The unified law: the bit is the level of the phase's FINAL
+    constant segment (the settled level a receiver latches); when the
+    run ends at the capture end after a change (the clock held
+    through a STOP into idle), the FIRST segment owns the bit — the
+    post-STOP idle belongs to no bit. A constant phase reads its
+    centre (R105 untouched).
+
+    ENGINE 2 — THE MATCHER'S INVISIBLE CONDITIONS: ProtocolMatcher
+    reset its run at every source change, so the R105 condition
+    events (own sources, no byte) chopped the ONE byte stream at
+    every transaction boundary — the R103 whole-stream search read
+    'whole 0'. A foreign non-byte event is now invisible to a byte
+    run; same-source non-byte still breaks (R96), a foreign BYTE
+    still resets.
+
+    CARDS: RestartTransaction's STOP setup (the impossible STOP a
+    second time), the noStop index 6->7. Mirror-first:
+    mirror_r116_settled_segment.py, 9 laws (both engines ported; the
+    wall's no-collateral law included)."""
+    problems = []
+    root = SOLUTION
+
+    def body(rel):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % rel)
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    i2b = body(os.path.join("src", "OcsFFT.Core", "Signals", "Decoders", "I2cBytes.cs"))
+    if i2b is not None:
+        for pin in ("THE BIT-SAMPLING LAW (R105 + R115 + R116, his two",
+                    "int segStart = i;",
+                    "if (capture.Level(sda, j) != capture.Level(sda, j - 1))",
+                    "int sampleAt = (highEnd == n - 1 && segStart > i)",
+                    ": segStart + (highEnd - segStart) / 2;",
+                    "int bit = capture.Level(sda, sampleAt);"):
+            if pin not in i2b:
+                problems.append("the settled-segment law lost a piece (missing %r)" % pin)
+        if "int heldLevel = capture.Level(sda, i);" in i2b:
+            problems.append("the R115 held-from-rise window is back (it reads the PRE-settle level — the race card's '0x03 R')")
+
+    pm = body(os.path.join("src", "OcsFFT.Core", "Capture", "ProtocolMatcher.cs"))
+    if pm is not None:
+        for pin in ("THE INVISIBLE-CONDITIONS LAW",
+                    "if (!value.HasValue && haveRun && !sameRun)"):
+            if pin not in pm:
+                problems.append("the invisible-conditions law lost a piece (missing %r)" % pin)
+        ix_skip = pm.find("if (!value.HasValue && haveRun && !sameRun)")
+        ix_reset = pm.find("runSource = entry.Source;", ix_skip)
+        if ix_skip < 0 or ix_reset < ix_skip:
+            problems.append("the foreign-non-byte skip must sit BEFORE the run reset (a reset first would still chop the stream)")
+
+    st = body(os.path.join("src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs"))
+    if st is not None:
+        ix_r = st.find("private static uint[] RestartTransaction")
+        if ix_r < 0:
+            problems.append("the RestartTransaction fixture is gone")
+        else:
+            seg = st[ix_r:ix_r + 2600]
+            if "seq.Add(Word(sclLane, 0, sdaLane, 0));" not in seg or "seq.Add(Word(sclLane, 1, sdaLane, 0));" not in seg:
+                problems.append("the RestartTransaction fixture lost its STOP setup words (the impossible STOP)")
+        if "r.Rows.Count == 8 && r.Rows[7].Text ==" not in st:
+            problems.append("the no-final-STOP card must read the last data at Rows[7] (Rows[6] is the second address)")
+        if "r.Rows.Count == 8 && r.Rows[6].Text ==" in st:
+            problems.append("the no-final-STOP card is back to Rows[6] (the index bug)")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r116_settled_segment.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r116_settled_segment.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r116_settled_segment.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R116 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R116 his second bench (3229/4 — the recovered 6.3 tail): ENGINE 1 the SETTLED SEGMENT (the R105 settle law and the R115 held law reunified: the bit is the final constant segment's level — the race's 0x0F settles; when the run ends at the capture end after a change, the first segment owns the bit — the golden's ACKs; a constant phase is the old centre). ENGINE 2 the matcher's INVISIBLE CONDITIONS (a foreign non-byte event neither joins nor breaks a byte run — the R103 whole-stream search crosses the transaction boundary at last; same-source non-byte still breaks, foreign bytes still reset). CARDS: the RestartTransaction STOP setup, the noStop index 6->7. Mirror-first: mirror_r116_settled_segment.py, 9 laws (both engines ported, the wall's no-collateral included)", check_r116_settled_segment),
 ])
 
 

@@ -13130,3 +13130,51 @@ The meter, honestly: the next bench should pass the 11 and recover
 the aborted tails (the cards after the two crashes never ran) — the
 true count is his run's to give, not a census. Firmware untouched.
 Stamp R282.216 / 0.1.216.
+
+## PART R116 — his second bench (3229/4): the settled segment + the invisible conditions
+
+The next run: 3229 passed / 4 failed — seven of the eleven fixed,
+the aborted tails recovered (18 cards), and all four survivors in
+the recovered I2C 6.3 tail. The adjudication: two engine laws,
+two card trues.
+
+* ENGINE 1 — THE SETTLED SEGMENT (the R105 settle law and the R115
+  held law reunified; his edge-race card). R115's held-from-rise
+  window fixed the golden's false NACK but read a settling bit at
+  its PRE-settle level (0x0F decoded as an '0x03 R' address — bit 4
+  never arrived); the mirror also proved the old R105 centre flubs
+  BOTH held-clock ACKs (the race card itself had never run). THE
+  LAW: the bit is the level of the phase's FINAL constant segment —
+  the settled level a receiver latches before the clock falls; when
+  the run ends at the CAPTURE END after a change (a master holding
+  SCL high through the STOP into idle), the FIRST segment owns the
+  bit (the post-STOP idle belongs to no bit). A constant phase
+  reads its centre — R105's shape untouched, zero collateral.
+* ENGINE 2 — THE MATCHER'S INVISIBLE CONDITIONS (the R103
+  whole-stream search, 'whole 0'). ProtocolMatcher reset its run
+  at every source change, so the R105 condition events — designed
+  to "never touch the byte stream" on their own sources — CHOPPED
+  the one byte stream at every transaction boundary. THE LAW: a
+  foreign event carrying no byte value neither joins nor breaks a
+  byte run (skip); a same-source non-byte still breaks it (the R96
+  unknown-content law) and a foreign BYTE still resets it — only
+  valueless foreign markers became invisible. The wall stands
+  (the R103 zero-baseline card reads identically).
+* CARDS x2: RestartTransaction's final STOP was the R115
+  impossible STOP a second time (no SDA-low setup after the NACK —
+  his 'rows 5'; the canonical setup words added); the
+  no-final-STOP card expected the last data at Rows[6] where the
+  R105 layout puts the second address (Rows[7] — the timing card
+  beside it already proved the layout and passed).
+
+Mirror-first: mirror_r116_settled_segment.py, 9 laws — both engines
+ported and run over every fixture (the golden, the race, both
+TwoTransactions, the restart broken-vs-fixed = 5-vs-6 rows, the
+R103 matcher events whole 0->1 with hits 1, the wall's glue card
+0/2 unchanged). The mirror trued itself once (law 1: the old centre
+flubs the race's ACK too — observed, recorded). Negatives 3/3 RED
+(the settled law collapsed to held; the skip removed; the index
+back) + the honest control GREEN. Check #382; the R105 centre pin
+and the R115 held pin trued to the unified shape. Battery 382/382.
+
+Firmware untouched. Stamp R282.217 / 0.1.217.
