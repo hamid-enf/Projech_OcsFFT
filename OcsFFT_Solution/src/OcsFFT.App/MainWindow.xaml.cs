@@ -893,11 +893,22 @@ namespace Enf.OcsFFT.App
         /// SAME engine the console speaks. Follows the active scope window
         /// (the console's own per-window law); when no scope exists yet the
         /// FIRST command materialises it — a scripted bench that connects
-        /// after a cold start still finds its instrument.</summary>
+        /// after a cold start still finds its instrument.
+        /// R109 (S17d2-02): THE HONEST TIME BOUND. The old synchronous
+        /// Dispatcher.Invoke had no deadline — a remote SCPI client that
+        /// connected while the UI was busy (a modal, a long render) held
+        /// its TCP thread on the UI thread's schedule forever. The law:
+        /// InvokeAsync + a 2 s wait — a free UI executes the command
+        /// (the engine-binding law intact), a busy UI returns null at
+        /// the bound (the wire's own silence), the connection STAYS and
+        /// the next command runs fine (the abandoned marshal is just
+        /// abandoned, no poisoned state), and the timeout lands in the
+        /// log by name.</summary>
         private string ExecuteScpiOnOwner(string line)
         {
             string result = null;
-            Dispatcher.Invoke(new Action(delegate
+            System.Windows.Threading.DispatcherOperation op =
+                Dispatcher.InvokeAsync(new Action(delegate
             {
                 Enf.OcsFFT.App.Views.OscilloscopeWindow scope = ActiveScopeWindow();
                 if (scope == null)
@@ -914,6 +925,19 @@ namespace Enf.OcsFFT.App
                 }
                 result = _scpiServerEngine.Execute(line);
             }));
+            try
+            {
+                if (!op.Task.Wait(TimeSpan.FromSeconds(2.0)))
+                {
+                    Log.Info("SCPI server — a command timed out on the busy UI (2 s); "
+                        + "the connection stays, the wire stays silent");
+                    return null;
+                }
+            }
+            catch (Exception)
+            {
+                return null;   // the dispatch itself aborted — the wire stays silent
+            }
             return result;
         }
 

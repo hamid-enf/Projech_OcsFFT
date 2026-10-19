@@ -5,6 +5,7 @@
 // =====================================================================
 
 using System;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
 using Enf.OcsFFT.Core;
@@ -45,43 +46,21 @@ namespace Enf.OcsFFT.App
             // خاموشه این اصلاً قابل قبول نیست»): the elevated helper mode.
             // The scope relaunches THIS exe with --add-enf-firewall-rule
             // <port>; the child adds the inbound UDP allow-rule through the
-            // firewall's own COM API, reports, and exits — the firewall
-            // STAYS ON. Handled before any window or config exists.
+            // firewall's own COM API and exits — the firewall STAYS ON.
+            // R109 (S17d-04): the helper is a HEADLESS CHILD, not a
+            // windowed app — the old branch spun up the whole WPF
+            // Application for one COM call and showed modal boxes a
+            // headless child has no right to show. The child is UI-less
+            // on BOTH targets, writes its honest line to the log, and
+            // exits with a code the caller can read: 0 added / 2 bad
+            // port / 3 the board's address missing (an any-host rule is
+            // refused — the R86 law) / 4 the COM call failed. Handled
+            // before any window or config exists.
             if (e.Args != null && e.Args.Length >= 2
                 && e.Args[0] == "--add-enf-firewall-rule")
             {
-                int rulePort;
-                if (!int.TryParse(e.Args[1], out rulePort) || rulePort < 1 || rulePort > 65535)
-                {
-                    MessageBox.Show("ENF firewall helper: bad port '" + e.Args[1] + "'.",
-                        "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
-                    Shutdown();
-                    return;
-                }
-                // R86 (S17d-01): the rule is SCOPED to the board's address —
-                // a helper call without it REFUSES (never an any-host rule).
-                string boardIp = e.Args.Length >= 3 ? (e.Args[2] ?? "").Trim() : "";
-                System.Net.IPAddress parsedBoard;
-                if (boardIp.Length == 0
-                    || !System.Net.IPAddress.TryParse(boardIp, out parsedBoard))
-                {
-                    MessageBox.Show("ENF firewall helper: the board's address is missing or invalid ('"
-                        + boardIp + "') — an any-host rule is refused.",
-                        "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
-                    Shutdown();
-                    return;
-                }
-                string failure = Services.FirewallGate.TryAddInboundUdpRule(rulePort, boardIp);
-                MessageBox.Show(failure == null
-                    ? "Windows Firewall rule added: inbound UDP " + rulePort
-                      + " is now allowed for the ENF board stream — scoped to THIS app and the board at "
-                      + boardIp + ".\n\n"
-                      + "You can turn the firewall back ON if it was off — "
-                      + "then press Run again on the oscilloscope."
-                    : "Could not add the firewall rule:\n" + failure,
-                    "ENF OcsFFT — firewall", MessageBoxButton.OK,
-                    failure == null ? MessageBoxImage.Information : MessageBoxImage.Error);
-                Shutdown();
+                int helperExit = Services.FirewallHelper.Run(e.Args);
+                Shutdown(helperExit);
                 return;
             }
 
@@ -316,15 +295,74 @@ namespace Enf.OcsFFT.App
             base.OnExit(e);
         }
 
+        // R109 (S17d-03): the UI FAULT GATE. The old handler showed a
+        // MODAL MessageBox for EVERY unhandled exception — a fault that
+        // fires per tick/render pass (the classic storm) turned the app
+        // into a modal box machine: dismiss one, the next was already
+        // up, and the UI never recovered even though e.Handled kept the
+        // app alive. THE LAW: a fault's FAMILY is its type + message;
+        // the modal is earned at most ONCE per family per session, and
+        // at most ONE modal per 5-second window whatever the family;
+        // every suppressed fault is still LOGGED (the log keeps them
+        // all) and counted, and the non-modal notice (the MainWindow
+        // config-notice surface) carries the count. The gate changes
+        // the PRESENTATION only — e.Handled stays true either way.
+        private readonly object _faultGate = new object();
+        private string _lastFaultFamily;
+        private long _lastFaultModalTicks;
+        private long _suppressedFaults;
+        private static readonly TimeSpan FaultModalCooldown = TimeSpan.FromSeconds(5.0);
+
         private void OnDispatcherUnhandledException(object sender,
             System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
         {
             ScopeDiag.FaultDump("UI unhandled exception — " + e.Exception.GetType().Name);   // R282at-B22: the ring's tail rides the UI fault too
             Log.Error("Unhandled UI exception", e.Exception);
-            MessageBox.Show(
-                "An unexpected error occurred:\n\n" + e.Exception.Message +
-                "\n\nThe application will try to continue. Details were written to the log.",
-                "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
+            string family = e.Exception.GetType().FullName + ": " + e.Exception.Message;
+            bool modal;
+            long suppressed;
+            lock (_faultGate)
+            {
+                long nowTicks = DateTime.UtcNow.Ticks;
+                if (family == _lastFaultFamily
+                    || nowTicks - _lastFaultModalTicks < FaultModalCooldown.Ticks)
+                {
+                    modal = false;
+                    _suppressedFaults++;
+                }
+                else
+                {
+                    modal = true;
+                    _lastFaultFamily = family;
+                    _lastFaultModalTicks = nowTicks;
+                }
+                suppressed = _suppressedFaults;
+            }
+            if (modal)
+            {
+                MessageBox.Show(
+                    "An unexpected error occurred:\n\n" + e.Exception.Message +
+                    "\n\nThe application will try to continue. Details were written to the log"
+                    + (suppressed > 0
+                        ? " (" + suppressed.ToString(CultureInfo.InvariantCulture)
+                          + " earlier fault(s) of the same storm were logged silently)."
+                        : "."),
+                    "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            else
+            {
+                // the non-modal surface: the notice the MainWindow already
+                // owns — the storm is VISIBLE, never a stack of boxes
+                MainWindow window = MainWindow as MainWindow;
+                if (window != null)
+                {
+                    window.ShowConfigNotice("An unexpected error occurred: "
+                        + e.Exception.Message
+                        + " — the app keeps running; details in the log ("
+                        + suppressed.ToString(CultureInfo.InvariantCulture)
+                        + " fault(s) in this storm so far).");
+                }
+            }
             e.Handled = true;
         }
 

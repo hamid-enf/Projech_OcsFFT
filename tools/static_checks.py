@@ -8437,7 +8437,9 @@ def check_r282i_ch2_and_citizens():
                 problems.append("the firewall gate lost: " + pin[:40])
 
     app = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs")).decode("utf-8-sig", errors="replace")
-    if '"--add-enf-firewall-rule"' not in app or "TryAddInboundUdpRule(rulePort, boardIp)" not in app:
+    # R109 (S17d-04): the helper's COM call moved to FirewallHelper.cs (the
+    # headless child); App.xaml.cs keeps the branch + the dispatch
+    if '"--add-enf-firewall-rule"' not in app or "Services.FirewallHelper.Run(e.Args)" not in app:
         problems.append("the elevated helper mode is gone from the startup")
 
     still_hidden = []
@@ -30746,12 +30748,19 @@ def check_r86_udp_sender_pin_round():
 
     with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'App.xaml.cs'), 'r', encoding='utf-8-sig') as f:
         app_raw = f.read()
-    if app_raw.count('TryAddInboundUdpRule(rulePort, boardIp)') != 1:
+    # R109 (S17d-04): the helper's deciding lines moved to FirewallHelper.cs
+    # (the headless child — App.OnStartup only dispatches and exits); the
+    # R86 laws themselves are unchanged, their home moved
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Services', 'FirewallHelper.cs'), 'r', encoding='utf-8-sig') as f:
+        helper_raw = f.read()
+    if helper_raw.count('TryAddInboundUdpRule(rulePort, boardIp)') != 1:
         problems.append('the helper mode must scope the rule to the board IP')
-    if app_raw.count('an any-host rule is refused') != 1:
+    if helper_raw.count('an any-host rule is refused') != 1:
         problems.append('the helper mode must REFUSE a missing/invalid board IP')
-    if app_raw.count('scoped to THIS app and the board at') != 1:
-        problems.append('the success message must NAME the scoping (the honest state)')
+    if helper_raw.count('scoped to THIS app and the board at') != 1:
+        problems.append('the success line must NAME the scoping (the honest state)')
+    if app_raw.count('Services.FirewallHelper.Run(e.Args)') != 1:
+        problems.append('the App helper branch must dispatch to the headless child (R109 S17d-04)')
 
     mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r86_udp_sender_pin.py')
     if not os.path.exists(mirror):
@@ -33374,6 +33383,127 @@ def check_r108_deepview_scriptlab():
 
 CHECKS.extend([
     ("R108 the honest deep view + the honest Script Lab (wave 6 of the open-36). S17a-04: LoadDecimated SUBSAMPLED (a spike between strided samples was invisible; the big-file reference built from it was aliased data) and the lazy path never verified the checksum (the strided reader even served silent zeros on a short read). LAW: the ENVELOPE (one sequential pass; per-bucket extremes at their TRUE indices — ties to the first, NaN honest; the checksum verifies FOR FREE; the torn read Corrupts; the live tail never read) + the PLACEHOLDER (the old shape renamed LoadDecimatedStrided, documented aliasing/unverified — the R22 law stands) + the honest deep view (placeholder instant, envelope via the generation gate, cached per identity, true X positions, honest failure note) + the honest reference (the envelope, off the UI thread). S17a2-08 (live on net472 — the CodeDom family): stop is cooperative-only and the assemblies never unload. LAW: the stop's TRUE power named + the 2 s watchdog note ONCE + the close warning + the assembly ledger (RunCount, Interlocked, ticks only on real compiles). Mirror-first: mirror_r108_deepview_scriptlab.py, 15 laws", check_r108_deepview_scriptlab),
+])
+
+
+def check_r109_ui_fault_gate():
+    """R109 — the UI fault gate (S17d-03) + the headless firewall
+    helper (S17d-04) + the bounded SCPI marshal (S17d2-02) + the
+    serial-thread verdict (S17d2-03, closed on tree), wave 7 of the
+    open-36.
+
+    S17d-03 THE MODAL STORM: OnDispatcherUnhandledException showed a
+    MODAL box for EVERY exception — a per-tick fault turned the app
+    into a modal box machine while e.Handled kept it alive. LAW: THE
+    FAULT GATE — the family (type+message) earns its modal at most
+    ONCE per session, at most ONE modal per 5-second window whatever
+    the family; every suppressed fault is logged and counted, the
+    non-modal notice (ShowConfigNotice) carries the count; the gate
+    changes the PRESENTATION only (e.Handled true either way).
+
+    S17d-04 THE WHOLE-APP ELEVATION: the helper relaunched the ENTIRE
+    WPF app elevated for one COM call and showed modal boxes from the
+    R282i era. LAW: THE HEADLESS CHILD — FirewallHelper.Run, UI-less
+    on both targets (no MessageBox anywhere in the helper path), one
+    honest log line (best-effort), exit codes 0/2/3/4; the scoped-rule
+    law (RemoteAddresses + the any-host refusal) rides unchanged.
+
+    S17d2-02 THE UNBOUNDED MARSHAL: ExecuteScpiOnOwner's synchronous
+    Dispatcher.Invoke had no deadline — a remote SCPI client held its
+    TCP thread on the UI's schedule forever. LAW: InvokeAsync + a 2 s
+    wait — a free UI executes (the engine-binding law intact), a busy
+    UI returns null at the bound (the wire's own silence), the
+    connection stays, no poisoned state, the timeout logged by name.
+
+    S17d2-03 (VERDICT, closed on tree): the finding's own claim —
+    disconnect stalls the UI up to 2 s — is DEAD: R255-b owns the
+    whole teardown (Stop, accounting, Close, Dispose) off the UI
+    thread, and a pulled cable rides the pump's Error event through
+    BeginInvoke. The OPEN page's stall is failure-path only (a silent
+    board: 150 + 500 + 2x500 = 1650 ms before the checklist throw);
+    the async-start fix is a named design hold (the busy gates are
+    UI-thread-only by their own law).
+
+    Mirror-first: mirror_r109_ui_fault_gate.py, 14 laws."""
+    problems = []
+    app_dir = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    app = os.path.join(app_dir, "App.xaml.cs")
+    helper = os.path.join(app_dir, "Services", "FirewallHelper.cs")
+    mainw = os.path.join(app_dir, "MainWindow.xaml.cs")
+    scope = os.path.join(app_dir, "Views", "OscilloscopeWindow.xaml.cs")
+    for path in (app, helper, mainw, scope):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    app_c, helper_c, mainw_c, scope_c = (rd(x) for x in (app, helper, mainw, scope))
+
+    # (1) the fault gate
+    for pin in ('private readonly object _faultGate = new object();',
+                'private string _lastFaultFamily;',
+                'private static readonly TimeSpan FaultModalCooldown = TimeSpan.FromSeconds(5.0);',
+                'window.ShowConfigNotice("An unexpected error occurred: "',
+                'fault(s) in this storm so far).");',
+                'if (family == _lastFaultFamily'):
+        if pin not in app_c:
+            problems.append("the R109 fault gate lost a piece (missing %r)" % pin)
+    if 'earlier fault(s) of the same storm were logged silently).' not in app_c:
+        problems.append("the fault gate's modal half is gone (the first fault of a family still earns its box, the suppressed count rides it)")
+    if app_c.count('e.Handled = true;') < 1:
+        problems.append("the recovery law is gone (e.Handled must stay true)")
+
+    # (2) the headless helper
+    for pin in ('public const int ExitOk = 0;',
+                'public const int ExitBadPort = 2;',
+                'public const int ExitBadBoardAddress = 3;',
+                'public const int ExitRuleFailed = 4;',
+                'public static int Run(string[] args)'):
+        if pin not in helper_c:
+            problems.append("the R109 helper lost a piece (missing %r)" % pin)
+    if 'MessageBox' in helper_c:
+        problems.append("the helper must be UI-LESS (a MessageBox in the helper path is the S17d-04 bug back)")
+    if 'Services.FirewallHelper.Run(e.Args)' not in app_c or 'Shutdown(helperExit)' not in app_c:
+        problems.append("the App helper branch must dispatch to the headless child and exit with its code")
+    # the R86 laws ride at their new home
+    for pin in ('TryAddInboundUdpRule(rulePort, boardIp)', 'an any-host rule is refused'):
+        if pin not in helper_c:
+            problems.append("the R86 scoped-rule law lost its home in the helper (missing %r)" % pin)
+
+    # (3) the bounded SCPI marshal
+    for pin in ('Dispatcher.InvokeAsync(new Action(delegate',
+                'op.Task.Wait(TimeSpan.FromSeconds(2.0))',
+                'the connection stays, the wire stays silent'):
+        if pin not in mainw_c:
+            problems.append("the R109 bounded marshal lost a piece (missing %r)" % pin)
+    ix_dead = mainw_c.find('private string ExecuteScpiOnOwner')
+    if ix_dead < 0:
+        problems.append("ExecuteScpiOnOwner is gone")
+    else:
+        body = mainw_c[ix_dead:ix_dead + 4000]
+        if 'Dispatcher.Invoke(new Action' in body.split('private ')[0]:
+            problems.append("the synchronous no-deadline Invoke is back in the SCPI owner path (S17d2-02)")
+
+    # (4) the serial-thread verdict (closed on tree) — the R255-b witness stays
+    if 'R255-b: the device border teardown, OFF the UI thread' not in scope_c:
+        problems.append("the S17d2-03 verdict's witness is gone (R255-b owns the device teardown off the UI thread)")
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r109_ui_fault_gate.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r109_ui_fault_gate.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r109_ui_fault_gate.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R109 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R109 the UI fault gate + the headless firewall helper + the bounded SCPI marshal (wave 7 of the open-36). S17d-03: a modal MessageBox for EVERY unhandled UI exception — a per-tick fault became a modal box machine. LAW: the fault gate (family = type+message; ONE modal per family per session, ONE per 5 s window; suppressed faults logged + counted; the non-modal ShowConfigNotice carries the count; e.Handled unchanged). S17d-04: the helper relaunched the WHOLE app elevated for one COM call with R282i-era boxes. LAW: the headless child (FirewallHelper.Run; UI-less on both targets; exit codes 0/2/3/4; one honest log line; the R86 scoped-rule laws ride at the new home). S17d2-02: the synchronous no-deadline Dispatcher.Invoke held the SCPI client's TCP thread on the UI's schedule forever. LAW: InvokeAsync + the 2 s bound — null at the bound, the connection stays, no poisoned state, the timeout logged. S17d2-03 VERDICT (closed on tree): the disconnect-stall claim is dead — R255-b owns the teardown off-UI; the open page is failure-path only (1650 ms worst on a silent board), the async-start fix held by design. Mirror-first: mirror_r109_ui_fault_gate.py, 14 laws", check_r109_ui_fault_gate),
 ])
 
 

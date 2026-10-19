@@ -12720,3 +12720,79 @@ silent, the watchdog note back to silent) + the honest control
 GREEN. Battery 374/374.
 
 Firmware untouched. Stamp R282.209 / 0.1.209.
+
+## PART R109 — the UI fault gate + the headless helper + the bounded marshal (wave 7 of the open-36)
+
+Four findings adjudicated; three implemented, one closed on tree by
+its own numbers:
+
+* S17d-03 THE MODAL STORM: OnDispatcherUnhandledException showed a
+  MODAL MessageBox for EVERY unhandled exception. A fault that fires
+  per timer tick / render pass (the classic storm) turned the app
+  into a modal box machine: dismiss one box, the next was already
+  up — the UI never recovered even though e.Handled = true kept the
+  app alive the whole time. THE LAW: THE FAULT GATE — a fault's
+  FAMILY is its type + message; the modal is earned at most ONCE per
+  family per session, and at most ONE modal per 5-second window
+  whatever the family; every suppressed fault is still LOGGED (the
+  log keeps them all) and counted, and the non-modal notice (the
+  MainWindow config-notice surface — no new chrome) carries the
+  count. The gate changes the PRESENTATION only: e.Handled stays
+  true, the app keeps running either way. The terminating-domain
+  box and the startup-failure box stay modal by their own natures
+  (each fires once and ends the app's story).
+* S17d-04 THE WHOLE-APP ELEVATION: LaunchElevatedRuleAdd relaunched
+  THE ENTIRE APPLICATION elevated — a full WPF Application (config
+  load, watchdogs, the splash) spun up for one COM call — and the
+  helper branch still showed the R282i-era modal boxes (dialogs a
+  headless child has no right to show). THE LAW: THE HEADLESS CHILD
+  — the helper is FirewallHelper.Run, UI-less on BOTH build targets
+  (no dialogs, no window; the UAC prompt was Windows' own, back at
+  the launch): parse, scope, add, log one honest line to the app's
+  log dir (best-effort — the exit code is the verdict), and exit
+  with a CODE the caller can read: 0 the rule was added, 2 bad
+  port, 3 the board's address missing/invalid (an any-host rule is
+  REFUSED — the R86 law rides), 4 the COM call failed. The
+  scoped-rule law is unchanged (ApplicationName + RemoteAddresses +
+  the refusal); the two R86 check pins moved to their new home.
+* S17d2-02 THE UNBOUNDED MARSHAL: ExecuteScpiOnOwner called
+  Dispatcher.Invoke — SYNCHRONOUS, no deadline. A remote SCPI
+  client that connected while the UI was busy (a modal, a long
+  render) held its TCP thread on the UI thread's schedule forever;
+  a stuck UI meant a stuck socket family. THE LAW: THE HONEST TIME
+  BOUND — InvokeAsync + a 2 s Wait: a free UI executes the command
+  (the engine-binding law — the scope follows the active window,
+  the first command materialises the instrument — intact), a busy
+  UI returns null at the bound (the wire's own silence, never a
+  hung socket), the connection STAYS and the next command runs fine
+  (the abandoned marshal is just abandoned — no poisoned state),
+  and the timeout lands in the log by name.
+* S17d2-03 THE SERIAL THREAD (VERDICT — closed on tree): the
+  finding's own claim — disconnect stalls the UI thread up to 2 s —
+  is DEAD on the tree: R255-b/GPT-F06 moved the ENTIRE device
+  teardown (Stop, the wire accounting, Close, Dispose) onto a
+  background chain ("every piece of this used to run inline on the
+  UI thread at Stop — the freeze storm's opener"), and a cable
+  pulled mid-run rides the pump's Error event through BeginInvoke.
+  The OPEN page (Open/caps/Configure/Start on the UI thread) is a
+  failure-path stall only: a healthy bench answers in milliseconds;
+  a SILENT board costs STOP 150 ms + the tolerated SET_NET 500 ms +
+  PING 2x500 ms = 1650 ms before the honest checklist throw —
+  bounded, named, and followed immediately by the actionable
+  checklist. The async-start refactor is a DESIGN HOLD: the start's
+  busy gates are UI-thread-only by their own documented law, and a
+  blind threading refactor of the 300-line start path without a
+  compiler is exactly the R57 compile-shadow disease.
+
+Mirror-first: mirror_r109_ui_fault_gate.py, 14 laws (the gate's
+first contact, once-per-family, the 16-fault distinct-family storm,
+the new earner after the cooldown, the honest meter + the unchanged
+recovery; the child's bad port / any-host refusal / scoped success
+/ honest failure / UI-less law; the free-UI execution, the 2 s
+bound, the no-poisoned-state follow-up; the serial-thread verdict
+with the 1650 ms math). No console cards (App layer — the standing
+law; the bench items below cover it). Negatives 3/3 RED (the gate
+back to always-modal, the helper back to boxes, the marshal back
+to no deadline) + the honest control GREEN. Battery 375/375.
+
+Firmware untouched. Stamp R282.210 / 0.1.210.
