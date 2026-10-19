@@ -140,12 +140,11 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid Grid.Row="0">
-                    <!-- R181 (the free-SKU polish): the lane chart detaches into
-                         its own window for the second monitor (the R79 namescope
-                         lesson: the chart is created in code-behind and handed
-                         to the host). -->
-                    <controls:DetachableHost x:Name="LaneHost"
-                         WindowTitle="Logic Analyzer — lanes" HostId="la/lanes" />
+                    <!-- R117 (his order: the detach feature leaves the
+                         analyzer — the R181 DetachableHost is gone; the
+                         chart is created in code-behind (the R79
+                         namescope lesson) and lives in this grid. -->
+                    <Grid x:Name="LaneHost" />
                     <!-- D-2: the lane pan rides the toolbar again (the R66 'X axis
                          only' note predates the R238/R239 scrollable lane rail). -->
                     <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
@@ -182,7 +181,9 @@
                          pins + options) opens as a mini panel and hides again. -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,6,0,0">
                         <Button x:Name="AddDecoderButton" Content="&#xFF0B; Add decoder" MinWidth="110" Click="OnAddDecoder"
-                                ToolTip="Add a decoder: pick its type, set its pins and options, then Done — it attaches to those pins and stays decoding (every capture, every change)." />
+                                ToolTip="Add a decoder: pick its type, set its pins and options, then Done — it attaches to those pins and stays decoding (every capture, every change). Its own window opens beside the analyzer." />
+                        <Button x:Name="DecoderWindowButton" Content="&#x29C9; decoder window" MinWidth="118" Margin="6,0,0,0" Click="OnOpenDecoderWindow"
+                                ToolTip="Open (or bring back) the selected decoder's own window — its pins, its status, its decode table. Double-clicking the decoder in the list does the same; the window's X hides it without removing the decoder." />
                         <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
                                    Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Click a decoder to edit it; every decoder decodes on every capture and every change." />
@@ -197,8 +198,13 @@
                          Add or a list click opens it). Type + pins + options + the
                          remove/done pair; Done hides it back into the list. -->
                     <GroupBox x:Name="DecoderEditor" Grid.Row="2" Header="decoder editor" Margin="0,6,0,0" Visibility="Collapsed">
+                        <!-- R117: the editor NEVER EATS THE RESULTS — it
+                             scrolls inside a bounded height, so opening
+                             it can no longer push the decode table out
+                             of the dock (his "the decode part goes down"). -->
+                        <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <WrapPanel Margin="0,6,0,0">
                         <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <ComboBox x:Name="DecoderCombo" MinWidth="104" SelectionChanged="OnDecoderChanged" />
                         <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="64" Margin="6,0,0,0" Click="OnDecode"
@@ -207,15 +213,15 @@
                                 ToolTip="Remove this decoder from the stack (one always stays alive)." />
                         <Button x:Name="DoneDecoderButton" Content="&#x2713; done" MinWidth="64" Margin="6,0,0,0" Click="OnDecoderDone"
                                 ToolTip="Hide the editor — the decoder stays attached to its pins and keeps decoding." />
-                    </StackPanel>
+                    </WrapPanel>
                 <!-- D-1 (R282.56, his order): the explicit PIN MAP — each decoder
                      role gets its own lane combo (any lane, any order; the old consecutive
                      '+1/+2' wiring survives only as a fresh type's DEFAULT). Built in code
                      (RebuildPinMap) from the decoder's own Pins table. -->
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <WrapPanel Margin="0,6,0,0">
                     <TextBlock Text="pins:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <WrapPanel x:Name="PinMapPanel" Orientation="Horizontal" />
-                </StackPanel>
+                </WrapPanel>
                     <StackPanel>
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
@@ -259,7 +265,7 @@
                      length: auto (the frame itself says — the whole window)
                      or a fixed 0..8; checksum: classic (LIN 1.x, data only)
                      or enhanced (LIN 2.x, PID folded in). -->
-                <StackPanel x:Name="LinOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                <WrapPanel x:Name="LinOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <StackPanel Width="104" Margin="0,0,10,6">
                         <TextBlock Text="length" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
                         <TextBox x:Name="LinLengthBox" MinWidth="72" Text="auto" />
@@ -271,7 +277,7 @@
                             <ComboBoxItem Content="enhanced (2.x)" />
                         </ComboBox>
                     </StackPanel>
-                </StackPanel>
+                </WrapPanel>
                 <!-- SPI options (stage 6.4) — visible only when SPI is selected.
                      No handlers on these combos: nothing fires during
                      InitializeComponent (the R59b rule). -->
@@ -362,10 +368,10 @@
 </StackPanel>
                     </WrapPanel>
                 </StackPanel>
-                <StackPanel x:Name="Ps2OptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                <WrapPanel x:Name="Ps2OptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <TextBlock Text="CLK = lane · DAT = +1 (device → host frames; 10–16.7 kHz clock)" VerticalAlignment="Center"
                                FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
+                </WrapPanel>
                 <!-- R189: DMX512's baud (the bus is 250 kbaud 8N2 by spec; the
                      box exists for the nonstandard LED-pixel rates). -->
                 <StackPanel x:Name="DmxOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
@@ -376,10 +382,10 @@
 </StackPanel>
                     </WrapPanel>
                 </StackPanel>
-                <StackPanel x:Name="JtagOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                <WrapPanel x:Name="JtagOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <TextBlock Text="TCK = lane · TMS/TDI/TDO = +1/+2/+3 (the 16-state TAP walk; a capture mid-stream resyncs on 5×TMS=1)" VerticalAlignment="Center"
                                FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
+                </WrapPanel>
                 <!-- R192: CAN FD's two rates — the arbitration rate (the baud
                      box's CAN twin) and the data rate the BRS bit switches
                      to. FDF dominant = a classic frame: the decoder says so
@@ -398,6 +404,7 @@
                 </StackPanel>
                     </StackPanel>
                         </StackPanel>
+                        </ScrollViewer>
                     </GroupBox>
                 <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.
                      Typing filters the rows live (kind or text, case-insensitive);

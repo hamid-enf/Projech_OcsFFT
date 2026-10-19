@@ -27,7 +27,6 @@ namespace Enf.OcsFFT.App.Dialogs
             new[] { "Logic Analyzer", "Space", "Capture" },
             new[] { "Logic Analyzer", "D", "Decode" },
             new[] { "Logic Analyzer", "F", "Focus the pattern search (Enter cycles the matches)" },
-            new[] { "Logic Analyzer", "⤢", "Detach the lanes to a second monitor (close it to redock)" },
             new[] { "FFT Analyzer", "⤢", "Detach the waveform to a second monitor (close it to redock)" },
             new[] { "Test Sequences", "Ctrl+Enter", "Run the sequence" },
         };

@@ -122,6 +122,20 @@ namespace Enf.OcsFFT.Charting.Views
         // D-4: the rail badges (decoder names on their mapped channels).
         private readonly string[] _laneBadges = new string[LaneCount];
         private readonly TextBlock[] _railBadge = new TextBlock[LaneCount];
+        // R117 (his bench verdict: a click on a rail name reordered the
+        // stack, and the promised pin naming never existed): the name
+        // blocks are addressable now — the rename swaps a TextBox into
+        // the name column, and custom names layer over the D{n} default.
+        private readonly TextBlock[] _railName = new TextBlock[LaneCount];
+        private readonly StackPanel[] _railNameCol = new StackPanel[LaneCount];
+        private readonly Dictionary<int, string> _customLaneNames = new Dictionary<int, string>();
+        private int _renameLane = -1;
+
+        /// <summary>R117: a lane was renamed in the rail (lane, name —
+        /// null when cleared back to D{n}). The host persists it (the
+        /// session's lanename.* keys). Programmatic SetLaneName (a
+        /// session restore) never raises this — a load is not an edit.</summary>
+        public event Action<int, string> LaneRenamed;
 
         // Stage 6.1: draggable A/B time markers (amber/cyan) — the same
         // verified annotation pattern as SimpleHeatmapChart (IsEditable +
@@ -242,7 +256,7 @@ namespace Enf.OcsFFT.Charting.Views
             };
             LaneRail.MouseMove += OnRailDragMove;
             LaneRail.MouseLeftButtonUp += OnRailDragUp;
-            LaneRail.LostMouseCapture += delegate { _railDragLane = -1; _gripDragLane = -1; };
+            LaneRail.LostMouseCapture += delegate { _railDragLane = -1; _railDragArmed = false; _gripDragLane = -1; };
 
             // D-7: the rail TRACKS the Y view — every VisibleRange change
             // re-lays the rows (visible channels only, heights proportional
@@ -408,12 +422,23 @@ namespace Enf.OcsFFT.Charting.Views
                 };
                 var name = new TextBlock
                 {
-                    Text = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Text = LaneDisplayName(lane),
                     FontFamily = new FontFamily("Consolas"),
                     FontSize = 11.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xDC)),
                     VerticalAlignment = VerticalAlignment.Center
+                };
+                _railName[lane] = name;
+                // R117: double-click the name renames the pin (the click
+                // itself must not reach the row's drag handler).
+                name.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+                {
+                    if (e.ClickCount == 2)
+                    {
+                        BeginLaneRename(lane);
+                        e.Handled = true;
+                    }
                 };
                 var badge = new TextBlock
                 {
@@ -429,6 +454,7 @@ namespace Enf.OcsFFT.Charting.Views
                 var nameCol = new StackPanel { Orientation = Orientation.Vertical };
                 nameCol.Children.Add(name);
                 nameCol.Children.Add(badge);
+                _railNameCol[lane] = nameCol;
                 var level = new TextBlock
                 {
                     Text = "\u2014",
@@ -451,7 +477,7 @@ namespace Enf.OcsFFT.Charting.Views
                     VerticalAlignment = VerticalAlignment.Stretch,
                     Padding = new Thickness(6, 1, 2, 1),   // D-5: breathing room between the channels
                     Cursor = Cursors.Hand,
-                    ToolTip = "D" + lane + " — drag up/down to reorder the channel stack."
+                    ToolTip = "D" + lane + " — double-click the name to rename the pin; drag up/down to reorder the channel stack."
                 };
                 _railRow[lane] = row;   // R219: SetVisibleLanes dims it with its lane
                 Grid.SetRow(row, p);   // position p (0 = the TOP of the stack)
@@ -461,7 +487,10 @@ namespace Enf.OcsFFT.Charting.Views
                 // alive; see OnRailDragMove/Up).
                 row.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
                 {
+                    if (_renameLane == lane) return;   // typing in the rename box never drags
                     _railDragLane = lane;
+                    _railDragStartY = e.GetPosition(LaneRail).Y;
+                    _railDragArmed = false;   // R117: a click is not a drag (arms past the threshold)
                     LaneRail.CaptureMouse();
                     e.Handled = true;
                 };
@@ -534,6 +563,12 @@ namespace Enf.OcsFFT.Charting.Views
         // The capture rides the STABLE rail Border — a live RemapLanes
         // rebuilds every row but never kills the drag.
         private int _railDragLane = -1;
+        private double _railDragStartY;
+        private bool _railDragArmed;
+        // R117: A CLICK IS NOT A DRAG — the reorder arms only past this
+        // many px of travel (the old rail reordered the instant a
+        // click's jitter crossed a slot line).
+        private const double RailDragThresholdPx = 6.0;
         private int _gripDragLane = -1;
         private double _gripStartY, _gripStartPitch;
         private bool _gripLive = true;
@@ -553,6 +588,14 @@ namespace Enf.OcsFFT.Charting.Views
             }
             if (_railDragLane >= 0)
             {
+                if (!_railDragArmed)
+                {
+                    if (Math.Abs(e.GetPosition(LaneRail).Y - _railDragStartY) < RailDragThresholdPx)
+                    {
+                        return;   // R117: still a click — never reorders
+                    }
+                    _railDragArmed = true;
+                }
                 int target = PositionAtRailY(e.GetPosition(LaneRail).Y);
                 int current = LanePositionOf(_railDragLane);
                 if (target >= 0 && target != current)
@@ -571,6 +614,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (_gripDragLane >= 0 && !_gripLive) RemapLanes();
             _railDragLane = -1;
+            _railDragArmed = false;
             _gripDragLane = -1;
             if (LaneRail.IsMouseCaptured) LaneRail.ReleaseMouseCapture();
             e.Handled = true;
@@ -601,6 +645,95 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _railBadge[lane].Text = _laneBadges[lane] ?? "";
             }
+        }
+
+        // ---------------- R117: the lane names are HIS ----------------
+        // His bench verdict: pin names were promised on the left rail
+        // and never landed (the rail hard-coded "D{lane}"). The custom
+        // name layers over the D{n} default; an empty name clears back
+        // to it (the physical lane never hides).
+
+        /// <summary>The rail's display name for a lane (custom or D{n}).</summary>
+        public string LaneDisplayName(int lane)
+        {
+            string custom;
+            if (lane >= 0 && _customLaneNames.TryGetValue(lane, out custom)
+                && !string.IsNullOrWhiteSpace(custom))
+            {
+                return custom;
+            }
+            return "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>The custom name of a lane (null = the D{n} default).</summary>
+        public string LaneNameOf(int lane)
+        {
+            string custom;
+            return lane >= 0 && _customLaneNames.TryGetValue(lane, out custom) ? custom : null;
+        }
+
+        /// <summary>R117: set (or clear, with null/blank) a lane's custom
+        /// name PROGRAMMATICALLY — a session restore. Never raises
+        /// LaneRenamed (a load is not an edit).</summary>
+        public void SetLaneName(int lane, string name)
+        {
+            if (lane < 0 || lane >= LaneCount) return;
+            string trimmed = (name ?? "").Trim();
+            if (trimmed.Length > 0) _customLaneNames[lane] = trimmed;
+            else _customLaneNames.Remove(lane);
+            if (_railName[lane] != null) _railName[lane].Text = LaneDisplayName(lane);
+        }
+
+        private void BeginLaneRename(int lane)
+        {
+            if (_renameLane >= 0) CancelLaneRename();
+            StackPanel col = _railNameCol[lane];
+            TextBlock block = _railName[lane];
+            if (col == null || block == null) return;
+            _renameLane = lane;
+            var box = new TextBox
+            {
+                Text = LaneNameOf(lane) ?? "",
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11.5,
+                MinWidth = 44,
+                ToolTip = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " — Enter accepts, Esc cancels, empty restores D"
+                    + lane.ToString(System.Globalization.CultureInfo.InvariantCulture) + "."
+            };
+            int at = col.Children.IndexOf(block);
+            col.Children.RemoveAt(at);
+            col.Children.Insert(at, box);
+            // typing must never reach the row's drag handler
+            box.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) { e.Handled = true; };
+            box.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter) { CommitLaneRename(box.Text); e.Handled = true; }
+                else if (e.Key == Key.Escape) { CancelLaneRename(); e.Handled = true; }
+            };
+            box.LostKeyboardFocus += delegate { CommitLaneRename(box.Text); };
+            box.Focus();
+            box.SelectAll();
+        }
+
+        private void CommitLaneRename(string text)
+        {
+            int lane = _renameLane;
+            if (lane < 0) return;
+            _renameLane = -1;
+            string trimmed = (text ?? "").Trim();
+            if (trimmed.Length > 0) _customLaneNames[lane] = trimmed;
+            else _customLaneNames.Remove(lane);
+            RebuildRailLayout();   // the name block returns with the new text
+            Action<int, string> handler = LaneRenamed;
+            if (handler != null) handler(lane, trimmed.Length > 0 ? trimmed : null);
+        }
+
+        private void CancelLaneRename()
+        {
+            if (_renameLane < 0) return;
+            _renameLane = -1;
+            RebuildRailLayout();   // the name block returns unchanged
         }
 
         /// <summary>D-4: clear every badge (a new capture rebuilds them).</summary>

@@ -60,8 +60,15 @@ namespace Enf.OcsFFT.App.Views
         {
             public int DecoderIndex;
             public DecoderConfig Config = new DecoderConfig();
+            // R117: this instance's own last decode result — its window's
+            // table (null before the first decode, or after a throw).
+            public DecoderResult LastResult;
         }
         private readonly List<DecoderInstanceCfg> _instances = new List<DecoderInstanceCfg>();
+        // R117: ONE window per instance (keyed by the cfg OBJECT — list
+        // edits shift indexes, never identity). X hides; removal closes.
+        private readonly Dictionary<DecoderInstanceCfg, DecoderWindow> _decoderWindows =
+            new Dictionary<DecoderInstanceCfg, DecoderWindow>();
         private int _selectedInstance = -1;
         private readonly Dictionary<string, ComboBox> _pinMapCombos = new Dictionary<string, ComboBox>();
         // R106 (S17b4-04/S17b3-02, his V2 audit): the per-(capture, lane)
@@ -112,8 +119,8 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>R181: the lane chart. Created in code-behind (the
         /// R78/R79 namescope lesson: a UserControl is a XAML namescope
-        /// boundary, so an x:Name'd chart inside DetachableHost.HostContent
-        /// cannot compile) and handed to LaneHost — every existing
+        /// boundary) — R117: handed to the plain LaneHost grid (the
+        /// detach host left the analyzer on his order) — every existing
         /// LaneChart reference keeps resolving to this same instance.</summary>
         private readonly DigitalLaneChart LaneChart;
 
@@ -122,7 +129,28 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
             // R181: build the lane chart FIRST, then hand it to the host.
             LaneChart = new DigitalLaneChart();
-            LaneHost.HostContent = LaneChart;
+            // R117 (his order: remove the detach): the lane chart
+            // lives in its dock grid again — no DetachableHost in the
+            // analyzer (the host control survives in the FFT window,
+            // where he did not condemn it).
+            LaneHost.Children.Add(LaneChart);
+            // R117: the per-decoder windows' lifecycle anchors — a list
+            // double-click opens the decoder's window; closing the
+            // analyzer closes them all for real (a hidden orphan would
+            // hold the app open under OnLastWindowClose).
+            InstanceList.MouseDoubleClick += delegate
+            {
+                int idx = InstanceList.SelectedIndex;
+                if (idx >= 0 && idx < _instances.Count) OpenDecoderWindow(_instances[idx]);
+            };
+            Closed += delegate
+            {
+                foreach (DecoderWindow win in new List<DecoderWindow>(_decoderWindows.Values))
+                {
+                    win.CloseForReal();
+                }
+                _decoderWindows.Clear();
+            };
             // R181 (the free-SKU polish): the keyboard map — Space Capture,
             // D Decode, F pattern search (the scope's guarded pattern).
             PreviewKeyDown += OnWindowPreviewKeyDown;
@@ -1153,9 +1181,11 @@ namespace Enf.OcsFFT.App.Views
                     // not a safety net: a bug in ONE decoder must not cost
                     // the rest of the pipeline its work.
                     failCount++;
+                    inst.LastResult = null;   // R117: its window says so honestly
                     summary.Append(decoder.Name).Append(" threw — ").Append(ex.Message).Append(" · ");
                     continue;
                 }
+                inst.LastResult = result;   // R117: the instance's own window reads its own result
                 timeline.Add(new KeyValuePair<string, DecoderResult>(decoder.Name, result));
                 if (result.Error != null)
                 {
@@ -1221,6 +1251,7 @@ namespace Enf.OcsFFT.App.Views
             ExportDecodeButton.IsEnabled = _decodeRows.Count > 0;
             LaneChart.SetDecoderBands(allBands);
             RebuildTimeline(timeline);
+            RefreshDecoderWindows();   // R117: every visible per-decoder window re-reads its own result
             return "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
                 + " instance(s)" + (failCount > 0 ? " · " + failCount.ToString(CultureInfo.InvariantCulture) + " error(s)" : "")
                 + " · " + summary.ToString()
@@ -1706,6 +1737,7 @@ namespace Enf.OcsFFT.App.Views
             _instances.Add(inst);
             _selectedInstance = _instances.Count - 1;
             LoadEditor(inst);
+            OpenDecoderWindow(inst);   // R117: a new decoder's window opens beside the analyzer
             HintText.Text = "Decoder " + _instances.Count.ToString(CultureInfo.InvariantCulture)
                 + " — set its type, pins and options, then Done (it decodes on every change).";
             if (DecoderEditor != null) DecoderEditor.Visibility = Visibility.Visible;   // D-5: the mini panel opens
@@ -1721,7 +1753,16 @@ namespace Enf.OcsFFT.App.Views
         private void OnRemoveDecoder(object sender, RoutedEventArgs e)
         {
             if (_selectedInstance < 0 || _selectedInstance >= _instances.Count) return;
+            DecoderInstanceCfg removed = _instances[_selectedInstance];
             _instances.RemoveAt(_selectedInstance);
+            // R117: the removed decoder's window closes for real (its
+            // instance is gone — hiding would orphan it).
+            DecoderWindow removedWin;
+            if (_decoderWindows.TryGetValue(removed, out removedWin))
+            {
+                _decoderWindows.Remove(removed);
+                removedWin.CloseForReal();
+            }
             if (_instances.Count == 0)
             {
                 _instances.Add(new DecoderInstanceCfg());   // the stack never goes empty
@@ -1732,6 +1773,161 @@ namespace Enf.OcsFFT.App.Views
                 + _instances.Count.ToString(CultureInfo.InvariantCulture) + " left in the stack.";
             if (DecoderEditor != null) DecoderEditor.Visibility = Visibility.Collapsed;   // D-5: nothing selected to edit
             ScheduleAutoDecode();
+        }
+
+        // ==================================================================
+        // R117: ONE DECODER, ONE WINDOW — the per-instance window the
+        // crowded dock never had: the decoder's own pins summary,
+        // status + measurements, and its OWN decode table beside the
+        // analyzer. The dock keeps the stack list, the D-5 editor and
+        // the combined table; the window is where THIS decoder lives.
+        // ==================================================================
+
+        private void OnOpenDecoderWindow(object sender, RoutedEventArgs e)
+        {
+            if (_selectedInstance < 0 || _selectedInstance >= _instances.Count) return;
+            OpenDecoderWindow(_instances[_selectedInstance]);
+        }
+
+        private void OpenDecoderWindow(DecoderInstanceCfg inst)
+        {
+            DecoderWindow win;
+            if (!_decoderWindows.TryGetValue(inst, out win))
+            {
+                win = new DecoderWindow { Owner = this };
+                _decoderWindows[inst] = win;
+                win.EditRequested += delegate
+                {
+                    int idx = _instances.IndexOf(inst);
+                    if (idx >= 0)
+                    {
+                        if (InstanceList.SelectedIndex != idx)
+                        {
+                            InstanceList.SelectedIndex = idx;   // loads the editor (D-1)
+                        }
+                        if (DecoderEditor != null) DecoderEditor.Visibility = Visibility.Visible;
+                    }
+                    Activate();
+                };
+                win.RedecodeRequested += delegate { OnDecode(this, new RoutedEventArgs()); };
+                win.RowActivated += delegate(int rowIndex)
+                {
+                    DecoderResult res = inst.LastResult;
+                    if (res == null || rowIndex < 0 || rowIndex >= res.Rows.Count) return;
+                    DecoderRow row = res.Rows[rowIndex];
+                    double span = Math.Max(row.EndSeconds - row.StartSeconds, 10.0 / Fs);
+                    double pad = 0.75 * span;
+                    LaneChart.SetViewWindow(row.StartSeconds - pad, row.EndSeconds + pad);
+                };
+                // beside the analyzer, cascading per window, clamped
+                // into the work area (never off-screen)
+                Rect wa = SystemParameters.WorkArea;
+                double left = Left + ActualWidth + 6;
+                double top = Top + 40 + 28 * (_decoderWindows.Count % 5);
+                if (left + win.Width > wa.Right) left = Math.Max(wa.Left, wa.Right - win.Width);
+                if (top + win.Height > wa.Bottom) top = Math.Max(wa.Top, wa.Bottom - win.Height);
+                win.Left = left;
+                win.Top = top;
+            }
+            RefreshDecoderWindow(inst, win);
+            if (!win.IsVisible) win.Show();
+            win.Activate();
+        }
+
+        private void RefreshDecoderWindows()
+        {
+            foreach (KeyValuePair<DecoderInstanceCfg, DecoderWindow> kv in _decoderWindows)
+            {
+                if (kv.Value.IsVisible) RefreshDecoderWindow(kv.Key, kv.Value);
+            }
+        }
+
+        private void RefreshDecoderWindow(DecoderInstanceCfg inst, DecoderWindow win)
+        {
+            IDecoder decoder = (inst.DecoderIndex >= 0 && inst.DecoderIndex < _decoders.Length)
+                ? _decoders[inst.DecoderIndex] : null;
+            string name = decoder != null ? decoder.Name
+                : ("decoder #" + (_instances.IndexOf(inst) + 1).ToString(CultureInfo.InvariantCulture));
+            int colorIdx = Math.Max(0, _instances.IndexOf(inst));
+            Color chip = InstancePalette[colorIdx % InstancePalette.Length];
+
+            var pins = new StringBuilder();
+            if (decoder != null && decoder.Pins != null)
+            {
+                foreach (DecoderPin pin in decoder.Pins)
+                {
+                    int? lane = inst.Config.LaneOf(pin.Role);
+                    if (pins.Length > 0) pins.Append("  \u00b7  ");
+                    pins.Append(pin.Role).Append('=')
+                        .Append(lane != null ? LaneChart.LaneDisplayName(lane.Value) : "\u2014");
+                }
+            }
+
+            DecoderResult res = inst.LastResult;
+            string status;
+            var rows = new List<DecodeRowItem>();
+            if (_capture == null)
+            {
+                status = "no capture yet \u2014 this decoder decodes on the first capture (always on).";
+            }
+            else if (res == null)
+            {
+                status = "no result \u2014 the decoder threw or has not run on this capture (see the analyzer summary).";
+            }
+            else if (res.Error != null)
+            {
+                status = "refused: " + res.Error;
+            }
+            else
+            {
+                var sb = new StringBuilder();
+                sb.Append(res.Rows.Count.ToString("N0", CultureInfo.InvariantCulture)).Append(" rows");
+                if (res.Rows.Count > 0)
+                {
+                    sb.Append(" \u00b7 span ")
+                        .Append(res.Rows[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture))
+                        .Append(" .. ")
+                        .Append(res.Rows[res.Rows.Count - 1].EndSeconds.ToString("F6", CultureInfo.InvariantCulture))
+                        .Append(" s");
+                }
+                // its measurements: the edge ledger of its own pins
+                if (decoder != null && decoder.Pins != null)
+                {
+                    bool firstEdge = true;
+                    foreach (DecoderPin pin in decoder.Pins)
+                    {
+                        int? lane = inst.Config.LaneOf(pin.Role);
+                        if (lane == null) continue;
+                        sb.Append(firstEdge ? " \u00b7 edges: " : ", ")
+                            .Append(LaneChart.LaneDisplayName(lane.Value)).Append(' ')
+                            .Append(LaneEdges(lane.Value).Count.ToString("N0", CultureInfo.InvariantCulture));
+                        firstEdge = false;
+                    }
+                }
+                if (res.Warnings != null && res.Warnings.Count > 0)
+                {
+                    sb.Append(" \u00b7 (!) ").Append(string.Join(" \u00b7 ", res.Warnings));
+                }
+                status = sb.ToString();
+                const int cap = 5000;
+                int shown = Math.Min(res.Rows.Count, cap);
+                for (int i = 0; i < shown; i++)
+                {
+                    DecoderRow row = res.Rows[i];
+                    rows.Add(new DecodeRowItem(
+                        row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture),
+                        row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture),
+                        (row.EndSeconds - row.StartSeconds).ToString("F6", CultureInfo.InvariantCulture),
+                        row.Kind, name, row.Text));
+                }
+                if (res.Rows.Count > cap)
+                {
+                    rows.Add(new DecodeRowItem("\u2026", "\u2026", "\u2026", "\u2026", name,
+                        "\u2026 and " + (res.Rows.Count - cap).ToString("N0", CultureInfo.InvariantCulture)
+                        + " more rows (the combined table + Export carry them all)"));
+                }
+            }
+            win.Refresh(name + " \u2014 decoder", name, pins.ToString(), status, rows, chip);
         }
 
         /// <summary>D-5 (his order: «تنظیماتش رو ست کنم و دیگه بره تو اونجا
@@ -2045,6 +2241,16 @@ namespace Enf.OcsFFT.App.Views
             // legacy top-level keys stay (an older build still reads the
             // selected instance); a session without instance.* keys (an
             // OLD session) still loads exactly as before.
+            // R117: the rail's custom pin names (flat scalars, the same
+            // forward-compatible contract — an old build ignores them).
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                string laneName = LaneChart.LaneNameOf(lane);
+                if (laneName != null)
+                {
+                    config["lanename." + lane.ToString(CultureInfo.InvariantCulture)] = laneName;
+                }
+            }
             config["instance.count"] = (long)_instances.Count;
             config["instance.selected"] = (long)_selectedInstance;
             for (int i = 0; i < _instances.Count; i++)
@@ -2084,6 +2290,17 @@ namespace Enf.OcsFFT.App.Views
             ApplyCombo(CpolCombo, config, "cpol");
             ApplyCombo(CphaCombo, config, "cpha");
             ApplyCombo(BitOrderCombo, config, "bitorder");
+            // R117: restore the rail's custom pin names (programmatic —
+            // a load is not an edit, no rename events).
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                object laneNameObj;
+                if (config.TryGetValue("lanename." + lane.ToString(CultureInfo.InvariantCulture), out laneNameObj)
+                    && laneNameObj is string)
+                {
+                    LaneChart.SetLaneName(lane, (string)laneNameObj);
+                }
+            }
             OnDecoderChanged(DecoderCombo, null);
             // D-1: the explicit pin map ("pin.<role>" = lane) — applied AFTER
             // the decoder change so the combos exist. The pre-D-1 "tx" bool
@@ -2327,7 +2544,8 @@ namespace Enf.OcsFFT.App.Views
             return "\"" + value.Replace("\"", "\"\"") + "\"";
         }
 
-        private sealed class DecodeRowItem
+        // R117: internal — the per-decoder windows render the same item.
+        internal sealed class DecodeRowItem
         {
             private readonly string _start, _end, _dur, _kind, _source, _text;
             public DecodeRowItem(string start, string end, string dur, string kind, string source, string text)

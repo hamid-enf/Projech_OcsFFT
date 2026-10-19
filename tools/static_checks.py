@@ -9130,8 +9130,8 @@ def check_r282o_app_icons():
         if ('Icon="/Resources/app.ico"' not in head
                 and 'Icon="/OcsFFT.App;component/Resources/app.ico"' not in head):
             missing.append(os.path.relpath(f, ROOT))
-    if windows != 39:
-        problems.append("the tree's Window count changed (39 expected, %d found) - "
+    if windows != 40:   # R117: +1 (DecoderWindow)
+        problems.append("the tree's Window count changed (40 expected - R117 added the DecoderWindow, %d found) - "
                         "the icon law must follow every new window" % windows)
     if missing:
         problems.append("windows still on the default icon: %s" % missing)
@@ -34184,6 +34184,130 @@ def check_r116_settled_segment():
 
 CHECKS.extend([
     ("R116 his second bench (3229/4 — the recovered 6.3 tail): ENGINE 1 the SETTLED SEGMENT (the R105 settle law and the R115 held law reunified: the bit is the final constant segment's level — the race's 0x0F settles; when the run ends at the capture end after a change, the first segment owns the bit — the golden's ACKs; a constant phase is the old centre). ENGINE 2 the matcher's INVISIBLE CONDITIONS (a foreign non-byte event neither joins nor breaks a byte run — the R103 whole-stream search crosses the transaction boundary at last; same-source non-byte still breaks, foreign bytes still reset). CARDS: the RestartTransaction STOP setup, the noStop index 6->7. Mirror-first: mirror_r116_settled_segment.py, 9 laws (both engines ported, the wall's no-collateral included)", check_r116_settled_segment),
+])
+
+
+def check_r117_la_windows():
+    """R117 — his first interactive LA bench (the decode-dock verdict).
+
+    ONE DECODER, ONE WINDOW (his order: every decoder its own window
+    beside the analyzer — pins summary, status + measurements, its
+    OWN decode table; X hides, removal closes, the owner's close
+    closes all). A CLICK IS NOT A DRAG (the rail reordered on a
+    click's jitter — the 6 px threshold arms the reorder). THE NAME
+    IS HIS (lane names were hard-coded D{n} — double-click renames,
+    empty clears, the session persists lanename.* keys). THE EDITOR
+    NEVER EATS THE RESULTS (bounded scroll; the last horizontal
+    strips wrap columnar, D-7 completed). THE DETACH IS GONE from
+    the analyzer (his order; the host survives in scope/FFT).
+    Mirror-first: mirror_r117_la_windows.py, 9 laws."""
+    problems = []
+    root = SOLUTION
+
+    def body(rel):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % rel)
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    # (1) the decoder window exists, one per instance, hide-not-kill
+    dw = body(os.path.join("src", "OcsFFT.App", "Views", "DecoderWindow.xaml.cs"))
+    if dw is not None:
+        for pin in ("e.Cancel = true;   // X hides",
+                    "public void CloseForReal()",
+                    "public event Action EditRequested;",
+                    "public event Action RedecodeRequested;",
+                    "public event Action<int> RowActivated;"):
+            if pin not in dw:
+                problems.append("the decoder window lost a lifecycle piece (missing %r)" % pin)
+    dwx = body(os.path.join("src", "OcsFFT.App", "Views", "DecoderWindow.xaml"))
+    if dwx is not None:
+        for pin in ("x:Name=\"RowList\"", "x:Name=\"HeaderText\"",
+                    "x:Name=\"PinsText\"", "x:Name=\"StatusText\""):
+            if pin not in dwx:
+                problems.append("the decoder window's XAML lost a piece (missing %r)" % pin)
+        try:
+            import xml.etree.ElementTree as ET
+            ET.fromstring(dwx)
+        except Exception as ex:
+            problems.append("DecoderWindow.xaml is not well-formed: %r" % (ex,))
+
+    law = body(os.path.join("src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs"))
+    if law is not None:
+        for pin in ("Dictionary<DecoderInstanceCfg, DecoderWindow> _decoderWindows",
+                    "OpenDecoderWindow(inst);   // R117: a new decoder's window opens beside the analyzer",
+                    "removedWin.CloseForReal();",
+                    "win.CloseForReal();",          # the owner's Closed sweep
+                    "public DecoderResult LastResult;",
+                    "inst.LastResult = result;",
+                    "RefreshDecoderWindows();   // R117",
+                    "internal sealed class DecodeRowItem",
+                    "InstanceList.MouseDoubleClick += delegate",
+                    "LaneHost.Children.Add(LaneChart);",
+                    "config[\"lanename.\" + lane.ToString",
+                    "LaneChart.SetLaneName(lane, (string)laneNameObj);"):
+            if pin not in law:
+                problems.append("the analyzer lost an R117 piece (missing %r)" % pin)
+        if "LaneHost.HostContent" in law:
+            problems.append("the detach host still receives the lane chart")
+
+    xaml = body(os.path.join("src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml"))
+    if xaml is not None:
+        if "DetachableHost x:Name=\"LaneHost\"" in xaml:
+            problems.append("the analyzer's XAML still hosts the detachable")
+        for pin in ("<Grid x:Name=\"LaneHost\" />",
+                    "x:Name=\"DecoderWindowButton\"",
+                    "MaxHeight=\"340\"",
+                    "<WrapPanel x:Name=\"LinOptionsPanel\"",
+                    "<WrapPanel x:Name=\"Ps2OptionsPanel\"",
+                    "<WrapPanel x:Name=\"JtagOptionsPanel\""):
+            if pin not in xaml:
+                problems.append("the analyzer's XAML lost an R117 piece (missing %r)" % pin)
+        try:
+            import xml.etree.ElementTree as ET
+            ET.fromstring(xaml)
+        except Exception as ex:
+            problems.append("LogicAnalyzerWindow.xaml is not well-formed: %r" % (ex,))
+
+    # (2) the rail: threshold + rename + the programmatic silence
+    chart = body(os.path.join("src", "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs"))
+    if chart is not None:
+        for pin in ("private const double RailDragThresholdPx = 6.0;",
+                    "_railDragArmed = true;",
+                    "still a click — never reorders",
+                    "public event Action<int, string> LaneRenamed;",
+                    "public void SetLaneName(int lane, string name)",
+                    "private void BeginLaneRename(int lane)",
+                    "private void CommitLaneRename(string text)",
+                    "Text = LaneDisplayName(lane),"):
+            if pin not in chart:
+                problems.append("the lane chart lost an R117 piece (missing %r)" % pin)
+
+    # (3) the keyboard map must not advertise the removed feature
+    kmap = body(os.path.join("src", "OcsFFT.App", "Dialogs", "KeyboardMapWindow.xaml.cs"))
+    if kmap is not None and "Detach the lanes" in kmap:
+        problems.append("the keyboard map still advertises the removed LA detach")
+
+    # (4) the mirror
+    mirror = os.path.join(root, "..", "tools", "mirrors", "mirror_r117_la_windows.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r117_la_windows.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "RESULT: PASS (9 laws)" not in r.stdout:
+                problems.append("the R117 mirror did not pass 9/9:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R117 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R117 his first interactive LA bench (the decode-dock verdict): ONE DECODER ONE WINDOW (per-instance window beside the analyzer — its pins, status + edge measurements, its OWN decode table from LastResult; Add auto-opens, X hides (decoding continues), removal/owner-close close for real). A CLICK IS NOT A DRAG (the 6 px rail threshold kills the click-jitter reorder). THE NAME IS HIS (double-click a rail name to rename the pin — D{n} default underneath, lanename.* session keys, programmatic restores silent). THE EDITOR NEVER EATS THE RESULTS (bounded 340 px scroll; type/buttons/pins strips + the LIN/PS2/JTAG holdouts wrap columnar — D-7 completed). THE DETACH IS GONE from the analyzer (DetachableHost remains only in scope/FFT, pending his word) + the keyboard map trued. Mirror-first: mirror_r117_la_windows.py, 9 laws", check_r117_la_windows),
 ])
 
 
