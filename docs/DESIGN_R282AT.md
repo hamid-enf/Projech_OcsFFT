@@ -13289,3 +13289,30 @@ the tokenizer grew numbers and digraphs; the `using (...) {` body
 brace is not an initializer — paren-aware classification; one
 declaration rule, no fast paths that skip tokens). Teeth proven on
 the exact reintroduced disease. Stamp R282.221 / 0.1.221.
+## PART R121 — the accessibility round (his CS0051): a public surface carries only public types
+
+HIS BENCH: Transport green (the R120 verdict held), then the App's
+wpftmp markup compile stopped: CS0051 — DecoderWindow.Refresh
+(public, on the public DecoderWindow) takes
+IEnumerable<LogicAnalyzerWindow.DecodeRowItem>, and DecodeRowItem
+was internal (R117 made it internal so the second window could
+name it — reachable, but C#'s consistency law forbids a signature
+type less accessible than the member exposing it). The R120 seam
+audit verified the type exists and is nameable; it never asked
+whether it may legally APPEAR in a public signature. His compiler
+asked. THE LAW: a public surface carries only public types — a
+DTO shared between windows is public currency; declare it public
+or keep the consumer no more accessible.
+
+THE FIX: DecodeRowItem is public (a six-string display DTO; public
+is its honest level). THE SIBLING SWEEP: all 34 less-accessible
+types declared in OcsFFT.App adjudicated — every public-line
+mention is a private row class's own constructor (capped by its
+class, legal), no second escape anywhere. THE GUARD (check #387 +
+mirror_r121_accessibility.py, 5 laws): a brace walk tracking the
+enclosing-class accessibility stack — a public header scanned
+while every enclosing type is public may not mention a
+less-accessible type (same-file or Outer.Inner); capped members
+never flag. Teeth proven on his exact line (the sweep flags
+DecoderWindow.xaml.cs:56 with the type reverted). Stamp
+R282.222 / 0.1.222.

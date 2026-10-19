@@ -34243,7 +34243,7 @@ def check_r117_la_windows():
                     "public DecoderResult LastResult;",
                     "inst.LastResult = result;",
                     "RefreshDecoderWindows();   // R117",
-                    "internal sealed class DecodeRowItem",
+                    "public sealed class DecodeRowItem",   # R121-trued: internal -> public (his CS0051 — a public signature carries only public types)
                     "InstanceList.MouseDoubleClick += delegate",
                     "LaneHost.Children.Add(LaneChart);",
                     "config[\"lanename.\" + lane.ToString",
@@ -34554,6 +34554,57 @@ def check_r120_scope_sweep():
 
 CHECKS.extend([
     ("R120 the compile round (his bench CS0103 x2 in Transport — the R118 cards borrowed `codes` from the closed R282m sibling block): the fix (the block owns syncCodes), the R113 seam audit of every R117-R119 App file symbol-by-symbol (his build stops at Transport — the App had never seen a compiler: DecoderWindow names/handlers, IDecoder.LaneOf/Pins/Role, Color[] palette, Rect/WorkArea, the badge hooks' statement contexts, Log/ScopeTapHub plumbing — all verified against definitions), and the standing guard: a brace-aware SCOPE SWEEP over the card-hosting self-test files (paren-aware brace classification, real number/digraph tokenization, member-vs-local adjudication; teeth proven on the reintroduced disease, both healthy shapes spared). Mirror-first: mirror_r120_scope_sweep.py, 5 laws", check_r120_scope_sweep),
+])
+
+
+def check_r121_accessibility():
+    """R121 — the accessibility round (his CS0051 in the wpftmp pass).
+
+    DecoderWindow.Refresh is public on a public window and took
+    IEnumerable<DecodeRowItem> — DecodeRowItem internal (R117's
+    shallowness: reachable in-assembly, but a public signature may
+    not expose a less-accessible type). THE LAW: a public surface
+    carries only public types (a DTO shared between windows is
+    public currency). The guard: an accessibility sweep over
+    OcsFFT.App — members inside a less-accessible class are capped
+    by it and never flag (the 34 private row classes' public ctors).
+    Mirror-first: mirror_r121_accessibility.py, 5 laws."""
+    problems = []
+    root = SOLUTION
+
+    def body(rel):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % rel)
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    law = body(os.path.join("src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs"))
+    if law is not None:
+        if "public sealed class DecodeRowItem" not in law:
+            problems.append("DecodeRowItem is not public (the CS0051 returns)")
+        if "internal sealed class DecodeRowItem" in law:
+            problems.append("the internal DecodeRowItem is back under a public signature")
+
+    repo = os.path.dirname(root)
+    mirror = os.path.join(repo, "tools", "mirrors", "mirror_r121_accessibility.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r121_accessibility.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS (5 laws)" not in r.stdout:
+                problems.append("the R121 accessibility sweep did not pass 5/5:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R121 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R121 the accessibility round (his CS0051: DecoderWindow.Refresh — public on a public window — exposed the INTERNAL DecodeRowItem; the R120 audit verified existence, never signature legality): THE LAW (a public surface carries only public types; the shared row DTO is public currency), the one-word fix, the manual adjudication of all 34 less-accessible types in App (every public-line hit is a private row's own ctor — capped, legal), and the standing guard: the accessibility sweep (enclosing-class accessibility stack; capped members never flag; same-file + Outer.Inner forms; teeth proven on his exact line). Mirror-first: mirror_r121_accessibility.py, 5 laws", check_r121_accessibility),
 ])
 
 

@@ -2544,8 +2544,12 @@ namespace Enf.OcsFFT.App.Views
             return "\"" + value.Replace("\"", "\"\"") + "\"";
         }
 
-        // R117: internal — the per-decoder windows render the same item.
-        internal sealed class DecodeRowItem
+        // R117: the per-decoder windows render the same item. R121
+        // (his CS0051): PUBLIC, not internal — DecoderWindow.Refresh is
+        // public on a public window, and a public signature may not
+        // expose a less-accessible type. The row item is a plain
+        // display DTO (six strings); public is its honest level.
+        public sealed class DecodeRowItem
         {
             private readonly string _start, _end, _dur, _kind, _source, _text;
             public DecodeRowItem(string start, string end, string dur, string kind, string source, string text)
