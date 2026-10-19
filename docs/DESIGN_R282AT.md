@@ -12916,3 +12916,65 @@ unbounded, the cursor back to full snapshots) + the honest control
 GREEN. Battery 377/377.
 
 Firmware untouched. Stamp R282.212 / 0.1.212.
+
+## PART R112 — the last three of the open-36: the seam, the budget's verdict, the autoset idea's verdict (wave 10)
+
+Three findings adjudicated — one implemented, two closed with their
+witnesses:
+
+* S4-03 THE SEAM AT THE DEPTH KNOB: OnMemoryChanged copied the
+  current rings' tails ON THE UI THREAD at the click moment and
+  published pre-filled fresh rings; the worker adopted them at its
+  next tick head. A drain tick already in flight appended its
+  samples to the OLD ring AFTER the UI's copy — and the old ring
+  was dropped at the adoption: a SILENT SEAM in the deep history
+  (DeepMeasure and the export miss up to a tick's worth of samples,
+  ~16 ms, on every depth change). THE LAW: THE WORKER CARRIES THE
+  TAIL — the rolling branch publishes EMPTY fresh rings (capacity
+  only); the drain's adoption, at its tick head — the one point
+  where no append is in flight, because this very tick appends only
+  AFTER the head and ticks are serialized on the worker — copies
+  the tail from the old ring into the fresh one itself. The carry
+  is complete by construction (everything every previous tick
+  appended is in the old ring at the head). The stopped-drain
+  branch (idle or triggered — no concurrent appender exists) keeps
+  the UI-side carry: the old shape, now the SAFE branch.
+* S7-05 THE BUDGET'S VERDICT (closed bench-decided): the report's
+  own text — «the safe cap must be set by experiment 6b, not a
+  guess». The experiment path EXISTS on the tree since GPT-F13:
+  the OCSFFT_CHART_SINK=budget:N arm caps EVERY chart Append at
+  the boundary, POINT-honest (a cap below the envelope's 4-point
+  floor is REFUSED, and so is garbage — a typo never silently
+  becomes a cap), with the unit migration documented (the pre-F13
+  arm counted buckets: its budget:4096 is this arm's budget:8192).
+  The DEFAULT is the B4 law's own bound (16384 points = 8192
+  min/max buckets, >= 4 pairs per pixel at any width <= 2048). The
+  NUMBER is the bench's to pick — ser/dmax at budget:4096/8192/
+  16384 on his machine; the recipe rides TEST_QUEUE R112. The row
+  closes bench-decided, the knob the witness, the default
+  untouched until his bench speaks.
+* S8-08 THE AUTOSET IDEA'S VERDICT (closed superseded): the
+  auditor's idea — Autoset should also fix the timebase and the
+  trigger level — predates and directly contradicts the user's OWN
+  later standing order, the R282y law: «نمیخوام اسکیل بندی و
+  پوزیشن ایکس و وای رو [تغییر بده] … چنل دو من دی سی بود و روی
+  محور مینیمم صفر باید قرار بگیره» — Auto-set NEVER touches a
+  useful trace's scale or position, and the X axis is exactly what
+  the order forbids. The R282aa v3 shape stays: rescue-only
+  vertical (an invisible trace gets the position-first rescue, the
+  scale only when nothing fits; a visible-but-thin trace is
+  rescaled at its own midline; an honest DC at its true place is
+  never touched). A horizontal autoset is a NEW feature round if
+  the owner ever asks — his call, not the auditor's.
+
+Mirror-first: mirror_r112_last_three.py, 10 laws (the disease
+reproduced, the worker-carry law across a multi-tick window, the
+capacity clamp, the stopped branch, the zero-seam invariant; the
+knob + its floor + the bench-decided verdict; the owner's order +
+the shape that stays). App-layer round — no console cards (the
+standing law; the bench items below carry the rest). Negatives 3/3
+RED (the UI copy back in the rolling branch — the seam disease,
+the adoption carry gone, the stopped-branch carry gone) + the
+honest control GREEN. Battery 378/378.
+
+Firmware untouched. Stamp R282.213 / 0.1.213.

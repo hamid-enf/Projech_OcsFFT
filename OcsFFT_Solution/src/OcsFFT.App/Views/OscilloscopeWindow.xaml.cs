@@ -2612,33 +2612,46 @@ namespace Enf.OcsFFT.App.Views
                 : MemoryCombo.SelectedIndex == 2 ? 5000000 : 1000000;
             if (cap == _deepBufferCap) return;
             _deepBufferCap = cap;
+            // R112 (S4-03): the rolling branch publishes EMPTY rings —
+            // the WORKER carries the tail at the adoption (the tick
+            // head, the one point where no append is in flight: this
+            // very tick appends only AFTER the head, and ticks are
+            // serialized on the worker). The old shape copied the tail
+            // HERE, on the UI, at the click moment — a drain tick in
+            // flight appended its samples to the OLD ring after the
+            // copy, and the old ring was dropped at the adoption: a
+            // silent seam in the deep history on every depth change
+            // (DeepMeasure/export missed up to a tick's worth).
             var freshRings = new ScopeAcquisition.DeepRing[_deepBuffer.Length];
             for (int ch = 0; ch < _deepBuffer.Length; ch++)
             {
-                var fresh = new ScopeAcquisition.DeepRing(cap);
-                int keep = Math.Min(_deepBuffer[ch].Count, cap);
-                if (keep > 0)
-                {
-                    var tail = new double[keep];
-                    _deepBuffer[ch].CopyTail(tail);
-                    fresh.AddRange(tail);
-                }
-                freshRings[ch] = fresh;
+                freshRings[ch] = new ScopeAcquisition.DeepRing(cap);
             }
             // R282at A6: the knob's swap is a PUBLISHED request — the
             // drain adopts the fresh rings at its tick head (no AddRange
             // ever lands on a ring the UI is re-seating); with the drain
             // stopped the UI adopts its own ask directly, exactly as
-            // before. The tail rides inside the fresh ring either way.
+            // before.
             if (_running && !_triggerMode)
             {
-                _deepSwapPending = freshRings;
+                _deepSwapPending = freshRings;   // EMPTY — the worker carries the tail (R112/S4-03)
             }
             else
             {
+                // the drain is stopped — no concurrent appender exists;
+                // the UI-side carry is safe BY CONSTRUCTION (the old
+                // shape, now the SAFE branch)
                 for (int ch = 0; ch < _deepBuffer.Length; ch++)
                 {
-                    _deepBuffer[ch] = freshRings[ch];
+                    var fresh = freshRings[ch];
+                    int keep = Math.Min(_deepBuffer[ch].Count, cap);
+                    if (keep > 0)
+                    {
+                        var tail = new double[keep];
+                        _deepBuffer[ch].CopyTail(tail);
+                        fresh.AddRange(tail);
+                    }
+                    _deepBuffer[ch] = fresh;
                 }
             }
             if (DisplayHint != null)
@@ -7206,7 +7219,22 @@ namespace Enf.OcsFFT.App.Views
                 _deepSwapPending = null;
                 for (int ds = 0; ds < adoptDeep.Length && ds < _deepBuffer.Length; ds++)
                 {
-                    if (adoptDeep[ds] != null) _deepBuffer[ds] = adoptDeep[ds];
+                    if (adoptDeep[ds] == null) continue;
+                    // R112 (S4-03): THE WORKER CARRIES THE TAIL — at the
+                    // tick head no append is in flight (this very tick
+                    // appends only after the head; ticks are serialized
+                    // on the worker), so the old ring holds EVERYTHING
+                    // every previous tick appended: the carry is
+                    // complete by construction, the seam is dead.
+                    ScopeAcquisition.DeepRing oldRing = _deepBuffer[ds];
+                    int keep = Math.Min(oldRing.Count, adoptDeep[ds].Capacity);
+                    if (keep > 0)
+                    {
+                        var carryTail = new double[keep];
+                        oldRing.CopyTail(carryTail);
+                        adoptDeep[ds].AddRange(carryTail);
+                    }
+                    _deepBuffer[ds] = adoptDeep[ds];
                 }
             }
             // R255-a (the math continuity law) / R255-b (BUG-016): the math

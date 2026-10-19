@@ -33708,6 +33708,99 @@ CHECKS.extend([
 ])
 
 
+def check_r112_last_three():
+    """R112 — the last three of the open-36 (wave 10): the deep ring's
+    seam (S4-03), the chart budget's verdict (S7-05), and the autoset
+    idea's verdict (S8-08).
+
+    S4-03: OnMemoryChanged copied the rings' tails ON THE UI at the
+    click moment and published pre-filled fresh rings; a drain tick in
+    flight appended to the OLD ring after the copy, and the old ring
+    was dropped at the adoption — a silent seam in the deep history
+    on every depth change. LAW: THE WORKER CARRIES THE TAIL — the
+    rolling branch publishes EMPTY rings; the drain's adoption, at
+    its tick head (no append in flight: this tick appends only after
+    the head; ticks serialized on the worker), copies the tail from
+    the old ring itself. The stopped-drain branch (no concurrent
+    appender) keeps the UI-side carry.
+
+    S7-05 (closed bench-decided): the report's own demand — the safe
+    cap must be set by experiment 6b, not a guess. The experiment
+    path EXISTS (OCSFFT_CHART_SINK=budget:N, POINT-honest since
+    GPT-F13, the 4-point floor refused); the default is the B4 law's
+    bound (16384). The NUMBER is the bench's (ser/dmax at
+    4096/8192/16384 — the recipe in TEST_QUEUE R112).
+
+    S8-08 (closed superseded): the auditor's horizontal-autoset idea
+    predates and contradicts the user's OWN R282y order («نمیخوام
+    اسکیل بندی و پوزیشن ایکس و وای رو تغییر بده») — Auto-set NEVER
+    touches a useful trace, and the X axis is exactly what the order
+    forbids. The R282aa v3 rescue-only vertical shape stays; a
+    horizontal autoset is a new feature round if the owner asks.
+
+    Mirror-first: mirror_r112_last_three.py, 10 laws."""
+    problems = []
+    scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    if not os.path.exists(scope_path):
+        return ["%s is gone" % scope_path]
+    with open(scope_path, "r", encoding="utf-8-sig") as f:
+        scope = f.read()
+
+    # (1) the worker carries the tail
+    for pin in ("R112 (S4-03): the rolling branch publishes EMPTY rings",
+                "_deepSwapPending = freshRings;   // EMPTY — the worker carries the tail (R112/S4-03)",
+                "R112 (S4-03): THE WORKER CARRIES THE TAIL",
+                "oldRing.CopyTail(carryTail);",
+                "adoptDeep[ds].AddRange(carryTail);"):
+        if pin not in scope:
+            problems.append("the R112 carry lost a piece (missing %r)" % pin)
+    # the adoption carry must sit INSIDE the _deepSwapPending adoption
+    ix_adopt = scope.find("adoptDeep = _deepSwapPending;")
+    ix_carry = scope.find("oldRing.CopyTail(carryTail);")
+    if not (0 <= ix_adopt < ix_carry):
+        problems.append("the carry must live in the drain's _deepSwapPending adoption (the tick head)")
+    # the STOPPED branch keeps its own safe carry (no concurrent appender)
+    if "the UI-side carry is safe BY CONSTRUCTION" not in scope \
+            or "fresh.AddRange(tail);" not in scope:
+        problems.append("the stopped-drain branch must keep its UI-side carry (no concurrent appender — the old shape, the SAFE branch)")
+    # the rolling branch must NOT pre-fill (the UI-side copy is the disease)
+    ix_onmem = scope.find("private void OnMemoryChanged")
+    ix_pending = scope.find("_deepSwapPending = freshRings;", ix_onmem)
+    ix_ui_copy = scope.find("_deepBuffer[ch].CopyTail(tail);", ix_onmem)
+    if not (0 <= ix_onmem < ix_pending):
+        problems.append("OnMemoryChanged must still publish the swap request")
+    elif ix_ui_copy > 0 and ix_ui_copy < ix_pending:
+        problems.append("the UI-side tail copy is back in the ROLLING branch (the S4-03 seam disease)")
+
+    # (2) the S7-05 closure witnesses (the knob + the B4 default stay)
+    for pin in ("ChartSinkBudgetCap", "if (spanBudget > 16384) spanBudget = 16384;"):
+        if pin not in scope:
+            problems.append("the S7-05 closure witness is gone (missing %r)" % pin)
+
+    # (3) the S8-08 closure witnesses (the R282y/aa-v3 law stays, verbatim)
+    for pin in ("R282y (his FINAL Auto-set order", "R282aa v3"):
+        if pin not in scope:
+            problems.append("the S8-08 closure witness is gone (the R282y/R282aa laws must stay at OnAutoSet — missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r112_last_three.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r112_last_three.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r112_last_three.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R112 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R112 the last three of the open-36 (wave 10). S4-03: the depth knob copied the rings' tails on the UI at the click moment — a drain tick in flight appended to the old ring after the copy and the old ring was dropped at the adoption (a silent seam in the deep history, every depth change). LAW: the worker carries the tail (EMPTY fresh rings published; the adoption at the tick head — no append in flight, complete by construction; the stopped-drain branch keeps the safe UI carry). S7-05 CLOSED BENCH-DECIDED: the report's own demand (experiment 6b, not a guess) is satisfied by the knob (OCSFFT_CHART_SINK=budget:N, POINT-honest since GPT-F13, the 4-point floor refused); the default stays the B4 bound (16384) until his bench picks the number (ser/dmax at 4096/8192/16384, the recipe in TEST_QUEUE). S8-08 CLOSED SUPERSEDED: the horizontal-autoset idea contradicts the user's own R282y order (never touch a useful trace's scale or the X axis); the R282aa v3 rescue-only vertical shape stays. Mirror-first: mirror_r112_last_three.py, 10 laws", check_r112_last_three),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
