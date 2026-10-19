@@ -223,6 +223,22 @@
                             <ComboBoxItem Content="&#247;32" />
                             <ComboBoxItem Content="&#247;64" />
                         </ComboBox>
+                        <!-- R119 (his question: is the mid-run XFER queue a bug?
+                             Answer: BY DESIGN — the firmware refuses SET_ACQ_CONFIG
+                             while streaming (ST_ORDER) because a session is one
+                             homogeneous sample grid; the change rides the next
+                             Run's configure. R282j announced that in the hint, but
+                             a hint is overwritten by the next hint — this badge
+                             PERSISTS beside the combo while the queued value
+                             differs from the streaming one, and clears when a run
+                             adopts it.) -->
+                        <Border x:Name="TransferPendingBadge" Visibility="Collapsed" VerticalAlignment="Center"
+                                Margin="8,0,0,0" Padding="5,1,5,1" CornerRadius="3"
+                                BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1"
+                                ToolTip="This XFER/K change is QUEUED: the board cannot switch the wire family mid-stream (the firmware refuses a re-configure while streaming — a capture session is one homogeneous sample grid, by design). It applies automatically with the NEXT Run — no Stop needed. The badge clears when a run adopts it.">
+                            <TextBlock Text="queued — applies next RUN" FontSize="10.5"
+                                       Foreground="{DynamicResource Brush.Warning}" />
+                        </Border>
                     </WrapPanel>
 
                     <!-- R267 (his dial verdict: «این اسلاید برایی که گذاشتی

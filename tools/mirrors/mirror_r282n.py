@@ -169,8 +169,8 @@ def law_c_sources():
     check("C2: the board handle is the SCOPE'S live session (the one-session law)",
           "ScopeTapHub.LiveBoard" in code
           and "the editor never opens its own device" in code)
-    check("C3: the upload AND the stop both ride the background thread",
-          code.count("System.Threading.ThreadPool.QueueUserWorkItem") == 2)
+    check("C3: the upload, the stop AND the R118 sync ride the background thread",
+          code.count("System.Threading.ThreadPool.QueueUserWorkItem") == 3)   # R118: + the sync verb
     check("C4: the verdict is the BOARD'S OWN ECHO (not our request)",
           "echo.Points" in code and "echo.Received" in code
           and "the board's own echo" in code)

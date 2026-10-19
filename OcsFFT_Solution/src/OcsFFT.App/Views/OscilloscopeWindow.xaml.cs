@@ -2863,22 +2863,60 @@ namespace Enf.OcsFFT.App.Views
 
         private void AnnounceTransferPendingIfRunning()
         {
-            if (!_running || TransferModeCombo == null) return;
-            Enf.OcsFFT.Transport.EnfDevice enf =
-                _runDevice as Enf.OcsFFT.Transport.EnfDevice;
-            if (enf == null) return;   // a non-ENF run has no wire family to queue
-            byte want = SelectedTransferMode();
-            // the R282b law: K is 1 by law on RAW (the run-start path forces
-            // it; the announcement must not read the disabled combo's ÷2)
-            ushort wantK = want == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                ? (ushort)1 : SelectedTransferK();
-            if (want == enf.TransferMode && wantK == enf.DecimK) return;   // nothing actually changed
+            // R119: the badge is the PERSISTENT face of this announcement
+            // (the hint text below is overwritten by the next hint; the
+            // badge beside the XFER combo stays until a run adopts the
+            // queued value — his "is this a bug?" question is answered
+            // ON the control, by design).
+            byte want;
+            ushort wantK;
+            Enf.OcsFFT.Transport.EnfDevice enf;
+            bool pending = TransferPending(out want, out wantK, out enf);
+            if (TransferPendingBadge != null)
+            {
+                TransferPendingBadge.Visibility =
+                    pending ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (!pending) return;
             ConfigHint.Text = "XFER " + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(want)
                 + " \u00f7" + wantK.ToString(CultureInfo.InvariantCulture)
                 + " queued \u2014 the board is streaming "
                 + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(enf.TransferMode)
                 + " \u00f7" + enf.DecimK.ToString(CultureInfo.InvariantCulture)
-                + "; the wire family is sent with the NEXT Run (Stop is not needed \u2014 the change rides the next configure).";
+                + "; the wire family is sent with the NEXT Run (Stop is not needed \u2014 the change rides the next configure). The amber badge beside XFER stays until a run adopts it.";
+        }
+
+        /// <summary>R119: is the combo's choice queued behind the live
+        /// run? (the ONE computation behind the hint and the badge).</summary>
+        private bool TransferPending(out byte want, out ushort wantK,
+            out Enf.OcsFFT.Transport.EnfDevice enf)
+        {
+            want = 0;
+            wantK = 1;
+            enf = null;
+            if (!_running || TransferModeCombo == null) return false;
+            enf = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+            if (enf == null) return false;   // a non-ENF run has no wire family to queue
+            want = SelectedTransferMode();
+            // the R282b law: K is 1 by law on RAW (the run-start path
+            // forces it; never read the disabled combo's K there)
+            wantK = want == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                ? (ushort)1 : SelectedTransferK();
+            return want != enf.TransferMode || wantK != enf.DecimK;
+        }
+
+        /// <summary>R119: refresh the queued badge WITHOUT the hint (the
+        /// run start/stop sites — a run that adopts the queued value, or
+        /// the stop that ends the queue, clears it here).</summary>
+        private void RefreshTransferPendingBadge()
+        {
+            if (TransferPendingBadge == null) return;
+            byte want;
+            ushort wantK;
+            Enf.OcsFFT.Transport.EnfDevice enf;
+            TransferPendingBadge.Visibility =
+                TransferPending(out want, out wantK, out enf)
+                    ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>R282: the run-start hint — the honest numbers law. The
@@ -3701,6 +3739,7 @@ namespace Enf.OcsFFT.App.Views
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint();   // R282: the honest numbers (transfer / low-rate), written once
+            RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             _streamTimer.Start();
             // R282at part B (law 8): the START order's last step — the
             // inputs are frozen + published, BeginStream already ran: the
@@ -4048,6 +4087,7 @@ namespace Enf.OcsFFT.App.Views
             _running = true;
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint();   // R282: the honest numbers (transfer / low-rate), written once
+            RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             int generation = ++_triggerGeneration;
             _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
             _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog starts armed
@@ -4340,6 +4380,7 @@ namespace Enf.OcsFFT.App.Views
                 _running = false;
                 StopRunDevice();   // R115: the border closes with the run
                 RunButton.Content = "Run";
+                RefreshTransferPendingBadge();   // R119: the run ended — the queue (if any) is over
                 // R268 (his Single verdict: «سینگل رو که می‌زنم روی چارت
                 // اصلی دیتا دیگه نمایش داده نمی‌شه … مجبورم تیک اوورویو
                 // بذارم و بعد سینگل بزنم و بعد دوباره روی اوورویو بزنم»):
@@ -6897,6 +6938,7 @@ namespace Enf.OcsFFT.App.Views
             _running = false;
             string deviceAccounting = StopRunDevice();   // R115: the border closes with the run
             RunButton.Content = "Run";
+                RefreshTransferPendingBadge();   // R119: the run ended — the queue (if any) is over
             ScopeChart.EndStream();
             if (reason != null)
             {

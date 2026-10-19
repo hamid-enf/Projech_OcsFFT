@@ -9049,8 +9049,8 @@ def check_r282n_editor_board_output():
             ("_dacUploadBusy", "the re-entrancy gate")):
         if needle not in code:
             problems.append("the editor lost %s (%s)" % (needle, why))
-    if code.count("System.Threading.ThreadPool.QueueUserWorkItem") != 2:
-        problems.append("BOTH the upload and the stop must ride the background thread")
+    if code.count("System.Threading.ThreadPool.QueueUserWorkItem") != 3:
+        problems.append("ALL THREE board round-trips (upload, stop, R118 sync) must ride the background thread")
 
     # (2) the ghost loop - and the wrap point is GONE
     if "drawn[effective.Length] = effective[0]" in code or "effective.Length + 1]" in code:
@@ -34427,6 +34427,77 @@ def check_r118_dac_sync():
 
 CHECKS.extend([
     ("R118 his dual-DAC bench (phase + crosstalk): PHASE IS A COMMAND (the SYNC verb 0x36, channel-less — every RUNNING channel restarts from sample 0 at one instant: stop timers, abort+re-arm DMAs at the buffer start, UG-zero counters, back-to-back starts; the E_SYNCED echo mask 0x37 is the device's truth, mask 0 an honest no-op, NULL/refusing ports ST_PARAM; stopped channels never start; old firmware refuses the channel-less frame honestly). SHARED REGISTERS WRITTEN ONCE (DAC1->MCR write-once — the one non-channel-local write closed). THE DIAG STOPS LYING (the AWG state, not NOT STARTED). Host: SetDacSync + BuildSyncPayload + echo mask (-1 = pre-R118 echo) + the fake twin + wire goldens (frame CRC 0xE584, echo ck 0xE23A) + the ARB editor's Sync-both button. The firmware battery runs here (167/167 host, 115/115 port-stub, ASan sides). Mirror-first: mirror_r118_dac_sync.py, 8 laws", check_r118_dac_sync),
+])
+
+
+def check_r119_xfer_badge():
+    """R119 — his XFER question: bug, or by design?
+
+    BY DESIGN (traced): the firmware refuses SET_ACQ_CONFIG while
+    streaming (ST_ORDER — a session is one homogeneous sample grid),
+    the client refuses Configure() while Streaming; a mid-run XFER/K
+    change is QUEUED and rides the next Run's configure (no Stop
+    needed). R282j announced it in the hint — transient. R119 adds
+    the persistent amber badge beside the combo, driven by ONE
+    computation (TransferPending) with the hint, cleared by the run
+    that adopts the value or the stop that ends the queue.
+    Mirror-first: mirror_r119_xfer_badge.py, 5 laws."""
+    problems = []
+    root = SOLUTION
+
+    def body(rel, base=None):
+        path = os.path.join(base or root, rel)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % rel)
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    repo = os.path.dirname(root)
+
+    # the firmware's design wall (why "queued" is the honest answer)
+    ctl = body("firmware/enf/enf_ctl.c", repo)
+    if ctl is not None and "ENF_CMD_SET_ACQ_CONFIG" in ctl:
+        seg = ctl.split("ENF_CMD_SET_ACQ_CONFIG")[1][:900]
+        if "ENF_ST_ORDER" not in seg and "ST_ORDER" not in seg:
+            problems.append("the firmware's mid-stream reconfigure wall (ST_ORDER) is gone — the badge's rationale must be revisited")
+
+    xaml = body(os.path.join("src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml"))
+    if xaml is not None:
+        for pin in ("x:Name=\"TransferPendingBadge\"",
+                    "queued — applies next RUN",
+                    "Brush.Warning"):
+            if pin not in xaml:
+                problems.append("the scope XAML lost the queued badge (missing %r)" % pin)
+
+    code = body(os.path.join("src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"))
+    if code is not None:
+        for pin in ("private bool TransferPending(out byte want, out ushort wantK,",
+                    "private void RefreshTransferPendingBadge()"):
+            if pin not in code:
+                problems.append("the scope lost the badge computation (missing %r)" % pin)
+        starts = code.count("RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER")
+        stops = code.count("RefreshTransferPendingBadge();   // R119: the run ended")
+        if starts != 2 or stops != 2:
+            problems.append("the badge lifecycle hooks moved (start sites=%d, stop sites=%d — want 2+2)" % (starts, stops))
+
+    mirror = os.path.join(repo, "tools", "mirrors", "mirror_r119_xfer_badge.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r119_xfer_badge.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "RESULT: PASS (5 laws)" not in r.stdout:
+                problems.append("the R119 mirror did not pass 5/5:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R119 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R119 his XFER question — VERDICT: BY DESIGN, NOT A BUG (the firmware refuses SET_ACQ_CONFIG mid-stream with ST_ORDER and the client refuses Configure while Streaming — a session is one homogeneous sample grid; the change is queued and rides the next Run's configure, no Stop needed). The real gap was honesty: R282j's hint was transient, so the combo later displayed a value the session was not running. Now a persistent amber badge ('queued — applies next RUN', Brush.Warning) sits beside the XFER combo, lit exactly while the combo's choice differs from the streaming one (ONE computation shared with the hint; the RAW-K=1 law preserved; a non-ENF run never lights it), cleared by the adopting run or the stop (2+2 lifecycle hooks). Mirror-first: mirror_r119_xfer_badge.py, 5 laws", check_r119_xfer_badge),
 ])
 
 
