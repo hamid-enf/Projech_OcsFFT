@@ -33507,6 +33507,105 @@ CHECKS.extend([
 ])
 
 
+def check_r110_s2_trio():
+    """R110 — the S2 trio (wave 8 of the open-36): the reset's stale
+    expectation (S2-06), the SMBus PEC verdict (S2-07), and the
+    faithful replay's backpressure (S2-08).
+
+    S2-06: DeviceStreamSource.Reset discarded the pending data and the
+    R282ac ledgers but KEPT _nextIndex/_sawIndex — a device restarting
+    its stream from index 0 after a Reset (a replay re-run, a board
+    reset mid-session) hit the duplicate law for EVERY frame: the
+    whole stream skipped as retransmits, counted but never shown.
+    LAW: the Reset re-arms the expectation with the data it discards
+    (_sawIndex = false, _nextIndex = 0); the honesty counters stay
+    (R282ac); the MID-STREAM backward index without a Reset stays a
+    duplicate-skip (the R88 retransmit contract).
+
+    S2-07 (closed by protocol): the SMBus PEC is CRC-8 poly 0x07 init
+    0 — the SPECIFICATION'S OWN packet error check; the strength
+    (undetected ~2^-8 per message) is the spec's envelope, not our
+    choice; a stronger hash rejects valid devices' messages. Our
+    SmbusDecoder.Crc8 implements the spec exactly (check value 0xF4
+    over '123456789').
+
+    S2-08: FileBackend's replay pushed frames as fast as the CPU
+    allowed into the tap's bounded ring — a slower consumer got
+    OverflowDroppedSamples while the file's own header promised
+    'replay is faithful, never resampled'. LAW: THE PACED REPLAY — a
+    consumer-owned WaitForRoom delegate (volatile), checked between
+    frames in 5 ms sleep slices; no lock held in the wait (Stop's
+    Join can never deadlock), the stop flag re-checked every slice,
+    null keeps the old unpaced shape, the completion fires only when
+    every sample landed.
+
+    Mirror-first: mirror_r110_s2_trio.py, 8 laws."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    dss = os.path.join(core, "Devices", "DeviceStreamSource.cs")
+    fb = os.path.join(core, "Devices", "FileBackend.cs")
+    sm = os.path.join(core, "Signals", "Decoders", "SmbusDecoder.cs")
+    cases = os.path.join(core, "SelfTest", "SelfTestCases.cs")
+    for path in (dss, fb, sm, cases):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    dss_c, fb_c, sm_c, cases_c = (rd(x) for x in (dss, fb, sm, cases))
+
+    # (1) the re-armed Reset
+    for pin in ("_nextIndex = 0;", "_sawIndex = false;"):
+        if pin not in dss_c:
+            problems.append("the R110 Reset re-arm lost a piece (missing %r)" % pin)
+    ix_emit = dss_c.find("_emitWireArmed = false;")
+    ix_rearm = dss_c.find("_nextIndex = 0;")
+    if not (0 <= ix_emit < ix_rearm):
+        problems.append("the re-arm must sit in Reset (after the ledger clears)")
+
+    # (2) the paced replay
+    for pin in ("public volatile Func<bool> WaitForRoom;",
+                "Func<bool> waitForRoom = WaitForRoom;",
+                "if (waitForRoom == null || !waitForRoom()) break;",
+                "Thread.Sleep(5);"):
+        if pin not in fb_c:
+            problems.append("the R110 paced replay lost a piece (missing %r)" % pin)
+    # the wait must live INSIDE RunReplay's frame loop, stop-checked
+    ix_loop = fb_c.find("long frameIndex = 0;")
+    ix_wait = fb_c.find("Func<bool> waitForRoom = WaitForRoom;")
+    if not (0 <= ix_loop < ix_wait):
+        problems.append("the paced wait must sit inside the replay frame loop")
+
+    # (3) the PEC verdict's witness (the spec's own series, untouched)
+    for pin in ("public static int Crc8(IEnumerable<int> message)",
+                "crc = (crc & 0x80) != 0 ? ((crc << 1) ^ 0x07) & 0xFF : (crc << 1) & 0xFF;"):
+        if pin not in sm_c:
+            problems.append("the SMBus PEC series drifted from the spec (missing %r)" % pin)
+
+    # (4) the console cards
+    for pin in ("R110/the re-armed Reset:", "R110/the faithful replay:"):
+        if pin not in cases_c:
+            problems.append("the R110 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r110_s2_trio.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r110_s2_trio.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r110_s2_trio.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R110 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R110 the S2 trio (wave 8 of the open-36). S2-06: Reset kept _nextIndex/_sawIndex — a device restarting from index 0 after a Reset had EVERY frame skipped as a duplicate (silent death, counted but never shown). LAW: the Reset re-arms the expectation with the data it discards; the R282ac honesty counters stay; the mid-stream backward index without a Reset stays the R88 duplicate-skip. S2-07 CLOSED BY PROTOCOL: the SMBus PEC is CRC-8 poly 0x07 init 0 — the specification's own law (check value 0xF4); the strength is the spec's envelope, a stronger hash rejects valid devices. S2-08: the replay pushed frames at full speed into the bounded ring while the file's header promised 'replay is faithful'. LAW: the paced replay — the consumer-owned WaitForRoom delegate, 5 ms sleep slices between frames, no lock held (Stop's Join can never deadlock), stop re-checked every slice, null keeps the old shape, the completion fires only when every sample landed. Mirror-first: mirror_r110_s2_trio.py, 8 laws", check_r110_s2_trio),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

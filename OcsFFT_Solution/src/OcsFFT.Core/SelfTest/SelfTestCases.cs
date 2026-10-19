@@ -16959,6 +16959,93 @@ namespace Enf.OcsFFT.Core
                         "file backend: tail value CH_B[179] = 0.23776412907378755 in frame 2");
                 }
 
+                // ---- R110 (S2-06): the Reset re-arms the index expectation ----
+                // The old Reset kept _nextIndex: a device restarting its
+                // stream from index 0 after a Reset (this very re-run)
+                // had EVERY frame skipped as a duplicate — silent death,
+                // counted but never shown.
+                {
+                    var rearm = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
+                    rearm.Open();
+                    rearm.SamplesPerFrame = 60;
+                    var rearmTap = new DeviceStreamSource(rearm, "CH_A", 10000.0,
+                        DeviceStreamSource.DefaultCapacity);
+                    var rearmRequest = new AcquisitionRequest
+                    {
+                        SampleRateHz = 10000.0,
+                        Channels = { new ChannelRequest { ChannelId = "CH_A" } }
+                    };
+                    rearm.Configure(rearmRequest);
+                    rearm.Start();
+                    Thread.Sleep(200);   // run 1: indexes 0..200
+                    rearm.Stop();
+                    rearmTap.Reset();    // discard + (R110) re-arm the expectation
+                    rearm.Configure(rearmRequest);
+                    rearm.Start();       // run 2: the SAME file, indexes from 0 again
+                    double[] rearmRun2 = new double[0];
+                    long rearmWaited = 0;
+                    while (true)
+                    {
+                        rearmRun2 = rearmTap.Generate(100000);
+                        if (rearmRun2.Length >= 200) break;
+                        if (rearmWaited++ > 400) break;   // 2 s of 5 ms slices
+                        Thread.Sleep(5);
+                    }
+                    rearm.Stop();
+                    rearmTap.Dispose();
+                    rearm.Close();
+                    SelfTest.Check(rearmTap.DuplicatesSkipped == 0
+                        && rearmTap.GapCount == 0
+                        && rearmRun2.Length == 200,
+                        "R110/the re-armed Reset: a replay re-run from index 0 after tap.Reset() streams CLEAN (200/200 samples, zero false duplicates — the old Reset kept the stale expectation and every frame died as a 'retransmit')",
+                        "dup=" + rearmTap.DuplicatesSkipped + " got=" + rearmRun2.Length);
+                }
+
+                // ---- R110 (S2-08): the faithful replay paces itself ------------
+                // A 200-sample capacity against 60-sample frames: unpaced,
+                // frame 4 overflows the ring (40 dropped); paced (the
+                // consumer-owned WaitForRoom), every sample lands.
+                {
+                    var paced = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
+                    paced.Open();
+                    paced.SamplesPerFrame = 60;
+                    var pacedTap = new DeviceStreamSource(paced, "CH_A", 10000.0, 200);
+                    paced.WaitForRoom = delegate
+                    {
+                        return pacedTap.BufferedCount > 80;   // the consumer's own high-water mark
+                    };
+                    var pacedDone = new ManualResetEvent(false);
+                    int pacedCompletions = 0;
+                    paced.Completed += delegate
+                    {
+                        if (Interlocked.Increment(ref pacedCompletions) == 1) pacedDone.Set();
+                    };
+                    paced.Configure(new AcquisitionRequest
+                    {
+                        SampleRateHz = 10000.0,
+                        Channels = { new ChannelRequest { ChannelId = "CH_A" } }
+                    });
+                    paced.Start();
+                    long pacedPulled = 0;
+                    while (!pacedDone.WaitOne(5))
+                    {
+                        double[] pacedSlice = pacedTap.Generate(60);   // the slow consumer
+                        pacedPulled += pacedSlice.Length;
+                    }
+                    while (pacedTap.BufferedCount > 0)
+                    {
+                        double[] pacedTail = pacedTap.Generate(60);    // completion fired — drain what landed
+                        pacedPulled += pacedTail.Length;
+                    }
+                    paced.Stop();
+                    SelfTest.Check(pacedTap.OverflowDroppedSamples == 0
+                        && pacedPulled == 200 && pacedCompletions == 1,
+                        "R110/the faithful replay: with the consumer-owned WaitForRoom wired, the SAME 200-capacity tap against 60-sample frames loses NOTHING (0 dropped, 200/200 delivered) — the unpaced shape dropped 40 into the overflow counter while the file's header promised 'replay is faithful'",
+                        "dropped=" + pacedTap.OverflowDroppedSamples + " pulled=" + pacedPulled);
+                    pacedTap.Dispose();
+                    paced.Close();
+                }
+
                 // the honest refusal itself, as a golden (what ENF's run caught)
                 SelfTest.CheckThrows<ArgumentException>(delegate
                 {

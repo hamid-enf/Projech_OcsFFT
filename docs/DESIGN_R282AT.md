@@ -12796,3 +12796,61 @@ back to always-modal, the helper back to boxes, the marshal back
 to no deadline) + the honest control GREEN. Battery 375/375.
 
 Firmware untouched. Stamp R282.210 / 0.1.210.
+
+## PART R110 — the S2 trio: the re-armed Reset, the PEC verdict, the faithful replay (wave 8 of the open-36)
+
+Three findings adjudicated — two implemented, one closed by protocol:
+
+* S2-06 THE STALE EXPECTATION: DeviceStreamSource.Reset discarded
+  the pending data and the R282ac ledgers but KEPT _nextIndex /
+  _sawIndex — the tap's expectation of the next FirstSampleIndex. A
+  device that restarted its stream from index 0 after a Reset (a
+  replay re-run on the same source, a board reset mid-session) hit
+  the duplicate law ('first < _nextIndex') for EVERY frame: the
+  whole stream was skipped as retransmits — silent death, counted
+  but never shown. THE LAW: a Reset re-arms the expectation with
+  the data it discards (_sawIndex = false, _nextIndex = 0) — the
+  next frame arms at ITS OWN truth; the honesty counters stay (a
+  reset never launders losses — R282ac); the MID-STREAM backward
+  index without a Reset stays a duplicate-skip (the R88 retransmit
+  contract, unchanged) and a forward jump stays a counted gap.
+* S2-07 THE PEC VERDICT (closed by protocol): the SMBus PEC is
+  CRC-8 with polynomial x^8+x^2+x+1 (0x07), init 0 — the
+  SPECIFICATION'S OWN packet error check (SMBus 1.1+), not our
+  choice of strength. The audit's 'CRC-8 over a 254-byte payload'
+  concern is the spec's own risk envelope: an undetected-error
+  probability of ~2^-8 per protected message was the protocol's
+  trade for its block sizes; replacing it with a stronger hash
+  REJECTS valid devices' messages (an interop break) and accepts
+  nothing the spec promises. Our SmbusDecoder.Crc8 implements the
+  spec exactly (the check value over the ASCII of "123456789" is
+  0xF4) — the decoder's job is the spec's law, verbatim.
+* S2-08 THE FAITHFUL REPLAY: FileBackend's replay thread pushed
+  frames as fast as the CPU allowed into the tap's bounded ring
+  (256k samples) — a consumer slower than the replay (a render, an
+  analysis) got OverflowDroppedSamples while the file's own header
+  promised "replay is faithful, never resampled". THE LAW: THE
+  PACED REPLAY — the backend carries a consumer-owned WaitForRoom
+  delegate (volatile, set by whoever wires the tap), checked
+  between frames in a 5 ms sleep loop: when the consumer's buffer
+  is above ITS high-water mark the replay WAITS instead of
+  overflowing. No lock is held in the wait (Stop's Join can never
+  deadlock), the loop re-checks the stop flag every slice (stop
+  stays prompt), a null delegate keeps the old unpaced shape for
+  eagerly-draining test consumers, and the completion fires only
+  when every sample landed.
+
+Mirror-first: mirror_r110_s2_trio.py, 8 laws (the stale-expectation
+disease reproduced, the re-arm law, the unchanged mid-stream
+contracts, the PEC series + its check value, the spec's strength
+envelope, the unpaced witness, the paced law with a live
+producer/consumer pair, stop-responsiveness). Console cards: the
+re-armed Reset (a replay re-run from index 0 after tap.Reset
+streams clean — the old shape killed every frame as a 'retransmit')
+and the faithful replay (a 200-capacity tap against 60-sample
+frames: paced = 0 dropped / 200 delivered, where the unpaced shape
+dropped 40). Negatives 3/3 RED (the re-arm back to stale, the paced
+wait back to nothing, the PEC series off-spec) + the honest control
+GREEN. Battery 376/376.
+
+Firmware untouched. Stamp R282.211 / 0.1.211.

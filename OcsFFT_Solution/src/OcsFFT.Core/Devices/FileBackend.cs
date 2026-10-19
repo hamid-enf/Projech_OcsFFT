@@ -32,6 +32,20 @@ namespace Enf.OcsFFT.Core.Devices
         /// <summary>Samples per delivered frame (set before Start).</summary>
         public int SamplesPerFrame = 4096;
 
+        /// <summary>R110 (S2-08): the faithful replay's BACKPRESSURE —
+        /// a consumer-owned wait, checked between frames. Set it to a
+        /// delegate that reports whether the CONSUMER's buffer is above
+        /// its own high-water mark (e.g. a DeviceStreamSource tap's
+        /// BufferedCount vs its capacity minus a frame); the replay then
+        /// PACES itself in 5 ms slices instead of overflowing the
+        /// consumer's bounded ring — this file's own header promises
+        /// "replay is faithful, never resampled", and the promise broke
+        /// under backpressure. The wait holds NO lock and re-checks the
+        /// stop flag every slice, so Stop's Join can never deadlock;
+        /// null (the default) keeps the old unpaced shape for
+        /// eagerly-draining test consumers.</summary>
+        public volatile Func<bool> WaitForRoom;
+
         public FileBackend(string path)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
@@ -203,6 +217,20 @@ namespace Enf.OcsFFT.Core.Devices
                     lock (_gate)
                     {
                         if (_stopRequested) return;
+                    }
+                    // R110 (S2-08): the paced replay — wait while the
+                    // consumer's buffer is above ITS high-water mark
+                    // (5 ms slices, stop re-checked every slice, no lock
+                    // held in the wait)
+                    while (true)
+                    {
+                        Func<bool> waitForRoom = WaitForRoom;
+                        if (waitForRoom == null || !waitForRoom()) break;
+                        lock (_gate)
+                        {
+                            if (_stopRequested) return;
+                        }
+                        Thread.Sleep(5);
                     }
                     long first = frameIndex * chunk;
                     bool any = false;

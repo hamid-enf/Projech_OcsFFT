@@ -448,6 +448,17 @@ namespace Enf.OcsFFT.Core.Devices
                 _segLocal.Clear();
                 _segWire.Clear();
                 _emitWireArmed = false;
+                // R110 (S2-06): the EXPECTATION dies with the discarded
+                // data. The old Reset kept _nextIndex/_sawIndex, so a
+                // device that restarted its stream from index 0 after a
+                // Reset (a replay re-run on the same source, a board
+                // reset mid-session) hit the duplicate law for EVERY
+                // frame — the whole stream skipped as retransmits,
+                // counted but never shown. The next frame arms at ITS
+                // OWN truth; the honesty counters above stay (a reset
+                // never launders losses — the R282ac law rides).
+                _nextIndex = 0;
+                _sawIndex = false;
             }
         }
 
