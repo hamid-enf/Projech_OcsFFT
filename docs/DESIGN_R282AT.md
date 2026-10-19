@@ -13178,3 +13178,83 @@ back) + the honest control GREEN. Check #382; the R105 centre pin
 and the R115 held pin trued to the unified shape. Battery 382/382.
 
 Firmware untouched. Stamp R282.217 / 0.1.217.
+## PART R117 — his first interactive LA bench: one decoder, one window (and the rail learns manners)
+
+THE CASE (his interactive verdicts on the Logic Analyzer): (1) the
+decode dock is an overcrowded measurement panel — opening the editor
+pushes the decode table out, options sit in one-line strips; he
+ordered every decoder its OWN window beside the analyzer. (2) The
+detach feature goes. (3) The promised pin naming on the left rail
+never existed (hard-coded "D{n}"), and clicking a rail name
+reordered the lanes (no drag threshold, 10-20 px slots).
+
+THE WORK: DecoderWindow — one window per instance (keyed by the cfg
+object): name + color chip, pins summary, status + measurements
+(rows, span, per-pin edge ledger, warnings), its OWN decode table
+from the new per-instance LastResult. Add auto-opens it (cascade,
+work-area clamped); double-click / the window button re-opens; X
+hides (decoding continues — the always-on law); removal and the
+owner's close close for real (no hidden orphan holds the app open).
+Edit hops to the dock editor; a row click zooms the chart. The dock:
+the editor scrolls inside 340 px (it can never eat the results
+again), the strips wrap, D-7 completed (LIN/PS2/JTAG were the last
+horizontal holdouts). The rail: A CLICK IS NOT A DRAG (6 px
+threshold); THE NAME IS HIS (double-click renames; empty restores
+D{n}; session lanename.* keys; programmatic restores silent). The
+detach left the analyzer (the host survives in scope/FFT pending his
+word); the keyboard map stopped advertising it. Mirror-first:
+mirror_r117_la_windows.py, 9 laws. Check #383 (the icon law's window
+count followed 39 -> 40). Stamp R282.218 / 0.1.218.
+
+## PART R118 — his dual-DAC bench: PHASE IS A COMMAND (the SYNC verb), shared registers written once
+
+THE CASE: (1) phase — every apply starts its OWN timer (TIM7 CH0,
+TIM2 CH1) at its own wall instant, so two channels applied seconds
+apart sit at delta-t mod period (undefined, unfixable without a
+verb). (2) crosstalk — the whole path measured per-channel clean
+except ONE shared-register write per apply: DAC1->MCR = 0 (both
+channels' MODE bits; the RM allows MODE writes only while the
+channel is disabled).
+
+THE WORK: the SYNC verb (tag 0x36, channel-less SET_DAC frame; a new
+dac_sync_all port hook): stop both timers, abort + re-arm both DMA
+streams at the buffer start with the remembered N, UG-zero both
+counters, start the timers back-to-back (skew: one HAL call, named).
+Only RUNNING channels restart; the echo's E_SYNCED mask (0x37) is
+the device's truth (0 = honest no-op; NULL/refusing ports ST_PARAM;
+sync riding config/stop refuses; old firmware refuses the
+channel-less frame — new host fails honestly there). MCR write-once.
+The 1 Hz diag reports the AWG state instead of "NOT STARTED". Host:
+SetDacSync() (mask verified; a mask-less echo refuses with the
+reason), BuildSyncPayload, EnfDacEcho.SyncedMask (-1 = pre-R118
+echo), the fake twin, wire goldens (frame CRC 0xE584, echo ck
+0xE23A), C battery cases (echo 19->22 B), the ARB editor's "Sync
+both" button (unequal frequencies share only t=0 — said in the
+verdict and tooltip). Mirror-first: mirror_r118_dac_sync.py, 8
+laws. Check #384 runs the firmware battery in-sandbox (167/167
+host + 115/115 port-stub, ASan sides). Stamp R282.219 / 0.1.219.
+Needs the firmware reflash; an older flash refuses honestly.
+
+## PART R119 — his XFER question: by design; the real gap was honesty (the persistent queued badge)
+
+HIS QUESTION: mid-run, XFER/K changes apply only on the next Run —
+bug or deliberate? VERDICT: deliberate, traced through three layers:
+the firmware refuses SET_ACQ_CONFIG while streaming (ST_ORDER — a
+session is one homogeneous sample grid; switching the wire family
+mid-stream would splice two grids with no boundary marker), and the
+client refuses Configure() while Streaming. The change is queued and
+rides the next Run's configure (Stop not needed — Run reconfigures).
+
+THE DEFECT UNDER IT: R282j's announcement was a hint — overwritten
+by the next hint; afterwards the combo displayed a value the session
+was not running, silently. THE FIX: the persistent amber badge
+("queued — applies next RUN", Brush.Warning) beside the XFER combo,
+lit exactly while (running && ENF && combo != streaming) — ONE
+computation (TransferPending) now behind hint + badge; the R282b
+RAW-K=1 law preserved; cleared by the adopting run and by the stop
+(2 + 2 lifecycle sites). No protocol change (mid-session wire
+redefinition stays refused — by design, documented here as answered
+in the loudspeaker, not merely in code). Mirror-first:
+mirror_r119_xfer_badge.py, 5 laws. Check #385 (also pins the
+firmware's ST_ORDER wall as the badge's standing rationale). Stamp
+R282.220 / 0.1.220.
