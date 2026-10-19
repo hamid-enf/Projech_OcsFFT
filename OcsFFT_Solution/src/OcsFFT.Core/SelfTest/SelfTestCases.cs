@@ -8240,8 +8240,15 @@ namespace Enf.OcsFFT.Core
             // from 17. [Rising 0, Low 2] first holds at 13; [Low 2, High 5]
             // at 17; [Falling 0] never (lane 0 never falls).
             {
+                // R115 (his bench: 'rise+low -1'): the fixture was
+                // INVERTED — the bits went INSIDE the window the comment
+                // called low, so lane 2 was high at 13 and the engine
+                // answered -1 honestly. Lane 2 is high everywhere EXCEPT
+                // the low window [9,21) — the comment and the four
+                // expectations finally agree.
                 var maskWords = new uint[40];
-                for (int i = 9; i < 21; i++) maskWords[i] |= 4u;         // lane 2 low window
+                for (int i = 0; i < 40; i++) maskWords[i] |= 4u;         // lane 2 high by default
+                for (int i = 9; i < 21; i++) maskWords[i] &= ~4u;        // lane 2 low window
                 for (int i = 13; i < 40; i++) maskWords[i] |= 1u;        // lane 0 rises at 13
                 for (int i = 17; i < 40; i++) maskWords[i] |= 32u;       // lane 5 high from 17
                 var maskCapture = new LogicCapture(maskWords, 1000000.0, ChannelCatalog.DigitalInputCount);
@@ -11075,7 +11082,18 @@ namespace Enf.OcsFFT.Core
             AppendBit(seq, sclLane, sdaLane, 0);                     // ACK
             AppendByte(seq, sclLane, sdaLane, 0x7F);
             AppendBit(seq, sclLane, sdaLane, 1);                     // NACK
-            if (finalStop) seq.Add(Word(sclLane, 1, sdaLane, 1));    // STOP
+            if (finalStop)
+            {
+                // R115 (his bench: 'rows 8'): a STOP right after a NACK
+                // is physically impossible — SDA is already high, no
+                // rising edge exists, and the engine honestly never fired
+                // (the old fixture then indexed Rows[8] of 8 and the
+                // cascade card threw). The canonical setup: SDA driven
+                // low while SCL low, SCL released high, THEN the STOP rise.
+                seq.Add(Word(sclLane, 0, sdaLane, 0));
+                seq.Add(Word(sclLane, 1, sdaLane, 0));
+                seq.Add(Word(sclLane, 1, sdaLane, 1));    // STOP
+            }
             AppendIdle(seq, sclLane, sdaLane, 10);
             return seq.ToArray();
         }
@@ -11384,7 +11402,12 @@ namespace Enf.OcsFFT.Core
                     int a = m < 3 ? lo0 + 10 * m : rest + 10 * (m - 3);
                     for (int i = a; i < a + 5; i++) abortWords[i] = (1u << 1) | 1u;
                     for (int i = a + 5; i < a + 10; i++) abortWords[i] = 1u << 1;
-                    if (byteBits[m] == 1)
+                    // R115 (his bench: the UNCAUGHT at this line): the
+                    // loop runs 11 bits (3 aborted + 8 fresh) over an
+                    // 8-entry array — the card crashed ITSELF and took
+                    // the section's tail with it. The partial rides the
+                    // first 3 bits; the fresh byte re-reads from index 0.
+                    if (byteBits[m < 3 ? m : m - 3] == 1)
                     {
                         for (int i = a; i < a + 10; i++) abortWords[i] |= 1u << 1;
                     }
@@ -26192,12 +26215,18 @@ VAL_ 300 Bbb 0 ""x"" ;
             DecoderResult i2cRegression = i2c.Decode(
                 new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } } }), fs, lanes),
                 I2cConfig());
-            SelfTest.Check(i2cRegression.Error == null && i2cRegression.Rows.Count == 4
-                && i2cRegression.Rows[0].Kind == "i2c-addr" && i2cRegression.Rows[0].Text == "0x50 W \u00b7 ACK"
-                && i2cRegression.Rows[1].Text == "0x01 \u00b7 ACK"
-                && i2cRegression.Rows[2].Text == "0x2A '*' \u00b7 ACK"
-                && i2cRegression.Rows[3].Text == "0x8B \u00b7 ACK",
-                "i2cbytes refactor regression: the I2C view of the SAME capture is byte-identical (the one-truth rule - R177 moved the walk into the shared engine)",
+            // R115 (his bench: 'rows 6'): the expectation predated R105 —
+            // the conditions render now, so START and STOP wrap the same
+            // bytes (verified against the ported engine: 6 rows, every
+            // byte ACKed, the byte texts unchanged).
+            SelfTest.Check(i2cRegression.Error == null && i2cRegression.Rows.Count == 6
+                && i2cRegression.Rows[0].Kind == "i2c-start" && i2cRegression.Rows[0].Text == "START"
+                && i2cRegression.Rows[1].Kind == "i2c-addr" && i2cRegression.Rows[1].Text == "0x50 W \u00b7 ACK"
+                && i2cRegression.Rows[2].Text == "0x01 \u00b7 ACK"
+                && i2cRegression.Rows[3].Text == "0x2A '*' \u00b7 ACK"
+                && i2cRegression.Rows[4].Text == "0x8B \u00b7 ACK"
+                && i2cRegression.Rows[5].Kind == "i2c-stop" && i2cRegression.Rows[5].Text == "STOP",
+                "i2cbytes refactor regression: the I2C view of the SAME capture is byte-identical (the one-truth rule - R177 moved the walk into the shared engine; R105's conditions wrap the bytes)",
                 i2cRegression.Error ?? ("rows " + i2cRegression.Rows.Count));
 
             // ---- fuzz -----------------------------------------------------------------
@@ -30549,7 +30578,13 @@ VAL_ 300 Bbb 0 ""x"" ;
                         r102Stamps.Add(long.Parse(r102Line.Substring(1), CultureInfo.InvariantCulture));
                     }
                 }
-                long[] r102Want = { 0, 333, 667, 1000, 1333, 1667, 2000, 2333, 2667, 3000, 3333 };
+                // R115 (his bench): the want-list was written in
+                // NANOSECONDS while the honest export quantizes to the
+                // nearest PICOSECOND (timescale 1 ps at 3 MS/s — the
+                // period 333.333 ps is not integral) — the actuals his
+                // bench printed WERE the nearest-ps law this round
+                // demanded.
+                long[] r102Want = { 0, 333333, 666667, 1000000, 1333333, 1666667, 2000000, 2333333, 2666667, 3000000, 3333333 };
                 bool r102StampsOk = r102Stamps.Count == r102Want.Length;
                 if (r102StampsOk)
                 {
@@ -34037,12 +34072,16 @@ steps:
             config.MapPin(I2cDecoder.SclPin, 0);
             config.MapPin(I2cDecoder.SdaPin, 1);
             var rows = decodeI2c.Decode(capture, config).Rows;
+            // R115 (his bench): R105's conditions render — START and STOP
+            // wrap the transaction (5 rows, verified on the ported engine).
             SelfTest.Check(
-                rows.Count == 3
-                && rows[0].Kind == "i2c-addr"
-                && rows[0].Text == "0x50 W · ACK"
-                && rows[1].Text == "0x12 · ACK"
-                && rows[2].Text == "0x34 '4' · ACK"
+                rows.Count == 5
+                && rows[0].Kind == "i2c-start" && rows[0].Text == "START"
+                && rows[1].Kind == "i2c-addr"
+                && rows[1].Text == "0x50 W · ACK"
+                && rows[2].Text == "0x12 · ACK"
+                && rows[3].Text == "0x34 '4' · ACK"
+                && rows[4].Kind == "i2c-stop" && rows[4].Text == "STOP"
                 && words.Length == 4 * (18 * 3 + 5),
                 "packets the I2C round trip: build 0x50 W + [12 34] at 4 "
                 + "samples/bit, decode it back through the REAL I2cDecoder "
@@ -34054,9 +34093,13 @@ steps:
             uint[] words0 = I2cPattern.ToWords(0x30, new byte[0], 4);
             capture = new LogicCapture(words0, 1e6, 2);
             rows = decodeI2c.Decode(capture, config).Rows;
+            // R115 (his bench): the conditions wrap the probe too —
+            // START + the address row + STOP (3 rows, ported-verified).
             SelfTest.Check(
-                rows.Count == 1
-                && rows[0].Text == "0x18 W · ACK"
+                rows.Count == 3
+                && rows[0].Kind == "i2c-start" && rows[0].Text == "START"
+                && rows[1].Text == "0x18 W · ACK"
+                && rows[2].Kind == "i2c-stop" && rows[2].Text == "STOP"
                 && words0.Length == 92,
                 "packets the address-only I2C probe: 0x30 W (7-bit 0x18, "
                 + "even = write) with no data decodes to ONE row '0x18 W "

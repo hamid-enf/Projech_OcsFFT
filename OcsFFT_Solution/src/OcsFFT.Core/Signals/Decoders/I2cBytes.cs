@@ -153,8 +153,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // CENTRE (the UartBytes house style; the maximum
                     // margin from both the rise and the fall), never the
                     // rise sample itself (zero setup margin — the race).
+                    // R115 (his bench — the golden card's false NACK): the
+                    // phase walk stops where the DATA stops being held. A
+                    // master that holds SCL high past the byte (the STOP
+                    // setup into idle) left the old walk running to the
+                    // capture end, and the "centre" landed in the IDLE
+                    // level — the ACK read NACK for a byte the slave had
+                    // acknowledged. The bit is the SDA level held from the
+                    // rise until the clock falls or the line changes.
+                    int heldLevel = capture.Level(sda, i);
                     int highEnd = i;
-                    while (highEnd + 1 < n && capture.Level(scl, highEnd + 1) == 1)
+                    while (highEnd + 1 < n && capture.Level(scl, highEnd + 1) == 1
+                        && capture.Level(sda, highEnd + 1) == heldLevel)
                     {
                         highEnd++;
                     }

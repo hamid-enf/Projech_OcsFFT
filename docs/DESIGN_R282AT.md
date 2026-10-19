@@ -13073,3 +13073,60 @@ control GREEN. Battery 380/380.
 No console cards (a constants round — the bench meters stand at
 3232/0 without the DLL, 3233 with). Firmware untouched.
 Stamp R282.215 / 0.1.215.
+
+## PART R115 — the bench-verdict round: his first run of the suite (3204/11), all eleven adjudicated
+
+His build ran (R113 green) and he pushed the fresh selftest.txt — the
+suite's first execution since R100: **3204 passed / 11 failed**, plus
+two sections whose tails died in the cards' own crashes. The R279
+lesson, twice over: a census counts call sites, his bench executes
+them. Every failing card came from the R102-R107 waves — cards no
+sandbox ever ran. The adjudication (every root verified against a
+Python port of the engine before a byte of C# moved):
+
+* ENGINE 1 — THE DEPTH CAP (R107's own card, the position-33 tell):
+  the evaluator charged TWO frames per nesting level (ParseUnary and
+  ParseAtom both incremented) — the honest 64-level cap was really
+  32, and the card's 40-deep formula refused at the 33rd paren.
+  LAW: one counter, one level — every paren body and every unary
+  chain re-enters through ParseUnary exactly once; the atom carries
+  no frame of its own.
+* ENGINE 2 — THE GOLDEN'S FALSE NACK (his "rows 4 first 'START'",
+  the mismatch hidden inside): the R105 centre sampling walked the
+  SCL-high phase to its end — but a master that holds SCL high past
+  the byte (the STOP setup into idle) leaves the phase running to
+  the capture end, and the centre landed in the IDLE level: the ACK
+  read NACK for a byte the slave had acknowledged. LAW: THE
+  HELD-LEVEL WINDOW — the walk stops where the data stops being
+  held (the clock falls or the line changes); the bit is the SDA
+  level held from the rise.
+* ENGINE 3 — THE MAT DIVERGENCE (the scipy golden): R102's rewrite
+  wrote the name element with the PADDED length (8/16) where
+  scipy.io.savemat — the oracle the header claims — writes the TRUE
+  length (7/11); the bytes diverged under a comment saying
+  "unchanged by this round". LAW: the true length — the pad stays
+  WriteElement's own; the element total never moves.
+* CARDS x6, trued against the ported engine: the mask-walk fixture
+  was INVERTED (lane 2's bits inside the "low" window — the engine
+  answered -1 honestly); the two-transactions fixture ended with a
+  STOP after a NACK with no SDA-low setup — physically impossible,
+  no rising edge, and the cascade card then indexed Rows[8] of 8;
+  the SPI abort fixture looped m<11 over an 8-entry bit array (the
+  UNCAUGHT was the card crashing ITSELF); the i2cbytes regression
+  and both packet cards still expected the pre-R105 row counts (the
+  conditions render: 4->6, 3->5, 1->3, byte texts unchanged); the
+  VCD want-list was written in nanoseconds while the honest export
+  writes the NEAREST PICOSECOND — the actuals his bench printed
+  (333333, 666667, ...) were the law all along.
+
+Mirror-first: mirror_r115_bench_verdict.py, 13 laws (every disease
+reproduced and every law verified, the golden and all six trued
+fixtures run through the ported fixed engine — 4 rows both-ACKed, 9
+rows, 6/5/3 rows, words 236/92). Negatives 3/3 RED (the second
+frame back; the unbounded walk back; the padded name back) + the
+honest control GREEN. Battery 381/381.
+
+The meter, honestly: the next bench should pass the 11 and recover
+the aborted tails (the cards after the two crashes never ran) — the
+true count is his run's to give, not a census. Firmware untouched.
+Stamp R282.216 / 0.1.216.

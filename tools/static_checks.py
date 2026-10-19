@@ -33216,8 +33216,14 @@ def check_r107_math_dsp():
                 "case \"sign\": return double.IsNaN(values[0]) ? values[0] : Math.Sign(values[0]);"):
         if pin not in ev_c:
             problems.append("the R107 evaluator trio lost a piece (missing %r)" % pin)
-    if ev_c.count("_depth++;") != 2:
-        problems.append("the depth cap must sit in BOTH frames (ParseAtom and ParseUnary) — found %d" % ev_c.count("_depth++;"))
+    # R115 (the bench-verdict round) TRUED this pin: the R107 shape
+    # charged TWO frames per level (ParseAtom + ParseUnary) — his bench
+    # caught the honest-64-cap living as 32 (a 40-deep formula refused
+    # at paren 33). The law is now ONE counter, ONE level (ParseUnary
+    # alone — see check #381); the old "BOTH frames" pin was the
+    # disease itself, worn as a check.
+    if ev_c.count("_depth++;") != 1:
+        problems.append("the depth cap must charge ONE frame per level (ParseUnary alone — the R115 law; the old second frame made the 64 cap a 32) — found %d" % ev_c.count("_depth++;"))
     if "var values = new double[_args.Length];" in ev_c:
         problems.append("the old per-call allocation is back (R107: the per-node buffer)")
 
@@ -33259,7 +33265,7 @@ def check_r107_math_dsp():
 
 
 CHECKS.extend([
-    ("R107 the math/DSP cluster (wave 5 of the open-36). S17c-01 THE BILLION-OP PLANNER: Solve per N with TryFactor16 each (~1e9 ops at a low target) — LAW: the early exact (the scan's own priority; first exact is final) + the pure-function factor cache across the whole sweep. S17c-03 THE TWO LSBs: span/4096 reported beside span/4095 codes — LAW: the reported LSB is the actual code step. S17c-04 THE EVALUATOR TRIO: unbounded recursion ('(' and '-' bombs) — LAW: the depth cap 64 in BOTH frames; per-call-per-sample allocations — LAW: the per-node buffer; Math.Sign(NaN) through the FormatException-only catch — LAW: NaN propagates. S17c2-03 THE DC GLUE: total-energy normalisation glued the peak to lag 0 — LAW: the mean removal before both the correlation and the energies (Pearson per lag; the FFT half held). S17c2-04 THE PERIODIC WINDOW: the spectral-analysis window in a linear-phase design (delay 5.24 not 5.00) — LAW: SymmetricValue (2*pi*k/(N-1)) rides the kernel; odd taps exactly symmetric. Mirror-first: mirror_r107_math_dsp.py, 12 laws", check_r107_math_dsp),
+    ("R107 the math/DSP cluster (wave 5 of the open-36). S17c-01 THE BILLION-OP PLANNER: Solve per N with TryFactor16 each (~1e9 ops at a low target) — LAW: the early exact (the scan's own priority; first exact is final) + the pure-function factor cache across the whole sweep. S17c-03 THE TWO LSBs: span/4096 reported beside span/4095 codes — LAW: the reported LSB is the actual code step. S17c-04 THE EVALUATOR TRIO: unbounded recursion ('(' and '-' bombs) — LAW: the depth cap 64 in BOTH frames (R115-trued: ONE frame per level — the second frame halved the honest cap); per-call-per-sample allocations — LAW: the per-node buffer; Math.Sign(NaN) through the FormatException-only catch — LAW: NaN propagates. S17c2-03 THE DC GLUE: total-energy normalisation glued the peak to lag 0 — LAW: the mean removal before both the correlation and the energies (Pearson per lag; the FFT half held). S17c2-04 THE PERIODIC WINDOW: the spectral-analysis window in a linear-phase design (delay 5.24 not 5.00) — LAW: SymmetricValue (2*pi*k/(N-1)) rides the kernel; odd taps exactly symmetric. Mirror-first: mirror_r107_math_dsp.py, 12 laws", check_r107_math_dsp),
 ])
 
 
@@ -33979,6 +33985,103 @@ def check_r114_honest_tag():
 
 CHECKS.extend([
     ("R114 the honest tag (F-01, his selftest.txt flag: the header named R270 for forty-four rounds while the Id carried the truth). THE PARITY LAW: the Tag's first token IS the Id — the two constants move together in ONE ship step; the head carries the round's own date; the body stays short (the D-3 wall lesson); the header, the records and the footer name their build the day they ship it. The stale literal R270 pin in the r255a check (the disease worn as a badge — green for forty-four rounds BECAUSE nobody refreshed the tag) is trued to the era pin; this law owns the duty now: the next forgotten stamp breaks the battery, not his bench. Mirror-first: mirror_r114_honest_tag.py, 9 laws", check_r114_honest_tag),
+])
+
+
+def check_r115_bench_verdict():
+    """R115 — the bench-verdict round: his first run of the suite
+    (3204/11) adjudicated. Three roots in the ENGINE, six in the CARDS
+    (plus two cascades) — the R279 lesson in full.
+
+    ENGINE: (1) the evaluator counted two frames per nesting level
+    (ParseUnary + ParseAtom both incremented) — the 64 cap was really
+    32; one counter, one level. (2) the I2C bit-sampling phase walk
+    ran to the capture end when SCL was held high past the byte (the
+    STOP setup into idle) — the centre landed in the IDLE level and
+    the ACK read NACK; the held-level window stops where the data
+    stops being held. (3) MatExport's R102 rewrite wrote the PADDED
+    name length in the element tag where scipy writes the TRUE
+    length.
+
+    CARDS: the mask-walk fixture was inverted (lane 2's bits inside
+    the 'low' window); the two-transactions fixture's final STOP was
+    physically impossible after a NACK (no SDA-low setup); the SPI
+    abort fixture looped m<11 over an 8-entry array (the crash
+    itself); the i2cbytes regression and both packet cards still
+    expected pre-R105 row counts (the conditions render: 4->6, 3->5,
+    1->3); the VCD card wanted nanosecond stamps while the honest
+    export writes nearest-picosecond. Mirror-first:
+    mirror_r115_bench_verdict.py, 13 laws."""
+    problems = []
+    root = SOLUTION
+
+    def body(rel):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % rel)
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    # (1) the evaluator: one counter, one level
+    ev = body(os.path.join("src", "OcsFFT.Core", "Signals", "ExpressionEvaluator.cs"))
+    if ev is not None:
+        if ev.count("_depth++;") != 1:
+            problems.append("the evaluator must charge ONE frame per level (a single _depth++ at ParseUnary) — found %d" % ev.count("_depth++;"))
+        if "R115 (his bench — the R107 card's position-33 tell)" not in ev:
+            problems.append("the R115 depth-cap law comment is gone from the evaluator")
+
+    # (2) I2cBytes: the held-level window
+    i2b = body(os.path.join("src", "OcsFFT.Core", "Signals", "Decoders", "I2cBytes.cs"))
+    if i2b is not None:
+        for pin in ("int heldLevel = capture.Level(sda, i);",
+                    "&& capture.Level(sda, highEnd + 1) == heldLevel)",
+                    "R115 (his bench — the golden card's false NACK)"):
+            if pin not in i2b:
+                problems.append("the held-level window lost a piece (missing %r)" % pin)
+
+    # (3) MatExport: the TRUE name length
+    me = body(os.path.join("src", "OcsFFT.Core", "Capture", "MatExport.cs"))
+    if me is not None:
+        if "WriteElement(stream, MiInt8, Encoding.ASCII.GetBytes(name));" not in me:
+            problems.append("the MAT name element must carry the TRUE name length (scipy's own shape)")
+        if "R115 (his bench — the scipy golden)" not in me:
+            problems.append("the R115 name-length law comment is gone from MatExport")
+
+    # (4) the trued cards
+    st = body(os.path.join("src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs"))
+    if st is not None:
+        card_pins = [
+            "for (int i = 9; i < 21; i++) maskWords[i] &= ~4u;        // lane 2 low window",   # the inverted fixture trued
+            "seq.Add(Word(sclLane, 0, sdaLane, 0));",                 # the STOP setup words
+            "if (byteBits[m < 3 ? m : m - 3] == 1)",                  # the abort loop index
+            "i2cRegression.Rows.Count == 6",                          # the conditions wrap the bytes
+            "rows.Count == 5",                                        # the round trip's conditions
+            "rows.Count == 3",                                        # the probe's conditions
+            "long[] r102Want = { 0, 333333, 666667, 1000000, 1333333, 1666667, 2000000, 2333333, 2666667, 3000000, 3333333 };",  # the nearest-ps law
+        ]
+        for pin in card_pins:
+            if pin not in st:
+                problems.append("a trued R115 card lost its pin (missing %r)" % pin[:60])
+        if "byteBits[m] == 1" in st:
+            problems.append("the SPI abort card still indexes byteBits[m] over the 8-entry array (the crash itself)")
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r115_bench_verdict.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r115_bench_verdict.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r115_bench_verdict.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R115 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R115 the bench-verdict round (his first run of the suite — 3204/11 — the R279 lesson twice: a census counts call sites, his bench executes them). ENGINE x3: the evaluator's ONE frame per level (the 64 cap was really 32 — the position-33 tell), I2cBytes' HELD-LEVEL window (a master holding SCL high past the byte sent the centre into the idle level — the golden's false NACK), MatExport's TRUE name length (R102 wrote the padded length where scipy writes the real one). CARDS x6 trued: the inverted mask-walk fixture, the physically-impossible STOP after a NACK, the SPI abort's own index crash, three pre-R105 row counts (the conditions render), the VCD want-list in the engine's own unit (the nearest picosecond). Mirror-first: mirror_r115_bench_verdict.py, 13 laws", check_r115_bench_verdict),
 ])
 
 

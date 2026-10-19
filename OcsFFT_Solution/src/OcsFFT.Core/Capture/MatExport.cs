@@ -232,9 +232,15 @@ namespace Enf.OcsFFT.Core.Capture
                 1,                       // rows
                 checked(values.Length)   // columns (a 1xN row vector)
             }));
-            byte[] nameBytes = new byte[namePad];
-            Encoding.ASCII.GetBytes(name, 0, name.Length, nameBytes, 0);
-            WriteElement(stream, MiInt8, nameBytes);
+            // R115 (his bench — the scipy golden): the name element
+            // carries the TRUE name length. scipy.io.savemat writes the
+            // real length (7 for "samples", 11 for "sample_rate") and
+            // pads the element; the R102 rewrite wrote the PADDED array
+            // as data (length 8/16) and the bytes diverged from the
+            // oracle under a comment claiming "unchanged by this round".
+            // The pad stays WriteElement's own; the element total (8 +
+            // namePad) and the precomputed body length never move.
+            WriteElement(stream, MiInt8, Encoding.ASCII.GetBytes(name));
             WriteDoublesElement(stream, values, scratch);
         }
 

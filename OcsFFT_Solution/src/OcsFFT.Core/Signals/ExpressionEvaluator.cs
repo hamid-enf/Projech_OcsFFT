@@ -551,20 +551,15 @@ namespace Enf.OcsFFT.Core.Signals
 
             private Node ParseAtom()
             {
-                _depth++;
-                try
-                {
-                    if (_depth > MaxDepth)
-                    {
-                        throw new FormatException("Expression nests deeper than "
-                            + MaxDepth + " levels at position " + (Current.Pos + 1) + ".");
-                    }
-                    return ParseAtomBody();
-                }
-                finally
-                {
-                    _depth--;
-                }
+                // R115 (his bench — the R107 card's position-33 tell): the
+                // atom carries NO frame of its own. The old SECOND
+                // increment here made every nesting level cost two frames
+                // (ParseUnary + ParseAtom) — the honest 64-level cap was
+                // really 32, and the card's 40-deep formula refused at the
+                // 33rd paren. One counter, one level: every paren body and
+                // every unary chain re-enters through ParseUnary exactly
+                // once, so that counter alone sees the true depth.
+                return ParseAtomBody();
             }
 
             private Node ParseAtomBody()
