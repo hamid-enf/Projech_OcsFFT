@@ -33801,6 +33801,118 @@ CHECKS.extend([
 ])
 
 
+def check_r113_compile_round():
+    """R113 — the compile round: the two CS0103 diseases his build
+    caught (R107's DacClock.SolveCore lost the plan's construction in
+    the split; R108's CaptureFile hash died with its using block) +
+    the seam audit his compiler has not yet crossed (the App layer).
+
+    The R98 lesson, the third time: the battery greps SHAPES, the
+    compiler owns SCOPES — the pins below own the two whole heads
+    (not just the constructions: a blind `new` compiles while the
+    identity fields lie at their defaults) and the six App->Core
+    signature families the hand-audit verified. Mirror-first:
+    mirror_r113_compile_round.py, 8 laws."""
+    problems = []
+    root = SOLUTION
+
+    # (1) DacClock: SolveCore builds its own plan, WHOLE
+    dac = os.path.join(root, "src", "OcsFFT.Core", "Signals", "DacClock.cs")
+    if not os.path.exists(dac):
+        return ["%s is gone" % dac]
+    with open(dac, "r", encoding="utf-8-sig") as f:
+        dc = f.read()
+    ix_core = dc.find("private static DacClockPlan SolveCore(")
+    if ix_core < 0:
+        return ["DacClock.SolveCore is gone"]
+    head = dc[ix_core:ix_core + 1400]
+    for pin in ("DacClockPlan plan = new DacClockPlan();",
+                'plan.Path = "refused";',
+                "plan.TimclkHz = timclkHz;",
+                "plan.TargetHz = targetHz;",
+                "plan.LoopLength = loopLength;",
+                "plan.Cycles = cycles;"):
+        if pin not in head:
+            problems.append("SolveCore's R113 head lost a piece (missing %r)" % pin)
+
+    # (2) CaptureFile: the hash outlives the using
+    cap = os.path.join(root, "src", "OcsFFT.Core", "Capture", "CaptureFile.cs")
+    if not os.path.exists(cap):
+        return ["%s is gone" % cap]
+    with open(cap, "r", encoding="utf-8-sig") as f:
+        cf = f.read()
+    marker = "R113 (the compile round): the hash is declared OUTSIDE the"
+    ix_marker = cf.find(marker)
+    if ix_marker < 0:
+        problems.append("CaptureFile's R113 hoist comment is gone")
+    else:
+        window = cf[ix_marker:ix_marker + 900]
+        if "ulong hash = 0xcbf29ce484222325UL;" not in window:
+            problems.append("the hoisted hash declaration is gone")
+        elif window.find("ulong hash = 0xcbf29ce484222325UL;") > window.find("using (var stream"):
+            problems.append("the hash declaration must sit BEFORE the using block (the R113 hoist law)")
+    if cf.count("ulong hash = 0xcbf29ce484222325UL;") != 2:
+        problems.append("the hex FNV basis must appear exactly twice (the full reader + the hoisted envelope reader) — found %d"
+                        % cf.count("ulong hash = 0xcbf29ce484222325UL;"))
+
+    # (3) the seam his compiler has not crossed yet (App -> Core):
+    #     every definition/call pair the hand-audit verified
+    seam = [
+        (os.path.join(root, "src", "OcsFFT.Core", "TerminalBuffer.cs"),
+         "public List<TerminalChunk> SnapshotAfterVersion(long afterVersion, out long newVersion)",
+         os.path.join(root, "src", "OcsFFT.App", "Services", "SequenceWire.cs"),
+         "_service.Buffer.SnapshotAfterVersion(cursor, out newVersion)"),
+        (os.path.join(root, "src", "OcsFFT.Core", "Capture", "CaptureFile.cs"),
+         "public static double[] LoadDecimatedStrided(string path, int maxPoints, out int stride)",
+         os.path.join(root, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"),
+         "view = CaptureFile.LoadDecimatedStrided(_loadedBigPath,"),
+        (os.path.join(root, "src", "OcsFFT.Core", "Capture", "CaptureFile.cs"),
+         "public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices)",
+         os.path.join(root, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"),
+         "values = CaptureFile.LoadDecimated(path, maxPoints, out strideRead, out indices);"),
+        (os.path.join(root, "src", "OcsFFT.Core", "Automation", "ScriptHost.cs"),
+         "public static long RunCount",
+         os.path.join(root, "src", "OcsFFT.App", "Views", "ScriptLabWindow.xaml.cs"),
+         "ScriptHost.RunCount.ToString("),
+        (os.path.join(root, "src", "OcsFFT.App", "Services", "FirewallHelper.cs"),
+         "public static int Run(string[] args)",
+         os.path.join(root, "src", "OcsFFT.App", "App.xaml.cs"),
+         "int helperExit = Services.FirewallHelper.Run(e.Args);"),
+        (os.path.join(root, "src", "OcsFFT.Core", "AppPaths.cs"),
+         "public static string LogDir()",
+         os.path.join(root, "src", "OcsFFT.App", "Services", "FirewallHelper.cs"),
+         "Enf.OcsFFT.Core.AppPaths.LogDir()"),
+    ]
+    for def_path, def_pin, call_path, call_pin in seam:
+        for path, pin, what in ((def_path, def_pin, "definition"), (call_path, call_pin, "call site")):
+            if not os.path.exists(path):
+                problems.append("the seam audit's %s is gone: %s" % (what, path))
+                continue
+            with open(path, "r", encoding="utf-8-sig") as f:
+                body = f.read()
+            if pin not in body:
+                problems.append("the App->Core seam broke: %s %r not found in %s"
+                                % (what, pin[:60], os.path.basename(path)))
+
+    # (4) the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r113_compile_round.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r113_compile_round.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r113_compile_round.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R113 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R113 the compile round (his build caught what 377 green checks blessed — the R98 lesson, third time). DacClock.SolveCore builds its OWN plan, WHOLE (the R107 split lost the construction: twelve CS0103s; and a blind `new` would compile while the identity fields lied at their defaults — TimclkHz/TargetHz/LoopLength/Cycles and the refused base ride the core's result). CaptureFile's envelope hash is declared OUTSIDE the using (the R108 shape read it after the close while it was born inside — the name died with the block). Plus the seam his compiler has not crossed: the six App->Core signature families (the wire's version cursor, the envelope's two readers, the script ledger, the firewall child, the log path) pinned definition-to-callsite from the hand audit of every App file changed since his last verified build (R100); all 38 changed .cs files parse-clean, the XAML well-formed. Mirror-first: mirror_r113_compile_round.py, 8 laws", check_r113_compile_round),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

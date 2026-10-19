@@ -12978,3 +12978,53 @@ the adoption carry gone, the stopped-branch carry gone) + the
 honest control GREEN. Battery 378/378.
 
 Firmware untouched. Stamp R282.213 / 0.1.213.
+
+## PART R113 — the compile round: his build caught what 377 green checks blessed (the R98 lesson, third time)
+
+His first build since R100 stopped Core with 13 CS0103 errors — two
+diseases, both mine, both invisible to a battery that greps shapes
+while the compiler owns scopes:
+
+* DacClock.SolveCore (R107, `plan` x12): the R107 split carried the
+  old Solve's plan ASSIGNMENTS into the new core but lost the
+  CONSTRUCTION on the way — twelve uses of a name that was never
+  born. And a deeper hole hid under it: a blind `new` would have
+  compiled while leaving the identity fields (TimclkHz/TargetHz/
+  LoopLength/Cycles) at their defaults and dropping the refused
+  base — SelectPoints' sweep would read Path==null plans. THE LAW:
+  the callee builds its own plan, WHOLE — construction, the
+  `Path="refused"` base, and the identity fields, so every caller
+  (Solve's public face, SelectPoints' sweep) sees the same face the
+  old single body always gave.
+* CaptureFile (R108, `hash` at the verdict line): the envelope
+  reader declared its FNV hash INSIDE the using block and verified
+  it AFTER the stream closed — the name died with the block. THE
+  LAW: a declaration must OUTLIVE every reader — the hash is
+  hoisted above the using (the checksum verdict keeps its place,
+  after the close, reading the accumulated state).
+
+THE SEAM AUDIT (his build stops at Core — the App layer is
+unverified until his next run): the eight App-layer .cs files
+changed since his last verified build (R100) were walked
+symbol-by-symbol to their definitions — the six App->Core
+signature families (the wire's version cursor, the envelope's two
+readers, the script ledger, the firewall child, the log path) all
+match; the three new XAML control names are present and the
+document well-formed; all 38 changed .cs files machine-parse clean
+(the one flag was the grammar's own blind spot — `partial` is a
+contextual keyword the real compiler accepts). The seam is now
+PINNED in check #379: a future signature change on either side
+breaks the battery, not his build.
+
+Mirror-first: mirror_r113_compile_round.py, 8 laws (the
+construction, the identity law, the blind-new trap, the scope
+disease reproduced in Python's own flesh — NameError is CS0103 in
+a second grammar; the first cut used `hash` and Python silently
+resolved it to its own builtin — the mirror trued itself; the
+hoist law, the seam registry, the parse sweep, the confession).
+Negatives 3/3 RED (the whole head gone; the blind new; the hash
+back inside the using) + the honest control GREEN. Battery 379/379.
+
+No new console cards (a compile round moves nothing behavioural —
+the bench meters stand at 3233 with the DLL). Firmware untouched.
+Stamp R282.214 / 0.1.214.

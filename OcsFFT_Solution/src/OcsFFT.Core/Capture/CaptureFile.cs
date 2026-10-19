@@ -767,11 +767,16 @@ namespace Enf.OcsFFT.Core.Capture
             if (info.ChecksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + info.ChecksumFn);
 
             // R33c: the reading half — a live recording stays readable.
+            // R113 (the compile round): the hash is declared OUTSIDE the
+            // using — the R108 envelope reader verified it AFTER the
+            // stream closed, but the declaration stayed inside the using's
+            // block (CS0103: the name does not exist in that context; the
+            // battery greps shapes, the compiler owns the scope).
+            ulong hash = 0xcbf29ce484222325UL;
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
             {
                 stream.Seek(info.PayloadOffset, SeekOrigin.Begin);
                 long bytesToRead = count * 8;   // the CLAIMED span only (R21: the tail is never read)
-                ulong hash = 0xcbf29ce484222325UL;
                 byte[] chunk = new byte[1 << 16];
                 double[] doubles = new double[chunk.Length / 8];
                 long sampleBase = 0;           // the global index of doubles[0]

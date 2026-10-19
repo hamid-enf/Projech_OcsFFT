@@ -140,6 +140,18 @@ namespace Enf.OcsFFT.Core.Signals
         private static DacClockPlan SolveCore(double timclkHz, double targetHz,
             int loopLength, int cycles, Dictionary<int, int[]> factorCache)
         {
+            // R113 (the compile round): SolveCore builds ITS OWN plan — the
+            // R107 split carried the old Solve's assignments over but lost
+            // the construction on the way (the compiler said CS0103 twelve
+            // times, the dotnet-less battery could not). The identity
+            // fields ride the core's result too, so SelectPoints' sweep
+            // sees the same face Solve's callers always did.
+            DacClockPlan plan = new DacClockPlan();
+            plan.Path = "refused";
+            plan.TimclkHz = timclkHz;
+            plan.TargetHz = targetHz;
+            plan.LoopLength = loopLength;
+            plan.Cycles = cycles;
             double dIdeal = cycles * timclkHz / (loopLength * targetHz);
             int d0 = (int)Math.Round(dIdeal);
             double bestErr = double.PositiveInfinity;
