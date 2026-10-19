@@ -13028,3 +13028,48 @@ back inside the using) + the honest control GREEN. Battery 379/379.
 No new console cards (a compile round moves nothing behavioural —
 the bench meters stand at 3233 with the DLL). Firmware untouched.
 Stamp R282.214 / 0.1.214.
+
+## PART R114 — the honest tag (F-01, his selftest.txt flag): the header names its build again
+
+His flag was one word — the file. The workspace selftest.txt is his
+audit-era bench output (3132/0), and its second line is the disease:
+`build R270 · 2026-10-02 — the precision round` — the header every
+self-test run prints (SelfTest.cs: `_log("build " + BuildInfo.Tag)`)
+named an era FORTY-FOUR ROUNDS OLD while `BuildInfo.Id` carried the
+truth (R282.171 .. R282.214 all printed R270). A pasted header could
+never identify its build — the exact class the tag exists to prevent
+(its own file comment: "a screenshot or a pasted self-test header
+always identifies the exact build").
+
+THE PARITY LAW: THE TAG'S FIRST TOKEN IS THE ID. The two constants
+move together in ONE ship step, pinned by check #380 — a round that
+stamps the Id and forgets the Tag (the exact mistake forty-four
+rounds made) breaks the BATTERY at its own door, never his bench.
+The head carries the round's own date (2026-10-19); the body stays a
+short paragraph (the thousand-word wall was the D-3 disease — the
+name is the cure); the consumer map stands: the header, the records
+(VCD export, the Python notebook, the AppTag provenance, the report
+footer) carry the Tag — they are records — and the UI hints carry
+the Id (the D-3 law: no .Text wall ever embeds the Tag again).
+
+THE STALE-PIN CONFESSION: the battery itself wore the disease as a
+check — the literal "R270" pin in the r255a continuity check could
+only survive by going STALE (it stayed green for forty-four rounds
+BECAUSE nobody refreshed the tag). Trued: the era pin keeps the
+family, the parity law owns the duty, the relic dies.
+
+The shipped tag (this round's own ship step — Id, Tag and the exe
+version moved together, green at birth):
+`R282.215 · 2026-10-19 — the honest tag round …`.
+
+Mirror-first: mirror_r114_honest_tag.py, 9 laws (the disease, the
+parity, the date, the brevity, the future-round trap — Id bumped
+without the Tag fires the modelled check, the green-at-birth
+parity, the HTML-safety of the decoded value, the consumer map, the
+stale-pin confession). Negatives 3/3 RED (the relic tag back; the
+Id bumped alone; the date stripped from the head) + the honest
+control GREEN. Battery 380/380.
+
+No console cards (a constants round — the bench meters stand at
+3232/0 without the DLL, 3233 with). Firmware untouched.
+Stamp R282.215 / 0.1.215.

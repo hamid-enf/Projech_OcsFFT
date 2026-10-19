@@ -19624,9 +19624,14 @@ def check_r255a_continuity():
          "_lines[line].IsVisible = visible;"],
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
+    # R114 (the honest tag): the literal "R270" pin could only survive
+    # by going STALE — it stayed green for forty-four rounds BECAUSE
+    # nobody refreshed the tag (F-01's disease worn as a check). The
+    # era pin keeps the family; the Id/Tag PARITY law (check #380)
+    # owns the duty now.
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R270"],   # R270: the round id advances with the round
-        "the build id must name the round")
+        ["public const string Id = \"R282."],
+        "the build id must name the round (the era family; the Id/Tag parity law is #380)")
     return problems
 
 
@@ -33910,6 +33915,70 @@ def check_r113_compile_round():
 
 CHECKS.extend([
     ("R113 the compile round (his build caught what 377 green checks blessed — the R98 lesson, third time). DacClock.SolveCore builds its OWN plan, WHOLE (the R107 split lost the construction: twelve CS0103s; and a blind `new` would compile while the identity fields lied at their defaults — TimclkHz/TargetHz/LoopLength/Cycles and the refused base ride the core's result). CaptureFile's envelope hash is declared OUTSIDE the using (the R108 shape read it after the close while it was born inside — the name died with the block). Plus the seam his compiler has not crossed: the six App->Core signature families (the wire's version cursor, the envelope's two readers, the script ledger, the firewall child, the log path) pinned definition-to-callsite from the hand audit of every App file changed since his last verified build (R100); all 38 changed .cs files parse-clean, the XAML well-formed. Mirror-first: mirror_r113_compile_round.py, 8 laws", check_r113_compile_round),
+])
+
+
+def check_r114_honest_tag():
+    """R114 (F-01, his selftest.txt flag) — the honest tag: the parity law.
+
+    The self-test header prints "build " + BuildInfo.Tag, and the Tag
+    said R270 · 2026-10-02 for forty-four rounds (R282.171..R282.214)
+    while the Id carried the truth — every pasted bench header named
+    the wrong era. THE LAW: the Tag's first token IS the Id — the two
+    constants move together in one ship step; the head carries the
+    round's own date; the body stays short (the D-3 wall lesson).
+    Pinned here so the NEXT forgotten stamp breaks the battery, not
+    his bench. Mirror-first: mirror_r114_honest_tag.py, 9 laws."""
+    problems = []
+    bi_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")
+    if not os.path.exists(bi_path):
+        return ["%s is gone" % bi_path]
+    with open(bi_path, "r", encoding="utf-8-sig") as f:
+        bi = f.read()
+
+    m_id = re.search(r'public const string Id = "([^"]+)";', bi)
+    m_tag = re.search(r'public const string Tag = "([^"]*)";', bi)
+    if not m_id:
+        return ["BuildInfo.Id not found"]
+    if not m_tag:
+        return ["BuildInfo.Tag not found"]
+    id_value = m_id.group(1)
+    # the judge is the DECODED value (the R271b law — unicode escapes
+    # are transparent to the source scan and hostile nowhere at runtime)
+    decoded = re.sub(r"\\u([0-9a-fA-F]{4})",
+                     lambda mm: chr(int(mm.group(1), 16)), m_tag.group(1))
+    if not decoded.startswith(id_value + " "):
+        problems.append("THE PARITY LAW: the Tag's first token (%r) is not the Id (%s) — "
+                        "the header would name the wrong build (F-01's disease)"
+                        % (decoded.split(" ")[0], id_value))
+    if not re.search(r"\d{4}-\d{2}-\d{2}", decoded[:40]):
+        problems.append("the Tag's head must carry the round's own date (YYYY-MM-DD in the first breath)")
+    if len(decoded) > 1200:
+        problems.append("the Tag is a wall again (the D-3 lesson: the name is the cure, %d chars)" % len(decoded))
+
+    # the header consumer: the self-test names its build through the Tag
+    st = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")
+    with open(st, "r", encoding="utf-8-sig") as f:
+        self_test = f.read()
+    if '_log("build " + BuildInfo.Tag);' not in self_test:
+        problems.append("SelfTest.cs must print 'build ' + BuildInfo.Tag (the header names its build)")
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r114_honest_tag.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r114_honest_tag.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r114_honest_tag.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R114 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R114 the honest tag (F-01, his selftest.txt flag: the header named R270 for forty-four rounds while the Id carried the truth). THE PARITY LAW: the Tag's first token IS the Id — the two constants move together in ONE ship step; the head carries the round's own date; the body stays short (the D-3 wall lesson); the header, the records and the footer name their build the day they ship it. The stale literal R270 pin in the r255a check (the disease worn as a badge — green for forty-four rounds BECAUSE nobody refreshed the tag) is trued to the era pin; this law owns the duty now: the next forgotten stamp breaks the battery, not his bench. Mirror-first: mirror_r114_honest_tag.py, 9 laws", check_r114_honest_tag),
 ])
 
 
