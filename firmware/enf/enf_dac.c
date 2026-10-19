@@ -1,4 +1,4 @@
-/*
+﻿/*
  * enf_dac.c — R282m: the AWG command core (the portable half of his
  * «هر دو دک» order).
  *
@@ -36,7 +36,10 @@ uint16_t ENF_DacEcho(const ENF_DacState *dac, uint8_t channel,
         return 0;
     }
     c = &dac->ch[channel];
-    if (cap < 3u + 5u + 5u + 5u + 5u + 4u) {
+    /* the byte sum: 4 x (tag+len+u16) + 2 x (tag+len+u8) = 22 (R118
+     * added the E_SYNCED u8; an older host skips the unknown tag by the
+     * TLV law — the echo stays forward-compatible both ways). */
+    if (cap < 22u) {
         return 0;                       /* the echo never truncates silently */
     }
     out[o++] = ENF_TAG_DAC_E_POINTS;
@@ -58,6 +61,9 @@ uint16_t ENF_DacEcho(const ENF_DacState *dac, uint8_t channel,
     out[o++] = ENF_TAG_DAC_E_RUNNING;
     out[o++] = 1u;
     out[o++] = c->running ? 1u : 0u;
+    out[o++] = ENF_TAG_DAC_E_SYNCED;    /* R118: the last SYNC's restart mask */
+    out[o++] = 1u;
+    out[o++] = dac->sync_mask;
     return o;
 }
 
@@ -71,6 +77,7 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     uint8_t have_channel = 0, channel = 0;
     uint8_t have_enable = 0, enable = 1;
     uint8_t have_points = 0, have_psc = 0, have_arr = 0;
+    uint8_t have_sync = 0;              /* R118 */
     uint16_t points = 0, psc = 0, arr = 0;
     uint32_t target_mhz = 0;
     ENF_DacChannel *c;
@@ -120,12 +127,39 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
                        | ((uint32_t)e[i].val[3] << 24);
             break;
         }
+        case ENF_TAG_DAC_SYNC: {
+            if (e[i].len != 1u || e[i].val[0] == 0u) return ENF_ST_PARAM;
+            have_sync = 1;
+            break;
+        }
         default:
             break;                      /* the forward-compatible law */
         }
     }
+    /* ---- the SYNC frame (R118): channel-less by design --------------- */
+    if (have_sync) {
+        /* one frame, one intent: a sync tag riding a config or stop
+         * frame refuses rather than half-obeying both. */
+        if (have_points || (have_enable && enable == 0u)) {
+            return ENF_ST_PARAM;
+        }
+        if (dev->port->dac_sync_all == NULL) {
+            return ENF_ST_PARAM;        /* no engine on this build — honest */
+        }
+        {
+            int mask = dev->port->dac_sync_all(dev->port->ctx);
+            if (mask < 0) {
+                return ENF_ST_PARAM;    /* the port refused — never invent a mask */
+            }
+            dev->dac.sync_mask = (uint8_t)mask;
+            /* the echo's per-channel integers belong to this channel for
+             * a sync frame; the MASK is the sync's own truth. */
+            dev->dac.last_channel = 0u;
+            return ENF_ST_OK;
+        }
+    }
     if (!have_channel) {
-        return ENF_ST_PARAM;            /* every frame names its channel */
+        return ENF_ST_PARAM;            /* every (non-sync) frame names its channel */
     }
     dev->dac.last_channel = channel;
     c = &dev->dac.ch[channel];

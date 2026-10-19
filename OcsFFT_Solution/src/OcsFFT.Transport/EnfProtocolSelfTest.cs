@@ -806,6 +806,15 @@ namespace Enf.OcsFFT.Transport
             byte[] frameStop = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2C, dacStop);
             SelfTest.Check(Hex(frameStop) == "454E4601172C06002A010029010014EE",
                 "R282m: the SET_DAC STOP frame byte-exact (CRC 0xEE14)", Hex(frameStop));
+            // R118: the SYNC frame — channel-less by design (3 B: tag/len/1);
+            // CRC-16/MODBUS over the frame after the sync (the twin's law,
+            // verified against the R282m goldens above before pinning)
+            byte[] dacSync = EnfDacWave.BuildSyncPayload();
+            SelfTest.Check(Hex(dacSync) == "360101",
+                "R118: the SYNC payload (tag 0x36, value 1) — 3 B, channel-less", Hex(dacSync));
+            byte[] frameSync = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2D, dacSync);
+            SelfTest.Check(Hex(frameSync) == "454E4601172D030036010184E5",
+                "R118: the SET_DAC SYNC frame byte-exact (CRC 0xE584)", Hex(frameSync));
 
             // the echo law: [ck u16][TLVs 0x31..0x35], ck = CRC over the span
             EnfDacEcho dacEcho;
@@ -825,6 +834,18 @@ namespace Enf.OcsFFT.Transport
                 Unhex("DDD2310264003202EF003302E70334020100350100"),
                 out dacEcho, out dacEchoErr) && dacEchoErr != null,
                 "R282m: a corrupted echo (received tampered, ck stale) is refused");
+            // R118: the old-shaped echoes above carry NO mask (SyncedMask
+            // -1 — the firmware predates the verb; SetDacSync refuses such
+            // an 'OK' rather than pretending), and the new echo carries it
+            SelfTest.Check(EnfDacEcho.TryVerifyEcho(
+                Unhex("DDD2310264003202EF003302E70334020000350100"),
+                out dacEcho, out dacEchoErr) && dacEcho.SyncedMask == -1,
+                "R118: an old-firmware echo parses with SyncedMask -1 (absent, never invented)");
+            SelfTest.Check(EnfDacEcho.TryVerifyEcho(
+                Unhex("3AE2310264003202EF003302E70334026400350101370103"),
+                out dacEcho, out dacEchoErr)
+                && dacEcho.Running && dacEcho.SyncedMask == 3,
+                "R118: the SYNCED echo verifies (ck 0xE23A; mask 3 = both channels restarted)");
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 wave.BuildChunkPayload(new ushort[16], 0, EnfDacWave.CodesPerChunk + 1);

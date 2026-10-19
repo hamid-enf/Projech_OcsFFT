@@ -155,6 +155,12 @@ namespace Enf.OcsFFT.Transport
         public const byte TagDacEchoArr = 0x33;      // u16
         public const byte TagDacEchoReceived = 0x34; // u16: codes stored so far (the progress truth)
         public const byte TagDacEchoRunning = 0x35;  // u8: the port applied the table
+        // R118 (the shared phase origin): a channel-less SET_DAC frame
+        // carrying only TagDacSync restarts every RUNNING channel from
+        // sample 0 at one instant; the echo's mask names the channels
+        // actually restarted (0 = nothing was playing).
+        public const byte TagDacSync = 0x36;         // req u8: 1 = sync all running channels
+        public const byte TagDacEchoSynced = 0x37;   // echo u8: bitmask the last SYNC restarted
         /// <summary>The 0xFC EVENT payload's event code for the FFT
         /// results (47 bytes, enf_fft.c ENF_FftResultsPacket).</summary>
         public const byte EvFftResults = 0x05;
@@ -1310,6 +1316,15 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU8(EnfProtocol.TagDacEnable, 0));
         }
 
+        /// <summary>R118: the SYNC frame — channel-less by design (it
+        /// addresses every running channel at once). Old firmware
+        /// refuses it ST_PARAM by the "every frame names its channel"
+        /// law, so a new host fails HONESTLY on old firmware.</summary>
+        public static byte[] BuildSyncPayload()
+        {
+            return EnfProtocol.TlvU8(EnfProtocol.TagDacSync, 1);
+        }
+
         private static byte[] Concat(params byte[][] tlvs)
         {
             int total = 0;
@@ -1334,6 +1349,9 @@ namespace Enf.OcsFFT.Transport
         public int Arr;
         public int Received;
         public bool Running;
+        /// <summary>R118: the bitmask of channels the last SYNC
+        /// restarted (-1 = the echo predates the verb: old firmware).</summary>
+        public int SyncedMask = -1;
 
         public static bool TryVerifyEcho(byte[] body, out EnfDacEcho parsed,
                                          out string error)
@@ -1374,6 +1392,8 @@ namespace Enf.OcsFFT.Transport
                 { echo.Received = v[0] | (v[1] << 8); any = true; }
                 else if (tag == EnfProtocol.TagDacEchoRunning && v.Length == 1)
                 { echo.Running = v[0] != 0; any = true; }
+                else if (tag == EnfProtocol.TagDacEchoSynced && v.Length == 1)
+                { echo.SyncedMask = v[0]; any = true; }
             }
             if (!any)
             {

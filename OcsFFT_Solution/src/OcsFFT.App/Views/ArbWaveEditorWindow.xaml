@@ -316,6 +316,8 @@
                                     ToolTip="Park DAC channel A (PA4): the pin parks, the table stays on the board — Send arms it again." />
                             <Button x:Name="StopDacBButton" Content="■ Stop B" MinWidth="66" Margin="4,0,0,0" Click="OnStopDacB"
                                     ToolTip="Park DAC channel B (PA5)." />
+                            <Button x:Name="SyncDacButton" Content="↺ Sync both" MinWidth="84" Margin="10,0,0,0" Click="OnSyncDac"
+                                    ToolTip="Phase-sync: restart BOTH playing channels from sample 0 at one instant (each Send started its own timer, so A and B otherwise sit at an arbitrary phase). A stopped channel is never started by this. Different frequencies share only the start instant — each keeps its own period. (R118: needs firmware with the SYNC verb; an older flash refuses honestly.)" />
                         </WrapPanel>
                         <TextBlock x:Name="BoardOutText" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
                                    Margin="0,5,0,0" Foreground="{DynamicResource Brush.TextDim}"

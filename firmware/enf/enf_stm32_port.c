@@ -1049,6 +1049,7 @@ static uint8_t            dac_tones_on;
  * a line), and hands NDTR = N to the stream — the numbers are all here. */
 static uint16_t awg_dma_buf[2][ENF_DAC_MAX_POINTS] __attribute__((aligned(32)));
 static uint8_t  awg_on[2];
+static uint16_t awg_points[2];  /* R118: each running channel's N (the SYNC restart re-arms NDTR with it) */
 static TIM_HandleTypeDef htim2;
 /* P1e: WHY a start is not running (0 = running/never refused) — the periodic
  * diag reports it so "NOT STARTED" never hides a silent refusal again. */
@@ -1367,8 +1368,15 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
 
     /* DAC: normal mode, buffer on (MCR 0 — both channels, the TestTones
      * setting); the channel's TEN|DMAEN|TSEL join the CR with the OTHER
-     * channel's live bits preserved (read-modify-write) */
-    DAC1->MCR = 0;
+     * channel's live bits preserved (read-modify-write).
+     * R118: MCR is SHARED (both channels' MODE bits) and the RM allows
+     * writing MODE only while the channel is disabled — yet every apply
+     * rewrote it unconditionally (the ONE non-channel-local write on
+     * this path; his bench: applying B glitched A). Write-once: the
+     * running twin's register image is never touched mid-flight. */
+    if (DAC1->MCR != 0u) {
+        DAC1->MCR = 0;
+    }
     DAC1->CR = (DAC1->CR & ~awg_cr_bits[channel]) | awg_cr_bits[channel];
     DAC1->CR |= (channel == 0u) ? DAC_CR_EN1 : (DAC_CR_EN1 << 16);
 
@@ -1402,6 +1410,7 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     }
 
     awg_on[channel] = 1;
+    awg_points[channel] = points;   /* R118: the SYNC restart re-arms with this N */
     /* the self-report (his حساب‌ها — every number the engine runs on) */
     printf("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz Fout=%lu Hz"
            " (Fs/N) NDTR=%u DOR=%lu TIMx_CNT=%lu%s\n",
@@ -1433,9 +1442,65 @@ int port_dac_stop(void *ctx, uint8_t channel)
         DAC1->CR &= ~(awg_cr_bits[1] | (DAC_CR_EN1 << 16));
     }
     awg_on[channel] = 0;
+    awg_points[channel] = 0;
     printf("DBG awg: ch%u STOP (CR=%08lx)\n",
            (unsigned)channel, (unsigned long)DAC1->CR);
     return 0;
+}
+
+/* ---- R118: the SYNC hook — PHASE IS A COMMAND ---------------------------
+ * His bench: two channels applied seconds apart (A, then B) ran at an
+ * arbitrary relative phase — each apply starts its OWN timer at its
+ * own wall instant. The sync restarts every RUNNING channel from
+ * sample 0 at one instant: stop both timers, abort + re-arm both DMA
+ * streams at the buffer start (NDTR = the remembered N), zero both
+ * counters (UG also re-latches the prescaler — one TRGO merely
+ * pre-latches code[0], the apply path's own law), then start both
+ * timers back-to-back. The residual skew is one HAL call (~100 ns,
+ * against a >= 1 us sample period) — named, not hidden. A stopped
+ * channel is never started (silence stays silent); TestTones-owned
+ * hardware has awg_on clear, so tones are never stomped either.
+ * The DAC CR is untouched (TEN/DMAEN/EN keep the channels' config —
+ * only the DMA cursors and the timer phases restart). Returns the
+ * restarted mask, or -1 if a re-arm fails (that channel then sits
+ * stopped with awg_on cleared — the DBG line names it). */
+int port_dac_sync_all(void *ctx)
+{
+    int mask = 0;
+    int ch;
+    (void)ctx;
+    for (ch = 0; ch < 2; ch++) {
+        if (awg_on[ch] && awg_points[ch] > 0u) {
+            (void)HAL_TIM_Base_Stop(awg_htim[ch]);   /* pacing off first (the stop law) */
+            (void)HAL_DMA_Abort((ch == 0) ? &hdma_dac1c1 : &hdma_dac1c2);
+            mask |= (1 << ch);
+        }
+    }
+    if (mask == 0) {
+        printf("DBG awg: SYNC - nothing running (mask 0)\n");
+        return 0;
+    }
+    for (ch = 0; ch < 2; ch++) {
+        if ((mask & (1 << ch)) != 0) {
+            DMA_HandleTypeDef *h = (ch == 0) ? &hdma_dac1c1 : &hdma_dac1c2;
+            if (HAL_DMA_Start(h, (uint32_t)(uintptr_t)awg_dma_buf[ch],
+                              (uint32_t)(uintptr_t)awg_dhr[ch],
+                              awg_points[ch]) != HAL_OK) {
+                awg_on[ch] = 0;
+                awg_points[ch] = 0;
+                printf("DBG awg: SYNC ch%d re-arm REFUSED (channel stopped)\n", ch);
+                return -1;
+            }
+            awg_tim[ch]->EGR = TIM_EGR_UG;          /* CNT = 0 — the phase origin */
+        }
+    }
+    for (ch = 0; ch < 2; ch++) {
+        if ((mask & (1 << ch)) != 0) {
+            (void)HAL_TIM_Base_Start(awg_htim[ch]); /* back-to-back: one call of skew */
+        }
+    }
+    printf("DBG awg: SYNC mask=%d (restarted from sample 0 at one instant)\n", mask);
+    return mask;
 }
 
 /* ---- P1d (R247c): the once-per-second DAC diag ---------------------------
@@ -1474,6 +1539,21 @@ static void dac_diag_line(void)
         printf("DBG dac: fw=%s START REFUSED - the DAC was owned at start"
                " time (check the Cube project's DAC usage)\n",
                ENF_DeviceInstance.fw_version);
+    } else if (awg_on[0] || awg_on[1]) {
+        /* R118: this used to fall into NOT STARTED whenever TestTones
+         * were off — printing "never called" while the AWG was audibly
+         * running (the diag lied on exactly the benches that read it).
+         * The AWG state is the truth here. */
+        printf("DBG dac: fw=%s AWG on=%u%u N=%u/%u CR=%08lx DOR1=%lu DOR2=%lu"
+               " NDTR=%lu/%lu CNT7=%lu CNT2=%lu\n",
+               ENF_DeviceInstance.fw_version,
+               (unsigned)awg_on[0], (unsigned)awg_on[1],
+               (unsigned)awg_points[0], (unsigned)awg_points[1],
+               (unsigned long)DAC1->CR,
+               (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2,
+               (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c1),
+               (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c2),
+               (unsigned long)TIM7->CNT, (unsigned long)TIM2->CNT);
     } else {
         printf("DBG dac: fw=%s NOT STARTED - ENF_DAC_TestTones() was never"
                " called (main.c USER CODE 2, right after ENF_Init)\n",
@@ -1516,7 +1596,8 @@ static const ENF_Port stm32_port = {
     port_engine_sample,
     port_fft_poll,         /* R280: the on-board FFTA engine */
     port_dac_apply,        /* R282m: the AWG engine (the host's plan) */
-    port_dac_stop
+    port_dac_stop,
+    port_dac_sync_all      /* R118: the shared phase origin */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

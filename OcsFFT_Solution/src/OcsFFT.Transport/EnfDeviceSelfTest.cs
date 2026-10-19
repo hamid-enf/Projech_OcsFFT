@@ -799,6 +799,44 @@ namespace Enf.OcsFFT.Transport
                 }
             }
 
+            // ---- R118: the shared phase origin — SetDacSync against the
+            //      fake board (the mask is the device's OWN truth) ----
+            {
+                var fakeSync = new FakeEnfBoard();
+                using (EnfDevice device = new EnfDevice(fakeSync, fakeSync.Source, null))
+                {
+                    device.Open();
+                    // syncing silence: an honest no-op (mask 0), never an error
+                    SelfTest.Check(device.SetDacSync() == 0
+                        && fakeSync.DacSyncCalls == 1,
+                        "R118: sync with nothing playing -> mask 0 (an honest no-op)");
+                    device.SetDacWaveform(0, codes, 239, 999, 10.0);
+                    device.SetDacWaveform(1, codes, 239, 999, 10.0);
+                    // both running: both restart from sample 0 at one instant
+                    SelfTest.Check(device.SetDacSync() == 3
+                        && fakeSync.DacLastSyncMask == 3
+                        && fakeSync.DacIsRunning(0) && fakeSync.DacIsRunning(1),
+                        "R118: sync with both channels playing -> mask 3 (both restarted, both still running)");
+                    device.SetDacStop(1);
+                    // only the RUNNING restart — and the stopped one NEVER starts
+                    SelfTest.Check(device.SetDacSync() == 1
+                        && fakeSync.DacIsRunning(0) && !fakeSync.DacIsRunning(1),
+                        "R118: sync touches only the running (mask 1; silence stays silent)");
+                }
+                // the port refusal: ST_PARAM, named — never a fake success
+                var fakeRefuse = new FakeEnfBoard { DacSyncRefuse = true };
+                using (EnfDevice device2 = new EnfDevice(fakeRefuse, fakeRefuse.Source, null))
+                {
+                    device2.Open();
+                    bool refused = false; string whyRefused = null;
+                    try { device2.SetDacSync(); }
+                    catch (InvalidOperationException ex) { refused = true; whyRefused = ex.Message; }
+                    SelfTest.Check(refused,
+                        "R118: a port-refused sync is refused loudly (never a pretended phase lock)",
+                        whyRefused);
+                }
+            }
+
             // ---- GPT-F02/F-03: the transactional parser + the EOS truth --
             {
                 var fakeTx = new FakeEnfBoard();
@@ -1126,6 +1164,10 @@ namespace Enf.OcsFFT.Transport
         public uint RateEchoOverride;     // R282q: a lying/stale rate in the echo (the refusal row)
         // R282m: the AWG plane's test hooks - a faithful mini enf_dac.c
         public bool DacBadCmd;        // an OLD flash: 0x17/0x18 -> ST_BAD_CMD
+        public bool DacSyncRefuse;    // R118: the port refuses the sync (-1 -> ST_PARAM)
+        public int DacSyncCalls;      // R118: sync frames the board accepted
+        public int DacLastSyncMask;   // R118: the mask the last sync echoed
+        private int _dacSyncMask;     // R118: rides every echo (enf_dac.c's law)
         public bool DacLoseFirstData; // eat the first chunk's storage (echo honest)
         public bool DacDoubleStore;   // store each chunk twice (progress lie)
         private sealed class FakeDacChannel
@@ -1298,7 +1340,7 @@ namespace Enf.OcsFFT.Transport
                         break;
                     }
                     // the TLV plane: CONFIG (points+psc+arr) or STOP (enable 0)
-                    int channel = -1, points = -1, psc = -1, arr = -1, enable = -1;
+                    int channel = -1, points = -1, psc = -1, arr = -1, enable = -1, sync = -1;
                     List<KeyValuePair<byte, byte[]>> tlvs;
                     if (!EnfProtocol.TryParseTlvs(payload, 0, payload.Length, out tlvs))
                     {
@@ -1317,6 +1359,26 @@ namespace Enf.OcsFFT.Transport
                         { arr = tlvs[i].Value[0] | (tlvs[i].Value[1] << 8); }
                         else if (tlvs[i].Key == EnfProtocol.TagDacEnable && tlvs[i].Value.Length == 1)
                         { enable = tlvs[i].Value[0]; }
+                        else if (tlvs[i].Key == EnfProtocol.TagDacSync && tlvs[i].Value.Length == 1)
+                        { sync = tlvs[i].Value[0]; }
+                    }
+                    // R118: the SYNC frame (the faithful mini enf_dac.c):
+                    // channel-less; one frame one intent; the mask names
+                    // the RUNNING channels (the ones the port restarts);
+                    // the echo's per-channel integers are channel 0's.
+                    if (sync >= 0)
+                    {
+                        if (sync == 0 || points >= 0 || enable == 0 || DacSyncRefuse)
+                        {
+                            Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                            break;
+                        }
+                        int mask = (_dac[0].Running ? 1 : 0) | (_dac[1].Running ? 2 : 0);
+                        _dacSyncMask = mask;
+                        DacLastSyncMask = mask;
+                        DacSyncCalls++;
+                        Respond(cmd, seq, EnfProtocol.StOk, BuildDacEcho(_dac[0]));
+                        break;
                     }
                     if (channel < 0 || channel > 1)
                     {
@@ -1416,7 +1478,8 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.TlvU16(EnfProtocol.TagDacEchoPsc, (ushort)ch.Psc),
                 EnfProtocol.TlvU16(EnfProtocol.TagDacEchoArr, (ushort)ch.Arr),
                 EnfProtocol.TlvU16(EnfProtocol.TagDacEchoReceived, (ushort)ch.Received),
-                EnfProtocol.TlvU8(EnfProtocol.TagDacEchoRunning, ch.Running ? (byte)1 : (byte)0));
+                EnfProtocol.TlvU8(EnfProtocol.TagDacEchoRunning, ch.Running ? (byte)1 : (byte)0),
+                EnfProtocol.TlvU8(EnfProtocol.TagDacEchoSynced, (byte)_dacSyncMask));
             ushort ck = EnfProtocol.Crc16(tlvs, 0, tlvs.Length);
             return EnfTestBytes.Concat(
                 new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, tlvs);

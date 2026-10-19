@@ -1,4 +1,4 @@
-/*
+﻿/*
  * test_ffta_parity.c — R280: the hardware-FFT parity battery.
  *
  * His question: «برسی کنم ببینم خروجی کتابخانه سخت‌افزاریم با نرم‌افزار
@@ -225,7 +225,8 @@ static ENF_Port mock_port = {
     mock_fft_poll,         /* R280: the on-board engine, for real */
     NULL, NULL             /* R282m: no AWG engine on this mock (the SET_DAC
                             * law then refuses honestly — its own battery
-                            * lives in test_host.c/test_port_stub.c) */
+                            * lives in test_host.c/test_port_stub.c) */,   /* R118: no AWG sync hook in this battery */
+    NULL
 };
 
 static ENF_Device dev;

@@ -111,6 +111,17 @@ static int mock_dac_stop(void *ctx, uint8_t channel)
     return 0;
 }
 
+/* R118: the fake SYNC hook — a programmable restart mask (or refusal) */
+static int mock_dac_sync_calls;
+static int mock_dac_sync_ret;    /* what the hook answers (>= 0 mask, -1 refuse) */
+
+static int mock_dac_sync(void *ctx)
+{
+    (void)ctx;
+    mock_dac_sync_calls++;
+    return mock_dac_sync_ret;
+}
+
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
     NULL, NULL, NULL, NULL,       /* P1 engine (set per-test, §13d) */
@@ -118,7 +129,8 @@ static ENF_Port mock_port = {
                                    * compute parity lives in its own
                                    * battery (test_ffta_parity.c) */
     mock_dac_apply,               /* R282m: the fake AWG engine */
-    mock_dac_stop
+    mock_dac_stop,
+    mock_dac_sync                 /* R118: the shared phase origin */
 };
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -1607,9 +1619,11 @@ int main(void)
               && mock_dac_apply_calls == 0);
         echo_ref_len = ENF_DacEcho(&dev.dac, 1, echo_ref, sizeof(echo_ref));
         ck_ref = ENF_Crc16(echo_ref, echo_ref_len);
-        check("awg: the echo is 19 B (5 TLVs) and rides the frame CRC'd",
-              echo_ref_len == 19u
-              && bytes_eq(dg_store[dg_count - 1] + 20, echo_ref, 19)
+        /* R118: 22 B / 6 TLVs — the E_SYNCED mask joined (old hosts skip
+         * the unknown tag by the TLV law; the byte sum is the law) */
+        check("awg: the echo is 22 B (6 TLVs) and rides the frame CRC'd",
+              echo_ref_len == 22u
+              && bytes_eq(dg_store[dg_count - 1] + 20, echo_ref, 22)
               && (uint16_t)(dg_store[dg_count - 1][18]
                   | ((uint16_t)dg_store[dg_count - 1][19] << 8)) == ck_ref);
 
@@ -1759,6 +1773,71 @@ int main(void)
                   && dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.streaming == 1);
             feed_cmd(ENF_CMD_STOP, 55, NULL, 0);
+        }
+
+        /* 9) R118: the SYNC frame — PHASE IS A COMMAND. The port hook
+         * restarts every running channel from sample 0 at one instant;
+         * the echo's mask is the device's own truth about which of
+         * them actually restarted. */
+        {
+            uint8_t syncf[3] = { 0x36, 0x01, 0x01 };   /* ENF_TAG_DAC_SYNC, 1 */
+            mock_dac_sync_ret = 2;                      /* the port restarted ch1 */
+            feed_cmd(ENF_CMD_SET_DAC, 56, syncf, 3);
+            echo_ref_len = ENF_DacEcho(&dev.dac, dev.dac.last_channel,
+                                       echo_ref, sizeof(echo_ref));
+            check("awg-sync: the channel-less SYNC frame is legal and calls the hook",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_dac_sync_calls == 1
+                  && dev.dac.sync_mask == 2u);
+            /* the mask rides EVERY echo from then on (tag 0x37 at the tail) */
+            check("awg-sync: the echo carries the mask (E_SYNCED at the tail)",
+                  echo_ref_len == 22u
+                  && echo_ref[19] == 0x37 && echo_ref[20] == 0x01 && echo_ref[21] == 0x02);
+            /* syncing silence: the hook answers mask 0 — legal, honest */
+            mock_dac_sync_ret = 0;
+            feed_cmd(ENF_CMD_SET_DAC, 57, syncf, 3);
+            check("awg-sync: mask 0 (nothing playing) is an honest no-op",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.dac.sync_mask == 0u
+                  && mock_dac_sync_calls == 2);
+            /* a refusing port refuses the frame — the mask is never invented */
+            dev.dac.sync_mask = 0xAB;   /* the refusal must not touch it */
+            mock_dac_sync_ret = -1;
+            feed_cmd(ENF_CMD_SET_DAC, 58, syncf, 3);
+            check("awg-sync: a port refusal -> ERR_PARAM (no invented mask)",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.dac.sync_mask == 0xAB);
+            mock_dac_sync_ret = 2;
+            /* one frame one intent: sync riding a config frame refuses */
+            n2 = 0;
+            cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x01;
+            cfg[n2++] = 0x2B; cfg[n2++] = 0x02; cfg[n2++] = 0x40; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x2C; cfg[n2++] = 0x02; cfg[n2++] = 0x17; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x2D; cfg[n2++] = 0x02; cfg[n2++] = 0x7C; cfg[n2++] = 0x00;
+            cfg[n2++] = 0x36; cfg[n2++] = 0x01; cfg[n2++] = 0x01;
+            feed_cmd(ENF_CMD_SET_DAC, 59, cfg, n2);
+            check("awg-sync: SYNC riding a config frame -> ERR_PARAM (hook untouched)",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && mock_dac_sync_calls == 3);
+            /* sync value 0 is not a sync at all */
+            syncf[2] = 0x00;
+            feed_cmd(ENF_CMD_SET_DAC, 60, syncf, 3);
+            check("awg-sync: SYNC with value 0 -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && mock_dac_sync_calls == 3);
+            syncf[2] = 0x01;
+            /* no engine on this build (NULL hook) — the honest refusal */
+            {
+                static ENF_Port no_sync_port;
+                no_sync_port = mock_port;            /* the same fake board */
+                no_sync_port.dac_sync_all = NULL;    /* ... minus the R118 hook */
+                dev.port = &no_sync_port;
+                feed_cmd(ENF_CMD_SET_DAC, 61, syncf, 3);
+                dev.port = &mock_port;
+                check("awg-sync: a NULL sync hook -> ERR_PARAM (no engine, no pretense)",
+                      dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                      && mock_dac_sync_calls == 3);
+            }
         }
     }
 

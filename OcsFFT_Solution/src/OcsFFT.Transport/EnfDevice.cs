@@ -1027,6 +1027,44 @@ namespace Enf.OcsFFT.Transport
             RequireOk(response, "SET_DAC (stop)");
         }
 
+        /// <summary>R118 (his dual-DAC bench: channels applied seconds
+        /// apart ran at an undefined phase — each apply starts its own
+        /// timer): restart every RUNNING DAC channel from sample 0 at
+        /// one instant — the shared phase origin. Returns the device's
+        /// own restarted-mask (bit0 = CH A/PA4, bit1 = CH B/PA5; 0 =
+        /// nothing was playing, an honest no-op). A stopped channel is
+        /// never started by this. Unequal frequencies share only t=0
+        /// (each channel keeps its own period).</summary>
+        public int SetDacSync()
+        {
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException(
+                        "SetDacSync: open the device first.");
+                }
+            }
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetDac,
+                EnfDacWave.BuildSyncPayload(), _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_DAC (sync)");
+            EnfDacEcho echo;
+            string echoError;
+            if (!EnfDacEcho.TryVerifyEcho(response.Body, out echo, out echoError))
+            {
+                throw new InvalidOperationException(
+                    "SET_DAC (sync) echo mismatch (" + echoError + ").");
+            }
+            if (echo.SyncedMask < 0)
+            {
+                throw new InvalidOperationException(
+                    "SET_DAC (sync): the board answered OK but its echo "
+                    + "carries no SYNC mask — the firmware predates the "
+                    + "phase-sync verb; nothing was verifiably synced.");
+            }
+            return echo.SyncedMask;
+        }
+
         /// <summary>The per-frame echo law: the board's own integers must
         /// match what we planned, and the received cursor must equal the
         /// progress we made (the completing frame must also be

@@ -166,6 +166,14 @@ extern "C" {
 #define ENF_TAG_DAC_E_ARR      0x33  /* u16 */
 #define ENF_TAG_DAC_E_RECEIVED 0x34  /* u16: codes stored so far (progress) */
 #define ENF_TAG_DAC_E_RUNNING  0x35  /* u8 */
+/* R118 (his dual-DAC bench: two channels applied seconds apart ran at
+ * an undefined relative phase — each apply starts its OWN timer): the
+ * SYNC verb — a channel-less SET_DAC frame carrying only this tag
+ * restarts every RUNNING channel from sample 0 at one instant. The
+ * echo's E_SYNCED mask names the channels actually restarted (the
+ * device's truth; 0 = nothing was playing, an honest no-op). */
+#define ENF_TAG_DAC_SYNC       0x36  /* req u8: 1 = sync all running channels */
+#define ENF_TAG_DAC_E_SYNCED   0x37  /* echo u8: bitmask of channels the last SYNC restarted */
 #define ENF_TAG_STAT_PRODUCED 0x30
 #define ENF_TAG_STAT_SENT    0x31
 #define ENF_TAG_STAT_DROPPED 0x32
@@ -243,6 +251,13 @@ typedef struct ENF_Port {
     int      (*dac_apply)(void *ctx, uint8_t channel, const uint16_t *codes,
                           uint16_t points, uint16_t psc, uint16_t arr);
     int      (*dac_stop)(void *ctx, uint8_t channel);
+    /* R118: restart every RUNNING AWG channel from sample 0 at one
+     * instant (the shared phase origin). OPTIONAL (NULL = the SYNC
+     * frame answers ST_PARAM honestly). Returns the bitmask of the
+     * channels restarted (>= 0; 0 = nothing was playing) or -1 on a
+     * hardware refusal. Appended LAST: every positional ENF_Port
+     * initializer in the tree stays valid (the rest reads NULL). */
+    int      (*dac_sync_all)(void *ctx);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */
@@ -353,6 +368,7 @@ typedef struct {
 typedef struct {
     ENF_DacChannel ch[ENF_DAC_CHANNELS];
     uint8_t last_channel;  /* the channel the last command addressed */
+    uint8_t sync_mask;     /* R118: channels the last SYNC restarted (0 = none yet / none played) */
 } ENF_DacState;
 
 typedef struct enf_device {

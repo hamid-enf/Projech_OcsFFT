@@ -1259,6 +1259,7 @@ namespace Enf.OcsFFT.App.Views
             SendDacBButton.IsEnabled = enabled;
             StopDacAButton.IsEnabled = enabled;
             StopDacBButton.IsEnabled = enabled;
+            SyncDacButton.IsEnabled = enabled;
         }
 
         /// <summary>R282p: the EFFECTIVE bits off the panel's combo
@@ -1529,6 +1530,58 @@ namespace Enf.OcsFFT.App.Views
                     _dacUploadBusy = false;
                     SetDacButtonsEnabled(true);
                     RenderAll();
+                }));
+            });
+        }
+
+        // R118 (his dual-DAC bench): the phase-sync. Each Send started
+        // its own timer at its own instant, so A/B sat at whatever phase
+        // the two clicks left; Sync restarts both playing channels from
+        // sample 0 at one instant. The verdict names the honest edges:
+        // mask 0 = nothing was playing; unequal frequencies share only
+        // t=0 (the tooltip and this line both say so).
+        private void OnSyncDac(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (board == null)
+            {
+                BoardOutText.Text = "Board: NO live board — start a board run on the scope first.";
+                return;
+            }
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string verdict;
+                try
+                {
+                    int mask = board.SetDacSync();
+                    if (mask == 3)
+                    {
+                        verdict = "Board: A + B restarted together from sample 0 — phase-aligned "
+                            + "(if the frequencies differ, they share only the start instant; "
+                            + "each keeps its own period).";
+                    }
+                    else if (mask == 1)
+                    {
+                        verdict = "Board: only A is playing — restarted from sample 0 (B is stopped; sync never starts a channel).";
+                    }
+                    else if (mask == 2)
+                    {
+                        verdict = "Board: only B is playing — restarted from sample 0 (A is stopped; sync never starts a channel).";
+                    }
+                    else
+                    {
+                        verdict = "Board: nothing was playing — sync did nothing (send A and/or B first).";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    verdict = "Board: sync refused — " + ex.Message
+                        + " (an older firmware lacks the SYNC verb — reflash the R118 firmware).";
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    Log.Info("ARB dac sync: " + verdict);
+                    BoardOutText.Text = verdict;
                 }));
             });
         }

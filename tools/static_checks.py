@@ -34311,6 +34311,125 @@ CHECKS.extend([
 ])
 
 
+def check_r118_dac_sync():
+    """R118 — his dual-DAC bench (the phase + crosstalk verdict).
+
+    PHASE IS A COMMAND: each Apply started its OWN timer (TIM7/TIM2)
+    at its own wall instant — two channels applied seconds apart ran
+    at an undefined phase. The SYNC verb (tag 0x36, channel-less)
+    restarts every RUNNING channel from sample 0 at one instant; the
+    echo's E_SYNCED mask (0x37) is the device's own truth. SHARED
+    REGISTERS ARE WRITTEN ONCE: DAC1->MCR was rewritten on every
+    apply (the ONE non-channel-local write; MODE bits belong to both
+    channels) — now write-once. THE DIAG STOPS LYING: "NOT STARTED"
+    no longer prints while the AWG runs. Mirror-first:
+    mirror_r118_dac_sync.py, 8 laws; the C battery rides it."""
+    problems = []
+    root = SOLUTION
+
+    def body(rel, base=None):
+        path = os.path.join(base or root, rel)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % rel)
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    repo = os.path.dirname(root)
+
+    enf_h = body("firmware/enf/enf.h", repo)
+    if enf_h is not None:
+        for pin in ("#define ENF_TAG_DAC_SYNC       0x36",
+                    "#define ENF_TAG_DAC_E_SYNCED   0x37",
+                    "int      (*dac_sync_all)(void *ctx);",
+                    "uint8_t sync_mask;"):
+            if pin not in enf_h:
+                problems.append("enf.h lost an R118 piece (missing %r)" % pin)
+
+    core = body("firmware/enf/enf_dac.c", repo)
+    if core is not None:
+        for pin in ("case ENF_TAG_DAC_SYNC: {",
+                    "dev->port->dac_sync_all(dev->port->ctx)",
+                    "dev->dac.sync_mask = (uint8_t)mask;",
+                    "if (have_points || (have_enable && enable == 0u))",
+                    "out[o++] = ENF_TAG_DAC_E_SYNCED;",
+                    "if (cap < 22u) {"):
+            if pin not in core:
+                problems.append("the DAC command core lost an R118 piece (missing %r)" % pin)
+
+    port = body("firmware/enf/enf_stm32_port.c", repo)
+    if port is not None:
+        for pin in ("static uint16_t awg_points[2];",
+                    "if (DAC1->MCR != 0u) {",
+                    "int port_dac_sync_all(void *ctx)",
+                    "awg_tim[ch]->EGR = TIM_EGR_UG;          /* CNT = 0 — the phase origin */",
+                    "port_dac_sync_all      /* R118: the shared phase origin */",
+                    "AWG on=%u%u N=%u/%u"):
+            if pin not in port:
+                problems.append("the STM32 port lost an R118 piece (missing %r)" % pin)
+        if "    DAC1->MCR = 0;\n    DAC1->CR" in port:
+            problems.append("the unconditional MCR write is back on the apply path")
+
+    proto = body(os.path.join("src", "OcsFFT.Transport", "EnfProtocol.cs"))
+    if proto is not None:
+        for pin in ("public const byte TagDacSync = 0x36;",
+                    "public const byte TagDacEchoSynced = 0x37;",
+                    "public static byte[] BuildSyncPayload()",
+                    "public int SyncedMask = -1;"):
+            if pin not in proto:
+                problems.append("EnfProtocol lost an R118 piece (missing %r)" % pin)
+
+    dev = body(os.path.join("src", "OcsFFT.Transport", "EnfDevice.cs"))
+    if dev is not None and "public int SetDacSync()" not in dev:
+        problems.append("EnfDevice.SetDacSync is gone")
+
+    cards = body(os.path.join("src", "OcsFFT.Transport", "EnfProtocolSelfTest.cs"))
+    if cards is not None:
+        for pin in ("454E4601172D030036010184E5", "3AE2310264003202EF003302E70334026400350101370103"):
+            if pin not in cards:
+                problems.append("the SYNC wire golden moved (missing %r)" % pin)
+
+    testc = body("firmware/enf/tests/test_host.c", repo)
+    if testc is not None:
+        for pin in ("mock_dac_sync_calls", "awg-sync: the channel-less SYNC frame",
+                    "echo_ref_len == 22u"):
+            if pin not in testc:
+                problems.append("the C battery lost an R118 case (missing %r)" % pin)
+
+    # the C battery must actually PASS (gcc, both sanitizer sides ride run.sh)
+    import shutil
+    import subprocess
+    if shutil.which("gcc"):
+        try:
+            r = subprocess.run(["sh", "run.sh"], cwd=os.path.join(repo, "firmware", "enf", "tests"),
+                               capture_output=True, text=True, timeout=300)
+            out = (r.stdout or "") + (r.stderr or "")
+            if r.returncode != 0 or "167/167" not in out or "115/115" not in out:
+                problems.append("the firmware battery is not green:\n%s" % out[-2000:])
+        except Exception as ex:
+            problems.append("the firmware battery crashed: %r" % (ex,))
+    else:
+        problems.append("no gcc in this sandbox — the firmware battery could not be verified")
+
+    mirror = os.path.join(repo, "tools", "mirrors", "mirror_r118_dac_sync.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r118_dac_sync.py is gone")
+    else:
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "RESULT: PASS (8 laws)" not in r.stdout:
+                problems.append("the R118 mirror did not pass 8/8:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R118 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R118 his dual-DAC bench (phase + crosstalk): PHASE IS A COMMAND (the SYNC verb 0x36, channel-less — every RUNNING channel restarts from sample 0 at one instant: stop timers, abort+re-arm DMAs at the buffer start, UG-zero counters, back-to-back starts; the E_SYNCED echo mask 0x37 is the device's truth, mask 0 an honest no-op, NULL/refusing ports ST_PARAM; stopped channels never start; old firmware refuses the channel-less frame honestly). SHARED REGISTERS WRITTEN ONCE (DAC1->MCR write-once — the one non-channel-local write closed). THE DIAG STOPS LYING (the AWG state, not NOT STARTED). Host: SetDacSync + BuildSyncPayload + echo mask (-1 = pre-R118 echo) + the fake twin + wire goldens (frame CRC 0xE584, echo ck 0xE23A) + the ARB editor's Sync-both button. The firmware battery runs here (167/167 host, 115/115 port-stub, ASan sides). Mirror-first: mirror_r118_dac_sync.py, 8 laws", check_r118_dac_sync),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

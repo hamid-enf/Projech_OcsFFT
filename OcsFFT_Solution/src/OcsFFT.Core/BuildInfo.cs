@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.218 \u00b7 2026-10-19 \u2014 his first interactive LA bench: one window per decoder, renameable pins (double-click the rail name), a click is not a drag (the 6 px threshold), and the detaching chart is gone by his order. THE LAW (R114, F-01): the Tag's first token IS the Id \u2014 the two constants move together in ONE ship step, pinned by check #380. The header stays short \u2014 the name is the cure (D-3); the era's stories live in the docs.";
+        public const string Tag = "R282.219 \u00b7 2026-10-19 \u2014 his dual-DAC bench: the SYNC verb (both playing channels restart from sample 0 at one instant — phase is a command at last), the shared MCR written once (the other channel\u2019s live bits never rewritten mid-flight), and a diag line that stops printing NOT STARTED while the AWG runs. THE LAW (R114, F-01): the Tag's first token IS the Id \u2014 the two constants move together in ONE ship step, pinned by check #380. The header stays short \u2014 the name is the cure (D-3); the era's stories live in the docs.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.218";
+        public const string Id = "R282.219";
     }
 }
