@@ -33606,6 +33606,108 @@ CHECKS.extend([
 ])
 
 
+def check_r111_wire_pipe_config():
+    """R111 — the S17d3 cluster (wave 9 of the open-36): the wire's
+    true tongue (S17d3-01), the bounded pipe (S17d3-02), and the
+    config verdict (S17d3-03, closed on tree).
+
+    S17d3-01: SequenceWire encoded/decoded ASCII — a payload char
+    above 127 became '?' ON THE WIRE (the device received a different
+    command than the YAML said) and RX bytes >= 128 decoded to '?';
+    and every 25 ms poll re-snapshotted the WHOLE buffer and
+    re-decoded every RX chunk since the send. LAW (the pair): the
+    TRUE TONGUE — Latin-1 (28591), byte-preserving both ways, TX
+    above 255 is the honest refusal; DECODE ONCE — the version
+    cursor (TerminalBuffer.SnapshotAfterVersion): each poll fetches
+    only the NEW chunks; the accumulated text holds the seam.
+
+    S17d3-02: XmodemWire's Queue<byte> was unbounded — a stalled
+    reader under a streaming device was an OOM. LAW: the bounded
+    pipe — 64 KiB, overflow drops the OLDEST and counts (DroppedBytes);
+    the protocol's own CRC/NAK heals the drop.
+
+    S17d3-03 (closed on tree): ConfigStore.Load is a LADDER
+    (primary -> backup -> defaults, FromBackup named in the notice)
+    and the Replace-unsupported fallback writes .bak FIRST — every
+    crash window leaves the good config where the ladder picks it
+    up; ScopeDiag is the bounded ring with its own census. CLOSED
+    with the witnesses.
+
+    Mirror-first: mirror_r111_wire_pipe_config.py, 10 laws."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    tb = os.path.join(core, "TerminalBuffer.cs")
+    sw = os.path.join(app, "Services", "SequenceWire.cs")
+    xw = os.path.join(app, "Services", "XmodemTransfer.cs")
+    cfg = os.path.join(core, "ConfigStore.cs")
+    cases = os.path.join(core, "SelfTest", "SelfTestCases.cs")
+    for path in (tb, sw, xw, cfg, cases):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    def rd(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    tb_c, sw_c, xw_c, cfg_c, cases_c = (rd(x) for x in (tb, sw, xw, cfg, cases))
+
+    # (1) the version cursor
+    for pin in ("public long Version;",
+                "chunk.Version = ++_version;",
+                "public List<TerminalChunk> SnapshotAfterVersion(long afterVersion, out long newVersion)"):
+        if pin not in tb_c:
+            problems.append("the R111 version cursor lost a piece (missing %r)" % pin)
+    # every append path must stamp (byte chunks AND text chunks)
+    if tb_c.count("chunk.Version = ++_version;") != 2:
+        problems.append("the version stamp must ride BOTH append paths (found %d)" % tb_c.count("chunk.Version = ++_version;"))
+
+    # (2) the true tongue + the decode-once wait
+    for pin in ("private static readonly Encoding WireEncoding = Encoding.GetEncoding(28591);",
+                "if (c > 255)",
+                "SnapshotAfterVersion(cursor, out newVersion)",
+                "WireEncoding.GetBytes(payloadText)",
+                "WireEncoding.GetString(chunk.Data)"):
+        if pin not in sw_c:
+            problems.append("the R111 true tongue lost a piece (missing %r)" % pin)
+    if "Encoding.ASCII" in sw_c:
+        problems.append("the ASCII wire is back (R111: Latin-1, the byte-preserving tongue)")
+
+    # (3) the bounded pipe
+    for pin in ("public const int MaxQueuedBytes = 64 * 1024;",
+                "if (_rx.Count >= MaxQueuedBytes)",
+                "_droppedBytes++;",
+                "public long DroppedBytes"):
+        if pin not in xw_c:
+            problems.append("the R111 bounded pipe lost a piece (missing %r)" % pin)
+
+    # (4) the config verdict's on-tree witnesses (the ladder stays)
+    for pin in ("result.FromBackup = true;", "File.Replace(temp, _path, _backupPath);"):
+        if pin not in cfg_c:
+            problems.append("the S17d3-03 closure witness is gone (missing %r)" % pin)
+
+    # (5) the console cards
+    for pin in ("R111/the version cursor:", "R111/decode once:"):
+        if pin not in cases_c:
+            problems.append("the R111 console card lost its marker (missing %r)" % pin)
+
+    # the mirror must exist and PASS (mirror-first)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r111_wire_pipe_config.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r111_wire_pipe_config.py must exist (mirror-first)")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS" not in r.stdout:
+                problems.append("mirror_r111_wire_pipe_config.py must PASS: " + r.stdout.strip()[-300:])
+        except Exception as ex:
+            problems.append("the R111 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R111 the S17d3 cluster (wave 9 of the open-36). S17d3-01: the ASCII wire turned a payload 'é' into 0x3F on the wire (the device got a different command) and RX bytes >= 128 decoded to '?'; every poll re-decoded the whole history. LAW: the true tongue (Latin-1 28591, byte-preserving both ways; TX above 255 = the honest refusal) + decode once (the version cursor — SnapshotAfterVersion; each byte decoded exactly once; the seam still matches). S17d3-02: the unbounded XMODEM queue was an OOM under a stalled reader. LAW: the bounded pipe (64 KiB; drop-oldest, counted; the protocol's own CRC/NAK heals). S17d3-03 CLOSED ON TREE: ConfigStore.Load is the primary->backup->defaults ladder (FromBackup named) and the fallback writes .bak first — every window is healed by the ladder; ScopeDiag is the bounded ring. Mirror-first: mirror_r111_wire_pipe_config.py, 10 laws", check_r111_wire_pipe_config),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

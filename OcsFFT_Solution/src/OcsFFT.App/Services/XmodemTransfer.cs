@@ -26,9 +26,19 @@ namespace Enf.OcsFFT.App.Services
     /// tap.</summary>
     public sealed class XmodemWire : IXmodemWire
     {
+        /// <summary>R111 (S17d3-02): the pipe's bound — 64 KiB (≈500
+        /// XMODEM packets of headroom). The old queue grew without
+        /// limit: a stalled reader under a streaming device was an OOM
+        /// waiting to happen. Overflow drops the OLDEST bytes and
+        /// COUNTS them; the protocol's own per-packet checksum catches
+        /// the drop (CRC fails -> NAK -> retransmit) — the transfer
+        /// self-heals, the process never dies.</summary>
+        public const int MaxQueuedBytes = 64 * 1024;
+
         private readonly object _gate = new object();
         private readonly Queue<byte> _rx = new Queue<byte>();
         private readonly SerialService _service;
+        private long _droppedBytes;
 
         public XmodemWire(SerialService service)
         {
@@ -45,10 +55,27 @@ namespace Enf.OcsFFT.App.Services
             {
                 for (int i = 0; i < count; i++)
                 {
+                    // R111 (S17d3-02): the bounded pipe — the oldest
+                    // bytes go first (the reader is stalled; the newest
+                    // window is what it will actually reach), and the
+                    // count NAMES every drop.
+                    if (_rx.Count >= MaxQueuedBytes)
+                    {
+                        _rx.Dequeue();
+                        _droppedBytes++;
+                    }
                     _rx.Enqueue(data[i]);
                 }
                 Monitor.Pulse(_gate);
             }
+        }
+
+        /// <summary>R111 (S17d3-02): the honest meter — how many bytes
+        /// the bound ate (the transfer's own CRC/NAK machinery healed
+        /// each one; the count says the reader stalled).</summary>
+        public long DroppedBytes
+        {
+            get { lock (_gate) { return _droppedBytes; } }
         }
 
         /// <summary>One byte, or -1 when the timeout expired (the queue

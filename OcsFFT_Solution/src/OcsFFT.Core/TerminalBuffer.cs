@@ -30,6 +30,13 @@ namespace Enf.OcsFFT.Core
         /// <summary>UTC capture time.</summary>
         public DateTime TimestampUtc;
 
+        /// <summary>R111 (S17d3-01): the buffer's monotonic append
+        /// stamp — a reader keeps the last version it saw and fetches
+        /// ONLY the newer chunks (the O(new) read; the old full-
+        /// snapshot-and-redecode loop paid the whole history every
+        /// poll).</summary>
+        public long Version;
+
         public long ByteLength
         {
             get { return Data == null ? 0 : Data.Length; }
@@ -101,6 +108,7 @@ namespace Enf.OcsFFT.Core
             };
             lock (_lock)
             {
+                chunk.Version = ++_version;
                 _chunks.Add(chunk);
                 _bytes += count;
                 TrimLocked();
@@ -120,6 +128,7 @@ namespace Enf.OcsFFT.Core
             };
             lock (_lock)
             {
+                chunk.Version = ++_version;
                 _chunks.Add(chunk);
             }
             return chunk;
@@ -140,6 +149,29 @@ namespace Enf.OcsFFT.Core
         /// Copy the current chunks under the lock. The caller receives live
         /// references; treat them as immutable.
         /// </summary>
+        private long _version;   // R111: the monotonic append stamp
+
+        /// <summary>R111 (S17d3-01): the cursored read — only the
+        /// chunks stamped ABOVE afterVersion, in order, with the new
+        /// high-water mark. A reader that keeps its cursor pays work
+        /// proportional to the NEW chunks, never the history (head
+        /// trims do not disturb it — versions only grow).</summary>
+        public List<TerminalChunk> SnapshotAfterVersion(long afterVersion, out long newVersion)
+        {
+            var fresh = new List<TerminalChunk>();
+            lock (_lock)
+            {
+                for (int i = _chunks.Count - 1; i >= 0; i--)
+                {
+                    if (_chunks[i].Version <= afterVersion) break;   // ordered: nothing older follows
+                    fresh.Add(_chunks[i]);
+                }
+                fresh.Reverse();
+                newVersion = _version;
+            }
+            return fresh;
+        }
+
         public List<TerminalChunk> Snapshot()
         {
             lock (_lock)

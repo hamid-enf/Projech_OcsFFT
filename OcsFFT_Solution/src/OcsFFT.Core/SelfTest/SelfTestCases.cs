@@ -198,6 +198,28 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckEqual(9L, buffer.TotalBytes, "byte count excludes text chunks");
             SelfTest.Check(buffer.Snapshot()[2].Text == "connected", "text chunk round-trips");
 
+            // ---- R111 (S17d3-01): the version cursor — the O(new) read ----
+            // A reader that keeps its cursor fetches ONLY the newer chunks
+            // (the old full-snapshot-and-redecode loop paid the whole
+            // history on every 25 ms poll), and a head TRIM never disturbs
+            // it (versions only grow).
+            long cursorAfterFirst = -1;
+            List<TerminalChunk> firstSweep = buffer.SnapshotAfterVersion(-1, out cursorAfterFirst);
+            SelfTest.Check(firstSweep.Count == 3 && cursorAfterFirst == 3,
+                "R111/the version cursor: the first sweep sees the whole ordered history and arms at the high-water mark",
+                "count=" + firstSweep.Count + " version=" + cursorAfterFirst);
+            long cursorNoop;
+            List<TerminalChunk> emptySweep = buffer.SnapshotAfterVersion(cursorAfterFirst, out cursorNoop);
+            buffer.Append(Direction.Rx, Encoding.UTF8.GetBytes("more"), 4);
+            buffer.AppendText(Direction.Info, "note");
+            List<TerminalChunk> freshSweep = buffer.SnapshotAfterVersion(cursorNoop, out cursorNoop);
+            SelfTest.Check(emptySweep.Count == 0 && freshSweep.Count == 2
+                && freshSweep[0].Data != null && freshSweep[0].Data.Length == 4
+                && freshSweep[1].Text == "note"
+                && freshSweep[0].Version > cursorAfterFirst && freshSweep[1].Version > freshSweep[0].Version,
+                "R111/decode once: an armed cursor returns NOTHING until new chunks land, then exactly the two NEW ones in order (byte chunk + text chunk, versions strictly growing) — each byte is decoded once, never the history again",
+                "empty=" + emptySweep.Count + " fresh=" + freshSweep.Count);
+
             // The byte budget has a documented floor (MinimumByteBudget):
             // sub-floor requests are clamped up, never honoured as-is.
             buffer.ByteBudget = 6;

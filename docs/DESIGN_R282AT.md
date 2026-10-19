@@ -12854,3 +12854,65 @@ wait back to nothing, the PEC series off-spec) + the honest control
 GREEN. Battery 376/376.
 
 Firmware untouched. Stamp R282.211 / 0.1.211.
+
+## PART R111 — the S17d3 cluster: the wire's true tongue, the bounded pipe, the config verdict (wave 9 of the open-36)
+
+Three findings adjudicated — two implemented, one closed on tree:
+
+* S17d3-01 THE WIRE'S TWO COSTS: (a) SequenceWire encoded and
+  decoded ASCII — a payload character above 127 became 0x3F ('?')
+  ON THE WIRE (the device received a DIFFERENT command than the
+  YAML said, and nothing refused), and an RX byte >= 128 decoded
+  to '?' (a UTF-8 or binary response could never match its own
+  expect pattern); (b) every 25 ms poll re-snapshotted the WHOLE
+  terminal buffer and re-decoded every RX chunk since the send —
+  O(history) decode work and allocations per poll, forever. THE
+  LAW (the pair): THE TRUE TONGUE — Latin-1 (ISO-8859-1, page
+  28591): every byte 0..255 maps to exactly one char and back, the
+  lossless byte-preserving mapping a serial terminal actually
+  shows; a TX character above 255 is the HONEST REFUSAL (the wire
+  is byte-wide; the payload names its own poison — never a silent
+  best-fit). DECODE ONCE — the version-cursored wait:
+  TerminalBuffer stamps every chunk with a monotonic Version and
+  grows a SnapshotAfterVersion cursor; the wire keeps its
+  accumulated text and its cursor, each poll fetches ONLY the new
+  chunks (decode work proportional to the NEW bytes), and the
+  pattern match runs over the accumulated whole (a seam spanning
+  two chunks still matches).
+* S17d3-02 THE UNBOUNDED PIPE: XmodemWire's Queue<byte> had no
+  bound — a stalled reader under a streaming device grew the queue
+  without limit (an OOM waiting to happen; the transfer would have
+  died with the process). THE LAW: THE BOUNDED PIPE — 64 KiB
+  (≈500 XMODEM packets of headroom); overflow drops the OLDEST
+  bytes and COUNTS them (DroppedBytes, the honest meter — the
+  reader is stalled; the newest window is what it will actually
+  reach); the protocol's own per-packet checksum catches the drop
+  (CRC fails -> NAK -> retransmit) — the transfer self-heals, the
+  process never dies.
+* S17d3-03 THE CONFIG VERDICT (closed on tree): the audit's
+  'details' row does not survive the tree. ConfigStore.Load is a
+  LADDER — primary, then the .bak (FromBackup = true, named in the
+  user's notice: 'Settings were restored from the automatic
+  backup'), then defaults; and the Replace-unsupported fallback
+  writes the .bak FIRST (Copy before Delete), so every crash
+  window in the fallback leaves the good old config exactly where
+  the ladder picks it up; the atomic primary (File.Replace) has no
+  window at all. The ScopeDiag half is healthy too (the bounded
+  diagnostics ring with its own census sites). CLOSED ON TREE with
+  the witnesses.
+
+Mirror-first: mirror_r111_wire_pipe_config.py, 10 laws (the silent
+'?' reproduced, the Latin-1 round-trip, the honest refusal, decode
+once — 12 chunk decodes against 3 on the same history, the seam
+law, the bounded pipe, the self-heal, the ladder over the crash
+window, the corrupt main, the honest floor). Console cards: the
+version cursor (the first sweep arms the high-water mark; an armed
+cursor returns nothing until new chunks land, then exactly the new
+ones in order — byte chunk + text chunk, versions strictly
+growing). The wire and the pipe are App-layer — the standing law
+(no headless cards; the mirror and the bench items carry them).
+Negatives 3/3 RED (the tongue back to ASCII, the bound back to
+unbounded, the cursor back to full snapshots) + the honest control
+GREEN. Battery 377/377.
+
+Firmware untouched. Stamp R282.212 / 0.1.212.

@@ -13,6 +13,8 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core;
@@ -53,6 +55,15 @@ namespace Enf.OcsFFT.App.Services
     /// terminal must never satisfy a NEW expect).</summary>
     public sealed class SequenceWire : ISequenceWire
     {
+        // R111 (S17d3-01): the wire's TRUE TONGUE — Latin-1 (page 28591):
+        // every byte 0..255 maps to exactly one char and back, the
+        // lossless byte-preserving mapping a serial terminal shows. The
+        // old ASCII shape turned a payload 'é' into 0x3F — '?' — ON THE
+        // WIRE (the device received a different command than the YAML
+        // said) and decoded RX bytes >= 128 as '?' (a UTF-8 or binary
+        // response could never match its own expect pattern).
+        private static readonly Encoding WireEncoding = Encoding.GetEncoding(28591);
+
         private readonly SerialService _service;
         private DateTime _sentAt;
 
@@ -68,11 +79,23 @@ namespace Enf.OcsFFT.App.Services
             {
                 throw new ArgumentException("The wire payload is empty.");
             }
+            // R111 (S17d3-01): a character above 255 cannot ride a byte
+            // wire — the HONEST REFUSAL, never a silent best-fit '?'
+            // (the YAML author learns at the step, not at the device).
+            foreach (char c in payloadText)
+            {
+                if (c > 255)
+                {
+                    throw new ArgumentException("The wire payload carries '" + c
+                        + "' (U+" + ((int)c).ToString("X4", CultureInfo.InvariantCulture)
+                        + ") — a byte wire cannot carry it (Latin-1 covers 0..255).");
+                }
+            }
             // Stamp BEFORE the send: only RX chunks at or after this moment
             // count as the response. The TX echo lands at the same moment
             // but is filtered by direction.
             _sentAt = DateTime.UtcNow;
-            if (!_service.Send(Encoding.ASCII.GetBytes(payloadText)))
+            if (!_service.Send(WireEncoding.GetBytes(payloadText)))
             {
                 throw new InvalidOperationException("The port did not accept the payload (closed or TX-saturated).");
             }
@@ -85,21 +108,29 @@ namespace Enf.OcsFFT.App.Services
                 throw new ArgumentException("The expect pattern is empty.");
             }
             DateTime deadline = DateTime.UtcNow.AddMilliseconds(Math.Max(0, timeoutMs));
+            // R111 (S17d3-01): DECODE ONCE — the version-cursored wait.
+            // The old shape re-snapshotted the WHOLE buffer and
+            // re-decoded every RX chunk since the send on EVERY 25 ms
+            // poll (O(history) work and allocations, forever). The
+            // cursor fetches only the NEW chunks; each byte is decoded
+            // exactly once into the accumulated text, and the pattern
+            // match runs over the accumulated whole (a seam spanning
+            // two chunks still matches).
+            var text = new StringBuilder();
+            long cursor = -1;   // the first sweep sees the whole buffer (send-mark filtered)
             while (true)
             {
-                var text = new StringBuilder();
-                var snapshot = _service.Buffer.Snapshot();
-                for (int i = 0; i < snapshot.Count; i++)
+                long newVersion;
+                List<TerminalChunk> fresh = _service.Buffer.SnapshotAfterVersion(cursor, out newVersion);
+                for (int i = 0; i < fresh.Count; i++)
                 {
-                    TerminalChunk chunk = snapshot[i];
-                    if (chunk.Direction != Direction.Rx || chunk.Data == null
-                        || chunk.TimestampUtc < _sentAt)
-                    {
-                        continue;
-                    }
-                    text.Append(Encoding.ASCII.GetString(chunk.Data));
+                    TerminalChunk chunk = fresh[i];
+                    if (chunk.Direction != Direction.Rx || chunk.Data == null) continue;
+                    if (cursor < 0 && chunk.TimestampUtc < _sentAt) continue;   // the first sweep honours the send mark
+                    text.Append(WireEncoding.GetString(chunk.Data));
                 }
-                if (text.ToString().Contains(contains))
+                cursor = newVersion;
+                if (fresh.Count > 0 && text.ToString().Contains(contains))
                 {
                     return text.ToString();
                 }
