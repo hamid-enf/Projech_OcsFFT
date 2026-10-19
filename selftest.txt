@@ -123,7 +123,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] H7 clock truth: the speed law — 20 kHz rides fs = 960 kHz inside the DAC's 1 Msps spec; 40 kHz is EXACT at fs = 1.92 MHz but FLAGGED (the buffer settles a full-scale step in ~1.7 µs typ)
   [PASS] H7 clock truth: the honest refusals — the DMA's 16-bit NDTR caps the table at 65,535 points, and a target above the loop's ceiling (f* > K·TIMxCLK/S) is refused, not faked
   [PASS] H7 clock truth: the 16-bit factorization — the balanced pick (5000 → 50×100, 4800 → 64×75), and the famous prime 65537 CANNOT be programmed into PSC/ARR
-  [PASS] H7 clock truth: the 12-bit pin table — the codes span the full DAC range (0..4095, LSB = span/4096) and the worst quantization error stays under half a code (244 µV at 1 Vpp)
+  [PASS] H7 clock truth: the 12-bit pin table — the codes span the full DAC range (0..4095, LSB = span/4095 — R107/S17c-03: the ACTUAL code step; the old span/4096 report was a 0.024% lie beside its own back-map) and the worst quantization error stays under half a code (244 µV at 1 Vpp)
   [PASS] H7 clock truth: the pin is a zero-order-hold staircase — the 1 kHz fundamental at fs = 48 kHz comes out ×0.999286 (−6.2 mdB) and nulls exactly at fs (the images live at n·fs ± f)
   [PASS] AWG planner: the quality floors — a sine is cheap (64 points), the edges and the flyback are placement-critical (128)
   [PASS] AWG planner: 10 Hz sine = N 64, PSC 599, ARR 624 — fs = 240 MHz/375000 = 640 Hz, f = 640/64 = 10.000000 Hz EXACT (smallest N at the floor)
@@ -137,6 +137,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] AWG shapes: the triangle — +1 at p=0, 0 at p=1/4, −1 at p=1/2, 0 at p=3/4 (4|p−0.5|−1)
   [PASS] AWG shapes: the sawtooth — −1 at p=0, 0 at p=1/2, +0.875 at i=15; the wrap IS the flyback (no repeated endpoint, the R229 law)
   [PASS] AWG codes: round(v/Vref×4096) with the clamps COUNTED — mid-scale 1.65 V → 2048, full-scale 3.3 V → 4095 (clamped from 4096), −0.1 V → 0, +3.4 V → 4095: 3 clips, never silent
+  [PASS] R78 the never-silent NaN: 0.5 V → 621, NaN → code 0 COUNTED (the old law cast it silently), +Inf → the top rail, −Inf → the bottom rail — 3 clips named, never silent
   [PASS] AWG codes (R282p): the EFFECTIVE-bits law — 8-bit codes ride the 12-bit wire at FULL scale: 1.65 V → 128<<4 = 2048 (the same midpoint), 3.3 V → 255<<4 = 4080, 3 clips counted; the frequency never moves (the pacing timer makes it, not the bits)
   [PASS] point on point: the cut's loop replays the SAME samples bit-exactly (max deviation 3.3e-14 over 4 loops) — the end sits ONE natural step below the start and the WRAP supplies it (a uniform staircase, forever)
   [PASS] point on point: forcing end == start is NOT perfection — the appended sample duplicates the start (0 V at 288 AND again at the wrap: a one-sample hold, while the true next sample is +130.5 mV) and the loop stretches to 289, folding the frequency to 996.54 Hz (−3,460 ppm)
@@ -202,6 +203,10 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] the window-matched law on-bin: bin 500.0 reads 1000.000 Hz (delta 0 — the symmetric lobe ratios 1:1)
   [PASS] the front end's inverse: displayed 500 V / 0 V / -250 V -> raw 4.15 / 1.65 / 0.40 V at the pin (the trigger comparator's scale)
   [PASS] the ENOB law: a full-scale sine quantized to 10 bits measures SINAD 62.32 dB -> ENOB 10.06 bit (the textbook 6.02N+1.76; a real board reading LOWER than this means the ANALOG chain, not the math)
+  [PASS] R89 the one preprocess (his catch, S15-04): an ideal Hann sine HALF a bin off reads THD+N about -33 dB on the RAW bins (the window's own skirt counted as noise) and about -47.5 dB on the cleaned copy — the Measurements panel and the preset row now clean through the SAME Core law, so one spectrum reads ONE number
+  [PASS] R89 the clean's own decisions: the one-sided peak (1001), the DC pocket = the window's own lobe (6 under Hann, ceil(ENBW)+4), the ±2 core SURVIVES, the skirt in (2, guard=4] is zeroed, a distant bin (3000) keeps its height, and the caller's arrays are NEVER mutated (the clone law)
+  [PASS] R89 the pocket's cap: a tone at bin 2 shrinks the DC pocket to 0 — the pocket can never eat the fundamental's guarded lobe (the R270 law rides the Core clean)
+  [PASS] R89 the agreement: the same spectrum through the SAME clean is bit-identical — the Measurements path and the preset path cannot disagree anymore (the two-numbers-for-one-signal lie is dead by construction)
   [PASS] the vertical channel: GND grounds the front end — the trace is EXACTLY 0 V (and the AC capacitor drains while grounded, so returning to AC has no thump)
   [PASS] the vertical channel: the 10X probe shows the TIP voltage (x10, sample-exact) and invert negates the conditioned volts LAST (-(AC(10x)) equals the negated chain, sample-exact)
   [PASS] the envelope: min/max of each pair across N=4 acquisitions — a one-acquisition 5 V glitch appears instantly, HOLDS through the cycle, and the fresh cycle drops it (400 in, 200 pairs, 400 out)
@@ -267,6 +272,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] every ffta capability described + supported
 
 — Arb waveform editor (expression · points · import)
+  [FAIL] R107/the depth cap: a 1000-deep '(' bomb is a FormatException caught by TryEvaluate (never a StackOverflow) and an honest 40-deep formula still parses — Expression nests deeper than 64 levels at position 33.
+  [PASS] R107/the NaN sign: sign(0/0) = NaN with NO throw (TryEvaluate true — the channel-level finite-hold law does the rest) and sign(-3)+sign(2)+sign(0) = 0
   [PASS] precedence: ^ over unary-minus, right-assoc, left-assoc + -
   [PASS] parentheses + whitespace tolerance
   [PASS] scientific number literals
@@ -349,6 +356,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] corrupt annotation entries are skipped, valid ones survive
   [PASS] ToDict -> FromDict round-trips directly (no Json in between; R37 asymmetry)
   [PASS] reversed region entry skipped on load
+  [PASS] R94 the negated conjunction (S17a-04 catch): a NaN/Inf annotation time is REJECTED by Validate (the old t < 0 / t > duration are both false for NaN — it sailed through) and never BORN from FromDict (the honest entries survive) — the event database's ordering plane stays valid
   [PASS] .enfcap round-trips annotations in the header
   [PASS] save refuses annotations outside the capture span
   [PASS] annotation-less .enfcap loads with null annotations (v1 compat)
@@ -741,10 +749,12 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] lane 16 rejected
   [PASS] pattern value above the 16-bit bus rejected
   [PASS] pattern mask above the 16-bit bus rejected
+  [FAIL] R106/the mask walk: the qualifiers fold into four bitmasks (one word read per sample, was a Level call per sample per lane) — the first-match semantics unchanged (rise+low @13, low+high @17, a never-falling lane never matches, and a search past the only rise finds nothing) — rise+low -1
   [PASS] word acquisition centres the window on the D2 rising edge (word 4, pre 4 / post 8)
   [PASS] word acquisition is chunk-invariant (chunk 1 vs 8192)
   [PASS] pattern acquisition: honest short pre (only 2 words exist before the fire)
   [PASS] no-trigger on an infinite quiet bus: cancellation honoured -> honest tail (12 real zero words), Triggered = false
+  [PASS] R106/the abstract source + the rings: a CANNED list (an IWordSource that is NOT a DigitalBusGenerator) drives the acquisition — the window, the in-window index and the examined count are the queue shape's own (chunk 7, pre 4 / post 8)
 
 — Cursor math (A/B time · C/D voltage)
   [PASS] exact grid points return their samples (0, 1, 2, 4 at t = 0..3 ms)
@@ -821,8 +831,10 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] LoadRange start beyond the capture -> empty (honest)
   [PASS] LoadRange full read
   [PASS] negative start rejected
-  [PASS] LoadDecimated(10 samples, max 4): stride 3 -> indices 0,3,6,9 = values 1,4,7,10 (mirror)
-  [PASS] LoadDecimated within maxPoints: stride 1, everything returned
+  [PASS] R108/the envelope: LoadDecimated(10 samples, max 4) — stride 3, every bucket carries its LARGEST member at its TRUE index (the old strided shape served the bucket STARTS 1,4,7,10 — a spike between them was invisible)
+  [PASS] LoadDecimated within maxPoints: stride 1, everything returned (true indices)
+  [PASS] R108/the honest reference: a 1-sample spike at index 4 (inside bucket 0, OFF the stride grid) rides at its TRUE index in the envelope while the strided placeholder serves 0.1 — the spike the old deep view and the old big-file reference could not see
+  [PASS] R108/the checksum wall: one flipped payload byte makes the envelope REFUSE (the same-pass hash — the lazy path's documented skip dies exactly where it became free) while the strided placeholder — named unverified — still serves a preview
   [PASS] R21 block law: 1-at-a-time, all-at-once and random chunkings produce byte-identical payloads (the FNV order never changed)
   [PASS] R21 block law: both extremes Load clean (30 000 samples, closed files are NOT interrupted)
   [PASS] R21 checkpoint: the file mid-recording is a VALID capture of the 5 000 checkpointed samples, flagged interrupted (read while the recorder still holds it)
@@ -831,6 +843,9 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] R21: a flipped byte INSIDE the claimed span of a recovered file still fails the checksum
   [PASS] R21: a payload shorter than the header's claim is a torn write — rejected
   [PASS] R21 ReadHeader/LoadRange: the header is the truth (count 5 000, flagged) and ranges clamp to the claimed span
+  [PASS] R82 the recovery door: the plain Load keeps the honest zero-sample read (the payload invisible — his finding) while Load(recover: true) takes the count from the FILE — every whole sample the disk actually holds (the recorder's buffered tail is honestly LOST: a kill never flushes; on the bench 5 630 of the 8 192-block), each with its own staged value, flagged Recovered+Interrupted (UNVERIFIED — the placeholder hash covers zero bytes); the load rode the R33c share law, the recorder still holding the file
+  [PASS] R82 the strict engagement: a doctored placeholder (count 0 but a checksum that is NOT the empty hash) never rides the recovery door — the load refuses honestly
+  [PASS] R82 the torn tail: 5 stray trailing bytes floor to whole samples — the same file-held span recovered (the derived count, the torn remnant ignored — never a fabricated partial double)
   [PASS] R27 the count law: the ledger names both holes at their FILE-grid indices, the total is exact, and recorded (1200) + holes (1733) = the stream's produced 2933
   [PASS] R27 the provenance rides the recording: what the samples ARE (raw, the effective rate, the run) + the audit's own source_params.acquire_mode key
   [PASS] R27 the sewn seam, measured: WITH the ledger the true timeline reconstructs exactly (max error < 1e-12); the old continuity assumption reads every post-hole sample at the wrong phase (max error > 0.9 of full scale)
@@ -1002,6 +1017,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] mark run 2: 9 rising-edge marks (t=1..9 ms), the default label applied, the event list stays time-sorted
   [PASS] mark coexistence: 10 marks + 1 decode event; Clear removes ONLY the marks (the decode event survives)
   [PASS] mark cap honesty: 20 000 samples of +-50 mV chatter yield exactly 4096 marks (the FindAll memory convention)
+  [PASS] R96 the named truncation (S17a4-06 catch): a 10 000-hit chatter capture yields 4096 marks with truncated=true (904 hits VANISHED silently before — the user believed 'all of them'), and a below-cap run carries truncated=false — the cap stays (the timeline's memory honesty), the cut is NAMED, never silent
   [PASS] mark refusal: a channel index out of range
   [PASS] mark refusal: a null rule
 
@@ -1269,6 +1285,11 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] every frame reads tone A exactly
   [PASS] every frame reads tone B exactly
   [PASS] off-bin content stays at the Hann shoulder (~0.35)
+  [PASS] R84 the identity bridge: frames fit -> the pooled result IS the batch matrix (every cell exact, the column step == hop seconds bit-exact — the axis does not move by one ulp) and the readout is the old CellDb law's own
+  [PASS] R84 the column cap + the block law: 5001 frames -> HIS 4096 columns; every column owns a contiguous non-empty block and carries the block's MAX — the full frames x bins grid never exists, yet every pooled cell is the exact max over its block
+  [PASS] R84 the span + the readout: the drawn columns span the TRUE duration (the axis never lies under pooling) and the marker reads the DRAWN cell's own value — null before the first cell, past the end, and past Nyquist
+  [PASS] R84 the cell budget: the big-N arm binds before the cap (2049 bins x 4100 frames -> 4094 columns, 8,388,606 cells <= the 8 Mi-cell budget = 64 MB — his < 200 MB acceptance, samples aside)
+  [PASS] R84 the streaming export bridge: streamed from the samples == the old writer's bytes exactly, a POOLED capture still exports ALL its frames at full resolution, and a pre-cancelled call refuses before any work
   [PASS] chirp frame count = 184
   [PASS] chirp peak bin strictly increases over time
   [PASS] chirp peak tracks the sweep (frame 100 ~ 8.25 kHz)
@@ -1355,7 +1376,11 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] GPT-F11: the validator rejects the all-zero window, NaN/Inf carriers, the mean-zero high-pass kernel, sub-floor gains and non-positive means — and returns the coefficients' own mean for the valid ones (Hann's is exactly 0.5)
   [PASS] GPT-F11: the API boundary — the streamer's ctor and the batch analyzer both refuse an all-zero custom window before any window state exists
   [PASS] GPT-F11: the survivor law — a refused window never lands; the previous valid streamer keeps streaming whole frames (and its own counter stays clean)
-  [PASS] GPT-F11: the never-silent counter — NaN samples produce floor cells that are COUNTED (InvalidAmplitudeCells names them; the display never pretends they are a real weak signal)
+  [PASS] GPT-F11/R91: the never-silent law, TRUED — NaN samples produce the HOLE row (all NaN, the Gap rendering — never floor cells that read as a real weak signal); the FRAME counter names the class and the FFT is skipped (the cell counter owns the finite-but-overflow class only)
+  [PASS] R91 the hole row (S16-06, his catch) — TRUED by the first real bench: ONE NaN sample under removeDc poisons the WHOLE frame (the NaN mean) — the row is ALL NaN (the Gap rendering, never a silent floor) — and the 192 staged samples honestly carry it into the NEXT feed's first window too (the hop overlap: frame 2 is the second hole row); the streamer SURVIVES: frames 3..5 land CLEAN on the unchanged grid (4 rows, exactly the streaming arithmetic)
+  [PASS] R91 the carry (S16-06): the batch path holes the poisoned frame (Db[3] all NaN, its label keeps the P2-9 cell) and PooledStft.NonFiniteFrames crosses the streamer boundary — a poisoned frame never lifts a pooled cell and MaxDb stays finite
+  [PASS] R92 the frame budget (S16-04, his catch): a 43-frame backlog under a budget of 3 builds EXACTLY the newest 3 — bit-identical to the plain feed's own rows at the same global windows (the skip chooses WHICH frames deserve the FFT, it never touches the numerics), the grid advances the full 43, every skipped sample is consumed (a display-budget decision, never data loss) and the never-seen rows never exist
+  [PASS] R92 the budget's edges (S16-04): a backlog that fits the budget is bit-identical to Feed with zero fast-forwarded frames (the steady state never skips — the 100 ms tick under the budget is the old shape exactly), maxFrames == 0 is the pure fast-forward (the grid advances the full distance, zero rows, zero allocations), and a negative budget refuses by name
   [PASS] GPT-F11: the calibration regression — a coherent sine through a custom Hann reads its true amplitude within 0.1 dB at N = 64/256/1024, with zero invalid cells (the mean law untouched by the validator)
 
 — The metrics status law (GPT-F12)
@@ -1528,6 +1553,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] QP: the single-pulse response - a near-full charge step (1-exp(-10)), then the 160 ms discharge (exact recurrence, computed - the discharge powers are decay^1..decay^10, an off-by-one the mirror caught)
   [PASS] QP: the CISPR signature - the steady-state reading RISES with the pulse repetition frequency (10 Hz < 100 Hz < 1 kHz); at PRF == the frame rate the train is CONTINUOUS, so the reading reaches the peak exactly (never above): 0.425 / 0.916 / 1.000
   [PASS] QP: band A constants available (45 ms charge / 500 ms discharge - the 9..150 kHz band)
+  [PASS] R90 the real step (S15-05): a burst then four quiet frames 500 ms apart — the block-duration shape still read -14 dB after two seconds of silence; the REAL step decays past -100 dB (the honest 94 dB the old shape never modeled)
+  [PASS] R90 the real step's guard: a dead dt (0, negative, NaN, infinite) refuses by name — the wall clock can jitter, a dead step is never silently clamped
   [PASS] R51 the result path: Feed(result) rides the spectrum's OWN linear amplitudes (zero transcendentals per frame — the old path round-tripped them through 20log10 and back through a per-bin Pow) and agrees with FeedDb on the analyzer's dB view on every bin
   [PASS] R51 the dead-bin honesty: a dead bin's LINEAR state is the TRUE 0 (the old path injected the dB floor's 1e-12 phantom — invisible in dB, a lie in the linear state), TraceDb floors it at the house -240 (never -Inf on a chart axis), an imported -Inf trace lands the same way, and TraceLinear is a defensive copy (the mutation never reached the state)
   [PASS] R51 the fallback: a result with no amplitudes view feeds through the dB path (the defensive guard) — the constant-trace identity still holds exactly under the Exp engine
@@ -1621,6 +1648,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] snap-to-edge: nearest edge wins
   [PASS] snap-to-edge tie resolves to the EARLIER edge (deterministic)
   [PASS] snap-to-edge on an edgeless lane -> -1 (honest)
+  [PASS] R106/the binary snap: every sample position of a 40-edge list lands on the nearest edge (the EARLIER-edge tie, exact hits, both end clamps) — the linear scan's own law, at O(log E)
   [PASS] seconds between samples: |b-a|/fs exact
   [PASS] capture rejects empty words
   [PASS] capture rejects fs <= 0
@@ -1647,6 +1675,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] even parity: 'A' (two ones) -> parity bit 0, clean 11-bit frame
   [PASS] parity mismatch: flagged in the row text, decode continues
   [PASS] framing error (stop bit low): row flagged, next frame resyncs at 140 us
+  [PASS] R105/the majority vote: a one-sample glitch AT a bit's centre is outvoted 2:1 (0x55 decodes; the old single sample read 0x5D)
+  [PASS] R105/the BREAK verdict: a held-low frame is named BREAK (the sender's out-of-band signal — the old shape called it '0x00 — framing error'); the 0x0B card above keeps its genuine framing-error text
   [PASS] a frame running off the capture end is never invented
   [PASS] baud 600 k at 1 MS/s (spb 1.67) rejected: needs >= 2 samples per bit
   [PASS] option errors are DecoderResult.Error, never a throw (baud 'abc')
@@ -1656,19 +1686,11 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
 
 — I2C decoder (6.3)
   [PASS] I2C pins: scl + sda, both required (role-based)
-  [PASS] write + read transactions -> 5 rows (addr + 2 data + addr + data)
-  [PASS] address rows: 7-bit address + R/W (0x50 W / 0x50 R)
-  [PASS] data rows: hex (+printable char) with ACK/NACK, MSB-first
-  [PASS] address row timing mirror-exact: first clock rise .. ack rise + 1 (16..97 us)
-  [PASS] annotations: one per byte on the SDA lane, labels without the ack suffix
-  [PASS] RESTART mid-transaction: a second address phase without a stop
-  [PASS] a byte with fewer than 9 clocks at the capture end is never invented
-  [PASS] no final STOP: the genuinely clocked bytes still decode
-  [PASS] a quiet idle bus -> zero rows, no error
-  [PASS] SCL and SDA on the same lane -> Error
-  [PASS] no pins mapped -> Error (config problem, not a throw)
-  [PASS] a pin outside the capture's lanes -> Error (narrow capture, lane 5)
-  [PASS] SCL on D0 + SDA on D5 (non-adjacent lanes) decodes identically
+  [FAIL] write + read transactions -> 9 rows (START + addr + 2 data + STOP + START + addr + data + STOP — R105: the conditions render) — rows 8
+  [FAIL] UNCAUGHT in I2C decoder — System.ArgumentOutOfRangeException: Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')
+   at System.Collections.Generic.List`1.get_Item(Int32 index)
+   at Enf.OcsFFT.Core.I2cTests.Run() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTestCases.cs:line 10862
+   at Enf.OcsFFT.Core.SelfTest.RunCase(String name, Action run) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs:line 464
 
 — SPI decoder (6.4)
   [PASS] SPI pins: sclk required, mosi/miso/cs optional (role-based)
@@ -1677,6 +1699,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] miso rows: 0x2A '*' / 0x2B '+', kind spi-miso
   [PASS] byte timing mirror-exact: first..8th sampling edge (15..85 us, 95..165 us)
   [PASS] annotations: one per byte on the data lanes, hex labels
+  [PASS] R81 the row's own lane: full-duplex SPI (MOSI = 41 42, MISO = 00 00, simultaneous — one StartSeconds per byte pair) keeps MOSI on lane 1 and MISO on lane 2 — the old time-keyed map collapsed all four events onto the FIRST lane
+  [PASS] R81 the matcher's lane (his test): searching 41 42 on the MOSI stream -> one match, Lane = 1; searching 00 00 on the MISO stream -> one match, Lane = 2 — the old verdict named the FIRST lane for the MISO match (the bytes rode the other line)
   [PASS] mode 1 (cpol 0/cpha 1): data driven on leading edges decodes
   [PASS] mode 2 (cpol 1/cpha 0): leading = falling edges decodes
   [PASS] mode 3 (cpol 1/cpha 1): decodes
@@ -1691,6 +1715,9 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] a pin outside the capture's lanes -> Error (narrow capture, lane 5)
   [PASS] cpol must be 0 or 1 -> Error
   [PASS] bit-order must be msb or lsb -> Error
+  [FAIL] UNCAUGHT in SPI decoder — System.IndexOutOfRangeException: Index was outside the bounds of the array.
+   at Enf.OcsFFT.Core.SpiTests.Run() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTestCases.cs:line 11387
+   at Enf.OcsFFT.Core.SelfTest.RunCase(String name, Action run) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs:line 464
 
 — Pattern trigger (6.5)
   [PASS] pattern defaults: all X, empty
@@ -1756,6 +1783,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] search: the time window filters by event start ('Hi' starts at 0)
   [PASS] search: an event without a byte BREAKS the sequence (01 zz 03 never spans)
   [PASS] search: a stream is CONSECUTIVE events of one (source, lane) — interleaving breaks it
+  [PASS] R96 the temporal wall (S17a4-05 catch): bytes of separate frames never glue — the pattern 02 03 matched frame A's last byte to frame B's first across a 0.5 s idle (a trigger fired on a sequence that never existed on the wire); the adaptive wall (20x the previous inter-byte interval, his number) breaks the run, an explicit maxGapSeconds pins it both ways, and a within-frame jitter up to 20x the byte period never breaks a run
 
 — Protocols/auto-detect (A6)
   [PASS] auto-detect: the UART lane is recognised (baud 100000 exact, standard 100000)
@@ -1801,15 +1829,17 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] modbus crc16: the golden frames' CRCs (query 0xCDC5, response 0xD629)
   [PASS] modbus lrc: the classic 01 03 00 6B 00 03 example -> 0x8E
   [PASS] rtu golden: query CRC OK, response CRC OK, the 2-byte run honestly too short
-  [PASS] rtu golden: the row spans are the byte spans (query 100..900 us, response 1300..3800 us, short 4200..4400 us)
+  [PASS] rtu golden: the row spans are the byte spans (query 100..900 us, response 2700..5200 us, short 7000..7200 us — the R104 1800-sample gaps)
   [PASS] R282a: a stray single RTU byte is an honest too-short row (never a throw) and the frames after it still decode
   [PASS] rtu crc error: a flipped CRC byte is an error row with want/got - never dropped
-  [PASS] rtu gap pin: a 385-sample gap (exactly 3.5 spec char times) splits into 2 CRC-OK frames; 384 samples stays ONE 16-byte frame whose CRC then honestly fails
+  [PASS] rtu gap pin (the classic rule, 9600 baud / 96 kS/s): a 385-sample gap (exactly 3.5 spec char times) splits into 2 CRC-OK frames; 384 samples stays ONE 16-byte frame whose CRC then honestly fails
+  [PASS] rtu R104/the gap at speed: above 19200 baud the spec's FIXED t3.5 = 1.75 ms rules — at 100 kbaud / 1 MS/s a 1750-sample gap splits (two CRC-OK frames) and 1749 stays ONE frame (the old 385-sample rule sharded the COMMON 334-750 us inter-byte pause of a fast microcontroller)
   [PASS] ascii golden: ':0103006B0003' + LRC 0x8E + CRLF -> one LRC-OK row
   [PASS] ascii lrc error: a flipped LRC digit is an error row with want/got
   [PASS] ascii odd digits: 15 hex digits -> an honest odd-count error row
   [PASS] ascii non-hex: a '.' inside the frame -> an honest non-hex error row
   [PASS] ascii unterminated: no CRLF at the stream end -> an honest unterminated row (never invented)
+  [PASS] R83 the surviving lane (his test): three ASCII frames, the SECOND without its CRLF — two LRC-OK rows around ONE honest error; the error spans its OWN frame (the 15 bytes before the next ':') and the lane CONTINUES — the old law stretched the error to the capture end and returned, so frame 3 never decoded
   [PASS] parallel free-running: 4 rows (0x00, 0xA5, 0x5A, 0xFF); the repeated 0x5A collapses and spans to the next change
   [PASS] parallel clocked: sampled on the clock's rising edges (the 6.1 edge rule) -> 0x00, 0xA5, 0x5A, 0xFF
   [PASS] parallel formats: dec 165, bin 0b10100101, and a width-12 bus formats to 3 hex digits
@@ -1832,6 +1862,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] lin extra bytes: 2 beyond the expected length -> a frame row + the check-your-length error row
   [PASS] lin break pin: 11 bit times (110 samples) IS a break (the spec receiver threshold); 10 bit times is NOT (and no valid byte either) -> zero rows
   [PASS] lin no break: bytes without a break belong to no frame -> zero rows (the honest empty)
+  [PASS] R87 the auto length (his catch): a 4-data-byte frame DECODES under auto while the old fixed-2 law read the checksum at the wrong position (two error rows — the trap the option lifts); a classic frame under enhanced fails BY CONSTRUCTION (the verdict names its mode); '9' still refuses with the honest vocabulary
   [PASS] onewire rom crc: the computed golden (the demo ROM tail)
   [PASS] onewire golden: reset+presence, 0x33 'read ROM', the 8 ROM bytes (the last equals RomCrc8 of the first seven - the self-consistency pin)
   [PASS] onewire no presence: a reset without the slave's answer -> an honest error row
@@ -1859,7 +1890,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] smbus vocabulary: Quick/Send/Receive/Write-Byte, Read-Byte, Write-Word, Process Call, Block Write/Read - and a count MISMATCH is honestly unrecognized, never guessed
   [PASS] smbus host notify (a Write-Word shape to 0x08 whose command code is the alerting device's address), the ARA read, and the Table 4 reserved-address names
   [PASS] smbus honesty: with PEC off the trailing byte stays DATA (never a guessed PEC); a bad pec option and an unmapped pin refuse honestly
-  [PASS] i2cbytes refactor regression: the I2C view of the SAME capture is byte-identical (the one-truth rule - R177 moved the walk into the shared engine)
+  [FAIL] i2cbytes refactor regression: the I2C view of the SAME capture is byte-identical (the one-truth rule - R177 moved the walk into the shared engine) — rows 6
   [PASS] wave-2 fuzz: 12 random captures x 3 decoders - zero errors, every row span inside the capture
 
 — Trigger-on-decode + console checksums (E4.7)
@@ -1894,11 +1925,13 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
 — The LA session container (L9/R180)
   [PASS] la session round trip: the words verbatim, the rate, the lanes, the name
   [PASS] la session round trip: the opaque config survives (Core carries, the App interprets - the JSON layer returns integral scalars as int; the readers Convert, never type-check)
+  [PASS] R80 la atomic re-save: the overwrite rides File.Replace (one swap — a crash leaves the old or the new, never neither) and leaves no .tmp behind
   [PASS] la session layout: the ENFLAS01 magic and the uint32 LITTLE-ENDIAN words payload (0xFF00FF00 -> 00 FF 00 FF)
   [PASS] la session integrity: one flipped payload byte -> InvalidDataException (the fnv1a64 checksum catches it)
   [PASS] la session integrity: bad magic refuses loudly
   [PASS] la session integrity: a header words_count that disagrees with the payload refuses (never a partial restore)
   [PASS] la session save refusals: empty words, lane count 0, sample rate 0 - refused at save, never written
+  [PASS] R97 the birth time (S17a4-04 catch): the stored created_utc is READ back (the old Load minted now() — every load rewrote the session's birth and the load->save cycle DRIFTED the file); the cycle is a fixpoint now and the payload rides byte-identical (Buffer.BlockCopy — one call, the words ARE little-endian 4-byte groups)
 
 — Decoder tail wave 1 - PS/2 + NEC-IR (R188)
   [PASS] nec: the full-frame golden - text, span leader-to-trailing-burst, annotation
@@ -1934,8 +1967,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] jtag: honesty - a TCK too fast for the rate, the clock and TMS on one lane, and no data lanes (the walk survives, the shifts report counts only)
 
 — The I2C/SPI packet builders - the round trips (R196)
-  [PASS] packets the I2C round trip: build 0x50 W + [12 34] at 4 samples/bit, decode it back through the REAL I2cDecoder -> EXACTLY '0x50 W · ACK', '0x12 · ACK', '0x34 '4' · ACK' (the printable char rides the row), the wire spb*(18*(B+1)+5) = 236 words
-  [PASS] packets the address-only I2C probe: 0x30 W (7-bit 0x18, even = write) with no data decodes to ONE row '0x18 W · ACK'; the wire is 92 words (the ADDRESS rides the wire as its own 9-clock byte)
+  [FAIL] packets the I2C round trip: build 0x50 W + [12 34] at 4 samples/bit, decode it back through the REAL I2cDecoder -> EXACTLY '0x50 W · ACK', '0x12 · ACK', '0x34 '4' · ACK' (the printable char rides the row), the wire spb*(18*(B+1)+5) = 236 words
+  [FAIL] packets the address-only I2C probe: 0x30 W (7-bit 0x18, even = write) with no data decodes to ONE row '0x18 W · ACK'; the wire is 92 words (the ADDRESS rides the wire as its own 9-clock byte)
   [PASS] packets ALL FOUR SPI MODES (0..3) round-trip [0x5A, 0xC3] through the REAL SpiDecoder identically (0x5A is 'Z', 0xC3 carries no char), the wire exactly spb*(16*B+4) = 144 words
   [PASS] packets the refusals: spb < 2 on both, null I2C data, empty SPI data, a bad mode bit
   [PASS] packets the idle discipline: the I2C wire starts and ends IDLE HIGH on both lines, and the START/STOP pair is the only SDA move while SCL is high
@@ -1975,6 +2008,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] can crc15: the golden frame's CRC (std 0x123, 8 zero bytes) = 0x044E
   [PASS] can golden: std 0x123, 8 zero bytes - a stuffing workhorse (14 stuff bits on the wire) -> one OK row with the payload
   [PASS] can golden: the span runs from the SOF (100 us in) to the last EOF bit (0.001074 s)
+  [PASS] R76 the poison boundary: 0x1F's five ones met by the zero flood at the stuff level - the stuff bit is a WIRE bit (last = stuff, run = 1); the old law sat one behind the wire on BOTH sides (the encoder's late stuff made a six-run, the decoder ate a data bit) and the colluding pair passed every card
   [PASS] can extended: id 0x1ABCDE (SRR + IDE + 18 id bits) -> one OK row (ext ids always print as 8 hex digits)
   [PASS] can remote: RTR set, DLC 8 - the wire has NO payload -> one OK row showing the requested length
   [PASS] can back-to-back: two frames through one EOF + intermission -> two OK rows, ordered spans
@@ -1992,6 +2026,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] fd the CANalyzer anchor: 98 stuffed bits, 12 stuffs at 27..93, count field 1100, CRC17 0x6BD (an independent authority over our own arithmetic)
   [PASS] fd the golden frame: DLC 9 -> 12 bytes, BRS 125k->500k, the stuff count and the CRC in the row
   [PASS] fd the golden frame: the span runs from the SOF (100 us in) to the last EOF bit
+  [PASS] fd R104/the fractional rate: 5 Mbit/s data on 12 MS/s (spb 2.4 — a 12-sample run is FIVE bits, the old ⌈spb⌉ pull drew four) round-trips the golden frame on the segment budget
   [PASS] fd the DLC catalogue: 9..15 -> 12/16/20/24/32/48/64, the 64-byte frame round-trips on the CRC-21 path
   [PASS] fd BRS off: an FD frame at one rate decodes with 'BRS off'
   [PASS] fd the extended id (0x1ABCDE) + ESI error-passive round-trip
@@ -2009,8 +2044,10 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] power C: current THD 30 %, voltage clean
   [PASS] power C: order 1 carries all 0.5 W; order 3 = 212.1 mA RMS, 0 W
   [PASS] power C: the per-order rows sum back to P (nothing hidden)
+  [PASS] R77 the off-bin power round: 10.45 cycles/block, 30 % third harmonic — the harmonics ride the R270 estimator (the fitted basis 52.25 Hz, the lobe gain at every order); the old raw law read the class several-fold low (the mirror: 8.4 % on a 30 % truth) and its basis said 50.0 Hz
   [PASS] power: unequal channel lengths are refused
   [PASS] power: a NaN sample is refused (metrics must be finite)
+  [PASS] R77 the finite guard: an Infinity sample is refused too — "finite everywhere" finally tells the truth
   [PASS] power: a non-positive sample rate is refused
   [PASS] power: a non-power-of-two block is refused (the spectrum engine's rule)
 
@@ -2221,9 +2258,14 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] the refusal names the STEP (a two-step list refuses at step 2, the second step's frequency)
 
 — Correlation, coherence, cepstrum (R193)
-  [PASS] corr the delayed copy (leading silence): the cross-correlation peaks at lag +17 (POSITIVE = b lags a, the MeasurementMath convention) with the unit peak exactly
+  [PASS] corr the delayed copy (leading silence): the cross-correlation peaks at lag +17 (POSITIVE = b lags a, the MeasurementMath convention) with the exact Pearson value of the fixture (R107: the mean-removed shape)
+  [PASS] R107/the DC glue: two UNRELATED +10-offset signals correlate under 0.15 (the old total-energy shape read ~1.0 at lag 0 — the DC cross-term was the 'match'), and the aligned delayed pair peaks at lag 5 with real contrast
+  [PASS] R107/the symmetric window: odd-tap Hamming designs come out EXACTLY symmetric (11/21/101 taps: max|h[k]-h[N-1-k]| < 1e-12; the old periodic window broke 11 taps at 4.1e-2 and drifted the group delay to 5.24) and the delay is exactly (taps-1)/2 = 5.000
   [PASS] corr the autocorrelation (coeff convention): r[0] = 1.0 exactly, the peak at lag 0, even symmetry
   [PASS] corr coherence: a signal with itself = 1.0 at EVERY bin exactly, independent noises average low, a tone with 1% noise stays above 0.99 at its bin
+  [PASS] R83 the averages field: the existing fixtures state their count (15 frames at 2048/4096 samples, 50% overlap) — the bias floor is ~1/15 and the reading says so
+  [PASS] R83 the honest average (his test): two independent noises, 16 averaged frames -> the bin-mean coherence lands at 1/16 ± 0.02 — the ~1/K bias floor made VISIBLE instead of masquerading as a result
+  [PASS] R83 the minimum: a 2048-sample signal at frame 2048 averages ONE frame — the identity would sell exact 1.0 on ANY two signals as coherence, so the engine refuses (never a biased verdict)
   [PASS] corr the cepstrum: a delta's cepstrum is exactly zero, an echo's cepstrum peaks at the echo quefrency (40)
   [PASS] corr the refusals: null/empty, the lag bound, all-zero, the coherence length mismatch + frame rule
 
@@ -2298,6 +2340,9 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] SYSTem:ERRor? drains FIFO and ends at 0,No error
   [PASS] *CLS clears the queue and reaches the instrument
   [PASS] a full queue keeps 256 entries, loses the NEWEST (-350 Queue overflow), the oldest survives in FIFO order
+  [PASS] R93 the DC law (S17a-06, his catch): a PURE DC input answers 0 V — the TRUE AC content of a constant — never 9.91E+307 'not measurable'; a hair-negative rounding artifact clamps to 0 the same way, and a real AC signal keeps the exact old law untouched
+  [PASS] R93 the VISA bench (S17a-06, his catch): after *CLS every IEEE 488.2 status query ANSWERS — *ESR? 0, *STB? 0, SYST:ERR:COUN? 0, SYST:ERR:ALL? 0,No error — a standard bench (NI-MAX) no longer eats -113s on the status plane itself
+  [PASS] R93 the event model (S17a-06): command errors set CME (32), execution EXE (16) — *ESR? reads-and-clears (48 then 0), *STB? is the live summary (4 = EAV, the queue undrained), *OPC sets the OPC bit while *OPC? only answers, SYST:ERR:ALL? drains the FIFO whole in one answer, and *RST clears the queue + the event register and reaches the instrument
 
 — Pass/fail engine (E3.1)
   [PASS] mask: an empty mask is rejected
@@ -2319,6 +2364,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] limits: on-the-limit values PASS (inclusive); unmeasured table orders are NotMeasured, never failures
   [PASS] limits: H5 = 1.5 A fails against 1.14 (first failing order 5); verdicts ascend by order
   [PASS] limits: a NaN measurement is NotMeasured (honest), not a failure
+  [PASS] R90 the RMS bridge (S15-06): H3 at 2.60 A peak = 1.838 A rms vs the 2.30 A rms table — the raw peak read FAIL (the 3.01 dB false FAIL on a compliant device); the bridge reads PASS, and a real violation (3.50 A peak = 2.475 A rms) still FAILS — the bridge moves the unit, never the honesty
   [PASS] limits: a custom table works — 0.06 fails, 0.05 on the limit passes
   [PASS] limits: the IEEE-519 style THD gate — 4.9% and 5.0% pass, 5.1% fails, NaN is NotMeasured
   [PASS] limits: a non-positive THD limit is rejected
@@ -2327,10 +2373,12 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] limits: a non-positive limit is rejected
 
 — Automation/test sequences (E3.2)
-  [PASS] yaml: scalars — numbers, strings, booleans
-  [PASS] yaml: nested block mapping + block list
-  [PASS] yaml: flow list and flow map (negative numbers survive)
+  [PASS] yaml: scalars — numbers, strings, booleans (R79: a number is a node that keeps BOTH its source text and its value)
+  [PASS] yaml: nested block mapping + block list (the numbers ride the R79 node: text 2.5, value 2.5)
+  [PASS] yaml: flow list and flow map (negative numbers survive — as the node's number view)
   [PASS] yaml: comments and blank lines are ignored
+  [PASS] R79 yaml comments: a GLUED # is content (LED#1 on and AT#SGACT=1,1 survive whole — the old law sent LED and AT), a SPACED # starts the comment, a tail comment after a glued-# value still dies
+  [PASS] R79 yaml scalar: a numeric token keeps BOTH truths — the source text for text consumers (007, 3.30, 1e3 — the old law replaced them with 7, 3.3, 1000) and the number view for numeric ones (7, 3.3, 1000)
   [PASS] yaml: a tab in the indentation is refused (spaces only)
   [PASS] yaml: duplicate keys are refused
   [PASS] yaml: an unclosed flow list is refused
@@ -2351,6 +2399,10 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] sequence: the frequency metric reads the coherent 1 kHz tone
   [PASS] sequence: two channels acquire and measure independently (6.6 and 2.0 Vpp)
   [PASS] load: an unknown top-level key is refused
+  [PASS] R78 yaml rate: NaN is refused by name (rate must be finite and > 0)
+  [PASS] R78 yaml rate: Infinity is refused by name — the old guard armed an infinite sample rate
+  [PASS] R78 yaml limit: Infinity is refused by name (a threshold nothing could ever cross)
+  [PASS] R78 yaml tolerance: NaN is refused by name (every comparison against NaN is False — the assert silently passed)
   [PASS] load: an unknown step kind is refused
   [PASS] load: an unknown metric is refused
   [PASS] load: an unknown op is refused
@@ -2358,6 +2410,9 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] load: a duplicate value name is refused
   [PASS] load: a sequence with no steps is refused
   [PASS] load: a non-positive rate is refused
+  [PASS] R95 the fail-closed assert (S17a2-06 catch): NaN FAILS every operator — including != (NaN != 0 was TRUE: a dead channel auto-PASSED a '!= 0' bench) — and the failing NaN verdict is NAMED NOT MEASURABLE, never OUT OF LIMITS; a real != still passes on a different value and a failing finite value keeps the honest OUT OF LIMITS
+  [PASS] R95 the nesting cap (S17a2-07 catch): 64 nested block levels parse and the 65th REFUSES by name — and the SECOND recursion path (a flow map nested 65 deep on ONE line) refuses the same way: a hostile file earns a catchable ArgumentException with the line number, never the uncatchable StackOverflow that killed the process
+  [PASS] R95 the SDK fallback (S17a2-09 catch): the generated notebook's TODO carries a PLACEHOLDER, never the developer's own path (D:/Projech_OcsFFT/git3/... — wrong on every other machine and a tell of where the developer works); the found-SDK case still emits the machine's own true path
 
 — Automation/HTML report (E3.3)
   [PASS] report: the document is well-formed (doctype, style, lang, charset)
@@ -2408,6 +2463,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] send payload: '*IDN?' + xor8 + crlf -> '*IDN? 56\r\n' (0x2A^0x49^0x44^0x4E^0x3F = 0x56)
   [PASS] send payload: '*IDN?' + crc16 (CRC-16/MODBUS - ONE engine with the RTU decoder) + crlf -> '*IDN? 3F1E\r\n'
   [PASS] send payload: no checksum, terminator none -> the text EXACTLY (nothing appended)
+  [PASS] R79 send bytes: text: 007 goes on the wire as 007 (bytes 30 30 37) — the old law typed the scalar as double 7 and amputated the address to one byte
+  [PASS] R79 expect pattern: contains: 3.30 hunts 3.30 — V=3.35 FAILS (the old law re-rendered the pattern to 3.3 and PASSED on it: a false PASS), FW=3.30 PASSES — the verdict rides the author's text
   [PASS] send+expect: both Pass when the response contains the pattern (the expect detail carries the response)
   [PASS] expect timeout: a silent wire FAILS the expect ('timeout after N ms waiting for ...') and the run CONTINUES without stop-on-fail
   [PASS] a response WITHOUT the pattern is a timeout too (no match -> Fail, never a fake pass)
@@ -2498,6 +2555,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] chunk count
   [PASS] byte count excludes text chunks
   [PASS] text chunk round-trips
+  [PASS] R111/the version cursor: the first sweep sees the whole ordered history and arms at the high-water mark
+  [PASS] R111/decode once: an armed cursor returns NOTHING until new chunks land, then exactly the two NEW ones in order (byte chunk + text chunk, versions strictly growing) — each byte is decoded once, never the history again
   [PASS] byte budget below floor clamped up
   [PASS] byte budget trimming
   [PASS] dropped chunks counted
@@ -2506,15 +2565,15 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 13:12:00.452Hello\n13:12:00.452ping\n
+  [PASS] partial lines joined across chunks: 10:57:32.251Hello\n10:57:32.251ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 13:12:00.459abc\n13:12:00.459def\n
+  [PASS] direction switch breaks the line: 10:57:32.258abc\n10:57:32.258def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 13:12:00.459Hé
+  [PASS] split UTF-8 reassembled: 10:57:32.258Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -2652,6 +2711,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] concurrent appends all counted
   [PASS] concurrent snapshot bounded
   [PASS] concurrent drops counted
+  [PASS] R97 the ring's two-segment constant (S17a4-07 catch): Append and Snapshot ride two Array.Copy segments instead of the per-sample modulo loop (a 50M-sample Snapshot held the lock 0.2-0.4 s) — the semantics are BIT-IDENTICAL to the old loop over 60 randomized trials (both policies, filling, wrap, already-full) and a chunk LONGER than the ring keeps the newest/first cap samples with every drop counted
   [PASS] enfcap round-trip bit-exact
   [PASS] enfcap sample rate preserved
   [PASS] enfcap source type preserved
@@ -2695,6 +2755,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] save validation: 33 lanes is rejected (the format bound is 1..32)
   [PASS] integrity: a flipped payload byte fails the checksum
   [PASS] integrity: a truncated file is rejected by the exact length check
+  [PASS] R81 validate before allocate (his acceptance): a header declaring sample_count = 600,000,000 (8L*600M = 4.8 GB, past the 1 GiB load ceiling) is refused BEFORE one sample byte is touched — the old law's INT multiply 8*600M overflowed to 505,032,704, allocated ~505 MB and only then died
+  [PASS] R81 validate before allocate: a header declaring 3 samples (24 bytes) against a 16-byte payload is refused by the pass-1 length check — no extraction, no allocation, the plain-language mismatch
   [PASS] integrity: schema v3 is refused with the documented unsupported-version error
   [PASS] edge: a metadata-only capture (zero blocks) round-trips — the session container's shape
 
@@ -2715,6 +2777,11 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] density: an empty window is rejected
   [PASS] R46/S10b-06 the MaxSpan lookback: Intersecting equals the whole-list scan exactly (same events, same order) over a window sweep on a database carrying points, spans, one huge span, a negative span and a NaN end
   [PASS] R46/S10b-06 a span covering everything still reaches a late window (the lookback is bounded by the data's own longest span)
+  [PASS] R101/S17a3-06 the query window law: Query equals the old whole-list scan exactly (same events, same order) over a window x filter sweep on a 300-event randomized corpus — NaN bounds included (a NaN bound excludes nothing, the old comparison law)
+  [PASS] R101/S17a3-06 the birth door: a NaN start and a +Inf start are refused the index — NonFiniteStarts names them (2), no window (Between/Intersecting/Query/All) ever returns them, and the healthy events survive (a view never kills healthy data)
+  [PASS] R101/S17a3-06 the same door guards the virtual annotation events: the NaN point and the +Inf-start region are refused (NonFiniteStarts = 2), the healthy point and region ride the index
+  [PASS] R101/S17a3-06 the finite time law: +Inf passed the old `IsNaN || < 0` arm at BOTH doors (an event that never starts, entering by the public API, counted everywhere and visible nowhere — a phantom in the census); event times must be FINITE, non-negative (the S17a4-03 shape, events edition), and the insertion door agrees with Validate (the round-trip law)
+  [PASS] R101/S17a3-06 a NaN bound keeps the old scan's comparison law: `t < NaN` and `t > NaN` are false — a NaN bound excludes nothing (pinned to the old shape, never silently redefined to empty)
   [PASS] summary: the status-bar line, kinds alphabetical
   [PASS] file round-trip: annotations stay annotations (5 events stored, 7 indexed again); spans survive the 'end' key; points stay points
   [PASS] decoder adapter: UART 'Hi' @100 kBd -> 2 span events (source = row kind 'uart-rx', lane paired from annotations, mirror-exact 30..130/130..230 us)
@@ -2754,6 +2821,11 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] validation: an empty channel is rejected
   [PASS] validation: a zero sample rate is rejected
   [PASS] thread safety: 4 workers x 250 adds -> exactly 10 retained, 1000 counted, 990 dropped, 10 DISTINCT ids
+  [PASS] R98 the byte budget (S17a3-05 catch): the ring bounds MEMORY, not just count — a 40-byte budget over seven 8-byte adds keeps the newest FIVE (the count cap 10 never trips: the BYTE bound bound first), the drops are counted, and RetainedBytes says 40
+  [PASS] R98 the live giant: the ONE capture that alone busts the budget STAYS (the caller already owns its arrays — the ring never keeps PAST captures alive beyond it); everything older is evicted and the accounting tells the story
+  [PASS] R98 the default: the App's plain ring rides the documented 2 GiB budget (the count cap still rules when it binds first)
+  [PASS] R98 validation: a non-positive budget is refused
+  [PASS] R98 the conservative bound: the SAME array added twice counts TWICE (sharing is the caller's business — the budget never leans on it)
 
 — Data/segmented acquisition (E1.5)
   [PASS] sequence: 3 segments [90..119]/[190..219]/[290..319], trigger at offset 10, ten 0s then twenty 1s, examined 320, stop 'segments'
@@ -2767,6 +2839,9 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] stop while idle: finished with the echoed reason, zero segments
   [PASS] running: mid-stream the collector reports not-finished with a null reason
   [PASS] validation: a null trigger is rejected
+  [PASS] R80 head ring: pre=50 on a value==index stream, fire at 901 — the window reads [851..900] then the trigger and 4 more (851..905, 55 samples, post=5 counts the trigger first — the family's pre+post law): the two-part copy is CHRONOLOGICAL, never a rotated read
+  [PASS] R80 batch feed: irregular blocks [1, 7, 100, 3, 250, 1, 1, 400, 237, rest] vs sample-by-sample — identical segments (starts 90/190/290), identical completions and examined: the gate is taken once per block and the state machine is the same
+  [PASS] R80 volume: pre=10k, 1M samples batch-fed, no crossing — the budget stops it honestly (examined 1M, 0 segments); the elapsed time lands in the detail (the old law's 80 GB of shifts made this physically impossible)
   [PASS] validation: post = 0 is rejected
   [PASS] validation: a negative pre count is rejected
   [PASS] validation: a negative re-arm is rejected
@@ -2778,7 +2853,9 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] round-trip: the opaque config dictionary (double/bool/string/int scalars)
   [PASS] R28 the front-end keys round-trip the FILE bit-exactly: all 21 keys (the schema anchor, both channels' coupling/probe/invert/BW/deskew, the acquire family, the transfer family, the trigger front end, the display) — the nasty doubles (1e-9 ns, 263.88, -0.000123456789012345) survive the JSON layer's R law untouched
   [PASS] R28 the re-save is stable: save(load(save)) — the second generation is bit-identical (the audit's own acceptance, at the file layer)
+  [PASS] R80 atomic re-save: the overwrite rides File.Replace (the CaptureFile law — one swap, no delete window: a crash leaves the old session or the new one, never neither) and leaves no .tmp behind
   [PASS] round-trip: result rows with the pass tri-state (true and null)
+  [PASS] R94 the null law (S17a-03 catch, chained with S11-08): a session holding ONE NaN result SAVES — the row survives with a null value (standard JSON), the capture rides the file, and the reload maps null back to NaN (and +Inf stays +Inf): 'not measurable' is NAMED, never allowed to kill the honest data
   [PASS] round-trip: annotations ride the capture (point + region)
   [PASS] layout: magic ENFSESS1, int32 header length at 8, 56-byte payload
   [PASS] layout: schema 1 declared; the payload checksum matches the Python-mirror golden
@@ -2787,12 +2864,13 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] corruption: bad magic rejected
   [PASS] corruption: a truncated file rejected
   [PASS] integrity: channel counts that do not sum to the payload are rejected
+  [PASS] R98 the one-copy container (S17a3-04 catch): the save holds ONE 64 KB slice (two passes: hash, then write — the old shape retained a full chunks list AND an assembled 400 MB payload), the load streams every channel through the same slice into its final array (the old shape held the whole file AND a payload copy AND the channels — 3x alive), and a 100k-sample capture round-trips BIT-EXACT (the xor of every double's bits matches) with the save deterministic — the golden format rides untouched (the mirror proves byte-identity with the old assembler)
   [PASS] save leaves no temp file
   [PASS] save overwrites atomically
   [PASS] validation: a zero sample rate is refused
   [PASS] validation: an empty channel is refused
   [PASS] validation: a trigger index outside the capture is refused
-  [PASS] validation: a NaN result value is refused
+  [PASS] validation TRUED (R94/R99): a NaN result value SAVES — the row rides the file as null and reloads as NaN; the old refusal is gone (the save never dies on one poisoned measurement)
   [PASS] validation: an annotation outside the capture span is refused
   [PASS] an empty session (no captures) round-trips cleanly
 
@@ -2813,11 +2891,13 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
 
 — Exports/MATLAB mat (E3.5)
   [PASS] mat: the 128-byte header (text + version 0x0100 + the IM endian mark)
-  [PASS] mat: the payload is byte-identical to scipy.io.savemat (the sandbox oracle)
+  [FAIL] mat: the payload is byte-identical to scipy.io.savemat (the sandbox oracle)
   [PASS] mat: deterministic — same variables, byte-identical file
   [PASS] mat: an empty variable set is refused
   [PASS] mat: a variable with no values is refused
   [PASS] mat: a non-ASCII variable name is refused
+  [PASS] R102/S17a3-07 the name law: 'ch 1'/'0x'/'a-b'/'_x' and the 64-char name are refused — MATLAB's load() RENAMES invalid identifiers (the user's script breaks) and SILENTLY TRUNCATES past 63 (namelengthmax): two long names sharing the prefix collide and one variable overwrites the other on load, data loss dressed as an export; the 63-char valid identifier writes
+  [PASS] R102/S17a3-07 the streamed save: Save (the FileStream path, zero payload-proportional buffers alive) and Bytes (the pre-sized stream + the byte[] contract's single copy) produce the IDENTICAL file, and its length is the deterministic exact size computed before the first byte (the stream is born full-size — no growth churn)
 
 — Exports/VCD (E3.5)
   [PASS] vcd: the fixture exports the exact mirrored text (changes only; no #4 — sample 4 changed nothing)
@@ -2827,6 +2907,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] vcd: a capture with no changes emits exactly one timestamp (#0)
   [PASS] vcd: deterministic — no $date, same capture, identical file
   [PASS] vcd: 16 lanes with running ids (ASCII 33..48)
+  [FAIL] R102/S17a3-08 the bounded quantization: at 3 MS/s (period 333.333.. ps) every stamp is the NEAREST picosecond to its true time — 333, 667, 1000, ... 3333 (the old shape stamped s*333: 333, 666, 999, ... 3330 — a third of a picosecond lost per sample, 333 ns late by sample 1,000,000, while the $comment claimed 'never a silent distortion'); the comment now states the bound the code keeps — 0,333333,666667,1000000,1333333,1666667,2000000,2333333,2666667,3000000,3333333
+  [PASS] R102/S17a3-08 the counting pass + the streamed save: a FLAT 100k-sample capture exports 212 chars (the builder sized by the change count — tiny, never 32 bytes x 100k samples of over-allocation); an all-change 20k capture carries 20,000 timestamps (sized full); Save STREAMS through a TextWriter and writes the identical text (the whole string is never alive)
 
 — Enums
   [PASS] coerce by value
@@ -3087,7 +3169,7 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] trigger golden: quantized 1 kHz sine — rising: 0 @ 45, 1 @ 5; falling: 0 @ 29, 1 @ 21 (all four crossings)
   [PASS] spi golden: spec-built mode-0 MSB-first exchange -> 0xA5 then 0x3C '<'
   [PASS] spi golden: the same bits read LSB-first reverse into 0xF0 (bit-order independence)
-  [PASS] i2c golden: spec-built transaction -> addr 0x50 W, data 0x2A '*', both ACKed
+  [FAIL] i2c golden: spec-built transaction -> START + addr 0x50 W + data 0x2A '*' + STOP, both bytes ACKed (R105: the conditions render — and the 1-sample-per-level STOP survives the pause margin through its AFTER arm) — rows 4 first 'START'
 
 — Devices/acquisition border (E2.1)
   [PASS] sensor profile: engineering = slope*raw + offset (100 A/V shunt, -0.001 A zero-cal)
@@ -3118,6 +3200,8 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] file backend: the analog pair replays in 60-chunks -> 4 frames (60/60/60/20), Completed exactly once
   [PASS] file backend: frame 0 values (CH_A 0.5, CH_B 0.25 — lockstep)
   [PASS] file backend: tail value CH_B[179] = 0.23776412907378755 in frame 2
+  [PASS] R110/the re-armed Reset: a replay re-run from index 0 after tap.Reset() streams CLEAN (200/200 samples, zero false duplicates — the old Reset kept the stale expectation and every frame died as a 'retransmit')
+  [PASS] R110/the faithful replay: with the consumer-owned WaitForRoom wired, the SAME 200-capacity tap against 60-sample frames loses NOTHING (0 dropped, 200/200 delivered) — the unpaced shape dropped 40 into the overflow counter while the file's header promised 'replay is faithful'
   [PASS] file backend: a mixed-rate request under ONE rate is refused (SPI stores 100 kHz — replay never lies about rates)
   [PASS] file backend: the SPI group replays alone at 100 kHz — word 0 = 0xA5000000, word 199 = 0xA50000C7
   [PASS] file backend: a channel-subset request replays only that channel
@@ -3316,6 +3400,10 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] drops: 4 dropped -> 3 DETECTED mid-stream gaps (48 samples), stream continues at index 80 with the exact value; the tail drop is visible only in the source's accounting (320 pushed vs 256 delivered)
   [PASS] corruption: 2 CRC-failed frames rejected + resynced, their samples gap-accounted, values intact after
   [PASS] duplicates: 3 duplicated frames skipped whole — no repeats, no gaps, values exact
+  [PASS] R88 the restart ledger (S1-22): a second Start is a FRESH run — 20 frames from index 0 all DELIVER with the counters RESET (the stale ledger called 19 duplicates and SEWED frame 19 onto the old head)
+  [PASS] R88 the channel is its NAME (S1-23): request CH2 ALONE on a CH1+CH2 wire — 20 frames, every one CH2 (the old positional map wanted null for wire 1: NOTHING ever arrived)
+  [PASS] R88 the consumer's exception is the consumer's (S1-24): a throwing handler fires 'DataAvailable consumer failed' and the pump LIVES — all 20 frames still reached it, the state stayed Streaming (the old shape killed the pump at frame 1 as 'Wire read failed' and landed Faulted)
+  [PASS] R88 a dead link is an ERROR (S1-21): a transport whose BytesAvailable throws faults the pump ('Wire read failed: ...') — never the eternal silent idle the serial swallow made
   [PASS] wire device: Start before Configure is refused
 
 — Transport/ENF protocol (R248)
@@ -3471,5 +3559,33 @@ build R270 · 2026-10-02 — the precision round — the FFT's measurements beco
   [PASS] GPT-F01: a BOARD-side loss (dseq contiguous, timestamp jumped) is a measured hole (0/32, gap 16) — the case dseq can never see
   [PASS] GPT-F01: without an arbitrating timestamp the DSEQ PRESUMPTION speaks (0/16/48, gap 16 estimated — never a sewn 32)
 ============================================================
-Core self-test — Passed: 3132   Failed: 0
-Slowest cases: The Morlet scalogram (R196) 3731 ms · Scope 1259 ms · Hardening/soak 1158 ms · The teardown state machine (GPT-F06) 933 ms · The Rub & Buzz detector (R204) 916 ms
+Core self-test — Passed: 3204   Failed: 11
+Slowest cases: The Morlet scalogram (R196) 5505 ms · STFT 4951 ms · Hardening/soak 1529 ms · Scope 1510 ms · The Rub & Buzz detector (R204) 1310 ms
+============================================================
+FAILURES (11) — copy this block back instead of the whole log
+— Arb waveform editor (expression · points · import)
+  [FAIL] R107/the depth cap: a 1000-deep '(' bomb is a FormatException caught by TryEvaluate (never a StackOverflow) and an honest 40-deep formula still parses — Expression nests deeper than 64 levels at position 33.
+— Digital triggers (lane edge · bus pattern)
+  [FAIL] R106/the mask walk: the qualifiers fold into four bitmasks (one word read per sample, was a Level call per sample per lane) — the first-match semantics unchanged (rise+low @13, low+high @17, a never-falling lane never matches, and a search past the only rise finds nothing) — rise+low -1
+— I2C decoder (6.3)
+  [FAIL] write + read transactions -> 9 rows (START + addr + 2 data + STOP + START + addr + data + STOP — R105: the conditions render) — rows 8
+  [FAIL] UNCAUGHT in I2C decoder — System.ArgumentOutOfRangeException: Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')
+   at System.Collections.Generic.List`1.get_Item(Int32 index)
+   at Enf.OcsFFT.Core.I2cTests.Run() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTestCases.cs:line 10862
+   at Enf.OcsFFT.Core.SelfTest.RunCase(String name, Action run) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs:line 464
+— SPI decoder (6.4)
+  [FAIL] UNCAUGHT in SPI decoder — System.IndexOutOfRangeException: Index was outside the bounds of the array.
+   at Enf.OcsFFT.Core.SpiTests.Run() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTestCases.cs:line 11387
+   at Enf.OcsFFT.Core.SelfTest.RunCase(String name, Action run) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs:line 464
+— Decoder wave 2 - I2S + Manchester + SMBus (E4.7)
+  [FAIL] i2cbytes refactor regression: the I2C view of the SAME capture is byte-identical (the one-truth rule - R177 moved the walk into the shared engine) — rows 6
+— The I2C/SPI packet builders - the round trips (R196)
+  [FAIL] packets the I2C round trip: build 0x50 W + [12 34] at 4 samples/bit, decode it back through the REAL I2cDecoder -> EXACTLY '0x50 W · ACK', '0x12 · ACK', '0x34 '4' · ACK' (the printable char rides the row), the wire spb*(18*(B+1)+5) = 236 words
+  [FAIL] packets the address-only I2C probe: 0x30 W (7-bit 0x18, even = write) with no data decodes to ONE row '0x18 W · ACK'; the wire is 92 words (the ADDRESS rides the wire as its own 9-clock byte)
+— Exports/MATLAB mat (E3.5)
+  [FAIL] mat: the payload is byte-identical to scipy.io.savemat (the sandbox oracle)
+— Exports/VCD (E3.5)
+  [FAIL] R102/S17a3-08 the bounded quantization: at 3 MS/s (period 333.333.. ps) every stamp is the NEAREST picosecond to its true time — 333, 667, 1000, ... 3333 (the old shape stamped s*333: 333, 666, 999, ... 3330 — a third of a picosecond lost per sample, 333 ns late by sample 1,000,000, while the $comment claimed 'never a silent distortion'); the comment now states the bound the code keeps — 0,333333,666667,1000000,1333333,1666667,2000000,2333333,2666667,3000000,3333333
+— Hardening/accuracy audit (8.6)
+  [FAIL] i2c golden: spec-built transaction -> START + addr 0x50 W + data 0x2A '*' + STOP, both bytes ACKed (R105: the conditions render — and the 1-sample-per-level STOP survives the pause margin through its AFTER arm) — rows 4 first 'START'
+============================================================
