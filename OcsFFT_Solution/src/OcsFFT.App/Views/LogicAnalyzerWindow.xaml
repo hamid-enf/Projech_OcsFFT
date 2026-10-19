@@ -181,23 +181,29 @@
                          pins + options) opens as a mini panel and hides again. -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,6,0,0">
                         <Button x:Name="AddDecoderButton" Content="&#xFF0B; Add decoder" MinWidth="110" Click="OnAddDecoder"
-                                ToolTip="Add a decoder: pick its type, set its pins and options, then Done — it attaches to those pins and stays decoding (every capture, every change). Its own window opens beside the analyzer." />
-                        <Button x:Name="DecoderWindowButton" Content="&#x29C9; decoder window" MinWidth="118" Margin="6,0,0,0" Click="OnOpenDecoderWindow"
-                                ToolTip="Open (or bring back) the selected decoder's own window — its pins, its status, its decode table. Double-clicking the decoder in the list does the same; the window's X hides it without removing the decoder." />
-                        <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
+                                ToolTip="Add a decoder: it gets its OWN PAGE in the tabs below — set its type, pins and options once, on its page; they stay set there. Every decoder decodes on every capture and every change." />
+                                                <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
                                    Foreground="{DynamicResource Brush.TextDim}"
-                                   Text="Click a decoder to edit it; every decoder decodes on every capture and every change." />
+                                   Text="Each decoder has its own page below — its settings stay set on its page." />
                     </StackPanel>
-                <!-- D-1: the simultaneous decoder STACK — every listed instance decodes on
-                     Decode; selecting one loads it into the editor above (the editor IS the
-                     selected instance — there is always one). -->
-                <ListBox x:Name="InstanceList" Grid.Row="1" MinHeight="24" MaxHeight="150" Margin="0,6,0,0" FontSize="11.5"
-                         SelectionChanged="OnInstanceSelected"
-                         ToolTip="The decoder stack. Every instance decodes simultaneously; select one to edit its type, pins and options." />
-                    <!-- D-5: the DECODER EDITOR — the mini panel (collapsed until
-                         Add or a list click opens it). Type + pins + options + the
-                         remove/done pair; Done hides it back into the list. -->
-                    <GroupBox x:Name="DecoderEditor" Grid.Row="2" Header="decoder editor" Margin="0,6,0,0" Visibility="Collapsed">
+                <!-- R123 (his correction of the R117 reading: «هر دیکدر صفحهٔ خودش
+                     را در سرتایتل پنل راست بسازد» — like the scope's CH 1-4 /
+                     TRIGGER / MEASURE tabs): ONE DECODER, ONE PAGE. The strip
+                     holds one underline tab per instance (built in code,
+                     RebuildDecoderTabs); the editor below IS the selected
+                     decoder's page — its type, pins and options live there,
+                     set once and staying set; clicking a tab views them as
+                     they are. The R117 separate windows are retired. -->
+                <Border Grid.Row="1" Margin="0,2,0,0" BorderThickness="0,0,0,1"
+                        BorderBrush="{DynamicResource Brush.TextDim}">
+                    <WrapPanel x:Name="DecoderTabs" Orientation="Horizontal" />
+                </Border>
+                    <!-- R123: THE SELECTED DECODER'S PAGE (the D-5 mini editor's
+                         heir): always bound to the tab above — type + pins +
+                         options + this decoder's own summary at the foot.
+                         Changes are LIVE (written to the instance at once);
+                         there is no Done and nothing is ever asked twice. -->
+                    <GroupBox x:Name="DecoderEditor" Grid.Row="2" Header="decoder" Margin="0,6,0,0">
                         <!-- R117: the editor NEVER EATS THE RESULTS — it
                              scrolls inside a bounded height, so opening
                              it can no longer push the decode table out
@@ -211,9 +217,7 @@
                                 IsEnabled="False" ToolTip="Re-run the decode now (it also runs on every capture and on every change)." />
                         <Button x:Name="RemoveDecoderButton" Content="&#xD7; remove" MinWidth="66" Margin="6,0,0,0" Click="OnRemoveDecoder"
                                 ToolTip="Remove this decoder from the stack (one always stays alive)." />
-                        <Button x:Name="DoneDecoderButton" Content="&#x2713; done" MinWidth="64" Margin="6,0,0,0" Click="OnDecoderDone"
-                                ToolTip="Hide the editor — the decoder stays attached to its pins and keeps decoding." />
-                    </WrapPanel>
+                                            </WrapPanel>
                 <!-- D-1 (R282.56, his order): the explicit PIN MAP — each decoder
                      role gets its own lane combo (any lane, any order; the old consecutive
                      '+1/+2' wiring survives only as a fresh type's DEFAULT). Built in code
@@ -403,6 +407,15 @@
                     </WrapPanel>
                 </StackPanel>
                     </StackPanel>
+                <!-- R123: this decoder's own summary (the retired
+                     per-decoder window's content, minus the window): its pins,
+                     its status, the edge ledger of its own lanes. -->
+                <Border Margin="0,8,0,2" Padding="6,4" BorderThickness="0,1,0,0"
+                        BorderBrush="{DynamicResource Brush.TextDim}">
+                    <TextBlock x:Name="PageSummaryText" TextWrapping="Wrap" FontSize="11"
+                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}"
+                               Text="—" />
+                </Border>
                         </StackPanel>
                         </ScrollViewer>
                     </GroupBox>

@@ -14,13 +14,15 @@ empty clears back to D{n}; the session persists the names as flat
 lanename.<i> keys (the R106 scalar law); a programmatic set (session
 load) fires no event, a UI commit fires exactly one LaneRenamed.
 
-LAW 3 — ONE DECODER, ONE WINDOW: every decoder instance owns ONE
-window (created on first open, auto-opened on Add); X hides it (the
-instance keeps decoding — the always-on law), re-open shows the SAME
-window (never a duplicate), removing the instance closes it for
-real, and the owner's close closes them all. The window carries the
-instance's own decode table + status + pin summary (the dock keeps
-the combined table and the editor) — the crowd leaves the dock.
+LAW 3 — ONE DECODER, ONE HOME (as corrected by R123): R117 read his
+«هر دیکدری صفحهٔ خودش» as separate windows; his bench verdict was
+"that is not what I meant" — each decoder owns ONE PAGE in the
+right dock (its tab, its settings set once there and staying set,
+its own summary at the page's foot), like the scope's tabbed
+right panels. Switching pages never stops a decoder (the
+always-on law); removing the instance drops its page; the dock
+keeps the combined table. (The full page laws are R123's own
+mirror; only the home/lifecycle senses are re-pinned here.)
 
 LAW 4 — THE EDITOR NEVER EATS THE RESULTS: the editor's height is
 bounded (scrolls inside itself) and its controls wrap in columnar
@@ -157,69 +159,63 @@ law(5, "THE SESSION ROUND-TRIP: names persist as flat lanename.<i> "
 
 
 # ======================================================================
-# LAW 3 — one decoder, one window
+# LAW 3 — one decoder, one home (its page, per R123)
 # ======================================================================
-class DecoderWindows:
+class DecoderPages:
     def __init__(self):
-        self.by_instance = {}      # cfg object -> {"shown": bool, "closed": bool, "refreshes": int}
-        self.created = 0
+        self.pages = []          # one tab+page per instance, in stack order
+        self.selected = -1
+        self.decoding = {}       # inst -> bool (the always-on stack)
+        self.summary_refreshes = 0
 
-    def open(self, inst):
-        w = self.by_instance.get(inst)
-        if w is None or w["closed"]:
-            w = {"shown": False, "closed": False, "refreshes": 0}
-            self.by_instance[inst] = w
-            self.created += 1
-        w["shown"] = True
-        return w
+    def add(self, inst):
+        self.pages.append(inst)
+        self.decoding[inst] = True
+        self.selected = len(self.pages) - 1
 
-    def close_button(self, inst):
-        self.by_instance[inst]["shown"] = False     # X hides; the instance lives
+    def select(self, inst):
+        self.selected = self.pages.index(inst)
 
-    def remove_instance(self, inst):
-        w = self.by_instance.pop(inst, None)
-        if w is not None:
-            w["closed"] = True
-            w["shown"] = False
+    def remove(self, inst):
+        self.pages.remove(inst)
+        self.decoding.pop(inst, None)
+        self.selected = min(self.selected, len(self.pages) - 1)
 
-    def refresh(self):
-        for w in self.by_instance.values():
-            if w["shown"]:
-                w["refreshes"] += 1
+    def refresh_summaries(self):
+        self.summary_refreshes += 1     # only the shown page's summary is built
 
 
-mgr = DecoderWindows()
+mgr = DecoderPages()
 a, b = object(), object()
-mgr.open(a)
-mgr.open(a)
-mgr.open(b)
-law(6, "ONE DECODER, ONE WINDOW (his «هر دیکودری پنجره خودش رو "
-       "داشته باشه»): Add auto-opens the new decoder's window beside "
-       "the analyzer; opening again shows the SAME window (never a "
-       "duplicate); each instance keys its own",
-    mgr.created == 2 and mgr.by_instance[a]["shown"] and mgr.by_instance[b]["shown"],
-    "created=%d" % mgr.created)
+mgr.add(a)
+mgr.add(b)
+mgr.select(a)
+law(6, "ONE DECODER, ONE PAGE (his correction of R117's windows — "
+       "«هر دیکدر صفحهٔ اختصاصی خودش را در سرتایتل پنل راست بسازد»): "
+       "Add grows its own tab+page in the right dock and selects it; "
+       "clicking a tab views THAT decoder's page with its settings "
+       "as they were left (the full paint/harvest laws are R123's)",
+    mgr.pages == [a, b] and mgr.pages[mgr.selected] is a,
+    "pages=%d selected=%d" % (len(mgr.pages), mgr.selected))
 
-mgr.close_button(a)
-mgr.refresh()
-law(7, "X HIDES, NEVER KILLS: the window's X hides it — the "
-       "instance stays in the stack and keeps decoding (the D-3 "
-       "always-on law); hidden windows are not refreshed (no work "
-       "for a surface nobody sees)",
-    mgr.by_instance[a]["shown"] is False and mgr.by_instance[a]["closed"] is False
-    and mgr.by_instance[a]["refreshes"] == 0 and mgr.by_instance[b]["refreshes"] == 1,
-    "a=%r b=%r" % (mgr.by_instance[a], mgr.by_instance[b]))
+mgr.refresh_summaries()
+law(7, "SWITCHING NEVER STOPS A DECODER: every instance keeps "
+       "decoding whichever page is shown (the D-3 always-on law); "
+       "only the shown page's summary is refreshed (no work for a "
+       "surface nobody sees)",
+    mgr.decoding == {a: True, b: True} and mgr.summary_refreshes == 1,
+    "decoding=%r refreshes=%d" % (mgr.decoding, mgr.summary_refreshes))
 
-mgr.remove_instance(b)
-law(8, "REMOVAL CLOSES FOR REAL: removing the decoder closes its "
-       "window (a hidden orphan would hold the app open — the "
-       "shutdown law); the owner's own close closes the rest",
-    b not in mgr.by_instance and a in mgr.by_instance,
-    "remaining: %d" % len(mgr.by_instance))
+mgr.remove(b)
+law(8, "REMOVAL DROPS THE PAGE: the tab leaves the strip and the "
+       "neighbor's page takes over — no orphan surface remains (the "
+       "old hidden-window shutdown hazard has no shape to live in)",
+    mgr.pages == [a] and mgr.pages[mgr.selected] is a,
+    "pages=%d" % len(mgr.pages))
 
 law(9, "THE DOCK KEEPS ITS LAWS: the detached-chart host leaves the "
        "analyzer (his order — the chart lives in its grid again), "
-       "the editor stays the D-5 mini panel with bounded height "
+       "the editor (now the selected decoder's PAGE — R123) keeps its bounded height "
        "(it scrolls inside itself; the results tab can no longer "
        "be pushed out of the dock), and its last horizontal strips "
        "wrap columnar (D-7 completed) — no panel needs widening to "

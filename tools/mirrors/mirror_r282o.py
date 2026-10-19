@@ -90,7 +90,7 @@ def law_c_the_windows():
         if m and m.group(1) == "Window":
             windows.append((f, head))
     check("C0: the tree still holds its 39 Window-rooted XAMLs",
-          len(windows) == 40, "found %d" % len(windows))   # R117: + DecoderWindow (one per decoder)
+          len(windows) == 39, "found %d" % len(windows))   # R123: - the per-decoder window (R117 had made it 40)
     plain = comp = 0
     missing = []
     for f, head in windows:
@@ -102,10 +102,10 @@ def law_c_the_windows():
             missing.append(os.path.relpath(f, ROOT))
     check("C1: every window carries the icon (none left on the default)",
           not missing, "missing: %s" % missing)
-    check("C2: the counts read 39 plain + 1 component (the Charting demo "
+    check("C2: the counts read 38 plain + 1 component (the Charting demo "
           "lives in another assembly — a bare /Resources URI would look "
           "in the WRONG one)",
-          plain == 39 and comp == 1,   # R117: + DecoderWindow (plain URI, App assembly)
+          plain == 38 and comp == 1,   # R123: - the per-decoder window (R117 had made it 39 plain)
           "plain=%d component=%d" % (plain, comp))
 
 

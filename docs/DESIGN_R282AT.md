@@ -13356,3 +13356,42 @@ DAC_CR_TSEL1_3 (the field's 4th bit, the silicon's TIM15). Bench
 expectation: after re-flash, the first send to either DAC leaves
 the other pin's boot tone playing (50 Hz on PA4 / 100 Hz on PA5)
 until that pin gets its own first send. Stamp R282.223 / 0.1.223.
+
+## PART R123 — the decoder-pages round: his correction, in the scope's own idiom
+
+HIS VERDICT ON R117's WINDOWS: "not bad, but not what I meant...
+like the scope's right panels, let each added decoder build its
+OWN PAGE in the title strip of the right panel — settings applied
+once, staying set there; clicking a decoder shows them, not an
+Edit asking again." The scope's right dock is exactly that:
+underline tabs (CH 1-4 / TRIGGER / MEASURE / HISTORY). So the
+analyzer's decode dock now carries the same strip: one tab per
+decoder instance (bold + the same orange accent underline +
+the instance's palette chip, matching its chart-lane color),
+and below it THE SELECTED DECODER'S PAGE.
+
+The machinery was already the right shape (D-1's LoadEditor /
+HarvestEditor pair): the settings always lived on the instance;
+what changed is the experience. The page is ALWAYS bound to the
+selected instance (no open-to-edit state, no Done button — both
+deleted). Every option control, pin combo and checkbox now writes
+its instance LIVE on change (wired in the constructor, never XAML
+attributes — the R59b lesson — under the _loadingEditor guard so
+a paint can never write), retitles its tab, and rides the D-3
+debounced re-decode. Switching tabs harvests the outgoing page,
+then paints the incoming instance's stored type/pins/options
+verbatim. Add makes a page (cloning the selected, the standing
+law); Remove drops it and the neighbor's page opens; the stack
+never empties; a session restore rebuilds the pages of the
+restored stack. The retired window's summary (pins line, status:
+rows/span/warnings, the per-pin edge ledger) now lives at the
+foot of the page (RefreshPageSummary — RefreshDecoderWindow's
+builder, minus the per-window rows); the combined decode table
+(src column names the decoder) and the chart lanes are untouched.
+DecoderWindow's two files are deleted; the R117 mirror and check
+#383 keep the rail/names/editor-bound/detach laws and re-pin the
+home laws as pages (plus the window files' absence). DecodeRowItem
+stays public (the R121 law — shared currency never narrows).
+
+Mirror-first mirror_r123_decoder_pages.py, 7 laws (set-once by
+simulation; the shape by pins). Check #389. Stamp R282.224 / 0.1.224.

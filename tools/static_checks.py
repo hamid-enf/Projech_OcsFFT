@@ -9130,8 +9130,8 @@ def check_r282o_app_icons():
         if ('Icon="/Resources/app.ico"' not in head
                 and 'Icon="/OcsFFT.App;component/Resources/app.ico"' not in head):
             missing.append(os.path.relpath(f, ROOT))
-    if windows != 40:   # R117: +1 (DecoderWindow)
-        problems.append("the tree's Window count changed (40 expected - R117 added the DecoderWindow, %d found) - "
+    if windows != 39:   # R123: -1 (the per-decoder window retired); R117 was +1
+        problems.append("the tree's Window count changed (39 expected - R123 retired the per-decoder window, %d found) - "
                         "the icon law must follow every new window" % windows)
     if missing:
         problems.append("windows still on the default icon: %s" % missing)
@@ -13472,7 +13472,7 @@ def check_r28256_d2_chart_owns_window():
     cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                 "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
     for tok in ("private string RunDecodersCore()", "private void ScheduleAutoDecode()",
-                "_autoDecodeTimer.Tick", "combo.SelectionChanged += delegate { UpdateDecodeHint(); ScheduleAutoDecode(); };",
+                "_autoDecodeTimer.Tick", "combo.SelectionChanged += delegate { UpdateDecodeHint(); OnPageSettingChanged(null, null); };",
                 "string decodeSummary = RunDecodersCore();",
                 "ScheduleAutoDecode();   // D-3: a new type decodes at once (the always-on law)"):
         if tok not in cs:
@@ -13600,20 +13600,23 @@ def check_r28260_d5_markers_and_editor():
             problems.append("the cycle arrows lost a pin (missing %r)" % tok)
     if chart.count("new Polygon") < 2:
         problems.append("the arrows must be double-headed (two heads per arrow)")
-    # (3) the add-decoder flow: Add opens the mini editor, Done hides it.
-    for tok in ('x:Name="AddDecoderButton"', 'x:Name="DecoderEditor"', 'x:Name="DoneDecoderButton"',
+    # (3) the add-decoder flow — R123 SUPERSEDES the D-5 mini-editor
+    # ritual (his newer order: "settings applied once, staying set"):
+    # Add grows the decoder's own PAGE (a tab in the right dock); the
+    # page is ALWAYS bound (never hidden by default); there is no Done.
+    for tok in ('x:Name="AddDecoderButton"', 'x:Name="DecoderEditor"', 'x:Name="DecoderTabs"',
                 'x:Name="RemoveDecoderButton"'):
         if tok not in x:
             problems.append("the add-decoder flow lost a pin (missing %r)" % tok)
-    if 'x:Name="DecoderEditor"' in x and 'Visibility="Collapsed"' not in x.split('x:Name="DecoderEditor"', 1)[1].split(">", 1)[0]:
-        problems.append("the mini editor must hide by default (his order: it opens on Add, hides on Done)")
+    if 'x:Name="DecoderEditor"' in x and 'Visibility="Collapsed"' in x.split('x:Name="DecoderEditor"', 1)[1].split(">", 1)[0]:
+        problems.append("the decoder page must be bound by default (R123: the page IS the selected decoder - nothing opens-to-edit)")
     for tok in ("private void OnAddDecoder(object sender, RoutedEventArgs e)",
-                "private void OnDecoderDone(object sender, RoutedEventArgs e)",
                 "private void OnRemoveDecoder(object sender, RoutedEventArgs e)",
-                "DecoderEditor.Visibility = Visibility.Visible",
-                "DecoderEditor.Visibility = Visibility.Collapsed"):
+                "RebuildDecoderTabs()", "SelectDecoderPage(int idx)"):
         if tok not in cs:
             problems.append("the add-decoder machinery lost a pin (missing %r)" % tok)
+    if "DoneDecoderButton" in x or "OnDecoderDone" in cs:
+        problems.append("the Done ritual is back (R123 retired it - page edits are live)")
     # (4) auto-detect is GONE (his verdict: he knows what logic he connects).
     if "AutoDetectButton" in x or "private void OnAutoDetect(" in cs:
         problems.append("auto-detect must be gone from the LA (his verdict: useless here)")
@@ -34190,10 +34193,10 @@ CHECKS.extend([
 def check_r117_la_windows():
     """R117 — his first interactive LA bench (the decode-dock verdict).
 
-    ONE DECODER, ONE WINDOW (his order: every decoder its own window
-    beside the analyzer — pins summary, status + measurements, its
-    OWN decode table; X hides, removal closes, the owner's close
-    closes all). A CLICK IS NOT A DRAG (the rail reordered on a
+    ONE DECODER, ONE HOME (R117 built per-decoder windows; R123
+    carries his correction — pages in the right dock; the window
+    half of this check now pins their ABSENCE). A CLICK IS NOT A
+    DRAG (the rail reordered on a
     click's jitter — the 6 px threshold arms the reorder). THE NAME
     IS HIS (lane names were hard-coded D{n} — double-click renames,
     empty clears, the session persists lanename.* keys). THE EDITOR
@@ -34212,39 +34215,17 @@ def check_r117_la_windows():
         with open(path, "r", encoding="utf-8-sig") as f:
             return f.read()
 
-    # (1) the decoder window exists, one per instance, hide-not-kill
-    dw = body(os.path.join("src", "OcsFFT.App", "Views", "DecoderWindow.xaml.cs"))
-    if dw is not None:
-        for pin in ("e.Cancel = true;   // X hides",
-                    "public void CloseForReal()",
-                    "public event Action EditRequested;",
-                    "public event Action RedecodeRequested;",
-                    "public event Action<int> RowActivated;"):
-            if pin not in dw:
-                problems.append("the decoder window lost a lifecycle piece (missing %r)" % pin)
-    dwx = body(os.path.join("src", "OcsFFT.App", "Views", "DecoderWindow.xaml"))
-    if dwx is not None:
-        for pin in ("x:Name=\"RowList\"", "x:Name=\"HeaderText\"",
-                    "x:Name=\"PinsText\"", "x:Name=\"StatusText\""):
-            if pin not in dwx:
-                problems.append("the decoder window's XAML lost a piece (missing %r)" % pin)
-        try:
-            import xml.etree.ElementTree as ET
-            ET.fromstring(dwx)
-        except Exception as ex:
-            problems.append("DecoderWindow.xaml is not well-formed: %r" % (ex,))
+    # (1) R123: the per-decoder windows are RETIRED (his correction —
+    # pages in the right dock, not windows beside it)
+    for dead in ("DecoderWindow.xaml.cs", "DecoderWindow.xaml"):
+        if os.path.exists(os.path.join(root, "src", "OcsFFT.App", "Views", dead)):
+            problems.append("%s is back (R123 retired the per-decoder windows)" % dead)
 
     law = body(os.path.join("src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs"))
     if law is not None:
-        for pin in ("Dictionary<DecoderInstanceCfg, DecoderWindow> _decoderWindows",
-                    "OpenDecoderWindow(inst);   // R117: a new decoder's window opens beside the analyzer",
-                    "removedWin.CloseForReal();",
-                    "win.CloseForReal();",          # the owner's Closed sweep
-                    "public DecoderResult LastResult;",
+        for pin in ("public DecoderResult LastResult;",
                     "inst.LastResult = result;",
-                    "RefreshDecoderWindows();   // R117",
                     "public sealed class DecodeRowItem",   # R121-trued: internal -> public (his CS0051 — a public signature carries only public types)
-                    "InstanceList.MouseDoubleClick += delegate",
                     "LaneHost.Children.Add(LaneChart);",
                     "config[\"lanename.\" + lane.ToString",
                     "LaneChart.SetLaneName(lane, (string)laneNameObj);"):
@@ -34258,7 +34239,6 @@ def check_r117_la_windows():
         if "DetachableHost x:Name=\"LaneHost\"" in xaml:
             problems.append("the analyzer's XAML still hosts the detachable")
         for pin in ("<Grid x:Name=\"LaneHost\" />",
-                    "x:Name=\"DecoderWindowButton\"",
                     "MaxHeight=\"340\"",
                     "<WrapPanel x:Name=\"LinOptionsPanel\"",
                     "<WrapPanel x:Name=\"Ps2OptionsPanel\"",
@@ -34307,7 +34287,7 @@ def check_r117_la_windows():
 
 
 CHECKS.extend([
-    ("R117 his first interactive LA bench (the decode-dock verdict): ONE DECODER ONE WINDOW (per-instance window beside the analyzer — its pins, status + edge measurements, its OWN decode table from LastResult; Add auto-opens, X hides (decoding continues), removal/owner-close close for real). A CLICK IS NOT A DRAG (the 6 px rail threshold kills the click-jitter reorder). THE NAME IS HIS (double-click a rail name to rename the pin — D{n} default underneath, lanename.* session keys, programmatic restores silent). THE EDITOR NEVER EATS THE RESULTS (bounded 340 px scroll; type/buttons/pins strips + the LIN/PS2/JTAG holdouts wrap columnar — D-7 completed). THE DETACH IS GONE from the analyzer (DetachableHost remains only in scope/FFT, pending his word) + the keyboard map trued. Mirror-first: mirror_r117_la_windows.py, 9 laws", check_r117_la_windows),
+    ("R117 his first interactive LA bench (the decode-dock verdict): ONE DECODER ONE WINDOW (per-instance window beside the analyzer — its pins, status + edge measurements, its OWN decode table from LastResult; Add auto-opens, X hides (decoding continues), removal/owner-close close for real). A CLICK IS NOT A DRAG (the 6 px rail threshold kills the click-jitter reorder). THE NAME IS HIS (double-click a rail name to rename the pin — D{n} default underneath, lanename.* session keys, programmatic restores silent). THE EDITOR NEVER EATS THE RESULTS (bounded 340 px scroll; type/buttons/pins strips + the LIN/PS2/JTAG holdouts wrap columnar — D-7 completed). THE DETACH IS GONE from the analyzer (DetachableHost remains only in scope/FFT, pending his word) + the keyboard map trued. (The per-decoder WINDOWS were retired by R123 — his correction: pages in the right dock; the rail/name/editor/detach laws stand.) Mirror-first: mirror_r117_la_windows.py, 9 laws", check_r117_la_windows),
 ])
 
 
@@ -34662,6 +34642,76 @@ def check_r122_tone_retire():
 
 CHECKS.extend([
     ("R122 the surgical tone-retirement round (his first-send bench: sending DAC1 broke DAC2 and vice versa, ONLY the first time — ENF_Init auto-starts the boot tones on both pins and the first apply ran the global TestTones_Stop: DAC1->CR = 0 + abort both streams): THE LAW (retire per channel — its stream, its CR field; a survivor whose pacer the apply claims is re-paced to the free timer at the same 20 kHz integers and plays on; a timer stops only when its last tone leaves and never under a live AWG; TestTones refuses over a live AWG instead of stomping; DAC1->CR is never zeroed wholesale anywhere), the 7 register-level stub cases (the takeover leaves B singing on TIM2 PSC 0 ARR 11999; SEND B leaves A's tone untouched; the public stop never kills an AWG), firmware battery 167x2 + 27x2 + 122x2. Mirror-first: mirror_r122_tone_retire.py, 6 laws", check_r122_tone_retire),
+])
+
+
+def check_r123_decoder_pages():
+    """R123 — his correction of the R117 reading ("the separate
+    window is not what I meant... like the scope's right panels,
+    let each decoder build its own page in the title strip of the
+    right panel"). ONE DECODER, ONE PAGE: underline tabs in the
+    scope idiom (bold + accent underline + palette chip); the
+    editor IS the selected page — always bound, settings LIVE
+    (harvested on the change; LoadEditor's guard keeps paints from
+    writing), no Done, nothing re-asked; tab titles follow the
+    instance; the retired window's summary lives at the page's
+    foot; the combined table untouched. Mirror-first:
+    mirror_r123_decoder_pages.py, 7 laws."""
+    problems = []
+    root = SOLUTION
+
+    def body(rel):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % rel)
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    cs = body(os.path.join("src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs"))
+    xaml = body(os.path.join("src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml"))
+    if cs is not None:
+        for dead in ("DecoderWindow", "InstanceList", "OnDecoderDone", "OpenDecoderWindow"):
+            if dead in cs:
+                problems.append("%r is back in the analyzer (R123 retired it)" % dead)
+        for pin in ("RebuildDecoderTabs()", "PaintDecoderTabs()", "SelectDecoderPage(int idx)",
+                    "OnPageSettingChanged(object sender, RoutedEventArgs e)",
+                    "RefreshPageSummary()", "TabAccentBrush"):
+            if pin not in cs:
+                problems.append("the analyzer lost an R123 piece (missing %r)" % pin)
+    if xaml is not None:
+        for dead in ("DecoderWindow", "InstanceList", "DoneDecoderButton"):
+            if dead in xaml:
+                problems.append("%r is back in the XAML (R123 retired it)" % dead)
+        for pin in ('x:Name="DecoderTabs"', 'x:Name="PageSummaryText"', 'Header="decoder"'):
+            if pin not in xaml:
+                problems.append("the XAML lost an R123 piece (missing %r)" % pin)
+        try:
+            import xml.etree.ElementTree as ET
+            ET.fromstring(xaml)
+        except Exception as ex:
+            problems.append("LogicAnalyzerWindow.xaml is not well-formed: %r" % (ex,))
+    for dead in ("DecoderWindow.xaml.cs", "DecoderWindow.xaml"):
+        if os.path.exists(os.path.join(root, "src", "OcsFFT.App", "Views", dead)):
+            problems.append("%s exists again (R123 deleted the per-decoder windows)" % dead)
+
+    mirror = os.path.join(os.path.dirname(root), "tools", "mirrors", "mirror_r123_decoder_pages.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r123_decoder_pages.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS (7 laws)" not in r.stdout:
+                problems.append("the R123 decoder-pages mirror did not pass 7/7:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R123 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R123 the decoder-pages round (his correction of R117: the separate window per decoder was NOT what he meant — like the scope's right panels, each added decoder builds its OWN PAGE in the title strip of the analyzer's right dock): THE LAWS (one decoder one page — underline tabs in the scope idiom with the palette chip; CLICK = VIEW the set values — the outgoing page harvests, the incoming paints its stored type/pins/options verbatim; set once stays set — every control change writes the instance live under the load guard, no Done ritual; titles follow type/pin edits; add makes the page, remove drops it, the stack never empties; the retired window's summary — pins, status, edge ledger — lives at the foot of the selected page; the combined decode table and chart lanes untouched), the D-1 LoadEditor/HarvestEditor pair regrouped under tabs with no second state, and the R117 mirror/check trued (rail/names/editor-bound/detach laws stand, the window laws re-pinned as pages). Mirror-first: mirror_r123_decoder_pages.py, 7 laws", check_r123_decoder_pages),
 ])
 
 
