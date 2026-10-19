@@ -34501,6 +34501,62 @@ CHECKS.extend([
 ])
 
 
+def check_r120_scope_sweep():
+    """R120 — the compile round (his bench: CS0103 x2, Transport).
+
+    THE DISEASE: the R118 cards used `codes`, a local declared inside
+    the R282m AWG block's using scope — a SIBLING block that had
+    closed. THE LAW: a sibling block owns its names (declare locally,
+    or share through an enclosing scope). THE SEAM AUDIT (R113's
+    discipline): his build stops at Transport, so every App file
+    changed in R117-R119 was re-read symbol-by-symbol (DecoderWindow
+    x:Name<->handlers, IDecoder/DecoderConfig members, the badge
+    hooks' contexts, the Sync button's plumbing) — all verified
+    against their definitions, not memory. THE GUARD: a brace-aware
+    scope sweep over the card-hosting self-test files (catches a
+    use of any local-universe name outside a live declaring scope;
+    teeth proven on the reintroduced disease). Mirror-first:
+    mirror_r120_scope_sweep.py, 5 laws."""
+    problems = []
+    root = SOLUTION
+
+    def body(rel):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % rel)
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    st = body(os.path.join("src", "OcsFFT.Transport", "EnfDeviceSelfTest.cs"))
+    if st is not None:
+        if "var syncCodes = new ushort[100];" not in st:
+            problems.append("the R118 cards lost their own table (the CS0103 fix)")
+        seg = st.split("R118: the shared phase origin", 1)
+        if len(seg) == 2 and "SetDacWaveform(0, codes," in seg[1]:
+            problems.append("the R118 block borrows the sibling's `codes` again")
+
+    repo = os.path.dirname(root)
+    mirror = os.path.join(repo, "tools", "mirrors", "mirror_r120_scope_sweep.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r120_scope_sweep.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=180)
+            if "RESULT: PASS (5 laws)" not in r.stdout:
+                problems.append("the R120 scope sweep did not pass 5/5:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R120 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R120 the compile round (his bench CS0103 x2 in Transport — the R118 cards borrowed `codes` from the closed R282m sibling block): the fix (the block owns syncCodes), the R113 seam audit of every R117-R119 App file symbol-by-symbol (his build stops at Transport — the App had never seen a compiler: DecoderWindow names/handlers, IDecoder.LaneOf/Pins/Role, Color[] palette, Rect/WorkArea, the badge hooks' statement contexts, Log/ScopeTapHub plumbing — all verified against definitions), and the standing guard: a brace-aware SCOPE SWEEP over the card-hosting self-test files (paren-aware brace classification, real number/digraph tokenization, member-vs-local adjudication; teeth proven on the reintroduced disease, both healthy shapes spared). Mirror-first: mirror_r120_scope_sweep.py, 5 laws", check_r120_scope_sweep),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

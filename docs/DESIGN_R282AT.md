@@ -13258,3 +13258,34 @@ in the loudspeaker, not merely in code). Mirror-first:
 mirror_r119_xfer_badge.py, 5 laws. Check #385 (also pins the
 firmware's ST_ORDER wall as the badge's standing rationale). Stamp
 R282.220 / 0.1.220.
+## PART R120 — the compile round (his CS0103): a sibling block owns its names, the scope sweep stands guard
+
+HIS BENCH: dotnet build (both TFMs) stopped at Transport — CS0103
+x2 in EnfDeviceSelfTest.cs: the R118 cards (mine) used `codes`, a
+local born inside the R282m AWG block's using scope, a sibling
+block that had closed. THE LAW: a sibling block owns its names —
+declare locally, or share through an enclosing scope (the R113
+family: the unborn plan, the name that died with its using block).
+
+THE FIX is one declaration (syncCodes, the block's own). THE SEAM
+AUDIT (the standing rule — his build stops at the first sick
+project, so the App had never seen a compiler): every App file
+changed in R117-R119 re-read symbol-by-symbol against definitions
+(DecoderWindow x:Name<->handlers, IDecoder.Name/Pins,
+DecoderConfig.LaneOf -> int?, DecoderPin.Role, the Color[] palette,
+Rect/WorkArea with no Drawing ambiguity, List<string> Warnings,
+the badge hooks' statement contexts at all 4 sites, Log.Info x7 in
+the editor, the keyboard-map array intact, IDecoder[] _decoders,
+const double Fs) — all sound; Charting and Core had already
+compiled on his log.
+
+THE GUARD (check #386 + mirror_r120_scope_sweep.py, 5 laws): a
+brace-aware scope sweep over the card-hosting self-test files —
+flags any use of a local-universe name outside a live declaring
+scope. Its own adjudications are recorded in the mirror (the sweep
+was wrong four times before it was right: fields are members not
+locals; `1e-12` and `0x80` and `!=` forged phantom tokens until
+the tokenizer grew numbers and digraphs; the `using (...) {` body
+brace is not an initializer — paren-aware classification; one
+declaration rule, no fast paths that skip tokens). Teeth proven on
+the exact reintroduced disease. Stamp R282.221 / 0.1.221.

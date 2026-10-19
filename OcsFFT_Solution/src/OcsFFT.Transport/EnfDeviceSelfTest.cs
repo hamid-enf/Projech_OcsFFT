@@ -806,12 +806,17 @@ namespace Enf.OcsFFT.Transport
                 using (EnfDevice device = new EnfDevice(fakeSync, fakeSync.Source, null))
                 {
                     device.Open();
+                    // the block's OWN table (R120: the first draft borrowed
+                    // the R282m block's `codes` from outside its scope —
+                    // CS0103 on his bench; a sibling block owns its names)
+                    var syncCodes = new ushort[100];
+                    for (int i = 0; i < syncCodes.Length; i++) syncCodes[i] = (ushort)(2048 + i);
                     // syncing silence: an honest no-op (mask 0), never an error
                     SelfTest.Check(device.SetDacSync() == 0
                         && fakeSync.DacSyncCalls == 1,
                         "R118: sync with nothing playing -> mask 0 (an honest no-op)");
-                    device.SetDacWaveform(0, codes, 239, 999, 10.0);
-                    device.SetDacWaveform(1, codes, 239, 999, 10.0);
+                    device.SetDacWaveform(0, syncCodes, 239, 999, 10.0);
+                    device.SetDacWaveform(1, syncCodes, 239, 999, 10.0);
                     // both running: both restart from sample 0 at one instant
                     SelfTest.Check(device.SetDacSync() == 3
                         && fakeSync.DacLastSyncMask == 3
