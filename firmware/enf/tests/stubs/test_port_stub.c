@@ -835,8 +835,10 @@ int main(void)
               stub_dac1.CR == 0u);
         stub_dma1_stream2.CR = 0;
 
-        /* 6) the TestTones takeover: tones running, then the host's AWG
-         * command WINS (tones stopped, TIM7 reprogrammed to OUR plan) */
+        /* 6) the takeover (R122: SURGICAL — ch B's tone is NOT
+         * stopped; it is re-paced to TIM2. Case 7 reads the world
+         * this leaves): tones running, then the host's AWG command
+         * takes ch A (TIM7 reprogrammed to OUR plan) */
         check("awg: takeover setup - the tones start", ENF_DAC_TestTones() == 0);
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 239u, 999u);
@@ -850,6 +852,52 @@ int main(void)
               ENF_DAC_TestTones() == -1);
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 1);
+
+        /* 7) R122 (his bench: the FIRST send broke the OTHER channel —
+         * "only the first time; the second send is fine"): the boot
+         * tones share TIM7 and the OLD takeover zeroed DAC1->CR and
+         * aborted BOTH streams. Now the retire is per-channel and a
+         * survivor whose pacer is claimed is RE-PACED. Case 6 left
+         * exactly that world (ch A's AWG took TIM7, then stopped;
+         * B's tone should still be singing on TIM2 — the tone
+         * integers PSC 0 / ARR 11999 are the fingerprint): */
+        check("r122: the takeover LEFT ch B SINGING (re-paced to TIM2: PSC 0 ARR 11999 CEN, stream3 NDTR 200, CR = B's tone field)",
+              stub_dac1.CR == cr_b &&
+              (stub_tim2.CR1 & TIM_CR1_CEN) != 0u &&
+              stub_tim2.PSC == 0u && stub_tim2.ARR == 11999u &&
+              stub_dma1_stream3.NDTR == 200u &&
+              (stub_tim7.CR1 & TIM_CR1_CEN) == 0u);
+        ENF_DAC_TestTones_Stop();
+        check("r122: TestTones_Stop retires the survivor + its pacer (CR 0, TIM2 CEN clear)",
+              stub_dac1.CR == 0u &&
+              (stub_tim2.CR1 & TIM_CR1_CEN) == 0u);
+
+        /* his direction B: send DAC2 first — DAC1 must not notice */
+        check("r122: the tones rebuild clean after the surgical stops",
+              ENF_DAC_TestTones() == 0);
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 1, awg_codes, 200u, 23u, 124u);
+        check("r122: SEND ch B, ch A KEEPS SINGING (TIM7 still paces the 50 Hz tone: PSC 0 ARR 11999 CEN; stream2 NDTR 400; the CR carries BOTH fields)",
+              apply_rc == 0 &&
+              (stub_tim7.CR1 & TIM_CR1_CEN) != 0u &&
+              stub_tim7.PSC == 0u && stub_tim7.ARR == 11999u &&
+              stub_dma1_stream2.NDTR == 400u &&
+              stub_dac1.CR == (cr_a | cr_b) &&
+              stub_tim2.PSC == 23u && stub_tim2.ARR == 124u);
+
+        /* and the public stop can never silence a live AWG */
+        ENF_DAC_TestTones_Stop();
+        check("r122: TestTones_Stop NEVER kills a live AWG (CR = B's AWG field alone, TIM2 CEN stays; the tone's TIM7 stops)",
+              stub_dac1.CR == cr_b &&
+              (stub_tim2.CR1 & TIM_CR1_CEN) != 0u &&
+              (stub_tim7.CR1 & TIM_CR1_CEN) == 0u);
+        check("r122: the tones refuse while the AWG owns ch B (no stomping back)",
+              ENF_DAC_TestTones() == -1);
+        (void)ENF_DeviceInstance.port->dac_stop(
+            ENF_DeviceInstance.port->ctx, 1);
+        check("r122: clean again — the tones may start",
+              ENF_DAC_TestTones() == 0);
+        ENF_DAC_TestTones_Stop();               /* leave the panel clean */
     }
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);

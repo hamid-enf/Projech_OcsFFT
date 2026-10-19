@@ -34404,7 +34404,7 @@ def check_r118_dac_sync():
             r = subprocess.run(["sh", "run.sh"], cwd=os.path.join(repo, "firmware", "enf", "tests"),
                                capture_output=True, text=True, timeout=300)
             out = (r.stdout or "") + (r.stderr or "")
-            if r.returncode != 0 or "167/167" not in out or "115/115" not in out:
+            if r.returncode != 0 or "167/167" not in out or "122/122" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -34426,7 +34426,7 @@ def check_r118_dac_sync():
 
 
 CHECKS.extend([
-    ("R118 his dual-DAC bench (phase + crosstalk): PHASE IS A COMMAND (the SYNC verb 0x36, channel-less — every RUNNING channel restarts from sample 0 at one instant: stop timers, abort+re-arm DMAs at the buffer start, UG-zero counters, back-to-back starts; the E_SYNCED echo mask 0x37 is the device's truth, mask 0 an honest no-op, NULL/refusing ports ST_PARAM; stopped channels never start; old firmware refuses the channel-less frame honestly). SHARED REGISTERS WRITTEN ONCE (DAC1->MCR write-once — the one non-channel-local write closed). THE DIAG STOPS LYING (the AWG state, not NOT STARTED). Host: SetDacSync + BuildSyncPayload + echo mask (-1 = pre-R118 echo) + the fake twin + wire goldens (frame CRC 0xE584, echo ck 0xE23A) + the ARB editor's Sync-both button. The firmware battery runs here (167/167 host, 115/115 port-stub, ASan sides). Mirror-first: mirror_r118_dac_sync.py, 8 laws", check_r118_dac_sync),
+    ("R118 his dual-DAC bench (phase + crosstalk): PHASE IS A COMMAND (the SYNC verb 0x36, channel-less — every RUNNING channel restarts from sample 0 at one instant: stop timers, abort+re-arm DMAs at the buffer start, UG-zero counters, back-to-back starts; the E_SYNCED echo mask 0x37 is the device's truth, mask 0 an honest no-op, NULL/refusing ports ST_PARAM; stopped channels never start; old firmware refuses the channel-less frame honestly). SHARED REGISTERS WRITTEN ONCE (DAC1->MCR write-once — the one non-channel-local write closed). THE DIAG STOPS LYING (the AWG state, not NOT STARTED). Host: SetDacSync + BuildSyncPayload + echo mask (-1 = pre-R118 echo) + the fake twin + wire goldens (frame CRC 0xE584, echo ck 0xE23A) + the ARB editor's Sync-both button. The firmware battery runs here (167/167 host, 122/122 port-stub (R122 added the 7 surgical-retire cases), ASan sides). Mirror-first: mirror_r118_dac_sync.py, 8 laws", check_r118_dac_sync),
 ])
 
 
@@ -34601,6 +34601,68 @@ def check_r121_accessibility():
         except Exception as ex:
             problems.append("the R121 mirror crashed: %r" % (ex,))
     return problems
+
+
+def check_r122_tone_retire():
+    """R122 — his "first send breaks the OTHER DAC; the second send
+    is fine" bench. Root by construction: ENF_Init auto-starts the
+    boot tones on BOTH pins (TIM7-paced); the first AWG apply ran
+    the GLOBAL TestTones_Stop (DAC1->CR = 0, abort both streams) —
+    the twin's output died. THE LAW: surgical retirement — one
+    channel's stream + CR field; a survivor whose pacer the apply
+    claims is RE-PACED to the free timer (same 20 kHz); timers stop
+    only when their last tone leaves; TestTones refuses over a live
+    AWG; DAC1->CR is never zeroed wholesale on any DAC path.
+    Mirror-first: mirror_r122_tone_retire.py, 6 laws; the fw stub
+    battery carries 7 register-level r122 cases (122/122)."""
+    problems = []
+    repo = os.path.dirname(SOLUTION)
+
+    def body(*parts):
+        path = os.path.join(repo, *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    port = body("firmware", "enf", "enf_stm32_port.c")
+    if port is not None:
+        if "DAC1->CR = 0" in port:
+            problems.append("a wholesale DAC1->CR = 0 returned (the first-send silencer)")
+        for tok in ("tones_retire_channel(channel, (int)channel)",
+                    "tones_repace(other, (uint8_t)(1u - tim))",
+                    "tone RE-PACED to TIM",
+                    "REFUSED - the AWG owns a channel",
+                    "tones_tim[2]"):
+            if tok not in port:
+                problems.append("the port lost %r" % tok)
+    stub = body("firmware", "enf", "tests", "stubs", "test_port_stub.c")
+    if stub is not None:
+        for tok in ("r122: the takeover LEFT ch B SINGING",
+                    "r122: SEND ch B, ch A KEEPS SINGING",
+                    "r122: TestTones_Stop NEVER kills a live AWG"):
+            if tok not in stub:
+                problems.append("the stub battery lost %r" % tok)
+
+    mirror = os.path.join(repo, "tools", "mirrors", "mirror_r122_tone_retire.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r122_tone_retire.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS (6 laws)" not in r.stdout:
+                problems.append("the R122 tone-retire mirror did not pass 6/6:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R122 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R122 the surgical tone-retirement round (his first-send bench: sending DAC1 broke DAC2 and vice versa, ONLY the first time — ENF_Init auto-starts the boot tones on both pins and the first apply ran the global TestTones_Stop: DAC1->CR = 0 + abort both streams): THE LAW (retire per channel — its stream, its CR field; a survivor whose pacer the apply claims is re-paced to the free timer at the same 20 kHz integers and plays on; a timer stops only when its last tone leaves and never under a live AWG; TestTones refuses over a live AWG instead of stomping; DAC1->CR is never zeroed wholesale anywhere), the 7 register-level stub cases (the takeover leaves B singing on TIM2 PSC 0 ARR 11999; SEND B leaves A's tone untouched; the public stop never kills an AWG), firmware battery 167x2 + 27x2 + 122x2. Mirror-first: mirror_r122_tone_retire.py, 6 laws", check_r122_tone_retire),
+])
 
 
 CHECKS.extend([

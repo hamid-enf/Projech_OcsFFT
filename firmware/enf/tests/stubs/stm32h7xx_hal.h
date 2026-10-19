@@ -313,6 +313,7 @@ extern DAC_TypeDef stub_dac1;
 #define DAC_CR_TSEL1_0      0x4u      /* TSEL1[3:0] at bit 2: TIM7_TRGO = 0b0110 */
 #define DAC_CR_TSEL1_1      0x8u
 #define DAC_CR_TSEL1_2      0x10u
+#define DAC_CR_TSEL1_3      0x20u      /* R122: the full 4-bit TSEL field (the silicon's TIM15 bit) */
 #define DAC_CR_DMAEN1       0x1000u   /* bit 12 */
 
 /* GPIO init (the analog pins + the PWM's AF pin) */

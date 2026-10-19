@@ -13316,3 +13316,43 @@ less-accessible type (same-file or Outer.Inner); capped members
 never flag. Teeth proven on his exact line (the sweep flags
 DecoderWindow.xaml.cs:56 with the type reverted). Stamp
 R282.222 / 0.1.222.
+
+## PART R122 — the surgical tone-retirement round: the first send broke the OTHER DAC
+
+HIS BENCH (firmware updated; SYNC "fully works", R118 confirmed on
+the board): in the Waveform Editor, sending data to DAC1 broke
+DAC2's output, and vice versa — ONLY the first time; the second
+send is fine. THE ROOT, certain by construction: ENF_Init
+auto-starts the boot test tones on BOTH pins (pace-shared on
+TIM7), and the first AWG apply of either channel ran the GLOBAL
+ENF_DAC_TestTones_Stop() — DAC1->CR = 0, both streams aborted,
+TIM7 stopped. Whichever waveform the other pin was playing died
+with it; by the second send the tones were already gone, hence
+"first time only", symmetric in both directions (a full re-read of
+the apply path confirmed no other first-apply asymmetry: every
+later step is per-channel or write-once since R118).
+
+THE LAW: RETIRE SURGICALLY. tones_on[2] + tones_tim[2] replace the
+global flag; an apply retires ONLY its channel's tone (its stream,
+its CR field — the full TSEL field mask); a pacing timer stops
+only when its LAST tone leaves, and never under a live AWG; when
+the apply claims the survivor's pacer (AWG ch0 takes TIM7), the
+survivor is RE-PACED to the free timer first (stream re-armed on
+the held handle, TSEL swapped, PSC 0/ARR 11999 — the same 20 kHz
+integers, exact on either APB1 timer) and a DBG line names it.
+TestTones_Stop is the same two retire calls (it can no longer
+silence an AWG channel); TestTones refuses over a live AWG
+(the mirror-image stomp it used to be capable of); the periodic
+diag now reports tones/pacers per channel. Non-corruption law:
+DAC1->CR is never zeroed wholesale on any DAC path.
+
+EVIDENCE: mirror_r122_tone_retire.py 6 laws; the firmware stub
+battery grew 7 register-level cases (the takeover leaves B singing
+on TIM2 PSC 0 ARR 11999; SEND B leaves A's tone untouched on TIM7
+PSC 0 ARR 11999 NDTR 400; the public stop never kills an AWG) —
+167x2 host + 27x2 FFTA + 122x2 port-stub, all green; check #388
+pins the wholesale-zero ban + the retire tokens. Stub header gained
+DAC_CR_TSEL1_3 (the field's 4th bit, the silicon's TIM15). Bench
+expectation: after re-flash, the first send to either DAC leaves
+the other pin's boot tone playing (50 Hz on PA4 / 100 Hz on PA5)
+until that pin gets its own first send. Stamp R282.223 / 0.1.223.

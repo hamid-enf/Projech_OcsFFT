@@ -1016,7 +1016,14 @@ static const uint16_t dac_sine_100[] = {
 static DMA_HandleTypeDef hdma_dac1c1;
 static DMA_HandleTypeDef hdma_dac1c2;
 static TIM_HandleTypeDef  htim7;
-static uint8_t            dac_tones_on;
+/* R122 (his bench: the FIRST send broke the OTHER DAC): the tones
+ * are per-channel state now — each with the timer that paces it
+ * (0 = TIM7, 1 = TIM2; both start on TIM7). The retirement below
+ * is SURGICAL: an AWG apply retires only ITS channel's tone, and
+ * a survivor whose pacer the apply claims is re-paced to the free
+ * timer (same 20 kHz integers — TIM7/TIM2 share the APB clock). */
+static uint8_t            tones_on[2];
+static uint8_t            tones_tim[2];
 
 /* ---- R282m: the AWG engine (his «فاز اصلی» order) -----------------------
  * TWO independent channels, each with its OWN pacing timer:
@@ -1059,15 +1066,132 @@ static TIM_HandleTypeDef htim2;
 #define ENF_DAC_REFUSED_DAC 3u
 static uint8_t dac_refused;
 
+/* ---- R122: the surgical tone retirement ---------------------------------
+ * The old takeover (TestTones_Stop: CR = 0, abort BOTH streams, stop
+ * TIM7) ran on the first AWG apply of either channel — the other
+ * pin's waveform died with it (his "first send breaks the other DAC;
+ * the second send is fine" — the tones were already gone by then).
+ * The law now: retirement touches ONE channel (its stream, its CR
+ * field); a pacing timer stops only when its LAST tone leaves (and
+ * never while an AWG channel owns it); and when an apply claims the
+ * survivor's pacer (AWG ch0 takes TIM7) the survivor is re-paced to
+ * the free timer first — same table, same 20 kHz — so its pin never
+ * misses its song. The DBG line names every re-pace. */
+static DMA_HandleTypeDef *const tone_hdma[2] = { &hdma_dac1c1, &hdma_dac1c2 };
+static TIM_HandleTypeDef *const tone_htim[2] = { &htim7, &htim2 };
+static TIM_TypeDef *const tone_timreg[2] = { TIM7, TIM2 };
+static const uint16_t *const tone_table[2] = { dac_sine_50, dac_sine_100 };
+/* the points per tone table (400/200 — the start's anchor check pins
+ * the tables' sizeof to these numbers before any hardware moves) */
+static const uint16_t tone_points[2] = { 400u, 200u };
+
+/* one channel's whole CR footprint: the full TSEL field + TEN/DMAEN/EN */
+static uint32_t tone_field_mask(uint8_t ch)
+{
+    return ((DAC_CR_TSEL1_0 | DAC_CR_TSEL1_1 | DAC_CR_TSEL1_2 | DAC_CR_TSEL1_3 |
+             DAC_CR_TEN1 | DAC_CR_DMAEN1 | DAC_CR_EN1) << (16u * ch));
+}
+
+/* a tone channel's CR bits when paced by timer tim (EN included) */
+static uint32_t tone_cr_bits(uint8_t ch, uint8_t tim)
+{
+    uint32_t bits = (tim == 0u) ? ENF_DAC_CR_CH
+                                : (DAC_CR_TSEL1_1 | DAC_CR_TEN1 | DAC_CR_DMAEN1);
+    return ((bits | DAC_CR_EN1) << (16u * ch));
+}
+
+static void tones_stop_timer_if_idle(uint8_t tim)
+{
+    if (!awg_on[tim] &&
+        !(tones_on[0] && tones_tim[0] == tim) &&
+        !(tones_on[1] && tones_tim[1] == tim)) {
+        (void)HAL_TIM_Base_Stop(tone_htim[tim]);
+    }
+}
+
+/* re-pace one tone to the other timer: the stream re-arms on the held
+ * handle (Abort leaves it READY with the request config intact), the
+ * CR field swaps TSEL, the new pacer starts with the tone integers
+ * (PSC 0, ARR 11999 — ENF_DAC_TIM7_ARR is a RATE on the shared APB1
+ * clock, exact on TIM2 as on TIM7). Stream armed BEFORE the trigger
+ * source runs, the TestTones order — no DMA underrun window. */
+static void tones_repace(uint8_t ch, uint8_t to_tim)
+{
+    TIM_HandleTypeDef *ht = tone_htim[to_tim];
+    TIM_MasterConfigTypeDef mc;
+    volatile uint32_t *dhr = (ch == 0u) ? &DAC1->DHR12R1 : &DAC1->DHR12R2;
+
+    if (to_tim == 0u) {
+        __HAL_RCC_TIM7_CLK_ENABLE();
+    } else {
+        __HAL_RCC_TIM2_CLK_ENABLE();
+    }
+    (void)HAL_DMA_Abort(tone_hdma[ch]);
+    DAC1->CR = (DAC1->CR & ~tone_field_mask(ch)) | tone_cr_bits(ch, to_tim);
+    (void)HAL_DMA_Start(tone_hdma[ch], (uint32_t)(uintptr_t)tone_table[ch],
+                        (uint32_t)(uintptr_t)dhr, tone_points[ch]);
+    memset(ht, 0, sizeof(*ht));
+    ht->Instance = tone_timreg[to_tim];
+    ht->Init.Prescaler = 0;
+    ht->Init.CounterMode = TIM_COUNTERMODE_UP;
+    ht->Init.Period = ENF_DAC_TIM7_ARR;      /* 20 kHz on either APB1 timer */
+    ht->Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    ht->Init.RepetitionCounter = 0;
+    ht->Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    (void)HAL_TIM_Base_Init(ht);
+    mc.MasterOutputTrigger = TIM_TRGO_UPDATE;
+    mc.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+    (void)HAL_TIMEx_MasterConfigSynchronization(ht, &mc);
+    (void)HAL_TIM_Base_Start(ht);
+    tones_tim[ch] = to_tim;
+    printf("DBG dac: ch%u tone RE-PACED to TIM%u (the AWG took its timer; the tone plays on)\n",
+           (unsigned)ch, (to_tim == 0u) ? 7u : 2u);
+}
+
+/* retire ONE channel's tone: its stream aborts, its CR field clears —
+ * the other channel's register image is not touched. awg_claims_tim
+ * is the timer an incoming AWG apply is about to take (its channel
+ * index), or -1 for a plain stop; a survivor paced by the claimed
+ * timer is re-paced out of the apply's way first. */
+static void tones_retire_channel(uint8_t ch, int awg_claims_tim)
+{
+    uint8_t tim, other;
+
+    if (ch >= 2u || !tones_on[ch]) {
+        return;
+    }
+    tim = tones_tim[ch];
+    other = (uint8_t)(1u - ch);
+    (void)HAL_DMA_Abort(tone_hdma[ch]);
+    DAC1->CR &= ~tone_field_mask(ch);
+    tones_on[ch] = 0;
+    if (tones_on[other] && tones_tim[other] == tim &&
+        awg_claims_tim == (int)tim) {
+        tones_repace(other, (uint8_t)(1u - tim));
+    }
+    tones_stop_timer_if_idle(tim);
+}
+
 int ENF_DAC_TestTones(void)
 {
     GPIO_InitTypeDef gpio;
     TIM_MasterConfigTypeDef mc;
     uint32_t cr;
 
-    if (dac_tones_on) {
+    if (tones_on[0] && tones_on[1]) {
         return 0;                             /* idempotent */
     }
+    /* R122: never stomp a live AWG — the tones would reconfigure its
+     * streams under it (the mirror image of his first-send bug) */
+    if (awg_on[0] || awg_on[1]) {
+        dac_refused = ENF_DAC_REFUSED_DAC;
+        printf("DBG dac: REFUSED - the AWG owns a channel (stop it first)\n");
+        return -1;
+    }
+    /* a partial survivor (one tone retired by an AWG that has since
+     * stopped): retire it cleanly and rebuild the pair below */
+    tones_retire_channel(0u, -1);
+    tones_retire_channel(1u, -1);
     /* self-check: the tables are GENERATED data — a corrupted build would
      * silently feed the ADC a garbage "reference", so their anchors (mid,
      * quarter-cycle peak, trough) are verified before any hardware moves.
@@ -1150,7 +1274,9 @@ int ENF_DAC_TestTones(void)
     /* DAC: both channels normal mode, buffer ON (MCR MODE = 000),
      * TIM7-TRGO triggered, DMA armed BEFORE the trigger source runs so the
      * first trigger finds the streams ready (no DMA underrun). */
-    DAC1->MCR = 0;
+    if (DAC1->MCR != 0u) {
+        DAC1->MCR = 0;                        /* R118 write-once law */
+    }
     cr = ENF_DAC_CR_CH | (ENF_DAC_CR_CH << 16);   /* channel 2 = ch1 << 16 */
     DAC1->CR = cr;
 
@@ -1188,7 +1314,8 @@ int ENF_DAC_TestTones(void)
         return -1;
     }
 
-    dac_tones_on = 1;
+    tones_on[0] = 1; tones_on[1] = 1;         /* R122: per-channel state */
+    tones_tim[0] = 0; tones_tim[1] = 0;       /* both paced by TIM7 */
     dac_refused = ENF_DAC_REFUSED_NONE;
 
     /* the boot self-report (debug TEXT, R244g): read it once with the
@@ -1212,14 +1339,13 @@ int ENF_DAC_TestTones(void)
 
 void ENF_DAC_TestTones_Stop(void)
 {
-    if (!dac_tones_on) {
-        return;
-    }
-    (void)HAL_TIM_Base_Stop(&htim7);          /* stop the pacing first */
-    DAC1->CR = 0;                             /* TEN/DMAEN/EN off both channels */
-    (void)HAL_DMA_Abort(&hdma_dac1c1);
-    (void)HAL_DMA_Abort(&hdma_dac1c2);
-    dac_tones_on = 0;
+    /* R122: surgical — each tone retires alone (its stream, its CR
+     * field, its pacer stops only when its last tone leaves it);
+     * an AWG channel sharing the package is never silenced here.
+     * NON-CORRUPTION LAW (his first-send report): DAC1->CR is never
+     * zeroed wholesale on any DAC path anymore. */
+    tones_retire_channel(0u, -1);
+    tones_retire_channel(1u, -1);
 }
 
 /* ---- R282m: the port's AWG hooks (ENF_Port.dac_apply / dac_stop) -------- */
@@ -1272,10 +1398,13 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     }
     fs_hz = ENF_TIM_CLK / ((uint32_t)(psc + 1u) * (uint32_t)(arr + 1u));
 
-    /* TestTones owns BOTH streams + TIM7 + both DAC channels: the host's
-     * newer command takes over (deterministic, visible in the DBG lines) */
-    if (dac_tones_on) {
-        ENF_DAC_TestTones_Stop();
+    /* R122: retire ONLY this channel's boot tone (the old global
+     * stop silenced the other pin on the first send — his bench).
+     * A surviving twin tone keeps playing, re-paced when this apply
+     * claims its timer. The AWG timer index equals the channel
+     * index (ch0 = TIM7, ch1 = TIM2). */
+    if (tones_on[channel]) {
+        tones_retire_channel(channel, (int)channel);
     }
     /* a re-apply of a running AWG channel: park it first (clean restart) */
     if (awg_on[channel]) {
@@ -1519,10 +1648,12 @@ static uint64_t dac_diag_last_us;
 
 static void dac_diag_line(void)
 {
-    if (dac_tones_on) {
-        printf("DBG dac: fw=%s CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu"
+    if (tones_on[0] || tones_on[1]) {
+        printf("DBG dac: fw=%s tones=%u%u pacers=TIM%u/TIM%u CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu"
                " S2=%lu S3=%lu TIM7.CR1=%08lx TIM7.CNT=%lu\n",
                ENF_DeviceInstance.fw_version,
+               (unsigned)tones_on[0], (unsigned)tones_on[1],
+               (tones_tim[0] == 0u) ? 7u : 2u, (tones_tim[1] == 0u) ? 7u : 2u,
                (unsigned long)DAC1->CR, (unsigned long)DAC1->SR,
                (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2,
                (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c1),
