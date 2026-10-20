@@ -13837,3 +13837,29 @@ partial; our verification covers only what it claimed).
 
 Laws pinned by check R135 (#401) + mirror_r135 (42 laws).
 ==============================================
+
+==============================================
+R136 — FftEngine verified independently [R282.237]
+
+Section B of his V3 audit never examined the engine itself, so we
+did (the "no claims either way" quadrant retires by proof):
+Transform's iterative radix-2, the R241 packed RealForward with the
+S13-01 cached-twiddle fixup, and RealInverse's Hermitian rebuild
+were ported line-for-line and judged against numpy over random and
+structured inputs at N = 2..4096. Forward/Inverse match fft/ifft
+(1/N included), the packed path matches rfft with DC/Nyquist
+exactly real, both round-trips are the identity to ~1e-13, Parseval
+holds, the impulse/unit-delay/DC fixtures land on their closed
+forms — and the recursive twiddle whose drift the S13-01 note
+calls "documented-harmless (~6e-11 at k~5e5)" was measured directly
+at the 2^20 stage: 2.3e-11. The claim was honest.
+
+Bench cards add what round-trips cannot prove: the unit delay's
+linear phase against numpy's exact constants (a flipped sign
+convention round-trips fine and fails here), packed-vs-full
+agreement, and the packed round-trip. Remaining in the
+"unexamined" column after R136: the STFT analyzer's framing and the
+spectrum descriptors in FftMetrics — next round.
+
+Laws pinned by check R136 (#402) + mirror_r136 (31 laws).
+==============================================

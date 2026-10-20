@@ -5024,6 +5024,52 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Round-trip: Inverse(Forward(x)) == x.
             // --------------------------------------------------------------
+
+            // --------------------------------------------------------------
+            // R136 (mirror_r136): ABSOLUTE known-answers, numpy-judged --
+            // a sign-convention flip or a packing slip survives the
+            // round-trip above but not these.
+            // --------------------------------------------------------------
+            {
+                // The unit delay: X[k] = e^(-2 pi i k / N) exactly.
+                var dRe = new double[64]; var dIm = new double[64];
+                dRe[1] = 1.0;
+                FftEngine.Forward(dRe, dIm);
+                SelfTest.Check(Math.Abs(dRe[1] - 0.9951847266721969) < 1e-12
+                    && Math.Abs(dIm[1] - (-0.0980171403295606)) < 1e-12
+                    && Math.Abs(dRe[3] - 0.9569403357322088) < 1e-12
+                    && Math.Abs(dIm[3] - (-0.29028467725446233)) < 1e-12,
+                    "R136: Forward's sign convention is e^(-i) -- the unit delay's linear phase "
+                    + "matches numpy bin-for-bin (a flipped engine round-trips fine and fails HERE)");
+
+                // The packed real path vs the full complex path (R241's
+                // "~1e-9" claim, tightened by the mirror's measurement),
+                // and DC/Nyquist exactly real.
+                var sig = new double[512];
+                for (int i = 0; i < sig.Length; i++)
+                    sig[i] = Math.Sin(i * 0.37) * Math.Cos(i * 0.13) + 0.3 * Math.Sin(i * 1.7);
+                var fRe = (double[])sig.Clone(); var fIm = new double[512];
+                FftEngine.Forward(fRe, fIm);
+                var pRe = new double[257]; var pIm = new double[257];
+                FftEngine.RealForward(sig, pRe, pIm);
+                double worst = 0.0;
+                for (int k = 0; k <= 256; k++)
+                {
+                    worst = Math.Max(worst, Math.Abs(pRe[k] - fRe[k]));
+                    worst = Math.Max(worst, Math.Abs(pIm[k] - fIm[k]));
+                }
+                SelfTest.Check(worst < 1e-10 && pIm[0] == 0.0 && Math.Abs(pIm[256]) < 1e-12,
+                    "R136: the packed RealForward agrees with the full Forward to "
+                    + worst.ToString("0.0e0") + " and its DC/Nyquist are exactly real");
+
+                var back = FftEngine.RealInverse(pRe, pIm);
+                double worstBack = 0.0;
+                for (int i = 0; i < sig.Length; i++)
+                    worstBack = Math.Max(worstBack, Math.Abs(back[i] - sig[i]));
+                SelfTest.Check(worstBack < 1e-12,
+                    "R136: RealInverse o RealForward is the identity to " + worstBack.ToString("0.0e0"));
+            }
+
             var rng = new Random(7);
             var signal = new double[1024];
             for (int i = 0; i < signal.Length; i++) signal[i] = rng.NextDouble() * 2.0 - 1.0;

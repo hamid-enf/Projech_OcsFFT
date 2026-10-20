@@ -35512,6 +35512,56 @@ CHECKS.extend([
 ])
 
 
+
+def check_r136_fftengine_verified():
+    """R136 -- FftEngine independently verified (our own audit of the
+    engine the V3 auditor never examined): Transform/Forward/Inverse,
+    the packed RealForward (R241) with its cached-twiddle fixup and
+    RealInverse's Hermitian rebuild, ported line-for-line and judged
+    by numpy -- Forward/Inverse match fft/ifft, the packed path
+    matches rfft with DC/Nyquist exactly real, round-trips are the
+    identity, Parseval holds, and the recursive twiddle's drift at
+    the 2^20 scale MEASURED 2.3e-11 (the S13-01 note's
+    "documented-harmless ~6e-11" was honest). Bench cards add the
+    absolute known-answers a round-trip cannot give (a sign flip
+    round-trips fine and fails the unit-delay phase card).
+    Mirror-first: mirror_r136_fftengine_verify.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    cases_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                              "SelfTest", "SelfTestCases.cs")
+    cases = ""
+    if os.path.exists(cases_path):
+        with open(cases_path, encoding="utf-8-sig") as f:
+            cases = f.read()
+    for lit, what in (
+            ("mirror_r136", "the card cites the mirror"),
+            ("0.9951847266721969", "the unit-delay X[1] real part"),
+            ("-0.29028467725446233", "the unit-delay X[3] imaginary part"),
+            ("FftEngine.RealForward(sig, pRe, pIm)", "the packed-vs-full card"),
+            ("FftEngine.RealInverse(pRe, pIm)", "the packed round-trip card")):
+        if lit not in cases:
+            problems.append("%s is gone" % what)
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r136_fftengine_verify.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r136_fftengine_verify.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=900)
+            if "R136 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R136 verification did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R136 verification crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R136 FftEngine verified independently (the engine his section B never examined, audited by us): the iterative radix-2 Transform, the packed RealForward with its S13-01 cached-twiddle fixup and the Hermitian RealInverse were ported line-for-line and judged by numpy -- Forward/Inverse track fft/ifft to 1e-11 at N=4096, the packed path equals rfft with DC/Nyquist EXACTLY real, both round-trips are the identity, Parseval holds, and the recursive twiddle's drift was MEASURED at the 2^20 stage (2.3e-11 -- the in-code ~6e-11 'documented-harmless' claim was honest, even conservative). No findings; bench cards add the absolute known-answers a round-trip cannot give (a flipped sign convention round-trips fine but fails the unit-delay linear-phase card) plus the packed-vs-full agreement at the measured 1e-10. Mirror-first: mirror_r136_fftengine_verify.py, 31 laws", check_r136_fftengine_verified),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
