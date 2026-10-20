@@ -35562,6 +35562,55 @@ CHECKS.extend([
 ])
 
 
+
+def check_r137_stft_verified():
+    """R137 -- StftAnalyzer's framing independently verified (our own
+    audit; his section B never arrived): the frame-count formula
+    1 + (L-N)/hop over a grid (incl. the last frame never overrunning),
+    the per-frame amplitude law (periodic window / the packed FFT /
+    the DC-and-Nyquist-undoubled scale / coherent gain / the -240
+    floor), the P2-9 cell-label law (f*hop + (N-hop)/2)/fs with the
+    N==hop identity, removeDc's order (mean BEFORE window), the R91
+    hole row (a NaN holes exactly the frames containing it) and
+    MagToDb -- the frame loop ported and judged by numpy (a steady
+    tone reads -6.0206 dB in every one of 61 frames). The spectral
+    descriptors (FftMetrics) are the next round.
+    Mirror-first: mirror_r137_stft_verify.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    cases_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                              "SelfTest", "SelfTestCases.cs")
+    cases = ""
+    if os.path.exists(cases_path):
+        with open(cases_path, encoding="utf-8-sig") as f:
+            cases = f.read()
+    for lit, what in (
+            ("mirror_r137", "the card cites the mirror"),
+            ("st137.FrameCount == 61", "the 61-frame tone card"),
+            ("hole137.NonFiniteFrames == 4", "the hole-row count card"),
+            ("rmDc137.Db[0][0] == SpectrumAnalyzer.DbFloor", "the removeDc card")):
+        if lit not in cases:
+            problems.append("%s is gone" % what)
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r137_stft_verify.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r137_stft_verify.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=600)
+            if "R137 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R137 verification did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R137 verification crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R137 STFT framing verified independently (our own audit of another engine his section B never reached): the batch analyzer's frame loop ported line-for-line and judged by numpy -- the 1 + (L-N)/hop count never overruns the block, a steady bin-centered tone reads its exact -6.0206 dB in EVERY frame through the window/packed-FFT/undoubled-edge amplitude law, silence is bit-exact at the -240 floor, sub-floor tones clamp at it, the P2-9 labels sit at (f*hop + (N-hop)/2)/fs (identity at N=hop), removeDc subtracts the mean BEFORE the window (DC floors, the tone untouched), one NaN holes exactly the 4 frames containing it, and MagToDb's algebra (incl. ref<=0 -> 1.0) holds. No findings; cards pin the tone-in-every-frame read, the label value, the removeDc order and the hole membership. Mirror-first: mirror_r137_stft_verify.py, 17 laws", check_r137_stft_verified),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

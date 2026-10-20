@@ -6439,6 +6439,48 @@ namespace Enf.OcsFFT.Core
                 "frame count: N=1024 hop=256 L=48000 -> 184");
 
             // --------------------------------------------------------------
+            // R137 (mirror_r137): the framing laws, numpy-judged.
+            // --------------------------------------------------------------
+            {
+                int L137 = 16384, N137 = 1024, hop137 = 256;
+                var tone137 = new double[L137];
+                for (int i = 0; i < L137; i++) tone137[i] = 0.5 * Math.Cos(2.0 * Math.PI * 40 * i / N137);
+                var st137 = StftAnalyzer.Analyze(tone137, 48000, WindowKind.Hann, N137, hop137);
+                bool rows137 = st137.FrameCount == 61;
+                double wantDb137 = 20.0 * Math.Log10(0.5);
+                for (int f = 0; f < st137.FrameCount && rows137; f++)
+                {
+                    if (Math.Abs(st137.Db[f][40] - wantDb137) > 1e-9) rows137 = false;
+                    if (st137.FrameStartSeconds[f] != (f * hop137 + (N137 - hop137) / 2.0) / 48000.0)
+                        rows137 = false;
+                }
+                SelfTest.Check(rows137,
+                    "R137: a steady tone reads -6.0206 dB at its bin in ALL 61 frames and every "
+                    + "cell label is (f*hop + (N-hop)/2)/fs (P2-9)");
+
+                var dc137 = new double[L137];
+                for (int i = 0; i < L137; i++) dc137[i] = 2.0 + tone137[i];
+                var rmDc137 = StftAnalyzer.Analyze(dc137, 48000, WindowKind.Hann, N137, 1024,
+                    null, true);
+                SelfTest.Check(rmDc137.Db[0][0] == SpectrumAnalyzer.DbFloor
+                    && Math.Abs(rmDc137.Db[0][40] - wantDb137) < 1e-9,
+                    "R137: removeDc takes the mean BEFORE the window -- bin0 floors, the tone is exact");
+
+                var nan137 = (double[])tone137.Clone();
+                nan137[1500] = double.NaN;
+                var hole137 = StftAnalyzer.Analyze(nan137, 48000, WindowKind.Hann, N137, hop137);
+                bool holes137 = hole137.NonFiniteFrames == 4;
+                for (int f = 0; f < hole137.FrameCount; f++)
+                {
+                    bool contains = f * hop137 <= 1500 && 1500 < f * hop137 + N137;
+                    if (contains != double.IsNaN(hole137.Db[f][0])) holes137 = false;
+                }
+                SelfTest.Check(holes137,
+                    "R137: one NaN sample holes exactly the 4 frames containing it (R91); "
+                    + "the rest stay finite");
+            }
+
+            // --------------------------------------------------------------
             // Validation.
             // --------------------------------------------------------------
             SelfTest.CheckThrows<ArgumentException>(

@@ -13863,3 +13863,29 @@ spectrum descriptors in FftMetrics — next round.
 
 Laws pinned by check R136 (#402) + mirror_r136 (31 laws).
 ==============================================
+
+==============================================
+R137 — STFT framing verified independently [R282.238]
+
+The batch StftAnalyzer's frame loop was ported line-for-line and
+judged by numpy: the 1 + (L−N)/hop schedule (last frame never
+overruns; L=N yields one frame), the per-frame amplitude law
+(periodic window → packed real FFT → DC/Nyquist undoubled, interior
+doubled, over the coherent gain → 20·log10 floored at −240), the
+P2-9 label law (f·hop + (N−hop)/2)/fs with the N=hop identity,
+removeDc's ordering (the frame mean leaves BEFORE the window, so a
+DC offset floors at bin 0 without touching the tone), silence
+bit-exact at the floor, sub-floor tones clamping there, the R91
+hole row (one NaN holes exactly the frames whose windows contain
+it — 4 at hop N/4 — and the counter names them), and MagToDb
+(20·log10(mag/ref), floored; ref≤0 → 1.0). No findings — the frame
+laws all hold as written; bench cards pin the tone-in-every-frame
+read, the label values, the removeDc order and the hole membership.
+
+Still unexamined after R137: the spectral descriptors (FftMetrics'
+SNR/SINAD/THD/SFDR/ENOB family) — next round verifies their
+DEFINITIONS on synthetic fixtures (the goldens pin FFTA-parity;
+this pins physics).
+
+Laws pinned by check R137 (#403) + mirror_r137 (17 laws).
+==============================================
