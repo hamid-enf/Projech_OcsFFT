@@ -1,0 +1,515 @@
+OcsFFT — گزارش ممیزی راند ۳ (Debug / Dead Code / Roadmap)
+Oct 19, 2026 · @حمید
+دفتر پیشرفت (Progress Ledger) — برای ادامه بعد از قطع سشن
+تا این لحظه بخش A شروع شده و ۱۷ یافته‌ی مستند دارد. بخش ارتقاها (U1 تا U5)، بخش ایده‌ها و بخش UI/UX (X1 تا X13، با تمرکز روی Logic Analyzer) نوشته شده‌اند و با پیشرفت ممیزی تکمیل می‌شوند. بخش‌های B تا K هنوز خوانده نشده‌اند و هیچ ادعایی درباره‌شان نمی‌شود.
+بخش
+محدوده
+وضعیت
+نقطه‌ی ادامه
+A
+مسیر اسکوپ: acquisition، front-end کانال، trigger، measurement، cursor
+تقریباً کامل در Core (۱۷ یافته)؛ بدنه‌ی UI مانده
+خوانده‌شده: ScopeAcquisition، ScopeChannel، TriggeredAcquisition، EdgeTrigger، CursorMath، MeasurementMath، AdvancedTrigger، ScopeAnalysis، LazyTriggerScan، TriggerCombo (WaveformRuleStream)، RunningMeasurements تا خط ۱۰۰۰، OnAutoSet، OnTimebaseKnobChanged. مانده: رکورد پنجره‌ای RunningMeasurements (از خط ۱۰۰۰)، SequenceTrigger، EventCountTrigger، ZoneTrigger، تیک drain (خط ۷۳۰۰ تا ۸۱۰۰)، cursorها، بدنه‌ی OscilloscopeWindow
+B
+FFT / STFT / IFFT
+شروع شده (تأیید ریاضی بخشی)
+تأییدشده: ضرایب WindowFunctions و NormalizeOneSidedAmplitude. مانده: FftEngine، SpectrumAnalyzer (Analyze)، StftAnalyzer، StftStreamer، SpectrumEditor، SpectrumAverager، FftAnalyzerWindow
+C
+Devices / Streams / Transport
+شروع نشده
+StreamPump (PumpedSampleSource خوانده شد برای A-08)، FrameCodec، EnfProtocol، EnfDevice، WireProtocol
+D
+مولدها و ARB Waveform Editor
+شروع نشده
+ArbEditorSession، ArbTableOps، SignalGenerator، DacClock، ArbWaveEditorWindow
+E
+Decoderها و Logic Analyzer
+فقط بررسی UX انجام شده
+پوشه‌ی Decoders، LogicAnalyzer، LogicAnalyzerWindow (منطق)
+F
+Capture / Record / Export
+شروع نشده
+CaptureRecorder، DeepRecorder، DiskLogger، MatExport، SessionFile
+G
+Power / Motor / Audio / CAN / Impedance
+شروع نشده
+پوشه‌های Power، Motor، Audio، Can
+H
+پنجره‌های UI به‌جز اسکوپ
+شروع نشده
+FftAnalyzerWindow، SignalLabWindow، SpectrogramWindow، MainWindow
+I
+Charting
+شروع نشده
+SimpleLineChart (فقط فراخوانی sinc خوانده شد)، DigitalLaneChart، SimpleHeatmapChart
+J
+Licensing / Settings / Automation
+شروع نشده
+LicenseManager، ConfigStore، ScpiEngine، TestSequence
+K
+کد مرده
+اسکن اولیه انجام شد (D-01 تا D-03)
+اسکن کامل با Roslyn و coverage توسط agent مقصد
+L
+UI/UX
+نوشته شده (X1 تا X13)
+بازبینی پنجره‌های دیگر با اسکرین‌شات
+M
+ارتقاها، ایده‌ها، Autoset
+نوشته شده (U1 تا U6)
+تکمیل با پیشرفت ممیزی
+روش، محدوده و قالب یافته‌ها
+محدوده: ۵ assembly و حدود ۱۷۱ هزار خط C#: Core (۲۱۸ فایل، حدود ۱۰۶ هزار خط، که ۳۹ هزار خط آن SelfTestCases است)، App (۵۶ فایل، حدود ۴۸ هزار خط، که ۱۵ هزار خط آن OscilloscopeWindow.xaml.cs است)، Charting (۹ هزار)، Transport (۷٫۷ هزار)، Licensing (۰٫۸ هزار). فایل‌های XAML و ویژگی‌های بصری فقط وقتی کد پشتشان بررسی می‌شود دیده شده‌اند.
+روش: خواندن مستقیم کد و ردیابی مسیر اجرا. هیچ compiler در محیط من نیست، پس هیچ تستی اجرا نشده و هر یافته با «Confidence» علامت خورده است. فایل‌ها در بخش‌های A تا K به ترتیب ریسک خوانده می‌شوند و هر بخش در دفتر پیشرفت وضعیت دارد.
+قالب هر یافته: شناسه، Severity (Critical، High، Medium، Low)، Confidence، محل دقیق (فایل و خط)، ردیابی یا مدرک، اثر، راه‌حل دقیق، تست پذیرش، ریسک.
+قاعده‌ی تحویل به agent مقصد: هر یافته مستقل است؛ ترتیب اجرا بر اساس Severity، و بعد از هر رفع، تست پذیرش همان یافته به SelfTestCases و mirror اضافه شود.
+بخش A — مسیر اسکوپ: یافته‌ها (۱۷ مورد تا این لحظه)
+روش: تحلیل static با خواندن کد و رد کردن مسیر اجرا. کامپایلر در محیط من نیست، پس هیچ build یا test اجرا نشده؛ هر «Confidence» همین را منعکس می‌کند. شماره خط‌ها مربوط به همین zip است.
+A-01 — StreamEnvelope.Process روی chunk خالی بعد از carry فرد exception می‌دهد
+• Severity: High (شرطی) · Confidence: High
+• محل: OcsFFT.Core/Signals/ScopeAcquisition.cs خط ۳۸۴ تا ۴۱۳ (خطوط معیوب ۴۱۱ و ۴۱۲)؛ فراخوانی در OscilloscopeWindow.xaml.cs خط ۸۷۹۲ و ۳۲۹۸
+• ردیابی: با fs=50 و D=74 هر slice یا ۰ یا ۱ نمونه‌ی decimate‌شده می‌دهد. slice اول ۱ نمونه می‌دهد، _carryHas=true. slice بعدی خالی است: extra=1، pairs=0، consumed=-1، پس chunk.Length - consumed == 1 درست می‌شود و chunk[chunk.Length-1] یعنی chunk[-1] اجرا می‌شود و IndexOutOfRangeException پرتاب می‌شود.
+• چرا فعال می‌شود: تغییر S10-01 (کامنت‌های خط ۸۷۲۵ تا ۸۷۳۸) عمداً اجازه می‌دهد chunk خالی تا آخر pipeline برود. Averager و StreamAverager guard خالی دارند (خط ۲۳۶ و ۳۱۰)، StreamEnvelope ندارد.
+• اثر: DrainWorkerLoop استثنا را می‌گیرد ولی کل tick رها می‌شود: کانال‌های بعدی، تغذیه‌ی tap و جلو رفتن wire anchor انجام نمی‌شود. یعنی همان gap کاذبی که S10-01 می‌خواست حذف کند. چون tick بعدی موفق است، شمارنده‌ی _drainTickFaultStreak صفر می‌شود و توقف خودکار بعد از ۱۰ خطا هرگز رخ نمی‌دهد؛ فقط لاگ پر می‌شود و اجرا بی‌صدا خراب می‌ماند.
+• راه‌حل دقیق: اول متد Process، قبل از هر محاسبه: if (chunk.Length == 0) return chunk; (state و carry دست‌نخورده می‌ماند، دقیقاً مثل StreamAverager).
+• تست پذیرش: Process(new double[1]) سپس Process(new double[0]) نباید throw کند؛ بعد Process(new double[1]) باید ۲ خروجی بدهد (جفت carry و نمونه‌ی جدید). به SelfTestCases و mirror پایتونی اضافه شود.
+• ریسک: خیلی کم.
+A-02 — StreamEnvelope وقتی پنجره خالی است عدد ساختگی ۰ برمی‌گرداند
+• Severity: Low · Confidence: High
+• محل: ScopeAcquisition.cs خط ۴۰۷ و ۴۰۸ (_out = _minVal[_minHead])، و Reset() خط ۴۳۰ تا ۴۳۶ که آرایه‌ها را پاک نمی‌کند
+• ردیابی: اگر اولین جفت هر دو NaN باشد، _minCount==0 ولی کد بدون چک شمارنده _minVal[0] را می‌خواند: مقدار پیش‌فرض ۰ یا مقدار کهنه‌ی run قبلی.
+• اثر: یک نقطه‌ی ۰ ولت جعلی در ابتدای stream؛ خلاف قانون R19 خود پروژه (نمونه‌ی ناموجود باید gap باشد).
+• راه‌حل: _out[2*k] = _minCount > 0 ? _minVal[_minHead] : double.NaN; و همین برای max.
+• تست: Process با [NaN,NaN] خروجی [NaN,NaN]؛ بعد از Reset هم مقدار کهنه نشت نکند.
+A-03 — مسیر Triggered هرگز نرخ نمونه‌ی ScopeChannel را تنظیم نمی‌کند
+• Severity: High برای AC و BW-limit در حالت Normal/Single · Confidence: High روی نبودن فراخوانی؛ ترتیب دقیق session نیاز به تست روی میز دارد
+• محل: OscilloscopeWindow.xaml.cs متد ApplyChannelFrontEnd (حدود خط ۴۹۰۶ تا ۴۹۱۸)؛ تنها فراخوانی‌های SetSampleRate در کل درخت: خط ۳۲۹۳ (AutoSweep) و ۷۳۱۹ (tick مربوط به drain)
+• ردیابی: _fs پیش‌فرض ۱٫۰ است، پس _hpfA=1.0 (فیلتر بالاگذر عملاً DC را رد نمی‌کند) و _lpfA=0.0 (خروجی BW-limit برای همیشه ۰ می‌ماند). drain در حالت trigger اصلاً اجرا نمی‌شود (if (!_running || _triggerMode) return).
+• اثر: در یک session تازه که مستقیم با Normal/Single شروع شود، AC coupling DC را حذف نمی‌کند و BW-limit خط صاف صفر می‌دهد. اگر قبلاً یک run غلتان یا AUTO انجام شده باشد باگ پنهان می‌ماند، و بعد از تغییر Time/Div (تغییر نرخ) ضرایب کهنه می‌مانند.
+• راه‌حل دقیق: در ApplyChannelFrontEnd قبل از Process بیاید _chanCfg[ch].SetSampleRate(rate) که rate نرخ همان capture است. اگر TriggeredCaptureResult این فیلد را ندارد، فیلد SampleRateHz به آن اضافه شود و از collector پر شود (نه از _activeSampleRate لحظه‌ی نمایش، چون ممکن است بعداً عوض شده باشد). علاوه بر آن در ScopeChannel یک پرچم _rateSet بگذارید و Process با AC یا BW فعال و بدون rate، لاگ خطا یا استثنا بدهد.
+• تست: session تازه، حالت Normal، AC coupling، سیگنال 1 V DC به‌علاوه‌ی 100 Hz: میانگین خروجی بعد از settle باید نزدیک ۰ باشد. همین برای BW-limit روشن: خروجی نباید ثابت ۰ باشد.
+A-04 — AC coupling روی پنجره‌های جدا از هم (نقص طراحی)
+• Severity: Medium · Confidence: Medium (ریاضی قطعی، رفتار بصری نیاز به تأیید میز)
+• محل: کامنت R260 بالای ApplyChannelFrontEnd («AC-capacitor state stays continuous across windows») و ScopeChannel.cs خط ۳۱۴
+• توضیح: ثابت زمانی فیلتر 1/(2π·10 Hz) ≈ 15.9 ms است ولی state فقط به ازای نمونه‌های پردازش‌شده جلو می‌رود، نه زمان واقعی بین triggerها. پنجره‌ی 1 تا 5 ms تقریباً کل DC را نشان می‌دهد و فقط خیلی آهسته می‌افتد. در اسکوپ واقعی خازن در زمان مرده شارژ می‌شود.
+• راه‌حل پیشنهادی (به ترتیب اولویت): (۱) برای مسیر Triggered، قبل از هر پنجره خازن روی DC همان پنجره prime شود: _hpfPrevX = window[0]; _hpfY = 0; با یک متد عمومی PrimeAc(double firstSample). (۲) بهتر ولی بزرگ‌تر: فیلتر کانال روی stream پیوسته و قبل از پنجره‌بندی اعمال شود. (۳) کم‌کیفیت: کم کردن میانگین پنجره، فقط وقتی پنجره چند دوره‌ی آهسته‌ترین مؤلفه را دارد.
+• تست: DC برابر 2 V به‌علاوه‌ی 1 kHz با دامنه‌ی 0.5 Vpp، پنجره‌ی 5 ms: میانگین پنجره‌ی اول کمتر از 1 mV.
+A-05 — ScopeChannel مقدار NaN یا Inf را فیلتر نمی‌کند و state فیلتر را مسموم می‌کند
+• Severity: Medium (شرطی بر رسیدن NaN) · Confidence: Medium
+• محل: ScopeChannel.cs خط ۳۱۴، ۳۲۳ و ۳۳۰
+• ردیابی: یک ورودی NaN، _hpfY و _hpfPrevX را برای همیشه NaN می‌کند (تا Reset در شروع run، خط ۳۵۸۲). Averager و StreamAverager همین مشکل را با قانون R19 حل کرده‌اند ولی اولین مرحله‌ی زنجیره، یعنی front-end، ندارد. NaN می‌تواند از FileBackend خراب، منبع خارجی یا overflow حاصل‌ضرب probe×scale بیاید.
+• راه‌حل: داخل حلقه: اگر v غیرمتناهی بود، خروجی همان NaN بماند (gap صادقانه) و state فیلتر به‌روز نشود، continue.
+• تست: کانال AC با ورودی [1,1,NaN,1,1]: همه‌ی خروجی‌های بعد از NaN باید متناهی باشند.
+A-06 — BW-limit «20 MHz» در نرخ‌های پایین بی‌اثر است و برچسب فریبنده دارد
+• Severity: Low (صداقت UI) · Confidence: High
+• محل: ScopeChannel.cs خط ۲۸۳ و رشته‌ی Summary در خط ۱۳۷
+• ردیابی: _lpfA = 1 − exp(−2π·20e6/fs)؛ در 1 MS/s مقدار exp(−125.7) تقریباً ۰ است و alpha برابر ۱ می‌شود: فیلتر عبوردهنده.
+• راه‌حل: وقتی fs/2 از 20 MHz کمتر است برچسب بشود «BW limit inactive (fs/2 < 20 MHz)»؛ و پیشنهاد ارتقا: BW قابل انتخاب نسبت به نرخ (مثلاً fs/10)، در بخش ارتقاها آمده است.
+A-07 — Frequency (و در نتیجه Phase) وقتی پنجره روی حالت بالا شروع شود عدد غلط می‌دهد
+• Severity: High (خطای محاسباتی بی‌صدا) · Confidence: High (ردیابی کد و بازسازی عددی الگوریتم در پایتون؛ خود C# اجرا نشده)
+• محل: OcsFFT.Core/Signals/MeasurementMath.cs خط ۴۲۴ تا ۴۲۸ (افزودن i0 به لیست rising به‌عنوان «born-high marker») و خط ۴۴۸ تا ۴۵۴ (طول‌ها و median)؛ Phase خط ۵۳۳ به همین تابع تکیه دارد.
+• ردیابی: اگر اولین نمونه‌ی گیت بالاتر از mid+band باشد، شاخص i0 مثل یک لبه‌ی بالارونده در rising ثبت می‌شود. فاصله‌ی i0 تا اولین لبه‌ی واقعی یک «دوره‌ی ناقص» است، نه یک دوره‌ی کامل. با ≥۳ فاصله median این را حذف می‌کند، ولی با ۱ فاصله همان عدد غلط نتیجه می‌شود و با ۲ فاصله median میانگین ناقص و کامل را می‌دهد. کامنت خود تابع می‌گوید با کمتر از ۲ لبه باید NaN برگردد؛ marker این قاعده را می‌شکند.
+• اندازه‌گیری (بازسازی همین الگوریتم، سینوس 1 kHz و fs=100 kS/s، شروع از قله): پنجره‌ی 1.6 دوره عدد 1305.6 Hz می‌دهد (باید NaN باشد)؛ پنجره‌ی 2.4 یا 2.6 دوره 1132.5 Hz می‌دهد (خطای 13٪، درست = 1000 Hz). پنجره‌ی 3.4 دوره درست است.
+• اثر: در Timebase کند که فقط ۲ تا ۳ دوره دیده می‌شود، فرکانس نمایش‌داده‌شده و Phase بین کانال‌ها می‌تواند غلط باشد و کسی متوجه نمی‌شود چون عدد معقول به نظر می‌رسد.
+• راه‌حل دقیق: marker را در rising نگذارید؛ فقط یک متغیر bool مثل bornHigh نگه دارید (اگر جای دیگری لازم است). فاصله‌ها فقط از لبه‌های واقعی ساخته شوند و با کمتر از ۲ لبه‌ی واقعی NaN برگردد. پیش از تغییر، تست‌های فعلی SelfTest را اجرا کنید؛ اگر تستی به marker وابسته بود، آن تست را به همین قاعده‌ی صحیح اصلاح کنید.
+• تست پذیرش: همان سه حالت بالا: 1.6 دوره = NaN؛ 2.4 دوره = 1000 Hz ± 0.1٪؛ 2.6 دوره = 1000 Hz ± 0.1٪.
+• بررسی لازم: RunningMeasurements (مسیر live) می‌گوید همین قانون را دارد؛ هنوز خوانده نشده و باید با همین تست چک شود.
+A-08 — در حالت Triggered چندکاناله، کانال‌ها نسبت به هم جابه‌جا (skew) می‌شوند
+• Severity: High برای هر اندازه‌گیری بین‌کانالی (Phase، Delay، X-Y، توان) · Confidence: Medium (منطق قطعی است؛ بزرگی خطا به زمان‌بندی pump بستگی دارد و باید با تست شبیه‌ساز ثابت شود)
+• محل: TriggeredAcquisition.cs، متد CaptureMulti: خط ۱۲۹ تا ۱۳۵ (هر کانال جداگانه Generate(chunkSize))، ۱۹۷ تا ۲۰۷ و ۲۲۲ تا ۲۲۵ (اندیس local کانال تریگر روی chunk کانال‌های دیگر اعمال می‌شود)، ۲۱۷ و ۲۶۵ (preSnap.Length). همین الگو دقیقاً در CaptureMultiAdvanced تکرار شده: خط ۳۴۳ تا ۳۴۹، ۴۰۰ تا ۴۱۰، ۴۱۹ تا ۴۲۲، ۴۵۵.
+• علت ریشه‌ای: PumpedSampleSource.Generate (StreamPump.cs خط ۵۸۹ تا ۶۰۸) فقط min(count، buffered) از staging همان کانال را برمی‌گرداند و هر کانال staging جدا دارد. پس در یک دور حلقه طول chunk کانال‌ها می‌تواند فرق کند و شروع chunk هر کانال در یک شاخص مطلق یکسان نیست.
+• ردیابی: کانال ۱ (تریگر) 2000 نمونه می‌گیرد و کانال ۲ فقط 1500. تریگر در local=1200 پیدا می‌شود. کانال ۲ شاخص ۱۲۰۰ را در chunk خودش اعمال می‌کند که با ۱۲۰۰ نمونه‌ی کانال ۱ در یک لحظه‌ی واقعی نیست؛ اختلاف برابر اختلاف شمارنده‌ی نمونه‌های مصرف‌شده‌ی دو کانال است (چند ده تا چند صد نمونه). مورد دوم: وقتی تریگر زود بعد از شروع رخ می‌دهد، حلقه‌های pre کانال‌ها تعداد متفاوتی نمونه دارند ولی TriggerIndexInWindow فقط از کانال تریگر محاسبه می‌شود و برای بقیه غلط است.
+• اثر: در 1 MS/s هر 100 نمونه = 100 µs؛ برای سیگنال 1 kHz این 36 درجه‌ی Phase اضافه است. X-Y و توان (V×I) هم همین خطا را می‌گیرند.
+• راه‌حل دقیق (گزینه‌ی پیشنهادی A، هم‌ترازی با شاخص مطلق): برای هر chunk مقدار base[ch] = sources[ch].SamplesEmitted - chunks[ch].Length را نگه دارید. شاخص مطلق تریگر T = base[trigCh] + local. برای هر کانال تاریخچه‌ی پیوسته با شاخص مطلق نگه دارید (ring با headIndex از نوع long). بعد از تشخیص، برای هر کانال تا emitted[ch] >= T + postTrigger نمونه بکشید و پنجره‌ی [T − pre، T + post) را با شاخص مطلق ببرید. مقدار pre را برابر کمینه‌ی pre موجود بین همه‌ی کانال‌ها بگیرید تا همه‌ی پنجره‌ها هم‌طول باشند و TriggerIndexInWindow برای همه یکی باشد.
+• گزینه‌ی B (ساده‌تر): در هر دور حلقه از همه‌ی کانال‌ها دقیقاً m = min(chunkSize، کمینه‌ی buffered بین کانال‌ها) بکشید تا طول‌ها همیشه برابر باشد، و در شروع capture شمارنده‌های SamplesEmitted را با دور ریختن نمونه‌های جلوتر برابر کنید. این گزینه به API شمارش بافر (IBufferedSampleSource) نیاز دارد؛ وجود فیلد را قبل از انتخاب بررسی کنید.
+• تست پذیرش: دو PumpedSampleSource با Append متناوب و نابرابر (کانال ۱ همیشه 300 نمونه جلوتر) و یک سینوس مشترک با تأخیر شناخته‌شده؛ MeasurementMath.Delay بین پنجره‌های خروجی باید تأخیر واقعی را با خطای کمتر از ۱ نمونه بدهد. این تست الان باید شکست بخورد و بعد از رفع پاس شود.
+A-09 — Delay و Phase فقط در گام‌های صحیحِ نمونه کار می‌کنند
+• Severity: Medium (دقت) · Confidence: High برای دقت؛ Medium برای هزینه‌ی زمانی
+• محل: MeasurementMath.cs خط ۴۹۹ تا ۵۲۵ (return bestLag / sampleRateHz) و Phase خط ۵۳۶.
+• توضیح: رزولوشن Phase برابر 360·f/fs درجه به ازای هر نمونه است: f=100 kHz روی 1 MS/s یعنی گام‌های 36 درجه؛ f=10 kHz یعنی 3.6 درجه. هزینه هم O(N × maxLag) است (حداکثر 1024 lag): روی N=1M حدود ۲ میلیارد ضرب و جمع. اگر روی thread رابط کاربری اجرا شود پنجره مدتی فریز می‌کند (فراخواننده را هنوز بررسی نکرده‌ام).
+• راه‌حل دقیق: درون‌یابی سهموی دور قله: با امتیازهای s₋ و s₀ و s₊ در lag−1 و lag و lag+1، δ = 0.5·(s₋ − s₊) / (s₋ − 2·s₀ + s₊)، و تأخیر = (bestLag + δ)/fs؛ وقتی مخرج صفر است یا lag روی مرز است δ=0. برای سرعت، همبستگی را با FFT (O(N log N)) حساب کنید؛ زیرساخت FftaNative موجود است.
+• تست پذیرش: سینوس 10 kHz روی 1 MS/s و جفتی با تأخیر کسری 12.5 نمونه (با سنتز مستقیم، نه با شیفت صحیح): خروجی باید 12.5 ± 0.05 نمونه باشد، نه 12 یا 13.
+A-10 — سرریز int در TopBase برای رکوردهای بسیار بزرگ
+• Severity: Low (نهان، با رکوردر جدید فعال می‌شود) · Confidence: High
+• محل: MeasurementMath.cs خط ۲۶۱ (hist[modeA] * 32 < count).
+• توضیح: ضرب با int انجام می‌شود و بالاتر از حدود 67 میلیون نمونه در یک bucket سرریز می‌کند. بافر عمیق فعلی 1M است پس امروز مشکلی نیست، ولی رکوردر جدید (U4) و فایل‌های بزرگ آن را فعال می‌کنند.
+• راه‌حل: (long)hist[modeA] * 32 < count. بررسی کنید count و floor و حلقه‌های دیگر هم برای رکورد بزرگ safe باشند.
+A-11 — Statistics و Median و Percentile و TopBase با NaN رفتار ناسازگار دارند
+• Severity: Low تا Medium (شرطی بر رسیدن NaN) · Confidence: Medium
+• محل: MeasurementMath.cs خط ۱۳۱ تا ۱۴۹ (Statistics)، ۱۷۰ تا ۱۸۰ (Median)، ۵۹۰ تا ۶۰۰ (Percentile)، ۲۴۸ تا ۲۵۳ (hist در TopBase).
+• توضیح: در Statistics مقدار NaN، Mean و StdDev و Rms را NaN می‌کند ولی Min و Max آن را نادیده می‌گیرند (و اگر همه NaN باشند Min=+Inf می‌ماند). در .NET مرتب‌سازی NaN را کوچک‌ترین عنصر می‌گذارد، پس Median و Percentile سوگیری پیدا می‌کنند. در TopBase تبدیل (int)NaN رفتار تعریف‌نشده دارد و در عمل به bucket پایین می‌رود.
+• راه‌حل: قانون R19 خود پروژه: نمونه‌ی غیرمتناهی در همه‌ی حلقه‌ها نادیده گرفته شود و Count فقط متناهی‌ها را بشمارد؛ اگر هیچ نمونه‌ی متناهی نبود همه‌ی خروجی‌ها NaN باشند.
+• تست: ورودی [1، 2، NaN، 3]: Mean=2، Min=1، Max=3، Count=3، Median=2.
+A-12 — در Pulse Width، انتخاب «Rising» در واقع پالس منفی را انتخاب می‌کند
+• Severity: Low تا Medium (معنایی و UX) · Confidence: Medium (کد قطعی است؛ برچسب دقیق ComboBox در حالت Pulse را ندیده‌ام)
+• محل: OscilloscopeWindow.xaml.cs خط ۱۵۱۳۸ تا ۱۵۱۴۵ (PulseWidthRule): Rising به WaveformPolarity.Negative و Falling به Positive نگاشت می‌شود.
+• توضیح: منطق با «لبه‌ی پایان پالس» سازگار است (لبه‌ی بالارونده پالس منفی را تمام می‌کند) ولی در اسکوپ‌های صنعتی کاربر «Positive pulse» یا «Negative pulse» را انتخاب می‌کند. کاربری که Rising را برای پالس مثبت 100 µs می‌زند، پالس‌های منفی را تریگر می‌کند.
+• راه‌حل: در حالت Pulse Width، ComboBox لبه با «Positive pulse / Negative pulse / Either» جایگزین یا برچسب‌گذاری شود و نگاشت در همان یک متد بماند.
+• تست: قطار پالس با پالس مثبت 100 µs و منفی 10 µs؛ شرط «کمتر از 50 µs» با «Positive» هیچ تریگری ندهد و با «Negative» روی هر پالس منفی تریگر بدهد.
+A-13 — در Nth edge گزینه‌ی «Both» بی‌صدا Rising می‌شود
+• Severity: Low · Confidence: Medium
+• محل: OscilloscopeWindow.xaml.cs خط ۱۰۰۶۹ (NthEdgeRule(level, edge != TriggerEdge.Falling, nth)). نکته‌ی جانبی: خط ۱۰۳۴۶ و ۱۰۳۴۷ مقدار null را برای CmbEdgeACombo به Rising و برای CmbEdgeBCombo به Falling تعبیر می‌کند (نامتقارن)؛ احتمالاً بی‌اثر چون XAML بار شده، ولی باید یکدست شود.
+• توضیح: اگر edge برابر Both باشد، چون فقط «Falling» را جدا می‌کند، قاعده‌ی Rising ساخته می‌شود و کاربر هیچ هشداری نمی‌بیند. (ComboBoxهای A و B فقط دو حالت دارند، پس مشکل فقط در Nth edge است.)
+• راه‌حل: در Nth edge گزینه‌ی Both غیرفعال یا parseError با پیام روشن برگردانده شود، یا برای Both هر دو لبه شمرده شود.
+A-14 — RunningMeasurements: marker لبه‌ی «born-high» می‌تواند فرکانس لحظه‌ی اول را غلط کند
+• Severity: Low · Confidence: Low تا Medium (خوانده‌ام ولی اجرا نکرده‌ام)
+• محل: RunningMeasurements.cs کامنت خط ۱۶۰ تا ۱۷۸ (_upArmed در حالت آماده‌باش) و MedianUpInterval از خط ۹۱۰.
+• توضیح: همان الگوی A-07: وقتی اجرا روی سطح بالا شروع شود، نمونه‌ی صفر به‌عنوان لبه ثبت می‌شود. با یک جریان طولانی median آن را حذف می‌کند، ولی در چند دوره‌ی اول بعد از Run یا Reset، FrequencyHz می‌تواند عدد کاذب بدهد به‌جای 0.
+• تست: تغذیه‌ی سینوس 1.6 دوره‌ای که از قله شروع می‌شود؛ انتظار 0 (نامعلوم)، نه 1305 Hz.
+A-15 — بازسازی sinc (Sinc x2/x4/x8) در هر فریم رندر هزاران sin و cos حساب می‌کند
+• Severity: Medium (کارایی؛ با ۴ کانال U1 بدتر می‌شود) · Confidence: High برای ساختار؛ Medium برای زمان واقعی (پروفایل نکرده‌ام)
+• محل: OcsFFT.Core/Signals/ScopeAnalysis.cs متد ResampleKernel خط ۸۵ تا ۱۰۹ و ValueAt خط ۱۲۲ تا ۱۴۹؛ فراخوانی در OcsFFT.Charting/Views/SimpleLineChart.xaml.cs خط ۱۱۰۰ (مسیر رندر، هر tick، برای هر خط) و خط ۴۲۷۳.
+• ردیابی: برای هر نقطه‌ی خروجی ۲۴ تپ (Taps=12) با یک Math.Sin و دو Math.Cos محاسبه می‌شود. با 2000 نقطه‌ی قابل‌نمایش و x8 حدود 16 هزار × 24 ≈ 384 هزار محاسبه‌ی مثلثاتی در هر فریم برای هر کانال.
+• علت: وزن‌ها فقط به فاز کسری وابسته‌اند: t = i / factor، پس s = (i − k·factor) / factor و فقط (i mod factor) و فاصله‌ی تپ مهم است.
+• راه‌حل دقیق: یک جدول وزن چندفازی weights[phase][tap] به اندازه‌ی factor × 24 یک بار برای هر factor ساخته و cache شود؛ حلقه‌ی داخلی فقط ضرب و جمع باشد. نتیجه عددی باید با کد فعلی تا حدود 1e-12 یکسان بماند.
+• تست پذیرش: تساوی خروجی جدول با نسخه‌ی فعلی روی ورودی تصادفی (تفاوت کمتر از 1e-12)، و بنچمارک: زمان Resample برای n=2000 و x8 باید حداقل ۱۰ برابر کمتر شود.
+A-16 — AcquisitionStats و Histogram1D محافظ NaN و Inf ندارند
+• Severity: Low · Confidence: Medium
+• محل: ScopeAnalysis.cs خط ۲۰۰ تا ۲۱۰ (AcquisitionStats.Add) و خط ۲۳۴ تا ۲۵۶ (Histogram1D.Build).
+• توضیح: یک NaN، _mean و _m2 را برای همیشه NaN می‌کند (تا Reset). در Histogram، Inf باعث (hi − lo) بی‌نهایت و NaN در اندیس bin می‌شود.
+• راه‌حل: قانون R19: نمونه‌ی غیرمتناهی نادیده گرفته شود و شمرده نشود.
+• تست: Add(1)، Add(NaN)، Add(3): Count=2، Mean=2.
+A-17 — اندازه‌ی RiseTime و FallTime با گام یک نمونه گرد می‌شود
+• Severity: Low (طراحی) · Confidence: High
+• محل: TriggerCombo.cs خط ۴۶۰ تا ۵۵۵: لنگر در خط ۴۸۵ و ۵۲۷ (_rfAnchor = index) و محاسبه‌ی زمان در خط ۵۰۳ (rise) و ۵۴۵ (fall).
+• توضیح: برخلاف قاعده‌های Width و Edge که لحظه‌ی عبور از سطح را درون‌یابی می‌کنند (StampAtLevel)، زمان صعود و نزول با اندیس صحیح محاسبه می‌شود. در 1 MS/s زمان صعود 3.4 µs یا 3 یا 4 µs دیده می‌شود، پس بازه‌ی Inside نزدیک مرز نتیجه‌ی ناپایدار می‌دهد.
+• راه‌حل: مثل بقیه‌ی قاعده‌ها از StampAtLevel برای عبور از سطح پایین و بالا استفاده شود و اختلاف دو stamp کسری گرفته شود.
+• تست: لبه‌ی صعودی خطی با زمان صعود دقیق 3.4 نمونه؛ مقدار اندازه‌گیری‌شده باید 3.4 ± 0.05 نمونه باشد.
+وضعیت خواندن بخش A: تقریباً همه‌ی فایل‌های Core مسیر اسکوپ خوانده شده‌اند: ScopeAcquisition، ScopeChannel، TriggeredAcquisition، EdgeTrigger، CursorMath، MeasurementMath، AdvancedTrigger، ScopeAnalysis، LazyTriggerScan، TriggerCombo (WaveformRuleStream تا خط ۵۵۸)، RunningMeasurements تا خط ۱۰۰۰، و در OscilloscopeWindow: OnAutoSet، OnTimebaseKnobChanged، BuildAdvancedTrigger و PulseWidthRule و RuntRule. در EdgeTrigger، CursorMath، AdvancedTrigger و منطق Width و Glitch و Timeout و Runt باگ منطقی ندیدم، که به معنی اثبات صحت نیست. هنوز نخوانده‌ام: رکورد پنجره‌ای RunningMeasurements (از خط ۱۰۰۰)، SequenceTrigger، EventCountTrigger، ZoneTrigger، تیک drain (OscilloscopeWindow خط ۷۳۰۰ تا ۸۱۰۰) و بقیه‌ی بدنه‌ی ۱۵ هزار خطی آن. تا آن‌ها خوانده نشوند، عبارت «بخش A سالم است» درست نیست. دسته‌بندی نتیجه: بیشتر یافته‌ها در لبه‌ها و ترکیب بخش‌ها هستند (A-01، A-03، A-07، A-08)، نه در هسته‌ی الگوریتم‌ها.
+بخش B — FFT / STFT / IFFT: نتیجه‌ی بررسی تا این لحظه
+وضعیت: شروع شده؛ فقط ریاضی پایه‌ی مقیاس‌دهی و پنجره‌ها تأیید شده است. یافته‌ی خطا هنوز ندارم، و این به معنی «بخش B سالم است» نیست.
+تأییدشده (با مقایسه با تعریف استاندارد)
+• ضرایب پنجره‌ها در WindowFunctions.cs: Blackman-Harris چهارترمی (0.35875، 0.48829، 0.14128، 0.01168)، Flat-top (0.21557895، 0.41663158، 0.277263158، 0.083578947، 0.006947368 با علامت‌های متناوب، مقدار لبه برابر حدود −0.000421 مثل استاندارد MATLAB)، Hamming (0.54، 0.46)، Blackman (0.42، 0.5، 0.08)؛ همگی درست‌اند. تابع Bessel I0 برای Kaiser همان تقریب چندجمله‌ای Abramowitz و Stegun با خطای نسبی حدود 2e-7 است که برای پنجره کافی است. تعریف Gaussian با sigma نسبت به مرکز درست است.
+• مقیاس‌دهی دامنه‌ی یک‌طرفه در SpectrumAnalyzer.NormalizeOneSidedAmplitude (خط ۳۷۷ تا ۴۰۴): دامنه‌ی قله = 2·|X| / (N · CG)، بدون ضریب 2 برای DC و Nyquist، و ضریب 1/√2 برای RMS به‌جز DC. درست است.
+نکته‌ها (بدون باگ)
+• طول بلوک تحلیل (Analyze) باید توان ۲ باشد (خط ۴۴۸). برای تحلیل رکورد با طول دلخواه (Spectral Lab در U5) لازم است zero-pad یا FFT با طول دلخواه (Bluestein یا mixed-radix) اضافه شود.
+• Hamming با ضریب 0.54 است، نه مقدار بهینه‌ی 0.53836 (که اولین sidelobe را عمیق‌تر می‌کند). انتخاب رایج و قابل‌قبول؛ فقط برای مستندسازی.
+هنوز نخوانده‌ام
+FftEngine، بقیه‌ی SpectrumAnalyzer.Analyze (حذف DC، detrend، درون‌یابی قله)، StftAnalyzer، StftStreamer (پایداری overlap و COLA)، SpectrumAverager، SpectrumEditor و IFFT (ToWaveform)، DistortionMetrics، FftMetrics و FftAnalyzerWindow.
+ثبت کد مرده (Dead Code Register) — فهرست اولیه
+این بخش هنوز اسکن کامل نشده (بخش K در دفتر پیشرفت). آنچه اینجا هست از دو منبع آمده: خواندن مستقیم کد (D-01) و یک اسکن heuristic روی تمام فایل‌های .cs و .xaml (D-02). کامپایلر ندارم، پس اسکن بر پایه‌ی شمارش نام است و باید با ابزار واقعی تأیید شود.
+D-01 — PulseWidthTrigger و RuntTrigger در برنامه استفاده نمی‌شوند ولی تست دارند
+• Severity: Medium (ریسک اطمینان کاذب) · Confidence: High
+• محل: OcsFFT.Core/Signals/AdvancedTrigger.cs (کلاس‌های PulseWidthTrigger خط ۷۹ و RuntTrigger خط ۲۴۳).
+• مدرک: هیچ فایل production به این دو نام ارجاع نمی‌دهد. فقط SelfTestCases.cs به ترتیب ۱۲ و ۹ ارجاع دارد. برنامه‌ی واقعی Pulse Width و Runt را با WaveformRuleStream و تابع‌های خصوصی PulseWidthRule (OscilloscopeWindow.xaml.cs خط ۱۵۱۳۸) و RuntRule (خط ۱۵۲۰۲) می‌سازد.
+• ریسک اصلی: تست‌های سبز مربوط به Pulse Width و Runt کدی را می‌سنجند که کاربر هرگز اجرا نمی‌کند؛ منطق واقعی در مسیر دیگری است و ممکن است پوشش خودش را نداشته باشد.
+• راه‌حل (ترجیحی): تست‌های این دو کلاس را به WaveformRuleStream با همان قاعده‌ها منتقل کنید (همان داده‌ها و همان خروجی مورد انتظار)، بعد دو کلاس و تست‌های قدیمی را حذف کنید. اگر تصمیم به نگه داشتن گرفتید، حداقل یک تست برابری بین کلاس قدیمی و مسیر واقعی بنویسید.
+• ریسک حذف: کم؛ ابتدا با جستجوی reflection و رشته‌ای هم مطمئن شوید.
+D-02 — کلاس‌های Core که پیاده‌سازی و تست شده‌اند ولی هیچ‌جای UI یا production به آن‌ها وصل نیست
+اسکن نام‌ها نشان داد این کلاس‌ها فقط در فایل خودشان و در SelfTest دیده می‌شوند (جستجوی دقیق نام در همه‌ی .cs و .xaml). یعنی یا کد مرده‌اند، یا ویژگی نیمه‌کاره‌ای که هنوز وصل نشده. تصمیم هرکدام با شماست؛ ستون آخر پیشنهاد من است.
+کلاس
+فایل
+به چه درد می‌خورد
+پیشنهاد
+FftPeakDetector
+Fft/FftPeakDetector.cs
+تشخیص قله‌ی طیف
+وصل شود به جدول peak و U3
+SearchAndMark
+Capture/SearchAndMark.cs
+جستجو و نشانه‌گذاری
+وصل شود به نوار پرس‌وجوی X6
+ProtocolAutoDetect
+Signals/ProtocolAutoDetect.cs
+حدس خودکار پروتکل
+وصل شود به جادوگر decoder X7
+LaneRules
+Signals/LaneRules.cs
+قاعده‌های روی لاین
+بررسی شود؛ یا وصل یا حذف
+LaneMeasurements
+Signals/LaneMeasurements.cs
+اندازه‌گیری لاین (فرکانس، duty)
+وصل شود به نشان آماری لاین X3
+AudioWeighting
+Audio/AudioAnalysis.cs
+وزن‌دهی A و C صوتی
+وصل شود یا حذف
+WorkbenchHub
+Workbench.cs
+مرکز هماهنگی workbench
+بررسی شود
+KnobModel
+Ui/KnobModel.cs
+مدل دستگیره‌ی چرخان
+وصل شود به UI اسکوپ
+نکته‌ی مهم درباره‌ی پیشنهادهای UI من: چند مورد در بخش UI/UX (X3، X6، X7) و U3 به همین کلاس‌های «موجود» تکیه دارند. آن‌ها در Core هستند ولی به UI وصل نیستند؛ پس «موجود» یعنی «پیاده‌سازی شده و قابل وصل شدن»، نه «در دسترس کاربر».
+محدودیت‌های این اسکن: اگر کلاسی فقط از طریق reflection، binding رشته‌ای در XAML یا نام دیگری استفاده شود دیده نمی‌شود؛ و بعضی کلاس‌ها (مثل نوع‌های config و enumها) فقط به‌صورت داخلی یا ضمنی استفاده می‌شوند و در فهرست خام اسکن (۷۴ مورد) هستند ولی مرده نیستند. فهرست بالا فقط مواردی است که با جستجوی دقیق دوباره بررسی کردم.
+D-03 — روش پیشنهادی برای اسکن کامل (برای agent مقصد)
+1. build با آنالایزرهای Roslyn: IDE0051 (عضو خصوصی بدون استفاده)، IDE0052، CS0169، CS0414، و برای نوع‌ها و عضوهای public از ReSharper یا Rider با «Solution-wide analysis».
+2. اجرای یک session کامل کاربری با coverage (dotnet-coverage) تا متدهایی که هیچ‌وقت اجرا نمی‌شوند معلوم شوند.
+3. هر مورد public را با جستجوی reflection و رشته در XAML تأیید و بعد حذف کنید.
+4. SelfTestCases.cs حدود ۳۹ هزار خط است (حدود ۲۲٪ کل کد). تست‌های کدِ حذف‌شده باید همراه آن حذف شوند.
+ارتقاها و طراحی‌های پیشنهادی (U1 تا U5)
+این بخش از کد واقعی پروژه شروع می‌کند و بعد طراحی پیشنهادی می‌دهد. جاهایی که به سخت‌افزار یا firmware بستگی دارد جدا علامت زده‌ام چون از داخل zip قابل تأیید نیست.
+U1 — اسکوپ ۳ و ۴ کاناله
+وضعیت فعلی: ChannelCatalog.AnalogInputCount ثابت و برابر ۲ است. ۳۴ جا در OscilloscopeWindow و یک جا در هر کدام از SpectrogramWindow، FftAnalyzerWindow و ScopeTapHub به آن وابسته‌اند. آرایه‌های هر کانال (_sources، _chanCfg، _avgers، _envelopes، _measurements، _deepBuffer، _decimators) همه با همین عدد ساخته می‌شوند. پروتکل frame در FrameCodec فیلد «type (channel / instrument id)» دارد، یعنی سمت PC قابل چندکاناله شدن است.
+طراحی:
+1. ثابت را به دو مقدار بشکنید: MaxAnalogInputs = 4 برای اندازه‌ی آرایه‌ها و ActiveAnalogCount (۱ تا ۴) که از capability خود برد خوانده می‌شود (در handshake پروتکل EnfProtocol).
+2. همه‌ی حلقه‌ها روی ActiveAnalogCount بچرخند؛ آرایه‌ها با Max ساخته شوند تا تغییر تعداد کانال وسط کار realloc لازم نداشته باشد.
+3. مرحله‌بندی: اول N پارامتر شود و با N=2 همه‌ی تست‌ها و mirrorها بدون تغییر سبز بمانند؛ بعد N=3؛ بعد N=4. هر مرحله یک commit مستقل.
+4. scheduler عدالت (fairCh و roundCh که الان در tick هست) با ۴ کانال دوباره اندازه‌گیری شود: بودجه‌ی tick باید بین کانال‌های فعال تقسیم شود، نه کانال‌های موجود.
+5. UI: تریگر روی CH1 تا CH4 و External، رنگ و knob عمودی هر کانال، math channel بیشتر (M1 تا M4)، و تنظیم deskew (جبران تأخیر زمانی بین کانال‌ها) برای هر کانال.
+6. فرمت فایل‌های session و capture (enfcap) باید در header تعداد کانال و شماره‌ی نسخه داشته باشد تا فایل‌های قدیمی ۲ کاناله خوانده شوند.
+7. SelfTest و mirrorهای پایتونی که عدد ۲ را فرض کرده‌اند باید پارامتری شوند.
+وابستگی سخت‌افزاری (باید با firmware بررسی شود): نمونه‌برداری همزمان ۴ کانال روی STM32H7 معمولاً یعنی دو جفت ADC در حالت dual-simultaneous؛ اگر کانال‌ها multiplex شوند نرخ هر کانال برابر fs کل تقسیم بر N می‌شود و فاز بین کانال‌ها دیگر همزمان نیست. شماره‌ها را در RM مدل خودتان تأیید کنید. پهنای لینک: ۴ کانال × 1 MS/s × ۲ بایت = 8 MB/s، که از USB Full-Speed (حدود 1.2 MB/s قابل استفاده) خیلی بیشتر است و High-Speed یا لینک دیگری لازم دارد.
+U2 — FFT و STFT ریل‌تایم همزمان روی هر کانال فعال
+وضعیت فعلی: FftAnalyzerWindow یک _liveChannel دارد و با ScopeTapHub.Channels[_liveChannel].SnapshotLatest (خط ۱۰۷۹) همان کانال را می‌خواند؛ tap را هم خودِ پنجره Subscribe می‌کند (خط ۷۱۴). یعنی عمر محاسبه به عمر پنجره وصل است و فقط یک کانال محاسبه می‌شود.
+طراحی: سرویس SpectralEngine در Core بدون هیچ UI
+• برای هر کانال فعال یک SpectralJob با تنظیمات مستقل: اندازه‌ی FFT، پنجره، overlap، نوع averaging، و برای STFT هم hop و طول. job خودش از tap با ReadNew (افزایشی و آگاه از gap) می‌خواند، نه SnapshotLatest؛ بنابراین هیچ نمونه‌ای دوبار یا بی‌صدا از قلم نمی‌افتد.
+• محاسبه با FftaNative روی بافرهای از پیش‌تخصیص‌یافته، بدون allocation در حلقه. نتیجه به صورت یک SpectrumFrame تغییرناپذیر و double-buffered با شماره‌ی نسخه منتشر شود؛ UI آخرین فریم را با نرخ حداکثر 30 Hz بردارد.
+• زمان‌بندی: یک pool با حداکثر (تعداد هسته منهای ۱) رشته؛ سیاست «آخرین فریم برنده است» وقتی job عقب افتاد؛ شمارنده‌ی نمایش‌داده‌شده‌ی «load درصد» و «فریم‌های حذف‌شده» برای هر کانال.
+• demand-driven: STFT فقط ستون‌هایی را محاسبه کند که مشترکی (نمایش، ضبط یا اندازه‌گیری) لازم دارد؛ وگرنه با hop کوچک و ۴ کانال محاسبه‌ی بی‌مصرف می‌شود.
+• برآورد بار (تقریبی، باید با profiler خودتان تأیید شود): FFT با ۶۵۵۳۶ نقطه روی هر هسته در حد یک میلی‌ثانیه است؛ ۴ کانال × ۳۰ فریم در ثانیه حدود ۱۲۰ FFT در ثانیه می‌شود که کمتر از ۱۵٪ یک هسته است. STFT با ۴۰۹۶ نقطه و overlap ۷۵٪ در 1 MS/s حدود ۱۰۰۰ فریم در ثانیه برای هر کانال می‌سازد که فقط اگر همه محاسبه شوند سنگین است؛ برای همین demand-driven.
+• قابلیت‌های چندکاناله‌ی رایگان روی همین موتور: cross-spectrum، coherence و تابع تبدیل H(f) بین هر دو کانال (روش Welch)، و فاز نسبی.
+U3 — FFT در دو حالت: فقط محاسبه داخل اسکوپ، و پنل کامل با چارت
+اصل: عمر job را موتور (U2) نگه می‌دارد، پنجره‌ها فقط viewer هستند.
+• در پنجره‌ی اسکوپ هر کانال یک تیک «FFT calc» دارد. با تیک، SpectralJob برای آن کانال با تنظیمات فعلی روشن می‌شود و فقط خروجی عددی دارد: frequency اصلی، THD، SNR، لیست peakها، و قابل استفاده در trigger طیفی، SCPI/automation و ستون‌های recorder.
+• وقتی پنل FFT باز می‌شود، به همان job متصل می‌شود و فقط لایه‌ی چارت را اضافه می‌کند؛ هیچ محاسبه‌ی دوباره یا تنظیم جدا ندارد. بستن پنل job را متوقف نمی‌کند.
+• تنظیمات در یک SpectralSettings مشترک نگه‌داری شود (با ConfigStore موجود ذخیره می‌شود) تا اسکوپ و پنل هرگز با هم اختلاف نداشته باشند.
+• مزیت جانبی: چون پنل دیگر مالک tap نیست، کل خانواده‌ی خطاهای «بستن پنجره tap را رها نکرد» حذف می‌شود.
+U4 — رکوردر حرفه‌ای واحد (جایگزین دو رکوردر فعلی)
+وضعیت فعلی: در کد سه کاندید می‌بینم: CaptureRecorder (متد static)، DeepRecorder و DiskLogger. نام «DMA logger» در کد پیدا نشد؛ قبل از حذف، agent مقصد باید با جستجوی مرجع (find usages) دقیقاً مشخص کند کدام دو تا حذف می‌شوند. قطعه‌های قابل استفاده‌ی مجدد: MatExport، ScopeExport (CSV و JSON)، VcdExport، WavFile، SessionFile، AcquisitionProvenance و ScopeTapHub.NoteGap.
+طراحی RecorderService:
+1. Track: هر track یک منبع دارد: کانال آنالوگ (خام یا بعد از front-end)، math channel، لاین‌های دیجیتال یا bus، خروجی FFT (peak، THD، یا کل bin‌ها)، اندازه‌گیری‌ها، eventهای decode، DMM و Power. هر track حالت نرخ مستقل دارد: کامل، decimate با N، min/max در هر bin، یا فقط روی تغییر.
+2. محور زمان: یک شمارنده‌ی نمونه‌ی یکنواخت به‌علاوه‌ی لنگر ساعت دیواری برای هر track؛ gapها با مکانیزم موجود tap ثبت شوند تا فایل درباره‌ی حفره‌ها صادق باشد.
+3. قالب native: فایل chunked و append-only: header ثابت به‌علاوه‌ی metadata (JSON)، بلوک داده‌ی هر track با CRC، و index انتهایی. وقفه‌ی برق نباید فایل را غیرقابل‌خواندن کند: index به‌صورت دوره‌ای flush شود و reader بتواند بدون footer هم بازسازی کند. تقسیم خودکار فایل بر اساس حجم یا زمان.
+4. نوشتن: صف SPSC محدود بین drain و رشته‌ی نویسنده؛ در overload شمارش و علامت «drop» ثبت شود ولی drain هرگز بلاک نشود. بافر نوشتن بزرگ (حداقل 1 MB). فشرده‌سازی اختیاری برای trackهای کند.
+5. حالت‌ها: ضبط پیوسته؛ ring در حافظه با ضبط قبل و بعد از رویداد (trigger، شکست mask، رویداد پروتکل)؛ زمان‌بندی‌شده.
+6. Export جدا از ضبط: یک بار native ضبط شود، بعد با بازه‌ی انتخابی خروجی گرفته شود: MAT (برای فایل‌های بزرگ‌تر از 2 GB چند فایل یا v7.3)، CSV به‌صورت stream (نه همه‌ی آرایه در RAM مثل ScopeExport.ToCsv فعلی)، WAV، VCD، و Excel.
+7. محدودیت Excel: هر sheet حداکثر 1,048,576 سطر دارد؛ پس خروجی xlsx باید فقط داده‌ی decimate‌شده یا بازه‌ی انتخابی را بنویسد، به‌علاوه‌ی sheet متادیتا (نرخ، واحد، تنظیمات کانال، provenance). داده‌ی کامل در native و MAT بماند. نوشتن xlsx بدون وابستگی خارجی با ZIP و OpenXML ممکن است، یا با یک کتابخانه مثل ClosedXML (تصمیم وابستگی با شماست).
+8. Reader: ضبط‌های بزرگ باید با memory-mapped file و یک MinMaxPyramid (درخت min/max چندسطحی) زوم شوند تا نمایش صدها میلیون نمونه بدون بارگذاری کامل ممکن شود.
+U5 — IFFT و «Spectral Lab»: استخراج، بازسازی، ویرایش، اعمال به DAC
+وضعیت فعلی: SpectrumEditor یک فریم تحلیل را ویرایش می‌کند (ApplyMask، ScaleBin، RotateBin، Undo/Redo) و ToWaveform همان یک فریم را با IFFT برمی‌گرداند (با enforce کردن خروجی حقیقی). FilterDesign و FilteredSource فیلتر FIR و biquad جداگانه دارند و ArbEditorSession.FromCapture/ToCapture پل به ویرایشگر موج است. کمبودها: بازسازی سیگنال طولانی (overlap-add)، روش‌های استخراج هوشمند، و حلقه‌ی بسته تا DAC.
+خط لوله: منبع (capture، بافر زنده، فایل) ← تحلیل (FFT یا STFT) ← روش استخراج ← بازسازی با overlap-add یا overlap-save ← سیگنال نتیجه ← Waveform Editor یا Signal Lab ← seam-safe شدن (LoopSeam موجود) ← تطبیق نرخ ← DAC (OutputRack و DacClock).
+روش‌های استخراج (هر کدام یک «Extractor» با رابط یکسان):
+1. شانه‌ی هارمونیک: f0 با FftPeakDetector و PeakInterpolation پیدا شود؛ هارمونیک‌های انتخابی (همه، فقط فرد، فقط زوج، ۱ تا N) نگه داشته شوند. خروجی دوم: «باقی‌مانده = اصلی منهای هارمونیک‌ها» برای تحلیل اعوجاج و نویز.
+2. مدل سینوسی (Top-K peaks): K قله با دامنه، فرکانس و فاز تخمین زده شود و با بانک oscillator سنتز شود. چون فرکانس‌ها به شبکه‌ی bin گرفتار نیستند، مشکل نشت و «دوره‌ی غیرصحیح در IFFT» ندارد و طول دلخواه می‌دهد؛ بهترین گزینه برای سیگنالی که می‌خواهید تمیز به DAC بدهید.
+3. ماسک رسم‌شده روی طیف (موجود: ماسک و zone mask) با پیش‌نمایش زنده‌ی بازسازی.
+4. فیلتر STFT متغیر با زمان: ماسک روی spectrogram نقاشی یا پاک شود؛ با پنجره‌های COLA (Hann با 50% یا 75% overlap) بازسازی بدون خطا.
+5. فیلتر فاز صفر: forward-backward برای IIR (filtfilt) و FIR خطی‌فاز با overlap-save برای رکوردهای طولانی؛ تأخیر گروهی صفر تا شکل موج جابه‌جا نشود.
+6. Spectral subtraction و Wiener: پروفایل نویز از یک قطعه‌ی فقط-نویز گرفته شود.
+7. میانگین همگام (synchronous / comb averaging): سیگنال تناوبی با تریگر هم‌تراز شده و میانگین گرفته شود تا مؤلفه‌ی تناوبی از نویز جدا شود.
+8. تبدیل تحلیلی Hilbert: پوشش (envelope)، فرکانس لحظه‌ای و جداسازی SSB.
+9. Cepstrum برای هارمونیک‌های متراکم و پژواک؛ wavelet denoise (روی CwtAnalysis موجود)؛ median و Savitzky–Golay برای نویز ضربه‌ای.
+حفاظ‌های کیفیت (الزامی): نمایش قبل و بعد با THD، SNR و انرژی باقی‌مانده (Parseval)؛ تست رفت‌وبرگشت IFFT(FFT(x)) با خطای کمتر از حدود 1e-12 برای دقت double؛ حفظ فاز؛ مدیریت DC و Nyquist؛ و نمایش «خطای بازسازی» روی چارت.
+اعمال به DAC (حلقه‌ی بسته):
+1. تغییر نرخ با resampler چندفازی به نرخ واقعی DAC (DacClock)، و انتخاب تعداد صحیح دوره برای حلقه‌ی بدون درز (LoopSeam).
+2. نرمال‌سازی به بازه‌ی DAC و کوانتیزه کردن 12 بیتی با dither یا noise-shaping.
+3. جبران افت sinc نگه‌دارنده‌ی مرتبه صفر DAC با پیش‌تأکید معکوس‌sinc.
+4. Predistortion تکرارشونده: خروجی DAC به ورودی ADC برگردانده شود، با هدف مقایسه شود، و معکوس خطا در شکل موج بعدی اعمال شود (چند تکرار تا همگرایی). این همان کاری است که شما می‌خواهید: سیگنال را بگیرید، فیلتر کنید، تمیزش را ویرایش کنید و دوباره بدهید، ولی با تضمین اندازه‌گیری‌شده.
+5. دکمه‌ی «Send to Waveform Editor» و «Send to Signal Lab» در هر مرحله، با ToCapture/FromCapture موجود.
+ترتیب پیشنهادی پیاده‌سازی: U1 مرحله‌ی N پارامتری ← U2 و U3 (موتور و مصرف‌کننده‌ها) ← U4 رکوردر ← U5 با شروع از «مدل سینوسی» و «شانه‌ی هارمونیک».
+ایده‌ها و خلاقیت‌ها برای تبدیل به آزمایشگاه کامل آنالوگ و دیجیتال
+منبع ایده‌ها: فهرست قابلیت‌های ابزارهایی که از آن‌ها اطلاع دارم (Digilent WaveForms، Saleae Logic 2، PicoScope، Keysight InfiniiVision، Tektronix MDO، Rigol) به‌علاوه‌ی خلاقیت خودم. این‌ها از حافظه‌ام آمده‌اند و در این گفتگو از اینترنت دوباره تأیید نشده‌اند. چیزهایی که پروژه‌ی شما از قبل دارد (FRA، Impedance، Eye و Jitter، Mask، Decoderها، Test Sequence، SCPI) اینجا تکرار نشده‌اند مگر برای ارتقا. ستون «اندازه»: S کوچک، M متوسط، L بزرگ.
+آنالوگ و اندازه‌گیری
+ایده
+جزئیات
+اندازه
+تحلیل‌گر طیف با RBW و VBW
+span و RBW مستقل از طول FFT، peak hold و max hold، channel power، OBW، ACPR، spur finder
+M
+پیش‌انطباق EMC
+روی EmcAnalysis موجود: آشکارساز quasi-peak مطابق CISPR، خطوط حد، جدول antenna factor، گزارش pass/fail
+L
+مشخصه‌یابی ADC
+ENOB، SINAD، SFDR، و INL/DNL با روش histogram کد برای ADC خود STM32؛ ابزار بی‌نظیر برای کارهای شما
+M
+کالیبراسیون داخلی
+ضریب gain، offset و skew هر کانال، خودکالیبراسیون با حلقه‌ی DAC به ADC، ذخیره‌ی ضرایب با تاریخ و گواهی
+M
+تحلیل ریل تغذیه
+ripple و نویز، PSRR، پاسخ پله‌ی بار، ثبت inrush، پیوند با Power Profiler موجود
+M
+ترسیم مشخصه‌ی قطعه (Curve Tracer)
+I–V دیود و ترانزیستور با DAC و مقاومت شنت (نیاز به سخت‌افزار)
+L
+بازیابی ساعت نرم‌افزاری (CDR)
+برای eye diagram سیگنال‌های بدون خط clock
+L
+مقایسه با مرجع طلایی
+ذخیره‌ی شکل موج مرجع، نمایش اختلاف و آشکارسازی ناهنجاری آماری
+M
+پهنای باند قابل انتخاب BW-limit
+به‌جای «20 MHz» ثابت (یافته‌ی A-06)، چند گزینه نسبت به نرخ نمونه
+S
+تشخیص خودکار probe
+شناسایی 1X یا 10X با مقاومت شناسه (نیاز به سخت‌افزار)
+S
+دیجیتال و پروتکل
+ایده
+جزئیات
+اندازه
+decoderهای تازه
+SWD، I3C، SD (SPI و SDIO)، USB کم‌سرعت و تمام‌سرعت، WS2812، DShot، SENT، SPI-flash در سطح فرمان
+L
+تحلیل‌گر حالت (State Analyzer)
+نمونه‌برداری با clock خارجی، نمایش جدول حالت‌ها
+M
+تحلیل سیگنال دیجیتال
+زمان صعود، overshoot، skew بین خطوط bus، شناسایی تداخل (contention)
+M
+مولد پروتکل با تزریق خطا
+تولید فریم I2C، SPI، UART و CAN، با خطای عمدی (روی FaultInjection موجود)
+M
+تحلیل‌گر سطح بالا (High-Level Analyzer)
+افزونه‌ی کاربر برای ترجمه‌ی فریم‌ها به معنی (مثل Logic 2)
+L
+سطح آزمایشگاه (یکپارچگی)
+ایده
+جزئیات
+اندازه
+timeline یکپارچه
+آنالوگ، دیجیتال، eventهای decode، لاگ ترمینال سریال و Power روی یک محور زمان؛ کلیک روی یک event همه‌ی نمایش‌ها را به همان لحظه می‌برد
+L
+trigger طیفی
+تریگر وقتی دامنه‌ی یک باند از آستانه رد شود (روی U2/U3)
+M
+zone trigger
+رسم ناحیه روی صفحه و تریگر وقتی شکل موج وارد یا خارج شود
+M
+حافظه‌ی قطعه‌بندی‌شده و history
+موجود است (SegmentedCollector، HistoryStore)؛ ارتقا: جستجو و مرتب‌سازی history بر اساس اندازه‌گیری
+S
+اتوماسیون تولید
+توالی تست با جدول حدود، شماره‌ی سریال، گزارش HTML، آمار SPC (روی TestSequence و HtmlReport)
+M
+API بیرونی
+REST و WebSocket؛ SCPI روی TCP سازگار با PyVISA؛ بسته‌ی MATLAB و پایتون
+M
+بسته‌ی مدرک (Evidence Pack)
+یک دکمه: PDF یا HTML با نمودارها، اندازه‌گیری‌ها، تنظیمات، نسخه‌ی firmware و امضای هش
+M
+آزمایش‌های آموزشی هدایت‌شده
+روی LabTemplate موجود: مراحل، چک خودکار نتیجه، نمره
+M
+دستیار هوشمند محلی
+توضیح فریم‌های decode‌شده و پیشنهاد علت ناهنجاری؛ کاملاً اختیاری و قابل خاموش
+L
+کارایی و اعتماد داده
+ایده
+جزئیات
+اندازه
+MinMaxPyramid
+درخت min/max چندسطحی برای زوم روان رکوردهای صدمیلیون‌نمونه‌ای
+M
+memory-mapped برای رکوردهای عمیق
+خواندن بدون بارگذاری در RAM (پیوند با U4)
+M
+شمارنده‌ی ترتیب و checksum هر فریم
+کشف از دست رفتن بسته با دقت نمونه (پایه‌اش با wire-gap موجود است)
+S
+پروفایل کارایی داخلی
+صفحه‌ی زنده‌ی بار هر job و هر thread، تأخیر tick، فریم‌های حذف‌شده
+S
+سخت‌افزار جانبی (اختیاری، مکمل آزمایشگاه)
+• منبع تغذیه‌ی قابل برنامه‌ریزی و بار الکترونیکی کنترل‌شده از نرم‌افزار؛ ماتریس رله برای سوئیچ بین نقاط تست؛ ورودی ایزوله‌ی ولتاژ بالا؛ اندازه‌گیری چهارسیمه برای مقاومت‌های کوچک.
+اولویت پیشنهادی من برای رسیدن به «بهترین»
+1. اول اطمینان: رفع یافته‌های بخش A، سپس ادامه‌ی ممیزی بخش‌های B تا J.
+2. دوم زیرساخت: U1 با N پارامتری، U2 و U3، سپس U4.
+3. سوم تمایز: U5 (Spectral Lab)، timeline یکپارچه، کالیبراسیون و مشخصه‌یابی ADC.
+UI/UX — طراحی پیشنهادی (با تمرکز روی Logic Analyzer)
+حدود شواهد: برنامه را اجرا نکرده‌ام و تصویری از آن ندارم؛ این بخش فقط از روی XAML و کد-پشت‌صحنه‌ی LogicAnalyzerWindow، DigitalLaneChart و پنجره‌های دیگر نوشته شده. هر «مشاهده» قابل بررسی در همان فایل است، و هر «پیشنهاد» قضاوت طراحی من است.
+مشاهده‌های واقعی در Logic Analyzer
+1. چیدمان: نمودار لاین‌ها، جداکننده، و یک dock راست با عرض 430 پیکسل (بین 300 و 640) برای decoderها و جدول‌ها. نوار eventها زیر نمودار با ارتفاع 52.
+2. لاین‌ها: ثابت 16 تا (LaneCount = 16)؛ تغییر نام با دابل‌کلیک و جابه‌جایی با کشیدن موجود است (کار خوب).
+3. مارکر: فقط دو مارکر A و B، و انتخاب لاین مرجع با یک ComboBox جدا.
+4. کیبورد: فقط Space و D و F در OnWindowPreviewKeyDown (خط ۲۷۸ تا ۳۰۱).
+5. دسترس‌پذیری: ۲۰ ToolTip، صفر AutomationProperties، ۷۴ مورد Width ثابت در XAML، و فونت‌ها بین 10 و 11.5 پوینت.
+6. زبان: بعضی متن‌ها از DynamicResource می‌آیند ولی بعضی انگلیسیِ ثابت‌اند: «decoder editor»، «Decode rows»، «Measurements»، «Lane stats»، «Find»، «pattern trigger»، «Export VCD…»، «Save session…». برای کاربر فارسی‌زبان نیمه‌ترجمه‌شدن آزاردهنده است.
+7. منبع Capture: حدود ۱۹ دموی تولیدشده (UART، I²C، SPI، CAN FD، JTAG و ...) در همان ComboBox الگوهای واقعی قرار دارند و رابط واقعی را شلوغ می‌کنند.
+8. گزینه‌های decoder: ۱۲ پنل گزینه‌ی مخصوص هر پروتکل هست که با Visibility عوض می‌شود (خوب) ولی همه در یک ScrollViewer با MaxHeight 340 جا می‌گیرند.
+پیشنهادهای Logic Analyzer
+• X1 — معماری اطلاعات: سه ناحیه‌ی روشن: «Acquire» (منبع، نرخ، trigger، دکمه‌ی Capture)، «Lanes» (نمودار)، «Analyze» (decoder، جستجو، جدول‌ها). دموها را به یک حالت جدا با کلید «Simulator» ببرید تا رابط دستگاه واقعی تمیز بماند.
+• X2 — لاین Bus: چند لاین انتخابی را «Group as bus» کنید؛ یک لاین واحد با مقدار hex، decimal یا ASCII (قابل تعویض) و قابلیت باز و بسته شدن. باندهای decoder مستقیماً روی همان لاین‌ها دیده شوند، نه فقط در جدول سمت راست.
+• X3 — مدیریت لاین: مخفی کردن، جمع کردن (collapse)، سنجاق به بالا، رنگ برای هر لاین یا گروه با پالت امن برای کوررنگی، پیش‌تنظیم ارتفاع لاین، و نشان‌های آماری کوچک (فرکانس، duty) با SetLaneBadge موجود.
+• X4 — مارکرهای نامحدود: M1 تا Mn با نام، جدول اختلاف زمان بین هر دو مارکر، snap به لبه‌ی هر لاین، کلید میان‌بر برای افزودن در موقعیت ماوس، و صفر زمانی قابل انتخاب (لحظه‌ی trigger یا مارکر دلخواه). یادداشت متنی روی مارکر در فایل session ذخیره شود.
+• X5 — ناوبری: نوار eventها (TimelineStrip) به یک minimap با نقشه‌ی چگالی و پنجره‌ی قابل کشیدن تبدیل شود؛ زوم با کشیدن مستطیل؛ دابل‌کلیک روی باند decoder = زوم روی همان فریم؛ کلیدهای N و P برای event بعدی و قبلی، و Ctrl+جهت برای لبه‌ی بعدی روی لاین انتخابی؛ چرخ ماوس = زوم حول ماوس، Shift+چرخ = پن، Ctrl+چرخ = اسکرول لاین‌ها؛ پشتیبانی pinch در تاچ‌پد.
+• X6 — نوار پرس‌وجو واحد: «Find» و «pattern trigger» را در یک نوار ادغام کنید با نحو خوانا مثل D3 rising and D0 == 1 یا i2c.addr == 0x50 and nack، با تکمیل خودکار و تاریخچه. نتیجه‌ها به صورت لیست مارکر، و یک دکمه‌ی «Use as trigger» همان عبارت را به trigger تبدیل کند. سازنده‌ی بصری: کلیک روی لبه‌ی یک لاین در نمودار یک شرط trigger اضافه کند.
+• X7 — جادوگر decoder: انتخاب پروتکل ← پیشنهاد خودکار با ProtocolAutoDetect موجود ← تخصیص پایه‌ها با کلیک روی لاین‌ها ← پیش‌نمایش چند فریم اول قبل از تأیید. فقط گزینه‌های ضروری دیده شوند و بقیه زیر «Advanced». پیش‌تنظیم هر پروتکل (مثلاً UART با 115200 و 8N1). فیلتر ردیف‌ها (فقط خطا، فقط یک آدرس)، کپی به صورت hex یا ASCII، و کلیک روی ردیف جدول = زوم روی همان نقطه.
+• X8 — بازخورد وضعیت: نوار وضعیت با حالت‌های واضح (آماده، منتظر trigger، در حال ضبط، پر شدن بافر با درصد)؛ خطاهای درون‌خطی به‌جای پنجره‌ی مودال؛ پیام‌های گذرا با دکمه‌ی Undo؛ و «حالت خالی» با راهنمای اولین استفاده وقتی دستگاه وصل نیست.
+• X9 — ظاهر و چگالی: حداقل فونت 12 پوینت، سه حالت چگالی (فشرده، معمولی، لمسی)، چیدمان با واحدهای نسبی به‌جای ۷۴ عرض ثابت، فاصله‌گذاری روی شبکه‌ی 4/8 پیکسل، آیکون‌های واقعی (Segoe Fluent) به‌جای نمادهای متنی مثل ＋ ⧉ × ✓، و پالت پرکنتراست.
+• X10 — دسترس‌پذیری و زبان: AutomationProperties.Name برای همه‌ی کنترل‌ها، ترتیب Tab منطقی، پشتیبانی RTL فارسی (FlowDirection)، حذف کامل رشته‌های انگلیسیِ ثابت (فهرست بالا)، و گزینه‌ی ارقام فارسی.
+• X11 — کشف‌پذیری: پالت فرمان (Ctrl+K) که همه‌ی عمل‌های همه‌ی پنجره‌ها را جستجو کند؛ نمایش میان‌برها با کلید ? (به KeyboardMapWindow موجود وصل شود)؛ منوی راست‌کلیک روی لاین، مارکر و باند decoder؛ تور راهنمای اولین اجرا.
+• X12 — فضای کار (Workspace): ذخیره و بازیابی چیدمان برای هر کار («دیباگ UART»، «راه‌اندازی SPI flash») روی چند مانیتور؛ و یک مکان‌نمای زمانی سراسری که LA، اسکوپ و FFT را همگام نگه دارد.
+• X13 — ادغام پنجره‌های دیجیتال: LogicAnalyzerWindow، DigitalScopeWindow و MixedSignalWindow سه پنجره برای یک حوزه‌اند و بار ذهنی ایجاد می‌کنند. پیشنهاد: یک «Digital Workspace» با حالت‌ها (فقط دیجیتال، اسکوپ دیجیتال، مختلط) و محور زمان و مارکر مشترک.
+بقیه‌ی پنجره‌ها
+پنجره
+ایده‌ی UX
+Oscilloscope
+کارت هر کانال (coupling، probe، BW، invert، scale در یک نوار عمودی)؛ دستگیره‌ی trigger روی خود نمودار با کشیدن؛ اندازه‌گیری با کشیدن مستطیل روی نمودار؛ نوار history با scrub؛ نشان‌های اندازه‌گیری سنجاق‌شده روی نمودار؛ Autoscale با Undo؛ استفاده از KnobModel برای دستگیره‌های واقعی
+FFT
+کشیدن span و center روی خود چارت؛ جدول peak با کلیک = مارکر؛ مارکرهای هارمونیک خودکار در k·f0؛ هم‌پوشانی کانال‌ها با رنگ هر کانال؛ همگام‌سازی با spectrogram
+Signal Lab و Arb Editor
+Undo و Redo همیشه دیده شوند؛ snap به عبور از صفر؛ پیش‌نمایش قبل از اعمال؛ مقایسه‌ی A/B با اصلی؛ کشیدن و رها کردن فایل برای import
+رکوردر (U4)
+دکمه‌ی قرمز Record همیشه در دسترس، نشانگر ضبط، انتخاب track، برآورد حجم و زمان، هشدار فضای دیسک
+سراسری
+نوار واحد Run، Stop، Single؛ مرکز خطا و لاگ؛ همه‌ی تأییدها با Undo به‌جای دیالوگ؛ تم و چگالی در یک جا
+اولویت اجرا
+1. سریع (روزها): یکدست کردن رشته‌ها با Loc (X10)، حداقل فونت 12 (X9)، ToolTip و AutomationProperties برای همه‌ی کنترل‌ها، کلیدهای N و P (X5)، جدا کردن دموها به حالت Simulator (X1)، چند مارکر (X4).
+2. متوسط: لاین Bus و باند decoder روی لاین‌ها (X2)، نوار پرس‌وجو (X6)، جادوگر decoder (X7)، minimap (X5).
+3. بزرگ: Digital Workspace (X13)، فضای کار و مکان‌نمای سراسری (X12)، پالت فرمان (X11).
+چک‌های قابل‌خودکارسازی برای agent مقصد: شمارش رشته‌های ثابت در XAML که DynamicResource ندارند؛ حداقل FontSize در همه‌ی XAMLها؛ تعداد کنترل‌های بدون AutomationProperties.Name؛ تعداد Width ثابت. این چهار عدد را قبل و بعد گزارش کند.
+U6 — مشخصات کامل دکمه‌ی Autoset (قابل پیاده‌سازی)
+منابع و حدود اطمینان: رفتار Keysight Infiniium از مستندات رسمی خودش خوانده شده (آدرس‌ها در پایان این بخش). رفتار Tektronix و سایر برندها و عددهای آستانه‌ی «معمول» از حافظه‌ی من است و در این گفتگو تأیید نشده؛ هرجا چنین است علامت «تأییدنشده» زده‌ام. دفترچه‌ی مدل مرجع خودتان را قبل از قفل کردن عددها ببینید.
+وضعیت فعلی در OcsFFT (مشاهده‌ی مستقیم کد)
+• محل: OscilloscopeWindow.xaml.cs متد OnAutoSet (خط ۱۴۲۸۱ به بعد)؛ دکمه‌ی AutoSetButton در XAML خط ۱۱۶.
+• کاری که می‌کند: فقط محور عمودی (V/div و Position) برای کانال‌های فعال. از ۴۰۹۶ نمونه‌ی آخر min و max می‌گیرد.
+• قانون سه‌حالته: (۱) trace قابل‌دیدن با span حداقل 0.5 div یا یک DC خالص: دست‌نخورده می‌ماند. (۲) قابل‌دیدن ولی خیلی باریک: فقط rescale می‌شود. (۳) خارج از graticule: اول با Position بازگردانده می‌شود، و فقط اگر جا نشد V/div عوض می‌شود.
+• کاری که نمی‌کند: Time/div، trigger (منبع، سطح، شیب، coupling، حالت Auto/Normal)، حالت acquire، XY، zoom، تحلیل فرکانس. هیچ Undo هم ندارد.
+• تاریخچه: این قانون «هرگز به trace قابل‌دیدن دست نزن» نتیجه‌ی خواسته‌ی خود شما در R282y است (DC کانال ۲ باید روی صفر بماند و Autoset آن را وسط می‌آورد). پس رفتار فعلی یک «Rescue» است، نه یک Autoset استاندارد. هر دو لازم‌اند؛ پیشنهاد من در پایین هر دو را نگه می‌دارد.
+• AS-01 (Low): min و max از ۴۰۹۶ نمونه‌ی خام گرفته می‌شود، پس یک spike یا glitch مقیاس را خراب می‌کند. همچنین Inf در ورودی want را بی‌نهایت و V/div را حداکثر می‌کند. راه‌حل: صدک 0.5 و 99.5 یا همان TopBase موجود در MeasurementMath، و رد کردن نمونه‌ی غیرمتناهی.
+تعریف استاندارد (آنچه اسکوپ‌های صنعتی انجام می‌دهند)
+مستندات Infiniium می‌گوید Auto Scale سه کار می‌کند: مقیاس و offset عمودی همه‌ی کانال‌های روشن، سطح trigger و پهنای باند trigger، و مقیاس و position افقی کانال روشنِ با کمترین شماره. سطح trigger روی میانگین سیگنال قرار می‌گیرد (ورودی 0 تا 0.6 V یعنی 0.3 V). مقدار Vmin 2.5 div پایین‌تر از مرکز صفحه گذاشته می‌شود. اگر چند کانال روشن باشد مقیاس افقی بر اساس کمترین شماره تعیین می‌شود. اگر trigger آزاد (free-run) باشد، شکل موج به‌صورت عمودی در مرکز صفحه می‌نشیند. یک فرمان فقط‌عمودی (:SYSTem:AUToscale:VERTical) هم جدا وجود دارد، و خطاهای مشخص مثل «No valid sources are turned on» و «Could not detect data rate» گزارش می‌شوند.
+اسکوپ‌های رومیزی Tektronix و Keysight طبق توضیح عمومی هر دو این مراحل را دارند: تشخیص فرکانس غالب و دامنه‌ی peak-to-peak، تنظیم V/div برای جا شدن دامنه، انتخاب time/div برای نمایش چند دوره، و تنظیم trigger برای پایدار شدن تصویر.
+الگوریتم پیشنهادی (مرحله‌به‌مرحله)
+1. ذخیره‌ی حالت قبلی همه‌ی تنظیماتی که Autoset ممکن است عوض کند، برای دکمه‌ی Undo Autoset (در Tektronix هم وجود دارد؛ تأییدنشده).
+2. اعتبارسنجی: حداقل یک کانال روشن با داده. وگرنه پیام «No valid sources» و هیچ تغییری.
+3. جمع‌آوری: حداقل 64k نمونه یا 0.25 تا 1 s از هر کانال فعال با بالاترین نرخ نمونه‌ی موجود (نه با نرخ decimate شده).
+4. تحلیل هر کانال (آماره‌ی مقاوم):
+    ◦ Vmin و Vmax با صدک 0.5 و 99.5 (یا TopBase)؛ Vpp، میانگین، RMS نویز.
+    ◦ فرکانس با عبور از صفر با hysteresis (بعد از رفع A-07)؛ اگر شکست خورد، قله‌ی FFT یا خودهمبستگی.
+    ◦ Duty و نوع سیگنال: DC، تناوبی، پالسی (duty کمتر از 10٪ یا بیشتر از 90٪)، burst، نویزی، غیرتناوبی.
+5. عمودی (هر کانال روشن): مقدار want = Vpp / 6 (یعنی سیگنال حدود 6 از 8 div را پر کند)، گرد کردن به بالا روی نردبان 1-2-5 (همان VdivValues). سیاست offset قابل انتخاب: Center (وسط بودن midline، پیش‌فرض Tek)، Keysight (Vmin روی 2.5 div زیر مرکز)، Preserve ground (صفر ولت سر جای خودش؛ رفتار فعلی شما). با چند کانال: حالت هم‌پوشان (همه مرکز) یا چیده‌شده (هر کانال یک بخش عمودی جدا).
+6. افقی (از کانال روشن با کمترین شماره‌ای که فرکانس معتبر دارد): tdiv = round125(N / (f × 10)) با N برابر 3 دوره (بازه‌ی 2 تا 5)، گرد کردن روی نردبان SdivLadderValues (1 µs تا 1 s). برای سیگنال پالسی با duty کوچک، N را طوری بزرگ کنید که حداقل ۲ دوره دیده شود. برای سیگنال غیرتناوبی، time/div فعلی حفظ شود. اگر f بیشتر از fs/10 باشد (کمتر از 10 نمونه در دوره)، هشدار «undersampled» و گرفتن بیشترین نرخ.
+7. Trigger: منبع = کمترین شماره‌ی کانال با سیگنال معتبر؛ نوع Edge؛ شیب Rising (برای پالس با duty کمتر از 50٪)؛ سطح = 50٪ بین Vmin و Vmax مقاوم (Tek؛ Keysight میانگین را می‌گذارد)؛ coupling = DC؛ حالت Auto تا حتی بدون trigger تصویر بیاید؛ holdoff به کمینه؛ موقعیت trigger وسط صفحه.
+8. حالت‌های جانبی: حالت XY به YT برگردد؛ zoom بسته شود؛ averaging و persistence پاک شوند؛ اگر در Single بود به Run برگردد؛ حالت acquire به Normal (Sample) برگردد، مگر اینکه Peak Detect مفید باشد (تأییدنشده برای Tek).
+9. تأیید و تکرار: بعد از اعمال، یک بار دیگر بگیرید و بسنجید: کلیپ شدن (نمونه‌ای روی ±4 div)، دیده شدن حداقل 2 دوره. حداکثر ۳ تکرار و سقف زمانی 2 تا 3 ثانیه.
+10. گزارش: در ConfigHint فرکانس، دامنه و نوع تشخیص‌داده‌شده را نشان دهید («1.00 kHz، 3.3 Vpp، Square»)، و در شکست یک پیام مشخص: «No valid sources»، «No signal detected»، «Signal too small»، «Frequency out of range». یک دکمه‌ی Undo کنار پیام.
+آستانه‌های پیشنهادی (قابل تنظیم، تأییدنشده برای هر مدل)
+پارامتر
+مقدار پیشنهادی
+توضیح
+کمینه دامنه
+بزرگ‌تر از 5 برابر RMS نویز و حداقل 4 LSB
+زیر این مقدار «سیگنال» حساب نمی‌شود
+کمینه فرکانس
+حداقل 2 دوره در پنجره‌ی جمع‌آوری
+برای پنجره‌ی 1 s یعنی حدود 2 Hz. در دفترچه‌ها معمولاً حدود 20 Hz ذکر می‌شود (تأییدنشده)
+بیشینه فرکانس
+fs / 10
+کمتر از 10 نمونه در دوره قابل‌اعتماد نیست
+duty
+1٪ تا 99٪
+بیرون از آن «پالس نادر» حساب می‌شود
+پر کردن عمودی
+حدود 6 از 8 div
+حاشیه برای overshoot
+تعداد دوره‌ی نمایش
+2 تا 5 (پیش‌فرض 3)
+
+سقف زمان
+2 تا 3 s
+
+حالت‌های دکمه (پیشنهاد برای حفظ خواسته‌ی R282y)
+دکمه‌ی اصلی Autoset (استاندارد کامل) به‌علاوه‌ی یک منوی کشویی کوچک کنارش: «Vertical only» (مثل فرمان فقط‌عمودی Keysight)، «Horizontal only»، «Rescue only» (همان رفتار فعلی بدون دست‌زدن به trace قابل‌دیدن)، و تیک «Preserve my positions» که سیاست offset را روی Preserve ground می‌گذارد. هر تغییر مثل قبل از طریق اسلایدرهای خود پنل اعمال شود تا چیزی مخفی یا ناهمگام نماند (همان اصل فعلی پروژه).
+Autoset برای بخش‌های دیگر
+• Logic Analyzer: آستانه‌ی هر لاین روی 50٪ بین دو سطح سیگنال، time/div برای نمایش حدود 10 تا 20 لبه، روشن کردن فقط لاین‌های فعال؛ با ProtocolAutoDetect (وصل‌نشده، بخش D-02) پیشنهاد پروتکل.
+• FFT: span از 0 تا حدود 10 برابر فرکانس اصلی یا Nyquist، مرجع دامنه روی قله به‌علاوه‌ی 10 dB، پنجره و RBW خودکار.
+• چندکاناله (U1): منبع trigger و مقیاس افقی از کمترین شماره‌ی کانال با فرکانس معتبر؛ مقیاس عمودی مستقل برای هر کانال.
+نقاط اتصال در کد
+اسلایدرهای _vdiv[ch] و _position[ch] و نردبان VdivValues؛ نردبان SdivLadderValues برای time/div؛ TrigLevelBox، TrigEdgeCombo، TrigCouplingCombo؛ RunButton و SingleButton. یک موتور AutosetEngine در Core (بدون UI) که فقط تنظیمات پیشنهادی را برگرداند، و UI آن‌ها را از طریق همان handlerها اعمال کند؛ به این ترتیب هم قابل تست واحد است و هم Undo ساده می‌شود.
+تست پذیرش
+سینوس 1 kHz با دامنه‌ی 2 Vpp و DC برابر 1.5 V (انتظار: V/div=0.5، دو تا پنج دوره روی صفحه، trigger روی حدود 1.5 V)؛ مربعی 100 kHz با duty برابر 10٪؛ DC خالص (انتظار: پیام «No signal» و بدون تغییر time/div)؛ نویز سفید (انتظار: پیام «No valid periodic signal»)؛ spike تکی روی سینوس (دامنه نباید به‌خاطر spike منفجر شود، AS-01)؛ دو کانال با فرکانس‌های متفاوت (افقی از کانال با کمترین شماره)؛ Undo باید دقیقاً حالت قبلی را برگرداند.
+منابع (Keysight): helpfiles.keysight.com/csg/d9300a/Help/Infiniium-UG/Content/Topics/Home/Front_Panel/autoscale.htm و helpfiles.keysight.com/csg/d9300a/Help/Infiniium-PG/Content/Topics/Commands/SYSTem/AUToscale.htm و keysight.com/used/.../what-is-autoset-in-oscilloscopes.
