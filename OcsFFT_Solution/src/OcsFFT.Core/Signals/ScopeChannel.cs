@@ -303,6 +303,18 @@ namespace Enf.OcsFFT.Core.Signals
                 // (the world outside the instrument comes first).
                 double v = chunk[i] * probe * scale + offset;
 
+                // R125 (A-05, the R19 law in the StreamAverager's shape):
+                // a non-finite sample — a NaN from a compute feed, or an
+                // Inf born of probe*scale overflow — is SKIPPED: it reads
+                // NaN (the honest gap) and never touches the capacitor or
+                // BW state. Fed to the recursions it poisoned the whole
+                // channel (every later sample NaN) until Reset.
+                if (double.IsNaN(v) || double.IsInfinity(v))
+                {
+                    chunk[i] = double.NaN;
+                    continue;
+                }
+
                 double coupled = 0.0;
                 if (_coupling == ChannelCoupling.DC)
                 {

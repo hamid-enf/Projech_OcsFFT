@@ -25279,8 +25279,8 @@ def check_r26_rolling_modes_round():
                 "_alpha = 2.0 / (n + 1);",
                 "if (!_has || double.IsNaN(_y) || double.IsInfinity(_y))",
                 "public sealed class StreamEnvelope",
-                "_out[2 * k] = _minVal[_minHead];",
-                "_out[2 * k + 1] = _maxVal[_maxHead];",
+                "_out[2 * k] = _minCount > 0 ? _minVal[_minHead] : double.NaN;",
+                "_out[2 * k + 1] = _maxCount > 0 ? _maxVal[_maxHead] : double.NaN;",
                 "_carryHas = chunk.Length - consumed == 1;",
                 "if (double.IsNaN(v) || double.IsInfinity(v)) return;   // unordered — not a min/max fact"):
         if tok not in acq:
@@ -26751,7 +26751,7 @@ def check_r33_using_coverage_round():
     for token in ('public const int TopBaseBuckets = 256;',
                   'public const int TopBaseSeparationBuckets = 8;',
                   'private const int TopBaseClusterCap = 4;',
-                  'if (hist[modeA] * 32 < count)',
+                  'if ((long)hist[modeA] * 32 < count)',
                   'int floor = Math.Max(2, count / 200);',
                   'if (Math.Abs(b - modeA) < TopBaseSeparationBuckets) continue;',
                   'hist[aLo - 1] * 4 >= hist[modeA]'):
@@ -34797,6 +34797,82 @@ CHECKS.extend([
 
 CHECKS.extend([
     ("R121 the accessibility round (his CS0051: DecoderWindow.Refresh — public on a public window — exposed the INTERNAL DecodeRowItem; the R120 audit verified existence, never signature legality): THE LAW (a public surface carries only public types; the shared row DTO is public currency), the one-word fix, the manual adjudication of all 34 less-accessible types in App (every public-line hit is a private row's own ctor — capped, legal), and the standing guard: the accessibility sweep (enclosing-class accessibility stack; capped members never flag; same-file + Outer.Inner forms; teeth proven on his exact line). Mirror-first: mirror_r121_accessibility.py, 5 laws", check_r121_accessibility),
+])
+
+
+
+def check_r125_finite_honesty():
+    """R125 -- AUDIT V3's finite-honesty cluster (A-01 StreamEnvelope
+    chunk[-1] crash on carry+empty; A-02 phantom 0.0/stale extrema on
+    all-NaN envelope windows; A-05 one NaN poisoning ScopeChannel's
+    capacitor/BW state until Reset; A-10 TopBase int32 wrap past ~67M;
+    A-11 the statistics family's three inconsistent NaN behaviors;
+    A-16 Welford/histogram poison): ONE LAW (R19 codified): a
+    non-finite sample is skipped -- never fed to state, never counted;
+    an output that must exist carries NaN, never a plausible number.
+    Mirror-first: mirror_r125_finite_honesty.py."""
+    problems = []
+    root = SOLUTION
+
+    def body(*parts):
+        path = os.path.join(os.path.dirname(root), *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    acq = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "ScopeAcquisition.cs")
+    if acq is not None:
+        if acq.count("if (chunk.Length == 0) return chunk;") < 3:
+            problems.append("ScopeAcquisition: a stream mode lost its empty-chunk guard (A-01)")
+        for pin in ("_minCount > 0 ? _minVal[_minHead] : double.NaN",
+                    "_maxCount > 0 ? _maxVal[_maxHead] : double.NaN"):
+            if pin not in acq:
+                problems.append("StreamEnvelope lost its honest-gap emit (%r, A-02)" % pin)
+    chan = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "ScopeChannel.cs")
+    if chan is not None and "chunk[i] = double.NaN;" not in chan:
+        problems.append("ScopeChannel lost the non-finite skip (A-05)")
+    mm = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "MeasurementMath.cs")
+    if mm is not None:
+        for pin in ("result.Count = finite;",
+                    "(long)hist[modeA] * 32",
+                    "(long)hist[aLo - 1] * 4", "(long)hist[aHi + 1] * 4",
+                    "(long)hist[bLo - 1] * 4", "(long)hist[bHi + 1] * 4",
+                    "top = double.NaN;"):
+            if pin not in mm:
+                problems.append("MeasurementMath lost an R125 piece (missing %r)" % pin)
+        if mm.count("if (double.IsNaN(v) || double.IsInfinity(v)) continue;") < 4:
+            problems.append("MeasurementMath: a statistics pass lost its finite skip (A-11)")
+    sa = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "ScopeAnalysis.cs")
+    if sa is not None:
+        for pin in ("if (double.IsNaN(value) || double.IsInfinity(value)) return;",
+                    "if (finite == 0) return null;"):
+            if pin not in sa:
+                problems.append("ScopeAnalysis lost an R125 piece (missing %r, A-16)" % pin)
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if st is not None:
+        for pin in ("R125/A-01", "R125/A-02", "R125/A-05", "R125/A-11", "R125/A-16"):
+            if pin not in st:
+                problems.append("the %s SelfTest card is gone" % pin)
+
+    mirror = os.path.join(os.path.dirname(root), "tools", "mirrors", "mirror_r125_finite_honesty.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r125_finite_honesty.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R125 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R125 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R125 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R125 the finite-honesty round (AUDIT V3 A-01/A-02/A-05/A-10/A-11/A-16 -- every finding re-verified in the live code first, docs/AUDIT_V3_ADJUDICATION.md): ONE LAW (R19 codified -- a non-finite sample is skipped, never fed to state, never counted; an output that must exist carries NaN). StreamEnvelope gains the empty-chunk guard its siblings had (carry+empty read chunk[-1]) and emits the honest gap for an empty deque (the phantom 0.0/stale-extremum line is gone); ScopeChannel skips non-finite samples before the capacitor/BW recursions (one NaN no longer kills the channel until Reset; probe*scale overflow to Inf covered); TopBase counts finite only and its concentration/cluster arithmetic is 64-bit (the ~67M wrap retired); Statistics/Median/Percentile share the law (Count = the finite count, all-NaN gates read NaN/0); AcquisitionStats.Add and Histogram1D skip non-finite (no Welford poison, no bin-0 spike). Mirror-first: mirror_r125_finite_honesty.py, 14 laws; the A-10 card is mirror+pin only (a 67M-sample SelfTest gate is 536 MB -- the cast is pinned here instead)", check_r125_finite_honesty),
 ])
 
 

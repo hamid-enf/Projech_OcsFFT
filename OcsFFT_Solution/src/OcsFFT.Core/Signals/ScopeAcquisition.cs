@@ -384,6 +384,11 @@ namespace Enf.OcsFFT.Core.Signals
             public double[] Process(double[] chunk)
             {
                 if (chunk == null) throw new ArgumentNullException("chunk");
+                // R125 (A-01): an empty chunk is a no-op — the S10-01 law
+                // its two sibling modes already carry. Without it a
+                // pending odd carry made `consumed` -1 and the tail read
+                // chunk[-1]. The carry must SURVIVE the empty call.
+                if (chunk.Length == 0) return chunk;
                 int extra = _carryHas ? 1 : 0;
                 int pairs = (extra + chunk.Length) / 2;
                 if (_out == null || _out.Length != 2 * pairs) _out = new double[2 * pairs];
@@ -404,8 +409,12 @@ namespace Enf.OcsFFT.Core.Signals
                         _maxHead = (_maxHead + 1) % _maxIdx.Length;
                         _maxCount--;
                     }
-                    _out[2 * k] = _minVal[_minHead];
-                    _out[2 * k + 1] = _maxVal[_maxHead];
+                    // R125 (A-02): an empty deque holds no min/max fact —
+                    // emit the honest gap (R19), never the stale/default
+                    // head slot (a fresh envelope drew a phantom 0.0 line;
+                    // a re-run one replayed the previous run's extrema).
+                    _out[2 * k] = _minCount > 0 ? _minVal[_minHead] : double.NaN;
+                    _out[2 * k + 1] = _maxCount > 0 ? _maxVal[_maxHead] : double.NaN;
                 }
                 int consumed = 2 * pairs - extra;   // chunk samples this call consumed
                 _carryHas = chunk.Length - consumed == 1;

@@ -13441,3 +13441,52 @@ Measurements tab scrolls its cards.
 
 Mirror-first mirror_r124_la_axis_panel.py, 6 laws. Check #390.
 Stamp R282.225 / 0.1.225.
+
+## PART R125 — the finite-honesty round: AUDIT V3 opens (A-01/A-02/A-05/A-10/A-11/A-16)
+
+His third audit report (ReportClaudeV3Udates.txt, still growing) was
+adjudicated finding-by-finding against the live code first
+(docs/AUDIT_V3_ADJUDICATION.md, `d67a54c`): 16 of 17 confirmed as
+written, A-04 a deliberate R260 design (owner decision), A-12 a
+documented UI convention. He ordered: standard, professional,
+continuous — the campaign runs R125..R130 in severity clusters, each
+mirror-first with cards + a check, without stopping between rounds.
+
+THE LAW (R19 codified, one wording everywhere): a non-finite sample
+is SKIPPED — never fed to state, never counted; an output that must
+exist carries NaN (the honest gap), never a plausible number.
+
+1. A-01 (crash): StreamEnvelope.Process was the one acquisition mode
+   without the S10-01 empty-chunk guard; a pending odd carry +
+   an empty decimated slice made `consumed` -1 and the tail read
+   chunk[-1]. Guard added (the carry SURVIVES the empty call —
+   pinned by card + mirror).
+2. A-02: the same envelope emitted `_minVal[_minHead]` unchecked —
+   an all-NaN window read a fabricated 0.0 (fresh) or the previous
+   run's stale extrema (Reset never clears the arrays). An empty
+   deque now emits NaN per side.
+3. A-05: ScopeChannel fed NaN (or probe*scale overflow to Inf)
+   straight into the AC capacitor / BW recursions — one bad sample
+   NaN'd the channel until Reset. The StreamAverager's skip law now
+   guards the computed pin volts: the sample reads NaN, the state
+   evolves exactly as if it never arrived (the A-05 card asserts
+   bit-equality against a gapless twin).
+4. A-11 (one law, four methods): Statistics now counts FINITE
+   samples (Count = finite; an all-non-finite gate reads NaN/0 —
+   before, Mean was NaN while Count claimed the whole gate and
+   Min/Max silently ignored gaps); Median/Percentile no longer
+   inherit Array.Sort's NaN-first bias; TopBase's min/max seed
+   (x[i0]) can no longer NaN-freeze, its histogram/level means skip
+   gaps (bin-0 bias gone), its `count` is the finite total, and an
+   all-gap gate returns NaN levels.
+5. A-10: TopBase's concentration test and the four cluster walks
+   multiply in 64-bit now (int32 wrapped negative past ~67M samples
+   in one gate — latent behind the 5M display decimation; proven by
+   mirror arithmetic + the cast pinned by check #391: a 67M-sample
+   SelfTest gate would cost 536 MB, so no runtime card by design).
+6. A-16: AcquisitionStats.Add skips non-finite (a NaN Vpp poisoned
+   the Welford history forever); Histogram1D bins finite only (the
+   (int)NaN-clamped-to-bin-0 spike is gone; no finite values null).
+
+Mirror-first mirror_r125_finite_honesty.py, 14 laws. Check #391.
+Stamp R282.226 / 0.1.226.

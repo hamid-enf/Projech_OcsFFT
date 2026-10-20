@@ -122,29 +122,52 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (x == null) throw new ArgumentNullException("x");
             CheckGate(i0, i1, x.Length);
+            // R125 (A-11): ONE finite law (R19) for every statistic in
+            // this class — a non-finite sample is skipped and never
+            // counted; Count is the FINITE count. The old body summed
+            // NaN into Mean/StdDev/Rms (NaN forever after) while Min/Max
+            // silently ignored it and Count still claimed the whole
+            // gate. An all-non-finite gate reads NaN with Count 0.
             var result = new MeasurementStats
             {
-                Count = i1 - i0 + 1,
+                Count = 0,
                 Min = double.PositiveInfinity,
                 Max = double.NegativeInfinity
             };
             double sum = 0.0;
+            int finite = 0;
             for (int i = i0; i <= i1; i++)
             {
-                sum += x[i];
-                if (x[i] < result.Min) result.Min = x[i];
-                if (x[i] > result.Max) result.Max = x[i];
+                double v = x[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                sum += v;
+                if (v < result.Min) result.Min = v;
+                if (v > result.Max) result.Max = v;
+                finite++;
             }
-            result.Mean = sum / result.Count;
+            result.Count = finite;
+            if (finite == 0)
+            {
+                result.Min = double.NaN;
+                result.Max = double.NaN;
+                result.Mean = double.NaN;
+                result.StdDev = double.NaN;
+                result.Rms = double.NaN;
+                result.AcRms = double.NaN;
+                return result;
+            }
+            result.Mean = sum / finite;
             double variance = 0.0;
             double sumSquares = 0.0;
             for (int i = i0; i <= i1; i++)
             {
-                double d = x[i] - result.Mean;
+                double v = x[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                double d = v - result.Mean;
                 variance += d * d;
-                sumSquares += x[i] * x[i];
+                sumSquares += v * v;
             }
-            variance /= result.Count;
+            variance /= finite;
             result.StdDev = Math.Sqrt(variance);
             result.Rms = Math.Sqrt(sumSquares / result.Count);
             // S11-07 (the V2 audit's AcRms item): the sqrt(rms^2 - mean^2)
@@ -171,8 +194,24 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (x == null) throw new ArgumentNullException("x");
             CheckGate(i0, i1, x.Length);
-            var segment = new double[i1 - i0 + 1];
-            Array.Copy(x, i0, segment, 0, segment.Length);
+            // R125 (A-11): the finite law — Array.Sort sinks NaN before
+            // every number, biasing the median (or returning the NaN
+            // outright). Non-finite samples never enter the segment;
+            // an all-non-finite gate medians to NaN.
+            int finite = 0;
+            for (int i = i0; i <= i1; i++)
+            {
+                double v = x[i];
+                if (!double.IsNaN(v) && !double.IsInfinity(v)) finite++;
+            }
+            if (finite == 0) return double.NaN;
+            var segment = new double[finite];
+            int w = 0;
+            for (int i = i0; i <= i1; i++)
+            {
+                double v = x[i];
+                if (!double.IsNaN(v) && !double.IsInfinity(v)) segment[w++] = v;
+            }
             Array.Sort(segment);
             return (segment.Length % 2 == 1)
                 ? segment[segment.Length / 2]
@@ -230,12 +269,27 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (x == null) throw new ArgumentNullException("x");
             CheckGate(i0, i1, x.Length);
-            int count = i1 - i0 + 1;
-            double min = x[i0], max = x[i0];
+            // R125 (A-11): the finite law — min/max, the histogram and
+            // the level means see finite samples only, and `count` is
+            // the finite total the concentration law judges. The old
+            // x[i0] seed NaN-froze min behind a leading gap, and
+            // non-finite samples histogrammed into bin 0, biasing the
+            // modes toward the bottom level.
+            int count = 0;
+            double min = double.PositiveInfinity, max = double.NegativeInfinity;
             for (int i = i0; i <= i1; i++)
             {
-                if (x[i] < min) min = x[i];
-                if (x[i] > max) max = x[i];
+                double v = x[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (v < min) min = v;
+                if (v > max) max = v;
+                count++;
+            }
+            if (count == 0)
+            {
+                top = double.NaN;
+                baseLevel = double.NaN;
+                return;
             }
             if (max <= min)
             {
@@ -247,7 +301,9 @@ namespace Enf.OcsFFT.Core.Signals
             var hist = new int[TopBaseBuckets];
             for (int i = i0; i <= i1; i++)
             {
-                int b = (int)((x[i] - min) / width);
+                double v = x[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                int b = (int)((v - min) / width);
                 if (b < 0) b = 0;
                 if (b > TopBaseBuckets - 1) b = TopBaseBuckets - 1;
                 hist[b]++;
@@ -258,7 +314,7 @@ namespace Enf.OcsFFT.Core.Signals
                 if (hist[b] > hist[modeA]) modeA = b;
             }
             // a real level concentrates: the primary mode's own bucket
-            if (hist[modeA] * 32 < count)
+            if ((long)hist[modeA] * 32 < count)   // R125 (A-10): int32 wrapped negative past ~67M samples in one gate
             {
                 // unimodal: the percentile law (a spread, not two levels)
                 top = Percentile(x, i0, i1, 0.95);
@@ -282,23 +338,23 @@ namespace Enf.OcsFFT.Core.Signals
             }
             int aLo = modeA, aHi = modeA;
             while (aLo - 1 >= 0 && aLo - 1 >= modeA - TopBaseClusterCap
-                && hist[aLo - 1] * 4 >= hist[modeA])
+                && (long)hist[aLo - 1] * 4 >= hist[modeA])
             {
                 aLo--;
             }
             while (aHi + 1 < TopBaseBuckets && aHi + 1 <= modeA + TopBaseClusterCap
-                && hist[aHi + 1] * 4 >= hist[modeA])
+                && (long)hist[aHi + 1] * 4 >= hist[modeA])
             {
                 aHi++;
             }
             int bLo = modeB, bHi = modeB;
             while (bLo - 1 >= 0 && bLo - 1 >= modeB - TopBaseClusterCap
-                && hist[bLo - 1] * 4 >= hist[modeB])
+                && (long)hist[bLo - 1] * 4 >= hist[modeB])
             {
                 bLo--;
             }
             while (bHi + 1 < TopBaseBuckets && bHi + 1 <= modeB + TopBaseClusterCap
-                && hist[bHi + 1] * 4 >= hist[modeB])
+                && (long)hist[bHi + 1] * 4 >= hist[modeB])
             {
                 bHi++;
             }
@@ -306,7 +362,9 @@ namespace Enf.OcsFFT.Core.Signals
             int nA = 0, nB = 0;
             for (int i = i0; i <= i1; i++)
             {
-                int b = (int)((x[i] - min) / width);
+                double v = x[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                int b = (int)((v - min) / width);
                 if (b < 0) b = 0;
                 if (b > TopBaseBuckets - 1) b = TopBaseBuckets - 1;
                 if (b >= aLo && b <= aHi)
@@ -589,9 +647,22 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Nearest-rank percentile over [i0..i1]: index ceil(p*count)-1, clamped.</summary>
         private static double Percentile(double[] x, int i0, int i1, double p)
         {
-            int count = i1 - i0 + 1;
+            // R125 (A-11): the finite law (see Statistics) — the rank
+            // is taken over finite samples only; none -> NaN.
+            int count = 0;
+            for (int i = i0; i <= i1; i++)
+            {
+                double v = x[i];
+                if (!double.IsNaN(v) && !double.IsInfinity(v)) count++;
+            }
+            if (count == 0) return double.NaN;
             var segment = new double[count];
-            Array.Copy(x, i0, segment, 0, count);
+            int w = 0;
+            for (int i = i0; i <= i1; i++)
+            {
+                double v = x[i];
+                if (!double.IsNaN(v) && !double.IsInfinity(v)) segment[w++] = v;
+            }
             Array.Sort(segment);
             int index = (int)Math.Ceiling(p * count) - 1;
             if (index < 0) index = 0;

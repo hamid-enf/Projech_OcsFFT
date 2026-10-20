@@ -199,6 +199,9 @@ namespace Enf.OcsFFT.Core.Signals
 
         public void Add(double value)
         {
+            // R125 (A-16): the finite law — one NaN (a Vpp over an
+            // all-gap window) poisoned the Welford history forever.
+            if (double.IsNaN(value) || double.IsInfinity(value)) return;
             lock (_gate)
             {
                 _n++;
@@ -234,21 +237,31 @@ namespace Enf.OcsFFT.Core.Signals
         public static int[] Build(double[] values, int bins)
         {
             if (values == null || values.Length == 0 || bins < 1) return null;
+            // R125 (A-16): the finite law — (int)NaN clamped into
+            // bin 0 before, drawing a left-edge spike that never
+            // happened. No finite values -> null (the empty contract).
             double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+            int finite = 0;
             for (int i = 0; i < values.Length; i++)
             {
-                if (values[i] < lo) lo = values[i];
-                if (values[i] > hi) hi = values[i];
+                double v = values[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+                finite++;
             }
+            if (finite == 0) return null;
             var counts = new int[bins];
             if (hi <= lo)
             {
-                counts[0] = values.Length;   // a constant measurement: one spike
+                counts[0] = finite;   // a constant measurement: one spike
                 return counts;
             }
             for (int i = 0; i < values.Length; i++)
             {
-                int b = (int)((values[i] - lo) / (hi - lo) * bins);
+                double v = values[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                int b = (int)((v - lo) / (hi - lo) * bins);
                 if (b >= bins) b = bins - 1;
                 if (b < 0) b = 0;
                 counts[b]++;

@@ -15493,6 +15493,83 @@ namespace Enf.OcsFFT.Core
                     "AcRms " + sb.AcRms.ToString("E3", CultureInfo.InvariantCulture));
             }
 
+            // ---- R125 (AUDIT V3 A-01/A-02/A-05/A-11/A-16): ONE finite law ----
+            {
+                // A-01: an empty chunk after an odd carry must not throw
+                // (the old tail indexed chunk[-1]); the carry survives it.
+                var r125Env = new ScopeAcquisition.StreamEnvelope(8);
+                r125Env.Process(new double[] { 1.0, 2.0, 3.0 });
+                double[] r125Empty = null;
+                bool r125Threw = false;
+                try { r125Empty = r125Env.Process(new double[0]); }
+                catch (IndexOutOfRangeException) { r125Threw = true; }
+                double[] r125Next = r125Env.Process(new double[] { 4.0 });
+                SelfTest.Check(!r125Threw && r125Empty != null && r125Empty.Length == 0
+                    && r125Next.Length == 2 && r125Next[0] == 1.0 && r125Next[1] == 4.0,
+                    "R125/A-01 stream envelope: an empty chunk is a no-op \u2014 the odd carry survives it and pairs with the next chunk (the old code indexed chunk[-1] and crashed)");
+
+                // A-02: an all-NaN window reads the honest gap, not 0.0.
+                var r125Env2 = new ScopeAcquisition.StreamEnvelope(8);
+                double[] r125Gap = r125Env2.Process(new double[] { double.NaN, double.NaN, double.NaN, double.NaN });
+                bool r125AllNan = r125Gap.Length == 4;
+                for (int i = 0; i < r125Gap.Length; i++) if (!double.IsNaN(r125Gap[i])) r125AllNan = false;
+                var r125Env3 = new ScopeAcquisition.StreamEnvelope(8);
+                r125Env3.Process(new double[] { 1.0, 2.0 });
+                double[] r125Ride = r125Env3.Process(new double[] { double.NaN, double.NaN });
+                SelfTest.Check(r125AllNan && r125Ride.Length == 2 && r125Ride[0] == 1.0 && r125Ride[1] == 2.0,
+                    "R125/A-02 stream envelope: a window holding no finite sample emits NaN (R19's honest gap \u2014 the old code fabricated the default 0.0 or replayed a stale extremum); live samples still in the window still report");
+
+                // A-05: a non-finite sample never poisons the front end.
+                var r125Chan = new ScopeChannel();
+                r125Chan.SetSampleRate(48000);
+                r125Chan.Configure(1.0, ChannelCoupling.AC, true, false);
+                var r125Gapped = new double[101];
+                for (int i = 0; i < r125Gapped.Length; i++) r125Gapped[i] = 1.0;
+                r125Gapped[50] = double.NaN;
+                r125Chan.Process(r125Gapped);
+                var r125Clean = new ScopeChannel();
+                r125Clean.SetSampleRate(48000);
+                r125Clean.Configure(1.0, ChannelCoupling.AC, true, false);
+                var r125Whole = new double[100];
+                for (int i = 0; i < r125Whole.Length; i++) r125Whole[i] = 1.0;
+                r125Clean.Process(r125Whole);
+                SelfTest.Check(double.IsNaN(r125Gapped[50])
+                    && r125Gapped[51] == r125Whole[50] && r125Gapped[100] == r125Whole[99],
+                    "R125/A-05 channel front end: a NaN reads as the gap and the capacitor/BW state evolves exactly as if it never arrived (one NaN used to NaN the whole channel until Reset)",
+                    "gapped[51]=" + r125Gapped[51].ToString("R", CultureInfo.InvariantCulture)
+                    + " clean[50]=" + r125Whole[50].ToString("R", CultureInfo.InvariantCulture));
+
+                // A-11: the statistics family shares the law.
+                MeasurementStats r125s = MeasurementMath.Statistics(
+                    new double[] { 1.0, double.NaN, 3.0, double.PositiveInfinity, 5.0 }, 0, 4);
+                MeasurementStats r125z = MeasurementMath.Statistics(
+                    new double[] { double.NaN, double.NaN }, 0, 1);
+                double r125Top, r125Base;
+                var r125Square = new double[200];
+                for (int i = 100; i < 200; i++) r125Square[i] = 1.0;
+                r125Square[3] = double.NaN; r125Square[150] = double.NaN; r125Square[77] = double.PositiveInfinity;
+                MeasurementMath.TopBase(r125Square, 0, 199, out r125Top, out r125Base);
+                double r125NzTop, r125NzBase;
+                MeasurementMath.TopBase(new double[] { double.NaN, double.NaN, double.NaN }, 0, 2, out r125NzTop, out r125NzBase);
+                SelfTest.Check(r125s.Count == 3 && r125s.Mean == 3.0 && r125s.Min == 1.0 && r125s.Max == 5.0
+                    && MeasurementMath.Median(new double[] { 1.0, double.NaN, 3.0 }, 0, 2) == 2.0
+                    && r125z.Count == 0 && double.IsNaN(r125z.Mean)
+                    && r125Top == 1.0 && r125Base == 0.0
+                    && double.IsNaN(r125NzTop) && double.IsNaN(r125NzBase),
+                    "R125/A-11 statistics: one finite law \u2014 NaN/Inf are skipped and never counted (Count is the finite count, the median drops Array.Sort's NaN-first bias, TopBase ignores gaps and reads NaN on an all-gap gate)",
+                    "count=" + r125s.Count + " mean=" + r125s.Mean.ToString("R", CultureInfo.InvariantCulture));
+
+                // A-16: the running stats + the histogram.
+                var r125Acq = new AcquisitionStats();
+                r125Acq.Add(1.0); r125Acq.Add(2.0); r125Acq.Add(double.NaN); r125Acq.Add(3.0);
+                int[] r125Hist = Histogram1D.Build(new double[] { 0.0, 10.0, double.NaN, double.NaN }, 2);
+                int[] r125HistNone = Histogram1D.Build(new double[] { double.NaN, double.PositiveInfinity }, 4);
+                SelfTest.Check(r125Acq.Count == 3 && r125Acq.Mean == 2.0
+                    && r125Hist != null && r125Hist.Length == 2 && r125Hist[0] == 1 && r125Hist[1] == 1
+                    && r125HistNone == null,
+                    "R125/A-16 acquisition stats + histogram: non-finite values are skipped \u2014 one NaN can no longer poison the Welford history or spike bin 0");
+            }
+
             // ---- area ---------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Area(
                 BuildConstant(2.0, 101), Fs, 0, 100), 0.002),
