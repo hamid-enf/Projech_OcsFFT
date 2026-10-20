@@ -78,6 +78,52 @@ namespace Enf.OcsFFT.Core.Signals
             return scratch;
         }
 
+        /// <summary>R130 (AUDIT V3 A-15): the (sinc, win) pairs of
+        /// ResampleKernel, tabulated per (phase, tap) — s = t - k with
+        /// t = i/factor takes only factor x 2*Taps distinct values, so
+        /// the direct loop paid 3 trig calls per tap per dense output
+        /// forever for the same numbers. The pairs are stored
+        /// UN-MERGED so the kernel's src*sinc*win association — and
+        /// therefore every output bit — is preserved; and the table is
+        /// only used for POWER-OF-TWO factors (production: 2/4/8),
+        /// where t = k0 + phase/factor decomposes exactly in doubles
+        /// (for e.g. factor 3 the two forms differ in the last ULP, so
+        /// non-power-of-two keeps the direct loop, bit-identical by
+        /// construction). ValueAt stays direct by law (one-shot), and
+        /// its parity with the dense curve is untouched.
+        /// Mirror-first: mirror_r130_sinc_table.py.</summary>
+        private static readonly double[][,] SincTables = new double[65][,];
+        private static readonly object SincTableLock = new object();
+
+        private static double[,] TableFor(int factor)
+        {
+            if (factor > 64 || (factor & (factor - 1)) != 0) return null;
+            lock (SincTableLock)
+            {
+                double[,] table = SincTables[factor];
+                if (table != null) return table;
+                table = new double[factor, 2 * Taps * 2];
+                for (int phase = 0; phase < factor; phase++)
+                {
+                    for (int n = 0; n < 2 * Taps; n++)
+                    {
+                        double s = (double)phase / factor - (n - Taps + 1);
+                        if (s == 0.0)
+                        {
+                            table[phase, 2 * n] = 1.0;
+                            table[phase, 2 * n + 1] = 1.0;
+                            continue;
+                        }
+                        table[phase, 2 * n] = Math.Sin(Math.PI * s) / (Math.PI * s);
+                        table[phase, 2 * n + 1] = 0.42 + 0.5 * Math.Cos(Math.PI * s / Taps)
+                            + 0.08 * Math.Cos(2.0 * Math.PI * s / Taps);
+                    }
+                }
+                SincTables[factor] = table;
+                return table;
+            }
+        }
+
         /// <summary>The shared densify kernel — one law, two sizing
         /// contracts (the exact-size two-argument form above and the
         /// capacity three-argument form; the values are identical by
@@ -85,10 +131,12 @@ namespace Enf.OcsFFT.Core.Signals
         private static void ResampleKernel(double[] src, int count, int factor,
             double[] dense, int denseCount)
         {
+            double[,] table = TableFor(factor);   // R130: null = direct (bit-identical either way)
             for (int i = 0; i < denseCount; i++)
             {
                 double t = (double)i / factor;
                 int k0 = (int)Math.Floor(t);
+                int phase = table != null ? i % factor : 0;
                 double acc = 0.0;
                 for (int k = k0 - Taps + 1; k <= k0 + Taps; k++)
                 {
@@ -97,6 +145,12 @@ namespace Enf.OcsFFT.Core.Signals
                     if (s == 0.0)
                     {
                         acc += src[kk];
+                        continue;
+                    }
+                    if (table != null)
+                    {
+                        int n = k - (k0 - Taps + 1);
+                        acc += src[kk] * table[phase, 2 * n] * table[phase, 2 * n + 1];
                         continue;
                     }
                     double sinc = Math.Sin(Math.PI * s) / (Math.PI * s);

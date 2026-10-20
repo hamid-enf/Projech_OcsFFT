@@ -35154,6 +35154,59 @@ CHECKS.extend([
 ])
 
 
+
+def check_r130_sinc_table():
+    """R130 -- AUDIT V3 A-15: ResampleKernel paid 3 trig calls per tap
+    per dense output for values that depend only on (phase, tap).
+    TableFor caches the (sinc, win) pairs UN-MERGED (the src*sinc*win
+    association preserved bitwise) for POWER-OF-TWO factors <= 64
+    (the production 2/4/8 -- exact IEEE decomposition); every other
+    factor falls through to the ORIGINAL direct loop (bit-identical
+    by construction -- factor 3's phase decomposition differs in the
+    last ULP). ValueAt stays direct. The card proves parity at every
+    node for 2/4/8; mirror_r130 proves it structurally + the cost.
+    Mirror-first: mirror_r130_sinc_table.py."""
+    problems = []
+    path = os.path.join(os.path.dirname(SOLUTION), "OcsFFT_Solution", "src",
+                        "OcsFFT.Core", "Signals", "ScopeAnalysis.cs")
+    if not os.path.exists(path):
+        return ["ScopeAnalysis.cs is gone"]
+    with open(path, "r", encoding="utf-8-sig") as f:
+        t = f.read()
+    for pin in ("private static double[,] TableFor(int factor)",
+                "if (factor > 64 || (factor & (factor - 1)) != 0) return null;",
+                "double[,] table = TableFor(factor);",
+                "acc += src[kk] * table[phase, 2 * n] * table[phase, 2 * n + 1];",
+                "double sinc = Math.Sin(Math.PI * s) / (Math.PI * s);",
+                "double win = 0.42 + 0.5 * Math.Cos(Math.PI * s / Taps)"):
+        if pin not in t:
+            problems.append("ScopeAnalysis lost an R130 piece (missing %r)" % pin)
+    st_path = os.path.join(os.path.dirname(SOLUTION), "OcsFFT_Solution", "src",
+                           "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if os.path.exists(st_path):
+        with open(st_path, "r", encoding="utf-8-sig") as f:
+            if "R130/A-15 sinc table:" not in f.read():
+                problems.append("the R130 SelfTest card is gone")
+    mirror = os.path.join(os.path.dirname(SOLUTION), "tools", "mirrors", "mirror_r130_sinc_table.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r130_sinc_table.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R130 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R130 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R130 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R130 the sinc-table round (AUDIT V3 A-15): THE SAME NUMBERS, COMPUTED ONCE (ResampleKernel paid 3 trig calls x 24 taps x every dense output for (sinc, win) values that depend only on phase and tap; TableFor caches the pairs UN-MERGED so src*sinc*win stays bit-for-bit, for POWER-OF-TWO factors <= 64 -- the production 2/4/8 -- where t = k0 + phase/factor decomposes exactly in doubles; factor 3-style factors keep the untouched direct loop because their decomposition differs in the last ULP, so parity is total). ValueAt stays direct (one-shot); the R6-1 cursor parity is re-proven node-by-node on the card. Mirror-first: mirror_r130_sinc_table.py, 7 laws", check_r130_sinc_table),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

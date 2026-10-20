@@ -15761,6 +15761,29 @@ namespace Enf.OcsFFT.Core
                     "stream fires=" + r129Fires.Count + " search=" + r129M.Count);
             }
 
+            // ---- R130 (AUDIT V3 A-15): the sinc table moves no bit ----
+            {
+                var r130Rnd = new Random(130);
+                var r130Src = new double[211];
+                for (int i = 0; i < r130Src.Length; i++) r130Src[i] = (r130Rnd.NextDouble() - 0.5) * 10.0;
+                bool r130Ok = true;
+                foreach (int r130F in new[] { 2, 4, 8 })
+                {
+                    double[] r130Scratch = null;
+                    double[] r130Dense = SincReconstruct.Resample(r130Src, r130F, ref r130Scratch);
+                    int r130N = (r130Src.Length - 1) * r130F + 1;
+                    if (r130Dense.Length != r130N) r130Ok = false;
+                    for (int i = 0; i < r130N && r130Ok; i++)
+                    {
+                        double r130V = SincReconstruct.ValueAt(r130Src, r130Src.Length, (double)i / r130F);
+                        if (BitConverter.DoubleToInt64Bits(r130V) != BitConverter.DoubleToInt64Bits(r130Dense[i])) r130Ok = false;
+                    }
+                }
+                SelfTest.Check(r130Ok,
+                    "R130/A-15 sinc table: dense nodes at factors 2/4/8 are BIT-IDENTICAL to the direct evaluation (ValueAt at every node \u2014 the R6-1 parity law restated against the polyphase table)",
+                    "a dense node moved under the table");
+            }
+
             // ---- area ---------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Area(
                 BuildConstant(2.0, 101), Fs, 0, 100), 0.002),

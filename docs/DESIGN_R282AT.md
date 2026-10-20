@@ -13646,3 +13646,26 @@ search 30 under Both; directed still 50) + mirror_r129 (5 laws).
 
 BENCH: bench #R129 in TEST_QUEUE (Pulse labels by eye + Nth Both live).
 ==============================================
+
+==============================================
+R130 — the sinc table (AUDIT V3 A-15) [R282.231]
+
+ResampleKernel paid 3 trig calls × 24 taps × every dense output for
+(sinc, win) values that depend only on (phase, tap) — factor×24
+distinct pairs, recomputed per frame per channel. TableFor caches
+them per factor, stored UN-MERGED so the kernel's src*sinc*win
+association (and hence every output bit) is preserved, and only for
+POWER-OF-TWO factors ≤ 64 (production 2/4/8): there t = k0 +
+phase/factor decomposes exactly in IEEE doubles, while factor 3's
+decomposition differs in the last ULP — so non-power-of-two factors
+fall through to the byte-untouched direct loop. ValueAt stays
+direct (cursor one-shot), its R6-1 parity re-proven node-by-node.
+Cost: ~1.15M trig calls per 2k-sample frame at ×8 becomes 576 once
+per factor. API, sizing contracts, edge clamp — untouched.
+
+Laws pinned by check R130 (#396) + 1 card (BitConverter equality at
+every dense node, factors 2/4/8) + mirror_r130 (7 laws incl. the
+honest control: on-grid identity was never the law, parity is).
+
+BENCH: bench #R130 in TEST_QUEUE (sinc ×8 frame feel at wide windows).
+==============================================

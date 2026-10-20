@@ -103,3 +103,6 @@ adjudicate each drop on arrival the same way.
   stream + batch; directed counting bit-identical); the Pulse-mode
   edge combo names the polarity it selects — the closing-edge
   mapping itself was the documented law, the words were the bug.
+- R130: A-15 CLOSED. Polyphase (sinc, win) table for power-of-two
+  factors (bit-exact by IEEE decomposition); others keep the direct
+  loop. ValueAt parity re-proven at every node.
