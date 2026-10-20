@@ -16,7 +16,7 @@
 //     mask), Equal or NotEqual. Fires when the comparison BECOMES true
 //     (previous word false, current true): consecutive matching words
 //     fire once. A match already true on the first sample never fires
-//     (its entry was not observed) — the same honesty rule as RuntTrigger.
+//     (its entry was not observed) — the runt rule's honesty law.
 //   * 16-bit domain: lanes 0..15 (D0..D15), value/mask within 0xFFFF —
 //     anything wider is rejected with a plain-language error.
 // =====================================================================

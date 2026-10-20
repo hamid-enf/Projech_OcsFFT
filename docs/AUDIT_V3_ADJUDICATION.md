@@ -109,3 +109,7 @@ adjudicate each drop on arrival the same way.
 - R131: A-04 CLOSED (owner decision = Prime). Triggered windows no
   longer inherit the capacitor (+1.69 V ghost measured); the rolling
   drain's continuity stands untouched via save/restore.
+- R132: D-01 CLOSED (deleted). The decoys and their 302 card lines
+  are gone; the laws they witnessed ride live doors; absence pinned.
+  CAMPAIGN COMPLETE for A-01..A-17 + AS-01 + D-01. D-02 + U/X remain
+  owner decisions; sections B-J of the report remain unpublished.

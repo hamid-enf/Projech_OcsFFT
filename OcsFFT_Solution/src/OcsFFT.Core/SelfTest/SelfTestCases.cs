@@ -4681,36 +4681,15 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(
                 SelfTest.Throws<ArgumentException>(delegate
                 {
-                    new PulseWidthTrigger(double.NaN, TriggerEdge.Rising, PulseCondition.GreaterThan,
-                        0.15, 0, 0, 1000.0);
-                })
-                && SelfTest.Throws<ArgumentException>(delegate
-                {
-                    new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.InRange,
-                        0.15, double.NaN, 0.1, 1000.0);
-                })
-                && SelfTest.Throws<ArgumentException>(delegate
-                {
-                    new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
-                        0.15, 0, 0, double.NaN);
-                })
-                && SelfTest.Throws<ArgumentException>(delegate
-                {
                     new WindowTrigger(double.NaN, 0.7, WindowEvent.Enter);
                 })
                 && SelfTest.Throws<ArgumentException>(delegate
                 {
                     new WindowTrigger(0.1, double.PositiveInfinity, WindowEvent.Enter);
-                })
-                && SelfTest.Throws<ArgumentException>(delegate
-                {
-                    new RuntTrigger(double.NaN, 0.7, RuntDirection.Positive);
                 }),
-                "R42/S12-04 the pulse/window/runt ctors refuse NaN/Inf levels, bounds and rates (NaN passed every old `<= 0` / `>` comparison — the engine was silently dead)");
+                "R42/S12-04 the window ctor refuses NaN/Inf levels and bounds (NaN passed every old `<= 0` / `>` comparison — the engine was silently dead; the pulse/runt stream ctors' guards retired with the classes in R132/D-01)");
             SelfTest.Check(
-                new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
-                    0.15, 0, 0, 1000.0) != null
-                && new WindowTrigger(0.1, 0.7, WindowEvent.Enter) != null
+                new WindowTrigger(0.1, 0.7, WindowEvent.Enter) != null
                 && new EdgeStreamTrigger(-1.25, TriggerEdge.Falling) != null
                 && EdgeTrigger.Find(ramp, 1, -0.05, TriggerEdge.Both) == -1
                 && EdgeTrigger.Find(ramp, 1, 0.05, TriggerEdge.Rising) == 1,
@@ -7897,59 +7876,6 @@ namespace Enf.OcsFFT.Core
             double[] sq = square.ToArray();   // rising edges at 201, 401, ... low time 0.1 s @ 1 kHz
 
             // --------------------------------------------------------------
-            // Pulse-width trigger.
-            // --------------------------------------------------------------
-            var lt = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.LessThan,
-                0.15, 0, 0, 1000.0);
-            var ltFires = new List<long>();
-            for (long i = 0; i < sq.Length; i++)
-            {
-                long fire = lt.Feed(i, sq[(int)i]);
-                if (fire >= 0) ltFires.Add(fire);
-            }
-            SelfTest.Check(ltFires.Count == 9
-                && ltFires[0] == 201 && ltFires[1] == 401 && ltFires[8] == 1801,
-                "pulse < 0.15 s fires on every rising edge (width = 0.1 s)",
-                ltFires.Count + " fires, first " + ltFires[0]);
-
-            var gt = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
-                0.15, 0, 0, 1000.0);
-            int gtFires = 0;
-            for (long i = 0; i < sq.Length; i++)
-            {
-                if (gt.Feed(i, sq[(int)i]) >= 0) gtFires++;
-            }
-            SelfTest.Check(gtFires == 0, "pulse > 0.15 s never fires on the clean square");
-
-            var longLow = new List<double>();
-            for (int i = 0; i < 100; i++) longLow.Add(1.0);
-            for (int i = 0; i < 300; i++) longLow.Add(-1.0);   // 0.3 s low
-            for (int i = 0; i < 100; i++) longLow.Add(1.0);
-            for (int i = 0; i < 100; i++) longLow.Add(-1.0);
-            for (int i = 0; i < 100; i++) longLow.Add(1.0);
-            double[] sq2 = longLow.ToArray();                  // rising edges at 400 (w 0.3) and 600 (w 0.1)
-
-            var gt2 = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
-                0.15, 0, 0, 1000.0);
-            var inRange = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.InRange,
-                0, 0.05, 0.15, 1000.0);
-            long gt2Fire = -1, inRangeFire = -1;
-            for (long i = 0; i < sq2.Length; i++)
-            {
-                if (gt2Fire < 0) gt2Fire = gt2.Feed(i, sq2[(int)i]);
-                if (inRangeFire < 0) inRangeFire = inRange.Feed(i, sq2[(int)i]);
-            }
-            SelfTest.Check(gt2Fire == 400, "pulse > threshold fires only after the long low (index 400)",
-                "fire=" + gt2Fire);
-            SelfTest.Check(inRangeFire == 600, "pulse in [0.05, 0.15] s skips the 0.3 s pulse, fires at 600",
-                "fire=" + inRangeFire);
-
-            var first = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.LessThan,
-                0.15, 0, 0, 1000.0);
-            SelfTest.Check(first.Feed(0, -1.0) < 0 && first.Feed(1, 1.0) < 0,
-                "an edge with no previous edge (unknown width) never fires");
-
-            // --------------------------------------------------------------
             // Window trigger.
             // --------------------------------------------------------------
             double[] w = { 0.0, 0.2, 0.8, 1.0, 0.9, 0.3, -0.5, 0.0, 0.65, 0.7, 0.71, 0.1 };
@@ -7972,72 +7898,6 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { new WindowTrigger(0.7, 0.1, WindowEvent.Enter); },
                 "window rejects lower > upper");
-
-            // --------------------------------------------------------------
-            // Runt trigger (positive + negative).
-            // --------------------------------------------------------------
-            double[] r1 = { 0.0, 0.0, 0.3, 0.5, 0.4, 0.0, 0.0, 1.2, 0.4, 0.0, 0.0 };
-            var runt = new RuntTrigger(0.1, 0.7, RuntDirection.Positive);
-            var runtFires = new List<long>();
-            for (long i = 0; i < r1.Length; i++)
-            {
-                if (runt.Feed(i, r1[(int)i]) >= 0) runtFires.Add(i);
-            }
-            SelfTest.Check(runtFires.Count == 1 && runtFires[0] == 5,
-                "positive runt fires at the fall back below lower (index 5); the full pulse at 7..9 does not",
-                string.Join(",", runtFires));
-
-            double[] r2 = { 0.0, 0.3, 1.2, 0.4, 0.0 };
-            var runt2 = new RuntTrigger(0.1, 0.7, RuntDirection.Positive);
-            int r2Fires = 0;
-            for (long i = 0; i < r2.Length; i++)
-            {
-                if (runt2.Feed(i, r2[(int)i]) >= 0) r2Fires++;
-            }
-            SelfTest.Check(r2Fires == 0, "a pulse that crossed upper is never a runt");
-
-            double[] rFast = { 0.0, 1.2, 0.0 };
-            var runtFast = new RuntTrigger(0.1, 0.7, RuntDirection.Positive);
-            int fastFires = 0;
-            for (long i = 0; i < rFast.Length; i++)
-            {
-                if (runtFast.Feed(i, rFast[(int)i]) >= 0) fastFires++;
-            }
-            SelfTest.Check(fastFires == 0, "a fast full edge (below -> above in one sample) is not a runt");
-
-            double[] rAmbig = { 0.4, 0.0, 0.4, 0.0 };
-            var runtAmbig = new RuntTrigger(0.1, 0.7, RuntDirection.Positive);
-            var ambigFires = new List<long>();
-            for (long i = 0; i < rAmbig.Length; i++)
-            {
-                if (runtAmbig.Feed(i, rAmbig[(int)i]) >= 0) ambigFires.Add(i);
-            }
-            SelfTest.Check(ambigFires.Count == 1 && ambigFires[0] == 3,
-                "unobserved first dip never fires; the SECOND dip (seen from below) does (index 3)",
-                string.Join(",", ambigFires));
-
-            double[] r3 = { 1.0, 1.0, 0.5, 0.3, 0.4, 1.0, 1.0, -0.2, 0.4, 1.0, 1.0 };
-            var runtNeg = new RuntTrigger(0.1, 0.7, RuntDirection.Negative);
-            var negFires = new List<long>();
-            for (long i = 0; i < r3.Length; i++)
-            {
-                if (runtNeg.Feed(i, r3[(int)i]) >= 0) negFires.Add(i);
-            }
-            SelfTest.Check(negFires.Count == 1 && negFires[0] == 5,
-                "negative runt: the shallow dip (below upper, never below lower) fires at the rise back (index 5); the full dip (below lower) does not",
-                string.Join(",", negFires));
-
-            // Two shallow dips around one full dip: fires at BOTH rise-backs.
-            double[] r5 = { 1.0, 0.4, 1.0, -0.2, 1.0, 0.4, 1.0 };
-            var runtMix = new RuntTrigger(0.1, 0.7, RuntDirection.Negative);
-            var mixFires = new List<long>();
-            for (long i = 0; i < r5.Length; i++)
-            {
-                if (runtMix.Feed(i, r5[(int)i]) >= 0) mixFires.Add(i);
-            }
-            SelfTest.Check(mixFires.Count == 2 && mixFires[0] == 2 && mixFires[1] == 6,
-                "negative runt re-arms: two shallow dips -> two fires (2 and 6), the full dip between them never fires",
-                string.Join(",", mixFires));
 
             // --------------------------------------------------------------
             // Edge trigger as a stream trigger: positions match EdgeTrigger.
@@ -8065,10 +7925,10 @@ namespace Enf.OcsFFT.Core
 
             TriggeredCaptureResult fast = TriggeredAcquisition.CaptureMultiAdvanced(
                 new ISampleSource[] { new ArbitrarySignal(trigTable, 1000.0, false), new ArbitrarySignal(refTable, 1000.0, false) },
-                0, new RuntTrigger(0.1, 0.7, RuntDirection.Positive), 10, 20, 8192, null);
+                0, new WaveformRuleStream(new WaveformRule { Kind = WaveformRuleKind.Runt, LowLevel = 0.1, HighLevel = 0.7, Polarity = WaveformPolarity.Positive }, 1000.0, 0.0), 10, 20, 8192, null);
             TriggeredCaptureResult slow = TriggeredAcquisition.CaptureMultiAdvanced(
                 new ISampleSource[] { new ArbitrarySignal(trigTable, 1000.0, false), new ArbitrarySignal(refTable, 1000.0, false) },
-                0, new RuntTrigger(0.1, 0.7, RuntDirection.Positive), 10, 20, 1, null);
+                0, new WaveformRuleStream(new WaveformRule { Kind = WaveformRuleKind.Runt, LowLevel = 0.1, HighLevel = 0.7, Polarity = WaveformPolarity.Positive }, 1000.0, 0.0), 10, 20, 1, null);
 
             SelfTest.Check(fast.Triggered && fast.TriggerIndexInWindow == 10
                 && fast.Windows[0].Length == 30
@@ -20861,115 +20721,6 @@ VAL_ 300 Bbb 0 ""x"" ;
                 delegate { new WaveformRuleStream(edge, 0.0, 0.0); },
                 "rs refusal: the sample rate must be > 0");
 
-            // --------------------------------------------------------------
-            // R68 (S8-05's golden + S12-06's adjudication): the pulse-width
-            // polarity. "Edge" in the panel is the TERMINATING edge — the
-            // width is the half-pulse that ENDS on the selected edge, so
-            // a rising edge closes a LOW pulse (the UI rule's Negative)
-            // and a falling edge a HIGH pulse (Positive). The census
-            // suspected an inversion; the proof it is NOT one is that the
-            // classic spec engine and the live UI door (PulseWidthRule's
-            // mapping into this unified engine) fire at IDENTICAL indices.
-            // Scope: at-level-free streams (the mirror's L8 names the
-            // exactly-on-the-level boundary as the doors' own convention
-            // difference — the Schmitt machine closes at <= level, the
-            // classic's pair rule needs strictly below).
-            // --------------------------------------------------------------
-            {
-                double fsR68 = 1000000.0;   // the census golden's own rate: 1 sample = 1 us
-                double[] censusR68 = TrainR68(50, 50, 10);     // 50 us positive pulses, 50 us gaps
-                double[] low120R68 = TrainR68(50, 120, 6);     // the LOW side is 120 us
-                double[] high120R68 = TrainR68(120, 50, 6);    // the HIGH side is 120 us
-
-                // ---- card 1: the census's own golden, answered ----
-                var cfR68 = RunClassicR68(censusR68, fsR68, TriggerEdge.Rising,
-                    PulseCondition.LessThan, 0.0001, 0, 0);
-                bool risingOnlyR68 = cfR68.Count == 9 && cfR68[0] == 150 && cfR68[8] == 950;
-                for (int k = 0; risingOnlyR68 && k < cfR68.Count; k++)
-                {
-                    int i = (int)cfR68[k];
-                    if (!(censusR68[i - 1] < 0 && censusR68[i] >= 0)) risingOnlyR68 = false;
-                }
-                var lowFiresR68 = RunClassicR68(low120R68, fsR68, TriggerEdge.Rising,
-                    PulseCondition.LessThan, 0.0001, 0, 0);
-                SelfTest.Check(risingOnlyR68 && lowFiresR68.Count == 0,
-                    "R68 the census golden (S8-05): the 50 us positive train, Rising, <100 us fires at the RISING edges 150..950 (9 fires, never a falling edge) and the 120 us-LOW twin stays silent — the measured pulse is the NEGATIVE one, the pulse that ENDS on the selected edge",
-                    cfR68.Count + " fires at " + (cfR68.Count > 0 ? cfR68[0].ToString(CultureInfo.InvariantCulture) : "-")
-                        + ".." + (cfR68.Count > 0 ? cfR68[cfR68.Count - 1].ToString(CultureInfo.InvariantCulture) : "-")
-                        + "; the 120us-LOW twin: " + lowFiresR68.Count + " fires");
-
-                // ---- card 2: the two-door agreement ----
-                double[][] trainsR68 = { censusR68, low120R68, high120R68 };
-                TriggerEdge[] edgesR68 = { TriggerEdge.Rising, TriggerEdge.Falling, TriggerEdge.Both };
-                PulseCondition[] condsR68 = { PulseCondition.LessThan, PulseCondition.GreaterThan,
-                    PulseCondition.InRange, PulseCondition.OutOfRange };
-                int disagreeR68 = 0, configsR68 = 0;
-                for (int t = 0; t < trainsR68.Length; t++)
-                {
-                    for (int e = 0; e < edgesR68.Length; e++)
-                    {
-                        for (int c = 0; c < condsR68.Length; c++)
-                        {
-                            configsR68++;
-                            var classicR68 = RunClassicR68(trainsR68[t], fsR68, edgesR68[e],
-                                condsR68[c], 0.0001, 0.00004, 0.00015);
-                            var ruleR68 = RunStream(trainsR68[t], fsR68,
-                                PulseRuleR68(edgesR68[e], condsR68[c], 0.0001, 0.00004, 0.00015));
-                            bool sameR68 = classicR68.Count == ruleR68.Count;
-                            for (int k = 0; sameR68 && k < classicR68.Count; k++)
-                            {
-                                if (classicR68[k] != ruleR68[k]) sameR68 = false;
-                            }
-                            if (!sameR68) disagreeR68++;
-                        }
-                    }
-                }
-                SelfTest.Check(disagreeR68 == 0,
-                    "R68 the two-door agreement: the classic spec engine (PulseWidthTrigger) and the live UI door (PulseWidthRule's mapping — Rising->Negative, Falling->Positive — into the unified rule engine, Hysteresis=0) fire at IDENTICAL indices on every config — the census's suspected inversion is the closing-edge convention, both doors name the same pulses",
-                    configsR68 + " configs (3 trains x 3 edges x 4 conditions), " + disagreeR68 + " disagreements");
-
-                // ---- card 3: Both is the union; the bounds are honest ----
-                double[] unionR68 = TrainR68(50, 90, 5);
-                var uRisingR68 = RunClassicR68(unionR68, fsR68, TriggerEdge.Rising,
-                    PulseCondition.LessThan, 0.0001, 0, 0);
-                var uFallingR68 = RunClassicR68(unionR68, fsR68, TriggerEdge.Falling,
-                    PulseCondition.LessThan, 0.0001, 0, 0);
-                var uBothR68 = RunClassicR68(unionR68, fsR68, TriggerEdge.Both,
-                    PulseCondition.LessThan, 0.0001, 0, 0);
-                var uEitherR68 = RunStream(unionR68, fsR68,
-                    PulseRuleR68(TriggerEdge.Both, PulseCondition.LessThan, 0.0001, 0, 0));
-                bool unionOkR68 = uBothR68.Count == uRisingR68.Count + uFallingR68.Count
-                    && uEitherR68.Count == uBothR68.Count;
-                for (int k = 0; unionOkR68 && k < uRisingR68.Count; k++)
-                {
-                    if (!uBothR68.Contains(uRisingR68[k])) unionOkR68 = false;
-                }
-                for (int k = 0; unionOkR68 && k < uFallingR68.Count; k++)
-                {
-                    if (!uBothR68.Contains(uFallingR68[k])) unionOkR68 = false;
-                }
-                for (int k = 0; unionOkR68 && k < uBothR68.Count; k++)
-                {
-                    if (uEitherR68[k] != uBothR68[k]) unionOkR68 = false;
-                }
-                // the exactly-100 us pulse: InRange [100,150] us fires (inclusive),
-                // LessThan 100 us refuses (strict)
-                var exactR68 = new List<double>();
-                for (int i = 0; i < 20; i++) exactR68.Add(-1.0);
-                for (int i = 0; i < 100; i++) exactR68.Add(1.0);
-                for (int i = 0; i < 20; i++) exactR68.Add(-1.0);
-                for (int i = 0; i < 20; i++) exactR68.Add(1.0);
-                for (int i = 0; i < 20; i++) exactR68.Add(-1.0);
-                var exactInR68 = RunClassicR68(exactR68.ToArray(), fsR68, TriggerEdge.Falling,
-                    PulseCondition.InRange, 0, 0.0001, 0.00015);
-                var exactLtR68 = RunClassicR68(exactR68.ToArray(), fsR68, TriggerEdge.Falling,
-                    PulseCondition.LessThan, 0.0001, 0, 0);
-                SelfTest.Check(unionOkR68 && exactInR68.Contains(120) && !exactLtR68.Contains(120),
-                    "R68 Both is the union of the directed fire sets (Either agrees), InRange fires on the exactly-100us pulse (inclusive) where LessThan refuses it (strict) — the condition table is honest at its own bounds",
-                    "both=" + uBothR68.Count + " (rising " + uRisingR68.Count + " + falling " + uFallingR68.Count
-                        + "); the 100us pulse: InRange fires at 120, LessThan "
-                        + (exactLtR68.Contains(120) ? "FIRES (BUG)" : "refuses"));
-            }
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { new WaveformRuleStream(edge, fs, -0.001); },
                 "rs refusal: a negative holdoff");
@@ -21039,64 +20790,11 @@ VAL_ 300 Bbb 0 ""x"" ;
             return fires;
         }
 
-        /// <summary>R68 (S8-05): a rectangular train at 1 sample/us —
-        /// LOW first, then HIGH — at-level-free (-1/+1 codes at level
-        /// 0), the census golden's own shape.</summary>
-        private static double[] TrainR68(int highUs, int lowUs, int periods)
-        {
-            var x = new List<double>();
-            for (int p = 0; p < periods; p++)
-            {
-                for (int i = 0; i < lowUs; i++) x.Add(-1.0);
-                for (int i = 0; i < highUs; i++) x.Add(1.0);
-            }
-            return x.ToArray();
-        }
 
-        /// <summary>R68: run the CLASSIC spec engine (PulseWidthTrigger,
-        /// the tested reference door) over a vector — the fire list.</summary>
-        private static List<long> RunClassicR68(double[] x, double fs, TriggerEdge edge,
-            PulseCondition cond, double threshold, double minS, double maxS)
-        {
-            var trig = new PulseWidthTrigger(0.0, edge, cond, threshold, minS, maxS, fs);
-            var fires = new List<long>();
-            for (long i = 0; i < x.Length; i++)
-            {
-                long fire = trig.Feed(i, x[(int)i]);
-                if (fire >= 0) fires.Add(fire);
-            }
-            return fires;
-        }
 
-        /// <summary>R68 (S8-05): the window's own PulseWidthRule mapping,
-        /// rebuilt here for the two-door agreement (the UI door itself is
-        /// private to the window; the static check pins the window's lines
-        /// to this exact table) — Rising closes a LOW pulse (Negative),
-        /// Falling a HIGH pulse (Positive), Both Either; LessThan rides
-        /// Outside [t, MaxValue], GreaterThan Outside [0, t], InRange
-        /// Inside, OutOfRange Outside.</summary>
-        private static WaveformRule PulseRuleR68(TriggerEdge edge, PulseCondition cond,
-            double threshold, double minS, double maxS)
-        {
-            WaveformPolarity pol = edge == TriggerEdge.Rising ? WaveformPolarity.Negative
-                : edge == TriggerEdge.Falling ? WaveformPolarity.Positive
-                : WaveformPolarity.Either;
-            WaveformWidthMode mode;
-            double min, max;
-            if (cond == PulseCondition.LessThan) { mode = WaveformWidthMode.Outside; min = threshold; max = double.MaxValue; }
-            else if (cond == PulseCondition.GreaterThan) { mode = WaveformWidthMode.Outside; min = 0; max = threshold; }
-            else if (cond == PulseCondition.OutOfRange) { mode = WaveformWidthMode.Outside; min = minS; max = maxS; }
-            else { mode = WaveformWidthMode.Inside; min = minS; max = maxS; }
-            return new WaveformRule
-            {
-                Kind = WaveformRuleKind.Width,
-                Level = 0.0,
-                Polarity = pol,
-                Mode = mode,
-                MinSeconds = min,
-                MaxSeconds = max
-            };
-        }
+
+
+
 
         private static List<long> RunSequence(double[] x, WaveformRule arm,
             WaveformRule fire, double windowSeconds, double holdoffSeconds)

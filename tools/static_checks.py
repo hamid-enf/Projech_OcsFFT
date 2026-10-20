@@ -26673,9 +26673,9 @@ def check_r33_using_coverage_round():
     # once full, overwrote only the last slot (a stale percentile
     # window above ~240 fps). ----
     adv42 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'AdvancedTrigger.cs')).decode('utf-8-sig', errors='replace')
-    for token in ('The pulse level must be a finite number.',
-                  'Window bounds must be finite numbers.',
-                  'Runt bounds must be finite numbers.',
+    # R132 (D-01): the pulse/runt ctor guards retired with the deleted
+    # classes; the window + edge guards are the survivors' law.
+    for token in ('Window bounds must be finite numbers.',
                   'The edge level must be a finite number.'):
         if token not in adv42:
             problems.append('a trigger ctor lost its finite guard (missing %r, R42/S12-04)' % token)
@@ -26712,7 +26712,7 @@ def check_r33_using_coverage_round():
             or 'if (!(xMax > xMin) || double.IsNaN(xMin)' not in shc42:
         problems.append('a heatmap axis lost its !(max > min) + finite guard (R42/S10b-04)')
     for token in ('R42/S12-04 the edge family refuses',
-                  'R42/S12-04 the pulse/window/runt ctors refuse',
+                  'R42/S12-04 the window ctor refuses',
                   'R42/S12-04 the guards refuse NOTHING legal',
                   'R42/S11-07 AcRms rides the two-pass StdDev'):
         if token not in stc:
@@ -29068,21 +29068,13 @@ def check_r68_pulse_polarity_round():
     if 'The width is the pulse that ENDS on the selected edge' not in xaml:
         problems.append('the pulse-width tooltip lost the terminating-edge sentence (S12-06, R49)')
 
-    # ---- the console cards + the test's own mapping twin ----
-    card_pins = [
-        'R68 the census golden (S8-05)',
-        'R68 the two-door agreement',
-        'R68 Both is the union of the directed fire sets',
-        'private static WaveformRule PulseRuleR68(',
-        'private static List<long> RunClassicR68(',
-        'private static double[] TrainR68(',
-    ]
-    for tok in card_pins:
-        if tok not in tcode:
-            problems.append('the pulse-polarity round lost a console-card piece (missing %r)' % tok)
-    # the test's mapping must BE the window's mapping (the same table, two files)
-    if 'TriggerEdge.Rising ? WaveformPolarity.Negative' not in tcode:
-        problems.append("the test's PulseRuleR68 must carry the window's own mapping (Rising -> Negative)")
+    # ---- R132 (D-01): the two-door console cards retired WITH the
+    # deleted classic engine; the polarity law's live witnesses are
+    # the window mapping pinned above + the unified door's Width
+    # goldens + this mirror (a standalone model). Pin that the
+    # deletion did not take the live Width section with it. ----
+    if 'WaveformRuleKind.Width' not in tcode or 'WaveformPolarity.Negative' not in tcode:
+        problems.append('the unified Width goldens (the live polarity witness) are gone')
 
     # ---- S7-06's certificate: the lazy open rides R66's gate ----
     if 'CaptureFile.ReadHeader(dialog.FileName);' not in wcode:
@@ -35273,6 +35265,69 @@ def check_r131_ac_prime():
 
 CHECKS.extend([
     ("R131 the AC-settle round (AUDIT V3 A-04): A TRIGGERED WINDOW STARTS ON ITS OWN NODE (the R260 cross-window capacitor continuity opened capture N+1 with an exponential ghost of the DC step -- +1.69 V decaying over ~450 samples on 3.3 -> 5 V; ScopeChannel.Prime starts the front end at the steady state of the window's first sample per coupling, and ApplyChannelFrontEnd wraps every triggered window save-prime-process-restore so the rolling drain's truly-continuous charge is neither inherited nor disturbed; the stream Process itself is untouched -- continuity was the right law for a stream and the wrong one across triggers, the dead time being exactly what a real capacitor would have seen). Mirror-first: mirror_r131_ac_prime.py, 6 laws", check_r131_ac_prime),
+])
+
+
+
+def check_r132_decoy_deletion():
+    """R132 -- AUDIT V3 D-01: the classic PulseWidthTrigger /
+    RuntTrigger stream classes had ZERO production constructions
+    (the unified WaveformRuleStream serves both families) while
+    keeping full test sections -- decoys that misled every audit
+    since. Deleted with their cards; the surviving laws keep live
+    witnesses: pulse-width/runt semantics on the unified engine
+    (the WaveformRuleKind.Width/Runt goldens), the polarity mapping
+    (the window pins + mirror_r68's standalone model + R129's
+    truth table), the guard law (WindowTrigger + the rule
+    validator), and the acquisition engine's runt-centering cards
+    now ride the unified runt door. The enums stay (the panel
+    stores them). This check pins the ABSENCE: the decoys cannot
+    silently return.
+    Mirror-first: mirror_r132_decoy_census.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    src_root = os.path.join(root, "OcsFFT_Solution", "src")
+    import re as _re
+    for decoy in ("PulseWidthTrigger", "RuntTrigger"):
+        for dp, _dn, fns in os.walk(src_root):
+            for fn in fns:
+                if fn.endswith(".cs"):
+                    with open(os.path.join(dp, fn), encoding="utf-8-sig") as f:
+                        if _re.search(r"\b%s\b" % decoy, f.read()):
+                            problems.append("%s is back (%s) -- D-01 says the decoys stay dead"
+                                            % (decoy, os.path.join(dp, fn)))
+    adv = os.path.join(src_root, "OcsFFT.Core", "Signals", "AdvancedTrigger.cs")
+    if os.path.exists(adv):
+        with open(adv, encoding="utf-8-sig") as f:
+            t = f.read()
+        for alive in ("class WindowTrigger", "class EdgeStreamTrigger",
+                      "enum PulseCondition", "enum RuntDirection", "enum WindowEvent"):
+            if alive not in t:
+                problems.append("AdvancedTrigger lost a LIVE member in the deletion (%s)" % alive)
+    else:
+        problems.append("AdvancedTrigger.cs is gone (it holds live members)")
+    st = os.path.join(src_root, "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if os.path.exists(st):
+        with open(st, encoding="utf-8-sig") as f:
+            if "advanced acquisition centres the window on the runt fall" not in f.read():
+                problems.append("the acquisition-engine runt card did not survive on the unified door")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r132_decoy_census.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r132_decoy_census.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R132 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R132 census did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R132 census crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R132 the decoy-deletion round (AUDIT V3 D-01): THE DEAD DOORS ARE GONE (PulseWidthTrigger + RuntTrigger -- zero production constructions since the unified WaveformRuleStream took both families -- deleted with their 300 lines of decoy-only cards; every law they witnessed keeps a LIVE witness: the Width/Runt goldens on the unified engine, the polarity mapping (window pins + mirror_r68's standalone model + R129), the ctor guard law on WindowTrigger, and the acquisition engine's runt-centering cards now ride the unified runt door -- same stamp. The enums stay: the panel stores them. R42/R68 trued; absence pinned so the decoys cannot silently return). Mirror-first: mirror_r132_decoy_census.py, 10 censuses", check_r132_decoy_deletion),
 ])
 
 

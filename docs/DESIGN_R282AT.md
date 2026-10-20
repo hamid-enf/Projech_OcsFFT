@@ -13697,3 +13697,34 @@ controls).
 BENCH: bench #R131 in TEST_QUEUE (AC-coupled repeated Single after a
 DC step: no opening droop).
 ==============================================
+
+==============================================
+R132 — the decoy deletion (AUDIT V3 D-01) [R282.233]
+
+PulseWidthTrigger and RuntTrigger are deleted: zero production
+constructions since the unified WaveformRuleStream took both
+families, yet each kept a full SelfTest section and drew audit after
+audit onto dead doors. Their 302 card lines retire with them; every
+law they witnessed keeps a LIVE witness — the Width/Runt goldens on
+the unified engine, the polarity mapping (the window pins,
+mirror_r68 as a standalone Python model, R129's truth table), the
+ctor guard law (WindowTrigger survives; the R42 card trued), and the
+acquisition engine's runt-centering/chunk-invariance cards now ride
+the unified runt door (identical stamp 29 on the fixture by both
+arithmetics). The R68 two-door golden retires by definition — one
+door no longer exists — and check_r68 was trued to pin the live
+side. The PulseCondition/RuntDirection/WindowEvent enums stay: the
+scope's panel stores them; they name the UI's choices, not the dead
+engines. WindowTrigger and EdgeStreamTrigger are live and untouched.
+
+Laws pinned by check R132 (#398) — absence across all of src +
+survivor census — and mirror_r132_decoy_census (10 censuses).
+
+This closes the AUDIT V3 campaign: A-01..A-17 + AS-01 fixed
+(R125–R131), D-01 deleted here; D-02 + the U/X roadmap stay with the
+owner, and report sections B–J are unpublished. Net: −302 lines of
+decoy surface.
+
+BENCH: bench #R132 in TEST_QUEUE (pulse/runt trigger smoke through
+the unified door — nothing user-visible may change).
+==============================================
