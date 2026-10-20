@@ -13889,3 +13889,33 @@ this pins physics).
 
 Laws pinned by check R137 (#403) + mirror_r137 (17 laws).
 ==============================================
+
+==============================================
+R138 — FftMetrics' definitions verified [R282.239]
+
+The last engine on section B's "unexamined" list (SpectralDescriptors
+= this metrics set) was verified at the DEFINITION level: Compute
+ported from FftMetrics.cs and judged against closed-form
+expectations on hand-built one-sided spectra. THD sums found orders
+≥ 2 only; the noise power is the per-bin 0.5·amp² sum over exactly
+the non-excluded bins (fixture A: 4079 — and a non-harmonic spur bin
+counts as noise there, while owning the harmonic-blind SFDR
+(33.979 dB) against SfdrTotal's H2-inclusive 26.021 dB); the ENBW
+division adds exactly 10·log10(ENBW) to SNR; the full-scale ENOB
+reference adds 20·log10(FS/A1)/6.02 without touching SINAD; the
+GPT-F12 status layer is honest at every corner (NoFundamental →
+NaN + the C's 0/0/−∞ THD family, never the old +∞ flawless-ADC
+masquerade; the ideal tone over silence keeps the one allowed +∞;
+OutOfBand NaNs the THD family; a NaN bin is InvalidSpectrum while
+argument-fed THD still computes); exclusions clamp at both spectrum
+edges; and the lroundf half-away centre was demonstrated against the
+number half-to-even would print (6.02 dB of phantom SFDR loss).
+
+With R138 the adjudication's section-B note retires completely:
+windows/normalization (R135), the engine (R136), the STFT framing
+(R137) and the descriptors (R138) are all independently verified.
+No production findings in the whole sweep; bench cards carry
+fixture A's absolute numbers + the status corners.
+
+Laws pinned by check R138 (#404) + mirror_r138 (15 laws).
+==============================================

@@ -39,8 +39,12 @@ the auditor yet — no claims either way here.
 R135: independently verified — the three listed claims were RE-PROVEN
 here (numpy FFT physics, the Harris constants, scipy's own windows as a
 third-party referee; mirror_r135, 42 laws): all true, incl. the odd-N
-top-bin law he did not list. FftEngine/STFT/IFFT/SpectralDescriptors
-remain unexamined (his B remains partial; nothing claimed for them).
+top-bin law he did not list. R136-R138 (our own audit, since his B
+remains partial): FftEngine+FftMetrics verification mirrors all pass — the
+radix-2/packed transforms track numpy, the STFT frame laws hold,
+the metrics' definitions land on closed-form numbers. Section B's
+column is therefore closed by proof end-to-end; what remains
+unpublished is HIS B..J text, not our verification.
 
 ## Section K (dead code) — D-01/D-02 CONFIRMED dead-in-production
 Zero production constructions verified by grep for: PulseWidthTrigger,

@@ -36998,6 +36998,75 @@ steps:
                 new HarmonicConfig { MaxHarmonics = 8, SearchWidthBins = 0, EnableAliasing = false });
             var timeSamples = new double[N];
             timeSamples[0] = 1.0;                    // crest = sqrt(1024) = 32
+
+            // --------------------------------------------------------------
+            // R138 (mirror_r138): the metric DEFINITIONS as absolute
+            // numbers (fixture A: A1=1, H2=0.05, H3=0.005, spur 0.02,
+            // flat 0.001 floor, excl +-2) + the status layer + lroundf.
+            // --------------------------------------------------------------
+            {
+                var mag138 = new double[4097];
+                for (int i = 0; i < mag138.Length; i++) mag138[i] = 0.001;
+                mag138[100] = 1.0; mag138[200] = 0.05; mag138[300] = 0.005; mag138[777] = 0.02;
+                var h138 = new List<FftHarmonic>
+                {
+                    new FftHarmonic { Order = 1, Frequency = 100, AmplitudePeak = 1.0, Found = true },
+                    new FftHarmonic { Order = 2, Frequency = 200, AmplitudePeak = 0.05, Found = true },
+                    new FftHarmonic { Order = 3, Frequency = 300, AmplitudePeak = 0.005, Found = true }
+                };
+                var cfg138 = new FftMetricsConfig { HarmonicCount = 8, ExclusionBins = 2 };
+                var a138 = FftMetrics.Compute(null, mag138, h138, 1.0, 100.0, 8192.0, 8192, cfg138);
+                SelfTest.Check(a138.Status == FftMetricsStatus.Valid
+                    && Math.Abs(a138.Thd - 0.0502493781056045) < 1e-12
+                    && Math.Abs(a138.Snr - 23.4891591076) < 1e-9
+                    && Math.Abs(a138.Sinad - 21.5471587365) < 1e-9
+                    && Math.Abs(a138.Enob - 3.2869034446) < 1e-9
+                    && Math.Abs(a138.Sfdr - 33.979400086720375) < 1e-12
+                    && Math.Abs(a138.SfdrTotal - 26.020599913279625) < 1e-12
+                    && Math.Abs(a138.NoiseFloor - 0.0010046580044128462) < 1e-15,
+                    "R138 fixture A: THD/SNR/SINAD/ENOB/SFDR/SfdrTotal/NoiseFloor land on the "
+                    + "definition-exact numbers (SFDR is harmonic-blind, SfdrTotal sees H2)");
+
+                var none138 = FftMetrics.Compute(null, mag138, h138, 0.0, 100.0, 8192.0, 8192, cfg138);
+                SelfTest.Check(none138.Status == FftMetricsStatus.NoFundamental
+                    && double.IsNaN(none138.Snr) && double.IsNaN(none138.Sfdr)
+                    && none138.Thd == 0.0 && double.IsNegativeInfinity(none138.ThdDb),
+                    "R138: no fundamental -- NaNs and the C's 0/0/-inf THD family, never a +inf masquerade");
+
+                var pure138 = new double[4097]; pure138[100] = 1.0;
+                var ideal138 = FftMetrics.Compute(null, pure138, null, 1.0, 100.0, 8192.0, 8192, cfg138);
+                SelfTest.Check(ideal138.Status == FftMetricsStatus.Valid
+                    && double.IsPositiveInfinity(ideal138.Snr)
+                    && double.IsPositiveInfinity(ideal138.Sinad)
+                    && double.IsPositiveInfinity(ideal138.Enob)
+                    && double.IsPositiveInfinity(ideal138.Sfdr),
+                    "R138: the ideal tone over an empty spectrum -- the ONE allowed +inf family");
+
+                // Half-away (lroundf): a 100.5-bin fundamental centres its
+                // exclusion on 101; the 0.5 spur there is excluded, so the
+                // harmonic-blind SFDR reads the 0.001 floor (60 dB), not 6.02.
+                var half138 = new double[4097];
+                for (int i = 0; i < half138.Length; i++) half138[i] = 0.001;
+                half138[101] = 0.5;
+                var hr138 = FftMetrics.Compute(null, half138, null, 1.0, 100.5, 8192.0, 8192,
+                    new FftMetricsConfig { HarmonicCount = 0, ExclusionBins = 0 });
+                SelfTest.Check(Math.Abs(hr138.Sfdr - 60.0) < 1e-9,
+                    "R138: the 100.5-bin fundamental excludes bin 101 (half away, not half-even)");
+
+                SelfTest.CheckThrows<ArgumentException>(
+                    delegate { FftMetrics.Compute(null, new double[100], null, 1.0, 10.0, 8192.0, 8192, cfg138); },
+                    "R138: a bins/fftSize mismatch is refused at the boundary");
+                SelfTest.CheckThrows<ArgumentException>(
+                    delegate { FftMetrics.Compute(null, mag138, h138, 1.0, double.NaN, 8192.0, 8192, cfg138); },
+                    "R138: a NaN fundamental frequency is refused, not rounded into a bin");
+
+                var sine138 = new double[8192];
+                for (int i = 0; i < sine138.Length; i++) sine138[i] = Math.Sin(2.0 * Math.PI * i / 256.0);
+                SelfTest.Check(Math.Abs(FftMetrics.CrestFactor(sine138) - Math.Sqrt(2.0)) < 1e-3
+                    && FftMetrics.CrestFactor(null) == 0.0,
+                    "R138: crest(sine) = sqrt(2); crest(null) = 0");
+            }
+
             var mres = FftMetrics.Compute(timeSamples, mmag, mhs, 1.0, f0, Fs, N,
                 new FftMetricsConfig { HarmonicCount = 8, ExclusionBins = 1 });
             // the six grass harmonics (orders 3..8) are FOUND at 0.001 each —

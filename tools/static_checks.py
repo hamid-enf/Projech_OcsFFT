@@ -35611,6 +35611,58 @@ CHECKS.extend([
 ])
 
 
+
+def check_r138_fftmetrics_verified():
+    """R138 -- FftMetrics' DEFINITIONS independently verified (the
+    last of the adjudication's "unexamined" engines -- our own audit):
+    Compute ported and judged against closed-form expectations on
+    hand-built fixtures -- THD over found orders>=2, the noise sum
+    over exactly the non-excluded bins (a spur bin counts as noise),
+    SFDR harmonic-blind vs SfdrTotal, the ENBW division (S14-04),
+    the full-scale ENOB reference (S14-05), the GPT-F12 status layer
+    (NoFundamental NaNs, the ideal tone's one allowed +inf, the
+    OutOfBand THD NaN, InvalidSpectrum), the edge-clamped exclusions
+    and the lroundf half-away centre (demonstrated against what
+    half-to-even would report). Cards carry fixture A's absolute
+    numbers. Mirror-first: mirror_r138_fftmetrics_verify.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    cases_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                              "SelfTest", "SelfTestCases.cs")
+    cases = ""
+    if os.path.exists(cases_path):
+        with open(cases_path, encoding="utf-8-sig") as f:
+            cases = f.read()
+    for lit, what in (
+            ("mirror_r138", "the card cites the mirror"),
+            ("0.0502493781056045", "fixture A's THD"),
+            ("23.4891591076", "fixture A's SNR"),
+            ("21.5471587365", "fixture A's SINAD"),
+            ("FftMetricsStatus.NoFundamental", "the status card"),
+            ("100.5, 8192.0, 8192", "the half-away discriminator call"),
+            ("FftMetrics.CrestFactor(sine138)", "the crest card")):
+        if lit not in cases:
+            problems.append("%s is gone" % what)
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r138_fftmetrics_verify.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r138_fftmetrics_verify.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R138 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R138 verification did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R138 verification crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R138 FftMetrics' definitions verified independently (the last unexamined engine of section B's note, audited by us since his B never arrived): Compute ported and judged against CLOSED-FORM definitions on hand-built spectra -- THD over found orders >= 2, the noise sum over exactly the 4079 non-excluded bins (a spur bin counts as noise there but owns the harmonic-blind SFDR at 33.979 dB while SfdrTotal sees H2 at 26.021), ENBW's divide adding exactly 10log10(ENBW) to SNR, the full-scale ENOB reference adding 20log10(FS/A1)/6.02 without touching SINAD, the status layer honest at every corner (NoFundamental -> NaN never +inf; the ideal tone's lone allowed +inf; OutOfBand and InvalidSpectrum named), exclusions clamped at both spectrum edges, and the lroundf half-away centre demonstrated against the 6.02 dB half-to-even would print. No findings; cards carry fixture A's absolute numbers. Mirror-first: mirror_r138_fftmetrics_verify.py, 15 laws", check_r138_fftmetrics_verified),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
