@@ -95,3 +95,7 @@ adjudicate each drop on arrival the same way.
   peaks at very high Oversampling (100+ samples/period, 600-sample
   gate: 0.41 vs the integer's 0.6 samples) — the FFT-phase
   refinement is the named future step for that regime.
+- R128: A-08 CLOSED. In-round addendum: a SECOND skew source the
+  report did not name — the dry-trigger round discarded sibling
+  chunks on `continue`. Both are covered by the one law
+  (entry equalization + trigger-led rounds).

@@ -13577,3 +13577,47 @@ Mirror-first mirror_r127_frequency_truth.py, 15 laws. Check #393.
 Superseded pins amended: the R58 check's Frequency marker (armed-
 at-rest line now pinned), the R37 mean-centered-products literal.
 Stamp R282.228 / 0.1.228.
+
+## PART R128 — the lockstep-truth round (AUDIT V3 A-08)
+
+CaptureMulti/CaptureMultiAdvanced carried the comment "lockstep
+keeps the channels aligned on absolute sample indices" — an
+invariant nothing enforced. Two independent skew sources found by
+reading (the audit named the first; the second was hiding in it):
+
+1. PRE-EXISTING DIVERGENCE: sources own independent emitted clocks
+   (SamplesEmitted). Any earlier uneven consumer (AutoSweep's
+   per-channel pulls with null skips, mode switches, a discarded
+   post-tail) leaves the clocks apart, and the chunk-local window
+   assembly baked (emittedA - emittedB) of skew into every window
+   while TriggerIndexInWindow claimed one index — Phase/Delay/XY
+   read the manufactured offset as physics.
+2. THE DRY-ROUND DISCARD: the search loop generated EVERY
+   channel's chunk, then on a dry trigger channel waited and
+   `continue`d — THROWING AWAY the siblings' already-emitted
+   chunks. Each dry round jumped the siblings a chunk ahead of
+   the trigger channel, manufacturing skew even with perfect
+   pumps. (Mirror: 64 samples from a single dry spell.)
+
+THE LAW (both paths, one helper pair): one clock at the gate in,
+trigger-led rounds after.
+- EqualizeClocks: laggards skip-generate to the leader's
+  SamplesEmitted (a capture arms at "now"; skipped span on the
+  trigger channel is pre-arm by definition). Live laggards wait
+  the R20 slices; a finite source too short to reach the leader
+  stays honest-short with its remaining span still aligned.
+- FillChunk: the trigger chunk fills FIRST (the R20 live-wait
+  inside — the R20 check's pin trued to the new home), a finite
+  dry fill ends the search into the honest tail exactly as
+  before; siblings fill to the trigger chunk's LENGTH, so a
+  buffered sibling's surplus stays in its pump and a dry round
+  consumes nothing anywhere. A mid-fill cancel abandons the
+  round — the next capture's entry pass re-aligns.
+The post-trigger pull consumes equal counts by construction; its
+discarded per-channel tails are healed by the next entry pass.
+Same-rate channels remain the capture's standing assumption
+(sample indices ARE the clock).
+
+Mirror-first mirror_r128_lockstep.py, 5 laws (both old skews
+reproduced; aligned control bit-identical). Check #394.
+Stamp R282.229 / 0.1.229.

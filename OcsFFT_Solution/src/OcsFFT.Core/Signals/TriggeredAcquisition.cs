@@ -76,6 +76,100 @@ namespace Enf.OcsFFT.Core.Signals
         /// <param name="postTrigger">Samples wanted after and including the trigger sample (>= 1).</param>
         /// <param name="chunkSize">Generation chunk size (>= 1; only affects memory, never the result).</param>
         /// <param name="cancel">Polled between chunks; null for never.</param>
+        // ------------------------------------------------------------------
+        // R128 (A-08): TRUE lockstep. Sources own independent emitted
+        // clocks (SamplesEmitted) and a buffered source returns what it
+        // HAS (PumpedSampleSource: min(count, buffered)) — the old
+        // chunk-local assembly silently baked (emittedA - emittedB) of
+        // skew into the windows, and a dry trigger round GENERATED
+        // every channel's chunk then discarded the siblings' on
+        // `continue`, jumping them a chunk ahead per dry round. The
+        // law: (1) equalize the clocks AT ENTRY (a capture arms at
+        // "now" — laggards skip-generate to the leader; a FINITE
+        // source too short to reach it stays honest-short with its
+        // span still aligned); (2) TRIGGER-LED rounds — the trigger
+        // chunk fills FIRST (its R20 live-wait law rides inside
+        // FillChunk), siblings fill to ITS length, so every channel
+        // advances by the same count each round and a surplus stays
+        // in its pump. Same-rate channels remain the standing
+        // assumption (sample indices ARE the clock).
+        // ------------------------------------------------------------------
+        private static void EqualizeClocks(ISampleSource[] sources, int chunkSize, Func<bool> cancel)
+        {
+            long target = 0;
+            for (int ch = 0; ch < sources.Length; ch++)
+            {
+                if (sources[ch] != null && sources[ch].SamplesEmitted > target)
+                {
+                    target = sources[ch].SamplesEmitted;
+                }
+            }
+            for (int ch = 0; ch < sources.Length; ch++)
+            {
+                ISampleSource src = sources[ch];
+                if (src == null) continue;
+                long behind = target - src.SamplesEmitted;
+                while (behind > 0)
+                {
+                    if (cancel != null && cancel()) return;
+                    int want = (int)Math.Min(behind, (long)chunkSize);
+                    double[] skip = src.Generate(want);
+                    if (skip.Length == 0)
+                    {
+                        ILiveSampleSource live = src as ILiveSampleSource;
+                        if (live == null) break;   // finite and spent — honest-short
+                        live.WaitForData(LiveWaitSliceMs);
+                        continue;
+                    }
+                    behind -= skip.Length;
+                }
+            }
+        }
+
+        /// <summary>R128 (A-08): fill one channel's round chunk to
+        /// `want` samples — pull until full or truly done. A dry pull
+        /// on a LIVE source waits one slice (the R20 law: the wire has
+        /// not caught up, it is not "finished"); a finite source's dry
+        /// pull returns the honest short. False = cancelled mid-fill
+        /// (the caller abandons the round; the next capture's entry
+        /// equalization re-aligns the clocks).</summary>
+        private static bool FillChunk(ISampleSource src, int want, Func<bool> cancel,
+            out double[] chunk)
+        {
+            if (src == null || want <= 0)
+            {
+                chunk = new double[0];
+                return true;
+            }
+            double[] first = src.Generate(want);
+            if (first.Length >= want)
+            {
+                chunk = first;
+                return true;
+            }
+            var acc = new List<double>(want);
+            acc.AddRange(first);
+            ILiveSampleSource live = src as ILiveSampleSource;
+            while (acc.Count < want)
+            {
+                double[] next = src.Generate(want - acc.Count);
+                if (next.Length == 0)
+                {
+                    if (live == null) break;
+                    if (cancel != null && cancel())
+                    {
+                        chunk = acc.ToArray();
+                        return false;
+                    }
+                    live.WaitForData(LiveWaitSliceMs);
+                    continue;
+                }
+                acc.AddRange(next);
+            }
+            chunk = acc.ToArray();
+            return true;
+        }
+
         public static TriggeredCaptureResult CaptureMulti(
             ISampleSource[] sources, int triggerChannel,
             double level, TriggerEdge edge,
@@ -120,35 +214,39 @@ namespace Enf.OcsFFT.Core.Signals
             double prev = 0;
             long examined = 0;
 
+            EqualizeClocks(sources, chunkSize, cancel);   // R128 (A-08): one clock at the gate in
+
             while (true)
             {
                 if (cancel != null && cancel()) break;
 
-                // Advance ALL channels by one chunk (lockstep keeps the
-                // channels aligned on absolute sample indices).
+                // R128 (A-08): trigger-led rounds — the trigger
+                // channel's chunk fills FIRST (the R20 live-wait law
+                // rides inside FillChunk; a finite trigger channel's
+                // dry fill ends the search into the honest tail).
+                // Siblings then fill to the TRIGGER chunk's length:
+                // every round advances every channel by the same
+                // count, and a dry round now consumes NOTHING anywhere
+                // (the old generate-all-then-continue discarded the
+                // siblings' chunks and jumped them ahead).
+                double[] triggerChunk;
+                if (!FillChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)) break;
+                if (triggerChunk.Length == 0) break;
                 var chunks = new double[n][];
-                bool triggerExhausted = false;
+                chunks[triggerChannel] = triggerChunk;
+                bool roundCancelled = false;
                 for (int ch = 0; ch < n; ch++)
                 {
-                    chunks[ch] = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
-                    if (ch == triggerChannel && chunks[ch].Length == 0) triggerExhausted = true;
-                }
-                if (triggerExhausted)
-                {
-                    // R20 (V2 S5-01): on a LIVE source dry is NOT exhausted —
-                    // the wire has not caught up yet. Wait one bounded slice
-                    // (cancel stays prompt) and pull again; only a finite
-                    // source breaks — the honest-tail law is untouched.
-                    ILiveSampleSource live = sources[triggerChannel] as ILiveSampleSource;
-                    if (live != null)
+                    if (ch == triggerChannel) continue;
+                    double[] sibling;
+                    if (!FillChunk(sources[ch], triggerChunk.Length, cancel, out sibling))
                     {
-                        if (cancel != null && cancel()) break;
-                        live.WaitForData(LiveWaitSliceMs);
-                        continue;
+                        roundCancelled = true;
+                        break;
                     }
-                    break;
+                    chunks[ch] = sibling;
                 }
-                double[] triggerChunk = chunks[triggerChannel];
+                if (roundCancelled) break;
                 examined += triggerChunk.Length;
 
                 // Tail rings see everything (for the not-triggered result).
@@ -336,33 +434,40 @@ namespace Enf.OcsFFT.Core.Signals
             trigger.Reset();
 
             long examined = 0;
+
+            EqualizeClocks(sources, chunkSize, cancel);   // R128 (A-08): one clock at the gate in
+
             while (true)
             {
                 if (cancel != null && cancel()) break;
 
+                // R128 (A-08): trigger-led rounds — the trigger
+                // channel's chunk fills FIRST (the R20 live-wait law
+                // rides inside FillChunk; a finite trigger channel's
+                // dry fill ends the search into the honest tail).
+                // Siblings then fill to the TRIGGER chunk's length:
+                // every round advances every channel by the same
+                // count, and a dry round now consumes NOTHING anywhere
+                // (the old generate-all-then-continue discarded the
+                // siblings' chunks and jumped them ahead).
+                double[] triggerChunk;
+                if (!FillChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)) break;
+                if (triggerChunk.Length == 0) break;
                 var chunks = new double[n][];
-                bool triggerExhausted = false;
+                chunks[triggerChannel] = triggerChunk;
+                bool roundCancelled = false;
                 for (int ch = 0; ch < n; ch++)
                 {
-                    chunks[ch] = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
-                    if (ch == triggerChannel && chunks[ch].Length == 0) triggerExhausted = true;
-                }
-                if (triggerExhausted)
-                {
-                    // R20 (V2 S5-01): the advanced path carries the same
-                    // live-source law as CaptureMulti — dry on the wire is
-                    // "not yet", never "finished"; finite sources keep the
-                    // honest exhausted break.
-                    ILiveSampleSource live = sources[triggerChannel] as ILiveSampleSource;
-                    if (live != null)
+                    if (ch == triggerChannel) continue;
+                    double[] sibling;
+                    if (!FillChunk(sources[ch], triggerChunk.Length, cancel, out sibling))
                     {
-                        if (cancel != null && cancel()) break;
-                        live.WaitForData(LiveWaitSliceMs);
-                        continue;
+                        roundCancelled = true;
+                        break;
                     }
-                    break;
+                    chunks[ch] = sibling;
                 }
-                double[] triggerChunk = chunks[triggerChannel];
+                if (roundCancelled) break;
 
                 for (int ch = 0; ch < n; ch++)
                 {

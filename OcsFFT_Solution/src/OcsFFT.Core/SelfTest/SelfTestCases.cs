@@ -15686,6 +15686,49 @@ namespace Enf.OcsFFT.Core
                     "fires=" + r127Fires + " at " + r127Fire + " tight=" + r127Fires2 + " matches=" + r127M.Count);
             }
 
+            // ---- R128 (AUDIT V3 A-08): true lockstep in CaptureMulti ----
+            {
+                // value == absolute index: aligned windows are identical.
+                var r128DataA = new double[4000];
+                var r128DataB = new double[4000];
+                for (int i = 0; i < 4000; i++) { r128DataA[i] = i; r128DataB[i] = i; }
+
+                // (1) pre-diverged clocks: ch1 consumed 37 extra samples
+                // before the capture (any earlier uneven consumer).
+                var r128Sa = new R20ScriptedFiniteSource(r128DataA, 100000, int.MaxValue);
+                var r128Sb = new R20ScriptedFiniteSource(r128DataB, 100000, int.MaxValue);
+                r128Sb.Generate(37);
+                var r128Cap = TriggeredAcquisition.CaptureMulti(
+                    new ISampleSource[] { r128Sa, r128Sb }, 0, 500.0, TriggerEdge.Rising, 100, 100, 64, null);
+                bool r128Aligned = r128Cap.Triggered
+                    && r128Cap.Windows[0].Length == 200 && r128Cap.Windows[1].Length == 200
+                    && r128Cap.Windows[0][r128Cap.TriggerIndexInWindow] == 500.0
+                    && r128Cap.Windows[1][r128Cap.TriggerIndexInWindow] == 500.0;
+                for (int i = 0; r128Aligned && i < 200; i++)
+                    if (r128Cap.Windows[0][i] != r128Cap.Windows[1][i]) r128Aligned = false;
+                SelfTest.Check(r128Aligned,
+                    "R128/A-08 lockstep: a capture entered with diverged emitted clocks (37 samples) still aligns both channels on the same absolute indices (entry equalization \u2014 the old assembly baked the 37 into every phase/delay reading)",
+                    "ti=" + r128Cap.TriggerIndexInWindow
+                    + " w1[ti]=" + (r128Cap.Windows[1] != null && r128Cap.TriggerIndexInWindow >= 0
+                        ? r128Cap.Windows[1][r128Cap.TriggerIndexInWindow].ToString("R", CultureInfo.InvariantCulture) : "-"));
+
+                // (2) a trickling sibling (10 samples per pull) against
+                // a full-chunk trigger channel: trigger-led fills top
+                // the sibling up to the round length.
+                var r128Ta = new R20ScriptedFiniteSource(r128DataA, 64, int.MaxValue);
+                var r128Tb = new R20ScriptedFiniteSource(r128DataB, 10, int.MaxValue);
+                var r128Cap2 = TriggeredAcquisition.CaptureMulti(
+                    new ISampleSource[] { r128Ta, r128Tb }, 0, 500.0, TriggerEdge.Rising, 100, 100, 64, null);
+                bool r128Aligned2 = r128Cap2.Triggered
+                    && r128Cap2.Windows[0].Length == 200 && r128Cap2.Windows[1].Length == 200
+                    && r128Cap2.Windows[1][r128Cap2.TriggerIndexInWindow] == 500.0;
+                for (int i = 0; r128Aligned2 && i < 200; i++)
+                    if (r128Cap2.Windows[0][i] != r128Cap2.Windows[1][i]) r128Aligned2 = false;
+                SelfTest.Check(r128Aligned2,
+                    "R128/A-08 lockstep: uneven per-pull availability (the sibling returns 10 of 64 per Generate) cannot skew the windows \u2014 each round advances every channel by the trigger chunk's count",
+                    "ti=" + r128Cap2.TriggerIndexInWindow);
+            }
+
             // ---- area ---------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Area(
                 BuildConstant(2.0, 101), Fs, 0, 100), 0.002),

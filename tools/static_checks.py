@@ -24679,9 +24679,13 @@ def check_r20_live_source_law():
                 "break; // channel exhausted — honest short post"):
         if tok not in trig:
             problems.append("TriggeredAcquisition lost the live-law token %r (R20)" % tok)
-    if trig.count("ILiveSampleSource live = sources[triggerChannel] as ILiveSampleSource;") != 2:
-        problems.append("BOTH capture paths must carry the outer live check "
-                        "(found %d of 2, R20)" % trig.count("ILiveSampleSource live = sources[triggerChannel] as ILiveSampleSource;"))
+    # R128 (A-08): the outer live check moved INTO FillChunk (one law,
+    # both paths call it trigger-first) -- pin the shape, not the site.
+    if trig.count("FillChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)") != 2 \
+            or "ILiveSampleSource live = src as ILiveSampleSource;" not in trig:
+        problems.append("BOTH capture paths must ride the live fill (R20's outer "
+                        "check, R128's home: FillChunk) (found %d of 2)"
+                        % trig.count("FillChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)"))
     if trig.count("ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;") != 2:
         problems.append("BOTH post loops must carry the per-channel live check "
                         "(found %d of 2, R20)" % trig.count("ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;"))
@@ -35025,6 +35029,64 @@ def check_r127_frequency_truth():
 
 CHECKS.extend([
     ("R127 the frequency/time-truth round (AUDIT V3 A-07/A-09/A-14/A-17): SPANS OPEN ONLY BETWEEN REAL RISES (the static Frequency's R58 born-high marker fabricated a rise at the gate start -- short born-high gates read up to +67% and one-edge gates lied instead of NaN; Phase inherits the cure; DeepMeasure's batch marker is its own deliberate semantic and stays). THE DELAY IS SUB-SAMPLE (the parabola through the correlation peak reads ~0.01 sample at 10-20 samples/period -- the integer lag was 9-18 degrees of phase there -- and never worse than the integer at high Oversampling; finite-only pairs end the silent NaN->0 lie; the old exact-integer card trued to 0.05 sample). A STAMP NEEDS A WITNESSED LOW PHASE (the live counter's epoch-min witness: the R276 rebuild landing inside a high phase no longer mints a pseudo-rise whose partial span poisons the first intervals -- and the R241 born-low golden is untouched by construction, card-pinned both ways on the deterministic 1024-cadence). DURATIONS ARE FRACTIONAL (RiseTime/FallTime anchors interpolate to the bare levels in the stream AND the batch search -- the instant rise reads its true 0.889 samples; the R170 goldens survive bit-exact because their ramps land on the levels). Mirror-first: mirror_r127_frequency_truth.py, 15 laws", check_r127_frequency_truth),
+])
+
+
+
+def check_r128_lockstep():
+    """R128 -- AUDIT V3 A-08. The "lockstep keeps the channels aligned"
+    comment asserted an invariant nothing enforced: sources own
+    independent emitted clocks (uneven earlier consumption skewed
+    every window), buffered sources return short chunks, and a dry
+    trigger round GENERATED all chunks then discarded the siblings'
+    on `continue`, jumping them a chunk ahead per dry round. The
+    law: EqualizeClocks at entry (laggards skip-generate to the
+    leader) + trigger-led FillChunk rounds (the trigger chunk fills
+    first, siblings fill to its length; the R20 live-wait rides
+    inside). Both capture paths. Mirror: mirror_r128_lockstep.py."""
+    problems = []
+    root = SOLUTION
+
+    def body(*parts):
+        path = os.path.join(os.path.dirname(root), *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    ta = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "TriggeredAcquisition.cs")
+    if ta is not None:
+        for pin in ("private static void EqualizeClocks(",
+                    "private static bool FillChunk(",
+                    "FillChunk(sources[ch], triggerChunk.Length, cancel, out sibling)"):
+            if pin not in ta:
+                problems.append("TriggeredAcquisition lost an R128 piece (missing %r)" % pin)
+        if ta.count("EqualizeClocks(sources, chunkSize, cancel);") != 2:
+            problems.append("both capture paths must equalize at entry (A-08)")
+        if ta.count("bool triggerExhausted = false;") != 0:
+            problems.append("the generate-all-then-discard round is back (A-08)")
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if st is not None and st.count("R128/A-08 lockstep:") != 2:
+        problems.append("the R128/A-08 SelfTest cards are gone")
+
+    mirror = os.path.join(os.path.dirname(root), "tools", "mirrors", "mirror_r128_lockstep.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r128_lockstep.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R128 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R128 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R128 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R128 the lockstep-truth round (AUDIT V3 A-08): ONE CLOCK AT THE GATE IN, TRIGGER-LED ROUNDS AFTER (CaptureMulti/CaptureMultiAdvanced claimed lockstep alignment but enforced nothing -- sources own independent emitted clocks, so any uneven earlier consumption baked (emittedA - emittedB) of skew into every window for Phase/Delay/XY to read as physics; worse, a dry trigger round generated every channel's chunk then threw the siblings' away on `continue`, manufacturing a chunk of skew per dry round out of thin air). EqualizeClocks skip-generates the laggards to the leader at entry (a capture arms at 'now'; a finite source too short stays honest-short with its span aligned); FillChunk then fills the trigger channel first -- the R20 live-wait riding inside, its pin trued to the new home -- and the siblings to its exact length, surplus never consumed early. The post-trigger pull consumes equal counts by construction and the next capture's entry heals its discarded tails. Mirror-first: mirror_r128_lockstep.py, 5 laws", check_r128_lockstep),
 ])
 
 
