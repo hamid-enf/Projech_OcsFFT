@@ -157,20 +157,29 @@ def git(*args):
 
 try:
     BASE = "4596bd6"
-    app_files = sorted(git("diff", "--name-only", BASE + "..HEAD", "--",
+    # R144: the census is a CLOSED statement about the finished V3
+    # campaign + its certification rounds. It used to diff
+    # BASE..HEAD open-endedly -- green at R143's battery only
+    # because R143 was still uncommitted; R143's own legitimate
+    # App/tests touches (SelfTestWindow, the console runner)
+    # armed it, and it detonated in R144's battery. Closed at
+    # ae0858ae (R142, the campaign's certified end); later rounds
+    # touch App/tests under their own laws (R143 #409, R144 #410).
+    END = "ae0858ae"
+    app_files = sorted(git("diff", "--name-only", BASE + ".." + END, "--",
                            "OcsFFT_Solution/src/OcsFFT.App/").stdout.split())
     check("campaign touched exactly 3 App files (csproj stamp + 2 code-behind)",
           app_files == ["OcsFFT_Solution/src/OcsFFT.App/OcsFFT.App.csproj",
                         "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
                         "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs"],
           str(app_files))
-    xaml_touched = git("diff", "--name-only", BASE + "..HEAD", "--", "*.xaml").stdout.strip()
+    xaml_touched = git("diff", "--name-only", BASE + ".." + END, "--", "*.xaml").stdout.strip()
     check("campaign touched zero .xaml", xaml_touched == "", str(xaml_touched))
-    others = git("diff", "--name-only", BASE + "..HEAD", "--",
+    others = git("diff", "--name-only", BASE + ".." + END, "--",
                  "OcsFFT_Solution/src/OcsFFT.Charting", "OcsFFT_Solution/src/OcsFFT.Licensing",
                  "OcsFFT_Solution/src/OcsFFT.Transport", "OcsFFT_Solution/tests").stdout.strip()
     check("campaign touched zero Charting/Licensing/Transport/tests files", others == "", str(others))
-    diff = git("diff", BASE + "..HEAD", "--", "OcsFFT_Solution/src/OcsFFT.Core/Signals/").stdout
+    diff = git("diff", BASE + ".." + END, "--", "OcsFFT_Solution/src/OcsFFT.Core/Signals/").stdout
     removed = [l for l in diff.split("\n")
                if l.startswith("-") and not l.startswith("---")
                and re.search(r"\b(public|internal)\b", l)

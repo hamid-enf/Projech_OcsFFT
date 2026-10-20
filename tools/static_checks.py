@@ -24679,13 +24679,16 @@ def check_r20_live_source_law():
                 "break; // channel exhausted — honest short post"):
         if tok not in trig:
             problems.append("TriggeredAcquisition lost the live-law token %r (R20)" % tok)
-    # R128 (A-08): the outer live check moved INTO FillChunk (one law,
-    # both paths call it trigger-first) -- pin the shape, not the site.
-    if trig.count("FillChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)") != 2 \
+    # R128 (A-08): the outer live check moved INTO the round fill
+    # (one law, both paths call it trigger-first) -- pin the shape,
+    # not the site. R144: the home is PullTriggerChunk now (the
+    # trigger wire is pulled, never filled-to-count; FillChunk
+    # remains the SIBLING top-up) -- the pin follows the mechanism.
+    if trig.count("PullTriggerChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)") != 2 \
             or "ILiveSampleSource live = src as ILiveSampleSource;" not in trig:
-        problems.append("BOTH capture paths must ride the live fill (R20's outer "
-                        "check, R128's home: FillChunk) (found %d of 2)"
-                        % trig.count("FillChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)"))
+        problems.append("BOTH capture paths must ride the live pull (R20's outer "
+                        "check, R144's home: PullTriggerChunk) (found %d of 2)"
+                        % trig.count("PullTriggerChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)"))
     if trig.count("ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;") != 2:
         problems.append("BOTH post loops must carry the per-channel live check "
                         "(found %d of 2, R20)" % trig.count("ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;"))
@@ -35914,6 +35917,73 @@ def check_r143_frozen_suite_repair():
 
 CHECKS.extend([
     ("R143 the frozen-suite repair (the bench's live symptom, root-caused in the tree): SelfTestWindow's 120 ms log-flush timer started once per run and STOPPED ITSELF at the first tick that found the queue empty -- one >120 ms silent compute stretch and the output froze for the remaining run while the suite executed unseen behind it, at a timing-dependent spot every time (his pasted log ends exactly at such a bite, right after a section header flush). The timer now retires only when no run is active (a _running flag set at start, cleared in the completion callback, all on the UI thread as before), and the console runner disarms QuickEdit -- the same freeze via a click into the console blocking Console.Write. Proven by a discrete-event mirror (the old policy delivers 10 of 18 lines before completion, the new one streams them all) plus the pinned code shapes. Mirror-first: mirror_r143_frozen_suite.py", check_r143_frozen_suite_repair),
+])
+
+
+def check_r144_live_demand_law():
+    """R144 -- the live-wire demand law (an R128 regression; his bench
+    run of 0.1.244 stopped forever inside the first R20 live card at
+    ~0% CPU: "CPU normal", no FAIL, last line 'trigger result
+    independent of chunk size (chunk=1)'). The R128 trigger-led
+    rounds called FillChunk(triggerChannel, chunkSize) -- "fill TO
+    4096" -- on a LIVE wire whose whole script is 530 samples: dry
+    pull, wait a 20 ms slice, dry pull, forever (the only exits were
+    full or cancel; cancel was null). WaitForData()==false cannot
+    serve as an exhaustion signal (the slow-timebase law needs ~99
+    false slices), so a fill-to-count on the trigger wire has no
+    honest exit. The trigger channel is now PULLED (PullTriggerChunk:
+    one pull, whatever arrived IS the round; dry-live waits, dry-
+    finite returns the empty round) while every R128 law stays:
+    entry equalization, dry rounds consume nothing, siblings top up
+    via FillChunk to the round's REAL length (counts are demanded
+    only against data proven to exist). The bench carries the micro-
+    card 'R144 live script shorter than one chunk still captures'.
+    Mirror-first: mirror_r144_live_pull.py (the hang reproduced with
+    a step cap; the new pull yields the R20 card's exact window at
+    chunk 4096 and 1 with exactly one wait)."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    ta_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                           "Signals", "TriggeredAcquisition.cs")
+    ta = ""
+    if os.path.exists(ta_path):
+        with open(ta_path, encoding="utf-8-sig") as f:
+            ta = f.read()
+    if "FillChunk(sources[triggerChannel]" in ta:
+        problems.append("a count is being demanded from the trigger wire again (the hang shape)")
+    if ta.count("PullTriggerChunk(sources[triggerChannel], chunkSize") != 2:
+        problems.append("both hunt loops must pull the trigger channel via PullTriggerChunk")
+    if "private static bool PullTriggerChunk(" not in ta:
+        problems.append("PullTriggerChunk is gone")
+    if ta.count("FillChunk(sources[ch], triggerChunk.Length") != 2:
+        problems.append("sibling top-up to the round's real length (R128) must stay x2")
+    if "Never demand a count from a live wire" not in ta:
+        problems.append("the demand law's statement is gone from the code")
+    st_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                           "SelfTest", "SelfTestCases.cs")
+    st = ""
+    if os.path.exists(st_path):
+        with open(st_path, encoding="utf-8-sig") as f:
+            st = f.read()
+    if "R144 live script shorter than one chunk still captures" not in st:
+        problems.append("the R144 bench micro-card is gone")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r144_live_pull.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r144_live_pull.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R144 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R144 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R144 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R144 the live-wire demand law (R128 regression, root-caused from his second suite stop): FillChunk demanded chunkSize samples from the trigger LIVE wire; the R20 script only ever yields 530, so the hunt waited in 20 ms slices forever at ~0% CPU with cancel null -- WaitForData false means 'nothing this slice', never 'finished', so fill-to-count on a live wire has no honest exit. The trigger channel is pulled now (PullTriggerChunk: whatever arrived is the round, dry-live waits a slice, dry-finite returns the empty round into the honest tail); counts are demanded only against data proven to exist (sibling FillChunk top-ups to the round's real length, entry equalization targets). Micro-card: a 40-sample live script against chunkSize 4096 captures. Mirror-first: mirror_r144_live_pull.py", check_r144_live_demand_law),
 ])
 
 

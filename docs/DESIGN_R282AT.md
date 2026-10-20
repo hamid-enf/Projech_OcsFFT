@@ -14090,3 +14090,77 @@ Failed + the FAILURES block; send that block).
 
 Laws pinned by check R143 (#409) + mirror_r143 (7 laws).
 ==============================================
+
+==============================================
+R144 — the live-wire demand law (an R128 regression) [R282.245]
+
+The bench's second stop, now with the display streaming honestly
+(R143): the suite runs clean into TriggerTests and stops forever
+after "trigger result independent of chunk size (chunk=1)" — CPU
+"normal", no FAIL, no crash. The next statement in the class is the
+first R20 live card: CaptureMulti over R20ScriptedLiveSource with
+chunkSize 4096 and cancel null. R128's trigger-led rounds call
+FillChunk(triggerChannel, chunkSize) — fill TO 4096 — but the
+scripted wire only ever yields 530 samples (30, a wait-jump, then
+500). FillChunk's exits are "full" or "cancelled"; neither ever
+happens, so the hunt sits in 20 ms WaitForData slices forever at
+~0% CPU, never even examining the trigger sitting at index 26.
+
+Why the shape is wrong, not just unlucky: WaitForData()==false
+means "nothing arrived this slice" — the slow-timebase law (a
+200 ms/div window at 1 MS/s needs two seconds of wire time)
+requires surviving ~99 consecutive false slices. So false can
+never be treated as exhaustion, and a fill-to-count on the
+trigger wire has NO honest exit whenever the wire's deliverable
+total is below the count. THE LAW: never demand a count from a
+live wire; demand counts only against data already PROVEN to
+exist. Two demand sites satisfy that law and keep it: a sibling's
+FillChunk top-up to the trigger chunk that really arrived (same
+device, lockstep wires), and entry equalization's target (samples
+a sibling already emitted). The trigger channel itself is now
+PULLED — PullTriggerChunk: one Generate, whatever arrived IS the
+round; a dry live pull waits one slice (cancel-checked) and pulls
+again; a dry finite pull returns the empty round and the hunt
+ends into the honest tail, exactly the pre-R128 termination
+semantics. Both CaptureMulti and CaptureMultiAdvanced took the
+same one-line swap (Advanced carried the identical latent hang;
+its R20 card sits later in the same class and would have been
+the third stop).
+
+Everything R128 bought stays bought: entry equalization by
+SamplesEmitted, trigger-led rounds, sibling top-ups to the
+round's real length, dry rounds consume nothing anywhere (the
+pull happens before any sibling is touched). The R128 bench cards
+(pre-diverged finite clocks; the trickling sibling) exercise
+paths whose pulls were already full-size, so they pin the
+unchanged laws unchanged. The new micro-card pins this round's
+class in its purest form: a 40-sample live script — never silent,
+just shorter than one 4096 chunk — captures its window exactly;
+under the old shape it waited forever with no silence involved
+at all.
+
+Mirror evidence (mirror_r144_live_pull.py, 15 laws): the hang
+reproduced against a step cap (530 accumulated, >4000 waits, the
+trigger never examined); the pull shape reproduces the R20
+card's exact window [16..25 | 26..29 | 1500..1505] with
+TriggerIndexInWindow 10 and exactly one wait, at chunkSize 4096
+and 1; the micro shape hangs old / completes new; the source
+carries PullTriggerChunk at both hunt loops and no
+FillChunk(sources[triggerChannel]...) anywhere.
+
+Battery archaeology (same round, recorded not hidden): the
+first full battery read 408/410. Both reds were pins, not code.
+R20's static pin still named FillChunk-on-trigger as the live
+law's home; the mechanism moved in this round, so the pin
+follows it (the law — both paths wait out a dry live wire — is
+unchanged). R141's campaign-scope census diffed
+4596bd6..HEAD open-endedly: it had read green in R143's battery
+only because R143 was not yet committed, while R143's own
+legitimate App/tests touches armed it. A scope census is a
+closed statement about a finished campaign, so its range is
+now closed at the campaign's certified end (ae0858ae, R142);
+what it certifies about the campaign is unchanged, and later
+rounds answer to their own checks (#409, #410).
+
+Laws pinned by check R144 (#410) + mirror_r144 (15 laws).
+==============================================

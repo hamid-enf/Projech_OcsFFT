@@ -126,8 +126,8 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
-        /// <summary>R128 (A-08): fill one channel's round chunk to
-        /// `want` samples — pull until full or truly done. A dry pull
+        /// <summary>R128 (A-08): fill one SIBLING channel's round chunk
+        /// to `want` samples — pull until full or truly done. A dry pull
         /// on a LIVE source waits one slice (the R20 law: the wire has
         /// not caught up, it is not "finished"); a finite source's dry
         /// pull returns the honest short. False = cancelled mid-fill
@@ -168,6 +168,34 @@ namespace Enf.OcsFFT.Core.Signals
             }
             chunk = acc.ToArray();
             return true;
+        }
+
+        /// <summary>R144 (the live-wire demand law): pull the trigger
+        /// channel's round chunk — ONE pull of `chunkSize`, and whatever
+        /// arrived IS the round. A dry pull on a LIVE source waits one
+        /// slice and pulls again (the R20 law); a dry pull on a finite
+        /// source returns the empty chunk (the caller ends the hunt into
+        /// the honest tail). Never demand a count from a live wire:
+        /// WaitForData()==false only means "nothing this slice" (the
+        /// slow-timebase law needs ~99 false slices), so filling TO
+        /// chunkSize has no honest exit when the wire's whole script is
+        /// shorter than one chunk — the R128 shape waited forever there
+        /// (the R20 card hung the suite at ~0% CPU). Counts are demanded
+        /// only against data proven to exist: siblings top up via
+        /// FillChunk to THIS chunk's real length. False = cancelled
+        /// while waiting for the wire.</summary>
+        private static bool PullTriggerChunk(ISampleSource src, int chunkSize,
+            Func<bool> cancel, out double[] chunk)
+        {
+            ILiveSampleSource live = src as ILiveSampleSource;
+            while (true)
+            {
+                chunk = src.Generate(chunkSize);
+                if (chunk.Length > 0) return true;
+                if (live == null) return true;   // finite and spent — empty round
+                if (cancel != null && cancel()) return false;
+                live.WaitForData(LiveWaitSliceMs);
+            }
         }
 
         public static TriggeredCaptureResult CaptureMulti(
@@ -220,17 +248,18 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 if (cancel != null && cancel()) break;
 
-                // R128 (A-08): trigger-led rounds — the trigger
-                // channel's chunk fills FIRST (the R20 live-wait law
-                // rides inside FillChunk; a finite trigger channel's
-                // dry fill ends the search into the honest tail).
-                // Siblings then fill to the TRIGGER chunk's length:
-                // every round advances every channel by the same
-                // count, and a dry round now consumes NOTHING anywhere
-                // (the old generate-all-then-continue discarded the
-                // siblings' chunks and jumped them ahead).
+                // R128 (A-08) + R144: trigger-led rounds — the trigger
+                // channel is PULLED first (whatever arrived is the
+                // round; a live wire is never filled-to-count — the
+                // R144 demand law in PullTriggerChunk; a finite
+                // channel's dry pull ends the search into the honest
+                // tail). Siblings then fill to the TRIGGER chunk's
+                // REAL length: every round advances every channel by
+                // the same count, and a dry round consumes NOTHING
+                // anywhere (the old generate-all-then-continue
+                // discarded the siblings' chunks and jumped them ahead).
                 double[] triggerChunk;
-                if (!FillChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)) break;
+                if (!PullTriggerChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)) break;
                 if (triggerChunk.Length == 0) break;
                 var chunks = new double[n][];
                 chunks[triggerChannel] = triggerChunk;
@@ -441,17 +470,18 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 if (cancel != null && cancel()) break;
 
-                // R128 (A-08): trigger-led rounds — the trigger
-                // channel's chunk fills FIRST (the R20 live-wait law
-                // rides inside FillChunk; a finite trigger channel's
-                // dry fill ends the search into the honest tail).
-                // Siblings then fill to the TRIGGER chunk's length:
-                // every round advances every channel by the same
-                // count, and a dry round now consumes NOTHING anywhere
-                // (the old generate-all-then-continue discarded the
-                // siblings' chunks and jumped them ahead).
+                // R128 (A-08) + R144: trigger-led rounds — the trigger
+                // channel is PULLED first (whatever arrived is the
+                // round; a live wire is never filled-to-count — the
+                // R144 demand law in PullTriggerChunk; a finite
+                // channel's dry pull ends the search into the honest
+                // tail). Siblings then fill to the TRIGGER chunk's
+                // REAL length: every round advances every channel by
+                // the same count, and a dry round consumes NOTHING
+                // anywhere (the old generate-all-then-continue
+                // discarded the siblings' chunks and jumped them ahead).
                 double[] triggerChunk;
-                if (!FillChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)) break;
+                if (!PullTriggerChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)) break;
                 if (triggerChunk.Length == 0) break;
                 var chunks = new double[n][];
                 chunks[triggerChannel] = triggerChunk;

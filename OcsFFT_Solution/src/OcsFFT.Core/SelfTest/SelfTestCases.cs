@@ -4796,6 +4796,26 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(!r20Stopped.Triggered && r20CancelCalls <= 5,
                 "R20 cancel promptness: a silent live wire exits on cancel within a few slices (calls=" + r20CancelCalls + ", never a hang)");
 
+            // R144: the live-wire DEMAND law — a live script SHORTER than
+            // one whole chunk (delayAfter == resumeAt == length: never
+            // silent, just finite-lived) must still capture. The R128
+            // shape filled the trigger channel TO chunkSize (4096) from
+            // a 40-sample wire and waited forever (the bench suite hung
+            // in this very block at ~0% CPU); PullTriggerChunk takes
+            // whatever arrived.
+            double[] r144Stream = new double[40];
+            for (int i = 0; i < r144Stream.Length; i++)
+                r144Stream[i] = Math.Sin(2.0 * Math.PI * 1000.0 * i / 48000.0 + Math.PI);
+            var r144Micro = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { new R20ScriptedLiveSource(r144Stream, 4096, 40, 40) },
+                0, 0.25, TriggerEdge.Rising, 10, 10, 4096, null);
+            bool r144Ok = r144Micro.Triggered && r144Micro.TriggerIndexInWindow == 10
+                && r144Micro.Windows[0].Length == 20;
+            for (int i = 0; r144Ok && i < 20; i++)
+                r144Ok = r144Micro.Windows[0][i] == r144Stream[16 + i];
+            SelfTest.Check(r144Ok,
+                "R144 live script shorter than one chunk still captures");
+
             // --------------------------------------------------------------
             // Mid-stream trigger (phase 180: -sin first rises through 0.25
             // at sample 26) with FULL pre-history available.
