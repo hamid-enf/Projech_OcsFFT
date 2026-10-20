@@ -36128,6 +36128,77 @@ CHECKS.extend([
 ])
 
 
+def check_r147_c01_wire_v2():
+    """R147 -- Report V3 C-01 closed in full (owner, asked whether
+    CRC-16 was better: 'you go by the standard'). The 8.1 Wire
+    skeleton moves from CRC-8 (a 1-in-256 random false-accept
+    over 259-byte frames) to CRC-16/CCITT-FALSE (poly 0x1021,
+    init 0xFFFF, MSB-first; check 0x29B1; little-endian on the
+    wire like the sequence field) -- the textbook default at this
+    frame size, and NOW is the free moment: no shipped peer
+    speaks the skeleton yet (real hardware runs the ENF datagram
+    protocol; every Wire encoder/decoder pair is in-tree and
+    symmetric through FrameCodec, censused). Overhead 7 -> 8
+    bytes, payload budget unchanged, table-driven CRC (the
+    bitwise IList<> loop died), bulk AddRange on Push. The
+    fake-length stall (a corrupt header promising bytes that
+    never come, real frames queueing behind it forever on a
+    silent wire) gets its seam: FrameDecoder.ExpirePartial()
+    surrenders one head byte (accounted in DroppedBytes) and
+    re-drains; WireDevice's pump calls it after ~100 idle polls.
+    A literal v1 golden is bench-pinned as REJECTED under v2.
+    Exhaustive proof in the mirror: every 1- and 2-bit flip of
+    the golden frame is rejected (3240 cases); the Random(99)
+    flood card replays green under BOTH versions. The ring-
+    buffer rewrite was skipped on evidence (pending is bounded
+    by one max frame). Mirror-first: mirror_r147_wire_v2.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    def body(*parts):
+        path = os.path.join(root, *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts)); return ""
+        with open(path, encoding="utf-8-sig") as f: return f.read()
+    fc = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Streams", "FrameCodec.cs")
+    if "public const int HeaderSize = 8;" not in fc:
+        problems.append("the frame overhead is not 8 (R147/C-01)")
+    if "public static ushort Crc16(" not in fc or "Crc16Table" not in fc:
+        problems.append("the table-driven CRC-16 is gone (R147)")
+    if "static byte Crc8(" in fc or "FrameCodec.Crc8(" in fc:
+        problems.append("the CRC-8 is back on the wire (R147)")
+    for lit in ("CRC-16/CCITT-FALSE", "0x29B1", "format v2"):
+        if lit not in fc:
+            problems.append("the wire contract lost its documentation token %r" % lit)
+    if "public List<DecodedFrame> ExpirePartial()" not in fc:
+        problems.append("ExpirePartial is gone (R147)")
+    wd = body("OcsFFT_Solution", "src", "OcsFFT.Transport", "WireDevice.cs")
+    if "_decoder.ExpirePartial()" not in wd:
+        problems.append("WireDevice no longer expires stalled partials (R147)")
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if "454E0A0207000102CF8E" not in st or "454E00000000C084" not in st:
+        problems.append("the v2 bench goldens drifted (R147)")
+    if "R147/C-01" not in st:
+        problems.append("the R147 bench cards are gone")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r147_wire_v2.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r147_wire_v2.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R147 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R147 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R147 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R147 Report-V3 C-01 closed in full: the 8.1 Wire skeleton moves from CRC-8 (1-in-256 false-accept) to CRC-16/CCITT-FALSE (0x29B1; every 1/2-bit flip of the golden rejected, exhaustively) -- done NOW while no shipped peer speaks it, before Phase-9 firmware depends on the format (owner: 'CRC-16 is better; you go by the standard'). Plus the stall cure: FrameDecoder.ExpirePartial surrenders one head byte (accounted) and WireDevice's pump invokes it after ~100 idle polls, so a fake length byte can no longer starve real frames on a silent wire; table CRC + bulk push retire the profiled costs. The literal v1 golden is pinned as rejected; the Random(99) flood card replays green under both versions. Mirror-first: mirror_r147_wire_v2.py", check_r147_c01_wire_v2),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

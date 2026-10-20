@@ -204,6 +204,7 @@ namespace Enf.OcsFFT.Transport
                 requestedIds.Add(channelRequest.ChannelId);
             }
             var buffer = new byte[4096];
+            int idlePolls = 0;   // R147/C-01: consecutive silent polls — the stall-expiry clock
             try
             {
                 while (true)
@@ -213,14 +214,30 @@ namespace Enf.OcsFFT.Transport
                         if (_stopRequested) return;
                     }
                     int available = _transport.BytesAvailable;
+                    List<DecodedFrame> frames;
                     if (available <= 0)
                     {
                         Thread.Sleep(1);
-                        continue;
+                        idlePolls++;
+                        // R147 (Report V3 C-01): a partial frame head on a
+                        // silent wire is a fake-length stall — the decoder
+                        // waits for payload bytes that may never come while
+                        // real frames queue behind it. After ~100 idle
+                        // polls (orders of magnitude past an atomic frame
+                        // write, so never a slow-but-live sender), surrender
+                        // one head byte; frames the re-drain completes ride
+                        // the same path as Push's.
+                        if (idlePolls < 100) continue;
+                        idlePolls = 0;
+                        frames = _decoder.ExpirePartial();
                     }
-                    int read = _transport.Read(buffer, 0, Math.Min(available, buffer.Length));
-                    if (read <= 0) continue;
-                    List<DecodedFrame> frames = _decoder.Push(buffer, 0, read);
+                    else
+                    {
+                        idlePolls = 0;
+                        int read = _transport.Read(buffer, 0, Math.Min(available, buffer.Length));
+                        if (read <= 0) continue;
+                        frames = _decoder.Push(buffer, 0, read);
+                    }
                     foreach (DecodedFrame frame in frames)
                     {
                         if (frame.Type != WireProtocol.FrameTypeAnalogChunk) continue;

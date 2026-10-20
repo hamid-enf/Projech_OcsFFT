@@ -12134,7 +12134,10 @@ namespace Enf.OcsFFT.Core
             SelfTest.Section("Streams/FrameCodec");
 
             byte[] golden = FrameCodec.Encode(0x0A, 7, new byte[] { 0x01, 0x02 });
-            SelfTest.CheckEqual("454E0A0207000102A0", Hex(golden), "golden vector (locks the wire format)");
+            SelfTest.CheckEqual("454E0A0207000102CF8E", Hex(golden), "golden vector, format v2 (locks the wire format; R147/C-01: CRC-16/CCITT-FALSE, stored little-endian — mirror_r147-derived)");
+            SelfTest.CheckEqual(0x29B1, (int)FrameCodec.Crc16(
+                new byte[] { 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39 }, 0, 9),
+                "R147/C-01 CRC-16/CCITT-FALSE check value: ASCII 123456789 -> 0x29B1 (the Phase-9 firmware contract)");
 
             var decoder = new FrameDecoder();
             List<DecodedFrame> frames = decoder.Push(golden, 0, golden.Length);
@@ -12192,7 +12195,7 @@ namespace Enf.OcsFFT.Core
 
             // Empty payload round-trip.
             byte[] empty = FrameCodec.Encode(0, 0, new byte[0]);
-            SelfTest.CheckEqual("454E0000000000", Hex(empty), "empty-payload golden vector");
+            SelfTest.CheckEqual("454E00000000C084", Hex(empty), "empty-payload golden vector, format v2");
             SelfTest.Check(new FrameDecoder().Push(empty, 0, empty.Length)[0].Payload.Length == 0,
                 "empty payload decodes");
 
@@ -12222,6 +12225,34 @@ namespace Enf.OcsFFT.Core
             hunter.Reset();
             SelfTest.Check(hunter.FramesDecoded == 0 && hunter.CorruptFrames == 0
                 && hunter.DroppedBytes == 0, "reset clears stats and pending bytes");
+
+            // R147/C-01: a literal v1 frame (the pre-R147 golden, CRC-8)
+            // must NEVER decode under format v2 — it waits for the CRC
+            // high byte, fails the CRC-16 like any corruption, and the
+            // v2 frame behind it still decodes (no poisoning).
+            var v2Only = new FrameDecoder();
+            byte[] v1Golden = new byte[] { 0x45, 0x4E, 0x0A, 0x02, 0x07, 0x00, 0x01, 0x02, 0xA0 };
+            List<DecodedFrame> fromV1 = v2Only.Push(v1Golden, 0, v1Golden.Length);
+            List<DecodedFrame> afterV1 = v2Only.Push(golden, 0, golden.Length);
+            SelfTest.Check(fromV1.Count == 0 && v2Only.FramesDecoded == 1 && afterV1.Count == 1
+                && afterV1[0].Payload[0] == 0x01 && afterV1[0].Payload[1] == 0x02,
+                "R147/C-01 a v1 (CRC-8) frame is rejected under format v2 and does not poison the hunt");
+
+            // R147/C-01: the fake-length stall and its expiry seam. A
+            // header claiming 200 payload bytes swallows the real
+            // frame behind it; one ExpirePartial surrenders the head
+            // byte, the hunt re-aligns, and the swallowed frame
+            // decodes in that same call — all 6 fake bytes accounted.
+            var stalled = new FrameDecoder();
+            stalled.Push(new byte[] { 0x45, 0x4E, 0x0A, 200, 0x34, 0x12 }, 0, 6);
+            List<DecodedFrame> swallowed = stalled.Push(golden, 0, golden.Length);
+            List<DecodedFrame> freed = stalled.ExpirePartial();
+            SelfTest.Check(swallowed.Count == 0 && freed.Count == 1
+                && freed[0].Type == 0x0A && freed[0].Sequence == 7 && stalled.DroppedBytes == 6,
+                "R147/C-01 fake-length stall: ExpirePartial frees the swallowed frame with exact drop accounting",
+                "dropped=" + stalled.DroppedBytes.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(new FrameDecoder().ExpirePartial().Count == 0,
+                "R147/C-01 ExpirePartial on an empty decoder is a harmless no-op");
         }
 
         private static string Hex(byte[] bytes)

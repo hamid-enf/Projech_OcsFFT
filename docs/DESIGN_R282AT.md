@@ -14284,3 +14284,67 @@ maskedMetroFrame in this same round.
 
 Laws pinned by check R146 (#412) + mirror_r146 (12 laws).
 ==============================================
+
+==============================================
+R147 — Wire format v2: CRC-16 + the stall seam (V3 C-01) [R282.248]
+
+The report filed C-01 as three smells on the Wire-only path:
+CRC-8 too weak (a forged frame survives resync with odds
+1/256), a fake length byte stalls the decoder while real
+frames queue behind it, and per-byte copy costs. The owner,
+asked which CRC, said CRC-16 "is better, isn't it? — you go
+by the standard." He is right, and the reasoning is recorded
+here so the format's future readers don't relitigate it: this
+skeleton is the byte-level contract Phase 9 firmware will
+speak, and today NOTHING shipped speaks it (the real boards
+run the ENF datagram protocol; the census found every Wire
+encoder/decoder pair in-tree and symmetric through
+FrameCodec — WireSource/WireSelfTest/StreamSimulator encode,
+WireDevice decodes). A format change is free exactly once:
+now. After Phase 9 it would cost a version negotiation.
+
+The standard's answer at this frame size (<= 263 bytes on the
+wire): CRC-16 with a good polynomial. Chosen: CRC-16/CCITT-
+FALSE — poly 0x1021, init 0xFFFF, MSB-first, no reflection,
+no final xor; check value 0x29B1 for "123456789", stated in
+the file header and bench-pinned so firmware has an
+unambiguous contract. It covers type..payload exactly as the
+CRC-8 did and is stored little-endian like the sequence
+field. Proof strength, measured not asserted: EVERY 1-bit
+and 2-bit corruption of the golden frame is rejected (3240
+exhaustive cases in the mirror), and the random false-accept
+falls to 1/65536. Overhead grows 7 -> 8 bytes; the 255-byte
+payload budget (and WireProtocol's chunk math) is unchanged.
+
+The stall: Drain stops at an incomplete head whose length
+byte promises bytes that may never come; on a silent wire
+that is forever. The cure respects the decoder's time-free
+design — FrameDecoder.ExpirePartial() surrenders ONE head
+byte (counted in DroppedBytes like any other) and re-drains,
+returning whatever completes; the decision of WHEN belongs
+to the transport, and WireDevice's pump now calls it after
+~100 consecutive silent polls (its loop already sleeps 1 ms
+per empty poll). In-tree encoders write frames atomically,
+so 100 ms of silence can only be facing garbage. Costs: the
+bitwise CRC through IList<> became a 256-entry table built
+from the polynomial; Push bulk-adds its slice; the payload
+copy is one CopyTo. The ring-buffer rewrite was weighed and
+skipped — pending is bounded by one max frame (~264 bytes);
+that rewrite belongs to U1-rate evidence.
+
+Compatibility honesty: there is no version byte in the
+layout (the type byte is the channel id) and none was
+invented; a literal v1 golden fed to the v2 decoder is
+bench-pinned as rejected-but-harmless (counted corrupt, the
+v2 frame behind it decodes). The golden vectors moved:
+454E0A0207000102CF8E (type 0x0A, seq 7, {01,02}) and
+454E00000000C084 (empty) — mirror-derived, never hand-typed.
+The Random(99) 1000-byte flood card was the one behavioral
+risk (pending dynamics differ under +1 overhead); the mirror
+replays the card's exact byte stream through the
+bench-verified .NET Random port under BOTH format versions —
+the post-flood golden decodes exactly once either way, so
+the card stands untouched.
+
+Laws pinned by check R147 (#413) + mirror_r147 (20 laws).
+==============================================
