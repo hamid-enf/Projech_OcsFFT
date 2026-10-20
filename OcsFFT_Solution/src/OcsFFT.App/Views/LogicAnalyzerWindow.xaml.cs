@@ -3067,9 +3067,11 @@ namespace Enf.OcsFFT.App.Views
             crcInput.AddRange(stuffed);
             crcInput.AddRange(countBits);
             AppendDemoBits(countBits, CanFdWire.Crc17(crcInput), 17);
-            // ...then the fixed stuff bits: after every complete group
-            // of 4 CRC-field bits, the complement of the previous bit.
-            var body = new List<int>();
+            // ...then the fixed stuff bits: the field OPENS with one
+            // (R133/S17b2-02 — the complement of the last stuffed wire
+            // bit), then one after every complete group of 4 CRC-field
+            // bits.
+            var body = new List<int> { 1 - stuffed[stuffed.Count - 1] };
             for (int i = 0; i < countBits.Count; i++)
             {
                 body.Add(countBits[i]);

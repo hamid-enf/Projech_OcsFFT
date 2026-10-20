@@ -35333,6 +35333,77 @@ CHECKS.extend([
 ])
 
 
+
+def check_r133_canfd_crcfield():
+    """R133 -- S17b2-02 closed WITHOUT a real capture: the ISO task
+    force's own article ("CAN FD and the CRC issue", CAN Newsletter)
+    is print-authoritative -- "the CRC field starts with a fixed
+    stuff bit", Figure 13 S00001CCCCS...SC. Our decoder + demo
+    builder + test builder shared the wrong 5/6 grid (FSBs only
+    after complete 4-groups), so every synthetic frame decoded and
+    every REAL ISO frame miscarried. The leading FSB (complement of
+    the last data-phase wire bit) now opens the field in all three
+    citizens; the CRC computation (the CANalyzer 0x6BD anchor) is
+    untouched -- FSBs are not CRC input. The wrong-grid wire is
+    refused LOUDLY at the leading FSB (a form error), never
+    silently misread.
+    Mirror-first: mirror_r133_canfd_crcfield.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+
+    def body(*parts):
+        path = os.path.join(root, *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    dec = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals",
+               "Decoders", "CanFdWireDecoder.cs")
+    if dec is not None:
+        for pin in ('int leadFsb = feed.Pull("CRC");',
+                    "if (leadFsb != 1 - last)",
+                    '"CAN FD form error - the CRC field does not "'):
+            if pin not in dec:
+                problems.append("CanFdWireDecoder lost an R133 piece (missing %r)" % pin)
+        i_lead = dec.find('int leadFsb = feed.Pull("CRC");')
+        i_loop = dec.find("while (bitsRead < wantBits)")
+        if not (-1 < i_lead < i_loop):
+            problems.append("the leading-FSB pull does not precede the body loop")
+        if "5 FSBs for CRC-17" in dec:
+            problems.append("the pre-R133 FSB count (5/6) is back in the header")
+    la = body("OcsFFT_Solution", "src", "OcsFFT.App", "Views",
+              "LogicAnalyzerWindow.xaml.cs")
+    if la is not None and "new List<int> { 1 - stuffed[stuffed.Count - 1] }" not in la:
+        problems.append("the FD demo builder lost the leading FSB")
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if st is not None:
+        for pin in ("R133/S17b2-02 the ISO CRC field:",
+                    "anchorWire.Bits.Count == 98 + 27 + 10",
+                    "FlipBit(okFrame, okFrame.DataBits + 1)"):
+            if pin not in st:
+                problems.append("SelfTestCases lost an R133 piece (missing %r)" % pin)
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r133_canfd_crcfield.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r133_canfd_crcfield.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R133 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R133 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R133 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R133 the CAN FD CRC-field round (S17b2-02 -- the last actionable suspended item of the V2 audit): THE FIELD OPENS WITH A FIXED STUFF BIT (ISO 11898-1 via the task force's own CAN Newsletter article, Figure 13 verbatim -- our decoder, demo builder and test builder had shared the wrong 5/6 FSB grid, so every synthetic frame decoded while every real ISO frame would have been refused one bit early: the FSB eaten as the gray MSB, count 0110 for 1100, then a form error). The leading FSB (the complement of the last data-phase wire bit -- `last` has carried wire-true bits since R76) is pulled + verified first; the CANalyzer 0x6BD anchor stands untouched (FSBs are not CRC input); the wrong-grid wire now fails LOUDLY at the field's first bit. Mirror-first: mirror_r133_canfd_crcfield.py, 13 laws (the anchor recomputed independently, Figure 13 reproduced, the old loop's misread demonstrated)", check_r133_canfd_crcfield),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

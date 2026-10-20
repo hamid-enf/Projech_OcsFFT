@@ -31661,6 +31661,35 @@ steps:
                 + "27..93, count field 1100, CRC17 0x6BD (an independent "
                 + "authority over our own arithmetic)");
 
+            // ---- R133 (S17b2-02): the leading fixed stuff bit --------
+            // The ISO CRC field OPENS with an FSB (CAN Newsletter,
+            // "CAN FD and the CRC issue", Figure 13: S00001CCCCS...SC).
+            // The pre-R133 wire lacked it; the anchor frame on the true
+            // grid is 98 stuffed + 27 field + 10 tail bits, opens the
+            // field with the complement of the last stuffed bit, and
+            // decodes to the anchor's own row.
+            {
+                FdWire anchorWire = FdWireBits(0x5AA, false, 8,
+                    Repeat(0xFF, 8), true, false);
+                DecoderResult anchorResult = new CanFdWireDecoder().Decode(
+                    new LogicCapture(FdLevels(new[] { anchorWire }), fs, 16),
+                    FdConfig(arb, dataRate));
+                SelfTest.Check(anchorWire.Bits.Count == 98 + 27 + 10
+                    && anchorWire.Bits[anchorWire.DataBits]
+                        == 1 - anchorStuffed[anchorStuffed.Count - 1]
+                    && anchorWire.Bits[anchorWire.DataBits + 1] == 1
+                    && anchorResult.Error == null
+                    && anchorResult.Rows.Count == 1
+                    && anchorResult.Rows[0].Text == FdRow(0x5AA, false,
+                        Repeat(0xFF, 8), true, false, anchorWire.StuffCount,
+                        anchorWire.CrcName, arb, dataRate),
+                    "R133/S17b2-02 the ISO CRC field: the leading fixed "
+                    + "stuff bit opens it (98+27+10 wire bits, complement "
+                    + "of the last stuffed bit, the anchor decodes)",
+                    anchorResult.Error ?? (anchorResult.Rows.Count > 0
+                        ? anchorResult.Rows[0].Text : "no rows"));
+            }
+
             // ---- the golden FD frame --------------------------------------
             var goldenData = new int[]
             {
@@ -31783,7 +31812,7 @@ steps:
 
             FdWire okFrame = FdWireBits(0x200, false, 2,
                 new int[] { 0x11, 0x22 }, true, false);
-            FdWire badCount = FlipBit(okFrame, okFrame.DataBits);
+            FdWire badCount = FlipBit(okFrame, okFrame.DataBits + 1);   // R133: +1 skips the leading FSB -- the flip lands on the gray MSB again
             FdWire badCrc = FlipBit(okFrame, okFrame.Bits.Count - 11);
             FdWire noAck = FlipBit(okFrame, okFrame.Bits.Count - 9);
             DecoderResult badCountResult = decoder.Decode(
@@ -31980,13 +32009,19 @@ steps:
             body.AddRange(crcBits);
             // the wire, built FORWARD (the R192b lesson: a bare-grown
             // list is never index-written): the stuffed SOF..data with
-            // the phase switch after BRS, then the count+CRC body with
-            // its fixed stuff bits, then the fixed tail.
+            // the phase switch after BRS, then the CRC field — R133
+            // (S17b2-02): it OPENS with the leading fixed stuff bit
+            // (the complement of the last stuffed wire bit) — then the
+            // count+CRC body with its 4-group fixed stuff bits, then
+            // the fixed tail.
             for (int k = 0; k < stuffed.Count; k++)
             {
                 wire.Bits.Add(stuffed[k]);
                 wire.DataPhase.Add(brs && k > idxBrs);
             }
+            wire.DataBits = stuffed.Count;
+            wire.Bits.Add(1 - stuffed[stuffed.Count - 1]);
+            wire.DataPhase.Add(brs);
             for (int i = 0; i < body.Count; i++)
             {
                 wire.Bits.Add(body[i]);
@@ -31997,7 +32032,6 @@ steps:
                     wire.DataPhase.Add(brs);
                 }
             }
-            wire.DataBits = stuffed.Count;
             // the fixed tail: delimiter, ACK, delimiter, EOF
             wire.Bits.Add(1); wire.DataPhase.Add(false);
             wire.Bits.Add(0); wire.DataPhase.Add(false);

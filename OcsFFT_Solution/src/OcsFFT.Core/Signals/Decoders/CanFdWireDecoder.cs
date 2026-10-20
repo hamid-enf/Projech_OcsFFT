@@ -25,11 +25,17 @@
 //     spec did not survive into the standard).
 //   * The stuff count: the number of dynamic stuff bits, mod 8,
 //     Gray-coded (3 bits) + the XOR parity of the gray bits (1 bit).
-//   * The CRC field (count + sequence) carries FIXED stuff bits — one
-//     complement of the previous bit after every COMPLETE 4-bit group
-//     (5 FSBs for CRC-17, 6 for CRC-21; Wikipedia's 6/7 counts a
-//     trailing partial group — the disagreement is documented here,
-//     and the demo builder + this decoder agree on complete groups).
+//   * The CRC field (count + sequence) carries FIXED stuff bits:
+//     the field STARTS with one (the complement of the last data-phase
+//     wire bit), then one after every COMPLETE 4-bit group — 6 FSBs
+//     for CRC-17, 7 for CRC-21. R133 (S17b2-02): the leading FSB was
+//     missing here until this round (decoder, demo builder and test
+//     builder agreed on the wrong 5/6 grid, so every synthetic frame
+//     decoded and every REAL ISO frame miscarried); the authority is
+//     the ISO task-force article "CAN FD and the CRC issue" (CAN
+//     Newsletter, on ISO/CD 11898-1 2014-10-15): "the CRC field
+//     starts with a fixed stuff bit", Figure 13's exemplary sequences
+//     (S00001CCCCS...SC). Wikipedia's 6/7 was right all along.
 //   * CRC-17: poly 0x1685B, init 0x10000, MSB-first, no reflect, no
 //     xorout — over the STUFFED SOF..last-data-bit stream followed by
 //     the 4 count bits. CRC-21 (> 16 data bytes): poly 0x102899, init
@@ -493,6 +499,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
 
                 // ---- the CRC field: FIXED stuffing -------------------
+                // R133 (S17b2-02): the field STARTS with a fixed stuff
+                // bit — the complement of the last data-phase wire bit
+                // (`last` has carried every wire bit, stuff bits
+                // included, since R76). Without this pull the whole
+                // field read one bit early: the FSB was eaten as the
+                // gray MSB and every real ISO frame was refused.
+                int leadFsb = feed.Pull("CRC");
+                if (leadFsb != 1 - last)
+                {
+                    throw new FormException(
+                        "CAN FD form error - the CRC field does not "
+                        + "open with the fixed stuff bit (the complement "
+                        + "of the last data bit)");
+                }
                 int wantBits = 4 + (length <= 16 ? 17 : 21);
                 var body = new List<int>(wantBits);
                 int bitsRead = 0;

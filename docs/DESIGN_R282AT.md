@@ -13728,3 +13728,42 @@ decoy surface.
 BENCH: bench #R132 in TEST_QUEUE (pulse/runt trigger smoke through
 the unified door — nothing user-visible may change).
 ==============================================
+
+==============================================
+R133 — the CAN FD CRC field's leading FSB (S17b2-02) [R282.234]
+
+The last actionable suspended item of the V2 audit — parked as
+"needs a real FD capture", closed by PRINT evidence instead: the
+ISO task force's own article ("CAN FD and the CRC issue", CAN
+Newsletter, describing ISO/CD 11898-1 2014-10-15) says it in words
+— "the CRC field starts with a fixed stuff bit. Then a fixed stuff
+bit is inserted after each 4 bits of the CRC field" — and Figure 13
+prints the exact sequences (S00001CCCCSCCCCSCCCCSCCCCSC for
+CRC-17/count 0, etc.). Our three citizens (wire decoder, LA demo
+builder, SelfTest wire builder) shared the wrong grid — FSBs only
+after complete 4-bit groups (5 for CRC-17, 6 for CRC-21) — so every
+synthetic frame decoded while every REAL ISO frame would read one
+bit early (the leading FSB eaten as the gray MSB: the anchor's
+count would read 0110, then a form error). Wikipedia's 6/7, which
+the R192 header had explained away as a "trailing partial group",
+was right: the extra FSB is at the FRONT.
+
+The fix: pull + verify the leading FSB (complement of the last
+data-phase wire bit — `last` has been wire-true since R76) before
+the body loop, and prepend it in both builders. The CANalyzer
+0x6BD anchor is untouched (FSBs are not CRC input); the wrong-grid
+wire now fails loudly at the field's first bit. One card trued
+(badCount flips the gray MSB again, one bit later) + one new card
+(the anchor frame on the true grid: 98+27+10 wire bits, decodes).
+The dynamic-stuff boundary convention (a 5-run completing exactly
+on the last data bit emits no stuff bit into the CRC field) was
+CANalyzer-anchored already and is unchanged.
+
+Laws pinned by check R133 (#399) + mirror_r133 (13 laws: the
+anchor recomputed with an independent stuffer/CRC, Figure 13
+reproduced verbatim, the old loop's misread exhibited, the
+loud-refusal + CRC-21 + DLC=0 round trips).
+
+BENCH: bench #R133 in TEST_QUEUE (a real CAN FD bus capture, if one
+ever comes to hand, must now decode; demo smoke unchanged).
+==============================================
