@@ -41,7 +41,14 @@ namespace Enf.OcsFFT.Charting.Views
         Si = 1,
         /// <summary>The data is log10(x): the tick shows 10^value in
         /// SI ("100", "1 k") — the log-frequency axes.</summary>
-        LogDecade = 2
+        LogDecade = 2,
+        /// <summary>R124: the data is TIME in seconds — the unit
+        /// follows the visible span (s/ms/µs/ns) and the decimals
+        /// derive from it, so neighbouring ticks always differ,
+        /// even deep-zoomed at a large offset (the plain SI tick
+        /// rounds them all to one value there). The owning chart
+        /// feeds VisibleSpanSeconds.</summary>
+        Time = 3
     }
 
     /// <summary>The engineering-unit label provider: SI-prefixed
@@ -70,6 +77,13 @@ namespace Enf.OcsFFT.Charting.Views
             _unit = unit == null ? "" : unit;
         }
 
+        /// <summary>R124 (the Time style): the axis' current visible
+        /// span in seconds, fed by the owning chart on every range
+        /// change — the unit + decimals of every tick derive from it.
+        /// 0 (unfed) falls back to each tick's own magnitude inside
+        /// EngineeringFormat.TimeTick.</summary>
+        public double VisibleSpanSeconds { get; set; }
+
         public override string FormatLabel(IComparable dataValue)
         {
             return FormatTick(dataValue);
@@ -87,6 +101,10 @@ namespace Enf.OcsFFT.Charting.Views
             if (_style == AxisTickStyle.LogDecade)
             {
                 v = Math.Pow(10.0, v);
+            }
+            if (_style == AxisTickStyle.Time)
+            {
+                return EngineeringFormat.TimeTick(v, VisibleSpanSeconds);
             }
             string tick = EngineeringFormat.Tick(v, _style == AxisTickStyle.Si);
             if (_style == AxisTickStyle.Plain || _unit.Length == 0)

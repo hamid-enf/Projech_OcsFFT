@@ -13395,3 +13395,49 @@ stays public (the R121 law — shared currency never narrows).
 
 Mirror-first mirror_r123_decoder_pages.py, 7 laws (set-once by
 simulation; the shape by pins). Check #389. Stamp R282.224 / 0.1.224.
+
+## PART R124 — LA bench round II: a standard time axis, true arrows, a panel that scrolls
+
+(R122 was confirmed on his bench first: "DAC is good now", and the
+R123 pages landed as intended.) Four items from his LA bench:
+
+A1 THE X AXIS HAD NO UNIT. Root by construction: LogicAnalyzerWindow
+never called SetTimeAxisTitle (DigitalScope + SignalLab do), so the
+axis ran SciChart's default fixed-decimal format — at µs zoom every
+tick read ~0.000. The fix is span-driven, his request verbatim
+("zoomed out: seconds; zoom in: milli; deeper: micro"): Core grows
+EngineeringFormat.TimeTick(value, span) — unit = coarsest of
+s/ms/µs/ns with span/unit >= 1, decimals = ceil(log10(40/spanU))
+clamped 0..9, so neighbouring ticks differ even deep-zoomed at a
+large absolute offset (the case a magnitude-driven SI tick cannot
+express). The provider gains AxisTickStyle.Time + VisibleSpanSeconds;
+DigitalLaneChart installs it in SetTimeAxisTitle and feeds the span
+from its own VisibleRangeChanged subscription (WireNavigation in
+this class has no caller — noted, not resurrected). The analyzer
+now calls SetTimeAxisTitle("Time").
+
+A2 THE ARROWS SAT A FEW PIXELS AHEAD (his D-7 complaint, residual).
+The data geometry was always exact (the step verticals land ON
+t0+i*dt and _laneEdges records the same x). The residue was the
+D-7 pixel map: plot origin = the Y AXIS' ActualWidth, width = the
+whole control. ONE TRUE MAP now: origin = the surface's
+AxisAreaLeft/Top, slope = each axis' GetCurrentCoordinateCalculator
+(the R224 freehand-verified pair), old affine only as fallback —
+applied to the arrow endpoints, the hover pixel->data, the
+ctrl-zoom anchors, and both pan slopes (all shared the error).
+
+A3 ONE-LINE STRIPS FORCED THE WIDE PANEL: the Filter/Export/Pattern
+row and the Add strip are WrapPanels now (the hint also wraps
+properly for the first time — a horizontal stack gave it infinite
+width).
+
+A4 THE PANEL SQUEEZED ITS OWN RESULTS (a settings-rich decoder
+starved the results tabs): THE PANEL SCROLLS — one outer vertical
+ScrollViewer wraps the decode grid; the page shows its full
+height (R117's inner 340 px ScrollViewer retires — check #383's
+pin trued, law 9 reworded); the results TabControl is fixed at
+320 so the lists keep their own scrollbars + virtualization; the
+Measurements tab scrolls its cards.
+
+Mirror-first mirror_r124_la_axis_panel.py, 6 laws. Check #390.
+Stamp R282.225 / 0.1.225.

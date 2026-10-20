@@ -146,6 +146,11 @@ namespace Enf.OcsFFT.App.Views
             // analyzer (the host control survives in the FFT window,
             // where he did not condemn it).
             LaneHost.Children.Add(LaneChart);
+            // R124 (his unit verdict): the analyzer never titled its time
+            // axis — it ran SciChart's default fixed-decimal ticks (at µs
+            // zoom: walls of ~0, no unit anywhere). The span-aware TIME
+            // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
+            LaneChart.SetTimeAxisTitle("Time");
             // R123: no per-decoder windows to anchor anymore (R117's
             // double-click-to-window + the close-all sweep retired with
             // them) — a decoder's home is its tab + page in the dock.

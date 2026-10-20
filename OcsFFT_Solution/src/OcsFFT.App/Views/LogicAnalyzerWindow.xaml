@@ -166,26 +166,34 @@
                           ShowsPreview="False" Background="{DynamicResource Brush.Border}"
                           ToolTip="Drag to size the decoder panel." />
             <GroupBox x:Name="DecodePanel" Grid.Column="2" Header="{DynamicResource Str.MeasurementDecode}">
+                <!-- R124 (his panel verdict): THE PANEL ITSELF SCROLLS. The
+                     star row used to starve the results tabs to a sliver
+                     whenever a settings-rich decoder sat on the page; now
+                     the whole panel is one vertical scroll column (the
+                     page shows its full height, the results keep a fixed
+                     height + their own scrollbars), and every strip WRAPS
+                     — the panel never has to be dragged wide again. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <!-- D-5 (his order: «دکمه add decoder بیاد، بگذاره چه دیکدری
                          میخوای ... یک مینی پنلی باز بشه جلوم که روی کدوم پینها
                          تنظیمش کنیم و دیگه بره تو اونجا خودش مخفی بشه»): the ADD
                          button + the decoder LIST live on top; the editor (type +
                          pins + options) opens as a mini panel and hides again. -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,6,0,0">
+                    <WrapPanel Grid.Row="0" Margin="0,6,0,0">
                         <Button x:Name="AddDecoderButton" Content="&#xFF0B; Add decoder" MinWidth="110" Click="OnAddDecoder"
                                 ToolTip="Add a decoder: it gets its OWN PAGE in the tabs below — set its type, pins and options once, on its page; they stay set there. Every decoder decodes on every capture and every change." />
                                                 <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
                                    Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Each decoder has its own page below — its settings stay set on its page." />
-                    </StackPanel>
+                    </WrapPanel>
                 <!-- R123 (his correction of the R117 reading: «هر دیکدر صفحهٔ خودش
                      را در سرتایتل پنل راست بسازد» — like the scope's CH 1-4 /
                      TRIGGER / MEASURE tabs): ONE DECODER, ONE PAGE. The strip
@@ -204,11 +212,12 @@
                          Changes are LIVE (written to the instance at once);
                          there is no Done and nothing is ever asked twice. -->
                     <GroupBox x:Name="DecoderEditor" Grid.Row="2" Header="decoder" Margin="0,6,0,0">
-                        <!-- R117: the editor NEVER EATS THE RESULTS — it
-                             scrolls inside a bounded height, so opening
-                             it can no longer push the decode table out
-                             of the dock (his "the decode part goes down"). -->
-                        <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <!-- R117 -> R124: the editor NEVER EATS THE RESULTS
+                             became THE PANEL SCROLLS (his newer order) —
+                             the page shows its FULL height and the panel's
+                             own outer ScrollViewer carries the overflow,
+                             so a tall page scrolls instead of squeezing
+                             the results tabs away. -->
                         <StackPanel>
                     <WrapPanel Margin="0,6,0,0">
                         <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -417,14 +426,13 @@
                                Text="—" />
                 </Border>
                         </StackPanel>
-                        </ScrollViewer>
                     </GroupBox>
                 <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.
                      Typing filters the rows live (kind or text, case-insensitive);
                      clicking a row zooms the chart to that frame; clicking an
                      inline band selects its row; Export writes every row that
                      matches the filter (not just the visible page). -->
-                <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,6,0,0">
+                <WrapPanel Grid.Row="3" Margin="0,6,0,2">
                     <TextBlock Text="{DynamicResource Str.Filter}" VerticalAlignment="Center" />
                     <TextBox x:Name="DecodeFilterBox" MinWidth="150" Margin="6,0,0,0" VerticalAlignment="Center"
                              TextChanged="OnDecodeFilterChanged"
@@ -444,8 +452,8 @@
                     <TextBlock x:Name="SearchStatus" VerticalAlignment="Center" Margin="10,0,0,0"
                                FontSize="11" FontFamily="Consolas"
                                Foreground="{DynamicResource Brush.TextDim}" Text="" />
-                </StackPanel>
-                    <TabControl Grid.Row="4" Margin="0,8,0,0">
+                </WrapPanel>
+                    <TabControl x:Name="DecodeResultsTabs" Grid.Row="4" Margin="0,8,0,0" Height="320">
                         <TabItem Header="Decode rows">
 <ListView x:Name="DecodeList" Grid.Column="0" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                               SelectionChanged="OnDecodeRowSelected">
@@ -471,6 +479,7 @@
                                  شیشه شفاف و مستطیلی روی سیگنالش می‌کشه»): the glass regions —
                                  add one, drag/resize it ON the chart, each card reads its
                                  lane inside its region (f · duty · edges · T1/T0 min/mean/max). -->
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
                                 <Button x:Name="AddMeasurementButton" Content="&#xFF0B; Add measurement" MinWidth="130" Margin="4,8,0,4"
                                         HorizontalAlignment="Left" Click="OnAddMeasurement"
@@ -480,6 +489,7 @@
                                            FontSize="10.5" TextWrapping="Wrap" Margin="4,6,4,4"
                                            Foreground="{DynamicResource Brush.TextDim}" />
                             </StackPanel>
+                            </ScrollViewer>
                         </TabItem>
                         <TabItem Header="Lane stats">
 <ListView x:Name="StatsList" Grid.Column="1" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto">
@@ -507,6 +517,7 @@
                         </TabItem>
                     </TabControl>
                 </Grid>
+                </ScrollViewer>
             </GroupBox>
         </Grid>
 

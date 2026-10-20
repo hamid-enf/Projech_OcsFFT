@@ -34239,7 +34239,7 @@ def check_r117_la_windows():
         if "DetachableHost x:Name=\"LaneHost\"" in xaml:
             problems.append("the analyzer's XAML still hosts the detachable")
         for pin in ("<Grid x:Name=\"LaneHost\" />",
-                    "MaxHeight=\"340\"",
+                    "VerticalScrollBarVisibility=\"Auto\"",   # R124-trued: the panel scrolls (the 340 px editor cap retired by his newer order)
                     "<WrapPanel x:Name=\"LinOptionsPanel\"",
                     "<WrapPanel x:Name=\"Ps2OptionsPanel\"",
                     "<WrapPanel x:Name=\"JtagOptionsPanel\""):
@@ -34712,6 +34712,86 @@ def check_r123_decoder_pages():
 
 CHECKS.extend([
     ("R123 the decoder-pages round (his correction of R117: the separate window per decoder was NOT what he meant — like the scope's right panels, each added decoder builds its OWN PAGE in the title strip of the analyzer's right dock): THE LAWS (one decoder one page — underline tabs in the scope idiom with the palette chip; CLICK = VIEW the set values — the outgoing page harvests, the incoming paints its stored type/pins/options verbatim; set once stays set — every control change writes the instance live under the load guard, no Done ritual; titles follow type/pin edits; add makes the page, remove drops it, the stack never empties; the retired window's summary — pins, status, edge ledger — lives at the foot of the selected page; the combined decode table and chart lanes untouched), the D-1 LoadEditor/HarvestEditor pair regrouped under tabs with no second state, and the R117 mirror/check trued (rail/names/editor-bound/detach laws stand, the window laws re-pinned as pages). Mirror-first: mirror_r123_decoder_pages.py, 7 laws", check_r123_decoder_pages),
+])
+
+
+def check_r124_la_axis_panel():
+    """R124 — his second LA bench round, four items. A1 the X axis
+    had no standard unit (the analyzer never called SetTimeAxisTitle
+    — SciChart's default fixed decimals, ~0 wall at small scales):
+    THE UNIT FOLLOWS THE ZOOM (Core EngineeringFormat.TimeTick —
+    span-driven unit s/ms/µs/ns + span-derived decimals so
+    neighbours always differ, even deep-zoomed at an offset; the
+    provider's Time style carries the span, fed by the chart on
+    every range change). A2 the hover arrows sat a few pixels ahead
+    (D-7 approximated the plot origin by the Y axis' width): ONE
+    TRUE PIXEL MAP — AxisArea origin + the axis' coordinate
+    calculator (the R224 pair) for arrows, hover input, zoom
+    anchors and pan slopes; the affine remains only as fallback.
+    A3 the one-line strips (filter/export/pattern) forced the wide
+    panel: they WRAP now. A4 the panel squeezed its own results:
+    THE PANEL SCROLLS (one outer ScrollViewer; the page full
+    height; the results tabs at a fixed height with their own
+    scrollbars). Mirror-first: mirror_r124_la_axis_panel.py."""
+    problems = []
+    root = SOLUTION
+
+    def body(*parts):
+        path = os.path.join(os.path.dirname(root), *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    core = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Units", "EngineeringFormat.cs")
+    if core is not None and "public static string TimeTick(" not in core:
+        problems.append("Core lost the span-aware TimeTick")
+    chart = body("OcsFFT_Solution", "src", "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs")
+    if chart is not None:
+        for pin in ("AxisTickStyle.Time", "VisibleSpanSeconds",
+                    "GetCurrentCoordinateCalculator()", "AxisAreaLeft", "AxisAreaTop",
+                    "calc.GetCoordinate(", "calc.GetDataValue(",
+                    "PixelToSeconds(", "PixelToYUnits("):
+            if pin not in chart:
+                problems.append("the lane chart lost an R124 piece (missing %r)" % pin)
+    la = body("OcsFFT_Solution", "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")
+    if la is not None and 'LaneChart.SetTimeAxisTitle("Time")' not in la:
+        problems.append("the analyzer does not title/feed its time axis")
+    xaml = body("OcsFFT_Solution", "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")
+    if xaml is not None:
+        for pin in ('<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">',
+                    'x:Name="DecodeResultsTabs"', 'Height="320"'):
+            if pin not in xaml:
+                problems.append("the panel lost an R124 piece (missing %r)" % pin)
+        for dead in ('<StackPanel Grid.Row="3" Orientation="Horizontal"',
+                     '<StackPanel Grid.Row="0" Orientation="Horizontal"',
+                     'MaxHeight="340"'):
+            if dead in xaml:
+                problems.append("%r is back (R124 retired it)" % dead)
+        try:
+            import xml.etree.ElementTree as ET
+            ET.fromstring(xaml)
+        except Exception as ex:
+            problems.append("LogicAnalyzerWindow.xaml is not well-formed: %r" % (ex,))
+
+    mirror = os.path.join(os.path.dirname(root), "tools", "mirrors", "mirror_r124_la_axis_panel.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r124_la_axis_panel.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "RESULT: PASS (6 laws)" not in r.stdout:
+                problems.append("the R124 mirror did not pass 6/6:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R124 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R124 his second LA bench (four items): THE UNIT FOLLOWS THE ZOOM (the analyzer never titled its time axis — default fixed-decimal ticks, a wall of ~0 at small scales; now Core's span-driven TimeTick (s/ms/us/ns by visible span, decimals from the span so neighbours always differ) rides the provider's Time style, fed by the chart on every range change — and the analyzer finally calls SetTimeAxisTitle like its siblings). ONE TRUE PIXEL MAP (the hover arrows still sat a few px ahead after D-7's axis-width approximation: AxisArea origin + the axis' own coordinate calculator — the R224 pair — now drive the arrow ends, the hover input, the ctrl-zoom anchors and both pan slopes; the data geometry was always exact). THE STRIPS WRAP (filter/export/pattern + the add strip as WrapPanels — the panel never needs dragging wide again). THE PANEL SCROLLS (one outer ScrollViewer over the whole decode panel; the page shows full height, retiring the R117 340 px editor cap; the results tabs keep a fixed 320 with their own scrollbars so virtualization lives; the Measurements tab scrolls its cards). Mirror-first: mirror_r124_la_axis_panel.py, 6 laws", check_r124_la_axis_panel),
 ])
 
 

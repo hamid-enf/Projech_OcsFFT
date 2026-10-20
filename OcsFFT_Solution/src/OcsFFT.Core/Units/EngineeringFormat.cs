@@ -93,6 +93,47 @@ namespace Enf.OcsFFT.Core.Units
             return Mantissa(m) + "e" + e.ToString(CultureInfo.InvariantCulture);
         }
 
+        private static readonly string[] TimeUnitNames = { "s", "ms", "\u00B5s", "ns" };
+        private static readonly double[] TimeUnitScales = { 1.0, 1e-3, 1e-6, 1e-9 };
+
+        /// <summary>R124 (his axis verdict: no standard unit — at small
+        /// scales the ticks all read ~0): the TIME tick. The unit follows
+        /// the visible SPAN — "zoomed out: seconds; zoom in: milli;
+        /// deeper: micro" — and the decimals derive from the span so
+        /// neighbouring ticks ALWAYS differ, even deep-zoomed at a large
+        /// absolute offset (the case the magnitude-driven SI Tick cannot
+        /// express: there every tick rounds to the same "1.23"). A
+        /// missing span (NaN / &lt;= 0 — the first frames before a chart
+        /// feeds it) falls back to the value's own magnitude.</summary>
+        public static string TimeTick(double valueSeconds, double spanSeconds)
+        {
+            if (double.IsNaN(valueSeconds)) return "NaN";
+            if (double.IsPositiveInfinity(valueSeconds)) return "\u221E";
+            if (double.IsNegativeInfinity(valueSeconds)) return "-\u221E";
+            double span = spanSeconds;
+            if (double.IsNaN(span) || span <= 0.0)
+            {
+                span = valueSeconds != 0.0 ? Math.Abs(valueSeconds) : 1.0;
+            }
+            int u = TimeUnitScales.Length - 1;
+            for (int i = 0; i < TimeUnitScales.Length; i++)
+            {
+                if (span / TimeUnitScales[i] >= 1.0) { u = i; break; }
+            }
+            double scale = TimeUnitScales[u];
+            double spanU = span / scale;
+            // ~10 major ticks across the span; one guard digit beyond the
+            // step's decade so 1/2/2.5/5 steps all print exactly.
+            int decimals = (int)Math.Ceiling(Math.Log10(40.0 / spanU));
+            if (decimals < 0) decimals = 0;
+            if (decimals > 9) decimals = 9;
+            double v = valueSeconds / scale;
+            if (Math.Abs(v) < 0.5 * Math.Pow(10.0, -decimals)) v = 0.0;   // never "-0.0"
+            return v.ToString("F" + decimals.ToString(CultureInfo.InvariantCulture),
+                              CultureInfo.InvariantCulture)
+                   + " " + TimeUnitNames[u];
+        }
+
         // value = m · 10^(3k) with |m| in [1, 1000) — or, beyond the
         // table, m · 10^e with |m| in [1, 10). Returns true when the
         // decade k is inside the prefix table.

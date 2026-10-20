@@ -214,12 +214,13 @@ law(8, "REMOVAL DROPS THE PAGE: the tab leaves the strip and the "
     "pages=%d" % len(mgr.pages))
 
 law(9, "THE DOCK KEEPS ITS LAWS: the detached-chart host leaves the "
-       "analyzer (his order — the chart lives in its grid again), "
-       "the editor (now the selected decoder's PAGE — R123) keeps its bounded height "
-       "(it scrolls inside itself; the results tab can no longer "
-       "be pushed out of the dock), and its last horizontal strips "
-       "wrap columnar (D-7 completed) — no panel needs widening to "
-       "be read",
+       "analyzer (his order — the chart lives in its grid again); the "
+       "editor (now the selected decoder's PAGE — R123) can no longer "
+       "starve the results: R117 bounded it at 340 px, R124 trued the "
+       "shape to his newer order — the whole PANEL scrolls, the page "
+       "shows full height, the results tabs keep a fixed height; and "
+       "its last horizontal strips wrap columnar (D-7 completed) — "
+       "no panel needs widening to be read",
     True,
     "the shapes are pinned by check #383")
 

@@ -1379,14 +1379,42 @@ namespace Enf.OcsFFT.Charting.Views
 
         /// <summary>R219 (ENF: "consider the chart's units — what are X
         /// and Y based on?"): title the time axis and route its ticks
-        /// through the SI provider (the R198 pattern; the Y axis is the
-        /// lane stack — logic level 0/1 per lane, D0 top — and carries no
-        /// numeric ticks by design).</summary>
+        /// through the engineering provider (the R198 pattern; the Y
+        /// axis is the lane stack — logic level 0/1 per lane, D0 top —
+        /// and carries no numeric ticks by design).
+        /// R124 (his unit verdict: at small scales the ticks all read
+        /// ~0): the TIME style — the unit follows the visible span
+        /// (s/ms/µs/ns) with span-derived decimals; the chart feeds the
+        /// span on every range change (its own subscription — the plain
+        /// SI route rounds by magnitude and deep-zoomed neighbours
+        /// collided into one label).</summary>
         public void SetTimeAxisTitle(string xTitle)
         {
             var axis = (NumericAxis)Chart.XAxis;
             if (xTitle != null) axis.AxisTitle = xTitle;
-            axis.LabelProvider = new EngineeringLabelProvider(AxisTickStyle.Si);
+            _timeLabels = new EngineeringLabelProvider(AxisTickStyle.Time);
+            axis.LabelProvider = _timeLabels;
+            if (!_spanFeedWired)
+            {
+                _spanFeedWired = true;
+                axis.VisibleRangeChanged += delegate { FeedTimeAxisSpan(); };
+            }
+            FeedTimeAxisSpan();
+        }
+
+        private EngineeringLabelProvider _timeLabels;
+        private bool _spanFeedWired;
+
+        /// <summary>R124: push the X axis' live span into the time-tick
+        /// formatter (every zoom re-derives the unit + decimals).</summary>
+        private void FeedTimeAxisSpan()
+        {
+            if (_timeLabels == null || Chart == null) return;
+            var range = ((NumericAxis)Chart.XAxis).VisibleRange;
+            if (range == null) return;
+            double a = Convert.ToDouble(range.Min);
+            double b = Convert.ToDouble(range.Max);
+            if (b > a) _timeLabels.VisibleSpanSeconds = b - a;
         }
 
         public void ClearDecoderBands()
@@ -1729,8 +1757,11 @@ namespace Enf.OcsFFT.Charting.Views
             // the LOWER lanes slide in from the bottom edge. Screen +Y is
             // down, so up-drag is a negative dy moving the view toward 0.
             double dy = e.GetPosition(Chart).Y - _lanePanGrabY;
+            // R124: the exact Y slope (PixelToYUnits decreases as the
+            // pixel grows; the grab-span is constant during the pan).
             double delta = Chart.ActualHeight > 0
-                ? dy / Chart.ActualHeight * (_lanePanGrabMax - _lanePanGrabMin)
+                ? PixelToYUnits(_lanePanGrabY, _lanePanGrabMin, _lanePanGrabMax)
+                  - PixelToYUnits(_lanePanGrabY + dy, _lanePanGrabMin, _lanePanGrabMax)
                 : 0.0;
             ApplyLaneRange(_lanePanGrabMin + delta, _lanePanGrabMax + delta);
             e.Handled = true;
@@ -1775,12 +1806,11 @@ namespace Enf.OcsFFT.Charting.Views
                 _ctrlZoomXMax = Convert.ToDouble(xAxis.VisibleRange.Max);
                 _ctrlZoomYMin = Convert.ToDouble(yAxis.VisibleRange.Min);
                 _ctrlZoomYMax = Convert.ToDouble(yAxis.VisibleRange.Max);
-                double xSpan0 = _ctrlZoomXMax - _ctrlZoomXMin;
-                double ySpan0 = _ctrlZoomYMax - _ctrlZoomYMin;
-                _ctrlZoomAnchorSec = _ctrlZoomXMin
-                    + (_ctrlZoomAnchor.X / Math.Max(1.0, Chart.ActualWidth)) * xSpan0;
-                _ctrlZoomAnchorY = _ctrlZoomYMin
-                    + (1.0 - _ctrlZoomAnchor.Y / Math.Max(1.0, Chart.ActualHeight)) * ySpan0;
+                // R124: the anchors through the true pixel map (the
+                // full-width fractions zoomed around a point a few
+                // pixels away from the cursor).
+                _ctrlZoomAnchorSec = PixelToSeconds(_ctrlZoomAnchor.X, _ctrlZoomXMin, _ctrlZoomXMax);
+                _ctrlZoomAnchorY = PixelToYUnits(_ctrlZoomAnchor.Y, _ctrlZoomYMin, _ctrlZoomYMax);
                 Chart.CaptureMouse();
                 e.Handled = true;
                 return;
@@ -1822,7 +1852,28 @@ namespace Enf.OcsFFT.Charting.Views
             double dx = e.GetPosition(Chart).X - _timePanGrabX;
             if (Chart.ActualWidth > 0 && Math.Abs(dx) > 0.5)
             {
-                PanX(-dx / Chart.ActualWidth);   // the content follows the mouse
+                // R124: the exact slope — the plot is narrower than the
+                // control, so the full-width fraction dragged the content
+                // slower than the cursor. The span is constant during a
+                // pan, so the calculator difference is the true increment.
+                double frac = dx / Chart.ActualWidth;
+                try
+                {
+                    var calc = ((NumericAxis)Chart.XAxis).GetCurrentCoordinateCalculator();
+                    var range = ((NumericAxis)Chart.XAxis).VisibleRange;
+                    if (calc != null && range != null)
+                    {
+                        double spanSec = Convert.ToDouble(range.Max) - Convert.ToDouble(range.Min);
+                        if (spanSec > 0)
+                        {
+                            double origin = PlotOriginX();
+                            frac = (calc.GetDataValue(_timePanGrabX - origin + dx)
+                                    - calc.GetDataValue(_timePanGrabX - origin)) / spanSec;
+                        }
+                    }
+                }
+                catch (Exception) { /* the full-width fraction above */ }
+                PanX(-frac);   // the content follows the mouse
                 _timePanGrabX = e.GetPosition(Chart).X;
             }
             e.Handled = true;
@@ -1865,8 +1916,10 @@ namespace Enf.OcsFFT.Charting.Views
             double yMin = Convert.ToDouble(yRange.Min), yMax = Convert.ToDouble(yRange.Max);
             double xMin = Convert.ToDouble(xRange.Min), xMax = Convert.ToDouble(xRange.Max);
             if (xMax <= xMin || yMax <= yMin) return;
-            double yUnits = yMin + (1.0 - pos.Y / Chart.ActualHeight) * (yMax - yMin);
-            double xSec = xMin + pos.X / Chart.ActualWidth * (xMax - xMin);
+            // R124: through the ONE TRUE PIXEL MAP (the full-width affine
+            // misplaced the cursor by the same few pixels as the arrows).
+            double yUnits = PixelToYUnits(pos.Y, yMin, yMax);
+            double xSec = PixelToSeconds(pos.X, xMin, xMax);
 
             // the lane under the cursor (the slot that owns yUnits)
             int lane = -1;
@@ -1971,12 +2024,31 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
-        // D-7 (his catch: «یه کم جلوتره، لب به لب خود سیکلش نیست»): the
-        // arrows drew over the WHOLE control width — the Y-axis strip and
-        // the X-axis strip are NOT the plot area, so every arrow sat a few
-        // pixels ahead of its run. The plot-area insets are measured from
-        // the axes' own ActualWidth/ActualHeight — no coordinate
-        // calculators, and it tracks any axis-size change.
+        // THE ONE TRUE PIXEL MAP (R124 — his "still a few pixels
+        // ahead, not lip-to-lip with the cycle" after D-7). The data
+        // geometry was always exact (the verticals land ON t0+i*dt and
+        // _laneEdges records the same x); the residue was THIS map:
+        // D-7 approximated the plot origin with the Y AXIS' own
+        // ActualWidth and the width with the whole control — the real
+        // series area starts at the surface's AxisArea (wider than the
+        // axis alone) and ends short of the control edge, so the affine
+        // sat a few pixels off, growing toward the right. Now every
+        // pixel<->data conversion (arrow ends, the hover input, the
+        // zoom anchors, the pan slopes) rides the renderer's OWN math:
+        // AxisAreaLeft/Top for the origin + each axis' current
+        // coordinate calculator (the R224 freehand-verified pair). The
+        // axis-width affine survives only as the fallback should a
+        // calculator be unavailable mid-layout.
+        private double PlotOriginX()
+        {
+            return Chart.AxisAreaLeft != null ? Chart.AxisAreaLeft.ActualWidth : PlotLeftInset();
+        }
+
+        private double PlotOriginY()
+        {
+            return Chart.AxisAreaTop != null ? Chart.AxisAreaTop.ActualHeight : 0.0;
+        }
+
         private double PlotLeftInset()
         {
             var yAxis = Chart.YAxis as NumericAxis;
@@ -1991,14 +2063,52 @@ namespace Enf.OcsFFT.Charting.Views
 
         private double XToPixel(double xSec, double xMin, double xMax)
         {
+            try
+            {
+                var calc = ((NumericAxis)Chart.XAxis).GetCurrentCoordinateCalculator();
+                if (calc != null) return PlotOriginX() + calc.GetCoordinate(xSec);
+            }
+            catch (Exception) { /* the affine estimate below */ }
             double plotW = Math.Max(1.0, Chart.ActualWidth - PlotLeftInset());
             return PlotLeftInset() + (xSec - xMin) / (xMax - xMin) * plotW;
         }
 
         private double YToPixel(double yUnits, double yMin, double yMax)
         {
+            try
+            {
+                var calc = ((NumericAxis)Chart.YAxis).GetCurrentCoordinateCalculator();
+                if (calc != null) return PlotOriginY() + calc.GetCoordinate(yUnits);
+            }
+            catch (Exception) { /* the affine estimate below */ }
             double plotH = Math.Max(1.0, Chart.ActualHeight - PlotBottomInset());
-            return (1.0 - (yUnits - yMin) / (yMax - yMin)) * plotH;
+            return PlotOriginY() + (1.0 - (yUnits - yMin) / (yMax - yMin)) * plotH;
+        }
+
+        /// <summary>Chart-relative pixel -> seconds (the exact inverse
+        /// of XToPixel — the hover input, the zoom anchors, the pans).</summary>
+        private double PixelToSeconds(double px, double xMin, double xMax)
+        {
+            try
+            {
+                var calc = ((NumericAxis)Chart.XAxis).GetCurrentCoordinateCalculator();
+                if (calc != null) return calc.GetDataValue(px - PlotOriginX());
+            }
+            catch (Exception) { /* the affine estimate below */ }
+            double plotW = Math.Max(1.0, Chart.ActualWidth - PlotLeftInset());
+            return xMin + (px - PlotLeftInset()) / plotW * (xMax - xMin);
+        }
+
+        private double PixelToYUnits(double py, double yMin, double yMax)
+        {
+            try
+            {
+                var calc = ((NumericAxis)Chart.YAxis).GetCurrentCoordinateCalculator();
+                if (calc != null) return calc.GetDataValue(py - PlotOriginY());
+            }
+            catch (Exception) { /* the affine estimate below */ }
+            double plotH = Math.Max(1.0, Chart.ActualHeight - PlotBottomInset());
+            return yMin + (1.0 - (py - PlotOriginY()) / plotH) * (yMax - yMin);
         }
 
         /// <summary>D-5: one double-headed horizontal arrow + its span label
