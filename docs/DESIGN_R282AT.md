@@ -14018,3 +14018,35 @@ see. Zero production change (a census round).
 
 Laws pinned by check R141 (#407) + mirror_r141 (14 laws).
 ==============================================
+
+==============================================
+R142 — SelfTest runner reachability censused [R282.243]
+
+Before the bench's first suite run, the false-green class was
+fenced: a test class COMPILES whether or not RunAll calls it, so
+an unregistered class would leave the suite reporting green over
+cards that never executed — the owner's caution #2 in test form
+(it must land where it RUNS), and a class of blindness neither his
+compiler nor the sandbox battery had covered. The census: 165
+registrations in RunAll, each exactly once; all 164 runnable
+classes in SelfTestCases.cs among them (zero stranded); the one
+cross-file case (R213's TestSectionMapTests, in SelfTest.cs
+itself) resolved; every campaign round's card markers
+(R125..R138) inside registered owners; the App's four
+RegisterExternal targets (Licensing/Wire/EnfProtocol/EnfDevice)
+resolved to real declarations; and RunCase's honesty shape
+pinned (exception → Fail "UNCAUGHT in …"; a sectionless case
+fails loudly). Three classes declare Run() as internal (the
+census accepts either visibility — the first extraction missed
+them and was trued against the tree, which is what adjudicated
+censuses are for).
+
+So the bench sequence is now de-risked end-to-end on the sandbox
+side: Core binds (R140), App identifiers resolve (R141), and the
+suite provably reaches every card (R142). What remains is
+genuinely his: the build, then `tests\run-tests.bat` (or the
+app's Test button) — the numbers in any FAIL line are the next
+round's input.
+
+Laws pinned by check R142 (#408) + mirror_r142 (6 censuses).
+==============================================

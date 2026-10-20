@@ -35809,6 +35809,53 @@ CHECKS.extend([
 ])
 
 
+
+def check_r142_runner_reachability():
+    """R142 -- SelfTest runner reachability censused before the
+    bench's first run. The fenced failure class: a test class that
+    COMPILES but is never registered in SelfTest.RunAll -- invisible
+    to his compiler, and the suite would print a FALSE GREEN while
+    whole card families never execute (the owner's caution #2 in
+    test form: the fix must land where it RUNS). Census: all 164
+    runnable classes in SelfTestCases.cs are registered exactly
+    once, the one cross-file registration (the R213 meta case)
+    resolves, every campaign round's cards (R125..R138 markers) sit
+    inside registered owners, the App's four external registrations
+    resolve to real declarations, and RunCase's honesty shape
+    stands (a crash is a loud UNCAUGHT Fail; a sectionless case
+    fails loudly). When the bench run comes back green, it is
+    green about everything.
+    Mirror-first: mirror_r142_runner_reachability.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    runner_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                               "SelfTest", "SelfTest.cs")
+    runner = ""
+    if os.path.exists(runner_path):
+        with open(runner_path, encoding="utf-8-sig") as f:
+            runner = f.read()
+    if 'Fail("UNCAUGHT in " + name, ex.ToString());' not in runner:
+        problems.append("RunCase's UNCAUGHT honesty shape is gone")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r142_runner_reachability.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r142_runner_reachability.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=600)
+            if "R142 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R142 reachability census did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R142 reachability census crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R142 SelfTest runner reachability (the false-green fence, censused before the bench's first suite run): a test class can compile perfectly and still never execute if RunAll never calls it -- your compiler cannot see that, so the census does. All 164 runnable classes in SelfTestCases.cs are registered exactly once (165 registrations incl. the meta case in SelfTest.cs), every campaign round's cards sit inside registered owners, the App's four external registrations (Licensing/Wire/EnfProtocol/EnfDevice) resolve to real declarations, and RunCase's honesty stands pinned (UNCAUGHT on crash, loud on sectionless) -- so when his run reports green it is green about everything this campaign shipped. No findings; zero production change. Mirror-first: mirror_r142_runner_reachability.py, 6 censuses", check_r142_runner_reachability),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
