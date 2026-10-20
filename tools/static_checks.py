@@ -24703,7 +24703,7 @@ def check_r20_live_source_law():
 
     # (5) the self-tests
     for tok in ("private sealed class R20ScriptedLiveSource : ISampleSource, ILiveSampleSource",
-                "private sealed class R20ScriptedFiniteSource : ISampleSource",
+                "internal sealed class R20ScriptedFiniteSource : ISampleSource",
                 "private sealed class R20NeverLiveSource : ISampleSource, ILiveSampleSource",
                 "the wire's silence inside the post is WAITED OUT",
                 "the honest SHORT post stands",
@@ -35696,6 +35696,61 @@ def check_r139_campaign_census():
 
 CHECKS.extend([
     ("R139 the campaign closing census (R125-R138 certified): the open queue is mechanically EXACTLY the owner-parked set -- of BUG_INVENTORY_V2GAP's 74 verdict rows, only S17a2-04 (a UX call), S17a2-05 (the hardware era) and S17d-02 (the license call) remain open, with D-02, U/X and U6 parked beside them by the owner's own word; everything else across both audits is closed in the tree. The census re-asserts the structural facts (the D-01 decoys absent, the ISO CAN FD shape, the orphan remarks, every adjudication amendment and the CAMPAIGN CERTIFICATION, all six campaign mirrors present) and turns red if an open row appears or a parked item is silently closed -- so the next session inherits a queue, not a fog. Mirror-first: mirror_r139_campaign_census.py, 15 censuses", check_r139_campaign_census),
+])
+
+
+
+def check_r140_harness_scope_census():
+    """R140 -- the bench's first compiler verdict (CS0246 x4, his build
+    of 3b02022) institutionalized: the R128 lockstep cards in
+    MeasurementTests constructed R20ScriptedFiniteSource, a PRIVATE
+    NESTED helper owned by TriggerTests -- invisible to grep-based
+    authoring (the name and constructor exist), illegal in scope.
+    The sandbox has no compiler, so this mechanical census is the
+    standing substitute: in the multi-class SelfTest files, a
+    private nested helper may be used ONLY inside an owner class
+    that declares a helper of that name (same-named twins shadow
+    legally -- FakeDevice x2). The repair promoted the helper to
+    ONE namespace-level internal class and added the end-of-data
+    clamp its shared life needed (unobservable to every pre-R140
+    card by their consumption bounds). The census reproduces the
+    compiler's four sites exactly; any cross-owner use of a private
+    helper turns this red long before the next bench build.
+    Mirror-first: mirror_r140_harness_scope_census.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    cases_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                              "SelfTest", "SelfTestCases.cs")
+    cases = ""
+    if os.path.exists(cases_path):
+        with open(cases_path, encoding="utf-8-sig") as f:
+            cases = f.read()
+    for lit, what in (
+            ("internal sealed class R20ScriptedFiniteSource : ISampleSource",
+             "the promoted declaration"),
+            ("n = Math.Min(n, _samples.Length - _pos);", "the tail clamp"),
+            ("private scope made that CS0246", "the R140 provenance comment")):
+        if lit not in cases:
+            problems.append("%s is gone" % what)
+    if "private sealed class R20ScriptedFiniteSource" in cases:
+        problems.append("the private nested original is back")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r140_harness_scope_census.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r140_harness_scope_census.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R140 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R140 census did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R140 census crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R140 the harness-scope repair (the bench's first compiler verdict, CS0246 x4 on 3b02022): R128's lockstep cards reused TriggerTests' PRIVATE nested R20ScriptedFiniteSource from MeasurementTests -- grep sees the name, only the compiler sees the scope, and the sandbox has no compiler. The helper is promoted to one namespace-level internal class (body preserved, plus the end-of-data clamp no pre-R140 card could observe and every future draining consumer needs), and a mechanical census now stands where the compiler cannot: in the multi-class SelfTest files a private nested helper may be used only inside an owner declaring that name (same-named twins shadow legally), reproducing the compiler's four sites exactly before the fix and green after. The error class is fenced permanently. Mirror-first: mirror_r140_harness_scope_census.py", check_r140_harness_scope_census),
 ])
 
 

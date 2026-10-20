@@ -13946,3 +13946,41 @@ every golden referenced to numpy/scipy/printed ISO text.
 
 Laws pinned by check R139 (#405) + mirror_r139 (15 censuses).
 ==============================================
+
+==============================================
+R140 — the harness-scope repair (CS0246 from the bench) [R282.241]
+
+The owner's first real build of the certified tree (3b02022,
+2026-10-20) returned the ground truth the sandbox could not:
+4x CS0246 — R20ScriptedFiniteSource could not be found at the
+R128 cards' four construction sites. Root cause, ours: the R128
+lockstep cards (MeasurementTests) reused a helper that is a
+PRIVATE NESTED class of TriggerTests. Grep-based authoring saw
+the name and its constructor (both exist); name resolution is
+the compiler's sight, not grep's — and the sandbox battery has
+no compiler. The house law (the compiler log is the round's
+meter; every error class earns a static check) applied both
+ways: repair by promoting the helper to ONE namespace-level
+internal class — body preserved byte-for-byte except one added
+line, the end-of-data clamp (the original never clamped by the
+remaining samples; every pre-R140 card was shown clear of the
+tail by its consumption bounds, so the clamp is unobservable
+to them and removes an Array.Copy overrun waiting for the next
+draining consumer) — and fence the class with a mechanical
+census: in the multi-class SelfTest files, a private nested
+helper may be used only inside an owner class that declares a
+helper of that name (same-named twins shadow legally — the
+file's two FakeDevices are the living example the census first
+adjudicated). Before the fix the census reproduced the
+compiler's four sites exactly; after, green.
+
+(R20's own static pin named the old private declaration; it was
+trued to the promoted one in this same round — the pin describes
+the law, and the law's shape is what R140 changed on purpose.)
+
+Bench owes the rebuild (TEST_QUEUE R282.241): further errors
+may surface downstream (the App project never got its turn) —
+each log closes the same way, mirror-first.
+
+Laws pinned by check R140 (#406) + mirror_r140 (5 laws).
+==============================================

@@ -4941,45 +4941,6 @@ namespace Enf.OcsFFT.Core
             }
         }
 
-        // R20: the finite twin — the SAME script without the live marker:
-        // dry is final (a file replay that simply ends mid-post).
-        private sealed class R20ScriptedFiniteSource : ISampleSource
-        {
-            private readonly double[] _samples;
-            private readonly int _burst;
-            private readonly int _delayAfter;
-            private int _pos;
-            private long _emitted;
-
-            public R20ScriptedFiniteSource(double[] samples, int burst, int delayAfter)
-            {
-                _samples = samples;
-                _burst = burst;
-                _delayAfter = delayAfter;
-            }
-
-            public double SampleRateHz { get { return 48000.0; } }
-            public long SamplesEmitted { get { return _emitted; } }
-
-            public double[] Generate(int count)
-            {
-                if (_pos >= _samples.Length || _pos >= _delayAfter) return new double[0];
-                int n = Math.Min(count, Math.Min(_burst, _delayAfter - _pos));
-                if (n <= 0) return new double[0];
-                double[] result = new double[n];
-                Array.Copy(_samples, _pos, result, 0, n);
-                _pos += n;
-                _emitted += n;
-                return result;
-            }
-
-            public void Reset()
-            {
-                _pos = 0;
-                _emitted = 0;
-            }
-        }
-
         // R20: a wire that never delivers — WaitForData models a timed-out
         // slice (returns false at once); the cancel delegate is the only exit.
         private sealed class R20NeverLiveSource : ISampleSource, ILiveSampleSource
@@ -4989,6 +4950,54 @@ namespace Enf.OcsFFT.Core
             public double[] Generate(int count) { return new double[0]; }
             public bool WaitForData(int timeoutMs) { return false; }
             public void Reset() { }
+        }
+    }
+
+    // R20: the finite twin — the SAME script without the live marker:
+    // dry is final (a file replay that simply ends mid-post).
+    // R140: promoted out of TriggerTests (a private nested helper
+    // there) — MeasurementTests' R128 lockstep cards construct it
+    // too, and private scope made that CS0246 on the bench's first
+    // build. Generate now clamps by the remaining samples as well:
+    // every pre-R140 card stopped long before the tail (delayAfter
+    // bound first / the capture window mid-stream), so no card
+    // observes the difference — a future draining consumer gets
+    // the honest short read instead of an Array.Copy overrun.
+    internal sealed class R20ScriptedFiniteSource : ISampleSource
+    {
+        private readonly double[] _samples;
+        private readonly int _burst;
+        private readonly int _delayAfter;
+        private int _pos;
+        private long _emitted;
+
+        public R20ScriptedFiniteSource(double[] samples, int burst, int delayAfter)
+        {
+            _samples = samples;
+            _burst = burst;
+            _delayAfter = delayAfter;
+        }
+
+        public double SampleRateHz { get { return 48000.0; } }
+        public long SamplesEmitted { get { return _emitted; } }
+
+        public double[] Generate(int count)
+        {
+            if (_pos >= _samples.Length || _pos >= _delayAfter) return new double[0];
+            int n = Math.Min(count, Math.Min(_burst, _delayAfter - _pos));
+            n = Math.Min(n, _samples.Length - _pos);   // R140: the end-of-data clamp (see the class comment)
+            if (n <= 0) return new double[0];
+            double[] result = new double[n];
+            Array.Copy(_samples, _pos, result, 0, n);
+            _pos += n;
+            _emitted += n;
+            return result;
+        }
+
+        public void Reset()
+        {
+            _pos = 0;
+            _emitted = 0;
         }
     }
 
