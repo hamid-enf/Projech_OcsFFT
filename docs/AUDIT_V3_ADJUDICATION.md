@@ -128,3 +128,25 @@ adjudicate each drop on arrival the same way.
   are gone; the laws they witnessed ride live doors; absence pinned.
   CAMPAIGN COMPLETE for A-01..A-17 + AS-01 + D-01. D-02 + U/X remain
   owner decisions; sections B-J of the report remain unpublished.
+
+## CAMPAIGN CERTIFICATION (R139, closing census)
+
+The V3 follow-through is complete and mechanically censused
+(mirror_r139; battery 405/405 at R282.240):
+
+- Section A (A-01..A-17 + AS-01): closed in R125-R131.
+- Section K: D-01 deleted (R132); D-02 remains an owner decision
+  (asked, skipped by the owner 2026-10-20 — parked, untouched).
+- Section B: closed BY PROOF — his three provisional claims
+  re-proven (R135) and the engines he never examined verified by
+  us (FftEngine R136, STFT R137, FftMetrics R138). Zero production
+  findings in the sweep.
+- The two follow-ons the campaign itself created: S17b2-02 closed
+  (R133, the ISO CAN FD field shape) and R127's own FFT-phase
+  future step truthfully retired (R134: no consumer exists).
+- The open queue is EXACTLY the owner-parked set: S17a2-04 (a UX
+  decision), S17a2-05 (the hardware era), S17d-02 (the license
+  call), D-02 (deletion consent), plus parked U/X and U6 — and
+  his unpublished B..J text, which only the owner's hand can
+  deliver. Everything else in both audits (V2's 74 rows, V3's A+K)
+  is closed in the tree.

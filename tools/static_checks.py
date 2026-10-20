@@ -35663,6 +35663,42 @@ CHECKS.extend([
 ])
 
 
+
+def check_r139_campaign_census():
+    """R139 -- the closing census of the whole V3 follow-through
+    (R125-R138), mechanical so the queue can never silently regrow:
+    every one of the 74 S17 verdict rows of BUG_INVENTORY_V2GAP is
+    closed EXCEPT the owner-parked set {S17a2-04 UX, S17a2-05
+    hardware era, S17d-02 license} -- a new open row, or a parked
+    item quietly marked closed, turns this red. The campaign's
+    structural claims are re-asserted in the tree (the D-01 decoys
+    absent, the ISO CAN FD shape, the R134 orphan remarks, the
+    adjudication's supersessions + the CAMPAIGN CERTIFICATION), and
+    the six campaign mirrors are present. "Done" is now a pinned
+    fact, not a memory.
+    Mirror-first: mirror_r139_campaign_census.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r139_campaign_census.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r139_campaign_census.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R139 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R139 census did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R139 census crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R139 the campaign closing census (R125-R138 certified): the open queue is mechanically EXACTLY the owner-parked set -- of BUG_INVENTORY_V2GAP's 74 verdict rows, only S17a2-04 (a UX call), S17a2-05 (the hardware era) and S17d-02 (the license call) remain open, with D-02, U/X and U6 parked beside them by the owner's own word; everything else across both audits is closed in the tree. The census re-asserts the structural facts (the D-01 decoys absent, the ISO CAN FD shape, the orphan remarks, every adjudication amendment and the CAMPAIGN CERTIFICATION, all six campaign mirrors present) and turns red if an open row appears or a parked item is silently closed -- so the next session inherits a queue, not a fog. Mirror-first: mirror_r139_campaign_census.py, 15 censuses", check_r139_campaign_census),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

@@ -13919,3 +13919,30 @@ fixture A's absolute numbers + the status corners.
 
 Laws pinned by check R138 (#404) + mirror_r138 (15 laws).
 ==============================================
+
+==============================================
+R139 — the campaign closing census [R282.240]
+
+The V3 follow-through (R125-R138) is certified closed by a
+mechanical census instead of by memory. Of the 74 S17 verdict rows
+in BUG_INVENTORY_V2GAP, every row is closed except exactly the
+owner-parked three — S17a2-04 (the report-path UX call), S17a2-05
+(the synthetic-acquire hardware gap), S17d-02 (the embedded license
+key) — with D-02, U/X and U6 parked beside them by the owner's own
+word. The census re-asserts the campaign's structural facts in the
+tree: the D-01 decoys absent everywhere, the ISO CAN FD
+initial-FSB walk in the decoder, the MeasurementMath orphan
+remarks, the adjudication's amendments (the FFT-phase
+supersession, section B's proof note and closure, the CAMPAIGN
+CERTIFICATION block) and all six campaign mirrors. A new open row
+— or a parked item silently marked closed — turns this red, so
+the next session starts from a queue, not a fog.
+
+What the bench still owes (single better-build, TEST_QUEUE): the
+R125-R133 visual items the owner queued, and the R135-R138
+verification cards turning green under a real compiler — the
+sandbox side is complete: 405 static checks, 9 campaign mirrors,
+every golden referenced to numpy/scipy/printed ISO text.
+
+Laws pinned by check R139 (#405) + mirror_r139 (15 censuses).
+==============================================
