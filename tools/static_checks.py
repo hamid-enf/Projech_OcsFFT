@@ -28169,8 +28169,10 @@ def check_r57_compile_shadow_round():
     # to their own cluster (anchor card through the cluster's last card).
     r42_cluster = cases_text.split("// ---- R42 (S12-04): the NaN-guard sweep on the trigger family ----")
     r42_slice = r42_cluster[1].split("the finite law, not a positivity law)")[0] if len(r42_cluster) > 1 else ""
-    if r42_slice.count("SelfTest.Throws<ArgumentException>(delegate") != 10:
-        problems.append("the R42 guard families ride the boolean twin at exactly ten links (the two && chains, CS0019)")
+    # R132 (D-01) trued the count: the pulse/runt ctor delegates (4)
+    # retired with the deleted classes: ten links -> six.
+    if r42_slice.count("SelfTest.Throws<ArgumentException>(delegate") != 6:
+        problems.append("the R42 guard families ride the boolean twin at exactly six links (the two && chains, CS0019; ten before R132's deletion)")
     if "new double[] { 1e6, 2e6 }, new double[] { 0.0 }, 0.0); }," not in cases_text:
         problems.append("the S14-01 EvaluateDbuV arity test must supply correctionDb (CS7036)")
     if cases_text.count("k < g48r.Amplitudes.Length") != 2:
