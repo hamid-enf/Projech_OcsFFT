@@ -26429,8 +26429,8 @@ def check_r33_using_coverage_round():
             problems.append('the live measurement engine lost a fractional-stamp/finite-guard piece (missing %r, R37)' % token)
     if 'private readonly long[] _crossings' in meas or 'private readonly long[] _downCrossings' in meas:
         problems.append('the integer crossing rings are back -- the stamps must be fractional (R37/S11-03)')
-    if 'sum += (va - meanA) * (vb - meanB);' not in mmath:   # R127/A-09: the finite-pair locals supersede the direct indexing
-        problems.append('Delay lost its mean-centered, overlap-normalized score (R37/S11-01)')
+    if 'sab += da * db;' not in mmath or 'Math.Sqrt(saa * sbb)' not in mmath:   # R145: the per-lag normalized (Pearson) score supersedes the covariance sum pinned here through R127
+        problems.append('Delay lost its mean-centered, energy-normalized score (R37/S11-01, completed by R145)')
     if '|| (score == best && Math.Abs(lag) < Math.Abs(bestLag)))' not in mmath:
         problems.append('Delay lost the smallest-|lag| tie-break (the flat-channels contract, R37)')
     if 'double band = 0.05 * (max - min);' not in mmath:
@@ -35984,6 +35984,83 @@ def check_r144_live_demand_law():
 
 CHECKS.extend([
     ("R144 the live-wire demand law (R128 regression, root-caused from his second suite stop): FillChunk demanded chunkSize samples from the trigger LIVE wire; the R20 script only ever yields 530, so the hunt waited in 20 ms slices forever at ~0% CPU with cancel null -- WaitForData false means 'nothing this slice', never 'finished', so fill-to-count on a live wire has no honest exit. The trigger channel is pulled now (PullTriggerChunk: whatever arrived is the round, dry-live waits a slice, dry-finite returns the empty round into the honest tail); counts are demanded only against data proven to exist (sibling FillChunk top-ups to the round's real length, entry equalization targets). Micro-card: a 40-sample live script against chunkSize 4096 captures. Mirror-first: mirror_r144_live_pull.py", check_r144_live_demand_law),
+])
+
+
+def check_r145_delay_accuracy_law():
+    """R145 -- the Delay/Phase accuracy law (the bench's first
+    COMPLETE suite run: 3260 pass, 2 fail -- both E1.4 phase cards:
+    89.9079205208053 for a true 90, -89.91659719330727 for -90).
+    The cards demanded the integer era's 1e-9-relative Near();
+    R127's sub-sample refinement made that unmeetable, and its
+    per-lag COVARIANCE score carried a window-energy tilt: as the
+    lag steps, the overlap slides over a finite non-integer-period
+    record (the card's b: a 25-sample zero head, 5.75 periods), the
+    overlap energies drift ~linearly across the peak's three lags,
+    and the parabola's vertex rides the tilt by tilt/(2*curvature)
+    -- 0.0256 samples on the cards, 1.69 samples worst-case on
+    mirror_r145's grid (sparse-period DC pair). The score is the
+    NORMALIZED cross-correlation now (per-overlap means, divided
+    by sqrt(Ea*Eb)): invariant to offset and gain per lag, the
+    tilt cancels (grid worst 0.00648 sample @ spp=10), and every
+    prior law replays unchanged (flat ties to exactly 0 through
+    the zero-energy 0-score, all-NaN stays NaN, S11-01's offset
+    square and R127's 2.4-sample fractional cards keep their
+    numbers). THE LAW: refined lag accurate to 0.01 sample
+    (grid-derived); the cards assert it -- delay < 0.01 sample,
+    phase < 0.05 deg at 100 spp (0.036 rounded up) -- replacing
+    demands no finite-record estimator could ever meet.
+    Mirror-first: mirror_r145_phase_delay.py, which reproduces
+    BOTH bench FAIL numbers bit-exactly from the old algorithm
+    before decomposing them (parabola shape innocent, local
+    means innocent, energy tilt guilty)."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    mm_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                           "Signals", "MeasurementMath.cs")
+    mm = ""
+    if os.path.exists(mm_path):
+        with open(mm_path, encoding="utf-8-sig") as f:
+            mm = f.read()
+    if "Math.Sqrt(saa * sbb)" not in mm or "sab / denom" not in mm:
+        problems.append("Delay's normalized-correlation score is gone (R145)")
+    if "double meanA = 0.0, meanB = 0.0;" in mm or "sum / overlaps" in mm:
+        problems.append("the tilted covariance score is back in Delay (R145)")
+    if "R145 accuracy law" not in mm or "0.01 sample" not in mm:
+        problems.append("the estimator lost its stated accuracy law (R145)")
+    for pin in ("double lagRefined = bestLag;",
+                "return lagRefined / sampleRateHz;",
+                "if (double.IsNegativeInfinity(best)) return double.NaN;",
+                "scores[lag + maxLagSamples] = score;"):
+        if pin not in mm:
+            problems.append("an R127 skeleton literal drifted (%r, R145)" % pin)
+    st_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                           "SelfTest", "SelfTestCases.cs")
+    st = ""
+    if os.path.exists(st_path):
+        with open(st_path, encoding="utf-8-sig") as f:
+            st = f.read()
+    if "R145 tolerance law" not in st:
+        problems.append("the phase cards lost the R145 tolerance law")
+    if "Near(MeasurementMath.Phase(a, bQuarter" in st or "Near(MeasurementMath.Phase(a, bThreeQuarter" in st:
+        problems.append("the phase cards demand 1e-9 again (R145)")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r145_phase_delay.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r145_phase_delay.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R145 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R145 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R145 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R145 the Delay/Phase accuracy law (from the first complete bench run -- 3260 pass, 2 fail): the two E1.4 phase cards read 89.908/-89.917 for true 90/-90. Reproduced bit-exactly sandbox-side, then decomposed: the parabola shape and mean-centering are innocent; R127's per-lag covariance score is TILTED by the overlap energies' drift across lags on finite non-integer-period records (0.0256 samples here, 1.69 worst-case on the accuracy grid). The score is the normalized cross-correlation (Pearson per lag): offset/gain-invariant per lag, grid worst 0.0065 samples, every prior law replayed (flat exact 0, all-NaN NaN, S11-01, R127's 2.4-sample card). Cards now assert the derived law -- delay 0.01 sample, phase 0.05 degrees -- instead of the integer era's 1e-9-relative Near() no finite-record estimator can meet. Mirror-first: mirror_r145_phase_delay.py", check_r145_delay_accuracy_law),
 ])
 
 

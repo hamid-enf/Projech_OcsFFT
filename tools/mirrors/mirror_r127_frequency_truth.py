@@ -73,6 +73,13 @@ check("A-07 new: a NaN in the gate does not derail the crossing walk",
       not math.isnan(freq(g4, FS, True)))
 
 # --------------------------------------------------------------------- A-09
+# R145 note: the 'new' scorer simulated below is R127's covariance;
+# the shipped score is the NORMALIZED correlation now (the covariance
+# carried a window-energy tilt -- bench 89.908 deg for a true 90,
+# reproduced bit-exactly and decomposed in mirror_r145_phase_delay,
+# which owns the current accuracy law). This section keeps R127's
+# historical verdicts (sub-sample refinement + the finite laws),
+# which R145 preserves unchanged.
 def delay(a, b, maxlag, new):
     if new:
         fa = [v for v in a if math.isfinite(v)]

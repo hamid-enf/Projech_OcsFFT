@@ -580,30 +580,37 @@ namespace Enf.OcsFFT.Core.Signals
             // carried the DC sentence — N_overlap*meanA*meanB shrinks with
             // the lag, so any offset-biased pair (a unipolar ADC trace,
             // 0..3.3 V) peaked at lag=0 no matter the true delay (Phase
-            // inherited the same lie). Mean-centered products, normalized
-            // by the overlap count: the covariance per sample, whose peak
-            // IS the delay.
+            // inherited the same lie). S11-01 answered with the
+            // mean-centered covariance per overlap sample; R145
+            // completes that cure with the normalized correlation
+            // below (the covariance kept a subtler form of the
+            // same disease — its magnitude rides the overlap
+            // energies as they drift with the lag).
             // R127 (A-09) + R19: means and pairs over FINITE samples
             // only — one NaN anywhere made every score NaN, every
             // comparison false, and the method answered a silent 0.
             // The score curve is kept so the peak can be refined.
-            double meanA = 0.0, meanB = 0.0;
-            long countA = 0, countB = 0;
-            for (int i = i0; i <= i1; i++)
-            {
-                double va = a[i];
-                if (!double.IsNaN(va) && !double.IsInfinity(va)) { meanA += va; countA++; }
-                double vb = b[i];
-                if (!double.IsNaN(vb) && !double.IsInfinity(vb)) { meanB += vb; countB++; }
-            }
-            if (countA > 0) meanA /= countA;
-            if (countB > 0) meanB /= countB;
             var scores = new double[2 * maxLagSamples + 1];
             double best = double.NegativeInfinity;
             int bestLag = 0;
             for (int lag = -maxLagSamples; lag <= maxLagSamples; lag++)
             {
-                double sum = 0.0;
+                // R145: the score is the NORMALIZED cross-correlation
+                // (Pearson) of this lag's finite pairs — per-overlap
+                // means, divided by the geometric mean of the pair
+                // energies. The pre-R145 covariance (global means,
+                // /count) is TILTED by the overlap energies' drift
+                // across lags on any finite, non-integer-period
+                // record, and the parabola's vertex rides the tilt:
+                // 0.026 sample on the E1.4 cards (the bench's 89.908
+                // degrees for a true 90) and 1.7 samples on a sparse-
+                // period DC pair. The normalized score is invariant
+                // to offset and gain per lag — S11-01's DC law holds
+                // a fortiori. A degenerate overlap (either side flat
+                // inside it: zero energy) scores 0, keeping the flat
+                // tie law below; a lag with NO finite pair scores
+                // -infinity, keeping the all-NaN NaN law.
+                double sumA = 0.0, sumB = 0.0;
                 long overlaps = 0;
                 for (int i = i0; i <= i1; i++)
                 {
@@ -612,10 +619,36 @@ namespace Enf.OcsFFT.Core.Signals
                     double va = a[i], vb = b[j];
                     if (double.IsNaN(va) || double.IsInfinity(va)
                         || double.IsNaN(vb) || double.IsInfinity(vb)) continue;
-                    sum += (va - meanA) * (vb - meanB);
+                    sumA += va;
+                    sumB += vb;
                     overlaps++;
                 }
-                double score = overlaps > 0 ? sum / overlaps : double.NegativeInfinity;
+                double score;
+                if (overlaps == 0)
+                {
+                    score = double.NegativeInfinity;
+                }
+                else
+                {
+                    double pairMeanA = sumA / overlaps;
+                    double pairMeanB = sumB / overlaps;
+                    double sab = 0.0, saa = 0.0, sbb = 0.0;
+                    for (int i = i0; i <= i1; i++)
+                    {
+                        int j = i + lag;
+                        if (j < i0 || j > i1) continue;
+                        double va = a[i], vb = b[j];
+                        if (double.IsNaN(va) || double.IsInfinity(va)
+                            || double.IsNaN(vb) || double.IsInfinity(vb)) continue;
+                        double da = va - pairMeanA;
+                        double db = vb - pairMeanB;
+                        sab += da * db;
+                        saa += da * da;
+                        sbb += db * db;
+                    }
+                    double denom = Math.Sqrt(saa * sbb);
+                    score = denom > 0.0 ? sab / denom : 0.0;
+                }
                 scores[lag + maxLagSamples] = score;
                 // S11-01: the normalization makes exact ties possible (flat
                 // channels score 0 at every lag) — the documented contract
@@ -630,11 +663,11 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             // R127 (A-09): the sub-sample refinement — the parabola
-            // through the peak's three scores. At 10-20 samples per
-            // period it reads the true lag to ~0.01 sample (the
-            // integer law's half-sample was 9-18 degrees of phase);
-            // it is never worse than the integer lag at high
-            // Oversampling (mirror_r127). A peak ON the search edge
+            // through the peak's three scores. R145 accuracy law
+            // (mirror_r145's grid): the refined lag reads within
+            // 0.01 sample of the truth at 10-200 samples per period
+            // (measured worst 0.0065; the integer law's half-sample
+            // was 9-18 degrees of phase). A peak ON the search edge
             // stays integer — its true vertex is outside the judged
             // range. No finite pair anywhere reads NaN.
             if (double.IsNegativeInfinity(best)) return double.NaN;

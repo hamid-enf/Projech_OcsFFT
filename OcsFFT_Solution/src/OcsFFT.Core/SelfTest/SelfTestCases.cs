@@ -15907,22 +15907,22 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < a.Length; i++) a[i] = Math.Sin(2.0 * Math.PI * i / 100.0);
             var bQuarter = new double[600];
             for (int i = 25; i < 600; i++) bQuarter[i] = a[i - 25];
-            SelfTest.Check(Math.Abs(MeasurementMath.Delay(a, bQuarter, Fs, 0, 599, 50) - 25.0 / Fs) < 0.05 / Fs,
-                "delay: b = a delayed 25 samples -> 250 us within 0.05 sample (R127/A-09 trued this card: the delay is sub-sample refined now, no longer the bare integer lag; + = b lags a)",
+            SelfTest.Check(Math.Abs(MeasurementMath.Delay(a, bQuarter, Fs, 0, 599, 50) - 25.0 / Fs) < 0.01 / Fs,
+                "delay: b = a delayed 25 samples -> 250 us within the 0.01-sample law (R127/A-09 trued this card: sub-sample refined, no longer the bare integer lag; R145: the normalized score reads 24.9991 here -- the covariance read 24.974; + = b lags a)",
                 MeasurementMath.Delay(a, bQuarter, Fs, 0, 599, 50).ToString("R", CultureInfo.InvariantCulture));
 
             SelfTest.Check(MeasurementMath.Delay(
                 BuildConstant(5.0, 50), BuildConstant(5.0, 50), 1000.0, 0, 49, 10) == 0.0,
                 "delay: flat channels correlate best at lag 0 (the overlap shrinks away from 0) -> 0");
 
-            SelfTest.Check(Near(MeasurementMath.Phase(a, bQuarter, Fs, 0, 599, 50), 90.0),
-                "phase: a quarter-period delay = 90 degrees",
+            SelfTest.Check(Math.Abs(MeasurementMath.Phase(a, bQuarter, Fs, 0, 599, 50) - 90.0) < 0.05,
+                "phase: a quarter-period delay = 90 degrees (R145 tolerance law: 0.01 sample of lag = 0.036 deg at 100 samples/period -> the 0.05 deg card bound; the integer-era Near() demanded 1e-9-relative exactness no finite-record estimator owns -- the R282.245 bench read 89.908 under the covariance score's window tilt, reproduced bit-exactly in mirror_r145)",
                 MeasurementMath.Phase(a, bQuarter, Fs, 0, 599, 50).ToString("R", CultureInfo.InvariantCulture));
 
             var bThreeQuarter = new double[600];
             for (int i = 75; i < 600; i++) bThreeQuarter[i] = a[i - 75];
-            SelfTest.Check(Near(MeasurementMath.Phase(a, bThreeQuarter, Fs, 0, 599, 100), -90.0),
-                "phase: a three-quarter-period delay (270 deg) wraps to -90 ([-180, 180] convention)",
+            SelfTest.Check(Math.Abs(MeasurementMath.Phase(a, bThreeQuarter, Fs, 0, 599, 100) + 90.0) < 0.05,
+                "phase: a three-quarter-period delay (270 deg) wraps to -90 ([-180, 180] convention; R145 tolerance law as above -- the bench read -89.917)",
                 MeasurementMath.Phase(a, bThreeQuarter, Fs, 0, 599, 100).ToString("R", CultureInfo.InvariantCulture));
 
             SelfTest.Check(double.IsNaN(MeasurementMath.Phase(

@@ -14164,3 +14164,62 @@ rounds answer to their own checks (#409, #410).
 
 Laws pinned by check R144 (#410) + mirror_r144 (15 laws).
 ==============================================
+
+==============================================
+R145 — the Delay/Phase accuracy law [R282.246]
+
+The first COMPLETE bench run of the suite (R143+R144 cleared the
+road): 3260 passed, 2 failed — both E1.4 phase cards, reading
+89.9079205208053 for a true 90 and -89.91659719330727 for a true
+-90. The sandbox's first act was to re-derive those numbers from
+the shipped algorithm: they reproduce BIT-EXACTLY (sequential-order
+mirror), so the model is the code and the disease can be dissected
+offline instead of guessed at.
+
+The dissection, by ablation on the card fixture. The lag error is
+-0.0256 samples. A cosine peak model (known omega) changes nothing
+(0.0256): the parabola's shape is innocent — at an exact-integer
+vertex a symmetric triple fits exactly. Per-overlap local means
+change nothing either (0.0274): the centering is innocent. What is
+left is the score's MAGNITUDE: R127's per-lag covariance divides by
+the overlap count but not by the overlap ENERGIES. The card's b is
+a finite, non-integer-period record (25-sample zero head, 5.75
+periods), so as the lag steps from 24 to 26 the paired windows'
+energies drift almost linearly; that drift tilts the score triple
+(0.49741529, 0.49834987, 0.49731452) and the parabola's vertex
+rides the tilt by ~tilt/(2*curvature). Normalizing each lag by
+sqrt(Ea*Eb) — the Pearson cross-correlation, the textbook score —
+cancels the tilt: -0.0009 samples. The accuracy grid (spp 10..200,
+fractional delays, clean and DC+gain pairs) shows the bench caught
+a MILD specimen: the shipped covariance's worst grid error is 1.69
+samples (spp=200, 600-sample DC-offset pair); the normalized score's
+worst is 0.00648 (spp=10 — the parabola-on-cosine shape floor).
+R58's in-tree note had met this same disease a era earlier ("the
+covariance's window-edge residue swamps the cos peak") and routed
+around it with a square-wave fixture; R145 removes the cause.
+
+THE LAW: the refined lag is accurate to 0.01 sample (grid-derived,
+margin over 0.00648). The cards assert the law instead of the
+integer era's fortune: pre-R127 the integer lag landed on 25
+exactly and Near()'s 1e-9-relative demand was silently satisfiable;
+no finite-record estimator can honor it, so the E1.4 delay card
+asserts < 0.01 sample (it reads 24.9991) and the phase cards assert
+< 0.05 degrees at 100 samples/period (0.01 sample = 0.036 degrees,
+rounded up). Everything else the function ever promised replays
+unchanged in the mirror: flat pairs read exactly 0.0 (zero-energy
+overlaps score 0 and tie to lag 0), an all-NaN partner reads NaN
+(no finite pair anywhere), S11-01's offset square reads 25 samples
+(the normalized score is offset- and gain-invariant per lag — the
+DC law holds a fortiori), and R127's 2.4-sample seasonal card keeps
+its numbers clean and NaN-sprayed. Nothing about peak SELECTION
+changed: aliases remain the caller's maxLag law, as every card
+already observes. mirror_r127's A-09 section keeps R127's own
+verdicts as history and says so; mirror_r145 owns the current law.
+
+Battery note: R33's static pin named the covariance sum literal
+as the S11-01 score; it followed the mechanism to the normalized
+score in this same round (its law — mean-centered, overlap-
+normalized, never the raw DC-biased product — holds a fortiori).
+
+Laws pinned by check R145 (#411) + mirror_r145 (18 laws).
+==============================================

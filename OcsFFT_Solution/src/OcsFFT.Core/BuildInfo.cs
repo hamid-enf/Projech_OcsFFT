@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.245 \u00b7 2026-10-20 \u2014 the live-wire demand-law round (the trigger hunt PULLS what arrived instead of filling TO a count a live wire may never reach \u2014 a count is demanded only against data proven to exist; the R20 card\u2019s eternal 20 ms wait at ~0% CPU, an R128 regression, is gone). THE LAW (R114, F-01): the Tag's first token IS the Id \u2014 the two constants move together in ONE ship step, pinned by check #380. The header stays short \u2014 the name is the cure (D-3); the era's stories live in the docs.";
+        public const string Tag = "R282.246 \u00b7 2026-10-20 \u2014 the Delay/Phase accuracy-law round (per-lag normalized correlation replaces the window-tilted covariance score \u2014 the bench\u2019s last two reds, 89.908\u00b0 for a true 90\u00b0, were reproduced bit-exactly, decomposed, and cured; the refined lag now holds a grid-proven 0.01-sample law). THE LAW (R114, F-01): the Tag's first token IS the Id \u2014 the two constants move together in ONE ship step, pinned by check #380. The header stays short \u2014 the name is the cure (D-3); the era's stories live in the docs.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.245";
+        public const string Id = "R282.246";
     }
 }
