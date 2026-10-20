@@ -15729,6 +15729,38 @@ namespace Enf.OcsFFT.Core
                     "ti=" + r128Cap2.TriggerIndexInWindow);
             }
 
+            // ---- R129 (AUDIT V3 A-13): Nth Edge "Both" is real ----
+            {
+                var r129X = new double[70];
+                for (int i = 10; i < 20; i++) r129X[i] = 1.0;
+                for (int i = 30; i < 40; i++) r129X[i] = 1.0;
+                for (int i = 50; i < 60; i++) r129X[i] = 1.0;
+                var r129Both = new WaveformRule
+                {
+                    Kind = WaveformRuleKind.NthEdge, Level = 0.5,
+                    Rising = true, BothEdges = true, NthEdge = 3
+                };
+                var r129Stream = new WaveformRuleStream(r129Both, 1000.0, 0.0);
+                var r129Fires = new List<long>();
+                for (int i = 0; i < r129X.Length; i++)
+                {
+                    long f = r129Stream.Feed(i, r129X[i]);
+                    if (f >= 0) r129Fires.Add(f);
+                }
+                List<WaveformMatch> r129M = WaveformRules.FindAll(r129X, 1000.0, r129Both, 0, 69);
+                var r129RisingOnly = new WaveformRule
+                {
+                    Kind = WaveformRuleKind.NthEdge, Level = 0.5,
+                    Rising = true, BothEdges = false, NthEdge = 3
+                };
+                List<WaveformMatch> r129Mr = WaveformRules.FindAll(r129X, 1000.0, r129RisingOnly, 0, 69);
+                SelfTest.Check(r129Fires.Count == 2 && r129Fires[0] == 30 && r129Fires[1] == 60
+                    && r129M.Count == 1 && r129M[0].SampleIndex == 30
+                    && r129Mr.Count == 1 && r129Mr[0].SampleIndex == 50,
+                    "R129/A-13 nth edge Both: every crossing counts (edges at 10/20/30/40/50/60 \u2014 every 3rd fires, stream [30, 60], search 30); the directed law still takes the 3rd RISE (50). Both silently meaning Rising is retired",
+                    "stream fires=" + r129Fires.Count + " search=" + r129M.Count);
+            }
+
             // ---- area ---------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Area(
                 BuildConstant(2.0, 101), Fs, 0, 100), 0.002),

@@ -10077,7 +10077,7 @@ namespace Enf.OcsFFT.App.Views
                     case 6:
                     {
                         int nth = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref parseError, "nth edge count");
-                        return new WaveformRuleStream(NthEdgeRule(level, edge != TriggerEdge.Falling, nth), fs, holdoff);
+                        return new WaveformRuleStream(NthEdgeRule(level, edge, nth), fs, holdoff);
                     }
                     case 7:
                     case 8:
@@ -15123,6 +15123,17 @@ namespace Enf.OcsFFT.App.Views
             TrigEdgeCombo.ToolTip = type == 11
                 ? "The CLOCK edge — the trigger channel's edge the setup/hold windows hang from."
                 : null;
+            // R129 (A-12): in Pulse mode this combo picks the CLOSING
+            // edge (the PulseWidthRule law: a rising close ends a LOW
+            // pulse) — the items name the POLARITY actually selected
+            // instead of an edge word every other scope reads as the
+            // pulse's start (the R282at-era inverted reading).
+            if (TrigEdgeCombo.Items.Count == 3)
+            {
+                ((ComboBoxItem)TrigEdgeCombo.Items[0]).Content = type == 1 ? "-Width (low pulse)" : "Rising";
+                ((ComboBoxItem)TrigEdgeCombo.Items[1]).Content = type == 1 ? "+Width (high pulse)" : "Falling";
+                ((ComboBoxItem)TrigEdgeCombo.Items[2]).Content = type == 1 ? "Either" : "Both";
+            }
             PulseTrigPanel.Visibility = type == 1 ? Visibility.Visible : Visibility.Collapsed;
             BandTrigPanel.Visibility = (type == 2 || type == 3 || type == 7 || type == 8)
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -15233,13 +15244,16 @@ namespace Enf.OcsFFT.App.Views
             };
         }
 
-        private static WaveformRule NthEdgeRule(double level, bool rising, int nth)
+        private static WaveformRule NthEdgeRule(double level, TriggerEdge edge, int nth)
         {
+            // R129 (A-13): Both is REAL now (it silently meant Rising):
+            // every Schmitt crossing counts toward the Nth.
             return new WaveformRule
             {
                 Kind = WaveformRuleKind.NthEdge,
                 Level = level,
-                Rising = rising,
+                Rising = edge != TriggerEdge.Falling,
+                BothEdges = edge == TriggerEdge.Both,
                 NthEdge = nth
             };
         }
@@ -15297,7 +15311,7 @@ namespace Enf.OcsFFT.App.Views
                         sampleRateHz, _holdoffSeconds);
                 case 6:
                     return new WaveformRuleStream(NthEdgeRule(rawLevel,
-                        _trigEdge != TriggerEdge.Falling, _nthEdgeCount),
+                        _trigEdge, _nthEdgeCount),
                         sampleRateHz, _holdoffSeconds);
                 case 7:
                 case 8:

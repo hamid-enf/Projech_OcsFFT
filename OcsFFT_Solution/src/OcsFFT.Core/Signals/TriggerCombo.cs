@@ -339,7 +339,7 @@ namespace Enf.OcsFFT.Core.Signals
                     if (rising)
                     {
                         _high = true;
-                        if (_rule.Rising)
+                        if (_rule.Rising || _rule.BothEdges)   // R129 (A-13): Both counts every crossing
                         {
                             _nthCount++;
                             if (_nthCount % _rule.NthEdge == 0)
@@ -352,7 +352,7 @@ namespace Enf.OcsFFT.Core.Signals
                     else if (falling)
                     {
                         _high = false;
-                        if (!_rule.Rising)
+                        if (!_rule.Rising || _rule.BothEdges)   // R129 (A-13)
                         {
                             _nthCount++;
                             if (_nthCount % _rule.NthEdge == 0)

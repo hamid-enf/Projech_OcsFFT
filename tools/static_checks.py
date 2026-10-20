@@ -35090,6 +35090,70 @@ CHECKS.extend([
 ])
 
 
+
+def check_r129_trigger_semantics():
+    """R129 -- AUDIT V3 trigger semantics. A-13: "Both" in Nth Edge
+    silently ran as Rising; BothEdges now counts every Schmitt
+    crossing (stream + batch AllCrossings), plumbed from the combo
+    through both rule builders. A-12: in Pulse mode the edge combo
+    picks the CLOSING edge -- its items now name the polarity
+    actually selected (-Width/+Width/Either) and restore the edge
+    words everywhere else; the close-edge mapping itself (the
+    documented PulseWidthRule law) is untouched.
+    Mirror-first: mirror_r129_trigger_semantics.py."""
+    problems = []
+    root = SOLUTION
+
+    def body(*parts):
+        path = os.path.join(os.path.dirname(root), *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    wr = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "WaveformRules.cs")
+    if wr is not None:
+        for pin in ("public bool BothEdges;",
+                    "AllCrossings(samples, i0, i1, rule.Level, rule.Hysteresis)"):
+            if pin not in wr:
+                problems.append("WaveformRules lost an R129 piece (missing %r)" % pin)
+    tc = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "TriggerCombo.cs")
+    if tc is not None and tc.count("|| _rule.BothEdges") != 2:
+        problems.append("the stream's NthEdge lost the Both count on a side (A-13)")
+    osc = body("OcsFFT_Solution", "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    if osc is not None:
+        for pin in ("BothEdges = edge == TriggerEdge.Both,",
+                    '"-Width (low pulse)"', '"+Width (high pulse)"',
+                    'TrigEdgeCombo.Items[2]).Content = type == 1 ? "Either" : "Both"'):
+            if pin not in osc:
+                problems.append("OscilloscopeWindow lost an R129 piece (missing %r)" % pin)
+        if "edge != TriggerEdge.Falling, nth" in osc or "_trigEdge != TriggerEdge.Falling, _nthEdgeCount" in osc:
+            problems.append("an Nth-edge builder still flattens Both into a bool (A-13)")
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if st is not None and "R129/A-13 nth edge Both:" not in st:
+        problems.append("the R129/A-13 SelfTest card is gone")
+
+    mirror = os.path.join(os.path.dirname(root), "tools", "mirrors", "mirror_r129_trigger_semantics.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r129_trigger_semantics.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R129 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R129 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R129 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R129 the trigger-semantics round (AUDIT V3 A-12/A-13): BOTH MEANS BOTH (the Nth-edge combo's 'Both' silently aliased Rising in both rule builders; BothEdges now counts every crossing -- Schmitt crossings alternate by construction -- in the stream and via AllCrossings in the batch search, with directed counting untouched). THE LABEL NAMES THE POLARITY (in Pulse mode the edge combo chooses the CLOSING edge per the documented PulseWidthRule mapping -- Rising closes a low pulse -- so its items read -Width/+Width/Either there and restore Rising/Falling/Both for every other type; no mapping changed, only the words). Mirror-first: mirror_r129_trigger_semantics.py, 5 laws", check_r129_trigger_semantics),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

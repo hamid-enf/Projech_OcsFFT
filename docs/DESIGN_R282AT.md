@@ -13621,3 +13621,28 @@ Same-rate channels remain the capture's standing assumption
 Mirror-first mirror_r128_lockstep.py, 5 laws (both old skews
 reproduced; aligned control bit-identical). Check #394.
 Stamp R282.229 / 0.1.229.
+
+==============================================
+R129 — trigger semantics (AUDIT V3 A-12/A-13) [R282.230]
+
+A-13 "Both" in Nth Edge was a silent Rising alias (both rule builders
+flattened it to `edge != Falling`). FIXED for real: WaveformRule gains
+BothEdges (default false — directed counting bit-identical); the
+stream's NthEdge counts a crossing when (Rising-side || BothEdges) on
+each direction — Schmitt crossings alternate by construction, so
+"every Nth EDGE" is exactly counting both — and the batch search rides
+the pre-existing AllCrossings. NthEdgeRule now takes the TriggerEdge;
+both paths (file + live) pass it through. A-12 the Pulse family's
+direction rides the shared edge combo whose items read Rising/
+Falling — but in Pulse mode the combo chooses the CLOSING edge
+(Rising close = Negative/low pulse, the documented PulseWidthRule
+law). The items now read "-Width (low pulse)"/"+Width (high pulse)"/
+"Either" in Pulse mode and restore the edge words for every other
+type: the words were the bug, the mapping was the law. Indices,
+session keys, SCPI — untouched.
+
+Laws pinned by check R129 (#395) + 1 card (stream fires [30, 60] and
+search 30 under Both; directed still 50) + mirror_r129 (5 laws).
+
+BENCH: bench #R129 in TEST_QUEUE (Pulse labels by eye + Nth Both live).
+==============================================

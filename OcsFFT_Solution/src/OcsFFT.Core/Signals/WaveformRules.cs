@@ -96,6 +96,10 @@ namespace Enf.OcsFFT.Core.Signals
         public double Hysteresis;
         /// <summary>Edge direction: true = rising.</summary>
         public bool Rising = true;
+        /// <summary>NthEdge only (R129/A-13): count EVERY crossing
+        /// (Schmitt crossings alternate by construction) — the honest
+        /// "Both". False keeps the Rising-directed count.</summary>
+        public bool BothEdges;
         /// <summary>Width: the inclusive lower bound (seconds); RiseTime/FallTime reuse it (Inside inclusive / Outside the complement).</summary>
         public double MinSeconds;
         /// <summary>Width/Glitch: the upper bound (seconds); RiseTime/FallTime reuse it.</summary>
@@ -108,7 +112,7 @@ namespace Enf.OcsFFT.Core.Signals
         public double LowLevel;
         /// <summary>Runt / RiseTime / FallTime: the upper threshold.</summary>
         public double HighLevel;
-        /// <summary>NthEdge: which crossing (1-based).</summary>
+        /// <summary>NthEdge: which crossing (1-based; BothEdges counts both directions).</summary>
         public int NthEdge = 1;
     }
 
@@ -266,8 +270,9 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 case WaveformRuleKind.NthEdge:
                 {
-                    List<Crossing> directed = Crossings(samples, i0, i1,
-                        rule.Level, rule.Hysteresis, rule.Rising);
+                    List<Crossing> directed = rule.BothEdges
+                        ? AllCrossings(samples, i0, i1, rule.Level, rule.Hysteresis)
+                        : Crossings(samples, i0, i1, rule.Level, rule.Hysteresis, rule.Rising);
                     if (directed.Count >= rule.NthEdge)
                     {
                         Add(matches, directed[rule.NthEdge - 1].Index, sampleRateHz);

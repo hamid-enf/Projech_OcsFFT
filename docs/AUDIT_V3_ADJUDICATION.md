@@ -1,4 +1,4 @@
-# AUDIT V3 — adjudication of ReportClaudeV3Udates.txt (R124 base, 0c2a5fa)
+﻿# AUDIT V3 — adjudication of ReportClaudeV3Udates.txt (R124 base, 0c2a5fa)
 
 The third external audit (Claude round 3, IN PROGRESS — sections A(17),
 B(partial), K-initial D-01..D-03, designs U1..U6, UX X1..X13). Every
@@ -99,3 +99,7 @@ adjudicate each drop on arrival the same way.
   report did not name — the dry-trigger round discarded sibling
   chunks on `continue`. Both are covered by the one law
   (entry equalization + trigger-led rounds).
+- R129: A-12, A-13 CLOSED. Both is real in Nth Edge (BothEdges over
+  stream + batch; directed counting bit-identical); the Pulse-mode
+  edge combo names the polarity it selects — the closing-edge
+  mapping itself was the documented law, the words were the bug.
