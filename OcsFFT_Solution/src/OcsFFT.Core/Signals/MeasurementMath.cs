@@ -190,6 +190,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// sort is O(n log n), so it never rides the live read path again
         /// (the panel never showed it; SelfTest keeps the arithmetic
         /// honest here).</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static double Median(double[] x, int i0, int i1)
         {
             if (x == null) throw new ArgumentNullException("x");
@@ -219,6 +223,10 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>Trapezoidal integral of x over the gate, in V*s. A single-sample gate integrates to 0.</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static double Area(double[] x, double sampleRateHz, int i0, int i1)
         {
             if (x == null) throw new ArgumentNullException("x");
@@ -385,6 +393,10 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>Overshoot in % of amplitude: (Max - Top)/(Top - Base)*100; NaN when flat.</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static double Overshoot(double[] x, int i0, int i1)
         {
             double top, baseLevel;
@@ -401,6 +413,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Preshoot in % of amplitude: the excursion above Top before the main
         /// rising edge (the first mid-crossing that holds for >= 5% of the gate).
         /// No rising edge or an empty pre-region -> 0; flat signal -> NaN.</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static double Preshoot(double[] x, int i0, int i1)
         {
             if (x == null) throw new ArgumentNullException("x");
@@ -449,6 +465,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// borrowed every dropout's gap and every glitch's extra
         /// crossing. PHASE rides this frequency, so every phase readout
         /// inherits the robustness. NaN with fewer than 2 crossings.</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static double Frequency(double[] x, double sampleRateHz, int i0, int i1)
         {
             if (x == null) throw new ArgumentNullException("x");
@@ -521,6 +541,10 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>Cross-correlation delay in seconds; POSITIVE = b lags a.
         /// Ties keep the smallest lag. Default maxLag = clamp(count/4, 1, 1024).</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static double Delay(double[] a, double[] b, double sampleRateHz, int i0, int i1)
         {
             return Delay(a, b, sampleRateHz, i0, i1,
@@ -530,6 +554,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Cross-correlation delay with an explicit lag search bound;
         /// sub-sample refined (R127/A-09) and finite-only (R19) —
         /// NaN when no finite pair exists at any lag.</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static double Delay(double[] a, double[] b, double sampleRateHz, int i0, int i1,
             int maxLagSamples)
         {
@@ -630,6 +658,10 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>Phase of b relative to a in degrees, wrapped into [-180, 180];
         /// NaN when the reference frequency is undefined.</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static double Phase(double[] a, double[] b, double sampleRateHz, int i0, int i1,
             int maxLagSamples)
         {
@@ -648,6 +680,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Append a measurement event to a capture: kind "measurement"
         /// inside the limits (or unlimited), kind "error" with an OUT OF
         /// LIMITS suffix outside — gate violations land in the EventDatabase.</summary>
+        /// <remarks>R134: No production consumer as of R134 — retained
+        /// deliberately as golden-tested public surface (the mechanical
+        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
+        /// Wiring a consumer is a feature decision, not a fix.</remarks>
         public static CaptureEvent AddMeasurement(UnifiedCapture capture, double timeSeconds,
             string label, double value, double? minLimit, double? maxLimit)
         {

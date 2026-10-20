@@ -35404,6 +35404,53 @@ CHECKS.extend([
 ])
 
 
+
+def check_r134_measurementmath_census():
+    """R134 -- the orphan census: chasing the R127 note ("the
+    FFT-phase refinement is the named future step" for Delay)
+    found that MeasurementMath.Delay/Phase -- and with them
+    Frequency/Median (their web), Area, Overshoot, Preshoot and
+    AddMeasurement -- have ZERO production callers. The live
+    measure path is RunningMeasurements; DmmAnalysis carries its
+    OWN frequency engine under a "same engine" comment. The
+    refinement would have polished a decoy (the user's caution:
+    the fix must land where the consumers are). This check pins
+    the census + the honest XML-doc remarks; a production caller
+    appearing for an orphan -- or vanishing for a live member --
+    turns it red and forces re-adjudication.
+    Mirror-first: mirror_r134_measurementmath_census.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    mm_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                           "Signals", "MeasurementMath.cs")
+    if not os.path.exists(mm_path):
+        return ["MeasurementMath.cs is gone"]
+    with open(mm_path, encoding="utf-8-sig") as f:
+        mm = f.read()
+    if mm.count("No production consumer as of R134") < 8:
+        problems.append("an orphan lost its R134 no-consumer remark (%d of 8+)"
+                        % mm.count("No production consumer as of R134"))
+    mirror = os.path.join(root, "tools", "mirrors",
+                          "mirror_r134_measurementmath_census.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r134_measurementmath_census.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R134 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R134 census did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R134 census crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R134 the MeasurementMath orphan-census round (the truth about R127's own future-step note): EIGHT OF ELEVEN public statics have NO production consumer -- the Phase->Delay, Phase->Frequency->Median web plus Area/Overshoot/Preshoot/AddMeasurement -- so the named FFT-phase refinement for Delay is formally MOOT until a consumer exists (polishing it would be the D-01 decoy disease in mirror image; the live paths are RunningMeasurements in the scope and DmmAnalysis' own counter in the DMM). The orphans are RETAINED deliberately -- correct, golden-tested engines a future two-channel phase/delay measure would wire -- but they now say so in their XML docs, and the mechanical census (every public static classified, no third bucket) turns red the day the table changes, so the next auditor does not re-derive findings against ghost consumers. Mirror-first: mirror_r134_measurementmath_census.py, 13 censuses", check_r134_measurementmath_census),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

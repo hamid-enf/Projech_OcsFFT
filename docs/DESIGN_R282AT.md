@@ -13767,3 +13767,38 @@ loud-refusal + CRC-21 + DLC=0 round trips).
 BENCH: bench #R133 in TEST_QUEUE (a real CAN FD bus capture, if one
 ever comes to hand, must now decode; demo smoke unchanged).
 ==============================================
+
+==============================================
+R134 — the MeasurementMath orphan census [R282.235]
+
+Chasing R127's own leftover ("Delay's parabola is ill-conditioned
+at very high Oversampling… the FFT-phase refinement is the named
+future step") with the owner's caution #2 in hand — does the named
+step land where the consumers are? — produced a census instead:
+MeasurementMath has 11 public statics; THREE are live (Statistics,
+GateWindow, TopBase → the scope measure path) and EIGHT have zero
+production callers: the web Phase→Delay, Phase→Frequency→Median,
+plus Area, Overshoot, Preshoot, AddMeasurement. The scope's live
+measures ride RunningMeasurements; the DMM's frequency rides
+DmmAnalysis' OWN counter (its "same engine as
+MeasurementMath.Frequency, one truth" is a prose claim, not a
+call). Two near-misses made the census worth writing down
+mechanically: Task.Delay/PhaseChart name-collisions (qualified
+matching required) and the AddMeasurement blind spot (a
+CaptureEvent return the first regex missed).
+
+Disposition: the FFT-phase refinement is MOOT without a consumer
+and is struck from the named future steps (the V3 adjudication's
+R127 addendum is corrected below its original line — history kept,
+verdict superseded). The orphans are RETAINED deliberately:
+unlike the R132 decoys (deleted — a live replacement made them
+pure traps), these are correct golden-tested engines for a
+two-channel phase/delay/edge-quality measure the product does not
+have yet; wiring one is a FEATURE decision for the owner. Each now
+carries the truth in its XML doc ("No production consumer as of
+R134"), and the census turns red the day the table changes either
+way. Zero behavior change; no bench item (nothing to see — that is
+the point).
+
+Laws pinned by check R134 (#400) + mirror_r134 (13 censuses).
+==============================================

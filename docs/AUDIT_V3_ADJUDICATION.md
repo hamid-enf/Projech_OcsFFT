@@ -95,6 +95,12 @@ adjudicate each drop on arrival the same way.
   peaks at very high Oversampling (100+ samples/period, 600-sample
   gate: 0.41 vs the integer's 0.6 samples) — the FFT-phase
   refinement is the named future step for that regime.
+  [R134 superseded that step: the census showed Delay/Phase (and
+  Frequency/Median + Area/Overshoot/Preshoot/AddMeasurement) have
+  NO production callers — the live paths are RunningMeasurements
+  and DmmAnalysis' own counter. The refinement is moot until a
+  two-channel phase/delay measure is wired (a feature decision);
+  A-07/A-09's fixes stand as golden-tested API truth.]
 - R128: A-08 CLOSED. In-round addendum: a SECOND skew source the
   report did not name — the dry-trigger round discarded sibling
   chunks on `continue`. Both are covered by the one law
