@@ -106,3 +106,6 @@ adjudicate each drop on arrival the same way.
 - R130: A-15 CLOSED. Polyphase (sinc, win) table for power-of-two
   factors (bit-exact by IEEE decomposition); others keep the direct
   loop. ValueAt parity re-proven at every node.
+- R131: A-04 CLOSED (owner decision = Prime). Triggered windows no
+  longer inherit the capacitor (+1.69 V ghost measured); the rolling
+  drain's continuity stands untouched via save/restore.

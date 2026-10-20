@@ -4922,7 +4922,21 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _chanCfg[ch].SetSampleRate(_sources[ch].SampleRateHz);
                     }
+                    // R131 (AUDIT V3 A-04): a triggered window is a
+                    // DISJOINT record — prime the front end to the
+                    // window's own first sample (no inherited capacitor
+                    // ghost from the previous capture) and RESTORE the
+                    // shared state afterwards, so the rolling drain's
+                    // truly-continuous charge is neither starved nor
+                    // disturbed by this walk. (The R260 continuity was
+                    // the right instinct for a stream and the wrong one
+                    // across triggers: the dead time between windows is
+                    // exactly what a real capacitor would have seen,
+                    // and we do not have it.)
+                    ScopeChannel.FilterState saved = _chanCfg[ch].CaptureFilterState();
+                    _chanCfg[ch].Prime(window[0]);
                     _chanCfg[ch].Process(window);   // in place: the window IS the coupled record now
+                    _chanCfg[ch].RestoreFilterState(saved);
                 }
             }
         }

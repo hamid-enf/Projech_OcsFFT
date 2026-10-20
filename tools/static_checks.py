@@ -35207,6 +35207,75 @@ CHECKS.extend([
 ])
 
 
+
+def check_r131_ac_prime():
+    """R131 -- AUDIT V3 A-04: triggered windows are DISJOINT records but
+    the AC capacitor state carried between them (the R260 continuity),
+    opening capture N+1 with an exponential ghost of the DC step
+    (+1.69 V over ~450 samples on 3.3 -> 5 V at 10 kSa/s). ScopeChannel
+    gains Prime (the steady state of the window's first sample per
+    coupling) + Capture/RestoreFilterState, and ApplyChannelFrontEnd
+    wraps every triggered window save-prime-process-restore -- the
+    rolling drain's truly-continuous state is neither inherited nor
+    disturbed. Process itself is untouched (the stream law stands).
+    Mirror-first: mirror_r131_ac_prime.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+
+    def body(*parts):
+        path = os.path.join(root, *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    sc = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "ScopeChannel.cs")
+    if sc is not None:
+        for pin in ("public void Prime(double firstRawSample)",
+                    "public FilterState CaptureFilterState()",
+                    "public void RestoreFilterState(FilterState state)",
+                    "_hpfPrevX = v;        // ... and sits charged at the input level"):
+            if pin not in sc:
+                problems.append("ScopeChannel lost an R131 piece (missing %r)" % pin)
+    osc = body("OcsFFT_Solution", "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    if osc is not None:
+        block_start = osc.find("private void ApplyChannelFrontEnd(")
+        if block_start < 0:
+            problems.append("ApplyChannelFrontEnd is gone")
+        else:
+            block = osc[block_start:block_start + 3600]
+            ip = block.find(".Prime(window[0])")
+            ic = block.find(".CaptureFilterState()")
+            ir = block.find(".RestoreFilterState(saved)")
+            ipr = block.find(".Process(window)")
+            if not (0 <= ic < ip < ipr < ir):
+                problems.append("ApplyChannelFrontEnd lost the save-prime-process-restore order "
+                                "(capture=%d prime=%d process=%d restore=%d)" % (ic, ip, ipr, ir))
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if st is not None and "R131/A-04 AC prime:" not in st:
+        problems.append("the R131 SelfTest card is gone")
+
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r131_ac_prime.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r131_ac_prime.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R131 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R131 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R131 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R131 the AC-settle round (AUDIT V3 A-04): A TRIGGERED WINDOW STARTS ON ITS OWN NODE (the R260 cross-window capacitor continuity opened capture N+1 with an exponential ghost of the DC step -- +1.69 V decaying over ~450 samples on 3.3 -> 5 V; ScopeChannel.Prime starts the front end at the steady state of the window's first sample per coupling, and ApplyChannelFrontEnd wraps every triggered window save-prime-process-restore so the rolling drain's truly-continuous charge is neither inherited nor disturbed; the stream Process itself is untouched -- continuity was the right law for a stream and the wrong one across triggers, the dead time being exactly what a real capacitor would have seen). Mirror-first: mirror_r131_ac_prime.py, 6 laws", check_r131_ac_prime),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

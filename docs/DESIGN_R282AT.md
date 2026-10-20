@@ -13669,3 +13669,31 @@ honest control: on-grid identity was never the law, parity is).
 
 BENCH: bench #R130 in TEST_QUEUE (sinc ×8 frame feel at wide windows).
 ==============================================
+
+==============================================
+R131 — the AC settle (AUDIT V3 A-04) [R282.232]
+
+The owner-decision item, taken: triggered windows are DISJOINT
+records and no longer share a capacitor. ScopeChannel gains Prime
+(the steady state of the record's own first sample: AC → charged at
+the input level reading 0; DC → the BW filter sitting at the level;
+GND → the grounded switch forever; non-finite seed → the honest
+cold Reset) and CaptureFilterState/RestoreFilterState;
+ApplyChannelFrontEnd wraps each triggered window
+save-prime-process-restore. The R260 continuity sentence is thereby
+split in two: the rolling drain (a truly continuous stream) keeps it
+untouched — Process is byte-identical — while across triggers it
+manufactured a +1.69 V, ~450-sample exponential ghost on a 3.3→5 V
+step at 10 kSa/s (τ = 1/(2π·10 Hz)); on a sine riding the stepped DC
+the primed error is 0.049 V vs continuity's 1.64 V in the window's
+first samples. The dead time between windows is exactly what a real
+capacitor would have seen and we do not have it; the steady-state
+prime is the standard software-scope answer.
+
+Laws pinned by check R131 (#397) + 1 card (ghost vs exact zero) +
+mirror_r131 (6 laws incl. the rolling-continuity + cold-Reset
+controls).
+
+BENCH: bench #R131 in TEST_QUEUE (AC-coupled repeated Single after a
+DC step: no opening droop).
+==============================================

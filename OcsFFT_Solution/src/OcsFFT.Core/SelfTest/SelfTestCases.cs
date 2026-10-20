@@ -15784,6 +15784,29 @@ namespace Enf.OcsFFT.Core
                     "a dense node moved under the table");
             }
 
+            // ---- R131 (AUDIT V3 A-04): the primed triggered window ----
+            {
+                var r131 = new ScopeChannel();
+                r131.Configure(1.0, ChannelCoupling.AC, false, false);
+                r131.SetSampleRate(10000.0);
+                var r131W1 = new double[4000];
+                var r131W2 = new double[4000];
+                for (int i = 0; i < 4000; i++) { r131W1[i] = 3.3; r131W2[i] = 5.0; }
+                var r131Ghost = (double[])r131W2.Clone();
+                r131.Process((double[])r131W1.Clone());   // capture 1 settles at 3.3 V
+                r131.Process(r131Ghost);                    // the OLD continuity: the ghost
+                ScopeChannel.FilterState r131Saved = r131.CaptureFilterState();
+                var r131Primed = (double[])r131W2.Clone();
+                r131.Prime(r131Primed[0]);
+                r131.Process(r131Primed);
+                r131.RestoreFilterState(r131Saved);
+                bool r131Zero = true;
+                for (int i = 0; i < 4000; i++) if (r131Primed[i] != 0.0) r131Zero = false;
+                SelfTest.Check(r131Ghost[0] > 1.6 && r131Zero,
+                    "R131/A-04 AC prime: the same 5 V window that opened with a +1.69 V inherited ghost reads exactly 0 throughout once primed (the capacitor sat at 5 V forever)",
+                    "ghost=" + r131Ghost[0] + " primedZero=" + r131Zero);
+            }
+
             // ---- area ---------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Area(
                 BuildConstant(2.0, 101), Fs, 0, 100), 0.002),

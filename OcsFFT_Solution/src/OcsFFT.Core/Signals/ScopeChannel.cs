@@ -357,6 +357,73 @@ namespace Enf.OcsFFT.Core.Signals
             return chunk;
         }
 
+        /// <summary>The filter states, captured/restored around a
+        /// self-contained walk (R131): the rolling drain's capacitor
+        /// charge is neither inherited by a triggered window nor
+        /// disturbed by it.</summary>
+        public struct FilterState
+        {
+            internal double HpfY;
+            internal double HpfPrevX;
+            internal double LpfY;
+        }
+
+        /// <summary>Capture the filter states (R131).</summary>
+        public FilterState CaptureFilterState()
+        {
+            return new FilterState { HpfY = _hpfY, HpfPrevX = _hpfPrevX, LpfY = _lpfY };
+        }
+
+        /// <summary>Restore states captured by CaptureFilterState (R131).</summary>
+        public void RestoreFilterState(FilterState state)
+        {
+            _hpfY = state.HpfY;
+            _hpfPrevX = state.HpfPrevX;
+            _lpfY = state.LpfY;
+        }
+
+        /// <summary>R131 (AUDIT V3 A-04): prime the filters to the
+        /// STEADY STATE of a record whose input has sat at
+        /// firstRawSample forever — what a real AC-coupled front end
+        /// looks like a moment after the probe lands on a steady node.
+        /// Triggered windows are DISJOINT records: the pre-R131 walk
+        /// inherited the PREVIOUS capture's capacitor charge, so a DC
+        /// step between captures opened the window with an
+        /// exponential ghost (measured: +1.69 V decaying over ~450
+        /// samples on a 3.3 -> 5 V step at 10 kSa/s). The rolling
+        /// drain is truly continuous and never primes; the triggered
+        /// feed primes per window and restores the shared state
+        /// afterwards (CaptureFilterState). A non-finite seed falls
+        /// back to Reset (the honest cold state).
+        /// Mirror-first: mirror_r131_ac_prime.py.</summary>
+        public void Prime(double firstRawSample)
+        {
+            double v = firstRawSample * _probe * _scale + _offset;
+            if (double.IsNaN(v) || double.IsInfinity(v))
+            {
+                Reset();
+                return;
+            }
+            if (_coupling == ChannelCoupling.AC)
+            {
+                _hpfY = 0.0;          // a DC-blocked steady state reads 0
+                _hpfPrevX = v;        // ... and sits charged at the input level
+                _lpfY = 0.0;          // the first coupled value after priming
+            }
+            else if (_coupling == ChannelCoupling.GND)
+            {
+                _hpfY = 0.0;
+                _hpfPrevX = 0.0;      // the grounded input switch feeds 0 forever
+                _lpfY = 0.0;
+            }
+            else
+            {
+                _hpfY = 0.0;
+                _hpfPrevX = v;
+                _lpfY = v;            // DC path: the BW filter sits at the level
+            }
+        }
+
         /// <summary>Forget the filter states (a new run is a new
         /// experiment — the capacitor starts discharged).</summary>
         public void Reset()
