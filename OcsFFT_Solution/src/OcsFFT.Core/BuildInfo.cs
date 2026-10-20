@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.226 \u00b7 2026-10-20 \u2014 the finite-honesty round (AUDIT V3 opens: a non-finite sample is skipped everywhere \u2014 never fed to state, never counted; the envelope no longer crashes on an empty chunk nor fabricates 0.0; one NaN no longer kills a channel or the statistics history). THE LAW (R114, F-01): the Tag's first token IS the Id \u2014 the two constants move together in ONE ship step, pinned by check #380. The header stays short \u2014 the name is the cure (D-3); the era's stories live in the docs.";
+        public const string Tag = "R282.227 \u00b7 2026-10-20 \u2014 the rate-truth round (AUDIT V3 A-03/A-06/AS-01: the triggered path finally carries a sample rate \u2014 a fresh-session Single no longer couples with unset coefficients (AC passing DC, BW pinning 0); the BW label stops claiming 20 MHz below Nyquist; Auto-set judges from robust levels, not spike-owned extremes). THE LAW (R114, F-01): the Tag's first token IS the Id \u2014 the two constants move together in ONE ship step, pinned by check #380. The header stays short \u2014 the name is the cure (D-3); the era's stories live in the docs.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.226";
+        public const string Id = "R282.227";
     }
 }

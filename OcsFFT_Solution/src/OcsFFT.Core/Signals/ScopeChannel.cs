@@ -100,7 +100,7 @@ namespace Enf.OcsFFT.Core.Signals
         public readonly string Summary;
 
         internal ChannelFrontEndState(bool applied, ChannelCoupling coupling, double probe,
-            double scale, double offset, bool bwLimit, bool invert)
+            double scale, double offset, bool bwLimit, bool invert, double sampleRateHz)
         {
             Applied = applied;
             Coupling = coupling;
@@ -134,7 +134,16 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     sb.Append(" · offset ").Append(offset.ToString("0.###", CultureInfo.InvariantCulture)).Append(" V");
                 }
-                if (bwLimit) sb.Append(" · BW 20 MHz");
+                if (bwLimit)
+                {
+                    // R126 (A-06): the label must not claim a filter the
+                    // rate cannot express -- below twice the corner the
+                    // pole sits above Nyquist and the stage is a numeric
+                    // passthrough (alpha ~ 1 at 1 MSa/s).
+                    sb.Append(sampleRateHz >= 2.0 * ScopeChannel.BwLimitHz
+                        ? " · BW 20 MHz"
+                        : " · BW limit inactive (Nyquist below 20 MHz)");
+                }
                 if (invert) sb.Append(" · inverted");
                 Summary = sb.ToString();
             }
@@ -145,7 +154,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// may be shown as RAW/pre-coupling (GPT-F14).</summary>
         public static ChannelFrontEndState Raw()
         {
-            return new ChannelFrontEndState(false, ChannelCoupling.DC, 1.0, 1.0, 0.0, false, false);
+            return new ChannelFrontEndState(false, ChannelCoupling.DC, 1.0, 1.0, 0.0, false, false, 0.0);
         }
     }
 
@@ -222,7 +231,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// exact catch).</summary>
         public ChannelFrontEndState SnapshotFrontEnd()
         {
-            return new ChannelFrontEndState(true, _coupling, _probe, _scale, _offset, _bwLimit, _invert);
+            return new ChannelFrontEndState(true, _coupling, _probe, _scale, _offset, _bwLimit, _invert, _fs);
         }
 
         /// <summary>The 20 MHz bandwidth limiter's state.</summary>

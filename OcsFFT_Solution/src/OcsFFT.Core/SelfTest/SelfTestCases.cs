@@ -15570,6 +15570,22 @@ namespace Enf.OcsFFT.Core
                     "R125/A-16 acquisition stats + histogram: non-finite values are skipped \u2014 one NaN can no longer poison the Welford history or spike bin 0");
             }
 
+            // ---- R126 (AUDIT V3 A-06): the BW label tells the truth ----
+            {
+                var r126Lo = new ScopeChannel();
+                r126Lo.SetSampleRate(1e6);
+                r126Lo.Configure(1.0, ChannelCoupling.DC, true, false);
+                var r126Hi = new ScopeChannel();
+                r126Hi.SetSampleRate(200e6);
+                r126Hi.Configure(1.0, ChannelCoupling.DC, true, false);
+                string r126LoSum = r126Lo.SnapshotFrontEnd().Summary;
+                string r126HiSum = r126Hi.SnapshotFrontEnd().Summary;
+                SelfTest.Check(r126LoSum.Contains("BW limit inactive")
+                    && r126HiSum.Contains("BW 20 MHz") && !r126HiSum.Contains("inactive"),
+                    "R126/A-06 front-end label: below 40 MSa/s the 20 MHz corner sits above Nyquist and the stage is a numeric passthrough \u2014 the summary says so instead of claiming a filter that cannot act",
+                    "lo=" + r126LoSum + " | hi=" + r126HiSum);
+            }
+
             // ---- area ---------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Area(
                 BuildConstant(2.0, 101), Fs, 0, 100), 0.002),

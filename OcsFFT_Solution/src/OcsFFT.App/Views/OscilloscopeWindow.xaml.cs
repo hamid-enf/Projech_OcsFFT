@@ -4911,6 +4911,17 @@ namespace Enf.OcsFFT.App.Views
                 double[] window = result.Windows[ch];
                 if (window != null && window.Length > 0 && _chanCfg[ch] != null)
                 {
+                    // R126 (A-03): the coefficients follow the CAPTURING
+                    // source's own clock. This path never set the rate —
+                    // a fresh session's first Normal/Single ran with the
+                    // field-initialized coefficients (AC passed DC
+                    // unchanged; the BW limit pinned the trace to 0),
+                    // and later singles silently inherited whatever
+                    // stale rate the last rolling tick had set.
+                    if (_sources != null && ch < _sources.Length && _sources[ch] != null)
+                    {
+                        _chanCfg[ch].SetSampleRate(_sources[ch].SampleRateHz);
+                    }
                     _chanCfg[ch].Process(window);   // in place: the window IS the coupled record now
                 }
             }
@@ -14291,34 +14302,44 @@ namespace Enf.OcsFFT.App.Views
 
                 // Freshest RAW data (pre-transform domain = the V/div + Position
                 // domain): the last window if one exists, else the rolling tail.
-                double min = double.MaxValue, max = double.MinValue;
-                int scanned = 0;
+                // R126 (AS-01): the levels are ROBUST now — TopBase's
+                // two levels (finite-only since R125), not the raw
+                // extremes. The old min/max let one spike own the
+                // rescue arithmetic and blow the scale up; a true DC
+                // still reads top == base (span 0, the R282y branch).
+                double min = double.NaN, max = double.NaN;
+                double[] scan = null;
+                int scan0 = 0, scan1 = -1;
                 double[] window = _deepWindow[ch];
                 if (window != null && window.Length > 0)
                 {
-                    int start = Math.Max(0, window.Length - 4096);
-                    for (int i = start; i < window.Length; i++)
-                    {
-                        double v = window[i];
-                        if (v < min) min = v;
-                        if (v > max) max = v;
-                        scanned++;
-                    }
+                    scan = window;
+                    scan0 = Math.Max(0, window.Length - 4096);
+                    scan1 = window.Length - 1;
                 }
                 else if (_deepBuffer[ch].Count > 0)
                 {
                     // R232: the ring's tail copy (the old List scan is gone
                     // with the List — the ring never shifts)
                     int n = _deepBuffer[ch].CopyTail(_statsTail);
-                    for (int i = 0; i < n; i++)
+                    scan = _statsTail;
+                    scan0 = 0;
+                    scan1 = n - 1;
+                }
+                if (scan != null && scan1 >= scan0)
+                {
+                    int finiteScan = 0;
+                    for (int i = scan0; i <= scan1 && finiteScan < 2; i++)
                     {
-                        double v = _statsTail[i];
-                        if (v < min) min = v;
-                        if (v > max) max = v;
-                        scanned++;
+                        double v = scan[i];
+                        if (!double.IsNaN(v) && !double.IsInfinity(v)) finiteScan++;
+                    }
+                    if (finiteScan >= 2)
+                    {
+                        MeasurementMath.TopBase(scan, scan0, scan1, out max, out min);
                     }
                 }
-                if (scanned < 2) continue;
+                if (double.IsNaN(min) || double.IsNaN(max)) continue;
 
                 // R282y (his FINAL Auto-set order: «نمیخوام اسکیل بندی و
                 // پوزیشن ایکس و وای رو [تغییر بده] ... چنل دو من دی سی بود

@@ -34876,6 +34876,70 @@ CHECKS.extend([
 ])
 
 
+
+def check_r126_rate_truth():
+    """R126 -- AUDIT V3 rate truth. A-03: ApplyChannelFrontEnd (the
+    triggered path) ran ScopeChannel.Process without SetSampleRate --
+    a fresh session's first Normal/Single used the field-initialized
+    coefficients (hpfA=1: AC passed DC; lpfA=0: BW pinned the trace
+    to 0); the rate now comes from the capturing source's own clock.
+    A-06: the front-end summary claimed "BW 20 MHz" at any rate; below
+    40 MSa/s the corner is above Nyquist (a passthrough) and the
+    label says inactive. AS-01: OnAutoSet judged from raw min/max --
+    one spike owned the scale; TopBase's finite-only levels ride it
+    now (a true DC keeps span 0 -- the R282y branch intact).
+    Mirror-first: mirror_r126_rate_truth.py."""
+    problems = []
+    root = SOLUTION
+
+    def body(*parts):
+        path = os.path.join(os.path.dirname(root), *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    osc = body("OcsFFT_Solution", "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    if osc is not None:
+        if "_chanCfg[ch].SetSampleRate(_sources[ch].SampleRateHz);" not in osc:
+            problems.append("the triggered path lost its rate set (A-03)")
+        if "MeasurementMath.TopBase(scan, scan0, scan1, out max, out min);" not in osc:
+            problems.append("OnAutoSet lost its robust levels (AS-01)")
+        if "if (double.IsNaN(min) || double.IsNaN(max)) continue;" not in osc:
+            problems.append("OnAutoSet lost its finite gate (AS-01)")
+    chan = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "ScopeChannel.cs")
+    if chan is not None:
+        for pin in ("sampleRateHz >= 2.0 * ScopeChannel.BwLimitHz",
+                    "BW limit inactive (Nyquist below 20 MHz)",
+                    "bool bwLimit, bool invert, double sampleRateHz)",
+                    "_bwLimit, _invert, _fs);"):
+            if pin not in chan:
+                problems.append("ScopeChannel lost an R126 piece (missing %r, A-06)" % pin)
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if st is not None and "R126/A-06" not in st:
+        problems.append("the R126/A-06 SelfTest card is gone")
+
+    mirror = os.path.join(os.path.dirname(root), "tools", "mirrors", "mirror_r126_rate_truth.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r126_rate_truth.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R126 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R126 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R126 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R126 the rate-truth round (AUDIT V3 A-03/A-06/AS-01): THE TRIGGERED PATH CARRIES A RATE (ApplyChannelFrontEnd never called SetSampleRate -- a fresh session's first Normal/Single coupled with the field-initialized coefficients: AC passed DC unchanged, the BW limit pinned the trace to flat 0, and later singles silently inherited a stale rolling rate; the capturing source's own SampleRateHz drives the coefficients now). THE LABEL DOES NOT CLAIM A FILTER THE RATE CANNOT EXPRESS (below 40 MSa/s the 20 MHz corner sits above Nyquist and the one-pole is a passthrough -- the front-end summary says 'BW limit inactive' there; ChannelFrontEndState carries the rate). AUTOSET JUDGES FROM LEVELS, NOT EXTREMES (raw min/max over the last 4096 let one spike or Inf own the rescue; TopBase's finite-only levels ride instead -- a true DC still reads top == base, so his R282y never-touch branch is untouched). Mirror-first: mirror_r126_rate_truth.py, 12 laws", check_r126_rate_truth),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

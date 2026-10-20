@@ -13490,3 +13490,36 @@ exist carries NaN (the honest gap), never a plausible number.
 
 Mirror-first mirror_r125_finite_honesty.py, 14 laws. Check #391.
 Stamp R282.226 / 0.1.226.
+
+## PART R126 — the rate-truth round (AUDIT V3 A-03/A-06/AS-01)
+
+1. A-03 (the campaign's worst live bug so far): the triggered path
+   (OscilloscopeWindow.ApplyChannelFrontEnd) ran ScopeChannel.
+   Process without ever calling SetSampleRate — the only rate sets
+   lived on the rolling paths (AutoSweep, the drain tick). A fresh
+   session whose first act was Normal/Single therefore coupled with
+   the field-initialized coefficients: _hpfA = 1.0 (AC = an exact
+   difference integrator — DC passes unchanged) and _lpfA = 0 (the
+   BW limit pins the trace to flat zero). Later singles silently
+   inherited whatever stale rate the last rolling tick had set.
+   THE FIX: the coefficients follow the CAPTURING source's own
+   clock (_sources[ch].SampleRateHz — the same clock
+   PushCaptureHistory already trusted one screen below).
+2. A-06: the front-end summary claimed "BW 20 MHz" at any rate;
+   below 40 MSa/s the corner sits above Nyquist and the one-pole
+   is a numeric passthrough (alpha ~ 1 at 1 MSa/s, mirror). The
+   label must not claim a filter the rate cannot express:
+   ChannelFrontEndState now carries the channel's rate (ScopeChannel
+   snapshots its own _fs) and prints "BW limit inactive (Nyquist
+   below 20 MHz)" under 2x the corner. Display-only consumers; no
+   pinned text existed to adjudicate.
+3. AS-01: OnAutoSet judged visibility/span from RAW min/max over
+   the last 4096 samples — one spike (or an Inf) owned the scale
+   and the trace shrank under a phantom span. The scan now feeds
+   MeasurementMath.TopBase (finite-only since R125) and the
+   rescue/thin logic reads its two levels; a genuine DC still
+   returns top == base (span 0) so his R282y never-touch branch
+   is bit-intact (mirror law).
+
+Mirror-first mirror_r126_rate_truth.py, 12 laws. Check #392.
+Stamp R282.227 / 0.1.227.
