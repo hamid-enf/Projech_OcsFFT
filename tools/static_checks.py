@@ -35451,6 +35451,67 @@ CHECKS.extend([
 ])
 
 
+
+def check_r135_sectionb_verified():
+    """R135 -- section B's "provisionally accepted" claims (window
+    coefficients, the one-sided amplitude law with/without Nyquist
+    doubling, the WindowGain facts) re-proven INDEPENDENTLY instead
+    of on the auditor's word: numpy FFT physics (a bin-centered tone
+    reads its true amplitude through every window and the exact C#
+    normalization), the Harris classical constants (ENBW, scalloping
+    worst cases, first-null main-lobe widths) and scipy's window
+    implementations as a third-party referee (both grids). Every
+    claim true; the only adjudication was a tolerance: the
+    SYMMETRIC parametric forms leak ~1e-6 of image into a bin-centered
+    peak (physics of the form, R240's equivalence-first law), not a
+    normalization bug. Bench cards pin the BlackmanHarris ENBW the
+    R240 table lacked, the odd-N law, the half-width table and the
+    true-I0 references. Needs numpy+scipy in the battery sandbox.
+    Mirror-first: mirror_r135_sectionb_verify.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    cases_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                              "SelfTest", "SelfTestCases.cs")
+    cases = ""
+    if os.path.exists(cases_path):
+        with open(cases_path, encoding="utf-8-sig") as f:
+            cases = f.read()
+    for lit, what in (
+            ("mirror_r135", "the card cites the mirror"),
+            ("BlackmanHarris 2.004", "the BH ENBW claim"),
+            ("WindowFunctions.MainLobeHalfWidthBins(kinds6[i], null) != halfWant[i]",
+             "the half-width table card"),
+            ("NormalizeOneSidedAmplitude(oddMag, 1023, 0.5", "the odd-N law card"),
+            ("750.4611595631659", "the I0(8.6) reference")):
+        if lit not in cases:
+            problems.append("%s is gone" % what)
+    adj_path = os.path.join(root, "docs", "AUDIT_V3_ADJUDICATION.md")
+    adj = ""
+    if os.path.exists(adj_path):
+        with open(adj_path, encoding="utf-8-sig") as f:
+            adj = f.read()
+    if "R135: independently verified" not in adj:
+        problems.append("the adjudication's section-B amendment is gone")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r135_sectionb_verify.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r135_sectionb_verify.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=600)
+            if "R135 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R135 verification did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R135 verification crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R135 section B independently verified (the adjudication's 'provisionally accepted' discharged by proof, not by the auditor's word): all eight window kinds re-implemented and judged by numpy FFT physics -- a bin-centered tone reads its EXACT amplitude through the one-sided law (DC and Nyquist undoubled, RMS DC-exempt, odd-N top bin a true split bin), coherent gains equal c0 to 1e-13, ENBW lands on the Harris digits for all six cosine windows, scalloping sits inside the classical worst cases (FlatTop 0.010 dB -- the R274 fifth-sign fix functionally pinned), the main-lobe half-widths equal the measured DTFT first nulls, and scipy's own windows agree bit-tight on BOTH grids while the Numerical-Recipes BesselI0 tracks the true I0 to 7.4e-8. The one adjudicated tolerance: the symmetric Kaiser/Gaussian forms leak ~1e-6 of image into a bin-centered peak -- physics of FFTA's forms, not a bug. Cards pin what R240 lacked (the BlackmanHarris ENBW, the odd-N law, the half-width table, the I0 references); FftEngine/STFT/IFFT/SpectralDescriptors stay explicitly unexamined. Mirror-first: mirror_r135_sectionb_verify.py, 42 laws", check_r135_sectionb_verified),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

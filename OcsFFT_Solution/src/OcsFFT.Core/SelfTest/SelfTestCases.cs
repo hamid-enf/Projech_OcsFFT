@@ -36449,6 +36449,48 @@ steps:
                 + "Blackman-3 1.729, Flat-Top 3.770 — the published values"
                 + (enbwOk ? "" : " — OFF at " + enbwBad));
 
+            // (1b) R135 -- the section-B verification pins (mirror_r135:
+            // every claim re-proven against numpy physics, the Harris
+            // constants and scipy's independent windows).
+            {
+                WindowKind[] kinds6 = { WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming,
+                                        WindowKind.Blackman, WindowKind.BlackmanHarris, WindowKind.FlatTop };
+                double[] enbwHarris = { 1.000, 1.500, 1.363, 1.727, 2.004, 3.770 };
+                bool e6 = true; string e6bad = "";
+                for (int i = 0; i < kinds6.Length; i++)
+                {
+                    double got = WindowFunctions.EnbwBins(kinds6[i], 16384, null);
+                    if (Math.Abs(got - enbwHarris[i]) > 0.003 * enbwHarris[i])
+                    { e6 = false; e6bad = kinds6[i] + "=" + got.ToString("0.######"); }
+                }
+                SelfTest.Check(e6,
+                    "R135 (section B re-proven): ENBW at N=16384 matches Harris for ALL SIX cosine "
+                    + "windows incl. BlackmanHarris 2.004" + (e6 ? "" : " -- OFF at " + e6bad));
+
+                int[] halfWant = { 1, 2, 2, 3, 4, 5 };
+                bool hw = true;
+                for (int i = 0; i < kinds6.Length; i++)
+                    if (WindowFunctions.MainLobeHalfWidthBins(kinds6[i], null) != halfWant[i]) hw = false;
+                SelfTest.Check(hw,
+                    "R135: the main-lobe half-width table is the measured first-null table "
+                    + "(1/2/2/3/4/5 bins)");
+
+                // The odd-N normalization law: no Nyquist bin exists, so
+                // the top bin is an ordinary split bin (doubling applies).
+                var oddMag = new double[1023 / 2 + 1];
+                oddMag[511] = 2.0 * (1023 * 0.5) / 2.0;
+                var oddOut = SpectrumAnalyzer.NormalizeOneSidedAmplitude(oddMag, 1023, 0.5, AmplitudeUnit.Peak);
+                SelfTest.Check(Math.Abs(oddOut[511] - 2.0) < 1e-9,
+                    "R135: odd fftSize -- the top bin doubles like every split bin (no fake Nyquist)");
+
+                bool bi = Math.Abs(WindowFunctions.BesselI0(0.0) - 1.0) < 1e-12
+                    && Math.Abs(WindowFunctions.BesselI0(1.0) - 1.2660658777520082) < 1e-6
+                    && Math.Abs(WindowFunctions.BesselI0(8.6) - 750.4611595631659) < 750.4611595631659 * 2e-7
+                    && Math.Abs(WindowFunctions.BesselI0(20.0) - 43558282.559553534) < 43558282.559553534 * 2e-7;
+                SelfTest.Check(bi,
+                    "R135: BesselI0 (Numerical Recipes) matches the true I0 to ~1e-7 relative");
+            }
+
             // (2) THE KAISER — FFTA's symmetric I0 form.
             var wk = WindowFunctions.Generate(WindowKind.Kaiser, 256, null);
             bool kaiserOk = Math.Abs(wk[0] - 1.0 / WindowFunctions.BesselI0(8.6)) < 1e-12

@@ -13802,3 +13802,38 @@ the point).
 
 Laws pinned by check R134 (#400) + mirror_r134 (13 censuses).
 ==============================================
+
+==============================================
+R135 — section B verified independently [R282.236]
+
+The V3 adjudication accepted section B's "verified correct" list
+provisionally (window coefficients, NormalizeOneSidedAmplitude
+with/without Nyquist doubling, WindowGain facts). R135 discharges
+that debt with proof instead of trust: all eight WindowKinds
+re-implemented from the C# source and judged four ways — (1) FFT
+physics: a bin-centered tone of known amplitude through each window
+and the exact C# normalization reads back its amplitude bit-clean
+for the periodic cosine family (and DC/Nyquist undoubled, RMS with
+DC exempt, odd-N's top bin a true split bin); (2) Harris (1978)'s
+classical constants: ENBW to the printed digits for all six cosine
+windows, scalloping inside every worst case (FlatTop 0.010 dB —
+the R274 fifth-coefficient sign fix now pinned functionally), and
+MainLobeHalfWidthBins equal to the measured DTFT first nulls; (3)
+scipy's independent window implementations agree on both the
+periodic and symmetric grids (Kaiser to 8.5e-9, Gaussian exact
+under std=sigma*(N-1)/2); (4) the Numerical-Recipes BesselI0 tracks
+the true I0 to 7.4e-8 relative over [0..20].
+
+One tolerance adjudicated, no bugs found: the SYMMETRIC parametric
+forms (Kaiser/Gaussian, FFTA's exact recipes) leak ~1e-6..1e-5 of
+the negative-frequency image into a bin-centered peak — physics of
+the symmetric form, accepted by R240's equivalence-first law and
+now measured (the periodic cosine windows are exact because their
+DFT is sparse). Bench cards pin what the R240 set lacked: the
+BlackmanHarris ENBW (2.004), the odd-N normalization law, the
+half-width table, true-I0 references. FftEngine/STFT/IFFT/
+SpectralDescriptors remain explicitly unexamined (his B was
+partial; our verification covers only what it claimed).
+
+Laws pinned by check R135 (#401) + mirror_r135 (42 laws).
+==============================================
