@@ -177,7 +177,7 @@ A-17 — اندازه‌ی RiseTime و FallTime با گام یک نمونه گر
 • تست: لبه‌ی صعودی خطی با زمان صعود دقیق 3.4 نمونه؛ مقدار اندازه‌گیری‌شده باید 3.4 ± 0.05 نمونه باشد.
 وضعیت خواندن بخش A: تقریباً همه‌ی فایل‌های Core مسیر اسکوپ خوانده شده‌اند: ScopeAcquisition، ScopeChannel، TriggeredAcquisition، EdgeTrigger، CursorMath، MeasurementMath، AdvancedTrigger، ScopeAnalysis، LazyTriggerScan، TriggerCombo (WaveformRuleStream تا خط ۵۵۸)، RunningMeasurements تا خط ۱۰۰۰، و در OscilloscopeWindow: OnAutoSet، OnTimebaseKnobChanged، BuildAdvancedTrigger و PulseWidthRule و RuntRule. در EdgeTrigger، CursorMath، AdvancedTrigger و منطق Width و Glitch و Timeout و Runt باگ منطقی ندیدم، که به معنی اثبات صحت نیست. هنوز نخوانده‌ام: رکورد پنجره‌ای RunningMeasurements (از خط ۱۰۰۰)، SequenceTrigger، EventCountTrigger، ZoneTrigger، تیک drain (OscilloscopeWindow خط ۷۳۰۰ تا ۸۱۰۰) و بقیه‌ی بدنه‌ی ۱۵ هزار خطی آن. تا آن‌ها خوانده نشوند، عبارت «بخش A سالم است» درست نیست. دسته‌بندی نتیجه: بیشتر یافته‌ها در لبه‌ها و ترکیب بخش‌ها هستند (A-01، A-03، A-07، A-08)، نه در هسته‌ی الگوریتم‌ها.
 بخش B — FFT / STFT / IFFT: نتیجه‌ی بررسی تا این لحظه
-وضعیت: شروع شده؛ فقط ریاضی پایه‌ی مقیاس‌دهی و پنجره‌ها تأیید شده است. یافته‌ی خطا هنوز ندارم، و این به معنی «بخش B سالم است» نیست.
+وضعیت: شروع شده؛ فقط ریاضی پایه‌ی مقیاس‌دهی و پنجره‌ها تأیید شده است. دو یافته‌ی B-01 و B-02 در انتهای این گزارش (بخش «B — یافته‌ها») ثبت شده‌اند؛ این به معنی «بقیه‌ی بخش B سالم است» نیست.
 تأییدشده (با مقایسه با تعریف استاندارد)
 • ضرایب پنجره‌ها در WindowFunctions.cs: Blackman-Harris چهارترمی (0.35875، 0.48829، 0.14128، 0.01168)، Flat-top (0.21557895، 0.41663158، 0.277263158، 0.083578947، 0.006947368 با علامت‌های متناوب، مقدار لبه برابر حدود −0.000421 مثل استاندارد MATLAB)، Hamming (0.54، 0.46)، Blackman (0.42، 0.5، 0.08)؛ همگی درست‌اند. تابع Bessel I0 برای Kaiser همان تقریب چندجمله‌ای Abramowitz و Stegun با خطای نسبی حدود 2e-7 است که برای پنجره کافی است. تعریف Gaussian با sigma نسبت به مرکز درست است.
 • مقیاس‌دهی دامنه‌ی یک‌طرفه در SpectrumAnalyzer.NormalizeOneSidedAmplitude (خط ۳۷۷ تا ۴۰۴): دامنه‌ی قله = 2·|X| / (N · CG)، بدون ضریب 2 برای DC و Nyquist، و ضریب 1/√2 برای RMS به‌جز DC. درست است.
@@ -186,6 +186,24 @@ A-17 — اندازه‌ی RiseTime و FallTime با گام یک نمونه گر
 • Hamming با ضریب 0.54 است، نه مقدار بهینه‌ی 0.53836 (که اولین sidelobe را عمیق‌تر می‌کند). انتخاب رایج و قابل‌قبول؛ فقط برای مستندسازی.
 هنوز نخوانده‌ام
 FftEngine، بقیه‌ی SpectrumAnalyzer.Analyze (حذف DC، detrend، درون‌یابی قله)، StftAnalyzer، StftStreamer (پایداری overlap و COLA)، SpectrumAverager، SpectrumEditor و IFFT (ToWaveform)، DistortionMetrics، FftMetrics و FftAnalyzerWindow.
+بخش C — Devices / Streams / Transport: نتیجه‌ی بررسی جزئی
+خوانده‌شده: FrameCodec.cs (کامل)، EnfProtocol.cs (ثابت‌ها و EnfStreamParser.Feed تا حدود خط ۸۰۰)، الگوی قفل‌گذاری EnfDevice، ClearLiveSamples، DeviceStreamSource.Generate و GenerateInto، PumpedSampleSource.Generate. نخوانده‌ام: بقیه‌ی EnfProtocol (کدگذارهای EnfAcqConfig و EnfFftConfig و EnfDacWave)، بدنه‌ی ۲۱۱۰ خطی EnfDevice، بقیه‌ی StreamPump، FileBackend، SimulationBackend، SerialPortTransport، PortEnumerator. هنوز یافته‌ی قطعی با Severity بالا در این بخش ندارم.
+تأیید فرض A-08
+مسیر زنده‌ی اسکوپ برای هر کانال یک DeviceStreamSource جدا می‌سازد (OscilloscopeWindow.xaml.cs خط ۶۰۶۶) و آن را در یک PumpedSampleSource می‌پیچد (خط ۶۳۵۸). هر دو کلاس Generate را با min(count, buffered) و با ring و قفل مخصوص همان کانال پیاده کرده‌اند. پس طول chunk کانال‌ها در یک دور حلقه‌ی CaptureMulti می‌تواند فرق کند و فرض A-08 درست است. راه‌حل ساده‌تر برای A-08: DeviceStreamSource از قبل شمارنده‌ی مطلق EmitWireIndex و SamplesEmitted دارد؛ همان‌ها پایه‌ی base[ch] در گزینه‌ی A هستند و نیازی به شمارنده‌ی جدید نیست.
+C-01 — FrameDecoder (مسیر Wire): CRC-8، توقف روی طول جعلی، و هزینه‌ی کپی
+• Severity: Low · Confidence: High برای ساختار؛ تأثیر فقط روی مسیر Wire
+• محل: OcsFFT.Core/Streams/FrameCodec.cs: Crc8 خط ۵۹ تا ۷۶، Drain خط ۱۴۴ تا ۱۸۷. مصرف‌کننده‌ی production فقط WireDevice است؛ سخت‌افزار واقعی با datagram پروتکل ENF (EnfStreamParser) کار می‌کند.
+• موارد: (۱) CRC-8 روی تا ۲۵۹ بایت: یک فریم جعلی پس از خطا با احتمال حدود 1/256 پذیرفته می‌شود (در resync بایت‌به‌بایت، EN داخل payload می‌تواند هدر جعلی شود). (۲) اگر بایت طول جعلی بزرگ باشد (مثلاً 200)، decoder تا رسیدن بقیه‌ی بایت‌ها منتظر می‌ماند و فریم‌های سالم پشت آن را عقب می‌اندازد؛ در جریان کم‌حجم می‌تواند فرمان را timeout کند. (۳) Push هر بایت را به List<byte> اضافه می‌کند، CRC با IList<byte> بیت‌به‌بیت حساب می‌شود، RemoveRange کل لیست را جابه‌جا می‌کند و برای هر فراخوانی یک List جدید برمی‌گرداند؛ در نرخ‌های بالا (U1) پرهزینه است.
+• راه‌حل: جدول 256‌تایی برای CRC، ring buffer به‌جای List<byte>، CRC-16 برای پروتکل Wire، و timeout توقف (اگر مدتی بایت جدید نیامد یک بایت دور ریخته و دوباره اسکن شود). چون این مسیر فقط Wire است، اولویت پایین است.
+C-02 — EnfStreamParser: بعد از ریبوت میان‌اجرای دستگاه ممکن است همه‌ی datagramها «خارج از ترتیب» رد شوند
+• Severity: Medium (شرطی) · Confidence: Low (به رفتار firmware بستگی دارد و من آن را نمی‌بینم)
+• محل: EnfProtocol.cs خط حدود ۵۸۰ تا ۶۱۰ (seqDiff = dseq − ledger.LastDseq و seqDiff > 0x80000000u ← OutOfOrder). _parser.Reset() فقط در EnfDevice خط ۱۱۶۵ فراخوانی می‌شود.
+• ردیابی: اگر برد وسط اجرا ریبوت شود (watchdog، برق) و شمارنده‌ی dseq را با همان sid از صفر شروع کند، تفاضل بدون علامت عدد بزرگی می‌شود و همه‌ی datagramها تا رسیدن شمارنده به مقدار قبلی دور ریخته می‌شوند؛ از دید کاربر داده قطع می‌شود بدون اینکه خطایی دیده شود.
+• راه‌حل (اگر firmware همین رفتار را دارد): اگر ≥ 8 datagram پشت‌سرهم «خارج از ترتیب» ولی با فاصله‌ی کوچک و مثبت نسبت به هم بودند، آن را ریبوت تلقی کن: ledger صفر شود، یک gap در شمارنده‌ی سیم ثبت شود (همان NoteGap موجود) و رویداد «device restarted» به کاربر نشان داده شود.
+• تست: شبیه‌ساز: dseq تا 5000 جلو برود، بعد از 0 دوباره شروع شود؛ انتظار: بعد از حداکثر 8 datagram جریان دوباره پذیرفته شود و یک gap و یک رویداد ثبت شود.
+• سؤال برای شما: firmware بعد از ریبوت sid جدید می‌گیرد یا همان را نگه می‌دارد؟ اگر sid عوض می‌شود این مورد منتفی است.
+C-03 — شواهدی برای U1 (۳ و ۴ کاناله)
+قالب datagram ENF از قبل چندکاناله است: در هر datagram چند chunk با بایت کانال ch (از 0 تا 0xFB) می‌آید و کانال‌های جلسه با TagChannels (0x10) تنظیم می‌شوند. پس سیم محدودیتی ندارد؛ محدودیت‌ها سه چیز است: ثابت AnalogInputCount = 2 در UI، توان ADC و firmware، و هم‌ترازی کانال‌ها (A-08). این در U1 مرحله‌ی «۱) شکستن ثابت» را ساده‌تر می‌کند.
 ثبت کد مرده (Dead Code Register) — فهرست اولیه
 این بخش هنوز اسکن کامل نشده (بخش K در دفتر پیشرفت). آنچه اینجا هست از دو منبع آمده: خواندن مستقیم کد (D-01) و یک اسکن heuristic روی تمام فایل‌های .cs و .xaml (D-02). کامپایلر ندارم، پس اسکن بر پایه‌ی شمارش نام است و باید با ابزار واقعی تأیید شود.
 D-01 — PulseWidthTrigger و RuntTrigger در برنامه استفاده نمی‌شوند ولی تست دارند
@@ -513,3 +531,19 @@ Autoset برای بخش‌های دیگر
 تست پذیرش
 سینوس 1 kHz با دامنه‌ی 2 Vpp و DC برابر 1.5 V (انتظار: V/div=0.5، دو تا پنج دوره روی صفحه، trigger روی حدود 1.5 V)؛ مربعی 100 kHz با duty برابر 10٪؛ DC خالص (انتظار: پیام «No signal» و بدون تغییر time/div)؛ نویز سفید (انتظار: پیام «No valid periodic signal»)؛ spike تکی روی سینوس (دامنه نباید به‌خاطر spike منفجر شود، AS-01)؛ دو کانال با فرکانس‌های متفاوت (افقی از کانال با کمترین شماره)؛ Undo باید دقیقاً حالت قبلی را برگرداند.
 منابع (Keysight): helpfiles.keysight.com/csg/d9300a/Help/Infiniium-UG/Content/Topics/Home/Front_Panel/autoscale.htm و helpfiles.keysight.com/csg/d9300a/Help/Infiniium-PG/Content/Topics/Commands/SYSTem/AUToscale.htm و keysight.com/used/.../what-is-autoset-in-oscilloscopes.
+B — یافته‌ها (FFT / IFFT)
+B-01 — بعد از هر ویرایش طیف، RMS و DC روی فریم پنجره‌خورده محاسبه می‌شود و ناگهان می‌پرد
+• Severity: Medium (خطای اندازه‌گیری) · Confidence: High برای مسیر ویرایش؛ مسیر worker را کامل نخوانده‌ام
+• محل: FftAnalyzerWindow.xaml.cs متد RenderEdited خط ۱۷۱۷ تا ۱۷۲۷ (metrologyWaveform = _editor.IsModified ? _editedFrame : _rawBlock) و OcsFFT.Core/Fft/SpectrumAnalyzer.cs خط ۵۵۲ تا ۵۷۴ (dc و rms مستقیم از آرگومان waveform محاسبه می‌شوند، بدون جبران پنجره).
+• ردیابی: SpectrumEditor روی طیفِ فریمِ پنجره‌خورده کار می‌کند، پس ToWaveform() خود فریم پنجره‌خورده را برمی‌گرداند. تا وقتی ویرایشی نیست _rawBlock (بدون پنجره) استفاده می‌شود و RMS مثلاً 0.7081 است؛ به محض اینکه IsModified درست شود، همان RMS از فریم پنجره‌خورده می‌آید (کامنت خود کد عدد 0.4336 را ذکر می‌کند و عبارت «as documented» دارد). IsModified با هر بیتِ متفاوت true می‌شود، حتی gain برابر 0.999 روی یک bin.
+• اثر: TotalRms و DcOffset و هر کمیتی که از آن‌ها ساخته می‌شود (نسبت‌ها، SNR و مشابه) بین «قبل از ویرایش» و «بعد از ویرایش» یک پرش ساختگی دارند که ربطی به ماسک ندارد. با پنجره‌ی Hann حدود ۰.۶۱ برابر RMS و ۰.۵ برابر DC.
+• راه‌حل دقیق (ترجیحی): در worker یک SpectrumEditor دوم روی طیف بدون پنجره بسازید (همان block بعد از حذف DC و detrend، پنجره‌ی Rect) و همان ماسک را روی آن اعمال کنید؛ ToWaveform() آن، شکل موج ویرایش‌شده با مقیاس درست است و هم برای metrology و هم برای صادر کردن به DAC (U5) استفاده می‌شود. هزینه‌ی اضافه یک FFT و یک IFFT است که روی worker می‌نشیند.
+• راه‌حل ارزان (تقریبی): rmsEdited = rmsRaw × sqrt(Σ|X_edit|² / Σ|X_orig|²) با Parseval روی طیف‌های پنجره‌خورده، و dcEdited = rawDC × gain[0]. برای سیگنال ایستا خوب است، برای سیگنال گذرا تقریبی.
+• تست پذیرش: سینوس 1 kHz با دامنه‌ی 1 V و پنجره‌ی Hann؛ gain برابر 1 روی همه‌ی bin‌ها به‌جز یک bin دور (0.999). RMS بعد از ویرایش باید 0.7071 با خطای کمتر از 0.5٪ باشد (الان حدود 0.43). همین برای DC.
+• بررسی لازم: مسیر worker (FftAnalyzerWindow.xaml.cs خط ۱۴۳۶ تا ۱۵۶۵، متغیر maskedFrame) را کامل نخوانده‌ام و باید با همین تست چک شود.
+B-02 — فیلتر شده را نمی‌توان از FFT بیرون برد: نه ISTFT دارد، نه اتصال به ویرایشگر یا DAC
+• Severity: Medium (کمبود قابلیت، نه خطا) · Confidence: High
+• مدرک: (۱) جستجوی OverlapAdd و Istft و Reconstruct و COLA در StftAnalyzer.cs و StftStreamer.cs و SpectrumEditor.cs و WindowFunctions.cs هیچ نتیجه‌ای ندارد. (۲) FftAnalyzerWindow.xaml.cs هیچ ارجاعی به ArbEditorSession یا ArbWaveEditorWindow یا SignalLab یا DAC ندارد. (۳) IFFT فقط یک فریم است و نمایش آن با WindowFunctions.Compensate (خط ۵۳۹ تا ۵۵۰) انجام می‌شود که تقسیم بر پنجره است و نمونه‌هایی با w کمتر از 0.25 را صفر می‌کند.
+• اثر: سیگنال فیلترشده فقط یک نمایش روی صفحه است؛ لبه‌ی هر فریم از دست می‌رود و خروجی برای DAC دامنه‌ی غلط و حفره دارد. این همان کمبود هسته‌ای است که U5 را لازم می‌کند.
+• راه‌حل: مسیر U5: ISTFT با overlap-add و پنجره‌های COLA (Hann با 50٪ یا 75٪ overlap) برای رکورد طولانی، overlap-save برای فیلتر FIR خطی‌فاز، اتصال خروجی به ArbEditorSession.FromCapture و OutputRack، و جبران مقیاس بر پایه‌ی B-01.
+• تست پذیرش: سینوس تمیز 1 kHz با ماسک all-pass، بازسازی با overlap-add، خطای RMS بین ورودی و خروجی کمتر از 1e-9 در دقت double؛ سپس ماسک low-pass و بررسی THD بعد از فیلتر.
